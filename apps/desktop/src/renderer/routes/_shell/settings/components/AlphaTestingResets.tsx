@@ -6,7 +6,7 @@ import {
   drainFileOperations,
   SHUTDOWN_DRAIN_MS,
 } from "../../../../Editor/hooks/useEditorBuffers/fileOperations"
-import { setInterfaceLanguage } from "../../../../i18n/language"
+import { setInterfaceLanguage, useTranslate } from "../../../../i18n/language"
 import {
   alphaProjectsHaveUnsavedWork,
   clearAlphaLocalPreferences,
@@ -17,6 +17,7 @@ import { workspaceRecovery } from "../../projects/-workspaceState"
 
 /** Alpha-only tools for repeating project creation and first-run testing. */
 export function AlphaTestingResets() {
+  const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const [isAlpha, setIsAlpha] = useState(false)
@@ -112,9 +113,9 @@ export function AlphaTestingResets() {
 
   return (
     <div className="border-border border-t px-4 py-4" data-testid="alpha-testing-resets">
-      <h3 className="text-sm font-medium">Alpha testing</h3>
+      <h3 className="text-sm font-medium">{t("Alpha testing")}</h3>
       <p className="mt-1 text-muted-foreground text-xs">
-        Repeat project and setup flows without changing Stable or Beta.
+        {t("Repeat project and setup flows without changing Stable or Beta.")}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button
@@ -125,7 +126,7 @@ export function AlphaTestingResets() {
           data-testid="alpha-clear-projects"
           onClick={() => void onClearProjects()}
         >
-          Clear project list
+          {t("Clear project list")}
         </Button>
         <Button
           type="button"
@@ -135,7 +136,7 @@ export function AlphaTestingResets() {
           data-testid="alpha-reset-settings"
           onClick={() => void onResetSettings()}
         >
-          Reset settings
+          {t("Reset settings")}
         </Button>
       </div>
       {error ? (

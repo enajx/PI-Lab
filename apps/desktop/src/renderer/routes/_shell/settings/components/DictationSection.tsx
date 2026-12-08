@@ -5,6 +5,7 @@ import { Copy, Lock, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { LOCAL_ONLY_STATEMENT } from "../../../../dictation/DictationPill"
 import { DownloadProgress } from "../../../../dictation/DownloadProgress"
+import { useTranslate } from "../../../../i18n/language"
 import { formatBinding, useShortcutBindings } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
 import { SelectField, SettingsSection } from "./SettingsControls"
@@ -35,6 +36,7 @@ const MICROPHONE_LABELS = {
  * the local dictation history.
  */
 export function DictationSection() {
+  const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -102,7 +104,7 @@ export function DictationSection() {
           <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span>{LOCAL_ONLY_STATEMENT}</span>
         </p>
-        {status.isPending ? <p className="px-4 py-3 text-sm">Checking dictation…</p> : null}
+        {status.isPending ? <p className="px-4 py-3 text-sm">{t("Checking dictation…")}</p> : null}
         {status.error ? (
           <p role="alert" className="px-4 py-3 text-destructive text-sm">
             {status.error.message}
@@ -110,7 +112,7 @@ export function DictationSection() {
         ) : null}
         {data && !data.engine.bundled ? (
           <p role="alert" className="px-4 py-3 text-destructive text-sm">
-            The dictation engine is not part of this build.
+            {t("The dictation engine is not part of this build.")}
           </p>
         ) : null}
         {data?.engine.error ? (
@@ -121,9 +123,11 @@ export function DictationSection() {
         {data ? (
           <>
             <div className="flex flex-col gap-1 px-4 py-3">
-              <h3 className="font-medium text-sm">Speech models</h3>
+              <h3 className="font-medium text-sm">{t("Speech models")}</h3>
               <p className="text-muted-foreground text-xs">
-                The model you need depends on how noisy your room is and how clearly you speak.
+                {t(
+                  "The model you need depends on how noisy your room is and how clearly you speak.",
+                )}
               </p>
               <ul className="mt-2 flex flex-col divide-y divide-border">
                 {data.models.map((model) => {
@@ -145,10 +149,10 @@ export function DictationSection() {
                           <span className="font-medium">{model.name}</span>
                           <span className="text-muted-foreground text-xs">{model.sizeLabel}</span>
                           {model.multilingual ? (
-                            <Badge variant="outline">Multilingual</Badge>
+                            <Badge variant="outline">{t("Multilingual")}</Badge>
                           ) : null}
-                          {model.recommended ? <Badge>Recommended</Badge> : null}
-                          {selected ? <Badge variant="secondary">In use</Badge> : null}
+                          {model.recommended ? <Badge>{t("Recommended")}</Badge> : null}
+                          {selected ? <Badge variant="secondary">{t("In use")}</Badge> : null}
                         </div>
                         {isDownloading ? (
                           <Button
@@ -158,7 +162,7 @@ export function DictationSection() {
                             disabled={cancelDownload.isPending}
                             onClick={() => cancelDownload.mutate()}
                           >
-                            Cancel
+                            {t("Cancel")}
                           </Button>
                         ) : model.installed ? (
                           <>
@@ -170,14 +174,14 @@ export function DictationSection() {
                                 disabled={select.isPending}
                                 onClick={() => select.mutate({ key: model.key })}
                               >
-                                Use
+                                {t("Use")}
                               </Button>
                             ) : null}
                             <Button
                               type="button"
                               size="sm"
                               variant="ghost"
-                              aria-label={`Delete ${model.name}`}
+                              aria-label={`${t("Delete")} ${model.name}`}
                               disabled={remove.isPending}
                               onClick={() => remove.mutate({ key: model.key })}
                             >
@@ -192,23 +196,26 @@ export function DictationSection() {
                             disabled={downloading || download.isPending}
                             onClick={() => download.mutate({ key: model.key })}
                           >
-                            Download
+                            {t("Download")}
                           </Button>
                         )}
                       </div>
                       {isDownloading && active ? (
                         <div className="flex items-center gap-3 text-muted-foreground text-xs">
-                          <DownloadProgress label={`${model.name} download`} percent={percent} />
+                          <DownloadProgress
+                            label={`${model.name} ${t("download")}`}
+                            percent={percent}
+                          />
                           <span className="tabular-nums">
                             {active.state === "verifying"
-                              ? "Checking the file…"
-                              : `${megabytes(active.receivedBytes)} of ${megabytes(active.totalBytes)} MB`}
+                              ? t("Checking the file…")
+                              : `${megabytes(active.receivedBytes)} ${t("of")} ${megabytes(active.totalBytes)} MB`}
                           </span>
                         </div>
                       ) : null}
                       {active?.modelKey === model.key && active.state === "failed" ? (
                         <p role="alert" className="text-destructive text-xs">
-                          Download failed: {active.error}
+                          {t("Download failed:")} {active.error}
                         </p>
                       ) : null}
                     </li>
@@ -240,9 +247,9 @@ export function DictationSection() {
             />
             <div className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
               <div className="flex flex-col">
-                <span>Shortcut</span>
+                <span>{t("Shortcut")}</span>
                 <span className="text-muted-foreground text-xs">
-                  Press to start. Press again, Enter or Space to stop. Esc cancels.
+                  {t("Press to start. Press again, Enter or Space to stop. Esc cancels.")}
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -257,15 +264,15 @@ export function DictationSection() {
                     void navigate({ to: "/settings", search: { section: "shortcuts" } })
                   }
                 >
-                  Change in Shortcuts
+                  {t("Change in Shortcuts")}
                 </Button>
               </div>
             </div>
             <div className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
               <div className="flex flex-col">
-                <span>Microphone</span>
+                <span>{t("Microphone")}</span>
                 <span data-testid="dictation-microphone" className="text-muted-foreground text-xs">
-                  {MICROPHONE_LABELS[data.microphone]}
+                  {t(MICROPHONE_LABELS[data.microphone])}
                 </span>
               </div>
               {data.microphone === "not-determined" ? (
@@ -276,7 +283,7 @@ export function DictationSection() {
                   disabled={requestMicrophone.isPending}
                   onClick={() => requestMicrophone.mutate()}
                 >
-                  Allow microphone
+                  {t("Allow microphone")}
                 </Button>
               ) : data.microphone !== "granted" ? (
                 <Button
@@ -285,7 +292,7 @@ export function DictationSection() {
                   variant="outline"
                   onClick={() => openMicrophoneSettings.mutate()}
                 >
-                  Open System Settings
+                  {t("Open System Settings")}
                 </Button>
               ) : null}
             </div>
@@ -307,6 +314,7 @@ const HISTORY_PREVIEW = 3
 
 /** Past transcriptions: search, copy and delete each, or clear them all. */
 function DictationHistory() {
+  const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const [query, setQuery] = useState("")
@@ -343,7 +351,9 @@ function DictationHistory() {
         window.setTimeout(() => setCopied((current) => (current === id ? null : current)), 1200)
       },
       (error: unknown) =>
-        setCopyError(`Could not copy: ${error instanceof Error ? error.message : String(error)}`),
+        setCopyError(
+          `${t("Could not copy:")} ${error instanceof Error ? error.message : String(error)}`,
+        ),
     )
   }
 
@@ -356,15 +366,15 @@ function DictationHistory() {
       <div className="flex items-center gap-2 px-4 py-3">
         <input
           type="search"
-          aria-label="Search dictation history"
-          placeholder="Search…"
+          aria-label={t("Search dictation history")}
+          placeholder={t("Search…")}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm outline-none"
         />
         {confirmClear ? (
           <>
-            <span className="text-xs">Delete all dictation history?</span>
+            <span className="text-xs">{t("Delete all dictation history?")}</span>
             <Button
               type="button"
               size="sm"
@@ -372,10 +382,10 @@ function DictationHistory() {
               disabled={clear.isPending}
               onClick={() => clear.mutate()}
             >
-              Delete all
+              {t("Delete all")}
             </Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmClear(false)}>
-              Cancel
+              {t("Cancel")}
             </Button>
           </>
         ) : (
@@ -386,7 +396,7 @@ function DictationHistory() {
             disabled={entries.length === 0 && trimmed === ""}
             onClick={() => setConfirmClear(true)}
           >
-            Clear all
+            {t("Clear all")}
           </Button>
         )}
       </div>
@@ -407,7 +417,7 @@ function DictationHistory() {
       ) : null}
       {history.data && entries.length === 0 ? (
         <p className="px-4 py-3 text-muted-foreground text-sm">
-          {trimmed === "" ? "No dictations yet." : "No matching dictations."}
+          {trimmed === "" ? t("No dictations yet.") : t("No matching dictations.")}
         </p>
       ) : null}
       <div
@@ -431,16 +441,16 @@ function DictationHistory() {
               type="button"
               size="sm"
               variant="ghost"
-              aria-label="Copy"
+              aria-label={t("Copy")}
               onClick={() => copy(entry.id, entry.text)}
             >
-              {copied === entry.id ? "Copied" : <Copy className="size-3.5" aria-hidden />}
+              {copied === entry.id ? t("Copied") : <Copy className="size-3.5" aria-hidden />}
             </Button>
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              aria-label="Delete"
+              aria-label={t("Delete")}
               disabled={remove.isPending}
               onClick={() => remove.mutate({ id: entry.id })}
             >
@@ -452,7 +462,7 @@ function DictationHistory() {
       {entries.length > HISTORY_PREVIEW ? (
         <div className="px-4 py-2">
           <Button type="button" size="sm" variant="ghost" onClick={() => setShowAll(!showAll)}>
-            {showAll ? "Show fewer" : `Show all ${entries.length}`}
+            {showAll ? t("Show fewer") : `${t("Show all")} ${entries.length}`}
           </Button>
         </div>
       ) : null}
