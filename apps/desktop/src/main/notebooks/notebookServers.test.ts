@@ -135,16 +135,21 @@ describe("NotebookServers", () => {
     expect(await readFile(marker, "utf8")).toContain(`stop:${pid}`)
   })
 
-  test("a server that printed its URL but never answered fails at the timeout and is stopped", async () => {
+  // The start timeout counts from the spawn, so it must leave the stand-in time to
+  // start and print its URL: under load a node start can take over a second, and a
+  // 1 s timeout then stopped it before it wrote its marker (ENOENT).
+  test("a server that printed its URL but never answered fails at the timeout and is stopped", {
+    timeout: 15_000,
+  }, async () => {
     const quick = new NotebookServers(
       { start: PORT_BASE + 20, end: PORT_BASE + 29 },
-      1_000,
+      4_000,
       null,
       async () => {},
     )
     await expect(
       startJupyterOn(quick, "silent", { PI_LAB_TEST_NOTEBOOK_LISTEN_DELAY_MS: "20000" }),
-    ).rejects.toThrow("did not start within 1 seconds")
+    ).rejects.toThrow("printed its address but did not start within 4 seconds")
     const pid = await markedPid("launch:")
     await expect.poll(() => alive(pid)).toBe(false)
     expect(quick.urlOf("silent")).toBeNull()
@@ -163,10 +168,11 @@ describe("NotebookServers", () => {
     const starting = startJupyter("before-reload", {})
     await servers.stopAll()
     await expect(starting).rejects.toThrow("closed")
-    await new Promise((resolveWait) => setTimeout(resolveWait, 500))
-    expect(await markerText()).not.toContain("launch:")
     const started = await startJupyter("after-reload", {})
     expect(servers.urlOf("after-reload")).toBe(started.url)
+    // A rejected start spawns nothing afterwards, so only the later server launched.
+    const launches = (await markerText()).split("\n").filter((line) => line.startsWith("launch:"))
+    expect(launches).toEqual([`launch:${await startedPid()}`])
   })
 
   test("the window's reload, renderer crash and close stop every server; a frame navigation does not", async () => {
