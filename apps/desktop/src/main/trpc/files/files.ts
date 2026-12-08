@@ -15,6 +15,8 @@ import {
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
+import { fileWriteResultSchema } from "../../../shared/clientApi"
+import type { AppContext } from "../context"
 import { publicProcedure, router } from "../trpc"
 import { workspaceWorkingDir } from "../workspaces/workspaces"
 
@@ -47,6 +49,12 @@ const readInput = z.object({
 
 const writeInput = readInput.extend({
   content: z.string(),
+  /**
+   * The version the client opened (from `read`, `stat` or the last save). The
+   * write is refused with a `conflict` when the file on disk differs. `null`
+   * writes without a check: a new file, or the user chose Overwrite.
+   */
+  expected: z.object({ mtimeMs: z.number(), size: z.number() }).nullable(),
 })
 
 /**
@@ -76,6 +84,9 @@ const searchInput = z.object({
   /** Cap on returned hits (the palette only shows a handful). */
   limit: z.number().int().positive().max(200).default(50),
 })
+
+/** What `files.write` returns: saved, or a conflict with the version on disk now. */
+export type FileWriteResult = z.infer<typeof fileWriteResultSchema>
 
 /** Typed bounded editor read, with no content on rejected outcomes. */
 export type FileReadResult = TextSnapshot
@@ -109,7 +120,7 @@ export interface FileSearchResult {
 }
 
 /** Fetch a workspace row or throw a clean NOT_FOUND. */
-function requireWorkspace(db: PiLabDatabase, workspaceId: string): Workspace {
+export function requireWorkspace(db: PiLabDatabase, workspaceId: string): Workspace {
   const row = db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).get()
   if (!row) {
     throw new TRPCError({ code: "NOT_FOUND", message: `No workspace ${workspaceId}` })
@@ -168,41 +179,45 @@ export const filesRouter = router({
 
   /**
    * Write a text file inside the workspace's working dir, creating parent
-   * directories as needed (the built-in editor's save path). Returns the byte
-   * length written so callers can confirm the round-trip.
+   * directories as needed (the built-in editor's save path). With `expected`,
+   * the file is written only if its fingerprint (mtime and size) still matches
+   * the version the client opened; otherwise nothing is written and the result
+   * is a `conflict` carrying the version on disk now, so the client keeps its
+   * text and shows the conflict.
    */
   write: publicProcedure
     .input(writeInput)
-    .mutation(
-      async ({
-        ctx,
-        input,
-      }): Promise<{ bytes: number; baseline: FileStat; matchesWrittenContent: boolean }> => {
-        const workspace = requireWorkspace(ctx.db, input.workspaceId)
-        const dir = workspaceWorkingDir(ctx.db, workspace)
-        const target = resolveInsideDir(dir, input.relPath)
-        await writeTextFile(target, input.content)
-        const verified = await verifyWrittenText(target, input.content)
-        return {
-          bytes: Buffer.byteLength(input.content, "utf8"),
-          ...verified,
-        }
-      },
-    ),
+    .output(fileWriteResultSchema)
+    .mutation(async ({ ctx, input }): Promise<FileWriteResult> => {
+      const workspace = requireWorkspace(ctx.db, input.workspaceId)
+      const dir = workspaceWorkingDir(ctx.db, workspace)
+      const target = resolveInsideDir(dir, input.relPath)
+      if (input.expected) {
+        const actual = await statFile(target)
+        // A missing file has mtime and size 0, so a file opened as missing matches only while it stays missing.
+        if (actual.mtimeMs !== input.expected.mtimeMs || actual.size !== input.expected.size)
+          return { status: "conflict", baseline: actual }
+      }
+      await writeTextFile(target, input.content)
+      const verified = await verifyWrittenText(target, input.content)
+      return {
+        status: "saved",
+        bytes: Buffer.byteLength(input.content, "utf8"),
+        ...verified,
+      }
+    }),
 
-  /** Reveal only existing files whose real path stays inside this workspace. */
+  /**
+   * Reveal only existing files whose real path stays inside this workspace.
+   * Served by the desktop app, which asks {@link revealTarget} for the path.
+   */
   reveal: publicProcedure.input(readInput).mutation(async ({ ctx, input }): Promise<void> => {
-    const workspace = requireWorkspace(ctx.db, input.workspaceId)
-    const base = await realpath(workspaceWorkingDir(ctx.db, workspace))
-    const target = await realpath(resolveInsideDir(base, input.relPath))
-    const rel = relative(base, target)
-    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
-      throw new TRPCError({
-        code: "FORBIDDEN",
-        message: "Cannot reveal a path outside the workspace",
-      })
-    await ctx.revealPath(target)
+    await ctx.revealPath(await revealTarget(ctx, input))
   }),
+  /** The checked absolute path {@link reveal} shows in Finder. */
+  revealTarget: publicProcedure
+    .input(readInput)
+    .query(({ ctx, input }): Promise<string> => revealTarget(ctx, input)),
 
   /**
    * Fingerprint a file (mtime + size) without reading its bytes. The editor
@@ -304,13 +319,14 @@ export const filesRouter = router({
       }
     }),
 
-  /** Write an entry's absolute or working-dir-relative path to the OS clipboard. */
+  /** Write an entry's absolute or working-dir-relative path to the clipboard (desktop app). */
   copyPath: publicProcedure.input(copyPathInput).mutation(async ({ ctx, input }): Promise<void> => {
-    const workspace = requireWorkspace(ctx.db, input.workspaceId)
-    const base = resolve(workspaceWorkingDir(ctx.db, workspace))
-    const target = resolveInsideDir(base, input.relPath)
-    ctx.writeClipboard(input.form === "absolute" ? target : toRelPosix(base, target))
+    ctx.writeClipboard(copyPathText(ctx, input))
   }),
+  /** The text {@link copyPath} puts on the clipboard. */
+  copyPathText: publicProcedure
+    .input(copyPathInput)
+    .query(({ ctx, input }): string => copyPathText(ctx, input)),
 
   /**
    * List one directory's immediate children for a lazy file tree. The root is
@@ -482,4 +498,29 @@ function nodeErrorCode(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null || !("code" in error)) return undefined
   const code = (error as { code?: unknown }).code
   return typeof code === "string" ? code : undefined
+}
+
+/** Resolve an existing workspace entry (Reveal in Finder, Download); refuses paths outside the workspace. */
+export async function revealTarget(
+  ctx: AppContext,
+  input: z.infer<typeof readInput>,
+): Promise<string> {
+  const workspace = requireWorkspace(ctx.db, input.workspaceId)
+  const base = await realpath(workspaceWorkingDir(ctx.db, workspace))
+  const target = await realpath(resolveInsideDir(base, input.relPath))
+  const rel = relative(base, target)
+  if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Cannot reveal a path outside the workspace",
+    })
+  return target
+}
+
+/** An entry's absolute or working-dir-relative path, for Copy Path. */
+function copyPathText(ctx: AppContext, input: z.infer<typeof copyPathInput>): string {
+  const workspace = requireWorkspace(ctx.db, input.workspaceId)
+  const base = resolve(workspaceWorkingDir(ctx.db, workspace))
+  const target = resolveInsideDir(base, input.relPath)
+  return input.form === "absolute" ? target : toRelPosix(base, target)
 }

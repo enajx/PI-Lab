@@ -87,7 +87,7 @@ test("Restart to Update keeps the same agent terminal and a shell across a real 
     const [original] = (await client.list()).filter((session) => session.alive)
     expect(original?.pid).toBeGreaterThan(0)
     if (!original) throw new Error("Agent terminal did not start")
-    await client.attach(original.id)
+    await client.attach(original.id, null)
     let outputEvents = 0
     client.on("data", (event) => {
       if (event.sessionId === original.id) outputEvents += 1
@@ -128,7 +128,7 @@ test("Restart to Update keeps the same agent terminal and a shell across a real 
     })
     await client.kill(shell.id, "SIGKILL")
   } finally {
-    // A quit the app did not start asks while the agent runs; choose Quit and stop.
+    // A quit the app did not start asks while the agent runs; choose Quit.
     await app
       ?.evaluate(({ dialog }) => {
         dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false })

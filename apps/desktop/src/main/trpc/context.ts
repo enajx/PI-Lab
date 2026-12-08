@@ -1,6 +1,7 @@
 import type { PiLabDatabase } from "@pi-lab/local-db"
 import type { DaemonClient } from "@pi-lab/pty-daemon"
 import { BUILTIN_AGENTS, type TerminalAgent } from "@pi-lab/shared"
+import type { ServerControlPort } from "../../server/controlRouter"
 import type { ActivityMonitorPort } from "../activity"
 import type { ActivityStatusFeed } from "../activity/statusFeed"
 import {
@@ -19,7 +20,7 @@ import type { DictationService } from "../dictation/service"
 import type { PiLabChannel } from "../identity/channel"
 import { liveSshExec, type SshExec } from "../lib/ssh-config"
 import type { NotebookServerPort } from "../notebooks/notebookServers"
-import type { NotificationBrokers, NotificationService } from "../notifications"
+import type { NotificationBrokers, NotificationSink } from "../notifications"
 import {
   livePythonEnvironmentDiscoverer,
   livePythonRuntimeResolver,
@@ -31,6 +32,7 @@ import { liveSetupProbe, type SetupProbe } from "../setup/probe"
 import type { ThumbnailImageProcessor } from "./projects/thumbnailImage"
 import type { AnalysisInteractivePort } from "./science/analysis/interactive"
 import type { AnalysisPreviewPort } from "./science/analysis/previewWorker"
+import type { ConnectionFlow } from "./terminal/outputFlow"
 
 /**
  * Dependencies for the main-process router are injected so callers can run
@@ -83,9 +85,29 @@ export interface AppContext {
   notifications: NotificationBrokers
   activityStatus: Pick<ActivityStatusFeed, "subscribe" | "projectsChanged">
   activityMonitor: ActivityMonitorPort
-  notificationService: NotificationService
+  notificationService: NotificationSink
   caffeine: CaffeineControllerPort
   thumbnailImageProcessor: ThumbnailImageProcessor
+  /** Server process services; absent in router tests that do not need them. */
+  server?: ServerControlPort
+  /**
+   * The client connection this call came over: present for WebSocket clients,
+   * absent for in-process callers. Terminal output stops when its send queue
+   * passes a limit (see `terminal.output`).
+   */
+  connection?: ClientConnection
+}
+
+/** One client's WebSocket, as the routers see it. */
+export interface ClientConnection {
+  /** The device whose token opened this WebSocket (see server/devices.ts). */
+  deviceId: string
+  /** Bytes queued to send to this client and not yet written to the network. */
+  queuedBytes: () => number
+  /** The server stopped terminal output to this client because its queue was over the limit. */
+  sentBehind: () => void
+  /** Terminal output flow control for this connection (one per WebSocket). */
+  outputFlow: ConnectionFlow
 }
 
 /**
@@ -212,6 +234,33 @@ export const TEST_MERGE_AGENT: TerminalAgent = {
 }
 
 /**
+ * A test-only routine agent: its one-shot run writes `ROUTINE_RAN.txt` in its
+ * working folder, so a test can see that a routine ran while no client was on.
+ */
+export const TEST_ROUTINE_AGENT: TerminalAgent = {
+  id: "test-routine",
+  label: "Test Routine",
+  command: process.execPath,
+  detect: "node",
+  env: { ELECTRON_RUN_AS_NODE: "1" },
+  defaultArgs: ["-e", "process.stdout.write('ROUTINE-AGENT\\n')"],
+  oneShotArgs: [
+    "-e",
+    "require('fs').writeFileSync('ROUTINE_RAN.txt', 'routine ran\\n');process.stdout.write('done\\n')",
+  ],
+}
+
+/** A test-only agent that prints, stays alive for a few seconds, then exits. */
+export const TEST_EXIT_LATER_AGENT: TerminalAgent = {
+  id: "test-exit-later",
+  label: "Test Exit Later",
+  command: process.execPath,
+  detect: "node",
+  env: { ELECTRON_RUN_AS_NODE: "1" },
+  defaultArgs: ["-e", "process.stdout.write('EXIT-LATER\\n');setTimeout(()=>process.exit(3),6000)"],
+}
+
+/**
  * Build the launchable agent catalog for an app instance. In test mode the
  * deterministic {@link TEST_AGENT} is appended so the E2E has an assertable agent
  * to launch; in normal use it's just the built-ins.
@@ -225,6 +274,8 @@ export function buildAgentCatalog(testMode: boolean): readonly TerminalAgent[] {
         TEST_WAITING_AGENT,
         TEST_PLAN_AGENT,
         TEST_MERGE_AGENT,
+        TEST_ROUTINE_AGENT,
+        TEST_EXIT_LATER_AGENT,
       ]
     : BUILTIN_AGENTS
 }

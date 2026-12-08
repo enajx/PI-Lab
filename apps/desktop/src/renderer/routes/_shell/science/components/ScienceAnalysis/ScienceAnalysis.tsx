@@ -36,6 +36,7 @@ import { ProjectWorkflowControl } from "../../../../../components/ProjectWorkflo
 import type { TreeMenuState } from "../../../../../Editor/components/FileTree/FileTreeManage"
 import { FILE_DRAG_TYPE } from "../../../../../Editor/fileDrag"
 import { useTranslate } from "../../../../../i18n/language"
+import { useMachineScope } from "../../../../../machines/machines"
 import {
   ANALYSIS_FILES_MAX_WIDTH,
   ANALYSIS_FILES_MIN_WIDTH,
@@ -50,6 +51,7 @@ import {
 import { QuickFind, type QuickFindItem } from "../../../../../QuickFind"
 import { KEEPS_ESCAPE, OPEN_OVERLAY } from "../../../../../shortcuts/keyGuards"
 import { eventMatchesShortcut } from "../../../../../shortcuts/shortcuts"
+import { withLaunchId } from "../../../../../trpc/launch"
 import { useTRPC } from "../../../../../trpc/react"
 import { useReportViewProject } from "../../../components/StatusBar/viewProjectStore"
 import { CentralTab } from "../../../projects/components/CentralPanel/CentralPanel"
@@ -153,10 +155,17 @@ export function ScienceAnalysis({
 
   const [savedProjectId, setSavedProjectId] = useCurrentProject()
   const navigate = useNavigate()
+  // A project of another machine: the address keeps its machine.
+  const machineId = useMachineScope()?.machineId ?? null
+  const machineSearch = machineId ? { machineId } : {}
   // The picker makes the choice current and replaces the address.
   const chooseProject = (projectId: string): void => {
     setSavedProjectId(projectId)
-    void navigate({ to: "/science/analysis", search: { projectId }, replace: true })
+    void navigate({
+      to: "/science/analysis",
+      search: { ...machineSearch, projectId },
+      replace: true,
+    })
   }
   // A project given in the address wins and becomes the current one.
   useEffect(() => {
@@ -240,37 +249,41 @@ export function ScienceAnalysis({
   // opens a terminal agent by default. When it is set to "Terminal", the project's
   // agent still starts, since a skill needs an agent to run it.
   const analyzeExperiments = useMutation(
-    trpc.sessions.startAnalyzeExperiments.mutationOptions({
-      onSuccess: (result, input) =>
-        setSessionRequest({
-          projectId: input.projectId,
-          pane: {
-            kind: "agent",
-            sessionId: result.sessionId,
-            label: t("Analyze experiments"),
-            wsKind: result.kind,
-            launch: { type: "agent", agentId: result.agentId, workspaceMode: "policy" },
-          },
-        }),
-      onError: (cause) => setShortcutError(cause.message),
-    }),
+    withLaunchId(
+      trpc.sessions.startAnalyzeExperiments.mutationOptions({
+        onSuccess: (result, input) =>
+          setSessionRequest({
+            projectId: input.projectId,
+            pane: {
+              kind: "agent",
+              sessionId: result.sessionId,
+              label: t("Analyze experiments"),
+              wsKind: result.kind,
+              launch: { type: "agent", agentId: result.agentId, workspaceMode: "policy" },
+            },
+          }),
+        onError: (cause) => setShortcutError(cause.message),
+      }),
+    ),
   )
   // Report starts the project's agent with the report skill named in Settings.
   const report = useMutation(
-    trpc.sessions.startReport.mutationOptions({
-      onSuccess: (result, input) =>
-        setSessionRequest({
-          projectId: input.projectId,
-          pane: {
-            kind: "agent",
-            sessionId: result.sessionId,
-            label: t("Report"),
-            wsKind: result.kind,
-            launch: { type: "agent", agentId: result.agentId, workspaceMode: "policy" },
-          },
-        }),
-      onError: (cause) => setShortcutError(cause.message),
-    }),
+    withLaunchId(
+      trpc.sessions.startReport.mutationOptions({
+        onSuccess: (result, input) =>
+          setSessionRequest({
+            projectId: input.projectId,
+            pane: {
+              kind: "agent",
+              sessionId: result.sessionId,
+              label: t("Report"),
+              wsKind: result.kind,
+              launch: { type: "agent", agentId: result.agentId, workspaceMode: "policy" },
+            },
+          }),
+        onError: (cause) => setShortcutError(cause.message),
+      }),
+    ),
   )
   // The default results folder from Settings; an empty field means the built-in default.
   const [defaultResultsFolderSetting] = useDefaultResultsFolder()

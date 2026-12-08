@@ -4,11 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { HeaderShortcuts } from "../../../../../components/HeaderShortcuts/HeaderShortcuts"
 import { ProjectMarkdownChoice } from "../../../../../components/ProjectMarkdownChoice"
 import { useTranslate } from "../../../../../i18n/language"
+import { useMachineScope } from "../../../../../machines/machines"
+import { projectRoute } from "../../../../../machines/projectRoute"
 import {
   readDefaultAgentId,
   useSciencePanelWidth,
   useTasksProject,
 } from "../../../../../preferences/preferences"
+import { withLaunchId } from "../../../../../trpc/launch"
 import { useTRPC } from "../../../../../trpc/react"
 import { useReportViewProject } from "../../../components/StatusBar/viewProjectStore"
 import { setPendingTaskSession } from "../../../projects/-pendingTaskSession"
@@ -52,12 +55,15 @@ export function ScienceTasks({
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [savedProjectId, setSavedProjectId] = useTasksProject()
+  // A project of another machine: the address keeps its machine.
+  const machineId = useMachineScope()?.machineId ?? null
+  const machineSearch = machineId ? { machineId } : {}
   // The picker makes the choice current and replaces the address ("" = All projects).
   const chooseProject = (projectId: string): void => {
     setSavedProjectId(projectId)
     void navigate({
       to: "/science/tasks",
-      search: projectId ? { projectId } : {},
+      search: projectId ? { ...machineSearch, projectId } : machineSearch,
       replace: true,
     })
   }
@@ -84,7 +90,7 @@ export function ScienceTasks({
   const updateTask = useMutation(trpc.science.tasks.update.mutationOptions(mutationOptions))
   const deleteTask = useMutation(trpc.science.tasks.delete.mutationOptions(mutationOptions))
   const moveTask = useMutation(trpc.science.tasks.move.mutationOptions(mutationOptions))
-  const startSession = useMutation(trpc.sessions.start.mutationOptions())
+  const startSession = useMutation(withLaunchId(trpc.sessions.start.mutationOptions()))
   // A skill session a top bar button started, until the session panel opens it.
   const [sessionRequest, setSessionRequest] = useState<ScienceSessionRequest | null>(null)
   const clearSessionRequest = useCallback(() => setSessionRequest(null), [])
@@ -218,7 +224,7 @@ export function ScienceTasks({
       wsKind: result.kind,
       launch: { type: "agent", agentId, workspaceMode: "main" },
     })
-    await navigate({ to: "/projects/$projectId", params: { projectId: task.projectId } })
+    await navigate(projectRoute(machineId, task.projectId))
   }
 
   return (

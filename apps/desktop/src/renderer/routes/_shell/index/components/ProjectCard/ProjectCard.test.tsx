@@ -1,4 +1,5 @@
 import type { Project, ProjectMetadata } from "@pi-lab/local-db"
+import type { ProjectCardButton } from "@pi-lab/local-db/editor-settings"
 import { QueryClient } from "@tanstack/react-query"
 import {
   createMemoryHistory,
@@ -19,9 +20,10 @@ import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fak
 // StrictMode-wrapped render (see test/render.tsx): reproduces the dev build's
 // effect double-invoke so mount effects run as they do in the app.
 import { act, fireEvent, render, screen, waitFor, within } from "../../../../../test/render"
+import { useProjectCardButtons } from "../../../../../trpc/useProjectCardButtons"
 import { ProjectActivityProvider } from "../../../-ProjectActivity"
 import { readPendingLaunch } from "../../../projects/-pendingLaunch"
-import { ProjectCard } from "./ProjectCard"
+import { type CardMachine, ProjectCard } from "./ProjectCard"
 
 /** Card behavior through renderer providers and a fake IPC client. */
 function project(overrides: Partial<Project> & Pick<Project, "id" | "name">): Project {
@@ -62,11 +64,31 @@ const ALL_CARD_BUTTONS = {
 }
 
 function renderCard(p: Project, handlers: FakeHandlers = {}) {
-  return renderCardIn(p, handlers, (card) => card)
+  return renderCardIn(p, handlers, (card) => card, null, null)
 }
 
-/** Render the card through `wrap`, e.g. inside a dashboard CardGrid. */
-function renderCardIn(p: Project, handlers: FakeHandlers, wrap: (card: ReactNode) => ReactNode) {
+/** The card as the Dashboard renders it: the chosen buttons come from this Mac's settings (`buttons` forces them). */
+function CardWithSettings({
+  project,
+  machine,
+  buttons,
+}: {
+  project: Parameters<typeof ProjectCard>[0]["project"]
+  machine: CardMachine | null
+  buttons: ReadonlySet<ProjectCardButton> | null
+}) {
+  const [fromSettings] = useProjectCardButtons()
+  return <ProjectCard project={project} machine={machine} shownButtons={buttons ?? fromSettings} />
+}
+
+/** Render the card through `wrap`, e.g. inside a dashboard CardGrid; `machine` null is this Mac. */
+function renderCardIn(
+  p: Project,
+  handlers: FakeHandlers,
+  wrap: (card: ReactNode) => ReactNode,
+  machine: CardMachine | null,
+  buttons: ReadonlySet<ProjectCardButton> | null,
+) {
   const { thumbnail, ...fields } = p
   const summary = { ...fields, hasThumbnail: thumbnail !== null }
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -88,7 +110,8 @@ function renderCardIn(p: Project, handlers: FakeHandlers, wrap: (card: ReactNode
   const indexRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
-    component: () => wrap(<ProjectCard project={summary} />),
+    component: () =>
+      wrap(<CardWithSettings project={summary} machine={machine} buttons={buttons} />),
   })
   const projectRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -169,13 +192,19 @@ const FULL_METADATA: ProjectMetadata = {
 describe("ProjectCard thumbnail", () => {
   test("the thumbnail height follows the shared card height scale", async () => {
     const renderInGrid = () =>
-      renderCardIn(project({ id: "p1", name: "Tall" }), {}, (card) => (
-        <CardGrid surface="dashboard" cardIds={["p1"]}>
-          <ResizableCardGridItem cardId="p1" label="Tall">
-            {card}
-          </ResizableCardGridItem>
-        </CardGrid>
-      ))
+      renderCardIn(
+        project({ id: "p1", name: "Tall" }),
+        {},
+        (card) => (
+          <CardGrid surface="dashboard" cardIds={["p1"]}>
+            <ResizableCardGridItem cardId="p1" label="Tall">
+              {card}
+            </ResizableCardGridItem>
+          </CardGrid>
+        ),
+        null,
+        null,
+      )
     const first = renderInGrid()
     const baseHeight = Number.parseFloat(
       (await screen.findByTestId("project-card-image")).style.height,
@@ -880,5 +909,70 @@ describe("ProjectCard buttons setting", () => {
     const item = await screen.findByTestId("project-card-menu-auto-research")
     await waitFor(() => expect((item as HTMLButtonElement).disabled).toBe(true))
     expect(item.getAttribute("title")).toContain("Initialize Git")
+  })
+})
+
+const OFFLINE_MACHINE: CardMachine = { machineId: "m1", name: "Lab server", offline: true }
+
+/** A remote card of a disconnected machine (shown from the cached list) writes nothing to its server. */
+test("a remote card of an offline machine does not store a default gradient", async () => {
+  const calls: unknown[] = []
+  renderCardIn(
+    project({ id: "p9", name: "Remote", gradient: null }),
+    {
+      "projects.setGradient": (input) => {
+        calls.push(input)
+        return null
+      },
+    },
+    (card) => card,
+    OFFLINE_MACHINE,
+    null,
+  )
+  await screen.findByTestId("project-card-body")
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(calls).toEqual([])
+})
+
+/** The paper folder picker runs on the machine's server (another host), so a remote card's Edit project has none. */
+test("Edit project on a remote card has no paper folder picker", async () => {
+  renderCardIn(
+    project({ id: "p10", name: "Remote" }),
+    {
+      "paper.get": () => ({
+        paper: null,
+        workspaceId: null,
+        rootRelPath: null,
+        autoDetect: true,
+      }),
+    },
+    (card) => card,
+    { machineId: "m1", name: "Lab server", offline: false },
+    null,
+  )
+  fireEvent.contextMenu(await screen.findByTestId("project-card-body"))
+  fireEvent.click(screen.getByTestId("project-card-menu-edit"))
+  await screen.findByTestId("edit-project-paper-folder")
+  expect(screen.queryByTestId("edit-project-paper-choose")).toBeNull()
+})
+
+/** The buttons are this Mac's setting. A remote card's own server holds that machine's setting and must not change them. */
+describe("remote card buttons", () => {
+  test("a remote card shows the buttons chosen on this Mac, not the setting stored on its machine", async () => {
+    // The card's own calls go to its machine, whose stored setting shows every button.
+    renderCardIn(
+      project({ id: "remote-buttons", name: "Remote", metadata: null }),
+      ALL_CARD_BUTTONS,
+      (card) => card,
+      { machineId: "m1", name: "Lab server", offline: false },
+      new Set<ProjectCardButton>(["tasks"]),
+    )
+    expect(await screen.findByTestId("project-card-tasks")).toBeTruthy()
+    expect(screen.queryByTestId("project-card-analysis")).toBeNull()
+    expect(screen.queryByTestId("project-card-latex")).toBeNull()
+    expect(screen.queryByTestId("project-card-auto-research")).toBeNull()
+    fireEvent.contextMenu(screen.getByTestId("project-card-body"))
+    const menu = screen.getByTestId("project-card-menu")
+    expect(within(menu).getByTestId("project-card-menu-auto-research")).toBeTruthy()
   })
 })
