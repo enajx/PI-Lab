@@ -582,3 +582,38 @@ it("the project order migration keeps every project and saves the most recently 
     upgraded.sqlite.close()
   }
 })
+
+describe("0036 settings editor default", () => {
+  it("keeps stored settings rows and gives new rows the full editor default", () => {
+    const before = join(dataDir, "before-editor-default")
+    cpSync(resolveMigrationsDir(), before, { recursive: true })
+    const journalPath = join(before, "meta", "_journal.json")
+    const journal = JSON.parse(readFileSync(journalPath, "utf8"))
+    journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx < 36)
+    writeFileSync(journalPath, JSON.stringify(journal))
+    const legacy = runMigrations(dbPath, before)
+    legacy.sqlite
+      .prepare(
+        `INSERT INTO settings (id, theme, editor_font_size, agent_presets, editor, zotero, updated_at)
+         VALUES (1, 'dark', 15, '[{"id":"x"}]', '{"vim":true,"papersFolder":"~/P"}', '{"userId":"7"}', 4321)`,
+      )
+      .run()
+    const stored = legacy.sqlite.prepare("SELECT * FROM settings").all()
+    legacy.sqlite.close()
+
+    const upgraded = runMigrations(dbPath)
+    try {
+      expect(upgraded.sqlite.prepare("SELECT * FROM settings").all()).toEqual(stored)
+      upgraded.sqlite.prepare("DELETE FROM settings").run()
+      upgraded.sqlite.prepare("INSERT INTO settings (id, updated_at) VALUES (1, 1)").run()
+      const row = upgraded.sqlite.prepare("SELECT editor FROM settings").get() as {
+        editor: string
+      }
+      expect(Object.keys(JSON.parse(row.editor))).toEqual(
+        expect.arrayContaining(["papersFolder", "reportSkill", "autoResearchSkill"]),
+      )
+    } finally {
+      upgraded.sqlite.close()
+    }
+  })
+})
