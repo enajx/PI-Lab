@@ -251,7 +251,7 @@ export async function startAgentSession(
       message: `${agent.label} is not available at ${candidate || "(no executable configured)"}. Configure its executable path in Settings → Agents & worktrees.`,
     })
   }
-  const keyEnvironment = apiKeyLaunchEnvironment(
+  const auth = apiKeyLaunchEnvironment(
     ctx.db,
     ctx.credentialCipher,
     agent,
@@ -310,7 +310,8 @@ export async function startAgentSession(
         command,
         args,
         cwd: dir,
-        env: { ...launchEnvironment, ...agent.env, ...keyEnvironment },
+        env: { ...launchEnvironment, ...agent.env, ...auth.set },
+        unsetEnv: auth.unset,
         cols: input.cols ?? 80,
         rows: input.rows ?? 24,
       })

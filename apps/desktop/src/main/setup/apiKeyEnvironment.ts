@@ -12,9 +12,37 @@ const API_KEY_VARIABLES: Readonly<Record<string, readonly string[]>> = {
 }
 
 /**
- * Extra environment for one agent launch. With "api-key" picked, the saved key
- * is decrypted and set in the provider's variables; otherwise nothing is added
- * and the CLI uses its own login. Picking "api-key" without a saved key fails
+ * Variables that make each provider CLI bill an API key or token instead of
+ * the signed-in subscription. Removed from the session with "Subscription".
+ */
+const CREDENTIAL_VARIABLES: Readonly<Record<string, readonly string[]>> = {
+  "claude-code": ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"],
+  codex: ["CODEX_API_KEY", "OPENAI_API_KEY"],
+  gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+}
+
+/** Environment changes for one agent launch: variables to set, names to remove. */
+export interface AuthEnvironment {
+  set: Record<string, string>
+  unset: string[]
+}
+
+/** The launch environment with the auth changes applied (for runs that get a full environment). */
+export function applyAuthEnvironment(
+  base: Record<string, string>,
+  auth: AuthEnvironment,
+): Record<string, string> {
+  const env = { ...base, ...auth.set }
+  for (const name of auth.unset) delete env[name]
+  return env
+}
+
+/**
+ * Environment changes for one agent launch. With "api-key" picked, the saved key
+ * is decrypted and set in the provider's variables. With "subscription",
+ * the provider's key and token variables are
+ * removed, so keys exported in the user's shell cannot take over the billing.
+ * With nothing picked the environment is left as it is. Picking "api-key" without a saved key fails
  * the launch instead of silently using the subscription.
  */
 export function apiKeyLaunchEnvironment(
@@ -22,8 +50,11 @@ export function apiKeyLaunchEnvironment(
   cipher: CredentialCipher,
   agent: { id: string; label: string },
   authMethod: "subscription" | "api-key" | undefined,
-): Record<string, string> {
-  if (authMethod !== "api-key") return {}
+): AuthEnvironment {
+  if (authMethod === "subscription") {
+    return { set: {}, unset: [...(CREDENTIAL_VARIABLES[agent.id] ?? [])] }
+  }
+  if (authMethod !== "api-key") return { set: {}, unset: [] }
   const variables = API_KEY_VARIABLES[agent.id]
   if (!variables) {
     throw new TRPCError({
@@ -43,5 +74,5 @@ export function apiKeyLaunchEnvironment(
     })
   }
   const key = cipher.decrypt(row.encryptedValue)
-  return Object.fromEntries(variables.map((name) => [name, key]))
+  return { set: Object.fromEntries(variables.map((name) => [name, key])), unset: [] }
 }

@@ -27,7 +27,7 @@ import { eq } from "drizzle-orm"
 import { z } from "zod"
 import { agentLaunchLifecycle } from "../../agents/launchLifecycle"
 import type { NonInteractiveProcessResult } from "../../automations/nonInteractiveRunner"
-import { apiKeyLaunchEnvironment } from "../../setup/apiKeyEnvironment"
+import { apiKeyLaunchEnvironment, applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import type { AppContext } from "../context"
 import { resolveWritableTemplateDir, seedWritableTemplate } from "../template"
 import { publicProcedure } from "../trpc"
@@ -337,16 +337,16 @@ export const planningProcedures = {
         code: "PRECONDITION_FAILED",
         message: `${agent.label} is not available`,
       })
-    const env = {
-      ...(await ctx.getAgentLaunchEnvironment()),
-      ...agent.env,
-      ...apiKeyLaunchEnvironment(
-        ctx.db,
-        ctx.credentialCipher,
-        agent,
-        getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id]?.authMethod,
-      ),
-    }
+    const auth = apiKeyLaunchEnvironment(
+      ctx.db,
+      ctx.credentialCipher,
+      agent,
+      getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id]?.authMethod,
+    )
+    const env = applyAuthEnvironment(
+      { ...(await ctx.getAgentLaunchEnvironment()), ...agent.env },
+      auth,
+    )
     const draftId = randomUUID()
     const stageDir = await makeStage(project, draftId, proposedAgents, originalResearch)
     // Interactive runs are rebuilt now that the folder they run in is known.
@@ -400,6 +400,7 @@ export const planningProcedures = {
             args,
             cwd: stageDir,
             env,
+            unsetEnv: auth.unset,
             cols: 80,
             rows: 24,
           })

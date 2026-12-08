@@ -66,6 +66,8 @@ export interface SpawnOptions {
   args?: string[]
   cwd?: string
   env?: Record<string, string>
+  /** Variable names removed after the inherited and given environments are merged. */
+  unsetEnv?: string[]
   cols?: number
   rows?: number
 }
@@ -145,12 +147,14 @@ class Session {
     const inheritedEnv = { ...process.env }
     delete inheritedEnv.ELECTRON_RUN_AS_NODE
     delete inheritedEnv.PI_LAB_SOCKET_PATH
+    const sessionEnv = { ...(inheritedEnv as Record<string, string>), ...options.env }
+    for (const name of options.unsetEnv ?? []) delete sessionEnv[name]
     this.pty = spawn(this.command, this.args, {
       name: "xterm-color",
       cols: this.cols,
       rows: this.rows,
       cwd: this.cwd,
-      env: { ...(inheritedEnv as Record<string, string>), ...options.env },
+      env: sessionEnv,
       // Raw bytes: offsets, retention and replay count PTY bytes, not decoded text.
       encoding: null,
     })

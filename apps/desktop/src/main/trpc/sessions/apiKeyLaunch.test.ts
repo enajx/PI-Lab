@@ -8,7 +8,7 @@ import { createHarness, type Harness } from "../testHarness"
  * argv, so no provider CLI or real key is needed (stubbed agents).
  */
 const PRINT_KEYS =
-  "process.stdout.write('KEYS:'+JSON.stringify({a:process.env.ANTHROPIC_API_KEY??null,c:process.env.CODEX_API_KEY??null,o:process.env.OPENAI_API_KEY??null,g:process.env.GEMINI_API_KEY??null,argv:process.argv.slice(1)})+':END');setInterval(()=>{},1000)"
+  "process.stdout.write('KEYS:'+JSON.stringify({a:process.env.ANTHROPIC_API_KEY??null,c:process.env.CODEX_API_KEY??null,o:process.env.OPENAI_API_KEY??null,g:process.env.GEMINI_API_KEY??null,argv:process.argv.slice(1),shell:Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(ANTHROPIC|OPENAI|CODEX_API|GEMINI|GOOGLE_API|CLAUDE_CODE_OAUTH)/.test(k)))})+':END');setInterval(()=>{},1000)"
 
 const agentWithId = (id: string): TerminalAgent => ({
   id,
@@ -21,13 +21,33 @@ const agentWithId = (id: string): TerminalAgent => ({
 let h: Harness
 let projectId: string
 
+/** Fake key and token values, as if exported from the user's shell. */
+const SHELL_KEYS: Record<string, string> = {
+  ANTHROPIC_API_KEY: "shell-anthropic",
+  ANTHROPIC_AUTH_TOKEN: "shell-auth-token",
+  CLAUDE_CODE_OAUTH_TOKEN: "shell-oauth-token",
+  CODEX_API_KEY: "shell-codex",
+  OPENAI_API_KEY: "shell-openai",
+  GEMINI_API_KEY: "shell-gemini",
+  GOOGLE_API_KEY: "shell-google",
+}
+const savedEnv: Record<string, string | undefined> = {}
+
 beforeEach(async () => {
+  for (const [name, value] of Object.entries(SHELL_KEYS)) {
+    savedEnv[name] = process.env[name]
+    process.env[name] = value
+  }
   h = await createHarness([agentWithId("claude-code"), agentWithId("codex"), agentWithId("gemini")])
   projectId = (await h.caller.projects.open({ path: h.repoDir })).id
 })
 
 afterEach(async () => {
   await h.dispose()
+  for (const [name, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
 })
 
 async function launchAndReadKeys(agentId: string): Promise<{
@@ -36,6 +56,7 @@ async function launchAndReadKeys(agentId: string): Promise<{
   o: string | null
   g: string | null
   argv: string[]
+  shell: Record<string, string>
 }> {
   const { sessionId } = await h.caller.sessions.start({ origin: "project", projectId, agentId })
   const chunks: string[] = []
@@ -101,4 +122,33 @@ test("API key picked but no key saved: the launch fails with a clear message", a
   await expect(
     h.caller.sessions.start({ origin: "project", projectId, agentId: "codex" }),
   ).rejects.toThrow(/no API key is saved/i)
+})
+
+test("Subscription picked: key and token variables from the shell are removed from the session", async () => {
+  await h.caller.settings.updateAgents({
+    launchDefaults: {
+      "claude-code": { authMethod: "subscription" },
+      codex: { authMethod: "subscription" },
+      gemini: { authMethod: "subscription" },
+    },
+  })
+  expect((await launchAndReadKeys("claude-code")).shell).toEqual({
+    // Other providers' variables are not touched by the Claude launch.
+    CODEX_API_KEY: "shell-codex",
+    OPENAI_API_KEY: "shell-openai",
+    GEMINI_API_KEY: "shell-gemini",
+    GOOGLE_API_KEY: "shell-google",
+  })
+  expect((await launchAndReadKeys("codex")).shell).not.toHaveProperty("OPENAI_API_KEY")
+  expect((await launchAndReadKeys("codex")).shell).not.toHaveProperty("CODEX_API_KEY")
+  const gemini = (await launchAndReadKeys("gemini")).shell
+  expect(gemini).not.toHaveProperty("GEMINI_API_KEY")
+  expect(gemini).not.toHaveProperty("GOOGLE_API_KEY")
+})
+
+test("Nothing picked: the shell's variables pass through unchanged", async () => {
+  expect((await launchAndReadKeys("claude-code")).shell).toMatchObject({
+    ANTHROPIC_API_KEY: "shell-anthropic",
+    CLAUDE_CODE_OAUTH_TOKEN: "shell-oauth-token",
+  })
 })
