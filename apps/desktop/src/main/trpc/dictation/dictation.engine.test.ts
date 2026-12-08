@@ -126,3 +126,45 @@ function silentWav(samples: number): Buffer {
   header.writeUInt32LE(data.length, 40)
   return Buffer.concat([header, data])
 }
+
+const phoneTitle = binary
+  ? "transcribes PCM sent in chunks from the phone, with the real engine"
+  : skipReason
+
+test.skipIf(!binary)(
+  phoneTitle,
+  async () => {
+    h = await createHarness([], {
+      git: false,
+      daemon: "lazy",
+      httpFetch: (...args) => fetch(...args),
+      dictationCatalog: DICTATION_MODELS,
+      dictationModelsDir: modelsDir,
+      dictationEngine: new WhisperServerEngine(
+        binary ?? "",
+        join(modelsDir, "..", "whisper-server.pid"),
+      ),
+    })
+    const caller = h.caller
+    const tiny = (await caller.dictation.status()).models.find((model) => model.key === "tiny.en")
+    if (!tiny?.installed)
+      throw new Error(`tiny.en is not cached in ${modelsDir}; run the first test first`)
+    await caller.dictation.selectModel({ key: "tiny.en" })
+    const wavPath = join(import.meta.dirname, "../../dictation/__fixtures__/hello-world.wav")
+    const pcm = readFileSync(wavPath).subarray(44)
+    const { streamId } = await caller.dictation.stream.start()
+    const half = Math.floor(pcm.length / 4) * 2
+    await caller.dictation.stream.append({
+      streamId,
+      seq: 0,
+      pcmBase64: pcm.subarray(0, half).toString("base64"),
+    })
+    const streamed = await caller.dictation.stream.finish({
+      streamId,
+      seq: 1,
+      pcmBase64: pcm.subarray(half).toString("base64"),
+    })
+    expect(streamed.text.toLowerCase()).toMatch(/hello,? world/)
+  },
+  120_000,
+)

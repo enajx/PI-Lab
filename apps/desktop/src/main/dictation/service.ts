@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { existsSync, statSync } from "node:fs"
 import { mkdir, open, readdir, rename, rm } from "node:fs/promises"
 import { join } from "node:path"
@@ -62,6 +62,22 @@ export interface DictationStatus {
   microphone: MicrophoneStatus
 }
 
+/** A transcription and the model that made it. */
+export interface Transcription {
+  text: string
+  modelKey: string
+}
+
+/** PCM a client is sending while the user speaks (see {@link DictationService.startStream}). */
+interface AudioStream {
+  chunks: Buffer[]
+  bytes: number
+  nextSeq: number
+  timer: NodeJS.Timeout
+  /** `Date.now()` at start. */
+  startedAt: number
+}
+
 export interface DictationServiceOptions {
   db: PiLabDatabase
   catalog: readonly DictationModel[]
@@ -87,8 +103,21 @@ interface DictationSettings {
 }
 
 const HISTORY_LIMIT = 100
+/** The largest WAV the engine is given. */
 const MAX_WAV_BYTES = 64 * 1024 * 1024
+/** The longest streamed recording the server takes: 10 minutes. */
+const MAX_RECORDING_SECONDS = 600
+/** 16 kHz mono 16-bit PCM. */
+const PCM_BYTES_PER_SECOND = 32_000
+/** 10 minutes of PCM: 19,200,000 bytes (about 18.3 MiB). */
+const MAX_STREAM_BYTES = MAX_RECORDING_SECONDS * PCM_BYTES_PER_SECOND
+/** Open streams at once: speech is one stream at a time per device, so a few devices fit. */
+const MAX_OPEN_STREAMS = 4
+const TOO_LONG = "The recording is longer than 10 minutes, the most dictation takes"
 const SETTINGS_ID = 1
+/** A stream with no new chunk for this long is dropped (the client went away). */
+const STREAM_IDLE_MS = 60_000
+const STREAM_GONE = "This recording is no longer on the server"
 
 /**
  * Model downloads, engine lifecycle, settings and history for local dictation.
@@ -103,6 +132,7 @@ export class DictationService {
     error: null,
   }
   private downloadAbort: AbortController | null = null
+  private streams = new Map<string, AudioStream>()
   private idleTimer: NodeJS.Timeout | null = null
   /** The startup cleanup; the engine waits for it so it never starts before the old one is killed. */
   private cleanup: Promise<void> = Promise.resolve()
@@ -253,9 +283,82 @@ export class DictationService {
    * renderer saves the text with {@link addHistory} once it uses it, so a cancelled
    * transcription leaves no history.
    */
-  async transcribe(wavBase64: string): Promise<{ text: string; modelKey: string }> {
+  async transcribe(wavBase64: string): Promise<Transcription> {
+    return this.transcribeWav(Buffer.from(wavBase64, "base64"))
+  }
+
+  /**
+   * Start receiving 16 kHz mono 16-bit PCM while the user speaks, so the audio is on the
+   * server when they stop. Also starts loading the model. Chunks come with
+   * {@link appendStream}; {@link finishStream} transcribes them.
+   */
+  startStream(): { streamId: string } {
+    this.requireReady()
+    if (this.streams.size >= MAX_OPEN_STREAMS)
+      throw new Error(
+        `${MAX_OPEN_STREAMS} recordings are already open on the server; finish or cancel one first`,
+      )
+    // A load failure is kept in the engine status and raised again by finish.
+    void this.prepare().catch(() => undefined)
+    const streamId = randomUUID()
+    this.streams.set(streamId, {
+      chunks: [],
+      bytes: 0,
+      nextSeq: 0,
+      timer: this.streamTimer(streamId),
+      startedAt: Date.now(),
+    })
+    return { streamId }
+  }
+
+  /** Add chunk `seq` (0, 1, 2, ...); a chunk out of order fails and drops the stream. */
+  appendStream(streamId: string, seq: number, pcm: Buffer): void {
+    const stream = this.streams.get(streamId)
+    if (!stream) throw new Error(STREAM_GONE)
+    if (seq !== stream.nextSeq) {
+      this.cancelStream(streamId)
+      throw new Error(
+        `Part of the recording was lost (expected part ${stream.nextSeq}, got ${seq})`,
+      )
+    }
+    // The idle timer restarts with each piece; the start time bounds a stream sent slowly.
+    const lifetimeMs = MAX_RECORDING_SECONDS * 1000 + STREAM_IDLE_MS
+    if (
+      stream.bytes + pcm.length > MAX_STREAM_BYTES ||
+      Date.now() - stream.startedAt > lifetimeMs
+    ) {
+      this.cancelStream(streamId)
+      throw new Error(TOO_LONG)
+    }
+    stream.chunks.push(pcm)
+    stream.bytes += pcm.length
+    stream.nextSeq += 1
+    clearTimeout(stream.timer)
+    stream.timer = this.streamTimer(streamId)
+  }
+
+  /** Add the last chunk (may be empty) and transcribe the whole stream; the stream is then gone. */
+  async finishStream(streamId: string, seq: number, pcm: Buffer): Promise<Transcription> {
+    this.appendStream(streamId, seq, pcm)
+    const stream = this.streams.get(streamId)
+    if (!stream) throw new Error(STREAM_GONE)
+    this.cancelStream(streamId)
+    return this.transcribeWav(pcm16kToWav(Buffer.concat(stream.chunks)))
+  }
+
+  cancelStream(streamId: string): void {
+    const stream = this.streams.get(streamId)
+    if (stream) clearTimeout(stream.timer)
+    this.streams.delete(streamId)
+  }
+
+  private streamTimer(streamId: string): NodeJS.Timeout {
+    return setTimeout(() => this.cancelStream(streamId), STREAM_IDLE_MS).unref()
+  }
+
+  /** Transcribe a WAV, loading the model first when it is not loaded. */
+  private async transcribeWav(wav: Buffer): Promise<Transcription> {
     const { engine, model } = this.requireReady()
-    const wav = Buffer.from(wavBase64, "base64")
     if (wav.length === 0) throw new Error("The recording is empty")
     if (wav.length > MAX_WAV_BYTES) throw new Error("The recording is too long to transcribe")
     this.touch()
@@ -269,7 +372,7 @@ export class DictationService {
         throw error
       })
     this.touch()
-    const text = raw.replaceAll("[BLANK_AUDIO]", "").trim()
+    const text = speechText(raw)
     if (!text) throw new Error("No speech was detected")
     return { text, modelKey: model.key }
   }
@@ -307,6 +410,7 @@ export class DictationService {
   /** Stop the engine and any download; called on app quit. */
   dispose(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer)
+    for (const streamId of [...this.streams.keys()]) this.cancelStream(streamId)
     this.downloadAbort?.abort()
     this.options.engine?.stop()
   }
@@ -432,6 +536,23 @@ export class DictationService {
   }
 }
 
+/** A line made only of bracketed or parenthesised markers, e.g. "[ Silence ]" or "[MUSIC] (wind)". */
+const MARKER_LINE = /^\s*(?:(?:\[[^[\]]*\]|\([^()]*\))\s*)+$/
+
+/**
+ * The spoken text of a Whisper result, without its non-speech markers ("[ Silence ]",
+ * "[BLANK_AUDIO]", "[MUSIC]", "(silence)"). Rule: whisper-server puts each segment on its own
+ * line, and a line that holds nothing but such markers is dropped. Brackets in a line that also
+ * has words are kept, since a person can dictate them.
+ */
+function speechText(raw: string): string {
+  return raw
+    .split("\n")
+    .filter((line) => !MARKER_LINE.test(line))
+    .join("\n")
+    .trim()
+}
+
 /** The stored style if it is still one of the three styles, else "dots" (old rows may hold removed styles). */
 function waveformStyleOrDots(stored: string | null | undefined): DictationWaveformStyle {
   return stored === "ascii-art" || stored === "lines" ? stored : "dots"
@@ -447,4 +568,22 @@ function escapeLike(value: string): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** Wrap 16 kHz mono 16-bit little-endian PCM in a WAV header. */
+function pcm16kToWav(pcm: Buffer): Buffer {
+  const header = Buffer.alloc(44)
+  header.write("RIFF", 0)
+  header.writeUInt32LE(36 + pcm.length, 4)
+  header.write("WAVEfmt ", 8)
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20)
+  header.writeUInt16LE(1, 22)
+  header.writeUInt32LE(16_000, 24)
+  header.writeUInt32LE(32_000, 28)
+  header.writeUInt16LE(2, 32)
+  header.writeUInt16LE(16, 34)
+  header.write("data", 36)
+  header.writeUInt32LE(pcm.length, 40)
+  return Buffer.concat([header, pcm])
 }

@@ -79,11 +79,88 @@ export const notificationEventSchema = z.strictObject({
   sound: notificationSoundSchema,
 })
 
-/** A message on a client's notification stream. */
+/**
+ * A message on a client's notification stream. An alert with `banner: false`
+ * is listed (a request can still be answered) but shows no banner or sound.
+ */
 export const notificationStreamMessageSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("alert"), event: notificationEventSchema }),
+  z.strictObject({
+    type: z.literal("alert"),
+    event: notificationEventSchema,
+    banner: z.boolean(),
+  }),
   z.strictObject({ type: z.literal("cleared"), id: z.string() }),
 ])
+
+/**
+ * One option of a terminal menu. `key` names it in `terminal.chooseOption`.
+ * `cursor`: the agent's cursor is on it. `checked`: its tick in a multi-select
+ * question (null when it has no tick box). `freeText`: choosing it takes
+ * typed text ("Type something.").
+ */
+export const terminalMenuOptionSchema = z.strictObject({
+  key: z.string(),
+  label: z.string(),
+  detail: z.string().nullable(),
+  cursor: z.boolean(),
+  checked: z.boolean().nullable(),
+  freeText: z.boolean(),
+})
+
+/**
+ * A menu an agent shows in its terminal (read by the server from the screen
+ * text). `id` identifies the question and its options, not the cursor or the
+ * ticks; `terminal.chooseOption` writes nothing when the menu on screen has
+ * another id. `tabs`: the questions of a tabbed form (without its Submit
+ * step), null for a menu with no tabs.
+ */
+export const terminalMenuSchema = z.strictObject({
+  id: z.string(),
+  question: z.string().nullable(),
+  multiSelect: z.boolean(),
+  options: z.array(terminalMenuOptionSchema),
+  tabs: z.array(z.strictObject({ label: z.string(), answered: z.boolean() })).nullable(),
+})
+
+export type TerminalMenu = z.infer<typeof terminalMenuSchema>
+
+/**
+ * What the phone asks for on a menu: `choose` picks an option (in a
+ * multi-select question it ticks or unticks it), `text` sends typed text to
+ * a free-text option, `submit` confirms a multi-select question.
+ */
+export const menuActionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("choose"), option: z.string().min(1) }),
+  z.strictObject({ kind: z.literal("text"), option: z.string().min(1), text: z.string() }),
+  z.strictObject({ kind: z.literal("submit") }),
+])
+
+export type MenuAction = z.infer<typeof menuActionSchema>
+
+/**
+ * `terminal.chooseOption`'s result. `menu-changed`: the menu on screen is not
+ * the one the phone saw, nothing was written. `finished`: the keys sent end
+ * the menu (the agent moves on).
+ */
+export const chooseOptionResultSchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("sent"), finished: z.boolean() }),
+  z.strictObject({ status: z.literal("duplicate") }),
+  z.strictObject({ status: z.literal("menu-changed") }),
+])
+
+export type ChooseOptionResult = z.infer<typeof chooseOptionResultSchema>
+
+/**
+ * A terminal's visible screen as plain text: one line per row, trailing
+ * spaces and trailing empty lines removed; `cols` and `rows` are the PTY size.
+ */
+export const screenTextSchema = z.strictObject({
+  text: z.string(),
+  cols: z.number().int(),
+  rows: z.number().int(),
+  /** The menu the agent shows at the bottom of the screen, when the server can read it. */
+  menu: terminalMenuSchema.optional(),
+})
 
 // ---------------------------------------------------------------------------
 // Server
@@ -95,8 +172,19 @@ export const notificationStreamMessageSchema = z.discriminatedUnion("type", [
  * - `devices`: `server.devices.*` (device tokens and revoking them).
  * - `launch-ids`: agent starts accept a `launchId` and never run twice for one.
  * - `answer-request`: `server.answerRequest` (one answer per pending request).
+ * - `machines`: the hello names the machine (id, host name, platform, arch).
+ * - `screen-text`: `terminal.screenText` (a session's visible screen as plain text).
+ * - `dictation-stream`: `dictation.stream.*` (PCM sent while the user speaks);
+ *   `dictation.status` says if a model is ready.
  */
-export const SERVER_CAPABILITIES = ["devices", "launch-ids", "answer-request", "machines"] as const
+export const SERVER_CAPABILITIES = [
+  "devices",
+  "launch-ids",
+  "answer-request",
+  "machines",
+  "screen-text",
+  "dictation-stream",
+] as const
 
 /**
  * Sent only by a server installed by install.sh (the server bundle): it
@@ -368,6 +456,15 @@ export const projectSummarySchema = projectSchema
 // Sessions
 // ---------------------------------------------------------------------------
 
+/** Why a waiting agent waits (`WaitingReason` in main/activity/types.ts). */
+const waitingReasonSchema = z.enum([
+  "initial-prompt",
+  "permission",
+  "question",
+  "turn-complete",
+  "idle",
+])
+
 /** Live state of one agent, for project indicators and the title bar. */
 export const liveAgentStatusSchema = z.strictObject({
   sessionId: z.string(),
@@ -377,6 +474,8 @@ export const liveAgentStatusSchema = z.strictObject({
   workspaceId: z.string().nullable(),
   origin: agentSessionOriginSchema,
   state: z.enum(["working", "waiting"]),
+  /** Why a waiting agent waits; left out while it works. */
+  waitingReason: waitingReasonSchema.optional(),
 })
 
 const projectAgentStatusSchema = z.enum(["working", "waiting", "done", "failed"])
@@ -391,6 +490,8 @@ export const projectAgentRowSchema = z.discriminatedUnion("kind", [
     origin: z.enum(["latex", "analysis", "tasks", "routine"]),
     name: z.string(),
     status: projectAgentStatusSchema,
+    /** Why a waiting agent waits; left out while it works. */
+    waitingReason: waitingReasonSchema.optional(),
     lastActiveAt: z.number(),
   }),
   z.strictObject({

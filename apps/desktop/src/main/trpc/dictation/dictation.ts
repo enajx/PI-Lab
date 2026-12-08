@@ -6,6 +6,15 @@ import { publicProcedure, router } from "../trpc"
 const keyInput = z.object({ key: z.string().min(1) })
 const outputAction = z.enum(["insert", "review", "insert-copy", "copy"])
 const waveformStyle = z.enum(["dots", "ascii-art", "lines"])
+/** A transcription and the model that made it. */
+const transcription = z.strictObject({ text: z.string(), modelKey: z.string() })
+const streamId = z.string().min(1)
+/** One chunk of 16 kHz mono 16-bit PCM; `seq` counts from 0. */
+const streamChunk = z.object({
+  streamId,
+  seq: z.number().int().min(0),
+  pcmBase64: z.string(),
+})
 
 function service(ctx: AppContext): DictationService {
   if (!ctx.dictation) throw new Error("Dictation is unavailable in this app context")
@@ -41,6 +50,36 @@ export const dictationRouter = router({
   transcribe: publicProcedure
     .input(z.object({ wavBase64: z.string().min(1) }))
     .mutation(({ ctx, input }) => service(ctx).transcribe(input.wavBase64)),
+  /** PCM sent while the user speaks; finish transcribes it. */
+  stream: router({
+    start: publicProcedure
+      .output(z.strictObject({ streamId }))
+      .mutation(({ ctx }) => service(ctx).startStream()),
+    append: publicProcedure
+      .input(streamChunk)
+      .output(z.void())
+      .mutation(({ ctx, input }) =>
+        service(ctx).appendStream(
+          input.streamId,
+          input.seq,
+          Buffer.from(input.pcmBase64, "base64"),
+        ),
+      ),
+    finish: publicProcedure
+      .input(streamChunk)
+      .output(transcription)
+      .mutation(({ ctx, input }) =>
+        service(ctx).finishStream(
+          input.streamId,
+          input.seq,
+          Buffer.from(input.pcmBase64, "base64"),
+        ),
+      ),
+    cancel: publicProcedure
+      .input(z.object({ streamId }))
+      .output(z.void())
+      .mutation(({ ctx, input }) => service(ctx).cancelStream(input.streamId)),
+  }),
   history: router({
     list: publicProcedure
       .input(z.object({ query: z.string().nullable() }))
