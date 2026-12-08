@@ -483,12 +483,15 @@ test("packaged Quick Editor runs and stops Python", async () => {
 /** Verify a GUI launch follows the terminal's Python alias for display and Run. */
 async function checkTerminalPythonFallback(packaged: boolean): Promise<void> {
   const dataDir = await mkdtemp(join(tmpdir(), "pi-lab-quick-terminal-python-"))
-  const filePath = join(dataDir, "script.py")
+  // The file's folder is the workspace. Keep `other-project` outside it, so the
+  // inherited UV_PROJECT_ENVIRONMENT points outside the workspace and is ignored.
+  const filePath = join(dataDir, "scripts", "script.py")
   const guiBin = join(dataDir, "gui-bin")
   const shellDir = join(dataDir, "shell")
   const terminalPython = join(dataDir, "python315")
   const installedPython = join(guiBin, "python3.13")
   const unrelatedVenv = join(dataDir, "other-project", ".venv")
+  await mkdir(dirname(filePath))
   await mkdir(guiBin)
   await mkdir(shellDir)
   await mkdir(join(unrelatedVenv, "bin"), { recursive: true })
