@@ -80,7 +80,7 @@
     "recharts": "2.15.4",
     "remark-gfm": "^4.0.0",
     "trpc-electron": "^0.1.2",
-    "ws": "8.21.0",
+    "ws": "8.23.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
