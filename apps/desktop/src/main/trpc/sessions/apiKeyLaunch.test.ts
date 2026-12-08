@@ -8,7 +8,7 @@ import { createHarness, type Harness } from "../testHarness"
  * argv, so no provider CLI or real key is needed (stubbed agents).
  */
 const PRINT_KEYS =
-  "process.stdout.write('KEYS:'+JSON.stringify({a:process.env.ANTHROPIC_API_KEY??null,c:process.env.CODEX_API_KEY??null,o:process.env.OPENAI_API_KEY??null,g:process.env.GEMINI_API_KEY??null,argv:process.argv.slice(1),shell:Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(ANTHROPIC|OPENAI|CODEX_API|GEMINI|GOOGLE_API|CLAUDE_CODE_OAUTH)/.test(k)))})+':END');setInterval(()=>{},1000)"
+  "process.stdout.write('KEYS:'+JSON.stringify({a:process.env.ANTHROPIC_API_KEY??null,c:process.env.CODEX_API_KEY??null,o:process.env.OPENAI_API_KEY??null,g:process.env.GEMINI_API_KEY??null,argv:process.argv.slice(1),shell:Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(ANTHROPIC_|OPENAI_|CODEX_API|GEMINI_|GOOGLE_API|GOOGLE_GENAI|CLAUDE_CODE_(OAUTH|USE_))/.test(k)))})+':END');setInterval(()=>{},1000)"
 
 const agentWithId = (id: string): TerminalAgent => ({
   id,
@@ -30,6 +30,11 @@ const SHELL_KEYS: Record<string, string> = {
   OPENAI_API_KEY: "shell-openai",
   GEMINI_API_KEY: "shell-gemini",
   GOOGLE_API_KEY: "shell-google",
+  ANTHROPIC_BASE_URL: "http://shell-proxy",
+  CLAUDE_CODE_USE_BEDROCK: "1",
+  CLAUDE_CODE_USE_VERTEX: "1",
+  OPENAI_BASE_URL: "http://shell-openai-proxy",
+  GOOGLE_GENAI_USE_VERTEXAI: "true",
 }
 const savedEnv: Record<string, string | undefined> = {}
 
@@ -138,12 +143,15 @@ test("Subscription picked: key and token variables from the shell are removed fr
     OPENAI_API_KEY: "shell-openai",
     GEMINI_API_KEY: "shell-gemini",
     GOOGLE_API_KEY: "shell-google",
+    OPENAI_BASE_URL: "http://shell-openai-proxy",
+    GOOGLE_GENAI_USE_VERTEXAI: "true",
   })
-  expect((await launchAndReadKeys("codex")).shell).not.toHaveProperty("OPENAI_API_KEY")
-  expect((await launchAndReadKeys("codex")).shell).not.toHaveProperty("CODEX_API_KEY")
+  const codex = (await launchAndReadKeys("codex")).shell
+  for (const name of ["OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"])
+    expect(codex).not.toHaveProperty(name)
   const gemini = (await launchAndReadKeys("gemini")).shell
-  expect(gemini).not.toHaveProperty("GEMINI_API_KEY")
-  expect(gemini).not.toHaveProperty("GOOGLE_API_KEY")
+  for (const name of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"])
+    expect(gemini).not.toHaveProperty(name)
 })
 
 test("Nothing picked: the shell's variables pass through unchanged", async () => {

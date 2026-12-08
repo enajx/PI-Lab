@@ -12,13 +12,32 @@ const API_KEY_VARIABLES: Readonly<Record<string, readonly string[]>> = {
 }
 
 /**
- * Variables that make each provider CLI bill an API key or token instead of
- * the signed-in subscription. Removed from the session with "Subscription".
+ * Variables that make each provider CLI bill an API key, token or cloud account
+ * instead of the signed-in subscription. Removed from the session with "Subscription".
  */
 const CREDENTIAL_VARIABLES: Readonly<Record<string, readonly string[]>> = {
-  "claude-code": ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"],
-  codex: ["CODEX_API_KEY", "OPENAI_API_KEY"],
-  gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+  "claude-code": [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    // Routing: a proxy or a cloud provider instead of the signed-in account.
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "ANTHROPIC_BEDROCK_BASE_URL",
+    "ANTHROPIC_VERTEX_BASE_URL",
+    "ANTHROPIC_FOUNDRY_BASE_URL",
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "AWS_BEARER_TOKEN_BEDROCK",
+  ],
+  codex: ["CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"],
+  gemini: [
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GOOGLE_GENAI_USE_VERTEXAI",
+    "GOOGLE_GEMINI_BASE_URL",
+  ],
 }
 
 /** Environment changes for one agent launch: variables to set, names to remove. */
