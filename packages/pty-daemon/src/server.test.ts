@@ -3,6 +3,8 @@
 // the daemon + sessions + socket down in afterEach. Timing is handled by
 // polling with a deadline, never fixed sleeps, so the suite stays deterministic.
 
+import { execFileSync } from "node:child_process"
+import { readdirSync, readlinkSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { connect } from "node:net"
 import { tmpdir } from "node:os"
@@ -463,6 +465,52 @@ test.skipIf(process.platform === "win32")(
     expect(() => process.kill(session.pid as number, 0)).toThrow(/ESRCH/)
   },
 )
+
+/**
+ * Count this process's PTY master fds (`/dev/ptmx`) and, on macOS, kqueue fds;
+ * node-pty 1.1.0 leaked one of each per spawn on macOS.
+ */
+function ptyFdCount(): number {
+  if (process.platform === "linux") {
+    return readdirSync("/proc/self/fd").filter((fd) => {
+      const target = readlinkSync(`/proc/self/fd/${fd}`, { encoding: "utf8" })
+      return target === "/dev/ptmx"
+    }).length
+  }
+  const lsof = execFileSync("lsof", ["-p", String(process.pid)], { encoding: "utf8" })
+  return lsof.split("\n").filter((line) => line.includes("/dev/ptmx") || line.includes(" KQUEUE "))
+    .length
+}
+
+describe("fd hygiene", () => {
+  test.skipIf(process.platform === "win32")(
+    "spawning and closing many sessions returns the open PTY fd count to its start value",
+    async () => {
+      const client = await newClient()
+      const exited = new Set<string>()
+      client.on("exit", (event) => exited.add(event.sessionId))
+      const start = ptyFdCount()
+      for (let cycle = 0; cycle < 40; cycle++) {
+        // Half the sessions exit on their own, half are killed by the client.
+        const session =
+          cycle % 2 === 0
+            ? await client.spawn({ command: "/bin/sh", args: ["-c", "exit 0"] })
+            : await client.spawn({ command: "/bin/sleep", args: ["100"] })
+        await client.attach(session.id, null)
+        if (cycle % 2 === 1) await client.kill(session.id)
+        await waitFor(() => exited.has(session.id), 10_000)
+      }
+      // Give closes a moment to land, then report the real count on failure. Not
+      // exact equality: PTYs of earlier tests in this file may still be closing.
+      const deadline = Date.now() + 10_000
+      while (ptyFdCount() > start && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      expect(ptyFdCount()).toBeLessThanOrEqual(start)
+    },
+    120_000,
+  )
+})
 
 describe("error handling", () => {
   test("attaching to an unknown session yields a DaemonError", async () => {

@@ -86,7 +86,7 @@ const APP_FILES = [
   "!**/node_modules/@xterm/!(headless)/**",
   // Keep native runtime libraries and target prebuilds; discard source builds,
   // headers and debug symbols. Per-platform filters below retain matching
-  // prebuilds, including Windows ConPTY and winpty helpers.
+  // prebuilds, including the Windows ConPTY helpers.
   "!**/node_modules/{better-sqlite3,node-pty}/{src,deps,scripts}/**",
   "!**/node_modules/{better-sqlite3,node-pty}/binding.gyp",
   "!**/node_modules/{better-sqlite3,node-pty}/build/Debug/**",

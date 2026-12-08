@@ -133,11 +133,8 @@ describe("production package contents through electron-builder", () => {
       for (const file of platform === "mac"
         ? ["pty.node", "spawn-helper"]
         : [
-            "pty.node",
             "conpty.node",
             "conpty_console_list.node",
-            "winpty.dll",
-            "winpty-agent.exe",
             "conpty/conpty.dll",
             "conpty/OpenConsole.exe",
           ]) {
