@@ -133,11 +133,8 @@ describe("production package contents through electron-builder", () => {
       for (const file of platform === "mac"
         ? ["pty.node", "spawn-helper"]
         : [
-            "pty.node",
             "conpty.node",
             "conpty_console_list.node",
-            "winpty.dll",
-            "winpty-agent.exe",
             "conpty/conpty.dll",
             "conpty/OpenConsole.exe",
           ]) {
@@ -297,15 +294,7 @@ test("packaged native validator loads SQLite 13's real prebuild layout and the t
     process.platform === "darwin"
       ? ["pty.node", "spawn-helper"]
       : process.platform === "win32"
-        ? [
-            "pty.node",
-            "conpty.node",
-            "conpty_console_list.node",
-            "winpty.dll",
-            "winpty-agent.exe",
-            "conpty/conpty.dll",
-            "conpty/OpenConsole.exe",
-          ]
+        ? ["conpty.node", "conpty_console_list.node", "conpty/conpty.dll", "conpty/OpenConsole.exe"]
         : ["pty.node"]
   const ptySource =
     process.platform === "win32"

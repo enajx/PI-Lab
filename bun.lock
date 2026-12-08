@@ -66,7 +66,7 @@
         "jpeg-js": "^0.4.4",
         "js-yaml": "4.3.2",
         "lucide-react": "^0.563.0",
-        "node-pty": "^1.1.0",
+        "node-pty": "1.2.0-beta.14",
         "omggif": "^1.0.10",
         "pdfjs-dist": "6.4.299",
         "pngjs": "^7.0.0",
@@ -120,7 +120,7 @@
         "@pi-lab/pty-termios": "workspace:*",
         "@xterm/addon-serialize": "0.13.0",
         "@xterm/headless": "5.5.0",
-        "node-pty": "^1.1.0",
+        "node-pty": "1.2.0-beta.14",
       },
     },
     "packages/pty-termios": {
@@ -128,7 +128,7 @@
       "version": "0.0.0",
       "devDependencies": {
         "node-gyp": "12.4.0",
-        "node-pty": "^1.1.0",
+        "node-pty": "1.2.0-beta.14",
       },
     },
     "packages/shared": {
@@ -1315,7 +1315,7 @@
 
     "node-int64": ["node-int64@0.4.0", "", {}, "sha512-O5lz91xSOeoXP6DulyHfllpq+Eg00MWitZIbtPfoSEvqIHdl5gfcY6hYzDWnj0qD5tz52PI08u9qUvSVeUBeHw=="],
 
-    "node-pty": ["node-pty@1.1.0", "", { "dependencies": { "node-addon-api": "^7.1.0" } }, "sha512-20JqtutY6JPXTUnL0ij1uad7Qe1baT46lyolh2sSENDd4sTzKZ4nmAFkeAARDKwmlLjPx6XKRlwRUxwjOy+lUg=="],
+    "node-pty": ["node-pty@1.2.0-beta.14", "", { "dependencies": { "node-addon-api": "^7.1.0" } }, "sha512-XORU9BQgpxVgqr7WivjJ17mLenOHUgKKWzuZZNaw3NDYgHc/wPJQMSaoLDrpEgqV6aU1nNwil1o/OqYj6lWmUA=="],
 
     "node-releases": ["node-releases@2.0.48", "", {}, "sha512-1uz8041X6LoI6ZSdZacM9lVY28vuzDlSKitnpbSNK0RfKoIJkX29NBPVEFXhnuSuEOA9Ww0xnPJ+ILWbGAv8DA=="],
 

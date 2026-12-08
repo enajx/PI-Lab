@@ -126,7 +126,8 @@ function sqliteBinary(moduleDir) {
 
 /** @param {string} moduleDir Load PTY binaries and verify their platform helpers. */
 function checkPtyBinaries(moduleDir) {
-  const names = process.platform === "win32" ? ["pty", "conpty", "conpty_console_list"] : ["pty"]
+  // node-pty 1.2 dropped winpty: Windows ships only the ConPTY binaries.
+  const names = process.platform === "win32" ? ["conpty", "conpty_console_list"] : ["pty"]
   for (const name of names) {
     const file = nativeBinary(moduleDir, [
       `build/Release/${name}.node`,
@@ -143,12 +144,7 @@ function checkPtyBinaries(moduleDir) {
       }
     }
     if (process.platform === "win32") {
-      const helpers =
-        name === "pty"
-          ? ["winpty.dll", "winpty-agent.exe"]
-          : name === "conpty"
-            ? ["conpty/conpty.dll", "conpty/OpenConsole.exe"]
-            : []
+      const helpers = name === "conpty" ? ["conpty/conpty.dll", "conpty/OpenConsole.exe"] : []
       for (const helper of helpers) {
         const helperPath = join(nativeDir, helper)
         if (!existsSync(helperPath)) throw new Error(`PTY helper missing at ${helperPath}`)
