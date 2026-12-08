@@ -2,9 +2,10 @@
 // @ts-check
 /**
  * Prepare node-pty's macOS helper and native layout without changing ABIs.
- * Matching macOS prebuilds are copied into build/Release when missing, and the
- * spawn-helper execute bits are restored. Linux uses its install-time source
- * build. Windows keeps its matching prebuilds, including ConPTY runtime files.
+ * Matching macOS and Linux prebuilds are copied into build/Release when
+ * missing (node-pty 1.2 ships Linux prebuilds, so Linux no longer builds from
+ * source at install), and the macOS spawn-helper execute bits are restored.
+ * Windows keeps its matching prebuilds, including ConPTY runtime files.
  * It also builds the @pi-lab/pty-termios addon from source with node-gyp when
  * its binary is missing (not on Windows, which has no termios).
  * All native dependencies use N-API and load under Node and Electron.
