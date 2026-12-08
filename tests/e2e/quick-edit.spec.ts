@@ -413,7 +413,9 @@ printf 'WORKING-DIR:%s\\n' "$PWD"
       document.querySelector<HTMLButtonElement>('[data-testid="quick-python-environment"]')?.click()
     })
     const environmentMenu = window.getByRole("menu", { name: "Python environments" })
-    await expect(environmentMenu).toContainText("Active interpreter")
+    // The first environment list starts the full app's server and runs the
+    // environment probes, which took over 5 s under load.
+    await expect(environmentMenu).toContainText("Active interpreter", { timeout: 30_000 })
     await expect(environmentMenu).toContainText("3.13")
     await expect(environmentMenu).toContainText(join(venvBin, "python3"))
     await window.evaluate(() => {
@@ -434,7 +436,8 @@ printf 'WORKING-DIR:%s\\n' "$PWD"
     await expect(editor).toContainText("before", { timeout: 30_000 })
     await expect(window.getByTestId("quick-python-run")).toBeVisible()
     await window.getByTestId("quick-python-environment").click()
-    await expect(window.getByRole("menuitem", { name: /\.venv/ })).toBeVisible()
+    // As above: the first list after a launch starts the server and the probes.
+    await expect(window.getByRole("menuitem", { name: /\.venv/ })).toBeVisible({ timeout: 30_000 })
     await window.getByRole("menuitem", { name: /\.venv/ }).click()
     await editor.press("ControlOrMeta+End")
     await window.keyboard.type("# edited in Quick Editor")
