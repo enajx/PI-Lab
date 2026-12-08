@@ -4,7 +4,7 @@
 // polling with a deadline, never fixed sleeps, so the suite stays deterministic.
 
 import { execFileSync } from "node:child_process"
-import { readdirSync, readlinkSync } from "node:fs"
+import { opendirSync, readlinkSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { connect } from "node:net"
 import { tmpdir } from "node:os"
@@ -472,10 +472,15 @@ test.skipIf(process.platform === "win32")(
  */
 function ptyFdCount(): number {
   if (process.platform === "linux") {
-    return readdirSync("/proc/self/fd").filter((fd) => {
-      const target = readlinkSync(`/proc/self/fd/${fd}`, { encoding: "utf8" })
-      return target === "/dev/ptmx"
-    }).length
+    // The listing includes the fd of the open directory itself, so read every link
+    // before closing it (readdirSync closes it first and its readlink would throw).
+    const dir = opendirSync("/proc/self/fd")
+    let count = 0
+    for (let entry = dir.readSync(); entry !== null; entry = dir.readSync()) {
+      if (readlinkSync(`/proc/self/fd/${entry.name}`, { encoding: "utf8" }) === "/dev/ptmx") count++
+    }
+    dir.closeSync()
+    return count
   }
   const lsof = execFileSync("lsof", ["-p", String(process.pid)], { encoding: "utf8" })
   return lsof.split("\n").filter((line) => line.includes("/dev/ptmx") || line.includes(" KQUEUE "))
