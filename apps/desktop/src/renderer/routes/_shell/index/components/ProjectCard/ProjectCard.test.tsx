@@ -1,4 +1,5 @@
 import type { Project, ProjectMetadata } from "@pi-lab/local-db"
+import type { ProjectCardButton } from "@pi-lab/local-db/editor-settings"
 import { QueryClient } from "@tanstack/react-query"
 import {
   createMemoryHistory,
@@ -19,6 +20,7 @@ import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fak
 // StrictMode-wrapped render (see test/render.tsx): reproduces the dev build's
 // effect double-invoke so mount effects run as they do in the app.
 import { act, fireEvent, render, screen, waitFor, within } from "../../../../../test/render"
+import { useProjectCardButtons } from "../../../../../trpc/useProjectCardButtons"
 import { ProjectActivityProvider } from "../../../-ProjectActivity"
 import { readPendingLaunch } from "../../../projects/-pendingLaunch"
 import { type CardMachine, ProjectCard } from "./ProjectCard"
@@ -51,8 +53,32 @@ function project(overrides: Partial<Project> & Pick<Project, "id" | "name">): Pr
 /** A "no runs yet" workflow status — both controls render idle. */
 const IDLE_STATUS = { summary: null, fetchExperiments: null }
 
+/** Settings with every card button shown (the user turned Auto-research on). */
+const ALL_CARD_BUTTONS = {
+  "settings.get": () => ({
+    editor: {
+      autoResearchSkill: "auto-research",
+      projectCardButtons: ["tasks", "analysis", "latex", "auto-research"],
+    },
+  }),
+}
+
 function renderCard(p: Project, handlers: FakeHandlers = {}) {
-  return renderCardIn(p, handlers, (card) => card, null)
+  return renderCardIn(p, handlers, (card) => card, null, null)
+}
+
+/** The card as the Dashboard renders it: the chosen buttons come from this Mac's settings (`buttons` forces them). */
+function CardWithSettings({
+  project,
+  machine,
+  buttons,
+}: {
+  project: Parameters<typeof ProjectCard>[0]["project"]
+  machine: CardMachine | null
+  buttons: ReadonlySet<ProjectCardButton> | null
+}) {
+  const [fromSettings] = useProjectCardButtons()
+  return <ProjectCard project={project} machine={machine} shownButtons={buttons ?? fromSettings} />
 }
 
 /** Render the card through `wrap`, e.g. inside a dashboard CardGrid; `machine` null is this Mac. */
@@ -61,6 +87,7 @@ function renderCardIn(
   handlers: FakeHandlers,
   wrap: (card: ReactNode) => ReactNode,
   machine: CardMachine | null,
+  buttons: ReadonlySet<ProjectCardButton> | null,
 ) {
   const { thumbnail, ...fields } = p
   const summary = { ...fields, hasThumbnail: thumbnail !== null }
@@ -74,6 +101,8 @@ function renderCardIn(
     "sessions.projectAgents": () => [],
     "workflows.onOutput": () => ({ kind: "start", command: "agent" }),
     "projects.thumbnail": () => ({ dataUrl: thumbnail, tooLarge: false }),
+    // An install that never changed the card buttons setting.
+    "settings.get": () => ({ editor: {} }),
     ...handlers,
   })
 
@@ -81,7 +110,8 @@ function renderCardIn(
   const indexRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
-    component: () => wrap(<ProjectCard project={summary} machine={machine} />),
+    component: () =>
+      wrap(<CardWithSettings project={summary} machine={machine} buttons={buttons} />),
   })
   const projectRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -172,6 +202,7 @@ describe("ProjectCard thumbnail", () => {
             </ResizableCardGridItem>
           </CardGrid>
         ),
+        null,
         null,
       )
     const first = renderInGrid()
@@ -399,7 +430,7 @@ describe("ProjectCard metadata", () => {
   })
 
   test("the action buttons render, are compact (icon-only), and share one row", async () => {
-    renderCard(project({ id: "pbtn", name: "Kappa", metadata: null }))
+    renderCard(project({ id: "pbtn", name: "Kappa", metadata: null }), ALL_CARD_BUTTONS)
 
     const auto = await screen.findByTestId("project-card-auto-research")
     const analysis = screen.getByTestId("project-card-analysis")
@@ -442,6 +473,7 @@ describe("ProjectCard metadata", () => {
     renderCard(
       project({ id: "plain-folder", name: "Plain", metadata: null, defaultBranch: null }),
       {
+        ...ALL_CARD_BUTTONS,
         "projects.capabilities": () => ({ git: false }),
       },
     )
@@ -481,6 +513,7 @@ describe("ProjectCard metadata", () => {
   test("Auto-research opens the project immediately, without awaiting a launch RPC", async () => {
     const calls: unknown[] = []
     renderCard(project({ id: "p5", name: "Epsilon", metadata: null }), {
+      ...ALL_CARD_BUTTONS,
       "sessions.startAutoResearch": (input) => {
         calls.push(input)
         return new Promise(() => {})
@@ -824,6 +857,61 @@ test("a paper-only project's card offers only the paper and opens in LaTeX Edito
   expect((await screen.findByTestId("on-latex-route")).textContent).toBe("solo")
 })
 
+describe("ProjectCard buttons setting", () => {
+  test("by default Auto-research is not a button but stays in the card menu", async () => {
+    renderCard(project({ id: "default-buttons", name: "Default", metadata: null }), {
+      "settings.get": () => ({ editor: { autoResearchSkill: "auto-research" } }),
+    })
+    expect(await screen.findByTestId("project-card-tasks")).toBeTruthy()
+    expect(screen.getByTestId("project-card-analysis")).toBeTruthy()
+    expect(screen.getByTestId("project-card-latex")).toBeTruthy()
+    expect(screen.queryByTestId("project-card-auto-research")).toBeNull()
+
+    fireEvent.contextMenu(screen.getByTestId("project-card-body"))
+    const menu = screen.getByTestId("project-card-menu")
+    // Shown buttons are not repeated in the menu.
+    expect(within(menu).queryByTestId("project-card-menu-tasks")).toBeNull()
+    expect(within(menu).queryByTestId("project-card-menu-analysis")).toBeNull()
+    expect(within(menu).queryByTestId("project-card-menu-latex")).toBeNull()
+    const item = within(menu).getByTestId("project-card-menu-auto-research")
+    expect(item.textContent).toContain("Auto-research")
+    fireEvent.click(item)
+
+    const marker = await screen.findByTestId("on-project-route")
+    expect(marker.getAttribute("data-project-id")).toBe("default-buttons")
+    expect(readPendingLaunch("default-buttons")).toEqual({ kind: "auto-research" })
+  })
+
+  test("a hidden Tasks button appears in the card menu instead and opens Tasks", async () => {
+    renderCard(project({ id: "no-tasks", name: "No tasks", metadata: null }), {
+      "settings.get": () => ({
+        editor: { projectCardButtons: ["analysis", "latex", "auto-research"] },
+      }),
+    })
+    expect(await screen.findByTestId("project-card-auto-research")).toBeTruthy()
+    expect(screen.queryByTestId("project-card-tasks")).toBeNull()
+
+    fireEvent.contextMenu(screen.getByTestId("project-card-body"))
+    const menu = screen.getByTestId("project-card-menu")
+    expect(within(menu).queryByTestId("project-card-menu-auto-research")).toBeNull()
+    const item = within(menu).getByTestId("project-card-menu-tasks")
+    expect(item.textContent).toContain("Tasks")
+    fireEvent.click(item)
+    expect((await screen.findByTestId("on-tasks-route")).textContent).toBe("no-tasks")
+  })
+
+  test("the Auto-research menu item is disabled with the Git reason when Git is missing", async () => {
+    renderCard(project({ id: "no-git-menu", name: "Plain", metadata: null, defaultBranch: null }), {
+      "projects.capabilities": () => ({ git: false }),
+    })
+    await screen.findByTestId("project-card-tasks")
+    fireEvent.contextMenu(screen.getByTestId("project-card-body"))
+    const item = await screen.findByTestId("project-card-menu-auto-research")
+    await waitFor(() => expect((item as HTMLButtonElement).disabled).toBe(true))
+    expect(item.getAttribute("title")).toContain("Initialize Git")
+  })
+})
+
 const OFFLINE_MACHINE: CardMachine = { machineId: "m1", name: "Lab server", offline: true }
 
 /** A remote card of a disconnected machine (shown from the cached list) writes nothing to its server. */
@@ -839,6 +927,7 @@ test("a remote card of an offline machine does not store a default gradient", as
     },
     (card) => card,
     OFFLINE_MACHINE,
+    null,
   )
   await screen.findByTestId("project-card-body")
   await new Promise((resolve) => setTimeout(resolve, 50))
@@ -859,9 +948,31 @@ test("Edit project on a remote card has no paper folder picker", async () => {
     },
     (card) => card,
     { machineId: "m1", name: "Lab server", offline: false },
+    null,
   )
   fireEvent.contextMenu(await screen.findByTestId("project-card-body"))
   fireEvent.click(screen.getByTestId("project-card-menu-edit"))
   await screen.findByTestId("edit-project-paper-folder")
   expect(screen.queryByTestId("edit-project-paper-choose")).toBeNull()
+})
+
+/** The buttons are this Mac's setting. A remote card's own server holds that machine's setting and must not change them. */
+describe("remote card buttons", () => {
+  test("a remote card shows the buttons chosen on this Mac, not the setting stored on its machine", async () => {
+    // The card's own calls go to its machine, whose stored setting shows every button.
+    renderCardIn(
+      project({ id: "remote-buttons", name: "Remote", metadata: null }),
+      ALL_CARD_BUTTONS,
+      (card) => card,
+      { machineId: "m1", name: "Lab server", offline: false },
+      new Set<ProjectCardButton>(["tasks"]),
+    )
+    expect(await screen.findByTestId("project-card-tasks")).toBeTruthy()
+    expect(screen.queryByTestId("project-card-analysis")).toBeNull()
+    expect(screen.queryByTestId("project-card-latex")).toBeNull()
+    expect(screen.queryByTestId("project-card-auto-research")).toBeNull()
+    fireEvent.contextMenu(screen.getByTestId("project-card-body"))
+    const menu = screen.getByTestId("project-card-menu")
+    expect(within(menu).getByTestId("project-card-menu-auto-research")).toBeTruthy()
+  })
 })

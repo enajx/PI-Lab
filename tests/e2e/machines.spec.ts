@@ -433,11 +433,14 @@ test("two servers: remote projects show as full cards with a machine label, run 
     "project-card-tasks",
     "project-card-analysis",
     "project-card-latex",
-    "project-card-auto-research",
   ]) {
     await expect(remoteCard.getByTestId(button)).toBeVisible()
   }
-  await expect(remoteCard.getByTestId("project-card-auto-research")).toBeEnabled()
+  // Auto-research is hidden as a button by default (Settings > Dashboard); the card menu has it.
+  await expect(remoteCard.getByTestId("project-card-auto-research")).toHaveCount(0)
+  await remoteCard.getByTestId("project-card-body").click({ button: "right" })
+  await expect(page.getByTestId("project-card-menu-auto-research")).toBeEnabled()
+  await page.keyboard.press("Escape")
   // The label: monitor-cloud icon and the machine name at the end of the title line.
   const remoteLabel = remoteCard.getByTestId("machine-label")
   await expect(remoteLabel).toHaveText("Lab server")
@@ -471,7 +474,8 @@ test("two servers: remote projects show as full cards with a machine label, run 
   await page.keyboard.press("Escape")
   await expect(page.getByTestId("project-status-dialog")).toHaveCount(0)
   // Auto-research reads the machine's settings: no skill linked there.
-  await remoteCard.getByTestId("project-card-auto-research").click()
+  await remoteCard.getByTestId("project-card-body").click({ button: "right" })
+  await page.getByTestId("project-card-menu-auto-research").click()
   await expect(page.getByTestId("skill-not-linked-dialog")).toBeVisible()
   await page.keyboard.press("Escape")
   // Tasks follows the machine.

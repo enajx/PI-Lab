@@ -1415,5 +1415,10 @@
   "Connection": "Tilkobling",
   "Server version": "Serverversjon",
   "Click to show its projects on the Projects Dashboard; right-click for more.": "Klikk for å vise prosjektene på prosjektoversikten; høyreklikk for mer.",
-  "Could not read ~/.ssh/config": "Kunne ikke lese ~/.ssh/config"
+  "Could not read ~/.ssh/config": "Kunne ikke lese ~/.ssh/config",
+  "Dashboard": "Oversikt",
+  "Choose the buttons shown on the Projects Dashboard cards.": "Velg knappene som vises på kortene i prosjektoversikten.",
+  "Project card buttons": "Knapper på prosjektkort",
+  "Choose the buttons shown on every project card in the Projects Dashboard. A hidden button's action stays in the card's right-click menu.": "Velg knappene som vises på hvert prosjektkort i prosjektoversikten. Handlingen til en skjult knapp ligger fortsatt i kortets høyreklikkmeny.",
+  "Could not save the card buttons:": "Kunne ikke lagre kortknappene:"
 }

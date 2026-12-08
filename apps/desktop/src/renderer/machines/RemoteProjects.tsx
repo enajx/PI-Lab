@@ -1,3 +1,4 @@
+import type { ProjectCardButton } from "@pi-lab/local-db/editor-settings"
 import { cn } from "@pi-lab/ui"
 import { Link } from "@tanstack/react-router"
 import { ResizableCardGridItem } from "../components/CardGrid"
@@ -31,10 +32,12 @@ export function RemoteProjectCards({
   machine,
   projects,
   showHidden,
+  shownButtons,
 }: {
   machine: MachineSummary
   projects: ProjectListItem[]
   showHidden: boolean
+  shownButtons: ReadonlySet<ProjectCardButton>
 }) {
   const state = useMachineState(machine.machineId)
   const offline = state === "disconnected"
@@ -54,7 +57,7 @@ export function RemoteProjectCards({
             data-offline={offline}
             className={cn("rounded-xl", offline && "opacity-50 grayscale")}
           >
-            <ProjectCard project={project} machine={cardMachine} />
+            <ProjectCard project={project} machine={cardMachine} shownButtons={shownButtons} />
           </ResizableCardGridItem>
         ))}
       </ProjectActivityProvider>

@@ -15,6 +15,7 @@ import {
   useSortable,
 } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
+import type { ProjectCardButton } from "@pi-lab/local-db/editor-settings"
 import { cn } from "@pi-lab/ui"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
@@ -40,6 +41,7 @@ import {
   useSidebarCollapsed,
 } from "../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../trpc/react"
+import { useProjectCardButtons } from "../../../../../trpc/useProjectCardButtons"
 import { useAddProjectController } from "../../../components/AddProjectController"
 import { AddProjectMenu } from "../../../components/AddProjectMenu"
 import { ProjectVisibilityToggle } from "../../../components/ProjectVisibilityToggle"
@@ -63,7 +65,13 @@ const SLIDE_TRANSITION = { duration: 160, easing: "cubic-bezier(0.2, 0, 0, 1)" }
  * One project card that can be dragged (by its thumbnail or body) or moved with the
  * keyboard (focus it, Space, arrow keys, Space) to a new place in the grid.
  */
-function SortableProjectCard({ project }: { project: DashboardProject }) {
+function SortableProjectCard({
+  project,
+  shownButtons,
+}: {
+  project: DashboardProject
+  shownButtons: ReadonlySet<ProjectCardButton>
+}) {
   const {
     attributes,
     listeners,
@@ -91,7 +99,7 @@ function SortableProjectCard({ project }: { project: DashboardProject }) {
       )}
       style={{ transform: CSS.Translate.toString(transform), transition }}
     >
-      <ProjectCard project={project} machine={null} />
+      <ProjectCard project={project} machine={null} shownButtons={shownButtons} />
     </ResizableCardGridItem>
   )
 }
@@ -108,6 +116,8 @@ function SortableProjectCard({ project }: { project: DashboardProject }) {
  */
 export function Dashboard() {
   const t = useTranslate()
+  // Read here, on this Mac's server, for local and remote cards alike.
+  const [shownButtons] = useProjectCardButtons()
   const trpc = useTRPC()
   const navigate = useNavigate()
   const { openAddProject } = useAddProjectController()
@@ -233,7 +243,11 @@ export function Dashboard() {
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
             <SortableContext items={visibleIds} strategy={rectSortingStrategy}>
               {visibleProjects.map((project) => (
-                <SortableProjectCard key={project.id} project={project} />
+                <SortableProjectCard
+                  key={project.id}
+                  project={project}
+                  shownButtons={shownButtons}
+                />
               ))}
             </SortableContext>
           </DndContext>
@@ -243,6 +257,7 @@ export function Dashboard() {
               machine={entry.machine}
               projects={entry.projects}
               showHidden={showHidden}
+              shownButtons={shownButtons}
             />
           ))}
           <AddProjectMenu
