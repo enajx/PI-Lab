@@ -3,6 +3,7 @@
 // reconnecting client resumes from its offset or starts from a screen snapshot.
 
 import { randomUUID } from "node:crypto"
+import { closeSync, constants, openSync } from "node:fs"
 import termiosAddon from "@pi-lab/pty-termios"
 import { type IPty, spawn } from "node-pty"
 import { ByteTail } from "./byteTail"
@@ -25,6 +26,23 @@ const DEFAULT_SCROLLBACK_BYTES = 256 * 1024
  * taken as always on.
  */
 const termios = termiosAddon
+
+/**
+ * Turn on IUTF8 for a new PTY, through its slave device (`ptsName`). On macOS a
+ * `tcsetattr` on the master fd discards output the program already wrote and
+ * the daemon has not read yet: under load a quick program lost its first
+ * output. Through the slave nothing is discarded. Returns the system message
+ * when it fails, null on success (also on Windows, which has no termios).
+ */
+export function turnOnUtf8(pty: IPty): string | null {
+  if (termios === null) return null
+  const ptsName = (pty as IPty & { ptsName?: string }).ptsName
+  if (typeof ptsName !== "string") throw new Error("node-pty did not expose the PTY slave name")
+  const slave = openSync(ptsName, constants.O_RDWR | constants.O_NOCTTY)
+  const failed = termios.setUtf8(slave)
+  closeSync(slave)
+  return failed
+}
 
 /** What a failed flag read is taken as: a hidden prompt, so no client predicts. */
 const UNREADABLE_FLAGS: InputFlags = { echo: false, icanon: true }
@@ -160,7 +178,7 @@ class Session {
       // node-pty sets IUTF8 only for `encoding: "utf8"`. Raw-byte output leaves
       // it off, so a program reading cooked-mode lines would erase one byte of
       // a non-ASCII character.
-      const failed = termios.setUtf8(this.masterFd())
+      const failed = turnOnUtf8(this.pty)
       if (failed !== null) {
         this.pty.kill("SIGKILL")
         throw new Error(`cannot turn on UTF-8 line editing (IUTF8) for the new PTY: ${failed}`)
