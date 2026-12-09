@@ -16,7 +16,7 @@
   },
   "overrides": {
     "@expo/fingerprint": {
-      "minimatch": "^11.0.8"
+      "minimatch": "11.0.8"
     }
   },
   "scripts": {
