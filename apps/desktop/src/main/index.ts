@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, statSync } from "node:fs"
 import { readFile } from "node:fs/promises"
-import { basename, dirname, join, resolve } from "node:path"
+import { basename, join, resolve } from "node:path"
 import { resolveDataDir } from "@pi-lab/local-db/paths"
 import { app, BrowserWindow, dialog, ipcMain, nativeImage } from "electron"
 import {
@@ -157,7 +157,9 @@ function prepareAlphaBuild(): boolean {
         "SingletonLock",
         "SingletonSocket",
         "SingletonCookie",
-        ...(sockets.folder === dataDir ? socketPaths.map((socketPath) => basename(socketPath)) : []),
+        ...(sockets.folder === dataDir
+          ? socketPaths.map((socketPath) => basename(socketPath))
+          : []),
       ],
       beforeReset: () => {
         for (const socketPath of socketPaths) {

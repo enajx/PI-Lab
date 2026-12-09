@@ -167,10 +167,9 @@ test("terminals and agents survive daemon code and protocol updates on their old
     await chooser.getByLabel("Test Activity").locator("..").click()
     await chooser.getByRole("button", { name: "Start agent" }).click()
     await expect(chooser).toBeHidden()
-    await expect(window.locator('[data-testid="terminal"]:visible')).toContainText(
-      "AGENT-ACTIVE",
-      { timeout: 30_000 },
-    )
+    await expect(window.locator('[data-testid="terminal"]:visible')).toContainText("AGENT-ACTIVE", {
+      timeout: 30_000,
+    })
   }
 
   /** The agent tab shown after a restart still runs: its screen is back and typed text echoes. */

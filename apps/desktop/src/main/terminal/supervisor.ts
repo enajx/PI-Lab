@@ -467,7 +467,9 @@ export class TerminalSupervisor {
       (error: unknown) => {
         // A daemon of another build that exits right now is not an error of this start.
         if (ownPath) throw error
-        console.warn(`[pi-lab] could not connect to the pty-daemon on ${socketPath}: ${errorText(error)}`)
+        console.warn(
+          `[pi-lab] could not connect to the pty-daemon on ${socketPath}: ${errorText(error)}`,
+        )
         return false
       },
     )

@@ -629,7 +629,9 @@ test("focusing a view takes the PTY size, unless another client typed in the las
  * supervisor's router (private; paused to make the server a slow reader).
  */
 function daemonSocket(router: DaemonApi): Socket {
-  const clients = [...(router as unknown as { clients: Map<string, DaemonClient> }).clients.values()]
+  const clients = [
+    ...(router as unknown as { clients: Map<string, DaemonClient> }).clients.values(),
+  ]
   if (clients.length !== 1 || !clients[0]) throw new Error("expected one daemon connection")
   const socket = (clients[0] as unknown as { socket: Socket | null }).socket
   if (!socket) throw new Error("daemon client is not connected")

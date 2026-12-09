@@ -46,6 +46,7 @@ export function sameDaemon(a: DaemonIdentity, b: DaemonIdentity): boolean {
 
 /** "protocol 5, code 1a2b3c4d", for logs. */
 export function describeDaemon(identity: DaemonIdentity): string {
-  const code = identity.fingerprint === null ? "no fingerprint" : `code ${identity.fingerprint.slice(0, 8)}`
+  const code =
+    identity.fingerprint === null ? "no fingerprint" : `code ${identity.fingerprint.slice(0, 8)}`
   return `protocol ${identity.protocol}, ${code}`
 }
