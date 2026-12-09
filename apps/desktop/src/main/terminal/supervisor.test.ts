@@ -639,6 +639,50 @@ describe("draining old daemons", () => {
     }
   }, 30_000)
 
+  test("an old daemon that stops on its own and removes its socket is forgotten", async () => {
+    vi.stubEnv("PI_LAB_SOCKET_PATH", "")
+    vi.stubEnv("PI_LAB_DATA_DIR", socketDir)
+    const oldPath = join(socketDir, "pty-daemon.sock")
+    const old = new DaemonServer({ socketPath: oldPath, fingerprint: "0123456789abcdef" })
+    await old.listen()
+    const direct = new DaemonClient(oldPath)
+    await direct.connect()
+    await direct.spawn({ command: "/bin/cat", args: [] })
+    direct.close()
+    const currentPath = join(socketDir, daemonSocketName(CURRENT))
+    server = new DaemonServer({ socketPath: currentPath, fingerprint: CURRENT.fingerprint })
+    await server.listen()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      supervisor = new TerminalSupervisor({
+        identity: CURRENT,
+        daemonEntry: join(socketDir, "missing.js"),
+        reconnectBaseMs: 10,
+        reconnectMaxMs: 50,
+      })
+      await supervisor.ensureClient()
+      expect((await supervisor.listDaemons()).map((daemon) => daemon.state)).toEqual([
+        "current",
+        "draining",
+      ])
+      // As on SIGTERM: the old daemon ends its sessions, closes and removes its socket file.
+      await old.close()
+      expect(existsSync(oldPath)).toBe(false)
+      // A list that was in flight when the old daemon closed fails once; ask again.
+      await until(
+        async () => (await supervisor?.listDaemons().catch(() => null))?.length === 1,
+        "the supervisor to forget the stopped daemon",
+      )
+      expect((await supervisor.listDaemons())[0]).toMatchObject({
+        socketPath: currentPath,
+        state: "current",
+      })
+    } finally {
+      warn.mockRestore()
+      await old.close()
+    }
+  }, 30_000)
+
   test("an old daemon that does not answer is left running and its socket is kept", async () => {
     vi.stubEnv("PI_LAB_SOCKET_PATH", "")
     vi.stubEnv("PI_LAB_DATA_DIR", socketDir)

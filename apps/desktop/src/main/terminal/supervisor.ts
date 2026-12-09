@@ -425,7 +425,12 @@ export class TerminalSupervisor {
    */
   private async start(): Promise<DaemonApi> {
     const own = this.ownSocket()
-    for (const socketPath of daemonSocketCandidates(this.socketDir, this.pinnedSocket, own)) {
+    // Known daemons too: one that stopped and removed its socket file is forgotten here.
+    const socketPaths = new Set([
+      ...daemonSocketCandidates(this.socketDir, this.pinnedSocket, own),
+      ...this.links.keys(),
+    ])
+    for (const socketPath of socketPaths) {
       if (this.disposed) throw disposedError()
       if (this.primary.has(socketPath) || this.links.get(socketPath)?.retiring) continue
       if (!(await isDaemonListening(socketPath))) {
