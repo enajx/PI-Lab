@@ -66,10 +66,12 @@ export type AgentSessionOrigin = "project" | "latex" | "analysis" | "tasks" | "r
  *   crash, reboot);
  * - `killed`: ended by a signal PI Lab did not send, found at a later server
  *   start in the same boot.
+ * - `restarted`: the user's "Restart them" moved it from an older PTY daemon
+ *   to a new session (`restored_session_id`).
  * No value while it runs, and after an exit by a signal until the next server
  * start decides: a different boot id then means the Mac restarted.
  */
-export type AgentSessionEndReason = "closed" | "exited" | "quit" | "gone" | "killed"
+export type AgentSessionEndReason = "closed" | "exited" | "quit" | "gone" | "killed" | "restarted"
 /** What the server did at start for an agent that was running before the restart. */
 export type AgentRestoreOutcome = "resumed" | "fresh" | "failed"
 

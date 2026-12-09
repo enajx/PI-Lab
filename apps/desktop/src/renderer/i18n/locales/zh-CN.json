@@ -1549,7 +1549,6 @@
   "Running:": "运行中：",
   "This app:": "此应用：",
   "Not running": "未运行",
-  "Code fingerprints of the running terminal service and of this app's. They differ when the service started from an earlier build.": "正在运行的终端服务和此应用的终端服务的代码指纹。若该服务由较早的版本启动，两者会不同。",
   "Keep running after window closes": "关闭窗口后继续运行",
   "Keep PI Lab running after its last window closes.": "最后一个窗口关闭后，让 PI Lab 继续运行。",
   "When quitting": "退出时",
@@ -1619,5 +1618,15 @@
   "A new conversation was started: the earlier one could not be resumed.": "已开始新的对话：之前的对话无法恢复。",
   "Close this tab, or start a new agent.": "关闭此标签页，或启动一个新的代理。",
   "Could not restart this agent:": "无法重新启动此代理：",
-  "The agent could not be restarted.": "无法重新启动代理。"
+  "The agent could not be restarted.": "无法重新启动代理。",
+  "Code fingerprints of the terminal service new terminals start on and of this app's. After an update, terminals keep running on the service of the older version until they end; that service then stops.": "新终端所用的终端服务和此应用的终端服务的代码指纹。更新后，终端会继续在旧版本的服务上运行直到结束；之后该服务会停止。",
+  "Older version:": "旧版本：",
+  "1 terminal": "1 个终端",
+  "{count} terminals": "{count} 个终端",
+  "1 terminal runs on an older version": "1 个终端在旧版本上运行",
+  "{count} terminals run on an older version": "{count} 个终端在旧版本上运行",
+  "Restart them": "重新启动",
+  "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.": "在此版本上，代理会继续其对话，shell 会在同一文件夹中重新打开。这些 shell 中正在运行的程序会结束。",
+  "Could not restart an agent:": "无法重新启动代理：",
+  "Settings > General can restart them.": "可在 设置 > 通用 中重新启动它们。"
 }

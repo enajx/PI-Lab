@@ -617,6 +617,7 @@ export class ServerRuntime {
       bundledSkillsDir: join(resources, "skills"),
       getDaemonClient: () => this.terminalSupervisor.ensureClient(),
       sessionState: (sessionId) => this.terminalSupervisor.sessionState(sessionId),
+      drainingSessions: () => this.terminalSupervisor.drainingSessions(),
       daemonInstanceOf: (sessionId) => {
         const socketPath = this.terminalSupervisor.sessionSocket(sessionId)
         return socketPath ? daemonInstance(socketPath) : null

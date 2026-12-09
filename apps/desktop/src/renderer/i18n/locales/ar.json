@@ -1549,7 +1549,6 @@
   "Running:": "قيد التشغيل:",
   "This app:": "هذا التطبيق:",
   "Not running": "غير قيد التشغيل",
-  "Code fingerprints of the running terminal service and of this app's. They differ when the service started from an earlier build.": "بصمات الشيفرة لخدمة الطرفية قيد التشغيل ولخدمة هذا التطبيق. تختلفان عندما تكون الخدمة قد بدأت من إصدار سابق.",
   "Keep running after window closes": "متابعة التشغيل بعد إغلاق النافذة",
   "Keep PI Lab running after its last window closes.": "أبقِ PI Lab قيد التشغيل بعد إغلاق آخر نافذة.",
   "When quitting": "عند الإنهاء",
@@ -1619,5 +1618,15 @@
   "A new conversation was started: the earlier one could not be resumed.": "بدأت محادثة جديدة: تعذّر استئناف المحادثة السابقة.",
   "Close this tab, or start a new agent.": "أغلق علامة التبويب هذه، أو ابدأ وكيلًا جديدًا.",
   "Could not restart this agent:": "تعذّر إعادة تشغيل هذا الوكيل:",
-  "The agent could not be restarted.": "تعذّر إعادة تشغيل الوكيل."
+  "The agent could not be restarted.": "تعذّر إعادة تشغيل الوكيل.",
+  "Code fingerprints of the terminal service new terminals start on and of this app's. After an update, terminals keep running on the service of the older version until they end; that service then stops.": "بصمات الشيفرة لخدمة الطرفية التي تبدأ عليها الطرفيات الجديدة ولخدمة هذا التطبيق. بعد التحديث، تستمر الطرفيات في العمل على خدمة الإصدار الأقدم حتى تنتهي؛ ثم تتوقف تلك الخدمة.",
+  "Older version:": "إصدار أقدم:",
+  "1 terminal": "طرفية واحدة",
+  "{count} terminals": "{count} طرفيات",
+  "1 terminal runs on an older version": "طرفية واحدة تعمل على إصدار أقدم",
+  "{count} terminals run on an older version": "{count} طرفيات تعمل على إصدار أقدم",
+  "Restart them": "إعادة تشغيلها",
+  "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.": "يستأنف الوكلاء محادثاتهم وتُفتح الأصداف من جديد في المجلد نفسه، على هذا الإصدار. تنتهي البرامج التي تعمل في تلك الأصداف.",
+  "Could not restart an agent:": "تعذّرت إعادة تشغيل وكيل:",
+  "Settings > General can restart them.": "يمكن إعادة تشغيلها من الإعدادات > عام."
 }

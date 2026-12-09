@@ -83,6 +83,7 @@ import { useProjectCardButtons } from "../../../../trpc/useProjectCardButtons"
 import { requestUpdateCheck } from "../../../../updates/UpdateFeedback"
 import { ProjectSetupWizard } from "../../components/ProjectSetupWizard"
 import { CHANNEL_NAMES } from "../../components/StatusBar/StatusBar"
+import { oldSessionsSentence } from "../../projects/components/CentralPanel/RestoreOutcome"
 import { ExperimentsStructureSelect } from "../../science/components/ScienceAnalysis/components/ExperimentsStructure"
 import { PALETTES } from "../../science/components/ScienceAnalysis/components/MetricChart/palettes"
 import { LibrarySourceChooser } from "../../science/components/ScienceLibrary/components/LibrarySourceChooser"
@@ -148,17 +149,41 @@ function shortFingerprint(fingerprint: string): string {
   return fingerprint.slice(0, 8)
 }
 
+/** How often Settings asks again while a terminal service of an older version runs. */
+const DRAINING_POLL_MS = 5_000
+
 /**
- * The app version, and the code fingerprints of the running PTY daemon (the
- * "terminal service") and of the daemon this build would start. They differ while
- * a daemon started by an earlier build keeps running.
+ * The app version, the code fingerprints of the running PTY daemon (the
+ * "terminal service") and of the daemon this build would start, and the
+ * services of older versions that keep their terminals after an update. When
+ * terminals run on one, "N terminals run on an older version" with a "Restart
+ * them" button (agents resume their conversation, shells reopen fresh in the
+ * same folder). Never a prompt.
  */
 function VersionInfo() {
   const t = useTranslate()
   const trpc = useTRPC()
+  const queryClient = useQueryClient()
   const app = useQuery(trpc.system.appInfo.queryOptions())
   const daemon = useQuery({ ...trpc.server.ptyDaemon.queryOptions(), refetchOnMount: "always" })
-  const error = app.error ?? daemon.error
+  const daemons = useQuery({
+    ...trpc.server.ptyDaemons.queryOptions(),
+    refetchOnMount: "always",
+    refetchInterval: (query) =>
+      query.state.data?.some((entry) => entry.state === "draining") ? DRAINING_POLL_MS : false,
+  })
+  const draining = (daemons.data ?? []).filter((entry) => entry.state === "draining")
+  const oldCount = draining.reduce((sum, entry) => sum + entry.sessions, 0)
+  const restart = useMutation(
+    trpc.terminal.restartOldSessions.mutationOptions({
+      onSettled: () => {
+        void queryClient.invalidateQueries({ queryKey: trpc.server.ptyDaemons.queryKey() })
+        void queryClient.invalidateQueries({ queryKey: trpc.terminal.oldSessions.queryKey() })
+      },
+    }),
+  )
+  const failed = restart.data?.failed ?? []
+  const error = app.error ?? daemon.error ?? daemons.error ?? restart.error
   const running = daemon.data?.running
   const runningText =
     running === undefined
@@ -184,11 +209,53 @@ function VersionInfo() {
             : ""}
         </span>
       </p>
+      {draining.map((entry, index) => (
+        <p
+          // Fingerprints may be unknown (null) for very old services; the order is stable.
+          // biome-ignore lint/suspicious/noArrayIndexKey: entries have no other stable id.
+          key={`${entry.fingerprint ?? "unknown"}-${entry.protocol}-${index}`}
+          data-testid="settings-pty-daemon-draining"
+          className="text-sm"
+        >
+          {t("Older version:")}{" "}
+          {entry.fingerprint === null ? t("Unknown") : shortFingerprint(entry.fingerprint)}
+          {" · "}
+          {entry.sessions === 1
+            ? t("1 terminal")
+            : t("{count} terminals").replace("{count}", String(entry.sessions))}
+        </p>
+      ))}
       <p className="text-muted-foreground text-xs">
         {t(
-          "Code fingerprints of the running terminal service and of this app's. They differ when the service started from an earlier build.",
+          "Code fingerprints of the terminal service new terminals start on and of this app's. After an update, terminals keep running on the service of the older version until they end; that service then stops.",
         )}
       </p>
+      {oldCount > 0 ? (
+        <div data-testid="settings-old-sessions" className="flex items-center gap-3 pt-1">
+          <p className="text-sm">{oldSessionsSentence(t, oldCount)}</p>
+          <Button
+            data-testid="settings-restart-old-sessions"
+            size="sm"
+            variant="outline"
+            disabled={restart.isPending}
+            onClick={() => restart.mutate()}
+          >
+            {t("Restart them")}
+          </Button>
+        </div>
+      ) : null}
+      {oldCount > 0 ? (
+        <p className="text-muted-foreground text-xs">
+          {t(
+            "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.",
+          )}
+        </p>
+      ) : null}
+      {failed.map((entry) => (
+        <p key={entry.sessionId} role="alert" className="text-destructive text-xs">
+          {t("Could not restart an agent:")} {entry.reason}
+        </p>
+      ))}
       {error ? (
         <p role="alert" className="text-destructive text-xs">
           {error.message}

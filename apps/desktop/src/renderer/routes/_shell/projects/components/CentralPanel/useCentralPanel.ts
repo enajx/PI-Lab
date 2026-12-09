@@ -15,11 +15,14 @@ import { resolveLaunchAgentId, useDefaultAgentId } from "../../../../../preferen
 import type { PiLabTrpcClient } from "../../../../../trpc/client"
 import { startOnce, withLaunchId } from "../../../../../trpc/launch"
 import { useTRPC } from "../../../../../trpc/react"
+import { useServerCapability } from "../../../../../trpc/serverCapabilities"
 import { useLatexBuild } from "./useLatexBuild"
 import { type NotebookPane, useNotebookTabs } from "./useNotebookTabs"
 
 /** How often a restored agent tab asks again while the server has not restarted its agent. */
 const RESTORE_PENDING_POLL_MS = 1_000
+/** How often the panel asks which sessions run on an older PTY daemon (and which "Restart them" moved). */
+const OLD_SESSIONS_POLL_MS = 5_000
 
 /** Which kind of pane the central panel is currently showing. */
 export type ActiveRef =
@@ -87,6 +90,11 @@ export interface CentralPanelRestoreState {
 export interface CentralPanelController {
   editor: EditorBuffersApi
   sessions: SessionPane[]
+  /**
+   * Ids of every session on this server whose program runs on an older PTY
+   * daemon (their tabs show a mark); empty for a server without `old-sessions`.
+   */
+  oldSessionIds: string[]
   active: ActiveRef | null
   /** The split layout restored for this project, read once when the panel mounts. */
   initialLayout: SerializedDockview | null
@@ -295,6 +303,41 @@ export function useCentralPanel({
   const runPythonFile = useMutation(trpc.python.runFile.mutationOptions())
   const killTerminal = useMutation(trpc.terminal.kill.mutationOptions())
 
+  // Sessions on an older PTY daemon, and the ones "Restart them" (Settings) moved:
+  // an open tab of a moved session attaches to the new session in place.
+  const oldSessionsSupported = useServerCapability("old-sessions")
+  const oldSessions = useQuery(
+    trpc.terminal.oldSessions.queryOptions(undefined, {
+      enabled: oldSessionsSupported,
+      refetchInterval: OLD_SESSIONS_POLL_MS,
+    }),
+  )
+  const moved = oldSessions.data?.moved
+  useEffect(() => {
+    if (!moved || moved.length === 0) return
+    const byOld = new Map(moved.map((move) => [move.from, move]))
+    if (sessionsRef.current.some((pane) => byOld.has(pane.sessionId))) {
+      updateSessions((previous) =>
+        previous.map((pane) => {
+          const move = byOld.get(pane.sessionId)
+          if (!move) return pane
+          return {
+            ...pane,
+            sessionId: move.to,
+            ...(move.outcome ? { restore: { outcome: move.outcome } } : {}),
+          }
+        }),
+      )
+    }
+    const run = belowEditorRunRef.current
+    const runMove = run ? byOld.get(run.sessionId) : undefined
+    if (run && runMove) {
+      const next = { ...run, sessionId: runMove.to }
+      belowEditorRunRef.current = next
+      setBelowEditorRun(next)
+    }
+  }, [moved, updateSessions])
+
   const restorationGeneration = useRef(0)
   useEffect(() => {
     const panes = initialState?.sessions ?? []
@@ -325,6 +368,12 @@ export function useCentralPanel({
         .query()
         .then((hello) => hello.capabilities.includes("agent-resume"))
       return restartSupport
+    }
+    /** Sessions "Restart them" moved on this server; none from a server without `old-sessions`. */
+    const serverMoves = async (): Promise<{ from: string; to: string }[]> => {
+      const hello = await client.server.hello.query()
+      if (!hello.capabilities.includes("old-sessions")) return []
+      return (await client.terminal.oldSessions.query()).moved
     }
     /**
      * Attach an agent tab to what the server did with its agent at start; null
@@ -360,8 +409,12 @@ export function useCentralPanel({
         const liveIds = new Set(
           liveSessions.filter((session) => session.alive).map((session) => session.id),
         )
+        // Sessions "Restart them" moved while this project was closed: attach, do not start again.
+        const movedTo = new Map((await serverMoves()).map((move) => [move.from, move.to] as const))
         const restorePane = async (pane: SessionPane): Promise<SessionPane | null> => {
           if (liveIds.has(pane.sessionId)) return pane
+          const to = movedTo.get(pane.sessionId)
+          if (to !== undefined && liveIds.has(to)) return { ...pane, sessionId: to }
           if (!pane.launch) {
             reportError(
               `Could not restore ${pane.label}: its saved launch configuration is unavailable.`,
@@ -433,7 +486,12 @@ export function useCentralPanel({
         )
         const available = restored.filter((pane): pane is SessionPane => pane !== null)
         let nextBelowEditorRun = savedBelowEditorRun
-        if (savedBelowEditorRun && !liveIds.has(savedBelowEditorRun.sessionId)) {
+        const runMovedTo = savedBelowEditorRun
+          ? movedTo.get(savedBelowEditorRun.sessionId)
+          : undefined
+        if (savedBelowEditorRun && runMovedTo !== undefined && liveIds.has(runMovedTo)) {
+          nextBelowEditorRun = { ...savedBelowEditorRun, sessionId: runMovedTo }
+        } else if (savedBelowEditorRun && !liveIds.has(savedBelowEditorRun.sessionId)) {
           if (savedBelowEditorRun.relPath) {
             await client.python.runFile
               .mutate({
@@ -774,6 +832,7 @@ export function useCentralPanel({
     launchChosenAgent,
     agentChooserOpen,
     agentOptions: agentsQuery.data ?? [],
+    oldSessionIds: oldSessions.data?.sessionIds ?? [],
     preferredAgentId: projectChoiceQuery.data?.agentId ?? resolveLaunchAgentId(defaultAgentId),
     openTerminal,
     openNewMarkdown,
