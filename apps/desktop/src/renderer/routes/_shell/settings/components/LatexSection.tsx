@@ -2,6 +2,7 @@ import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
 import { Button, Input } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
+import { useTranslate } from "../../../../i18n/language"
 import { useTRPC } from "../../../../trpc/react"
 import { LatexTemplateSettings } from "./LatexTemplateSettings"
 import { OverleafCloneSettings } from "./OverleafCloneSettings"
@@ -11,6 +12,7 @@ import { SelectField, SettingsSection } from "./SettingsControls"
 
 /** Global compiler preferences and an explicit, shared PDFLaTeX installation. */
 export function LatexSection() {
+  const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const status = useQuery(
@@ -59,7 +61,7 @@ export function LatexSection() {
       title="LaTeX"
       description="This choice applies to all projects."
     >
-      {status.isPending ? <p className="px-4 py-3 text-sm">Checking LaTeX tools…</p> : null}
+      {status.isPending ? <p className="px-4 py-3 text-sm">{t("Checking LaTeX tools…")}</p> : null}
       {status.error ? (
         <p role="alert" className="px-4 py-3 text-destructive text-sm">
           {status.error.message}
@@ -84,10 +86,11 @@ export function LatexSection() {
             />
           </fieldset>
           <div className="flex flex-col gap-2 px-4 py-3 text-sm">
-            <label htmlFor="settings-latex-output-dir">Build output folder</label>
+            <label htmlFor="settings-latex-output-dir">{t("Build output folder")}</label>
             <p className="text-muted-foreground text-xs">
-              Where builds write the PDF, relative to the main .tex file's folder. Use . to write
-              next to the .tex file. A paper can use its own folder in the LaTeX Editor.
+              {t(
+                "Where builds write the PDF, relative to the main .tex file's folder. Use . to write next to the .tex file. A paper can use its own folder in the LaTeX Editor.",
+              )}
             </p>
             <div className="flex items-center gap-2">
               <Input
@@ -109,17 +112,17 @@ export function LatexSection() {
                   )
                 }}
               >
-                Save
+                {t("Save")}
               </Button>
             </div>
           </div>
           <div className="space-y-1 px-4 py-3 text-sm">
-            <h3 className="font-medium">Bundled Tectonic</h3>
-            <p>{data.bundled.available ? "Available" : "Unavailable"}</p>
+            <h3 className="font-medium">{t("Bundled Tectonic")}</h3>
+            <p>{data.bundled.available ? t("Available") : t("Unavailable")}</p>
             {data.bundled.version ? <p>{data.bundled.version}</p> : null}
             {data.bundled.path ? (
               <details className="text-muted-foreground text-xs">
-                <summary className="cursor-pointer">Details</summary>
+                <summary className="cursor-pointer">{t("Details")}</summary>
                 <p className="mt-2 break-all">{data.bundled.path}</p>
               </details>
             ) : null}
@@ -130,13 +133,15 @@ export function LatexSection() {
             ) : null}
           </div>
           <div className="space-y-2 px-4 py-3 text-sm">
-            <h3 className="font-medium">System LaTeX (PDFLaTeX)</h3>
-            <p>{data.system.available ? "Available" : "Unavailable"}</p>
+            <h3 className="font-medium">{t("System LaTeX (PDFLaTeX)")}</h3>
+            <p>{data.system.available ? t("Available") : t("Unavailable")}</p>
             {data.system.version ? <p>{data.system.version}</p> : null}
             <details className="text-muted-foreground text-xs">
-              <summary className="cursor-pointer">Details</summary>
-              <p className="mt-2 break-all">PDFLaTeX: {data.system.pdflatexPath ?? "Not found"}</p>
-              <p className="mt-1 break-all">latexmk: {data.system.latexmkPath ?? "Not found"}</p>
+              <summary className="cursor-pointer">{t("Details")}</summary>
+              <p className="mt-2 break-all">
+                PDFLaTeX: {data.system.pdflatexPath ?? t("Not found")}
+              </p>
+              <p className="mt-1 break-all">latexmk: {data.system.latexmkPath ?? t("Not found")}</p>
             </details>
             {data.system.error ? (
               <p role="alert" className="text-destructive">
@@ -146,8 +151,9 @@ export function LatexSection() {
             {!data.system.available ? (
               <>
                 <p className="text-muted-foreground text-xs">
-                  Install PDFLaTeX downloads TinyTeX when clicked. The installation is shared with
-                  VS Code and your terminal.
+                  {t(
+                    "Install PDFLaTeX downloads TinyTeX when clicked. The installation is shared with VS Code and your terminal.",
+                  )}
                 </p>
                 <Button
                   type="button"
@@ -156,7 +162,7 @@ export function LatexSection() {
                   disabled={install.isPending || installing}
                   onClick={() => install.mutate()}
                 >
-                  Install PDFLaTeX
+                  {t("Install PDFLaTeX")}
                 </Button>
               </>
             ) : null}
@@ -164,7 +170,7 @@ export function LatexSection() {
             {installing ? (
               <progress
                 className="w-full"
-                aria-label="PDFLaTeX installation"
+                aria-label={t("PDFLaTeX installation")}
                 max={100}
                 value={installation?.progress ?? undefined}
               />

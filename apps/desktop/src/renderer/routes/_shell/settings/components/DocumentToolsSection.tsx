@@ -4,6 +4,7 @@ import {
   InstallToolButton,
   useDocumentTools,
 } from "../../../../components/DocumentRender/DocumentRender"
+import { useTranslate } from "../../../../i18n/language"
 import { SettingsSection } from "./SettingsControls"
 
 const TOOLS: readonly DocumentTool[] = ["quarto", "myst"]
@@ -13,6 +14,7 @@ const TOOLS: readonly DocumentTool[] = ["quarto", "myst"]
  * found (path and version), with an Install button for a missing one.
  */
 export function DocumentToolsSection() {
+  const t = useTranslate()
   const status = useDocumentTools()
   return (
     <SettingsSection
@@ -20,7 +22,9 @@ export function DocumentToolsSection() {
       title="Document tools"
       description="Quarto and MyST render .qmd and MyST files to HTML from the Render button. PI Lab installs them into its own data folder."
     >
-      {status.isPending ? <p className="px-4 py-3 text-sm">Checking document tools…</p> : null}
+      {status.isPending ? (
+        <p className="px-4 py-3 text-sm">{t("Checking document tools…")}</p>
+      ) : null}
       {status.error ? (
         <p role="alert" className="px-4 py-3 text-destructive text-sm">
           {status.error.message}
@@ -48,7 +52,7 @@ export function DocumentToolsSection() {
                   </>
                 ) : (
                   <>
-                    <p>Not found</p>
+                    <p>{t("Not found")}</p>
                     <InstallToolButton tool={tool} />
                   </>
                 )}

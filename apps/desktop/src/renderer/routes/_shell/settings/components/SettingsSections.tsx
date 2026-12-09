@@ -1014,6 +1014,7 @@ function AgentLaunchDefaultsField({
   }) => void
   onSaveKey: (apiKey: string) => Promise<unknown>
 }) {
+  const t = useTranslate()
   const [model, setModel] = useState(configured.model ?? "")
   useEffect(() => setModel(configured.model ?? ""), [configured.model])
   const [apiKey, setApiKey] = useState("")
@@ -1024,7 +1025,7 @@ function AgentLaunchDefaultsField({
     <div>
       <SelectField
         testId={`settings-agent-auth-${agent.id}`}
-        label={`${agent.label} sign-in`}
+        label={`${agent.label} ${t("sign-in")}`}
         description={
           authMethod === "api-key"
             ? apiKeySaved
@@ -1046,7 +1047,7 @@ function AgentLaunchDefaultsField({
             className="text-muted-foreground text-xs underline underline-offset-4"
             onClick={() => setKeyOpen(true)}
           >
-            API key saved · replace
+            {t("API key saved · replace")}
           </button>
         </div>
       ) : null}
@@ -1054,10 +1055,10 @@ function AgentLaunchDefaultsField({
         <div className="flex items-center justify-end gap-2 px-4 pb-2">
           <input
             data-testid={`settings-agent-api-key-${agent.id}`}
-            aria-label={`${agent.label} API key`}
+            aria-label={`${agent.label} ${t("API key")}`}
             type="password"
             autoComplete="off"
-            placeholder="API key"
+            placeholder={t("API key")}
             value={apiKey}
             onChange={(event) => setApiKey(event.target.value)}
             className="w-64 rounded border border-border bg-background px-2 py-1.5 text-xs"
@@ -1076,17 +1077,19 @@ function AgentLaunchDefaultsField({
               )
             }
           >
-            Save
+            {t("Save")}
           </Button>
         </div>
       ) : null}
       <label className="flex items-center justify-between gap-4 px-4 py-3">
-        <span className="text-sm">{agent.label} model</span>
+        <span className="text-sm">
+          {agent.label} {t("model")}
+        </span>
         <input
           data-testid={`settings-agent-model-${agent.id}`}
-          aria-label={`${agent.label} model`}
+          aria-label={`${agent.label} ${t("model")}`}
           data-feature-help="The model new agents use. Leave empty to use the CLI default."
-          placeholder="CLI default"
+          placeholder={t("CLI default")}
           value={model}
           onChange={(event) => setModel(event.target.value)}
           onBlur={() => onSave({ model: model.trim() })}
@@ -1095,7 +1098,7 @@ function AgentLaunchDefaultsField({
       </label>
       <SelectField
         testId={`settings-agent-effort-${agent.id}`}
-        label={`${agent.label} effort`}
+        label={`${agent.label} ${t("effort")}`}
         description="Applies when opening a new agent. Available effort levels depend on the model and installed CLI."
         value={configured.effort ?? ""}
         options={[
@@ -1140,7 +1143,7 @@ function AgentExecutableField({
       </span>
       <input
         data-testid={`settings-agent-executable-${agent.id}`}
-        aria-label={`${agent.label} executable path`}
+        aria-label={`${agent.label} ${t("executable path")}`}
         data-feature-help={
           agent.available
             ? `${t("Detected:")} ${agent.executable}`

@@ -1246,17 +1246,20 @@ test("LaTeX Editor shows the editor and diary as separate cards, and keeps the d
         .toBe("inside")
     }
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1400, 900))
+    const before = column.width
+    const width = () => diary.evaluate((element) => element.getBoundingClientRect().width)
+    // Wait for the page to lay out at the new window size before reading the
+    // handle's position: under load the drag otherwise started off the handle.
+    await expect.poll(width).toBe(before)
 
     const handle = await page.getByTestId("research-diary-edge-drag").boundingBox()
     if (!handle) throw new Error("No diary resize handle")
-    const before = column.width
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
     await page.mouse.down()
     await page.mouse.move(handle.x + handle.width / 2 - 90, handle.y + handle.height / 2, {
       steps: 8,
     })
     await page.mouse.up()
-    const width = () => diary.evaluate((element) => element.getBoundingClientRect().width)
     await expect.poll(width).toBe(before + 90)
     // The reload stays on the LaTeX Editor.
     await page.reload()
