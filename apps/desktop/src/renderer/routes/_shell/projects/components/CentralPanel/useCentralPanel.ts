@@ -334,7 +334,10 @@ export function useCentralPanel({
       if (result.outcome === "failed") {
         return { ...pane, restore: { outcome: "failed", output: result.output } }
       }
-      createdSessionIds.add(result.sessionId)
+      // Not added to `createdSessionIds`: a superseded restore must not kill it,
+      // since another restore may already show it (the server answers every
+      // resume of one conversation with the same session). A later restore of
+      // this tab finds it `running` and attaches to it.
       return {
         ...pane,
         sessionId: result.sessionId,

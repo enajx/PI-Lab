@@ -142,3 +142,50 @@ test("agents launched and restored by a panel record the panel's view as their o
   expect(start.mock.calls[1]?.[0]).toMatchObject({ agentId: "codex", origin: "latex" })
   view.dispose()
 })
+
+test("a resumed agent is not killed when its restore is superseded; the next restore attaches to it", async () => {
+  const resumed = deferred<unknown>()
+  const resume = vi
+    .fn()
+    .mockReturnValueOnce(resumed.promise)
+    .mockResolvedValueOnce({ outcome: "running", sessionId: "resumed-agent" })
+  const kill = vi.fn(() => ({ ok: true }))
+  const state: CentralPanelRestoreState = {
+    buffers: [],
+    activeRelPath: null,
+    belowEditorRun: null,
+    sessions: [
+      {
+        id: "pane-1",
+        kind: "agent",
+        sessionId: "gone-agent",
+        label: "Claude Code",
+        launch: { type: "agent", agentId: "claude-code", workspaceMode: "policy" },
+      },
+    ],
+    active: { type: "session", id: "pane-1" },
+  }
+  const handlers = {
+    "server.hello": () => ({ capabilities: ["agent-resume"] }),
+    "sessions.resume": resume,
+    "terminal.kill": kill,
+  }
+  // The user leaves the project while the agent resumes, then comes back.
+  const first = setup(state, handlers, "project")
+  await waitFor(() => expect(resume).toHaveBeenCalledOnce())
+  first.dispose()
+  await act(async () =>
+    resumed.resolve({
+      outcome: "resumed",
+      sessionId: "resumed-agent",
+      workspaceId: "w",
+      kind: "branch",
+    }),
+  )
+  const second = setup(state, handlers, "project")
+  await waitFor(() =>
+    expect(second.result.current.sessions.map((pane) => pane.sessionId)).toEqual(["resumed-agent"]),
+  )
+  expect(kill).not.toHaveBeenCalled()
+  second.dispose()
+})

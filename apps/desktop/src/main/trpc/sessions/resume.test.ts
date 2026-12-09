@@ -28,7 +28,8 @@ const CLAUDE_STAND_IN: TerminalAgent = {
       "const a=process.argv.slice(1)",
       "if(a.includes('--resume')&&a.includes('missing-conversation')){process.stdout.write('No conversation found with session ID: missing-conversation\\n');process.exit(1)}",
       "process.stdout.write('ARGV:'+JSON.stringify(a)+':END CWD:'+process.cwd()+':CWD')",
-      "process.stdin.on('data',d=>{if(String(d).includes('quit'))process.exit(0)})",
+      // Claude Code catches SIGTERM and exits with code 143; "term" stands in for that.
+      "process.stdin.on('data',d=>{if(String(d).includes('quit'))process.exit(0);if(String(d).includes('term'))process.exit(143)})",
       "process.stdin.resume()",
     ].join(";"),
     "--",
@@ -205,6 +206,23 @@ describe("sessions.resume", { timeout: 20_000 }, () => {
     expect((await liveSessions()).map((session) => session.id)).toEqual([one.sessionId])
   })
 
+  test("several gone agents of one project resume side by side, not one after another", async () => {
+    const first = await startClaude()
+    const second = await startClaude()
+    await launched(first.sessionId)
+    await launched(second.sessionId)
+    await processGone(first.sessionId)
+    await processGone(second.sessionId)
+    const began = Date.now()
+    const results = await Promise.all([
+      h.caller.sessions.resume({ sessionId: first.sessionId }),
+      h.caller.sessions.resume({ sessionId: second.sessionId }),
+    ])
+    expect(results.map((result) => result.outcome)).toEqual(["resumed", "resumed"])
+    // Each resume watches its agent for 3 s; one after another would take at least 6 s.
+    expect(Date.now() - began).toBeLessThan(6_000)
+  })
+
   test("a resume that fails right away is reported as failed with the agent's own message", async () => {
     const started = await startClaude()
     await launched(started.sessionId)
@@ -251,6 +269,14 @@ describe("end reasons", { timeout: 20_000 }, () => {
     expect(row(started.sessionId)?.endReason).toBe("gone")
     monitor.dispose()
     registry.dispose()
+  })
+
+  test("an agent that exits on a signal with code 128+N (Claude on SIGTERM) keeps no end reason", async () => {
+    const started = await startClaude()
+    await launched(started.sessionId)
+    await h.client.write(started.sessionId, "term\r")
+    await waitFor(() => row(started.sessionId)?.state === "exited")
+    expect(row(started.sessionId)?.endReason).toBeNull()
   })
 
   test("a process killed by a signal PI Lab did not send for a close keeps no end reason", async () => {

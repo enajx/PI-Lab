@@ -36,12 +36,16 @@ export function recordAgentEnd(
 }
 
 /**
- * True when an exit event says the process ended from inside: an exit code and
- * no signal (node-pty reports signal 0 for a normal exit). A signal comes from
- * outside: PI Lab's own Quit (SIGKILL), a tab close (SIGHUP, recorded as
- * `closed` first) or the system at shutdown. With no exit code the exit was not
+ * True when an exit event says the process ended from inside: an exit code
+ * below 128 and no signal (node-pty reports signal 0 for a normal exit). A
+ * signal comes from outside: PI Lab's own Quit (SIGKILL), a tab close (SIGHUP,
+ * recorded as `closed` first) or the system at shutdown. Code 128+N is the
+ * usual exit after catching signal N (Claude Code exits 143 on SIGTERM, 129 on
+ * SIGHUP), so it counts as a signal too. With no exit code the exit was not
  * seen (a session found dead on attach), so how it ended is unknown.
  */
 export function exitedByItself(exit: { exitCode: number | null; signal: number | null }): boolean {
-  return exit.exitCode !== null && (exit.signal === null || exit.signal === 0)
+  return (
+    exit.exitCode !== null && exit.exitCode < 128 && (exit.signal === null || exit.signal === 0)
+  )
 }

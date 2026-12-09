@@ -81,11 +81,13 @@ async function resumeConversation(
   if (kind === "paper") return { outcome: "none" }
   const { agentSettings, command, auth } = await agentLaunchSetup(ctx, agent)
 
-  return withAgentLaunchGuard({
+  // Launches of one project run one after another, so the guard covers only the
+  // spawn; the wait for an early stop runs outside it, side by side for many tabs.
+  const spawned = await withAgentLaunchGuard({
     projectId: project.id,
     gitAvailable: await isGitRepo(project.repoPath),
     liveAgentCount: () => ctx.activityMonitor.liveAgentCount(project.id),
-    launch: async (): Promise<ResumeSessionResult> => {
+    launch: async (): Promise<{ client: DaemonClient; sessionId: string }> => {
       const dir = workspaceWorkingDir(ctx.db, workspace)
       const extraDirs = await paperExtraDirs(project, previous.origin, dir)
       const [, ...args] = buildLaunchArgv(agent, {
@@ -96,7 +98,7 @@ async function resumeConversation(
       })
       const client = await ctx.getDaemonClient()
       const launchEnvironment = await ctx.getAgentLaunchEnvironment()
-      const spawned = await client.spawn({
+      const session = await client.spawn({
         command,
         args,
         cwd: dir,
@@ -106,7 +108,7 @@ async function resumeConversation(
         rows: size.rows,
       })
       await ctx.activityMonitor.track({
-        sessionId: spawned.id,
+        sessionId: session.id,
         projectId: project.id,
         workspaceId: workspace.id,
         agentId: agent.id,
@@ -116,18 +118,19 @@ async function resumeConversation(
         cols: size.cols,
         rows: size.rows,
       })
-      recordConversation(ctx.db, spawned.id, conversationId)
+      recordConversation(ctx.db, session.id, conversationId)
       ctx.db
         .update(workspaces)
         .set({ lastActiveAt: Date.now() })
         .where(eq(workspaces.id, workspace.id))
         .run()
-
-      const output = await outputIfStoppedEarly(client, spawned.id)
-      if (output !== null) return { outcome: "failed", output }
-      return { outcome: "resumed", sessionId: spawned.id, workspaceId: workspace.id, kind }
+      return { client, sessionId: session.id }
     },
   })
+
+  const output = await outputIfStoppedEarly(spawned.client, spawned.sessionId)
+  if (output !== null) return { outcome: "failed", output }
+  return { outcome: "resumed", sessionId: spawned.sessionId, workspaceId: workspace.id, kind }
 }
 
 /**
