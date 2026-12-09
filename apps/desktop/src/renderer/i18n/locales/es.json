@@ -1612,5 +1612,12 @@
   "Don't show again": "No volver a mostrar",
   "Use my shell's settings": "Usar la configuración de mi shell",
   "Shell settings": "Config. del shell",
-  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "Los agentes nuevos usan la clave y las variables de enrutamiento que define tu shell de inicio de sesión; PI Lab no guarda nada."
+  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "Los agentes nuevos usan la clave y las variables de enrutamiento que define tu shell de inicio de sesión; PI Lab no guarda nada.",
+  "resumed": "reanudada",
+  "fresh": "nueva",
+  "The conversation was resumed after its process was gone.": "La conversación se reanudó después de que su proceso se detuviera.",
+  "A new conversation was started: the earlier one could not be resumed.": "Se inició una conversación nueva: la anterior no se pudo reanudar.",
+  "The conversation could not be resumed.": "No se pudo reanudar la conversación.",
+  "Could not resume this conversation. The agent stopped right after it started. It printed:": "No se pudo reanudar esta conversación. El agente se detuvo justo después de iniciarse. Mostró:",
+  "Close this tab, or start a new agent.": "Cierra esta pestaña o inicia un agente nuevo."
 }

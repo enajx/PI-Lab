@@ -21,6 +21,22 @@ export interface LaunchOptions {
   authMethod?: AgentAuthMethod
   /** Folder the agent runs in; agy is told to trust it so it does not stop on a trust prompt. */
   workingDir?: string
+  /**
+   * The agent's own conversation: a new one with this id, or the earlier one to
+   * resume. Only for agents where {@link launchesWithConversationId} is true.
+   */
+  conversation?: { id: string; resume: boolean }
+}
+
+/**
+ * True for agents PI Lab can give a conversation id at launch, so the same
+ * conversation can be resumed after its process is gone. Claude Code takes
+ * `--session-id <uuid>` and `--resume <uuid>`. Codex and Gemini (agy) can resume
+ * a conversation by id, but start a new one with an id only they choose, which
+ * PI Lab cannot read without hooks; they start fresh instead.
+ */
+export function launchesWithConversationId(agentId: string): boolean {
+  return agentId === "claude-code"
 }
 
 /**
@@ -66,6 +82,10 @@ function launchDefaultsArgv(agent: TerminalAgent, options: LaunchOptions): strin
           : ["--effort", options.effort]),
       )
     }
+  }
+  if (options.conversation && launchesWithConversationId(agent.id)) {
+    const { id, resume } = options.conversation
+    defaults.push(resume ? "--resume" : "--session-id", id)
   }
   if (agent.id === "gemini") {
     // Session-only agy settings (`--settings`), so the user's settings.json is

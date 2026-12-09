@@ -1612,5 +1612,12 @@
   "Don't show again": "不再显示",
   "Use my shell's settings": "使用我的 shell 设置",
   "Shell settings": "Shell 设置",
-  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "新的智能体使用登录 shell 设置的密钥和路由变量；PI Lab 不保存任何内容。"
+  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "新的智能体使用登录 shell 设置的密钥和路由变量；PI Lab 不保存任何内容。",
+  "resumed": "已恢复",
+  "fresh": "新开始",
+  "The conversation was resumed after its process was gone.": "进程结束后，已恢复这段对话。",
+  "A new conversation was started: the earlier one could not be resumed.": "已开始新的对话：之前的对话无法恢复。",
+  "The conversation could not be resumed.": "无法恢复这段对话。",
+  "Could not resume this conversation. The agent stopped right after it started. It printed:": "无法恢复这段对话。代理启动后立即停止，输出如下：",
+  "Close this tab, or start a new agent.": "关闭此标签页，或启动一个新的代理。"
 }

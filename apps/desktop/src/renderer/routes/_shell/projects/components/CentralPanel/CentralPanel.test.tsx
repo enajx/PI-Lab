@@ -241,6 +241,8 @@ function baseHandlers(treeName = "main.py", overrides: FakeHandlers = {}): FakeH
     "python.select": () => ENV_RUNTIME,
     "python.runFile": () => ({ sessionId: "python-term-1", runtime: ENV_RUNTIME }),
     "terminal.kill": () => ({ ok: true }),
+    // A server without `sessions.resume` unless a test says otherwise.
+    "server.hello": () => ({ capabilities: [] }),
     "system.pickDirectory": () => null,
     "system.pickFile": () => null,
     ...overrides,
@@ -790,6 +792,129 @@ describe("CentralPanel — panel", () => {
       .getAllByTestId("central-tab")
       .find((tab) => tab.getAttribute("data-active") === "true")
     expect(activeTab?.textContent).toContain("Claude Code")
+  })
+
+  describe("agent tabs whose process is gone (faked server)", () => {
+    /** One saved agent tab whose PTY session the daemon no longer has. */
+    const goneAgent: CentralPanelRestoreState = {
+      buffers: [],
+      activeRelPath: null,
+      sessions: [
+        {
+          id: "pane-1",
+          kind: "agent",
+          sessionId: "gone-agent",
+          label: "Claude Code",
+          wsKind: "branch",
+          launch: { type: "agent", agentId: "claude-code", workspaceMode: "policy" },
+        },
+      ],
+      active: { type: "session", id: "pane-1" },
+      belowEditorRun: null,
+    }
+
+    function renderRestore(handlers: FakeHandlers) {
+      renderPanel(
+        baseHandlers("main.py", {
+          "server.hello": () => ({ capabilities: ["agent-resume"] }),
+          ...handlers,
+        }),
+        DEFAULT_SETTINGS,
+        () => {},
+        undefined,
+        undefined,
+        undefined,
+        goneAgent,
+      )
+    }
+
+    function outcomeBadge(): HTMLElement {
+      return screen.getByTestId("session-restore-outcome")
+    }
+
+    test("resumes the agent on its conversation in the same tab, which shows resumed", async () => {
+      const resumed: unknown[] = []
+      renderRestore({
+        "sessions.resume": (input) => {
+          resumed.push(input)
+          return {
+            outcome: "resumed",
+            sessionId: "resumed-agent",
+            workspaceId: "ws-1",
+            kind: "worktree",
+          }
+        },
+      })
+      await waitFor(() =>
+        expect(screen.getByTestId("terminal").getAttribute("data-session-id")).toBe(
+          "resumed-agent",
+        ),
+      )
+      expect(resumed).toEqual([{ sessionId: "gone-agent", launchId: expect.any(String) }])
+      expect(launchedAgents).toEqual([])
+      expect(outcomeBadge().getAttribute("data-outcome")).toBe("resumed")
+      expect(outcomeBadge().textContent).toBe("resumed")
+      expect(screen.getByTestId("kind-badge").getAttribute("data-kind")).toBe("worktree")
+    })
+
+    test("with nothing to resume, starts the agent fresh and the tab shows fresh", async () => {
+      renderRestore({ "sessions.resume": () => ({ outcome: "none" }) })
+      await waitFor(() =>
+        expect(screen.getByTestId("terminal").getAttribute("data-session-id")).toBe("agent-1"),
+      )
+      expect(launchedAgents).toEqual(["claude-code"])
+      expect(outcomeBadge().getAttribute("data-outcome")).toBe("fresh")
+    })
+
+    test("a server without resume starts the agent fresh, as before", async () => {
+      renderRestore({
+        "server.hello": () => ({ capabilities: [] }),
+        "sessions.resume": () => {
+          throw new Error("an older server has no sessions.resume")
+        },
+      })
+      await waitFor(() =>
+        expect(screen.getByTestId("terminal").getAttribute("data-session-id")).toBe("agent-1"),
+      )
+      expect(outcomeBadge().getAttribute("data-outcome")).toBe("fresh")
+    })
+
+    test("a failed resume keeps the tab, shows what the agent printed, and closing it stops nothing", async () => {
+      const killed: string[] = []
+      renderRestore({
+        "sessions.resume": () => ({
+          outcome: "failed",
+          output: "No conversation found with session ID: 1234",
+        }),
+        "terminal.kill": (input) => {
+          killed.push((input as { sessionId: string }).sessionId)
+          return { ok: true }
+        },
+      })
+      const notice = await screen.findByTestId("session-resume-failed")
+      expect(notice.textContent).toContain("No conversation found with session ID: 1234")
+      expect(screen.queryByTestId("terminal")).toBeNull()
+      expect(outcomeBadge().getAttribute("data-outcome")).toBe("failed")
+      expect(launchedAgents).toEqual([])
+
+      fireEvent.click(screen.getByTestId("central-tab-close"))
+      expect(screen.queryByTestId("session-resume-failed")).toBeNull()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(killed).toEqual([])
+    })
+
+    test("a conversation that still runs is attached, with nothing started and no outcome", async () => {
+      renderRestore({
+        "sessions.resume": () => ({ outcome: "running", sessionId: "still-running" }),
+      })
+      await waitFor(() =>
+        expect(screen.getByTestId("terminal").getAttribute("data-session-id")).toBe(
+          "still-running",
+        ),
+      )
+      expect(launchedAgents).toEqual([])
+      expect(screen.queryByTestId("session-restore-outcome")).toBeNull()
+    })
   })
 
   test("leaving during restoration kills any newly recreated session instead of orphaning it", async () => {

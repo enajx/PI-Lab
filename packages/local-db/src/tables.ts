@@ -57,6 +57,17 @@ export type AgentSessionState = "working" | "waiting" | "exited"
  * agents) or a routine run ("routine", shown in the Project view).
  */
 export type AgentSessionOrigin = "project" | "latex" | "analysis" | "tasks" | "routine"
+/**
+ * Why an interactive agent session ended, recorded once when PI Lab learns it:
+ * - `closed`: the user closed its tab (the session was killed from a client);
+ * - `exited`: the agent process exited by itself (an exit with no signal);
+ * - `gone`: the daemon no longer had the session at reconcile (daemon gone,
+ *   crash, reboot).
+ * No value while it runs, and also after an exit by a signal PI Lab did not
+ * send for a close (PI Lab's own Quit, the OS at shutdown). `gone` and no value
+ * mean the conversation may be resumed once no process for it is alive.
+ */
+export type AgentSessionEndReason = "closed" | "exited" | "gone"
 
 /** Why a live interactive agent is waiting for the user. */
 export type AgentSessionWaitingReason =
@@ -1117,6 +1128,13 @@ export const agentSessions = sqliteTable(
     waitingReason: text("waiting_reason").$type<AgentSessionWaitingReason>(),
     waitingSince: integer("waiting_since"),
     exitedAt: integer("exited_at"),
+    /**
+     * The agent's own conversation id (Claude Code `--session-id`), apart from the
+     * PTY session id; null when PI Lab cannot know it at launch (Codex, Gemini).
+     * A resumed session keeps the same conversation id.
+     */
+    conversationId: text("conversation_id"),
+    endReason: text("end_reason").$type<AgentSessionEndReason>(),
     createdAt: createdNow(),
     updatedAt: integer("updated_at")
       .notNull()
@@ -1127,6 +1145,7 @@ export const agentSessions = sqliteTable(
     index("ix_agent_sessions_workspace").on(t.workspaceId),
     index("ix_agent_sessions_workflow_run").on(t.workflowRunId),
     index("ix_agent_sessions_state").on(t.state),
+    index("ix_agent_sessions_conversation").on(t.conversationId),
   ],
 )
 

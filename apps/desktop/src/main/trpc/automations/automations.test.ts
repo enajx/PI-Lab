@@ -90,6 +90,8 @@ function harnessContext(): AppContext {
     skillsHomeDir: h.skillsHomeDir,
     userDataDir: h.dataDir,
     getDaemonClient: async () => h.client,
+    isSessionAlive: async (sessionId) =>
+      (await h.client.list()).some((session) => session.id === sessionId && session.alive),
     agentCatalog: [FAKE_AGENT, WORKFLOW_AGENT],
     resolveAgentExecutable: async (candidate) => candidate,
     getAgentLaunchEnvironment: async () => ({ ...process.env }) as Record<string, string>,

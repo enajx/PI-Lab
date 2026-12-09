@@ -176,6 +176,8 @@ export const screenTextSchema = z.strictObject({
  * - `screen-text`: `terminal.screenText` (a session's visible screen as plain text).
  * - `dictation-stream`: `dictation.stream.*` (PCM sent while the user speaks);
  *   `dictation.status` says if a model is ready.
+ * - `agent-resume`: `sessions.resume` (an agent tab whose process is gone
+ *   starts again on its own conversation).
  */
 export const SERVER_CAPABILITIES = [
   "devices",
@@ -184,6 +186,7 @@ export const SERVER_CAPABILITIES = [
   "machines",
   "screen-text",
   "dictation-stream",
+  "agent-resume",
 ] as const
 
 /**
@@ -523,6 +526,27 @@ export const startSessionResultSchema = z.strictObject({
   /** Names (never values) of shell key variables removed on a Subscription start; null when none. */
   shellKeyWarning: z.array(z.string()).nullable(),
 })
+
+/**
+ * What `sessions.resume` did for an agent tab whose process is gone:
+ * - `resumed`: the agent runs again on its own conversation, in the same folder;
+ * - `running`: a process for the conversation still runs; attach to it;
+ * - `failed`: the resumed agent stopped right after it started; `output` is
+ *   what it printed (for example Claude Code's "No conversation found");
+ * - `none`: nothing to resume (the user closed it, it exited by itself, or its
+ *   conversation id is not known); the client starts the agent fresh.
+ */
+export const resumeSessionResultSchema = z.discriminatedUnion("outcome", [
+  z.strictObject({
+    outcome: z.literal("resumed"),
+    sessionId: z.string(),
+    workspaceId: z.string(),
+    kind: z.enum(["branch", "worktree"]),
+  }),
+  z.strictObject({ outcome: z.literal("running"), sessionId: z.string() }),
+  z.strictObject({ outcome: z.literal("failed"), output: z.string() }),
+  z.strictObject({ outcome: z.literal("none") }),
+])
 
 // ---------------------------------------------------------------------------
 // Automations

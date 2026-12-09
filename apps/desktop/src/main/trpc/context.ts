@@ -59,6 +59,12 @@ export interface AppContext {
   /** Local dictation (models, whisper.cpp engine, history); absent in isolated callers. */
   dictation?: DictationService
   getDaemonClient: () => Promise<DaemonClient>
+  /**
+   * True when a PTY daemon this server knows still runs the session's process.
+   * With more than one daemon it must ask each of them; it throws rather than
+   * answer false when a daemon cannot be asked, so nothing is started twice.
+   */
+  isSessionAlive: (sessionId: string) => Promise<boolean>
   agentCatalog: readonly TerminalAgent[]
   resolveAgentExecutable: AgentExecutableResolver
   getAgentLaunchEnvironment: AgentLaunchEnvironmentResolver

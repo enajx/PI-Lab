@@ -1612,5 +1612,12 @@
   "Don't show again": "Ikke vis igjen",
   "Use my shell's settings": "Bruk innstillingene fra skallet mitt",
   "Shell settings": "Skall-innstillinger",
-  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "Nye agenter bruker nøkkelen og rutingvariablene som innloggingsskallet ditt setter; PI Lab lagrer ingenting."
+  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "Nye agenter bruker nøkkelen og rutingvariablene som innloggingsskallet ditt setter; PI Lab lagrer ingenting.",
+  "resumed": "gjenopptatt",
+  "fresh": "ny",
+  "The conversation was resumed after its process was gone.": "Samtalen ble gjenopptatt etter at prosessen var borte.",
+  "A new conversation was started: the earlier one could not be resumed.": "En ny samtale ble startet: den forrige kunne ikke gjenopptas.",
+  "The conversation could not be resumed.": "Samtalen kunne ikke gjenopptas.",
+  "Could not resume this conversation. The agent stopped right after it started. It printed:": "Kunne ikke gjenoppta denne samtalen. Agenten stoppet rett etter at den startet. Den skrev ut:",
+  "Close this tab, or start a new agent.": "Lukk denne fanen, eller start en ny agent."
 }

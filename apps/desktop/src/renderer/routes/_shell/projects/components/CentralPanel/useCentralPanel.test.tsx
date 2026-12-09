@@ -26,6 +26,7 @@ function setup(
     "agents.list": () => [],
     "agents.projectChoice": () => ({ agentId: null }),
     "terminal.list": () => [],
+    "server.hello": () => ({ capabilities: [] }),
     ...handlers,
   })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })

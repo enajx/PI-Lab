@@ -435,6 +435,10 @@ export async function createHarness(
       await ensureDaemon()
       return client
     },
+    isSessionAlive: async (sessionId) => {
+      await ensureDaemon()
+      return (await client.list()).some((session) => session.id === sessionId && session.alive)
+    },
     agentCatalog,
     resolveAgentExecutable:
       options.resolveAgentExecutable ??

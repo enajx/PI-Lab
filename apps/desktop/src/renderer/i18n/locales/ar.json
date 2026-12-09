@@ -1612,5 +1612,12 @@
   "Don't show again": "عدم الإظهار مرة أخرى",
   "Use my shell's settings": "استخدام إعدادات shell الخاص بي",
   "Shell settings": "إعدادات shell",
-  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "يستخدم الوكلاء الجدد المفتاح ومتغيرات التوجيه التي يعيّنها shell تسجيل الدخول لديك؛ لا يخزّن PI Lab شيئًا."
+  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "يستخدم الوكلاء الجدد المفتاح ومتغيرات التوجيه التي يعيّنها shell تسجيل الدخول لديك؛ لا يخزّن PI Lab شيئًا.",
+  "resumed": "مستأنفة",
+  "fresh": "جديدة",
+  "The conversation was resumed after its process was gone.": "استُؤنفت المحادثة بعد توقف عمليتها.",
+  "A new conversation was started: the earlier one could not be resumed.": "بدأت محادثة جديدة: تعذّر استئناف المحادثة السابقة.",
+  "The conversation could not be resumed.": "تعذّر استئناف المحادثة.",
+  "Could not resume this conversation. The agent stopped right after it started. It printed:": "تعذّر استئناف هذه المحادثة. توقف الوكيل بعد بدئه مباشرة. وقد طبع:",
+  "Close this tab, or start a new agent.": "أغلق علامة التبويب هذه، أو ابدأ وكيلًا جديدًا."
 }

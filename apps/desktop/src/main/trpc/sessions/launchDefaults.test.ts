@@ -10,14 +10,28 @@ afterEach(async () => {
   await harness?.dispose()
 })
 
-/** Real SQLite → sessions.start → daemon → PTY; the credential-free CLI prints argv. */
+/**
+ * Real SQLite → sessions.start → daemon → PTY; the credential-free CLI prints argv.
+ * Claude Code also gets its conversation id (`--session-id`), saved with the session.
+ */
 test.each([
   [
     "codex",
-    ["--model", "custom model", "--config", 'model_reasoning_effort="high"', "test prompt"],
+    () => ["--model", "custom model", "--config", 'model_reasoning_effort="high"', "test prompt"],
   ],
-  ["claude-code", ["--model", "custom model", "--effort", "high", "test prompt"]],
-])("new %s sessions receive saved provider launch defaults", async (id, expected) => {
+  [
+    "claude-code",
+    (conversationId: string | null) => [
+      "--model",
+      "custom model",
+      "--effort",
+      "high",
+      "--session-id",
+      String(conversationId),
+      "test prompt",
+    ],
+  ],
+])("new %s sessions receive saved provider launch defaults", async (id, expectedArgs) => {
   harness = await createHarness(
     [
       {
@@ -44,6 +58,13 @@ test.each([
     agentId: id,
     prompt: "test prompt",
   })
+  const conversationId =
+    harness.db
+      .select()
+      .from(agentSessions)
+      .where(eq(agentSessions.sessionId, session.sessionId))
+      .get()?.conversationId ?? null
+  const expected = expectedArgs(conversationId)
   let output = ""
   const stream = await harness.caller.terminal.onData({ sessionId: session.sessionId })
   const subscription = stream.subscribe({

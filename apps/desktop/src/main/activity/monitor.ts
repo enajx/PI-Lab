@@ -13,6 +13,7 @@ import type {
   SessionInfo,
 } from "@pi-lab/pty-daemon"
 import { eq, ne } from "drizzle-orm"
+import { exitedByItself, recordAgentEnd } from "../agents/conversations"
 import { nativeNotificationBody, nativeText } from "../i18n/nativeLanguage"
 import type { NotificationSink } from "../notifications"
 import type { ActivityRegistry } from "./registry"
@@ -243,6 +244,9 @@ export class ActivityMonitor implements ActivityMonitorPort {
     for (const row of durable) {
       const daemonSession = daemonSessions.get(row.sessionId)
       if (!daemonSession?.alive) {
+        // Absent: the daemon that ran it is gone (crash, reboot), so it may be resumed.
+        // Present but dead says nothing about how it ended, so nothing is recorded.
+        if (!daemonSession) recordAgentEnd(this.options.db, row.sessionId, "gone")
         this.options.registry.processExited(row.sessionId, "Session was not live after restart")
         continue
       }
@@ -391,6 +395,7 @@ export class ActivityMonitor implements ActivityMonitorPort {
       this.forgetTerminal(event.sessionId)
       return
     }
+    if (exitedByItself(event)) recordAgentEnd(this.options.db, event.sessionId, "exited")
     const description =
       event.signal !== null
         ? `Agent exited from signal ${event.signal}`

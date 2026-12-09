@@ -450,6 +450,16 @@ export class ServerRuntime {
     await this.terminalSupervisor.shutdownDaemon(3_000, (message) => console.warn(message))
   }
 
+  /**
+   * True when the PTY daemon runs this session's process; false when no daemon
+   * is listening. The one place resume asks whether an original still runs:
+   * with several daemons (drain) it must ask every daemon the supervisor knows.
+   */
+  private async isSessionAlive(sessionId: string): Promise<boolean> {
+    const sessions = await this.terminalSupervisor.listSessionsIfRunning()
+    return sessions.some((session) => session.id === sessionId && session.alive)
+  }
+
   /** Daemon session ids of PI Lab agents and planning sessions that have not exited. */
   private async agentSessionIds(): Promise<Set<string>> {
     const rows = getDb()
@@ -560,6 +570,7 @@ export class ServerRuntime {
       dictation: this.dictation ?? undefined,
       bundledSkillsDir: join(resources, "skills"),
       getDaemonClient: () => this.terminalSupervisor.ensureClient(),
+      isSessionAlive: (sessionId) => this.isSessionAlive(sessionId),
       agentCatalog: this.agentCatalog,
       resolveAgentExecutable: DEFAULT_AGENT_EXECUTABLE_RESOLVER,
       getAgentLaunchEnvironment: async () => {
