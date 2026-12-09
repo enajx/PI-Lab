@@ -16,6 +16,7 @@ import {
 import { type ServerConfig, serverConfigEnv } from "../../server/config"
 import { readStartProgress, SERVER_START_FILE } from "../../server/startProgress"
 import type { PiLabChannel } from "../identity/channel"
+import { readDaemonFingerprint } from "../terminal/daemonFingerprint"
 
 /** Where the desktop app finds its server and how it authenticates. */
 export interface ServerEndpoint {
@@ -85,9 +86,22 @@ export const SERVER_ERROR_FILE = "server-error.json"
 export const SERVER_LOG_FILE = "server.log"
 export const SERVER_START_NO_PROGRESS_MS = 120_000
 
-/** Identity of a server bundle: changes whenever the built server code changes. */
+/**
+ * Identity of a server build: changes whenever the built server code or the
+ * PTY daemon code it starts changes (`out/pty-daemon/fingerprint.txt`, or its
+ * test-mode stand-in). The app restarts a server of another build, so after an
+ * update that changed only the daemon code the new server still starts this
+ * build's daemon and lets the old one drain. The server bundle's build id
+ * (`package-server-bundle.cjs`) is computed the same way.
+ */
 export function serverBuildId(serverEntry: string): string {
-  return createHash("sha256").update(readFileSync(serverEntry)).digest("hex").slice(0, 16)
+  const daemonDir = join(dirname(serverEntry), "..", "pty-daemon")
+  return createHash("sha256")
+    .update(readFileSync(serverEntry))
+    .update("\0")
+    .update(readDaemonFingerprint(daemonDir))
+    .digest("hex")
+    .slice(0, 16)
 }
 
 function processAlive(pid: number): boolean {

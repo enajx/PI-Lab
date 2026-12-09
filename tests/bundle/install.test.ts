@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs"
@@ -40,8 +41,9 @@ beforeAll(async () => {
   const first = buildBundle("0.0.1-installtest", root)
   bundles = [
     first,
-    repackBundle(first, "0.0.2-installtest", `${first.build.slice(0, 15)}2`, root, null),
-    repackBundle(first, "0.0.3-installtest", `${first.build.slice(0, 15)}3`, root, null),
+    // Last characters that are not hex digits, so each build differs from the first.
+    repackBundle(first, "0.0.2-installtest", `${first.build.slice(0, 15)}w`, root, null),
+    repackBundle(first, "0.0.3-installtest", `${first.build.slice(0, 15)}x`, root, null),
   ]
 })
 
@@ -104,6 +106,36 @@ it("installs a bundle, then a newer one, keeping one previous version", async ()
   expect(existsSync(join(t.home, "Library", "LaunchAgents"))).toBe(false)
 })
 
+it("keeps a version folder while a process runs from it, and a later install deletes it once none does", async () => {
+  const t = setup("in-use")
+  const [v1, v2, v3] = bundles as [BuiltBundle, BuiltBundle, BuiltBundle]
+  expect((await runInstall(INSTALLER, t.args(v1), t.env)).code).toBe(0)
+  // Stands in for a PTY daemon of v1 that keeps terminals: a process run from v1's folder
+  // (by its real path, as the bundle launcher runs it).
+  const v1Dir = join(realpathSync(t.prefix), "versions", v1.version)
+  const daemon: ChildProcess = spawn(
+    join(v1Dir, "node", "bin", "node"),
+    ["-e", "setInterval(() => {}, 1000)"],
+    { stdio: "ignore" },
+  )
+  try {
+    expect((await runInstall(INSTALLER, t.args(v2), t.env)).code).toBe(0)
+    const third = await runInstall(INSTALLER, t.args(v3), t.env)
+    expect(third.code, third.stderr).toBe(0)
+    expect(third.stderr).toContain(`kept versions/${v1.version}: a process`)
+    expect(readdirSync(join(t.prefix, "versions")).sort()).toEqual(
+      [v1.version, v2.version, v3.version].sort(),
+    )
+  } finally {
+    daemon.kill("SIGKILL")
+  }
+  await new Promise((resolve) => daemon.once("exit", resolve))
+  // The next install (here v2 again) finds v1 unused and deletes it.
+  const again = await runInstall(INSTALLER, t.args(v2), t.env)
+  expect(again.code, again.stderr).toBe(0)
+  expect(readdirSync(join(t.prefix, "versions")).sort()).toEqual([v2.version, v3.version].sort())
+})
+
 it("refuses a bundle whose SHA-256 does not match", async () => {
   const t = setup("bad-sum")
   const bundle = bundles[0] as BuiltBundle
@@ -163,7 +195,7 @@ it("a failed version rolls back without an older database copy, and is not insta
   const broken = repackBundle(
     v1,
     "0.0.9-installtest",
-    `${v1.build.slice(0, 15)}9`,
+    `${v1.build.slice(0, 15)}z`,
     t.dir,
     (dir) => {
       writeFileSync(join(dir, "bin", "pi-lab-server"), "#!/bin/sh\nexit 1\n")

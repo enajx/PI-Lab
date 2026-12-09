@@ -13,6 +13,7 @@ import {
   ensureServer,
   isPiLabServerProcess,
   runningServer,
+  serverBuildId,
   serverLaunchConfig,
   stopServerSync,
   verifiedEndpoint,
@@ -61,6 +62,26 @@ test("with PI_LAB_DATA_DIR unset the server uses the old app's data folder, not 
   expect(config.dataDir).toBe(join(home, ".pi-lab"))
   // Electron's own files (interface language, Analysis structure) stay in its profile.
   expect(config.profileDir).toBe(profileDir)
+})
+
+test("the server build id changes when server.js or the daemon code changes, so the app restarts its server", () => {
+  // A synthetic build: out/main/server.js and out/pty-daemon/fingerprint.txt.
+  const out = join(dataDir, "out")
+  mkdirSync(join(out, "main"), { recursive: true })
+  mkdirSync(join(out, "pty-daemon"), { recursive: true })
+  const serverEntry = join(out, "main", "server.js")
+  const fingerprint = join(out, "pty-daemon", "fingerprint.txt")
+  writeFileSync(serverEntry, "console.log('server')\n")
+  writeFileSync(fingerprint, "aaaaaaaaaaaaaaaa\n")
+  const first = serverBuildId(serverEntry)
+  expect(first).toMatch(/^[0-9a-f]{16}$/)
+  expect(serverBuildId(serverEntry)).toBe(first)
+  // Only the daemon code changed (server.js is the same): the build differs.
+  writeFileSync(fingerprint, "bbbbbbbbbbbbbbbb\n")
+  const daemonChanged = serverBuildId(serverEntry)
+  expect(daemonChanged).not.toBe(first)
+  writeFileSync(serverEntry, "console.log('server 2')\n")
+  expect(serverBuildId(serverEntry)).not.toBe(daemonChanged)
 })
 
 /**

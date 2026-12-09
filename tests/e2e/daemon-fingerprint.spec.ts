@@ -53,7 +53,7 @@ async function terminalServiceLine(window: Page): Promise<Locator> {
   return window.getByTestId("settings-pty-daemon")
 }
 
-test("a running terminal survives app restarts with the same or a changed daemon fingerprint, and Settings shows both fingerprints", async () => {
+test("a running terminal survives app restarts with the same or a changed daemon fingerprint, and Settings shows the running and this build's fingerprints", async () => {
   test.skip(process.platform === "win32", "Daemon cleanup uses the Unix process list")
   test.setTimeout(180_000)
   const dataDir = await mkdtemp(join(tmpdir(), "pi-lab-e2e-fingerprint-"))
@@ -115,12 +115,12 @@ test("a running terminal survives app restarts with the same or a changed daemon
     await restartToUpdate(app)
     app = null
 
-    // Run 3: a build whose daemon code changed keeps the running daemon and its terminal.
+    // Run 3: a build whose daemon code changed keeps the old daemon and its terminal
+    // running (it drains), and starts its own daemon for new sessions.
     app = await launch({ PI_LAB_TEST_DAEMON_FINGERPRINT: CHANGED_FINGERPRINT })
+    const changed = CHANGED_FINGERPRINT.slice(0, 8)
     const changedLine = await terminalServiceLine(await app.firstWindow())
-    await expect(changedLine).toHaveText(
-      `Running: ${short} · This app: ${CHANGED_FINGERPRINT.slice(0, 8)}`,
-    )
+    await expect(changedLine).toHaveText(`Running: ${changed} · This app: ${changed}`)
     expect(await daemonPidFor(socketPath)).toBe(daemonPid)
     expect(await sleeper()).toMatchObject({ id: original.id, pid: original.pid })
     expect(() => process.kill(original.pid as number, 0)).not.toThrow()
@@ -138,6 +138,13 @@ test("a running terminal survives app restarts with the same or a changed daemon
       // SIGTERM: the daemon's handler also ends its terminals.
       process.kill(daemonPid, "SIGTERM")
       await expect.poll(() => daemonPidFor(socketPath)).toBeUndefined()
+    }
+    // Run 3's own daemon, on its own socket in the same folder.
+    const { stdout } = await execFileAsync("ps", ["-axo", "pid=,command="])
+    for (const line of stdout.split("\n")) {
+      if (line.includes(`/pty-daemon/index.js ${dataDir}/`)) {
+        process.kill(Number(line.trim().split(/\s+/)[0]), "SIGTERM")
+      }
     }
     await rm(dataDir, { recursive: true, force: true })
   }

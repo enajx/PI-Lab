@@ -1,8 +1,24 @@
 // Socket frames are newline-delimited JSON. Requests and replies share a `cid`;
 // unsolicited events have none.
 
-/** Bump when a backward-incompatible change is made to the frame shapes. */
+/** Bump on any change to the frames, so a server knows what a daemon understands. */
 export const PROTOCOL_VERSION = 5
+
+/**
+ * The first protocol of the frozen core. A PI Lab server talks to a daemon of
+ * another build (an older one that drains, or a newer one after a rollback)
+ * only with core frames, whose shapes do not change from this version on:
+ * `list`/`list-ok` (sessions, protocol, fingerprint), `attach`, `detach` and
+ * the session events (`data`, `resize`, `echo`, `echo-ack`, `exit`,
+ * `closing`), `write`, `resize`, `kill`, `screen-text`, `process-list`,
+ * `process-attach`, `process-kill`, `process-forget` with their events, and
+ * `shutdown`. A change adds an optional field or a new request kind and bumps
+ * {@link PROTOCOL_VERSION}; the server sends an addition only to daemons whose
+ * protocol has it. `spawn` and `process-start` are not in the core: new
+ * sessions and jobs go only to the daemon of the server's own build. A daemon
+ * below this protocol is outside the core and is stopped.
+ */
+export const CORE_PROTOCOL_VERSION = 5
 
 export interface SessionInfo {
   /** Daemon-assigned opaque identifier, stable for the session's lifetime. */

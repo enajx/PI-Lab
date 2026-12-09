@@ -247,15 +247,30 @@ export const quitWorkSchema = z.strictObject({
 export const notebookCountSchema = z.number().int()
 
 /**
- * PTY daemon code fingerprints. `running` is null when no daemon runs; its
- * fingerprint is null for a daemon built before fingerprints. `thisBuild` is the
- * daemon code this server's build would start. A running daemon with another
- * fingerprint keeps running (its sessions run the older daemon code).
+ * PTY daemon code fingerprints. `running` is the daemon new sessions start on
+ * (this build's), null when no daemon runs. `thisBuild` is the daemon code this
+ * server's build starts. Older daemons that keep their sessions are in
+ * {@link ptyDaemonsSchema}.
  */
 export const ptyDaemonInfoSchema = z.strictObject({
   running: z.strictObject({ fingerprint: z.string().nullable() }).nullable(),
   thisBuild: z.string(),
 })
+
+/**
+ * The running PTY daemons, this build's first. `current`: new sessions start
+ * there. `draining`: a daemon of another build that keeps its sessions until
+ * they end, then exits. `fingerprint` is null for a daemon built before
+ * fingerprints; `sessions` counts sessions whose program still runs.
+ */
+export const ptyDaemonsSchema = z.array(
+  z.strictObject({
+    fingerprint: z.string().nullable(),
+    protocol: z.number().int(),
+    sessions: z.number().int(),
+    state: z.enum(["current", "draining"]),
+  }),
+)
 
 export const backgroundTraySnapshotSchema = z.strictObject({
   projects: z.array(
