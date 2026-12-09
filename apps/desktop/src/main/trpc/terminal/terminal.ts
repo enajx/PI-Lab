@@ -19,7 +19,7 @@ import {
   screenTextSchema,
 } from "../../../shared/clientApi"
 import { menuKeys, parseTerminalMenu } from "../../activity/terminalMenu"
-import { recordAgentEnd } from "../../agents/conversations"
+import { recordTabClosed } from "../../agents/conversations"
 import type { AppContext } from "../context"
 import { publicProcedure, router } from "../trpc"
 import type { FlowItem } from "./outputFlow"
@@ -557,10 +557,10 @@ export const terminalRouter = router({
   /**
    * Terminate a session (terminal hangup by default on Unix). Clients call it
    * when the user closes the tab, so an agent session ended this way is never
-   * resumed.
+   * started again.
    */
   kill: publicProcedure.input(sessionIdInput).mutation(async ({ ctx, input }) => {
-    recordAgentEnd(ctx.db, input.sessionId, "closed")
+    recordTabClosed(ctx.db, input.sessionId)
     const client = await ctx.getDaemonClient()
     await client.kill(input.sessionId)
     typingMap(client).delete(input.sessionId)

@@ -32,14 +32,14 @@ export type SessionLaunchConfig =
   | { type: "auto-research" }
 
 /**
- * How an agent tab came back after its process was gone: resumed on its own
- * conversation, started fresh (nothing to resume), or a resume that failed
- * with what the agent printed. Shown on the tab; not saved across app starts.
+ * How an agent tab came back after a restart: resumed on its own conversation,
+ * started fresh (nothing saved to resume, or no known id), or a restart that
+ * failed, with why. Shown on the tab; not saved across app starts.
  */
 export type RestoreOutcome =
   | { outcome: "resumed" }
   | { outcome: "fresh" }
-  | { outcome: "failed"; output: string }
+  | { outcome: "failed"; reason: string }
 
 /** A running agent/terminal pane (one tab) attached by `sessionId`. */
 export interface SessionPane {
@@ -314,35 +314,33 @@ export function useCentralPanel({
       createdSessionIds.clear()
     }
 
-    // Asked once, and only when an agent tab needs it: an older server has no resume.
-    let resumeSupport: Promise<boolean> | null = null
-    const serverResumes = (): Promise<boolean> => {
-      resumeSupport ??= client.server.hello
+    // Asked once, and only when an agent tab needs it: an older server does not
+    // restart agents, and its tabs start fresh as before.
+    let restartSupport: Promise<boolean> | null = null
+    const serverRestarts = (): Promise<boolean> => {
+      restartSupport ??= client.server.hello
         .query()
         .then((hello) => hello.capabilities.includes("agent-resume"))
-      return resumeSupport
+      return restartSupport
     }
-    /** Resume an agent tab's own conversation; null when there is none to resume. */
-    const resumeAgent = async (pane: SessionPane): Promise<SessionPane | null> => {
-      if (!(await serverResumes())) return null
-      const result = await startOnce((launchId) =>
-        client.sessions.resume.mutate({ sessionId: pane.sessionId, launchId }),
-      )
+    /**
+     * Attach an agent tab to what the server did with its agent at start; null
+     * when the agent was not running before the restart, so the tab closes and
+     * nothing starts. Sessions found here are the server's: a superseded
+     * restore never kills them, and the next restore finds them again.
+     */
+    const restoredAgent = async (pane: SessionPane): Promise<SessionPane | null> => {
+      const result = await client.sessions.restored.query({ sessionId: pane.sessionId })
       if (result.outcome === "none") return null
-      // Still running in a daemon: attach to it; it was not started here, so never killed here.
       if (result.outcome === "running") return { ...pane, sessionId: result.sessionId }
       if (result.outcome === "failed") {
-        return { ...pane, restore: { outcome: "failed", output: result.output } }
+        return { ...pane, restore: { outcome: "failed", reason: result.reason } }
       }
-      // Not added to `createdSessionIds`: a superseded restore must not kill it,
-      // since another restore may already show it (the server answers every
-      // resume of one conversation with the same session). A later restore of
-      // this tab finds it `running` and attaches to it.
       return {
         ...pane,
         sessionId: result.sessionId,
-        wsKind: result.kind,
-        restore: { outcome: "resumed" },
+        ...(result.kind ? { wsKind: result.kind } : {}),
+        restore: { outcome: result.outcome },
       }
     }
 
@@ -360,9 +358,11 @@ export function useCentralPanel({
             )
             return null
           }
-          if (pane.launch.type === "agent" || pane.launch.type === "auto-research") {
-            const resumed = await resumeAgent(pane)
-            if (resumed) return resumed
+          if (
+            (pane.launch.type === "agent" || pane.launch.type === "auto-research") &&
+            (await serverRestarts())
+          ) {
+            return restoredAgent(pane)
           }
 
           if (pane.launch.type === "terminal") {
@@ -529,7 +529,7 @@ export function useCentralPanel({
   const closeSession = useCallback(
     (id: string) => {
       const closing = sessionsRef.current.find((session) => session.id === id)
-      // A failed resume left no process to stop.
+      // A failed restart left no process to stop.
       if (closing && closing.restore?.outcome !== "failed") {
         killTerminal.mutate({ sessionId: closing.sessionId })
       }

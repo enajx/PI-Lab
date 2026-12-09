@@ -5,7 +5,7 @@ import type { RestoreOutcome } from "./useCentralPanel"
 const HELP: Record<RestoreOutcome["outcome"], string> = {
   resumed: "The conversation was resumed after its process was gone.",
   fresh: "A new conversation was started: the earlier one could not be resumed.",
-  failed: "The conversation could not be resumed.",
+  failed: "The agent could not be restarted.",
 }
 
 /** Small tab badge saying how a restored agent tab came back. */
@@ -29,18 +29,14 @@ export function RestoreBadge({ restore }: { restore: RestoreOutcome }) {
   )
 }
 
-/** Shown in place of the terminal when an agent could not resume its conversation. */
-export function ResumeFailed({ output }: { output: string }) {
+/** Shown in place of the terminal when an agent could not be restarted. */
+export function ResumeFailed({ reason }: { reason: string }) {
   const t = useTranslate()
   return (
     <div data-testid="session-resume-failed" className="flex flex-col gap-2 p-4 text-sm">
-      <p>
-        {t(
-          "Could not resume this conversation. The agent stopped right after it started. It printed:",
-        )}
-      </p>
+      <p>{t("Could not restart this agent:")}</p>
       <pre className="overflow-x-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">
-        {output}
+        {reason}
       </pre>
       <p className="text-muted-foreground">{t("Close this tab, or start a new agent.")}</p>
     </div>

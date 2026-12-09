@@ -60,6 +60,7 @@ beforeEach(async () => {
     isSessionAlive: async () => {
       throw new Error("isSessionAlive unused in terminal tests")
     },
+    bootId: null,
     agentCatalog: DEFAULT_AGENT_CATALOG,
     resolveAgentExecutable: async (candidate) => candidate,
     getAgentLaunchEnvironment: async () => ({ ...process.env }) as Record<string, string>,

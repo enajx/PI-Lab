@@ -25,11 +25,11 @@ import type { LiveAgentStatus } from "../../../shared/agentStatus"
 import {
   liveAgentStatusSchema,
   projectAgentRowSchema,
-  resumeSessionResultSchema,
+  restoredSessionSchema,
   startSessionResultSchema,
 } from "../../../shared/clientApi"
 import type { ProjectAgentRow } from "../../../shared/projectAgents"
-import { recordConversation } from "../../agents/conversations"
+import { recordLaunch } from "../../agents/conversations"
 import { readProjectAgentConfig } from "../../agents/projectConfig"
 import { isGitRepo } from "../../git"
 import { applyAuthEnvironment, shellCredentialVariables } from "../../setup/apiKeyEnvironment"
@@ -43,7 +43,7 @@ import { runningProjectWorkflowTasks } from "../workflows/running"
 import { createWorkspace, workspaceWorkingDir } from "../workspaces"
 import { launches, launchIdSchema } from "./launchIds"
 import { agentLaunchSetup, paperExtraDirs } from "./launchSetup"
-import { type ResumeSessionResult, resumeAgentSession } from "./resume"
+import { agentRestarts, type RestoredSession } from "./restart"
 
 /**
  * Sessions router — the "start agent session" flow.
@@ -309,7 +309,7 @@ export async function startAgentSession(
         rows: input.rows ?? 24,
       })
       // After `track`, which writes the session row.
-      if (conversationId) recordConversation(ctx.db, spawned.id, conversationId)
+      recordLaunch(ctx.db, spawned.id, { conversationId, bootId: ctx.bootId })
       const session = spawned
 
       // Mark the workspace active so "recent" ordering reflects the launch.
@@ -626,22 +626,15 @@ export const sessionsRouter = router({
     ),
 
   /**
-   * Start an agent tab's conversation again after its process is gone (see
-   * {@link resumeAgentSession}). `none` tells the client to start it fresh.
+   * What became of an agent tab's session after a restart: still running,
+   * restarted by the server at start (resumed or fresh), failed, or `none`,
+   * when the tab's agent is not started again (see {@link AgentRestarts}).
    */
-  resume: publicProcedure
-    .input(
-      z.object({
-        sessionId: z.string().min(1),
-        cols: z.number().int().positive().default(80),
-        rows: z.number().int().positive().default(24),
-        launchId: launchIdSchema.optional(),
-      }),
-    )
-    .output(resumeSessionResultSchema)
-    .mutation(
-      ({ ctx, input }): Promise<ResumeSessionResult> =>
-        launches.run("sessions.resume", input.launchId, () => resumeAgentSession(ctx, input)),
+  restored: publicProcedure
+    .input(z.object({ sessionId: z.string().min(1) }))
+    .output(restoredSessionSchema)
+    .query(
+      ({ ctx, input }): Promise<RestoredSession> => agentRestarts.outcome(ctx, input.sessionId),
     ),
 
   /**

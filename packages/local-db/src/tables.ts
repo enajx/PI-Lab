@@ -58,16 +58,20 @@ export type AgentSessionState = "working" | "waiting" | "exited"
  */
 export type AgentSessionOrigin = "project" | "latex" | "analysis" | "tasks" | "routine"
 /**
- * Why an interactive agent session ended, recorded once when PI Lab learns it:
+ * Why an interactive agent session ended, recorded when PI Lab learns it:
  * - `closed`: the user closed its tab (the session was killed from a client);
- * - `exited`: the agent process exited by itself (an exit with no signal);
+ * - `exited`: the agent process exited by itself (exit code below 128, no signal);
+ * - `quit`: the user's Quit (or Stop Server and Agents) stopped it;
  * - `gone`: the daemon no longer had the session at reconcile (daemon gone,
- *   crash, reboot).
- * No value while it runs, and also after an exit by a signal PI Lab did not
- * send for a close (PI Lab's own Quit, the OS at shutdown). `gone` and no value
- * mean the conversation may be resumed once no process for it is alive.
+ *   crash, reboot);
+ * - `killed`: ended by a signal PI Lab did not send, found at a later server
+ *   start in the same boot.
+ * No value while it runs, and after an exit by a signal until the next server
+ * start decides: a different boot id then means the Mac restarted.
  */
-export type AgentSessionEndReason = "closed" | "exited" | "gone"
+export type AgentSessionEndReason = "closed" | "exited" | "quit" | "gone" | "killed"
+/** What the server did at start for an agent that was running before the restart. */
+export type AgentRestoreOutcome = "resumed" | "fresh" | "failed"
 
 /** Why a live interactive agent is waiting for the user. */
 export type AgentSessionWaitingReason =
@@ -1135,6 +1139,14 @@ export const agentSessions = sqliteTable(
      */
     conversationId: text("conversation_id"),
     endReason: text("end_reason").$type<AgentSessionEndReason>(),
+    /** The machine's boot id when the session started (a reboot changes it). */
+    bootId: text("boot_id"),
+    /** Set once the server restarted this agent at start; null otherwise. */
+    restoreOutcome: text("restore_outcome").$type<AgentRestoreOutcome>(),
+    /** The session that took over the conversation (resumed or fresh). */
+    restoredSessionId: text("restored_session_id"),
+    /** Why the restart failed: the agent's own output or the error. */
+    restoreOutput: text("restore_output"),
     createdAt: createdNow(),
     updatedAt: integer("updated_at")
       .notNull()

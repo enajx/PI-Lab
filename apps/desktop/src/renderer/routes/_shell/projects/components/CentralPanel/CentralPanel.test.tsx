@@ -794,7 +794,7 @@ describe("CentralPanel — panel", () => {
     expect(activeTab?.textContent).toContain("Claude Code")
   })
 
-  describe("agent tabs whose process is gone (faked server)", () => {
+  describe("agent tabs after a restart (faked server)", () => {
     /** One saved agent tab whose PTY session the daemon no longer has. */
     const goneAgent: CentralPanelRestoreState = {
       buffers: [],
@@ -832,17 +832,12 @@ describe("CentralPanel — panel", () => {
       return screen.getByTestId("session-restore-outcome")
     }
 
-    test("resumes the agent on its conversation in the same tab, which shows resumed", async () => {
-      const resumed: unknown[] = []
+    test("attaches to the agent the server resumed at start; the tab shows resumed", async () => {
+      const asked: unknown[] = []
       renderRestore({
-        "sessions.resume": (input) => {
-          resumed.push(input)
-          return {
-            outcome: "resumed",
-            sessionId: "resumed-agent",
-            workspaceId: "ws-1",
-            kind: "worktree",
-          }
+        "sessions.restored": (input) => {
+          asked.push(input)
+          return { outcome: "resumed", sessionId: "resumed-agent", kind: "worktree" }
         },
       })
       await waitFor(() =>
@@ -850,15 +845,38 @@ describe("CentralPanel — panel", () => {
           "resumed-agent",
         ),
       )
-      expect(resumed).toEqual([{ sessionId: "gone-agent", launchId: expect.any(String) }])
+      expect(asked).toEqual([{ sessionId: "gone-agent" }])
       expect(launchedAgents).toEqual([])
       expect(outcomeBadge().getAttribute("data-outcome")).toBe("resumed")
       expect(outcomeBadge().textContent).toBe("resumed")
       expect(screen.getByTestId("kind-badge").getAttribute("data-kind")).toBe("worktree")
     })
 
-    test("with nothing to resume, starts the agent fresh and the tab shows fresh", async () => {
-      renderRestore({ "sessions.resume": () => ({ outcome: "none" }) })
+    test("attaches to an agent the server started fresh; the tab shows fresh", async () => {
+      renderRestore({
+        "sessions.restored": () => ({ outcome: "fresh", sessionId: "fresh-agent", kind: "branch" }),
+      })
+      await waitFor(() =>
+        expect(screen.getByTestId("terminal").getAttribute("data-session-id")).toBe("fresh-agent"),
+      )
+      expect(launchedAgents).toEqual([])
+      expect(outcomeBadge().getAttribute("data-outcome")).toBe("fresh")
+    })
+
+    test("an agent that was not running before the restart is not started; its tab closes", async () => {
+      renderRestore({ "sessions.restored": () => ({ outcome: "none" }) })
+      await waitFor(() => expect(screen.queryByTestId("central-tab")).toBeNull())
+      expect(launchedAgents).toEqual([])
+      expect(screen.queryByTestId("terminal")).toBeNull()
+    })
+
+    test("a server without restarts starts the agent fresh, as before", async () => {
+      renderRestore({
+        "server.hello": () => ({ capabilities: [] }),
+        "sessions.restored": () => {
+          throw new Error("an older server has no sessions.restored")
+        },
+      })
       await waitFor(() =>
         expect(screen.getByTestId("terminal").getAttribute("data-session-id")).toBe("agent-1"),
       )
@@ -866,25 +884,12 @@ describe("CentralPanel — panel", () => {
       expect(outcomeBadge().getAttribute("data-outcome")).toBe("fresh")
     })
 
-    test("a server without resume starts the agent fresh, as before", async () => {
-      renderRestore({
-        "server.hello": () => ({ capabilities: [] }),
-        "sessions.resume": () => {
-          throw new Error("an older server has no sessions.resume")
-        },
-      })
-      await waitFor(() =>
-        expect(screen.getByTestId("terminal").getAttribute("data-session-id")).toBe("agent-1"),
-      )
-      expect(outcomeBadge().getAttribute("data-outcome")).toBe("fresh")
-    })
-
-    test("a failed resume keeps the tab, shows what the agent printed, and closing it stops nothing", async () => {
+    test("a failed restart keeps the tab, shows why, and closing it stops nothing", async () => {
       const killed: string[] = []
       renderRestore({
-        "sessions.resume": () => ({
+        "sessions.restored": () => ({
           outcome: "failed",
-          output: "No conversation found with session ID: 1234",
+          reason: "No conversation found with session ID: 1234",
         }),
         "terminal.kill": (input) => {
           killed.push((input as { sessionId: string }).sessionId)
@@ -903,9 +908,9 @@ describe("CentralPanel — panel", () => {
       expect(killed).toEqual([])
     })
 
-    test("a conversation that still runs is attached, with nothing started and no outcome", async () => {
+    test("an agent that still runs is attached, with nothing started and no outcome", async () => {
       renderRestore({
-        "sessions.resume": () => ({ outcome: "running", sessionId: "still-running" }),
+        "sessions.restored": () => ({ outcome: "running", sessionId: "still-running" }),
       })
       await waitFor(() =>
         expect(screen.getByTestId("terminal").getAttribute("data-session-id")).toBe(

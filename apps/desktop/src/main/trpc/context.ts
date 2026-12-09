@@ -65,6 +65,8 @@ export interface AppContext {
    * answer false when a daemon cannot be asked, so nothing is started twice.
    */
   isSessionAlive: (sessionId: string) => Promise<boolean>
+  /** The machine's boot id (see `agents/bootId.ts`), recorded with each agent session. */
+  bootId: string | null
   agentCatalog: readonly TerminalAgent[]
   resolveAgentExecutable: AgentExecutableResolver
   getAgentLaunchEnvironment: AgentLaunchEnvironmentResolver

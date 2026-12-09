@@ -92,6 +92,7 @@ function harnessContext(): AppContext {
     getDaemonClient: async () => h.client,
     isSessionAlive: async (sessionId) =>
       (await h.client.list()).some((session) => session.id === sessionId && session.alive),
+    bootId: "test-boot",
     agentCatalog: [FAKE_AGENT, WORKFLOW_AGENT],
     resolveAgentExecutable: async (candidate) => candidate,
     getAgentLaunchEnvironment: async () => ({ ...process.env }) as Record<string, string>,

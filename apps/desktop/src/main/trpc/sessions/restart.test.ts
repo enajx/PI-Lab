@@ -1,0 +1,379 @@
+// Integration tests for restarting agents at server start: createCaller over a
+// temp SQLite DB with real migrations, a real temp git repo and an in-process
+// pty-daemon. The agent with Claude Code's catalog id is a stand-in Node script
+// (never the real `claude` binary): it prints its argv and working folder,
+// saves its conversation file the way Claude does once something was typed
+// (`$CLAUDE_CONFIG_DIR/projects/<folder>/<id>.jsonl`), stays alive, exits by
+// itself on "quit", exits 143 on "term" (as Claude does on SIGTERM), and fails a
+// resume of the conversation "missing-conversation" with Claude's own message.
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { agentSessions } from "@pi-lab/local-db"
+import type { SessionInfo } from "@pi-lab/pty-daemon"
+import type { TerminalAgent } from "@pi-lab/shared"
+import { eq } from "drizzle-orm"
+import { afterEach, beforeEach, describe, expect, test } from "vitest"
+import {
+  ActivityRegistry,
+  createActivityMonitor,
+  systemActivityClock,
+  systemActivityScheduler,
+} from "../../activity"
+import { recordUserStop } from "../../agents/conversations"
+import { createHarness, type Harness } from "../testHarness"
+import { agentRestarts } from "./restart"
+
+const CLAUDE_STAND_IN: TerminalAgent = {
+  id: "claude-code",
+  label: "Claude Code",
+  command: process.execPath,
+  detect: "node",
+  defaultArgs: [
+    "-e",
+    [
+      "const fs=require('fs'),path=require('path')",
+      "const a=process.argv.slice(1)",
+      "if(a.includes('--resume')&&a.includes('missing-conversation')){process.stdout.write('No conversation found with session ID: missing-conversation\\n');process.exit(1)}",
+      "const i=a.indexOf('--session-id')",
+      "if(i>=0){const d=path.join(process.env.CLAUDE_CONFIG_DIR,'projects','stand-in');fs.mkdirSync(d,{recursive:true});fs.writeFileSync(path.join(d,a[i+1]+'.jsonl'),'{}\\n')}",
+      "process.stdout.write('ARGV:'+JSON.stringify(a)+':END CWD:'+process.cwd()+':CWD')",
+      "process.stdin.on('data',d=>{if(String(d).includes('quit'))process.exit(0);if(String(d).includes('term'))process.exit(143)})",
+      "process.stdin.resume()",
+    ].join(";"),
+    "--",
+  ],
+}
+
+/** An agent PI Lab cannot give a conversation id (as Codex and Gemini today). */
+const NO_ID_AGENT: TerminalAgent = {
+  id: "no-id-agent",
+  label: "No Id Agent",
+  command: process.execPath,
+  detect: "node",
+  defaultArgs: [
+    "-e",
+    "process.stdout.write('ARGV:'+JSON.stringify(process.argv.slice(1))+':END CWD:'+process.cwd()+':CWD');process.stdin.resume()",
+    "--",
+  ],
+}
+
+let h: Harness
+let projectId: string
+let claudeConfigDir: string
+
+beforeEach(async () => {
+  claudeConfigDir = await realpath(await mkdtemp(join(tmpdir(), "pi-lab-claude-config-")))
+  h = await createHarness([CLAUDE_STAND_IN, NO_ID_AGENT], {
+    getAgentLaunchEnvironment: async () =>
+      ({ ...process.env, CLAUDE_CONFIG_DIR: claudeConfigDir }) as Record<string, string>,
+  })
+  projectId = (await h.caller.projects.open({ path: h.repoDir })).id
+})
+
+afterEach(async () => {
+  for (const session of await h.client.list()) {
+    if (session.alive) await h.client.kill(session.id, "SIGKILL")
+  }
+  await h.dispose()
+  await rm(claudeConfigDir, { recursive: true, force: true })
+})
+
+async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await predicate()) return
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  throw new Error("waitFor timed out")
+}
+
+/** The argv and working folder a stand-in agent session printed. */
+async function launched(sessionId: string): Promise<{ args: string[]; cwd: string }> {
+  const chunks: string[] = []
+  const stream = await h.caller.terminal.onData({ sessionId })
+  const sub = stream.subscribe({
+    next: (event) => {
+      if (event.type === "data") chunks.push(event.chunk)
+    },
+  })
+  await waitFor(() => chunks.join("").includes(":CWD"))
+  sub.unsubscribe()
+  const output = chunks.join("").replace(/\r?\n/g, "")
+  const match = /ARGV:(.*):END CWD:(.*):CWD/s.exec(output)
+  if (!match?.[1] || !match[2]) throw new Error(`No argv in output: ${output}`)
+  return { args: JSON.parse(match[1]) as string[], cwd: match[2] }
+}
+
+function row(sessionId: string) {
+  return h.db.select().from(agentSessions).where(eq(agentSessions.sessionId, sessionId)).get()
+}
+
+async function liveSessions(): Promise<SessionInfo[]> {
+  return (await h.client.list()).filter((session) => session.alive)
+}
+
+async function startClaude() {
+  return h.caller.sessions.start({ projectId, agentId: CLAUDE_STAND_IN.id, origin: "project" })
+}
+
+/**
+ * A server restart after the daemon and its agents are gone (crash, or a reboot
+ * while the server ran): the old server stops (no exit is seen), the agents'
+ * processes end, and the new server reconciles against a daemon without them,
+ * then runs the start pass.
+ */
+async function restartServer(sessionIds: string[]): Promise<void> {
+  h.activityMonitor.dispose()
+  for (const sessionId of sessionIds) await h.client.kill(sessionId, "SIGKILL")
+  await waitFor(async () => !(await liveSessions()).some((s) => sessionIds.includes(s.id)))
+  await serverStart(async () => [])
+}
+
+/** The new server: reconcile with a daemon listing `list()`, then the start pass. */
+async function serverStart(list: () => Promise<SessionInfo[]>): Promise<void> {
+  const registry = new ActivityRegistry({
+    clock: systemActivityClock,
+    scheduler: systemActivityScheduler,
+  })
+  const monitor = createActivityMonitor({
+    db: h.db,
+    registry,
+    getMonitorClient: async () => ({
+      list,
+      attach: async () => {
+        throw new Error("no sessions")
+      },
+      on: () => undefined,
+    }),
+    notifications: h.notificationService,
+    scheduler: systemActivityScheduler,
+    logger: { warn: () => {} },
+  })
+  await monitor.reconcile()
+  await agentRestarts.restartAll({ ...h.context, activityMonitor: monitor })
+  monitor.dispose()
+  registry.dispose()
+}
+
+describe("conversation id at launch", { timeout: 20_000 }, () => {
+  test("a Claude Code start gets its own conversation id, stored apart from the PTY session id, with the boot id", async () => {
+    const started = await startClaude()
+    const { args } = await launched(started.sessionId)
+    expect(args[0]).toBe("--session-id")
+    const conversationId = args[1]
+    expect(conversationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+    expect(row(started.sessionId)).toMatchObject({ conversationId, bootId: "test-boot" })
+    expect(conversationId).not.toBe(started.sessionId)
+  })
+
+  test("an agent without a known conversation id gets none", async () => {
+    const started = await h.caller.sessions.start({
+      projectId,
+      agentId: NO_ID_AGENT.id,
+      origin: "project",
+    })
+    expect((await launched(started.sessionId)).args).toEqual([])
+    expect(row(started.sessionId)?.conversationId).toBeNull()
+  })
+})
+
+describe("restart at server start", { timeout: 30_000 }, () => {
+  test("an agent running before the restart is resumed on its conversation, in the same folder and view, and its tab finds it", async () => {
+    const started = await h.caller.sessions.start({
+      projectId,
+      agentId: CLAUDE_STAND_IN.id,
+      origin: "latex",
+    })
+    const first = await launched(started.sessionId)
+    await restartServer([started.sessionId])
+    expect(row(started.sessionId)?.endReason).toBe("gone")
+
+    const restored = await h.caller.sessions.restored({ sessionId: started.sessionId })
+    if (restored.outcome !== "resumed") throw new Error(`Not resumed: ${JSON.stringify(restored)}`)
+    expect(restored.kind).toBe(started.kind)
+    const again = await launched(restored.sessionId)
+    expect(again.args).toEqual(["--resume", first.args[1]])
+    expect(again.cwd).toBe(first.cwd)
+    expect(row(restored.sessionId)).toMatchObject({
+      conversationId: first.args[1],
+      origin: "latex",
+      workspaceId: started.workspaceId,
+      bootId: "test-boot",
+    })
+  })
+
+  test("a Claude Code tab where nothing was saved starts fresh with the same conversation id", async () => {
+    const started = await startClaude()
+    const first = await launched(started.sessionId)
+    const conversationId = String(first.args[1])
+    await rm(join(claudeConfigDir, "projects", "stand-in", `${conversationId}.jsonl`))
+    await restartServer([started.sessionId])
+
+    const restored = await h.caller.sessions.restored({ sessionId: started.sessionId })
+    if (restored.outcome !== "fresh") throw new Error(`Not fresh: ${JSON.stringify(restored)}`)
+    expect((await launched(restored.sessionId)).args).toEqual(["--session-id", conversationId])
+  })
+
+  test("an agent without a conversation id is started fresh in the same folder", async () => {
+    const started = await h.caller.sessions.start({
+      projectId,
+      agentId: NO_ID_AGENT.id,
+      origin: "project",
+    })
+    const first = await launched(started.sessionId)
+    await restartServer([started.sessionId])
+
+    const restored = await h.caller.sessions.restored({ sessionId: started.sessionId })
+    if (restored.outcome !== "fresh") throw new Error(`Not fresh: ${JSON.stringify(restored)}`)
+    expect(await launched(restored.sessionId)).toEqual({ args: [], cwd: first.cwd })
+  })
+
+  test("an agent killed by a signal is resumed only when the boot id changed (the Mac restarted)", async () => {
+    const rebooted = await startClaude()
+    const sameBoot = await startClaude()
+    const rebootedConversation = (await launched(rebooted.sessionId)).args[1]
+    await launched(sameBoot.sessionId)
+    // Claude exits 143 on the SIGTERM the system sends at shutdown.
+    await h.client.write(rebooted.sessionId, "term\r")
+    await h.client.write(sameBoot.sessionId, "term\r")
+    await waitFor(
+      () =>
+        row(rebooted.sessionId)?.state === "exited" && row(sameBoot.sessionId)?.state === "exited",
+    )
+    // The first agent ran in the boot before this one.
+    h.db
+      .update(agentSessions)
+      .set({ bootId: "previous-boot" })
+      .where(eq(agentSessions.sessionId, rebooted.sessionId))
+      .run()
+    await serverStart(() => h.client.list())
+
+    const restored = await h.caller.sessions.restored({ sessionId: rebooted.sessionId })
+    if (restored.outcome !== "resumed") throw new Error(`Not resumed: ${JSON.stringify(restored)}`)
+    expect((await launched(restored.sessionId)).args).toEqual(["--resume", rebootedConversation])
+    expect(await h.caller.sessions.restored({ sessionId: sameBoot.sessionId })).toEqual({
+      outcome: "none",
+    })
+    expect(row(sameBoot.sessionId)?.endReason).toBe("killed")
+    expect((await liveSessions()).map((session) => session.id)).toEqual([restored.sessionId])
+  })
+
+  test("an agent stopped by the user's Quit is not started, even after a Mac restart", async () => {
+    const started = await startClaude()
+    await launched(started.sessionId)
+    // What Quit and stop agents does: record the stop, then SIGKILL.
+    recordUserStop(h.db, [started.sessionId])
+    await h.client.kill(started.sessionId, "SIGKILL")
+    await waitFor(() => row(started.sessionId)?.state === "exited")
+    h.db
+      .update(agentSessions)
+      .set({ bootId: "previous-boot" })
+      .where(eq(agentSessions.sessionId, started.sessionId))
+      .run()
+    await serverStart(() => h.client.list())
+
+    expect(row(started.sessionId)?.endReason).toBe("quit")
+    expect(await h.caller.sessions.restored({ sessionId: started.sessionId })).toEqual({
+      outcome: "none",
+    })
+    expect(await liveSessions()).toEqual([])
+  })
+
+  test("an agent that exited by itself, or whose tab the user closed, is not started", async () => {
+    const exited = await startClaude()
+    const closed = await startClaude()
+    await launched(exited.sessionId)
+    await launched(closed.sessionId)
+    await h.client.write(exited.sessionId, "quit\r")
+    await waitFor(() => row(exited.sessionId)?.endReason === "exited")
+    await h.caller.terminal.kill({ sessionId: closed.sessionId })
+    await waitFor(async () => (await liveSessions()).length === 0)
+    expect(row(closed.sessionId)?.endReason).toBe("closed")
+    await restartServer([])
+
+    for (const { sessionId } of [exited, closed]) {
+      expect(await h.caller.sessions.restored({ sessionId })).toEqual({ outcome: "none" })
+    }
+    expect(await liveSessions()).toEqual([])
+  })
+
+  test("closing the dead tab of an agent that is gone keeps it from being started", async () => {
+    const started = await startClaude()
+    await launched(started.sessionId)
+    h.activityMonitor.dispose()
+    await h.client.kill(started.sessionId, "SIGKILL")
+    await waitFor(async () => (await liveSessions()).length === 0)
+    // The daemon may already have forgotten the session.
+    await h.caller.terminal.kill({ sessionId: started.sessionId }).catch(() => undefined)
+    await serverStart(async () => [])
+    expect(row(started.sessionId)?.endReason).toBe("closed")
+    expect(await liveSessions()).toEqual([])
+  })
+
+  test("an agent still running is never started a second time", async () => {
+    const started = await startClaude()
+    await launched(started.sessionId)
+    // A reconcile that could not see it (an older daemon still runs it).
+    await serverStart(async () => [])
+    expect(row(started.sessionId)?.endReason).toBe("gone")
+    expect(await h.caller.sessions.restored({ sessionId: started.sessionId })).toEqual({
+      outcome: "running",
+      sessionId: started.sessionId,
+    })
+    expect((await liveSessions()).map((session) => session.id)).toEqual([started.sessionId])
+  })
+
+  test("each agent is restarted once, and several restart side by side", async () => {
+    const first = await startClaude()
+    const second = await startClaude()
+    await launched(first.sessionId)
+    await launched(second.sessionId)
+    const began = Date.now()
+    await restartServer([first.sessionId, second.sessionId])
+    // Each restart watches its agent for 3 s; one after another would take at least 6 s.
+    expect(Date.now() - began).toBeLessThan(6_000)
+    await serverStart(() => h.client.list())
+    expect(await liveSessions()).toHaveLength(2)
+    for (const { sessionId } of [first, second]) {
+      expect((await h.caller.sessions.restored({ sessionId })).outcome).toBe("resumed")
+    }
+  })
+
+  test("a resume that stops right away is failed, with the agent's own message", async () => {
+    const started = await startClaude()
+    await launched(started.sessionId)
+    h.db
+      .update(agentSessions)
+      .set({ conversationId: "missing-conversation" })
+      .where(eq(agentSessions.sessionId, started.sessionId))
+      .run()
+    // Its conversation file exists, so a resume is tried.
+    await writeFile(join(claudeConfigDir, "projects", "stand-in", "missing-conversation.jsonl"), "")
+    await restartServer([started.sessionId])
+
+    const result = await h.caller.sessions.restored({ sessionId: started.sessionId })
+    expect(result.outcome).toBe("failed")
+    expect(result.outcome === "failed" && result.reason).toContain(
+      "No conversation found with session ID: missing-conversation",
+    )
+  })
+})
+
+describe("end reasons", { timeout: 20_000 }, () => {
+  test("an agent that exits on a signal with code 128+N (Claude on SIGTERM) keeps no end reason", async () => {
+    const started = await startClaude()
+    await launched(started.sessionId)
+    await h.client.write(started.sessionId, "term\r")
+    await waitFor(() => row(started.sessionId)?.state === "exited")
+    expect(row(started.sessionId)?.endReason).toBeNull()
+  })
+
+  test("a process killed by a signal PI Lab did not send for a close keeps no end reason", async () => {
+    const started = await startClaude()
+    await launched(started.sessionId)
+    await h.client.kill(started.sessionId, "SIGKILL")
+    await waitFor(() => row(started.sessionId)?.state === "exited")
+    expect(row(started.sessionId)?.endReason).toBeNull()
+  })
+})

@@ -143,12 +143,12 @@ test("agents launched and restored by a panel record the panel's view as their o
   view.dispose()
 })
 
-test("a resumed agent is not killed when its restore is superseded; the next restore attaches to it", async () => {
-  const resumed = deferred<unknown>()
-  const resume = vi
+test("an agent the server resumed is not killed when its tab restore is superseded", async () => {
+  const restored = deferred<unknown>()
+  const lookup = vi
     .fn()
-    .mockReturnValueOnce(resumed.promise)
-    .mockResolvedValueOnce({ outcome: "running", sessionId: "resumed-agent" })
+    .mockReturnValueOnce(restored.promise)
+    .mockResolvedValueOnce({ outcome: "resumed", sessionId: "resumed-agent", kind: "branch" })
   const kill = vi.fn(() => ({ ok: true }))
   const state: CentralPanelRestoreState = {
     buffers: [],
@@ -167,20 +167,15 @@ test("a resumed agent is not killed when its restore is superseded; the next res
   }
   const handlers = {
     "server.hello": () => ({ capabilities: ["agent-resume"] }),
-    "sessions.resume": resume,
+    "sessions.restored": lookup,
     "terminal.kill": kill,
   }
-  // The user leaves the project while the agent resumes, then comes back.
+  // The user leaves the project while its tabs restore, then comes back.
   const first = setup(state, handlers, "project")
-  await waitFor(() => expect(resume).toHaveBeenCalledOnce())
+  await waitFor(() => expect(lookup).toHaveBeenCalledOnce())
   first.dispose()
   await act(async () =>
-    resumed.resolve({
-      outcome: "resumed",
-      sessionId: "resumed-agent",
-      workspaceId: "w",
-      kind: "branch",
-    }),
+    restored.resolve({ outcome: "resumed", sessionId: "resumed-agent", kind: "branch" }),
   )
   const second = setup(state, handlers, "project")
   await waitFor(() =>

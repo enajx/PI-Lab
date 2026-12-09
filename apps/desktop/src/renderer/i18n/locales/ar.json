@@ -1617,7 +1617,7 @@
   "fresh": "جديدة",
   "The conversation was resumed after its process was gone.": "استُؤنفت المحادثة بعد توقف عمليتها.",
   "A new conversation was started: the earlier one could not be resumed.": "بدأت محادثة جديدة: تعذّر استئناف المحادثة السابقة.",
-  "The conversation could not be resumed.": "تعذّر استئناف المحادثة.",
-  "Could not resume this conversation. The agent stopped right after it started. It printed:": "تعذّر استئناف هذه المحادثة. توقف الوكيل بعد بدئه مباشرة. وقد طبع:",
-  "Close this tab, or start a new agent.": "أغلق علامة التبويب هذه، أو ابدأ وكيلًا جديدًا."
+  "Close this tab, or start a new agent.": "أغلق علامة التبويب هذه، أو ابدأ وكيلًا جديدًا.",
+  "Could not restart this agent:": "تعذّر إعادة تشغيل هذا الوكيل:",
+  "The agent could not be restarted.": "تعذّر إعادة تشغيل الوكيل."
 }

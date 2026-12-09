@@ -21,6 +21,8 @@ import {
   systemActivityScheduler,
 } from "../main/activity"
 import { ActivityStatusFeed } from "../main/activity/statusFeed"
+import { readBootId } from "../main/agents/bootId"
+import { recordUserStop } from "../main/agents/conversations"
 import { agentLaunchLifecycle } from "../main/agents/launchLifecycle"
 import {
   dispatchAutomation,
@@ -71,6 +73,7 @@ import {
 import { AnalysisInteractiveController } from "../main/trpc/science/analysis/interactiveController"
 import { analysisMedia } from "../main/trpc/science/analysis/mediaGrants"
 import { WorkerAnalysisPreview } from "../main/trpc/science/analysis/previewWorker"
+import { agentRestarts } from "../main/trpc/sessions/restart"
 import { seedWritableTemplate } from "../main/trpc/template"
 import { hasRunningProjectWorkflow, restoreProjectWorkflow } from "../main/trpc/workflows/workflows"
 import type { QuitWork } from "../main/window/userQuit"
@@ -142,6 +145,10 @@ export class ServerRuntime {
   readonly devices: DeviceRegistry
   /** Stable id of this machine, from `machine-id` in the data folder. */
   readonly machineId: string
+  /** This boot of the machine, recorded with agent sessions (a restart changes it). */
+  private readonly bootId = readBootId(
+    isTestMode ? process.env.PI_LAB_TEST_BOOT_ID?.trim() || undefined : undefined,
+  )
   private activityStatus: ActivityStatusFeed | null = null
   private agentLaunchReady: Promise<void> | null = null
   private activityMonitor: ActivityMonitorPort | null = null
@@ -237,6 +244,12 @@ export class ServerRuntime {
       .then(async () => {
         await this.reconcilePlanningAgents()
         await this.recoverBackgroundAgents()
+        // Not awaited: restarts wait on agent launches, which wait on this
+        // recovery. Its candidates are known before this returns, so a tab
+        // asking `sessions.restored` waits for its agent.
+        void agentRestarts.restartAll(this.createAppContext()).catch((error: unknown) => {
+          console.warn(`[pi-lab server] agent restarts failed: ${String(error)}`)
+        })
       })
       .catch((error: unknown) => {
         this.agentLaunchReady = null
@@ -487,6 +500,11 @@ export class ServerRuntime {
       return
     }
     const client = await this.terminalSupervisor.ensureClient()
+    // The user stopped them: they are not started again at the next start.
+    recordUserStop(
+      getDb(),
+      sessions.map((session) => session.id),
+    )
     // Kill the whole agent group together, including children that ignore SIGTERM.
     await Promise.all(sessions.map((session) => client.kill(session.id, "SIGKILL")))
     const deadline = Date.now() + 2_000
@@ -571,6 +589,7 @@ export class ServerRuntime {
       bundledSkillsDir: join(resources, "skills"),
       getDaemonClient: () => this.terminalSupervisor.ensureClient(),
       isSessionAlive: (sessionId) => this.isSessionAlive(sessionId),
+      bootId: this.bootId,
       agentCatalog: this.agentCatalog,
       resolveAgentExecutable: DEFAULT_AGENT_EXECUTABLE_RESOLVER,
       getAgentLaunchEnvironment: async () => {

@@ -1617,7 +1617,7 @@
   "fresh": "nueva",
   "The conversation was resumed after its process was gone.": "La conversación se reanudó después de que su proceso se detuviera.",
   "A new conversation was started: the earlier one could not be resumed.": "Se inició una conversación nueva: la anterior no se pudo reanudar.",
-  "The conversation could not be resumed.": "No se pudo reanudar la conversación.",
-  "Could not resume this conversation. The agent stopped right after it started. It printed:": "No se pudo reanudar esta conversación. El agente se detuvo justo después de iniciarse. Mostró:",
-  "Close this tab, or start a new agent.": "Cierra esta pestaña o inicia un agente nuevo."
+  "Close this tab, or start a new agent.": "Cierra esta pestaña o inicia un agente nuevo.",
+  "Could not restart this agent:": "No se pudo reiniciar este agente:",
+  "The agent could not be restarted.": "No se pudo reiniciar el agente."
 }

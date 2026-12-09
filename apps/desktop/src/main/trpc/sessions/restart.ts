@@ -1,0 +1,279 @@
+import { randomUUID } from "node:crypto"
+import { homedir } from "node:os"
+import { join } from "node:path"
+import {
+  type AgentRestoreOutcome,
+  type AgentSession,
+  agentSessions,
+  type PiLabDatabase,
+  projects,
+  workspaces,
+} from "@pi-lab/local-db"
+import type { DaemonClient } from "@pi-lab/pty-daemon"
+import { buildLaunchArgv, getAgent, launchesWithConversationId } from "@pi-lab/shared"
+import { and, eq, isNull, or } from "drizzle-orm"
+import type { z } from "zod"
+import type { restoredSessionSchema } from "../../../shared/clientApi"
+import { claudeConversationExists, recordLaunch } from "../../agents/conversations"
+import { isGitRepo } from "../../git"
+import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
+import { withAgentLaunchGuard } from "../agentLaunchGuard"
+import type { AppContext } from "../context"
+import { workspaceWorkingDir } from "../workspaces"
+import { agentLaunchSetup, paperExtraDirs } from "./launchSetup"
+
+export type RestoredSession = z.infer<typeof restoredSessionSchema>
+
+/** How long a restarted agent must keep running before its restart counts as done. */
+const RESTART_CHECK_MS = 3_000
+const RESTART_POLL_MS = 100
+
+/**
+ * Agents started again at server start, after their process went away with a
+ * restart. Which ones: every agent session (not a workflow's) whose restart is
+ * not recorded yet, and that
+ * - was running right before this start and is not in the daemon any more
+ *   (`gone`: daemon gone, crash, or a reboot while the server ran), or
+ * - ended by a signal in an earlier boot (no end reason, another boot id): the
+ *   system stopped it at a Mac restart or shutdown.
+ * Never: one the user closed, that exited by itself, that the user's Quit
+ * stopped, or that a signal ended in this boot (recorded `killed` here).
+ * Claude Code resumes its conversation (`claude --resume <id>`) when Claude
+ * saved it, else starts fresh with the same id; agents without a known id
+ * (Codex, Gemini) start fresh. Same folder and view. Each is restarted once;
+ * a tab finds the result with {@link AgentRestarts.outcome}.
+ */
+export class AgentRestarts {
+  readonly #pending = new Map<string, Promise<void>>()
+
+  /** The server start pass, after reconcile. Finds its candidates before it first waits. */
+  restartAll(ctx: AppContext): Promise<void> {
+    const bootId = ctx.bootId
+    ctx.db
+      .update(agentSessions)
+      .set({ endReason: "killed" })
+      .where(
+        and(
+          isNull(agentSessions.endReason),
+          eq(agentSessions.state, "exited"),
+          bootId === null
+            ? undefined
+            : or(isNull(agentSessions.bootId), eq(agentSessions.bootId, bootId)),
+        ),
+      )
+      .run()
+    const candidates = ctx.db
+      .select()
+      .from(agentSessions)
+      .where(
+        and(
+          isNull(agentSessions.restoreOutcome),
+          isNull(agentSessions.workflowRunId),
+          or(
+            eq(agentSessions.endReason, "gone"),
+            and(isNull(agentSessions.endReason), eq(agentSessions.state, "exited")),
+          ),
+        ),
+      )
+      .all()
+      .filter((row) => !this.#pending.has(row.sessionId))
+    const restarts = candidates.map((row) => {
+      const restart = restartAgent(ctx, row)
+        .catch((error: unknown) => {
+          // The tab shows why; the server log keeps it too.
+          console.warn(`[pi-lab] agent ${row.sessionId} could not be restarted: ${String(error)}`)
+          recordOutcome(ctx.db, row.sessionId, {
+            outcome: "failed",
+            sessionId: null,
+            output: error instanceof Error ? error.message : String(error),
+          })
+        })
+        .finally(() => this.#pending.delete(row.sessionId))
+      this.#pending.set(row.sessionId, restart)
+      return restart
+    })
+    return Promise.all(restarts).then(() => undefined)
+  }
+
+  /**
+   * What became of a tab's agent session `sessionId` (waits for its restart
+   * when one runs): still `running`, restarted (`resumed` or `fresh`, with the
+   * session now running it), `failed` with why, or `none` (it is not running
+   * and was not restarted: the tab is not started again).
+   */
+  async outcome(ctx: AppContext, sessionId: string): Promise<RestoredSession> {
+    await this.#pending.get(sessionId)
+    if (await ctx.isSessionAlive(sessionId)) return { outcome: "running", sessionId }
+    const row = sessionRow(ctx.db, sessionId)
+    if (!row) return { outcome: "none" }
+    if (row.restoreOutcome === "failed") {
+      return { outcome: "failed", reason: row.restoreOutput ?? "" }
+    }
+    if (row.restoreOutcome && row.restoredSessionId) {
+      const next = await this.outcome(ctx, row.restoredSessionId)
+      if (next.outcome !== "running") return next
+      return {
+        outcome: row.restoreOutcome,
+        sessionId: next.sessionId,
+        kind: kindOf(ctx.db, next.sessionId),
+      }
+    }
+    // The conversation may still run in another session (an older daemon).
+    for (const other of conversationSessions(ctx.db, row)) {
+      if (await ctx.isSessionAlive(other)) return { outcome: "running", sessionId: other }
+    }
+    return { outcome: "none" }
+  }
+}
+
+/** The server process's restarts (one per server lifetime). */
+export const agentRestarts = new AgentRestarts()
+
+async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
+  // Never a second process: this session, or another of its conversation, may
+  // still run in a daemon the reconcile did not see (an older one).
+  for (const sessionId of [row.sessionId, ...conversationSessions(ctx.db, row)]) {
+    if (await ctx.isSessionAlive(sessionId)) return
+  }
+  const agent = getAgent(row.agentId, ctx.agentCatalog)
+  if (!agent) throw new Error(`PI Lab no longer has the agent "${row.agentId}".`)
+  const project = ctx.db.select().from(projects).where(eq(projects.id, row.projectId)).get()
+  const workspace = row.workspaceId
+    ? ctx.db.select().from(workspaces).where(eq(workspaces.id, row.workspaceId)).get()
+    : undefined
+  if (!project || !workspace || workspace.kind === "paper") {
+    throw new Error(`The folder ${agent.label} ran in is no longer part of PI Lab.`)
+  }
+  const { agentSettings, command, auth } = await agentLaunchSetup(ctx, agent)
+  const launchEnvironment = await ctx.getAgentLaunchEnvironment()
+  const conversation = launchesWithConversationId(agent.id)
+    ? row.conversationId &&
+      claudeConversationExists(
+        launchEnvironment.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
+        row.conversationId,
+      )
+      ? { id: row.conversationId, resume: true }
+      : // Nothing was saved (nothing typed): a fresh start keeps the same id.
+        { id: row.conversationId ?? randomUUID(), resume: false }
+    : null
+
+  // Launches of one project run one after another, so the guard covers only the
+  // spawn; the wait for an early stop runs outside it, side by side.
+  const spawned = await withAgentLaunchGuard({
+    projectId: project.id,
+    gitAvailable: await isGitRepo(project.repoPath),
+    liveAgentCount: () => ctx.activityMonitor.liveAgentCount(project.id),
+    launch: async (): Promise<{ client: DaemonClient; sessionId: string }> => {
+      const dir = workspaceWorkingDir(ctx.db, workspace)
+      const extraDirs = await paperExtraDirs(project, row.origin, dir)
+      const [, ...args] = buildLaunchArgv(agent, {
+        ...agentSettings.launchDefaults[agent.id],
+        workingDir: dir,
+        extraDirs,
+        ...(conversation ? { conversation } : {}),
+      })
+      const client = await ctx.getDaemonClient()
+      const session = await client.spawn({
+        command,
+        args,
+        cwd: dir,
+        env: applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),
+        unsetEnv: auth.unset,
+        cols: 80,
+        rows: 24,
+      })
+      await ctx.activityMonitor.track({
+        sessionId: session.id,
+        projectId: project.id,
+        workspaceId: workspace.id,
+        agentId: agent.id,
+        workflowRunId: null,
+        origin: row.origin,
+        turnArmed: false,
+        cols: 80,
+        rows: 24,
+      })
+      recordLaunch(ctx.db, session.id, {
+        conversationId: conversation?.id ?? null,
+        bootId: ctx.bootId,
+      })
+      return { client, sessionId: session.id }
+    },
+  })
+
+  const output = await outputIfStoppedEarly(spawned.client, spawned.sessionId)
+  recordOutcome(
+    ctx.db,
+    row.sessionId,
+    output === null
+      ? {
+          outcome: conversation?.resume ? "resumed" : "fresh",
+          sessionId: spawned.sessionId,
+          output: null,
+        }
+      : {
+          outcome: "failed",
+          sessionId: spawned.sessionId,
+          output: `${agent.label} stopped right after it started. It printed:\n${output}`,
+        },
+  )
+}
+
+function recordOutcome(
+  db: PiLabDatabase,
+  sessionId: string,
+  result: { outcome: AgentRestoreOutcome; sessionId: string | null; output: string | null },
+): void {
+  db.update(agentSessions)
+    .set({
+      restoreOutcome: result.outcome,
+      restoredSessionId: result.sessionId,
+      restoreOutput: result.output,
+    })
+    .where(eq(agentSessions.sessionId, sessionId))
+    .run()
+}
+
+function sessionRow(db: PiLabDatabase, sessionId: string): AgentSession | undefined {
+  return db.select().from(agentSessions).where(eq(agentSessions.sessionId, sessionId)).get()
+}
+
+/** The other sessions of the row's conversation (none without a conversation id). */
+function conversationSessions(db: PiLabDatabase, row: AgentSession): string[] {
+  if (!row.conversationId) return []
+  return db
+    .select({ sessionId: agentSessions.sessionId })
+    .from(agentSessions)
+    .where(eq(agentSessions.conversationId, row.conversationId))
+    .all()
+    .map((entry) => entry.sessionId)
+    .filter((sessionId) => sessionId !== row.sessionId)
+}
+
+/** The workspace kind a session runs in, for the tab's badge; null when unknown. */
+function kindOf(db: PiLabDatabase, sessionId: string): "branch" | "worktree" | null {
+  const workspaceId = sessionRow(db, sessionId)?.workspaceId
+  const kind = workspaceId
+    ? db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).get()?.kind
+    : undefined
+  return kind === "branch" || kind === "worktree" ? kind : null
+}
+
+/**
+ * Wait {@link RESTART_CHECK_MS} for the restarted agent: null while it runs,
+ * or its screen text when it stopped (the daemon keeps an exited session's
+ * screen for a few seconds).
+ */
+async function outputIfStoppedEarly(
+  client: DaemonClient,
+  sessionId: string,
+): Promise<string | null> {
+  const deadline = Date.now() + RESTART_CHECK_MS
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, RESTART_POLL_MS))
+    const session = (await client.list()).find((entry) => entry.id === sessionId)
+    if (!session) return ""
+    if (!session.alive) return (await client.screenText(sessionId)).text.trim()
+  }
+  return null
+}

@@ -12,7 +12,7 @@ import {
   type Page,
   test,
 } from "./fixtures/playwright"
-import { connectServer } from "./fixtures/serverClient"
+import { connectServer, processAlive, readServerDiscovery } from "./fixtures/serverClient"
 
 const execFileAsync = promisify(execFile)
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "apps", "desktop")
@@ -61,15 +61,17 @@ async function startClaude(window: Page): Promise<void> {
 }
 
 /**
- * Real built app (hidden windows, own data folder and daemon socket). The
- * Claude Code executable is pinned in Settings to a stand-in script that logs
- * its folder and arguments and then runs `cat`, so no real agent starts; every
- * agent launch must appear in the log. Killing the daemon while the server is
- * stopped stands in for a reboot.
+ * Real built app (hidden windows, own data folder, daemon socket and Claude
+ * config folder). The Claude Code executable is pinned in Settings to a
+ * stand-in script that logs its folder and arguments, saves its conversation
+ * file when given `--session-id` (as Claude does once something was typed),
+ * echoes input and exits on "quit"; no real agent starts, and every launch
+ * must appear in the log. `PI_LAB_TEST_BOOT_ID` stands in for the Mac's boot
+ * id, so a new value is a reboot.
  */
-test("an agent whose process is gone resumes on its conversation; a closed one does not; a live one is not started twice", async () => {
+test("agents running before a restart come back at server start; ended, closed and quit ones do not", async () => {
   test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
-  test.setTimeout(240_000)
+  test.setTimeout(300_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pi-lab-e2e-resume-")))
   const repoDir = join(dataDir, "repo")
   const socketPath = join(dataDir, "daemon.sock")
@@ -77,7 +79,7 @@ test("an agent whose process is gone resumes on its conversation; a closed one d
   const log = join(dataDir, "claude-launches.log")
   let app: ElectronApplication | null = null
 
-  const launch = (): Promise<ElectronApplication> =>
+  const launch = (bootId: string): Promise<ElectronApplication> =>
     electron.launch({
       executablePath: electronPath,
       args: [join(desktop, "out", "main", "index.js")],
@@ -87,9 +89,11 @@ test("an agent whose process is gone resumes on its conversation; a closed one d
         PI_LAB_TEST_HIDE_WINDOWS: "1",
         // Closing the app stops this test's server but keeps the daemon and its agents.
         PI_LAB_TEST_RETAIN_DAEMON: "1",
+        PI_LAB_TEST_BOOT_ID: bootId,
         PI_LAB_DATA_DIR: dataDir,
         PI_LAB_SOCKET_PATH: socketPath,
         PI_LAB_TEST_OPEN_PROJECT: repoDir,
+        CLAUDE_CONFIG_DIR: join(dataDir, "claude-config"),
       },
     })
   /** Restart to Update's quit path: agents keep running in the daemon. */
@@ -105,12 +109,17 @@ test("an agent whose process is gone resumes on its conversation; a closed one d
     await closed
     app = null
   }
-  const openProject = async (): Promise<Page> => {
-    app = await launch()
+  const start = async (bootId: string): Promise<Page> => {
+    app = await launch(bootId)
     const window = await app.firstWindow()
     await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
-    await window.getByTestId("project-item").click()
     return window
+  }
+  const typeInto = async (window: Page, text: string): Promise<void> => {
+    const terminal = window.locator('[data-testid="terminal"]:visible')
+    await terminal.locator(".xterm-helper-textarea").focus()
+    await window.keyboard.insertText(text)
+    await window.keyboard.press("Enter")
   }
 
   try {
@@ -130,76 +139,100 @@ test("an agent whose process is gone resumes on its conversation; a closed one d
     ])
     await writeFile(
       standIn,
-      // `cat` runs as a child (no exec), so the script path stays in the process list.
-      `#!/bin/sh\nprintf '%s|%s\\n' "$(/bin/pwd -P)" "$*" >> '${log}'\n/bin/cat\n`,
+      [
+        "#!/bin/sh",
+        `printf '%s|%s\\n' "$(/bin/pwd -P)" "$*" >> '${log}'`,
+        'previous=""',
+        'for arg in "$@"; do',
+        '  if [ "$previous" = "--session-id" ]; then',
+        '    mkdir -p "$CLAUDE_CONFIG_DIR/projects/stand-in"',
+        '    : > "$CLAUDE_CONFIG_DIR/projects/stand-in/$arg.jsonl"',
+        "  fi",
+        '  previous="$arg"',
+        "done",
+        'while read -r line; do [ "$line" = quit ] && exit 0; echo "got $line"; done',
+        "",
+      ].join("\n"),
     )
     await chmod(standIn, 0o755)
 
-    // 1. Pin every agent executable to the stand-in, start two Claude Code agents, close one.
-    app = await launch()
-    let window = await app.firstWindow()
-    await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
-    const server = connectServer(dataDir)
-    await server.client.settings.updateAgents.mutate({
+    // 1. Boot 1: three Claude Code agents. One exits by itself, one is killed by
+    //    SIGTERM (as the system does at shutdown), one keeps running.
+    let window = await start("boot-1")
+    const pinned = connectServer(dataDir)
+    await pinned.client.settings.updateAgents.mutate({
       executableOverrides: { "claude-code": standIn, codex: standIn, gemini: standIn },
     })
-    server.close()
+    pinned.close()
     await window.getByTestId("nav-settings").click()
     const restoreTabs = window.getByTestId("settings-restore-project-tabs")
     if ((await restoreTabs.getAttribute("aria-checked")) !== "true") await restoreTabs.click()
     await window.getByTestId("settings-back").click()
     await window.getByTestId("project-item").click()
-
-    await startClaude(window)
-    await expect.poll(async () => (await launches(log)).length).toBe(1)
-    await startClaude(window)
-    await expect.poll(async () => (await launches(log)).length).toBe(2)
-    const [kept, closed] = await launches(log)
-    const keptId = flagValue(kept, "--session-id")
-    const closedId = flagValue(closed, "--session-id")
-    expect(keptId).toMatch(/^[0-9a-f-]{36}$/)
-    expect(closedId).toMatch(/^[0-9a-f-]{36}$/)
-    expect(kept?.cwd).toBe(repoDir)
-    // The second agent is active: the user closes its tab.
-    await window
-      .locator('[data-testid="central-tab"][data-active="true"]')
-      .getByTestId("central-tab-close")
-      .click()
-    await expect(window.getByTestId("central-tab")).toHaveCount(1)
-    await expect.poll(async () => (await pidsMatching(standIn)).length).toBe(1)
+    for (let count = 1; count <= 3; count += 1) {
+      await startClaude(window)
+      await expect.poll(async () => (await launches(log)).length).toBe(count)
+    }
+    const [running, killed, ended] = await launches(log)
+    const runningId = flagValue(running, "--session-id")
+    const killedId = flagValue(killed, "--session-id")
+    const endedId = flagValue(ended, "--session-id")
+    for (const id of [runningId, killedId, endedId]) expect(id).toMatch(/^[0-9a-f-]{36}$/)
+    expect(running?.cwd).toBe(repoDir)
+    // The third agent's tab is active: it exits by itself.
+    await typeInto(window, "quit")
+    await expect.poll(async () => (await pidsMatching(`--session-id ${endedId}`)).length).toBe(0)
+    for (const pid of await pidsMatching(`--session-id ${killedId}`)) process.kill(pid, "SIGTERM")
+    await expect.poll(async () => (await pidsMatching(`--session-id ${killedId}`)).length).toBe(0)
+    // Let the server record the exit before it stops.
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
     await closeKeepingAgents()
 
-    // 2. The agent still runs in the daemon: reopening attaches to it, nothing starts.
-    window = await openProject()
-    const terminal = window.locator('[data-testid="terminal"]:visible')
-    await terminal.locator(".xterm-helper-textarea").focus()
-    await window.keyboard.insertText("STILL-ALIVE")
-    await expect(terminal).toContainText("STILL-ALIVE")
-    expect(await launches(log)).toHaveLength(2)
-    await expect(window.getByTestId("session-restore-outcome")).toHaveCount(0)
-    await closeKeepingAgents()
-
-    // 3. Stand-in for a reboot: the server is stopped and the daemon is killed.
-    const daemonPids = await pidsMatching(`/pty-daemon/index.js ${socketPath}`)
-    expect(daemonPids).toHaveLength(1)
-    for (const pid of daemonPids) process.kill(pid, "SIGKILL")
+    // 2. Stand-in for a reboot: the server is stopped, the daemon and its agents
+    //    are killed, and the boot id changes. The server alone brings back the
+    //    two agents that were running, before the project is opened.
+    for (const pid of await pidsMatching(`/pty-daemon/index.js ${socketPath}`)) {
+      process.kill(pid, "SIGKILL")
+    }
     await expect.poll(async () => (await pidsMatching(standIn)).length).toBe(0)
+    window = await start("boot-2")
+    await expect.poll(async () => (await launches(log)).length, { timeout: 30_000 }).toBe(5)
+    const restarted = (await launches(log)).slice(3)
+    expect(restarted.map((entry) => flagValue(entry, "--resume")).sort()).toEqual(
+      [runningId, killedId].sort(),
+    )
+    expect(restarted.every((entry) => entry.cwd === repoDir)).toBe(true)
+    expect(await pidsMatching(standIn)).toHaveLength(2)
+    // Opening the project attaches the two tabs; the ended agent's tab is gone.
+    await window.getByTestId("project-item").click()
+    const outcomes = window.getByTestId("session-restore-outcome")
+    await expect(outcomes).toHaveCount(2, { timeout: 30_000 })
+    for (const outcome of await outcomes.all()) {
+      await expect(outcome).toHaveAttribute("data-outcome", "resumed")
+      await expect(outcome).toHaveText("resumed")
+    }
+    await expect(window.getByTestId("central-tab")).toHaveCount(2)
+    await typeInto(window, "RESUMED-ECHO")
+    await expect(window.locator('[data-testid="terminal"]:visible')).toContainText(
+      "got RESUMED-ECHO",
+    )
+    expect(await launches(log)).toHaveLength(5)
 
-    window = await openProject()
-    const outcome = window.getByTestId("session-restore-outcome")
-    await expect(outcome).toHaveAttribute("data-outcome", "resumed", { timeout: 30_000 })
-    await expect(outcome).toHaveText("resumed")
-    const all = await launches(log)
-    expect(all).toHaveLength(3)
-    expect(flagValue(all[2], "--resume")).toBe(keptId)
-    expect(flagValue(all[2], "--session-id")).toBeUndefined()
-    expect(all[2]?.cwd).toBe(repoDir)
-    expect(all.some((entry) => flagValue(entry, "--resume") === closedId)).toBe(false)
-    const resumed = window.locator('[data-testid="terminal"]:visible')
-    await resumed.locator(".xterm-helper-textarea").focus()
-    await window.keyboard.insertText("RESUMED-ECHO")
-    await expect(resumed).toContainText("RESUMED-ECHO")
-    expect(await pidsMatching(standIn)).toHaveLength(1)
+    // 3. The user's Quit (Stop Server and Agents) in the same boot: nothing comes back.
+    const discovery = readServerDiscovery(dataDir)
+    const stopping = connectServer(dataDir)
+    await stopping.client.server.stop.mutate({ stopAgents: true })
+    stopping.close()
+    await expect.poll(async () => (await pidsMatching(standIn)).length).toBe(0)
+    if (discovery) await expect.poll(() => processAlive(discovery.pid)).toBe(false)
+    await closeKeepingAgents()
+    window = await start("boot-2")
+    await window.getByTestId("project-item").click()
+    await expect(window.getByTestId("central-launcher")).toBeVisible({ timeout: 30_000 })
+    await new Promise((resolve) => setTimeout(resolve, 4_000))
+    expect(await launches(log)).toHaveLength(5)
+    expect(await pidsMatching(standIn)).toHaveLength(0)
+    await expect(window.getByTestId("central-tab")).toHaveCount(0)
   } finally {
     await closeKeepingAgents().catch(() => undefined)
     for (const pid of await pidsMatching(`/pty-daemon/index.js ${socketPath}`)) {

@@ -399,7 +399,7 @@ export function CentralPanel({
             className="flex min-h-0 flex-1 flex-col"
           >
             {session.restore?.outcome === "failed" ? (
-              <ResumeFailed output={session.restore.output} />
+              <ResumeFailed reason={session.restore.reason} />
             ) : (
               <Terminal
                 key={session.sessionId}

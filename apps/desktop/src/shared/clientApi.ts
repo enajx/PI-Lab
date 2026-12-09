@@ -176,8 +176,9 @@ export const screenTextSchema = z.strictObject({
  * - `screen-text`: `terminal.screenText` (a session's visible screen as plain text).
  * - `dictation-stream`: `dictation.stream.*` (PCM sent while the user speaks);
  *   `dictation.status` says if a model is ready.
- * - `agent-resume`: `sessions.resume` (an agent tab whose process is gone
- *   starts again on its own conversation).
+ * - `agent-resume`: the server restarts agents that were running before a
+ *   restart, and `sessions.restored` tells an agent tab what became of its
+ *   session (a client then never starts an agent tab fresh by itself).
  */
 export const SERVER_CAPABILITIES = [
   "devices",
@@ -527,24 +528,27 @@ export const startSessionResultSchema = z.strictObject({
   shellKeyWarning: z.array(z.string()).nullable(),
 })
 
+const workspaceKindSchema = z.enum(["branch", "worktree"]).nullable()
+
 /**
- * What `sessions.resume` did for an agent tab whose process is gone:
- * - `resumed`: the agent runs again on its own conversation, in the same folder;
- * - `running`: a process for the conversation still runs; attach to it;
- * - `failed`: the resumed agent stopped right after it started; `output` is
- *   what it printed (for example Claude Code's "No conversation found");
- * - `none`: nothing to resume (the user closed it, it exited by itself, or its
- *   conversation id is not known); the client starts the agent fresh.
+ * `sessions.restored`: what became of an agent tab's session after a restart.
+ * - `running`: its process (or another of its conversation) still runs; attach;
+ * - `resumed`: the server resumed the conversation at start; attach to `sessionId`;
+ * - `fresh`: the server started the agent fresh at start (no saved
+ *   conversation, or no known id); attach to `sessionId`;
+ * - `failed`: the restart failed; `reason` is the agent's output or the error;
+ * - `none`: the agent was not running before the restart (closed, exited, the
+ *   user's Quit): the tab is not started again.
  */
-export const resumeSessionResultSchema = z.discriminatedUnion("outcome", [
+export const restoredSessionSchema = z.discriminatedUnion("outcome", [
+  z.strictObject({ outcome: z.literal("running"), sessionId: z.string() }),
   z.strictObject({
     outcome: z.literal("resumed"),
     sessionId: z.string(),
-    workspaceId: z.string(),
-    kind: z.enum(["branch", "worktree"]),
+    kind: workspaceKindSchema,
   }),
-  z.strictObject({ outcome: z.literal("running"), sessionId: z.string() }),
-  z.strictObject({ outcome: z.literal("failed"), output: z.string() }),
+  z.strictObject({ outcome: z.literal("fresh"), sessionId: z.string(), kind: workspaceKindSchema }),
+  z.strictObject({ outcome: z.literal("failed"), reason: z.string() }),
   z.strictObject({ outcome: z.literal("none") }),
 ])
 

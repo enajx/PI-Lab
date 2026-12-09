@@ -1617,7 +1617,7 @@
   "fresh": "新开始",
   "The conversation was resumed after its process was gone.": "进程结束后，已恢复这段对话。",
   "A new conversation was started: the earlier one could not be resumed.": "已开始新的对话：之前的对话无法恢复。",
-  "The conversation could not be resumed.": "无法恢复这段对话。",
-  "Could not resume this conversation. The agent stopped right after it started. It printed:": "无法恢复这段对话。代理启动后立即停止，输出如下：",
-  "Close this tab, or start a new agent.": "关闭此标签页，或启动一个新的代理。"
+  "Close this tab, or start a new agent.": "关闭此标签页，或启动一个新的代理。",
+  "Could not restart this agent:": "无法重新启动此代理：",
+  "The agent could not be restarted.": "无法重新启动代理。"
 }

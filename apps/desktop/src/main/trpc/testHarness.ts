@@ -90,6 +90,8 @@ export const LONG_FAKE_AGENT: TerminalAgent = {
 
 export interface Harness {
   caller: Caller
+  /** The context the caller runs with, for code a server runs outside a request. */
+  context: AppContext
   db: PiLabDatabase
   /** Data dir backing the DB and managed worktrees (honored by the routers). */
   dataDir: string
@@ -439,6 +441,7 @@ export async function createHarness(
       await ensureDaemon()
       return (await client.list()).some((session) => session.id === sessionId && session.alive)
     },
+    bootId: "test-boot",
     agentCatalog,
     resolveAgentExecutable:
       options.resolveAgentExecutable ??
@@ -505,6 +508,7 @@ export async function createHarness(
 
   return {
     caller,
+    context,
     db,
     dataDir,
     skillsHomeDir,
