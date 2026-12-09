@@ -10,7 +10,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import type { Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { PiLabDatabase } from "@pi-lab/local-db"
+import { runMigrations } from "@pi-lab/local-db"
 import { DaemonClient, DaemonServer } from "@pi-lab/pty-daemon"
 import type { Unsubscribable } from "@trpc/server/observable"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
@@ -31,6 +31,7 @@ let server: DaemonServer
 let client: DaemonClient
 let caller: ReturnType<typeof createCaller>
 let callerContext: AppContext
+let closeDb: () => void
 let terminalActivityCount: number
 /** What the router told the activity monitor the user typed (sessionId, data). */
 let userInputs: Array<[string, string]>
@@ -46,15 +47,21 @@ beforeEach(async () => {
   const notifications = createNotificationBrokers()
   terminalActivityCount = 0
   userInputs = []
-  // The terminal router never reads `db`, `sshExec`, or `httpFetch`; stubs keep
-  // the context typed without standing up SQLite (or ssh / network) for a
-  // pure-PTY test.
+  // `terminal.kill` records a closed agent session in the database; the
+  // terminal router never reads `sshExec` or `httpFetch`, so those are stubs.
+  const { db, sqlite } = runMigrations(join(socketDir, "local.db"))
+  closeDb = () => sqlite.close()
   callerContext = {
     thumbnailImageProcessor: { inspect: () => null, inspectWebP: async () => null },
-    db: {} as PiLabDatabase,
+    db,
     skillsHomeDir: socketDir,
     userDataDir: socketDir,
     getDaemonClient: async () => client,
+    sessionState: async () => {
+      throw new Error("sessionState unused in terminal tests")
+    },
+    daemonInstanceOf: () => null,
+    bootId: null,
     agentCatalog: DEFAULT_AGENT_CATALOG,
     resolveAgentExecutable: async (candidate) => candidate,
     getAgentLaunchEnvironment: async () => ({ ...process.env }) as Record<string, string>,
@@ -141,6 +148,7 @@ afterEach(async () => {
   subscriptions.length = 0
   client.close()
   await server.close()
+  closeDb()
   await rm(socketDir, { recursive: true, force: true })
 })
 

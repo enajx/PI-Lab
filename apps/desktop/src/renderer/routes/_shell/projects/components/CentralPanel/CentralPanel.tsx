@@ -53,6 +53,7 @@ import { CollapsibleSection } from "./CollapsibleSection"
 import { NotebookSurface } from "./NotebookSurface"
 import { useNewSessionShortcut, useOpenNewSession } from "./newSessionShortcut"
 import { pdfBesideSource } from "./pdfBesideSource"
+import { RestoreBadge, ResumeFailed } from "./RestoreOutcome"
 import type { CentralPanelController, SessionPane } from "./useCentralPanel"
 
 /** A new Run tab per run, so each run is placed below the split of the file that ran. */
@@ -379,8 +380,11 @@ export function CentralPanel({
             kind={session.kind}
             label={session.label}
             badge={
-              session.kind === "agent" && session.wsKind ? (
-                <KindBadge kind={session.wsKind} />
+              session.kind === "agent" && (session.wsKind || session.restore) ? (
+                <span className="flex items-center gap-1">
+                  {session.wsKind ? <KindBadge kind={session.wsKind} /> : null}
+                  {session.restore ? <RestoreBadge restore={session.restore} /> : null}
+                </span>
               ) : undefined
             }
             active={visible}
@@ -394,13 +398,17 @@ export function CentralPanel({
             data-session-kind={session.kind}
             className="flex min-h-0 flex-1 flex-col"
           >
-            <Terminal
-              key={session.sessionId}
-              client={client}
-              inputKind={session.kind}
-              sessionId={session.sessionId}
-              visible={visible}
-            />
+            {session.restore?.outcome === "failed" ? (
+              <ResumeFailed reason={session.restore.reason} />
+            ) : (
+              <Terminal
+                key={session.sessionId}
+                client={client}
+                inputKind={session.kind}
+                sessionId={session.sessionId}
+                visible={visible}
+              />
+            )}
           </div>
         ),
       }),

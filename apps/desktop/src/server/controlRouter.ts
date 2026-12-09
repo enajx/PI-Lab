@@ -192,6 +192,13 @@ export const serverControlRouter = router({
       return { ok: true }
     }),
 
+  /** The system is shutting down (the desktop app's `powerMonitor` notice); see `ServerRuntime.systemShutdown`. */
+  systemShutdown: publicProcedure.output(okSchema).mutation(({ ctx }): { ok: true } => {
+    localDeviceOnly(ctx)
+    control(ctx).runtime.systemShutdown()
+    return { ok: true }
+  }),
+
   quitWork: publicProcedure
     .output(quitWorkSchema)
     .query(({ ctx }): Promise<QuitWork> => control(ctx).runtime.quitWork()),

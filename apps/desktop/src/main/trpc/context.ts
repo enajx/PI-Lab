@@ -59,6 +59,16 @@ export interface AppContext {
   /** Local dictation (models, whisper.cpp engine, history); absent in isolated callers. */
   dictation?: DictationService
   getDaemonClient: () => Promise<DaemonApi>
+  /**
+   * Whether a PTY daemon this server knows still runs the session: `alive`,
+   * `gone` (no daemon has it and the daemon that started it is gone), or
+   * `unknown` (a daemon could not be asked). Nothing is started unless `gone`.
+   */
+  sessionState: (sessionId: string) => Promise<"alive" | "gone" | "unknown">
+  /** The daemon running a session (see `terminal/daemonInstance.ts`); null when not known. */
+  daemonInstanceOf: (sessionId: string) => string | null
+  /** The machine's boot id (see `agents/bootId.ts`), recorded with each agent session. */
+  bootId: string | null
   agentCatalog: readonly TerminalAgent[]
   resolveAgentExecutable: AgentExecutableResolver
   getAgentLaunchEnvironment: AgentLaunchEnvironmentResolver

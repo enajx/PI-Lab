@@ -106,6 +106,11 @@ export class DaemonRouter extends EventEmitter implements DaemonApi {
     return client
   }
 
+  /** The socket of the daemon that owns `sessionId`, or null when not known. */
+  ownerOf(sessionId: string): string | null {
+    return this.sessionOwners.get(sessionId) ?? null
+  }
+
   has(socketPath: string): boolean {
     return this.clients.has(socketPath)
   }

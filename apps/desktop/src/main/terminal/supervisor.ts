@@ -770,14 +770,26 @@ export class TerminalSupervisor {
 
   /**
    * Whether a session runs: "alive", "gone", or "unknown" while a daemon that
-   * may hold it does not answer. Never starts a daemon when none runs (then
-   * "gone"). For callers that must not act on a session that may still run,
-   * such as an agent resume.
+   * may hold it does not answer, including a daemon that listens but did not
+   * answer when it was adopted (not connected yet). Never starts a daemon when
+   * none runs (then "gone"). For callers that must not act on a session that
+   * may still run, such as an agent resume.
    */
   async sessionState(sessionId: string): Promise<"alive" | "gone" | "unknown"> {
     if (!this.primaryReady() && !(await this.anyDaemonListening())) return "gone"
     await this.ensureClient()
-    return this.primary.sessionState(sessionId)
+    const state = await this.primary.sessionState(sessionId)
+    if (state !== "gone") return state
+    for (const socketPath of daemonSocketCandidates(this.socketDir, this.pinnedSocket, null)) {
+      if (this.primary.has(socketPath) || this.links.get(socketPath)?.retiring) continue
+      if (await isDaemonListening(socketPath)) return "unknown"
+    }
+    return "gone"
+  }
+
+  /** The socket of the daemon that runs `sessionId`, as last learned; null when not known. */
+  sessionSocket(sessionId: string): string | null {
+    return this.primary.ownerOf(sessionId)
   }
 
   /** Sessions of every running daemon; never starts one when none runs. */

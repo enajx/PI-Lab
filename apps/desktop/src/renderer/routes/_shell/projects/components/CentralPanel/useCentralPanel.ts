@@ -18,6 +18,9 @@ import { useTRPC } from "../../../../../trpc/react"
 import { useLatexBuild } from "./useLatexBuild"
 import { type NotebookPane, useNotebookTabs } from "./useNotebookTabs"
 
+/** How often a restored agent tab asks again while the server has not restarted its agent. */
+const RESTORE_PENDING_POLL_MS = 1_000
+
 /** Which kind of pane the central panel is currently showing. */
 export type ActiveRef =
   | { type: "file"; relPath: string }
@@ -31,6 +34,16 @@ export type SessionLaunchConfig =
   | { type: "python"; relPath: string }
   | { type: "auto-research" }
 
+/**
+ * How an agent tab came back after a restart: resumed on its own conversation,
+ * started fresh (nothing saved to resume, or no known id), or a restart that
+ * failed, with why. Shown on the tab; not saved across app starts.
+ */
+export type RestoreOutcome =
+  | { outcome: "resumed" }
+  | { outcome: "fresh" }
+  | { outcome: "failed"; reason: string }
+
 /** A running agent/terminal pane (one tab) attached by `sessionId`. */
 export interface SessionPane {
   id: string
@@ -41,6 +54,8 @@ export interface SessionPane {
   wsKind?: "branch" | "worktree"
   /** Saved launch configuration used only when the recorded PTY is no longer live. */
   launch?: SessionLaunchConfig
+  /** Set when this agent tab was restored after its process was gone. */
+  restore?: RestoreOutcome
 }
 
 export interface BelowEditorRun {
@@ -302,6 +317,43 @@ export function useCentralPanel({
       createdSessionIds.clear()
     }
 
+    // Asked once, and only when an agent tab needs it: an older server does not
+    // restart agents, and its tabs start fresh as before.
+    let restartSupport: Promise<boolean> | null = null
+    const serverRestarts = (): Promise<boolean> => {
+      restartSupport ??= client.server.hello
+        .query()
+        .then((hello) => hello.capabilities.includes("agent-resume"))
+      return restartSupport
+    }
+    /**
+     * Attach an agent tab to what the server did with its agent at start; null
+     * when the agent was not running before the restart, so the tab closes and
+     * nothing starts. Sessions found here are the server's: a superseded
+     * restore never kills them, and the next restore finds them again.
+     */
+    const restoredAgent = async (pane: SessionPane): Promise<SessionPane | null> => {
+      let result = await client.sessions.restored.query({ sessionId: pane.sessionId })
+      // Not restarted yet (the server has not reconnected to a daemon that
+      // crashed, or a daemon does not answer): ask again while this restore is current.
+      while (result.outcome === "pending" && isCurrent()) {
+        await new Promise((resolve) => setTimeout(resolve, RESTORE_PENDING_POLL_MS))
+        result = await client.sessions.restored.query({ sessionId: pane.sessionId })
+      }
+      if (result.outcome === "pending") return pane
+      if (result.outcome === "none") return null
+      if (result.outcome === "running") return { ...pane, sessionId: result.sessionId }
+      if (result.outcome === "failed") {
+        return { ...pane, restore: { outcome: "failed", reason: result.reason } }
+      }
+      return {
+        ...pane,
+        sessionId: result.sessionId,
+        ...(result.kind ? { wsKind: result.kind } : {}),
+        restore: { outcome: result.outcome },
+      }
+    }
+
     void client.terminal.list
       .query()
       .then(async (liveSessions) => {
@@ -315,6 +367,12 @@ export function useCentralPanel({
               `Could not restore ${pane.label}: its saved launch configuration is unavailable.`,
             )
             return null
+          }
+          if (
+            (pane.launch.type === "agent" || pane.launch.type === "auto-research") &&
+            (await serverRestarts())
+          ) {
+            return restoredAgent(pane)
           }
 
           if (pane.launch.type === "terminal") {
@@ -341,7 +399,12 @@ export function useCentralPanel({
               client.sessions.startAutoResearch.mutate({ projectId, launchId }),
             )
             createdSessionIds.add(result.sessionId)
-            return { ...pane, sessionId: result.sessionId, wsKind: result.kind }
+            return {
+              ...pane,
+              sessionId: result.sessionId,
+              wsKind: result.kind,
+              restore: { outcome: "fresh" },
+            }
           }
           const { agentId, workspaceMode } = pane.launch
           const result = await startOnce((launchId) =>
@@ -349,7 +412,12 @@ export function useCentralPanel({
           )
           createdSessionIds.add(result.sessionId)
           if (result.warning && isCurrent()) setLaunchWarning(result.warning)
-          return { ...pane, sessionId: result.sessionId, wsKind: result.kind }
+          return {
+            ...pane,
+            sessionId: result.sessionId,
+            wsKind: result.kind,
+            restore: { outcome: "fresh" },
+          }
         }
         const restored = await Promise.all(
           panes.map((pane) =>
@@ -471,7 +539,10 @@ export function useCentralPanel({
   const closeSession = useCallback(
     (id: string) => {
       const closing = sessionsRef.current.find((session) => session.id === id)
-      if (closing) killTerminal.mutate({ sessionId: closing.sessionId })
+      // A failed restart left no process to stop.
+      if (closing && closing.restore?.outcome !== "failed") {
+        killTerminal.mutate({ sessionId: closing.sessionId })
+      }
       sessionsRef.current = sessionsRef.current.filter((session) => session.id !== id)
       setSessions(sessionsRef.current)
       setActive((cur) => (cur?.type === "session" && cur.id === id ? null : cur))

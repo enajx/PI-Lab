@@ -26,6 +26,7 @@ function setup(
     "agents.list": () => [],
     "agents.projectChoice": () => ({ agentId: null }),
     "terminal.list": () => [],
+    "server.hello": () => ({ capabilities: [] }),
     ...handlers,
   })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -140,4 +141,46 @@ test("agents launched and restored by a panel record the panel's view as their o
   await waitFor(() => expect(start).toHaveBeenCalledTimes(2))
   expect(start.mock.calls[1]?.[0]).toMatchObject({ agentId: "codex", origin: "latex" })
   view.dispose()
+})
+
+test("an agent the server resumed is not killed when its tab restore is superseded", async () => {
+  const restored = deferred<unknown>()
+  const lookup = vi
+    .fn()
+    .mockReturnValueOnce(restored.promise)
+    .mockResolvedValueOnce({ outcome: "resumed", sessionId: "resumed-agent", kind: "branch" })
+  const kill = vi.fn(() => ({ ok: true }))
+  const state: CentralPanelRestoreState = {
+    buffers: [],
+    activeRelPath: null,
+    belowEditorRun: null,
+    sessions: [
+      {
+        id: "pane-1",
+        kind: "agent",
+        sessionId: "gone-agent",
+        label: "Claude Code",
+        launch: { type: "agent", agentId: "claude-code", workspaceMode: "policy" },
+      },
+    ],
+    active: { type: "session", id: "pane-1" },
+  }
+  const handlers = {
+    "server.hello": () => ({ capabilities: ["agent-resume"] }),
+    "sessions.restored": lookup,
+    "terminal.kill": kill,
+  }
+  // The user leaves the project while its tabs restore, then comes back.
+  const first = setup(state, handlers, "project")
+  await waitFor(() => expect(lookup).toHaveBeenCalledOnce())
+  first.dispose()
+  await act(async () =>
+    restored.resolve({ outcome: "resumed", sessionId: "resumed-agent", kind: "branch" }),
+  )
+  const second = setup(state, handlers, "project")
+  await waitFor(() =>
+    expect(second.result.current.sessions.map((pane) => pane.sessionId)).toEqual(["resumed-agent"]),
+  )
+  expect(kill).not.toHaveBeenCalled()
+  second.dispose()
 })

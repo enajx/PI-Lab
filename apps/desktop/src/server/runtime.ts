@@ -21,7 +21,10 @@ import {
   systemActivityScheduler,
 } from "../main/activity"
 import { ActivityStatusFeed } from "../main/activity/statusFeed"
+import { readBootId } from "../main/agents/bootId"
+import { classifyMissingAgent, recordUserStop } from "../main/agents/conversations"
 import { agentLaunchLifecycle } from "../main/agents/launchLifecycle"
+import { SHUTDOWN_EXIT_WINDOW_MS, ShutdownWatch } from "../main/agents/shutdownWatch"
 import {
   dispatchAutomation,
   hasRunningProjectAutomation,
@@ -48,6 +51,7 @@ import { isTestMode, rendererDevServerUrl, skillsHomeDirOverride } from "../main
 import { testSetupProbe } from "../main/setup/testProbe"
 import { busyTerminals } from "../main/terminal/busyTerminals"
 import { readDaemonFingerprint } from "../main/terminal/daemonFingerprint"
+import { daemonInstance } from "../main/terminal/daemonInstance"
 import { resolveDaemonEntry, TerminalSupervisor } from "../main/terminal/supervisor"
 import {
   type AppContext,
@@ -71,6 +75,7 @@ import {
 import { AnalysisInteractiveController } from "../main/trpc/science/analysis/interactiveController"
 import { analysisMedia } from "../main/trpc/science/analysis/mediaGrants"
 import { WorkerAnalysisPreview } from "../main/trpc/science/analysis/previewWorker"
+import { agentRestarts } from "../main/trpc/sessions/restart"
 import { seedWritableTemplate } from "../main/trpc/template"
 import { hasRunningProjectWorkflow, restoreProjectWorkflow } from "../main/trpc/workflows/workflows"
 import type { QuitWork } from "../main/window/userQuit"
@@ -142,6 +147,12 @@ export class ServerRuntime {
   readonly devices: DeviceRegistry
   /** Stable id of this machine, from `machine-id` in the data folder. */
   readonly machineId: string
+  /** Tells agents' signal exits at a system shutdown from outside kills. */
+  private readonly shutdownWatch = new ShutdownWatch(() => getDb(), SHUTDOWN_EXIT_WINDOW_MS)
+  /** This boot of the machine, recorded with agent sessions (a restart changes it). */
+  private readonly bootId = readBootId(
+    isTestMode ? process.env.PI_LAB_TEST_BOOT_ID?.trim() || undefined : undefined,
+  )
   private activityStatus: ActivityStatusFeed | null = null
   private agentLaunchReady: Promise<void> | null = null
   private activityMonitor: ActivityMonitorPort | null = null
@@ -183,6 +194,23 @@ export class ServerRuntime {
       db: getDb(),
       registry: this.activityRegistry,
       getMonitorClient: () => this.terminalSupervisor.ensureMonitorClient(),
+      missingSession: (sessionId) =>
+        classifyMissingAgent(
+          getDb(),
+          sessionId,
+          (id) => this.terminalSupervisor.sessionState(id),
+          this.bootId,
+        ),
+      // After each reconcile (at start, and after a reconnect when a daemon
+      // crashed): restart the agents found gone. Not awaited: restarts wait on
+      // agent launches, which wait on the start recovery. Candidates are known
+      // before this returns, so a tab asking `sessions.restored` waits for them.
+      onSignalExit: (sessionId) => this.shutdownWatch.signalExit(sessionId),
+      onReconciled: () => {
+        void agentRestarts.restartAll(this.createAppContext()).catch((error: unknown) => {
+          console.warn(`[pi-lab server] agent restarts failed: ${String(error)}`)
+        })
+      },
       notifications: this.notifications,
       scheduler: systemActivityScheduler,
       logger: { warn: (message) => console.warn(message) },
@@ -485,6 +513,8 @@ export class ServerRuntime {
   }
 
   private async stopTerminalAgents(): Promise<void> {
+    // The user stopped everything: no agent is started again at the next start.
+    recordUserStop(getDb())
     let sessions = await this.liveTerminalAgents()
     if (sessions.length === 0) {
       await this.reconcilePlanningAgents()
@@ -523,8 +553,20 @@ export class ServerRuntime {
       })
   }
 
+  /**
+   * The system is logging out, restarting or shutting down: from the desktop
+   * app's Electron `powerMonitor` "shutdown" (`server.systemShutdown`), or the
+   * server's own SIGTERM (launchd at logout, systemd on Linux). A SIGTERM PI Lab
+   * sends to restart the server is marked too; the next start in the same boot
+   * then records those exits as `killed`.
+   */
+  systemShutdown(): void {
+    this.shutdownWatch.markShutdown()
+  }
+
   /** Close process-owned services when the server exits. */
   dispose(): void {
+    this.shutdownWatch.dispose()
     this.automationScheduler?.stop()
     this.caffeineController?.dispose()
     this.dictation?.dispose()
@@ -574,6 +616,12 @@ export class ServerRuntime {
       dictation: this.dictation ?? undefined,
       bundledSkillsDir: join(resources, "skills"),
       getDaemonClient: () => this.terminalSupervisor.ensureClient(),
+      sessionState: (sessionId) => this.terminalSupervisor.sessionState(sessionId),
+      daemonInstanceOf: (sessionId) => {
+        const socketPath = this.terminalSupervisor.sessionSocket(sessionId)
+        return socketPath ? daemonInstance(socketPath) : null
+      },
+      bootId: this.bootId,
       agentCatalog: this.agentCatalog,
       resolveAgentExecutable: DEFAULT_AGENT_EXECUTABLE_RESOLVER,
       getAgentLaunchEnvironment: async () => {

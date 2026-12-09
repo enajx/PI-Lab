@@ -1,7 +1,8 @@
-import { realpath } from "node:fs/promises"
-import { isAbsolute, join, relative, sep } from "node:path"
+import { randomUUID } from "node:crypto"
+import { join } from "node:path"
 import {
   type AgentSessionOrigin,
+  agentSessions,
   getAgentSettingsOrDefaults,
   getSettingsOrDefaults,
   type PiLabDatabase,
@@ -10,26 +11,29 @@ import {
   type Workspace,
   workspaces,
 } from "@pi-lab/local-db"
-import { buildLaunchArgv, DEFAULT_AGENT_ID, getAgent } from "@pi-lab/shared"
+import {
+  buildLaunchArgv,
+  DEFAULT_AGENT_ID,
+  getAgent,
+  launchesWithConversationId,
+} from "@pi-lab/shared"
 import { writeTextFile } from "@pi-lab/workspace-fs"
 import { TRPCError } from "@trpc/server"
 import { observable } from "@trpc/server/observable"
-import { and, eq } from "drizzle-orm"
+import { and, eq, isNotNull } from "drizzle-orm"
 import { z } from "zod"
 import type { LiveAgentStatus } from "../../../shared/agentStatus"
 import {
   liveAgentStatusSchema,
   projectAgentRowSchema,
+  restoredSessionSchema,
   startSessionResultSchema,
 } from "../../../shared/clientApi"
 import type { ProjectAgentRow } from "../../../shared/projectAgents"
+import { recordLaunch } from "../../agents/conversations"
 import { readProjectAgentConfig } from "../../agents/projectConfig"
 import { isGitRepo } from "../../git"
-import {
-  apiKeyLaunchEnvironment,
-  applyAuthEnvironment,
-  shellCredentialVariables,
-} from "../../setup/apiKeyEnvironment"
+import { applyAuthEnvironment, shellCredentialVariables } from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
 import { effectiveAnalysisFormat } from "../science/analysis/format"
@@ -39,6 +43,8 @@ import { findSkill, notLinkedMessage } from "../workflows/planResearchSkill"
 import { runningProjectWorkflowTasks } from "../workflows/running"
 import { createWorkspace, workspaceWorkingDir } from "../workspaces"
 import { launches, launchIdSchema } from "./launchIds"
+import { agentLaunchSetup, paperExtraDirs } from "./launchSetup"
+import { agentRestarts, type RestoredSession } from "./restart"
 
 /**
  * Sessions router — the "start agent session" flow.
@@ -162,25 +168,6 @@ function freshWorktreeName(requested?: string): string {
   return `agent-${Date.now().toString(36)}`
 }
 
-/**
- * Extra folders for an agent started from the LaTeX Editor: the linked paper
- * folder whenever the agent's working folder does not contain it (a paper
- * outside the project, or any paper when the agent runs in a worktree). Both
- * sides are compared as real paths. Other views get none.
- */
-export async function paperExtraDirs(
-  project: Project,
-  origin: AgentSessionOrigin,
-  workingDir: string,
-): Promise<string[]> {
-  const dir = project.metadata?.paper?.dir
-  if (origin !== "latex" || !dir) return []
-  const paperDir = await realpath(dir)
-  const path = relative(await realpath(workingDir), paperDir)
-  const inside = path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path))
-  return inside ? [] : [paperDir]
-}
-
 /** Arguments for {@link startAgentSession} — the plain-function start flow. */
 export interface StartAgentSessionInput {
   projectId: string
@@ -247,27 +234,9 @@ export async function startAgentSession(
   }
 
   const promptArgs = input.prompt?.trim() ? [input.prompt] : []
-  const agentSettings = getAgentSettingsOrDefaults(ctx.db)
-  const [catalogCommand] = buildLaunchArgv(agent, {
-    ...agentSettings.launchDefaults[agent.id],
-    args: promptArgs,
-  })
-  const configuredCommand = agentSettings.executableOverrides[agent.id]?.trim()
-  const candidate = configuredCommand || catalogCommand
-  const command = candidate ? await ctx.resolveAgentExecutable(candidate) : null
-  if (!command) {
-    throw new TRPCError({
-      code: "PRECONDITION_FAILED",
-      message: `${agent.label} is not available at ${candidate || "(no executable configured)"}. Configure its executable path in Settings → Agents & worktrees.`,
-    })
-  }
-  const auth = await apiKeyLaunchEnvironment(
-    ctx.db,
-    ctx.credentialCipher,
-    agent,
-    agentSettings.launchDefaults[agent.id]?.authMethod,
-    ctx,
-  )
+  const { agentSettings, command, auth } = await agentLaunchSetup(ctx, agent)
+  // The agent's own conversation id, known from the start so it can be resumed.
+  const conversationId = launchesWithConversationId(agent.id) ? randomUUID() : null
 
   return withAgentLaunchGuard({
     projectId: project.id,
@@ -308,6 +277,7 @@ export async function startAgentSession(
         workingDir: dir,
         extraDirs,
         args: promptArgs,
+        ...(conversationId ? { conversation: { id: conversationId, resume: false } } : {}),
       })
       // An agent with no extra-folder flag still starts; the user is told what it cannot see.
       const warning =
@@ -338,6 +308,12 @@ export async function startAgentSession(
         turnArmed: Boolean(input.prompt?.trim()),
         cols: input.cols ?? 80,
         rows: input.rows ?? 24,
+      })
+      // After `track`, which writes the session row.
+      recordLaunch(ctx.db, spawned.id, {
+        conversationId,
+        bootId: ctx.bootId,
+        daemonInstance: ctx.daemonInstanceOf(spawned.id),
       })
       const session = spawned
 
@@ -597,8 +573,21 @@ export async function startReport(
  */
 export function listProjectAgents(ctx: AppContext, projectId: string): ProjectAgentRow[] {
   const now = Date.now()
+  // Project view agents the server restarted after a restart: listed too, since
+  // their tab may not be open (for example with Restore project tabs off).
+  const restarted = new Set(
+    ctx.db
+      .select({ sessionId: agentSessions.restoredSessionId })
+      .from(agentSessions)
+      .where(
+        and(eq(agentSessions.projectId, projectId), isNotNull(agentSessions.restoredSessionId)),
+      )
+      .all()
+      .map((row) => row.sessionId),
+  )
   const agents = ctx.activityMonitor.liveAgents(projectId).flatMap((session): ProjectAgentRow[] => {
-    if (session.origin === "project" || session.state === "exited") return []
+    if (session.state === "exited") return []
+    if (session.origin === "project" && !restarted.has(session.sessionId)) return []
     return [
       {
         kind: "agent",
@@ -652,6 +641,18 @@ export const sessionsRouter = router({
     .mutation(
       ({ ctx, input }): Promise<StartSessionResult> =>
         launches.run("sessions.start", input.launchId, () => startAgentSession(ctx, input)),
+    ),
+
+  /**
+   * What became of an agent tab's session after a restart: still running,
+   * restarted by the server at start (resumed or fresh), failed, or `none`,
+   * when the tab's agent is not started again (see {@link AgentRestarts}).
+   */
+  restored: publicProcedure
+    .input(z.object({ sessionId: z.string().min(1) }))
+    .output(restoredSessionSchema)
+    .query(
+      ({ ctx, input }): Promise<RestoredSession> => agentRestarts.outcome(ctx, input.sessionId),
     ),
 
   /**

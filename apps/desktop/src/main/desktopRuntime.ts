@@ -480,6 +480,11 @@ export class DesktopRuntime {
     return (await this.server()).server.hasProject.query({ id })
   }
 
+  /** Tell this Mac's server that the system is shutting down. */
+  async systemShutdown(): Promise<void> {
+    await (await this.server()).server.systemShutdown.mutate()
+  }
+
   async quitWork(): Promise<QuitWork> {
     return (await this.server()).server.quitWork.query()
   }

@@ -1612,5 +1612,12 @@
   "Don't show again": "다시 표시하지 않음",
   "Use my shell's settings": "내 셸 설정 사용",
   "Shell settings": "셸 설정",
-  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "새 에이전트는 로그인 셸이 설정한 키와 라우팅 변수를 사용합니다. PI Lab은 아무것도 저장하지 않습니다."
+  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "새 에이전트는 로그인 셸이 설정한 키와 라우팅 변수를 사용합니다. PI Lab은 아무것도 저장하지 않습니다.",
+  "resumed": "재개됨",
+  "fresh": "새로 시작",
+  "The conversation was resumed after its process was gone.": "프로세스가 사라진 뒤 대화를 재개했습니다.",
+  "A new conversation was started: the earlier one could not be resumed.": "새 대화를 시작했습니다. 이전 대화는 재개할 수 없었습니다.",
+  "Close this tab, or start a new agent.": "이 탭을 닫거나 새 에이전트를 시작하세요.",
+  "Could not restart this agent:": "이 에이전트를 다시 시작할 수 없습니다:",
+  "The agent could not be restarted.": "에이전트를 다시 시작할 수 없었습니다."
 }

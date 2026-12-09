@@ -57,6 +57,21 @@ export type AgentSessionState = "working" | "waiting" | "exited"
  * agents) or a routine run ("routine", shown in the Project view).
  */
 export type AgentSessionOrigin = "project" | "latex" | "analysis" | "tasks" | "routine"
+/**
+ * Why an interactive agent session ended, recorded when PI Lab learns it:
+ * - `closed`: the user closed its tab (the session was killed from a client);
+ * - `exited`: the agent process exited by itself (exit code below 128, no signal);
+ * - `quit`: the user's Quit (or Stop Server and Agents) stopped it;
+ * - `gone`: the daemon no longer had the session at reconcile (daemon gone,
+ *   crash, reboot);
+ * - `killed`: ended by a signal PI Lab did not send, found at a later server
+ *   start in the same boot.
+ * No value while it runs, and after an exit by a signal until the next server
+ * start decides: a different boot id then means the Mac restarted.
+ */
+export type AgentSessionEndReason = "closed" | "exited" | "quit" | "gone" | "killed"
+/** What the server did at start for an agent that was running before the restart. */
+export type AgentRestoreOutcome = "resumed" | "fresh" | "failed"
 
 /** Why a live interactive agent is waiting for the user. */
 export type AgentSessionWaitingReason =
@@ -1117,6 +1132,27 @@ export const agentSessions = sqliteTable(
     waitingReason: text("waiting_reason").$type<AgentSessionWaitingReason>(),
     waitingSince: integer("waiting_since"),
     exitedAt: integer("exited_at"),
+    /**
+     * The agent's own conversation id (Claude Code `--session-id`), apart from the
+     * PTY session id; null when PI Lab cannot know it at launch (Codex, Gemini).
+     * A resumed session keeps the same conversation id.
+     */
+    conversationId: text("conversation_id"),
+    endReason: text("end_reason").$type<AgentSessionEndReason>(),
+    /** The machine's boot id when the session started (a reboot changes it). */
+    bootId: text("boot_id"),
+    /**
+     * The PTY daemon that started the session (its socket and the socket
+     * file's inode, which a new daemon on that socket changes). A session the
+     * daemons no longer list counts as `gone` only when this daemon is gone too.
+     */
+    daemonInstance: text("daemon_instance"),
+    /** Set once the server restarted this agent at start; null otherwise. */
+    restoreOutcome: text("restore_outcome").$type<AgentRestoreOutcome>(),
+    /** The session that took over the conversation (resumed or fresh). */
+    restoredSessionId: text("restored_session_id"),
+    /** Why the restart failed: the agent's own output or the error. */
+    restoreOutput: text("restore_output"),
     createdAt: createdNow(),
     updatedAt: integer("updated_at")
       .notNull()
@@ -1127,6 +1163,7 @@ export const agentSessions = sqliteTable(
     index("ix_agent_sessions_workspace").on(t.workspaceId),
     index("ix_agent_sessions_workflow_run").on(t.workflowRunId),
     index("ix_agent_sessions_state").on(t.state),
+    index("ix_agent_sessions_conversation").on(t.conversationId),
   ],
 )
 

@@ -176,6 +176,9 @@ export const screenTextSchema = z.strictObject({
  * - `screen-text`: `terminal.screenText` (a session's visible screen as plain text).
  * - `dictation-stream`: `dictation.stream.*` (PCM sent while the user speaks);
  *   `dictation.status` says if a model is ready.
+ * - `agent-resume`: the server restarts agents that were running before a
+ *   restart, and `sessions.restored` tells an agent tab what became of its
+ *   session (a client then never starts an agent tab fresh by itself).
  */
 export const SERVER_CAPABILITIES = [
   "devices",
@@ -184,6 +187,7 @@ export const SERVER_CAPABILITIES = [
   "machines",
   "screen-text",
   "dictation-stream",
+  "agent-resume",
 ] as const
 
 /**
@@ -513,7 +517,7 @@ export const projectAgentRowSchema = z.discriminatedUnion("kind", [
     sessionId: z.string(),
     agentId: z.string(),
     workspaceId: z.string().nullable(),
-    origin: z.enum(["latex", "analysis", "tasks", "routine"]),
+    origin: z.enum(["project", "latex", "analysis", "tasks", "routine"]),
     name: z.string(),
     status: projectAgentStatusSchema,
     /** Why a waiting agent waits; left out while it works. */
@@ -538,6 +542,33 @@ export const startSessionResultSchema = z.strictObject({
   /** Names (never values) of shell key variables removed on a Subscription start; null when none. */
   shellKeyWarning: z.array(z.string()).nullable(),
 })
+
+const workspaceKindSchema = z.enum(["branch", "worktree"]).nullable()
+
+/**
+ * `sessions.restored`: what became of an agent tab's session after a restart.
+ * - `running`: its process (or another of its conversation) still runs; attach;
+ * - `resumed`: the server resumed the conversation at start; attach to `sessionId`;
+ * - `fresh`: the server started the agent fresh at start (no saved
+ *   conversation, or no known id); attach to `sessionId`;
+ * - `failed`: the restart failed; `reason` is the agent's output or the error;
+ * - `pending`: it will be restarted (the server has not reconnected to the
+ *   daemons yet, or a daemon does not answer): ask again;
+ * - `none`: the agent was not running before the restart (closed, exited, the
+ *   user's Quit): the tab is not started again.
+ */
+export const restoredSessionSchema = z.discriminatedUnion("outcome", [
+  z.strictObject({ outcome: z.literal("running"), sessionId: z.string() }),
+  z.strictObject({
+    outcome: z.literal("resumed"),
+    sessionId: z.string(),
+    kind: workspaceKindSchema,
+  }),
+  z.strictObject({ outcome: z.literal("fresh"), sessionId: z.string(), kind: workspaceKindSchema }),
+  z.strictObject({ outcome: z.literal("failed"), reason: z.string() }),
+  z.strictObject({ outcome: z.literal("pending") }),
+  z.strictObject({ outcome: z.literal("none") }),
+])
 
 // ---------------------------------------------------------------------------
 // Automations

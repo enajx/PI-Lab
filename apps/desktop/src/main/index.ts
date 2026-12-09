@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, statSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
 import { resolveDataDir } from "@pi-lab/local-db/paths"
-import { app, BrowserWindow, dialog, ipcMain, nativeImage } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, powerMonitor } from "electron"
 import {
   APP_ICON_GET_CHANNEL,
   APP_ICON_IDENTITY_CHANNEL,
@@ -469,6 +469,16 @@ const shutdownGuard = installShutdownGuard({
   },
 })
 let fullRuntime: DesktopRuntime | null = null
+
+// Logout, restart or shutdown (as Orca does): the server keeps agents that
+// the system stops now as resume candidates for after the reboot.
+void app.whenReady().then(() => {
+  powerMonitor.on("shutdown", () => {
+    void fullRuntime?.systemShutdown().catch((error: unknown) => {
+      console.warn(`[pi-lab] could not tell the server about the shutdown: ${String(error)}`)
+    })
+  })
+})
 
 if (isTestMode) {
   // E2E seam: public updates are off in test mode, so tests run Restart to

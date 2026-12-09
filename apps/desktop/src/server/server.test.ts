@@ -110,6 +110,7 @@ test("a client with the local token gets the hello and project data over loopbac
     "machines",
     "screen-text",
     "dictation-stream",
+    "agent-resume",
   ])
   expect(await client.projects.list.query()).toEqual([])
   close()

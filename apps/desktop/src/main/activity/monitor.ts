@@ -13,6 +13,7 @@ import type {
   SessionInfo,
 } from "@pi-lab/pty-daemon"
 import { eq, ne } from "drizzle-orm"
+import { exitedByItself, recordAgentEnd } from "../agents/conversations"
 import { nativeNotificationBody, nativeText } from "../i18n/nativeLanguage"
 import type { NotificationSink } from "../notifications"
 import type { ActivityRegistry } from "./registry"
@@ -80,6 +81,15 @@ export interface ActivityMonitorOptions {
   clock?: ActivityClock
   terminalFactory: RenderedTerminalFactory
   logger: Pick<Console, "warn">
+  /**
+   * How an agent session the daemons no longer list ended (see
+   * `classifyMissingAgent`); without it such a session counts as `gone`.
+   */
+  missingSession?: (sessionId: string) => Promise<"gone" | "ended" | "unknown">
+  /** Runs after each reconcile that could reach the daemons (at start and after a reconnect). */
+  onReconciled?: () => void
+  /** An agent session ended by a signal (or exit code 128+N); see `ShutdownWatch`. */
+  onSignalExit?: (sessionId: string) => void
 }
 
 interface MonitoredTerminal {
@@ -227,7 +237,10 @@ export class ActivityMonitor implements ActivityMonitorPort {
       .from(agentSessions)
       .where(ne(agentSessions.state, "exited"))
       .all()
-    if (durable.length === 0 && this.terminalCommands.size === 0) return
+    if (durable.length === 0 && this.terminalCommands.size === 0) {
+      this.options.onReconciled?.()
+      return
+    }
     for (const row of durable) this.options.registry.restore(this.toActivityRecord(row))
     let client: ActivityDaemonClient
     let daemonSessions: Map<string, SessionInfo>
@@ -243,6 +256,15 @@ export class ActivityMonitor implements ActivityMonitorPort {
     for (const row of durable) {
       const daemonSession = daemonSessions.get(row.sessionId)
       if (!daemonSession?.alive) {
+        // Listed but dead: its daemon runs, so it ended while no server watched.
+        const how = daemonSession
+          ? "ended"
+          : this.options.missingSession
+            ? await this.options.missingSession(row.sessionId)
+            : "gone"
+        // A daemon that may hold it does not answer: keep it, ask again later.
+        if (how === "unknown") continue
+        recordAgentEnd(this.options.db, row.sessionId, how === "gone" ? "gone" : "exited")
         this.options.registry.processExited(row.sessionId, "Session was not live after restart")
         continue
       }
@@ -257,6 +279,7 @@ export class ActivityMonitor implements ActivityMonitorPort {
       }
       await this.attach(sessionId, daemonSession.cols, daemonSession.rows, "terminal", client)
     }
+    this.options.onReconciled?.()
   }
 
   userInput(sessionId: string, data: string): void {
@@ -390,6 +413,10 @@ export class ActivityMonitor implements ActivityMonitorPort {
         this.notifyTerminalCompletion(event.sessionId)
       this.forgetTerminal(event.sessionId)
       return
+    }
+    if (exitedByItself(event)) recordAgentEnd(this.options.db, event.sessionId, "exited")
+    else if (event.exitCode !== null || event.signal !== null) {
+      this.options.onSignalExit?.(event.sessionId)
     }
     const description =
       event.signal !== null
