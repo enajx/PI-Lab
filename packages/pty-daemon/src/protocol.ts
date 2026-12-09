@@ -297,6 +297,11 @@ export interface ListReply {
   sessions: SessionInfo[]
   /** Protocol version the daemon speaks. Absent in replies from version 1 daemons. */
   protocol: number
+  /**
+   * Fingerprint of the daemon's code, written by the desktop build beside the
+   * bundle. Absent from daemons built before fingerprints and from source runs.
+   */
+  fingerprint?: string
 }
 
 export interface ScreenTextReply {

@@ -13,7 +13,7 @@
  *   bin/install.sh      the installer (scripts/server-install/install.sh), used for updates
  *   node/bin/node       official Node binary, same version as Electron's Node
  *   app/out/main/       server.js, enroll.js, the preview worker, their chunks, drizzle/
- *   app/out/pty-daemon/ the PTY daemon
+ *   app/out/pty-daemon/ the PTY daemon and its code fingerprint (fingerprint.txt)
  *   app/node_modules/   the npm packages those files require, with their dependencies
  *   app/resources/skills/ bundled skills (LaTeX and dictation are left out)
  */
@@ -352,10 +352,10 @@ function buildServerBundle(version) {
   cpSync(join(OUT_DIR, "main", "drizzle"), join(appDir, "out", "main", "drizzle"), {
     recursive: true,
   })
-  cpSync(
-    join(OUT_DIR, "pty-daemon", "package.json"),
-    join(appDir, "out", "pty-daemon", "package.json"),
-  )
+  // Not reached by a require: the module marker, and the code fingerprint the daemon reports.
+  for (const file of ["package.json", "fingerprint.txt"]) {
+    cpSync(join(OUT_DIR, "pty-daemon", file), join(appDir, "out", "pty-daemon", file))
+  }
 
   copyPackages(packages, DESKTOP_DIR, appDir, arch)
   const helper = join(appDir, "node_modules", "node-pty", "build", "Release", "spawn-helper")

@@ -8,16 +8,27 @@
 
 import { DaemonServer, resolveSocketPath } from "./server"
 
-/** Listen on `socketPath`; the process exits after a client's shutdown request. */
-export async function startDaemon(socketPath: string): Promise<DaemonServer> {
-  const server = new DaemonServer({ socketPath, afterShutdownRequest: () => process.exit(0) })
+/**
+ * Listen on `socketPath`, reporting `fingerprint` (null: none, as in a source run);
+ * the process exits after a client's shutdown request.
+ */
+export async function startDaemon(
+  socketPath: string,
+  fingerprint: string | null,
+): Promise<DaemonServer> {
+  const server = new DaemonServer({
+    socketPath,
+    afterShutdownRequest: () => process.exit(0),
+    ...(fingerprint === null ? {} : { fingerprint }),
+  })
   await server.listen()
   return server
 }
 
 async function main(): Promise<void> {
   const socketPath = resolveSocketPath(process.argv[2])
-  const server = await startDaemon(socketPath)
+  // A source run has no build, so no fingerprint.
+  const server = await startDaemon(socketPath, null)
   process.stdout.write(`pty-daemon listening on ${socketPath}\n`)
 
   let shuttingDown = false

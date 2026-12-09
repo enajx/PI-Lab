@@ -184,6 +184,7 @@ test.each([
     "out/main/index.js",
     "out/preload/index.js",
     "out/pty-daemon/index.js",
+    "out/pty-daemon/fingerprint.txt",
     "out/renderer/index.html",
     "out/main/drizzle/0000.sql",
     "package.json",

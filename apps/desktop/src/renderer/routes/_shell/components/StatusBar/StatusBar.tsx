@@ -25,7 +25,8 @@ import { useViewProject } from "./viewProjectStore"
 /** Same refresh rate as the project view's Code changes panel. */
 const GIT_STATE_REFETCH_MS = 8_000
 
-const CHANNEL_NAMES = { alpha: "Alpha", beta: "Beta", stable: "Stable" } as const
+/** Channel names as the app shows them (status bar, Settings). */
+export const CHANNEL_NAMES = { alpha: "Alpha", beta: "Beta", stable: "Stable" } as const
 
 /** One small item of the bar: an icon and its text; `title` and `help` fill the "What's this?" box. */
 function Item({

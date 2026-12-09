@@ -82,6 +82,7 @@ import { useTRPC } from "../../../../trpc/react"
 import { useProjectCardButtons } from "../../../../trpc/useProjectCardButtons"
 import { requestUpdateCheck } from "../../../../updates/UpdateFeedback"
 import { ProjectSetupWizard } from "../../components/ProjectSetupWizard"
+import { CHANNEL_NAMES } from "../../components/StatusBar/StatusBar"
 import { ExperimentsStructureSelect } from "../../science/components/ScienceAnalysis/components/ExperimentsStructure"
 import { PALETTES } from "../../science/components/ScienceAnalysis/components/MetricChart/palettes"
 import { LibrarySourceChooser } from "../../science/components/ScienceLibrary/components/LibrarySourceChooser"
@@ -136,6 +137,61 @@ function IssueReportButtons() {
       {error ? (
         <p role="alert" className="mt-2 text-destructive text-xs">
           {error}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/** A code fingerprint as Settings shows it: its first 8 hex digits. */
+function shortFingerprint(fingerprint: string): string {
+  return fingerprint.slice(0, 8)
+}
+
+/**
+ * The app version, and the code fingerprints of the running PTY daemon (the
+ * "terminal service") and of the daemon this build would start. They differ while
+ * a daemon started by an earlier build keeps running.
+ */
+function VersionInfo() {
+  const t = useTranslate()
+  const trpc = useTRPC()
+  const app = useQuery(trpc.system.appInfo.queryOptions())
+  const daemon = useQuery({ ...trpc.server.ptyDaemon.queryOptions(), refetchOnMount: "always" })
+  const error = app.error ?? daemon.error
+  const running = daemon.data?.running
+  const runningText =
+    running === undefined
+      ? ""
+      : running === null
+        ? t("Not running")
+        : `${t("Running:")} ${running.fingerprint === null ? t("Unknown") : shortFingerprint(running.fingerprint)}`
+  return (
+    <div className="flex flex-col gap-1 px-4 py-3">
+      <p className="text-sm">
+        {t("Version")}{" "}
+        <span data-testid="settings-app-version">
+          {app.data
+            ? `${CHANNEL_NAMES[app.data.channel]} ${app.data.commit ?? app.data.version}`
+            : ""}
+        </span>
+      </p>
+      <p className="text-sm">
+        {t("Terminal service")}{" "}
+        <span data-testid="settings-pty-daemon">
+          {daemon.data
+            ? `${runningText} · ${t("This app:")} ${shortFingerprint(daemon.data.thisBuild)}`
+            : ""}
+        </span>
+      </p>
+      <p className="text-muted-foreground text-xs">
+        {t(
+          "Code fingerprints of the running terminal service and of this app's. They differ when the service started from an earlier build.",
+        )}
+      </p>
+      {error ? (
+        <p role="alert" className="text-destructive text-xs">
+          {error.message}
         </p>
       ) : null}
     </div>
@@ -208,6 +264,7 @@ export function GeneralSection() {
           {t("Check for updates")}
         </Button>
       </div>
+      <VersionInfo />
       <IssueReportButtons />
       <ToggleField
         testId="settings-keep-running-after-close"

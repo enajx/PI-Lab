@@ -473,6 +473,17 @@ export class TerminalSupervisor {
   }
 
   /**
+   * The code fingerprint the running daemon reports (null from a daemon built
+   * before fingerprints), or null when no daemon is listening; never starts one.
+   * A daemon whose fingerprint differs from this build's is kept: only a
+   * protocol mismatch replaces it.
+   */
+  async runningDaemon(): Promise<{ fingerprint: string | null } | null> {
+    if (!this.client && !(await isDaemonListening(this.socketPath))) return null
+    return { fingerprint: (await (await this.ensureClient()).identity()).fingerprint }
+  }
+
+  /**
    * Explicit Quit: ask the daemon (spawned or adopted) to stop every session and
    * job and exit, then tear down the supervisor without reconnecting. A daemon
    * this app spawned that is not listening yet is stopped by pid. It never

@@ -50,6 +50,8 @@ test("a production daemon survives disposal, is adopted, and reaps its PTY on sh
     },
   })
   await writeFile(join(bundle, "package.json"), JSON.stringify({ type: "module" }))
+  // The desktop build writes this beside the bundle; the daemon reports it.
+  await writeFile(join(bundle, "fingerprint.txt"), "lifecycle-fingerprint\n")
   const first = new TerminalSupervisor({ socketPath, daemonEntry: join(bundle, "index.js") })
   const second = new TerminalSupervisor({ socketPath, daemonEntry: join(bundle, "index.js") })
   let daemonPid: number | undefined
@@ -61,6 +63,7 @@ test("a production daemon survives disposal, is adopted, and reaps its PTY on sh
     terminalPid = session.pid
     first.dispose()
     const adopted = await second.ensureClient()
+    expect((await adopted.identity()).fingerprint).toBe("lifecycle-fingerprint")
     expect(await adopted.list()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: session.id, pid: terminalPid, alive: true }),
