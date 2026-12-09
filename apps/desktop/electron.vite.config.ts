@@ -8,6 +8,7 @@ import { defineConfig, externalizeDepsPlugin } from "electron-vite"
 import { type Plugin, build as viteBuild } from "vite"
 import { copyRuntimeMigrations } from "./scripts/copy-migrations"
 import { validateLocaleFiles } from "./scripts/validate-locales"
+import { writeDaemonFingerprint } from "./src/main/terminal/daemonFingerprint"
 
 /** Ship PDF.js support data locally, with identical URLs in development and ASAR builds. */
 function pdfAssetsPlugin(): Plugin {
@@ -88,6 +89,9 @@ function copyMigrationsPlugin(): Plugin {
  * daemon under Electron's bundled Node (`ELECTRON_RUN_AS_NODE=1`). Native-load
  * checks validate the addons under both plain Node (unit tests) and Electron
  * (the app and daemon).
+ *
+ * It then writes `out/pty-daemon/fingerprint.txt`: a hash of the bundle and of the
+ * versions of the packages it loads from disk (see daemonFingerprint.ts).
  */
 function bundlePtyDaemonPlugin(): Plugin {
   const entry = resolve(__dirname, "src", "main", "terminal", "daemonEntry.ts")
@@ -96,7 +100,7 @@ function bundlePtyDaemonPlugin(): Plugin {
     name: "pi-lab:bundle-pty-daemon",
     apply: "build",
     async closeBundle() {
-      await viteBuild({
+      const output = await viteBuild({
         configFile: false,
         logLevel: "warn",
         build: {
@@ -122,6 +126,11 @@ function bundlePtyDaemonPlugin(): Plugin {
         resolve(outDir, "package.json"),
         `${JSON.stringify({ type: "module" }, null, 2)}\n`,
       )
+      if (Array.isArray(output) || !("output" in output)) {
+        throw new Error("pty-daemon build: expected one Rollup output")
+      }
+      const externals = output.output.flatMap((item) => (item.type === "chunk" ? item.imports : []))
+      writeDaemonFingerprint(outDir, externals)
     },
   }
 }

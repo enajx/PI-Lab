@@ -425,8 +425,20 @@ export class DaemonClient extends EventEmitter {
 
   /** The protocol version the daemon speaks. A version 1 daemon does not report one. */
   async protocolVersion(): Promise<number> {
+    return (await this.identity()).protocol
+  }
+
+  /**
+   * The daemon's protocol version and code fingerprint. A version 1 daemon reports
+   * no protocol; a daemon built before fingerprints, or run from source, reports
+   * no fingerprint (null).
+   */
+  async identity(): Promise<{ protocol: number; fingerprint: string | null }> {
     const reply = await this.listReply()
-    return typeof reply.protocol === "number" ? reply.protocol : 1
+    return {
+      protocol: typeof reply.protocol === "number" ? reply.protocol : 1,
+      fingerprint: typeof reply.fingerprint === "string" ? reply.fingerprint : null,
+    }
   }
 
   private listReply(): Promise<Extract<DaemonReply, { kind: "list-ok" }>> {

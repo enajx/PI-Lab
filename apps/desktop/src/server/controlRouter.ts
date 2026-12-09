@@ -31,6 +31,7 @@ import {
   notificationStreamMessageSchema,
   okSchema,
   projectFileRouteSchema,
+  ptyDaemonInfoSchema,
   publicUpdateChannelSchema,
   pythonRuntimeSchema,
   quickPythonOptionsSchema,
@@ -193,6 +194,10 @@ export const serverControlRouter = router({
   quitWork: publicProcedure
     .output(quitWorkSchema)
     .query(({ ctx }): Promise<QuitWork> => control(ctx).runtime.quitWork()),
+  /** The running PTY daemon's code fingerprint and this build's, for Settings. Never starts a daemon. */
+  ptyDaemon: publicProcedure
+    .output(ptyDaemonInfoSchema)
+    .query(({ ctx }) => control(ctx).runtime.ptyDaemonInfo()),
   /** Open notebook tabs whose servers run; cheap, for the Quit dialog. */
   notebookCount: publicProcedure
     .output(notebookCountSchema)

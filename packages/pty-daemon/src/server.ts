@@ -30,6 +30,8 @@ export interface DaemonServerOptions {
   store?: SessionStoreOptions
   /** Called after a client's shutdown request has closed the server (the entry exits here). */
   afterShutdownRequest?: () => void
+  /** Fingerprint of this daemon's code, reported in `list-ok`; none for source runs. */
+  fingerprint?: string
 }
 
 /** Per-connection state: the socket, its decoder, and its active subscriptions. */
@@ -167,11 +169,13 @@ export class DaemonServer {
   private readonly connections = new Set<Connection>()
   private readonly socketPath: string
   private readonly afterShutdownRequest: (() => void) | undefined
+  private readonly fingerprint: string | undefined
   private closing: Promise<void> | null = null
 
   constructor(options: DaemonServerOptions) {
     this.socketPath = options.socketPath
     this.afterShutdownRequest = options.afterShutdownRequest
+    this.fingerprint = options.fingerprint
     const onSessionReaped = options.store?.onSessionReaped
     this.store = new SessionStore({
       ...options.store,
@@ -465,6 +469,7 @@ export class DaemonServer {
       cid: request.cid,
       sessions: this.store.list(),
       protocol: PROTOCOL_VERSION,
+      ...(this.fingerprint === undefined ? {} : { fingerprint: this.fingerprint }),
     })
   }
 

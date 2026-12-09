@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { isAbsolute, join, relative, sep } from "node:path"
+import { dirname, isAbsolute, join, relative, sep } from "node:path"
 import {
   agentCredentials,
   agentSessions,
@@ -47,7 +47,8 @@ import { QuickPythonRunner } from "../main/quickEdit/pythonRun"
 import { isTestMode, rendererDevServerUrl, skillsHomeDirOverride } from "../main/runtime/env"
 import { testSetupProbe } from "../main/setup/testProbe"
 import { busyTerminals } from "../main/terminal/busyTerminals"
-import { TerminalSupervisor } from "../main/terminal/supervisor"
+import { readDaemonFingerprint } from "../main/terminal/daemonFingerprint"
+import { resolveDaemonEntry, TerminalSupervisor } from "../main/terminal/supervisor"
 import {
   type AppContext,
   buildAgentCatalog,
@@ -377,6 +378,21 @@ export class ServerRuntime {
       .from(projects)
       .all()
       .some((project) => project.id === id)
+  }
+
+  /**
+   * The running PTY daemon's code fingerprint (null when none runs) and the one
+   * this build would start (`out/pty-daemon/fingerprint.txt`). Does not start the
+   * daemon; a daemon with another fingerprint stays running.
+   */
+  async ptyDaemonInfo(): Promise<{
+    running: { fingerprint: string | null } | null
+    thisBuild: string
+  }> {
+    return {
+      running: await this.terminalSupervisor.runningDaemon(),
+      thisBuild: readDaemonFingerprint(dirname(resolveDaemonEntry())),
+    }
   }
 
   /**

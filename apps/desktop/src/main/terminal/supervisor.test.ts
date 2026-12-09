@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { DaemonServer, PROTOCOL_VERSION } from "@pi-lab/pty-daemon"
+import { DaemonClient, DaemonServer, PROTOCOL_VERSION } from "@pi-lab/pty-daemon"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import {
   daemonPidsFromProcessList,
@@ -354,6 +354,9 @@ describe("adopting a daemon by protocol", () => {
     }
   }
 
+  /** The fingerprint file {@link buildDaemonEntry} writes, as the desktop build does. */
+  const BUILT_FINGERPRINT = "built-fingerprint"
+
   /** Bundle the current daemon source (the built out/ bundle can be stale) next to node_modules. */
   async function buildDaemonEntry(): Promise<string> {
     const desktopDir = join(__dirname, "..", "..", "..")
@@ -370,6 +373,7 @@ describe("adopting a daemon by protocol", () => {
       `--outfile=${entry}`,
     ])
     await writeFile(join(dir, "package.json"), '{"type":"module"}')
+    await writeFile(join(dir, "fingerprint.txt"), `${BUILT_FINGERPRINT}\n`)
     return entry
   }
 
@@ -381,7 +385,11 @@ describe("adopting a daemon by protocol", () => {
       supervisor = new TerminalSupervisor({ socketPath, daemonEntry: entry })
       const client = await supervisor.ensureClient()
       expect(fake.requests).toContain("shutdown")
-      expect(await client.protocolVersion()).toBe(PROTOCOL_VERSION)
+      // The new daemon reports the fingerprint the build wrote beside its bundle.
+      expect(await client.identity()).toEqual({
+        protocol: PROTOCOL_VERSION,
+        fingerprint: BUILT_FINGERPRINT,
+      })
       const session = await client.spawn({ command: "/bin/cat", args: [] })
       expect(session.id).toBeTruthy()
       expect(warn.mock.calls[0]?.[0]).toMatch(
@@ -429,15 +437,33 @@ describe("adopting a daemon by protocol", () => {
     }
   }, 15_000)
 
-  test("an adopted current daemon is kept", async () => {
-    server = new DaemonServer({ socketPath })
+  test.each([
+    ["a fingerprint", "daemon-fingerprint"],
+    ["no fingerprint (built before fingerprints)", undefined],
+  ])("an adopted current-protocol daemon with %s is kept with its sessions and reports it", async (_name, fingerprint) => {
+    // Whatever its fingerprint, a daemon that speaks this protocol keeps running.
+    server = new DaemonServer({
+      socketPath,
+      ...(fingerprint === undefined ? {} : { fingerprint }),
+    })
     await server.listen()
     const shutdown = vi.spyOn(server, "close")
+    const running = new DaemonClient(socketPath)
+    await running.connect()
+    const shell = await running.spawn({ command: "/bin/cat", args: [] })
+    running.close()
     supervisor = new TerminalSupervisor({ socketPath, daemonEntry: join(socketDir, "missing.js") })
     const client = await supervisor.ensureClient()
     expect(await client.protocolVersion()).toBe(PROTOCOL_VERSION)
     expect(shutdown).not.toHaveBeenCalled()
-    expect(await isDaemonListening(socketPath)).toBe(true)
+    expect((await client.list()).find((session) => session.id === shell.id)?.alive).toBe(true)
+    expect(await supervisor.runningDaemon()).toEqual({ fingerprint: fingerprint ?? null })
+  })
+
+  test("runningDaemon reports none and starts no daemon when none runs", async () => {
+    supervisor = new TerminalSupervisor({ socketPath, daemonEntry: join(socketDir, "missing.js") })
+    expect(await supervisor.runningDaemon()).toBeNull()
+    expect(await isDaemonListening(socketPath)).toBe(false)
   })
 })
 
