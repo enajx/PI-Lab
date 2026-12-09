@@ -23,7 +23,7 @@ import {
 import { classifyMissingAgent, recordUserStop } from "../../agents/conversations"
 import { appRouter } from "../appRouter"
 import type { AppContext } from "../context"
-import { createHarness, type Harness } from "../testHarness"
+import { createHarness, type Harness, TEST_SHUTDOWN_WINDOW_MS } from "../testHarness"
 import { createCallerFactory } from "../trpc"
 import { agentRestarts } from "./restart"
 
@@ -266,34 +266,56 @@ describe("restart at server start", { timeout: 30_000 }, () => {
     expect(await launched(restored.sessionId)).toEqual({ args: [], cwd: first.cwd })
   })
 
-  test("an agent killed by a signal is resumed only when the boot id changed (the Mac restarted)", async () => {
-    const rebooted = await startClaude()
-    const sameBoot = await startClaude()
-    const rebootedConversation = (await launched(rebooted.sessionId)).args[1]
-    await launched(sameBoot.sessionId)
-    // Claude exits 143 on the SIGTERM the system sends at shutdown.
-    await h.client.write(rebooted.sessionId, "term\r")
-    await h.client.write(sameBoot.sessionId, "term\r")
-    await waitFor(
-      () =>
-        row(rebooted.sessionId)?.state === "exited" && row(sameBoot.sessionId)?.state === "exited",
-    )
-    // The first agent ran in the boot before this one.
-    h.db
-      .update(agentSessions)
-      .set({ bootId: "previous-boot" })
-      .where(eq(agentSessions.sessionId, rebooted.sessionId))
-      .run()
-    await serverStart(() => h.client.list())
+  test("a signal exit near a system shutdown notice resumes after the reboot; one without a notice is killed", async () => {
+    const before = await startClaude()
+    const after = await startClaude()
+    const killed = await startClaude()
+    const beforeConversation = (await launched(before.sessionId)).args[1]
+    const afterConversation = (await launched(after.sessionId)).args[1]
+    await launched(killed.sessionId)
+    // Ended by a signal with no shutdown notice: killed once the window has passed.
+    await h.client.write(killed.sessionId, "term\r")
+    await waitFor(() => row(killed.sessionId)?.state === "exited")
+    expect(row(killed.sessionId)?.endReason).toBeNull()
+    await waitFor(() => row(killed.sessionId)?.endReason === "killed")
+    // Claude exits 143 on the SIGTERM the system sends; the notice comes just after.
+    await h.client.write(before.sessionId, "term\r")
+    await waitFor(() => row(before.sessionId)?.state === "exited")
+    h.shutdownWatch.markShutdown()
+    // After the notice.
+    await h.client.write(after.sessionId, "term\r")
+    await waitFor(() => row(after.sessionId)?.state === "exited")
+    await new Promise((resolve) => setTimeout(resolve, TEST_SHUTDOWN_WINDOW_MS + 200))
+    expect(row(before.sessionId)?.endReason).toBeNull()
+    expect(row(after.sessionId)?.endReason).toBeNull()
 
-    const restored = await h.caller.sessions.restored({ sessionId: rebooted.sessionId })
-    if (restored.outcome !== "resumed") throw new Error(`Not resumed: ${JSON.stringify(restored)}`)
-    expect((await launched(restored.sessionId)).args).toEqual(["--resume", rebootedConversation])
-    expect(await h.caller.sessions.restored({ sessionId: sameBoot.sessionId })).toEqual({
+    // The Mac restarted: they ran in the boot before this one.
+    h.db.update(agentSessions).set({ bootId: "previous-boot" }).run()
+    await serverStart(() => h.client.list())
+    for (const [{ sessionId }, conversation] of [
+      [before, beforeConversation],
+      [after, afterConversation],
+    ] as const) {
+      const restored = await h.caller.sessions.restored({ sessionId })
+      if (restored.outcome !== "resumed")
+        throw new Error(`Not resumed: ${JSON.stringify(restored)}`)
+      expect((await launched(restored.sessionId)).args).toEqual(["--resume", conversation])
+    }
+    expect(await h.caller.sessions.restored({ sessionId: killed.sessionId })).toEqual({
       outcome: "none",
     })
-    expect(row(sameBoot.sessionId)?.endReason).toBe("killed")
-    expect((await liveSessions()).map((session) => session.id)).toEqual([restored.sessionId])
+    expect(await liveSessions()).toHaveLength(2)
+  })
+
+  test("a signal exit near a shutdown notice that did not restart the Mac (same boot) is killed at the next start", async () => {
+    const started = await startClaude()
+    await launched(started.sessionId)
+    h.shutdownWatch.markShutdown()
+    await h.client.write(started.sessionId, "term\r")
+    await waitFor(() => row(started.sessionId)?.state === "exited")
+    await serverStart(() => h.client.list())
+    expect(row(started.sessionId)?.endReason).toBe("killed")
+    expect(await liveSessions()).toEqual([])
   })
 
   test("an agent stopped by the user's Quit is not started, even after a Mac restart", async () => {
@@ -514,19 +536,12 @@ describe("restart at server start", { timeout: 30_000 }, () => {
 })
 
 describe("end reasons", { timeout: 20_000 }, () => {
-  test("an agent that exits on a signal with code 128+N (Claude on SIGTERM) keeps no end reason", async () => {
-    const started = await startClaude()
-    await launched(started.sessionId)
-    await h.client.write(started.sessionId, "term\r")
-    await waitFor(() => row(started.sessionId)?.state === "exited")
-    expect(row(started.sessionId)?.endReason).toBeNull()
-  })
-
-  test("a process killed by a signal PI Lab did not send for a close keeps no end reason", async () => {
+  test("a process killed by a signal PI Lab did not send keeps no end reason until the shutdown window passes", async () => {
     const started = await startClaude()
     await launched(started.sessionId)
     await h.client.kill(started.sessionId, "SIGKILL")
     await waitFor(() => row(started.sessionId)?.state === "exited")
     expect(row(started.sessionId)?.endReason).toBeNull()
+    await waitFor(() => row(started.sessionId)?.endReason === "killed")
   })
 })

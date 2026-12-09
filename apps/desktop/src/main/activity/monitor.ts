@@ -88,6 +88,8 @@ export interface ActivityMonitorOptions {
   missingSession?: (sessionId: string) => Promise<"gone" | "ended" | "unknown">
   /** Runs after each reconcile that could reach the daemons (at start and after a reconnect). */
   onReconciled?: () => void
+  /** An agent session ended by a signal (or exit code 128+N); see `ShutdownWatch`. */
+  onSignalExit?: (sessionId: string) => void
 }
 
 interface MonitoredTerminal {
@@ -413,6 +415,9 @@ export class ActivityMonitor implements ActivityMonitorPort {
       return
     }
     if (exitedByItself(event)) recordAgentEnd(this.options.db, event.sessionId, "exited")
+    else if (event.exitCode !== null || event.signal !== null) {
+      this.options.onSignalExit?.(event.sessionId)
+    }
     const description =
       event.signal !== null
         ? `Agent exited from signal ${event.signal}`

@@ -24,6 +24,7 @@ import { ActivityStatusFeed } from "../main/activity/statusFeed"
 import { readBootId } from "../main/agents/bootId"
 import { classifyMissingAgent, recordUserStop } from "../main/agents/conversations"
 import { agentLaunchLifecycle } from "../main/agents/launchLifecycle"
+import { SHUTDOWN_EXIT_WINDOW_MS, ShutdownWatch } from "../main/agents/shutdownWatch"
 import {
   dispatchAutomation,
   hasRunningProjectAutomation,
@@ -146,6 +147,8 @@ export class ServerRuntime {
   readonly devices: DeviceRegistry
   /** Stable id of this machine, from `machine-id` in the data folder. */
   readonly machineId: string
+  /** Tells agents' signal exits at a system shutdown from outside kills. */
+  private readonly shutdownWatch = new ShutdownWatch(() => getDb(), SHUTDOWN_EXIT_WINDOW_MS)
   /** This boot of the machine, recorded with agent sessions (a restart changes it). */
   private readonly bootId = readBootId(
     isTestMode ? process.env.PI_LAB_TEST_BOOT_ID?.trim() || undefined : undefined,
@@ -197,6 +200,7 @@ export class ServerRuntime {
       // crashed): restart the agents found gone. Not awaited: restarts wait on
       // agent launches, which wait on the start recovery. Candidates are known
       // before this returns, so a tab asking `sessions.restored` waits for them.
+      onSignalExit: (sessionId) => this.shutdownWatch.signalExit(sessionId),
       onReconciled: () => {
         void agentRestarts.restartAll(this.createAppContext()).catch((error: unknown) => {
           console.warn(`[pi-lab server] agent restarts failed: ${String(error)}`)
@@ -544,8 +548,20 @@ export class ServerRuntime {
       })
   }
 
+  /**
+   * The system is logging out, restarting or shutting down: from the desktop
+   * app's Electron `powerMonitor` "shutdown" (`server.systemShutdown`), or the
+   * server's own SIGTERM (launchd at logout, systemd on Linux). A SIGTERM PI Lab
+   * sends to restart the server is marked too; the next start in the same boot
+   * then records those exits as `killed`.
+   */
+  systemShutdown(): void {
+    this.shutdownWatch.markShutdown()
+  }
+
   /** Close process-owned services when the server exits. */
   dispose(): void {
+    this.shutdownWatch.dispose()
     this.automationScheduler?.stop()
     this.caffeineController?.dispose()
     this.dictation?.dispose()

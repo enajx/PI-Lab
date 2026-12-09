@@ -105,7 +105,12 @@ async function main(): Promise<void> {
     selfUpdate.start()
   }
 
-  process.on("SIGTERM", () => stop(0))
+  // launchd (logout, shutdown) and systemd stop the server with SIGTERM; PI Lab
+  // itself stops it with `server.stop`.
+  process.on("SIGTERM", () => {
+    runtime.systemShutdown()
+    stop(0)
+  })
   process.on("SIGINT", () => stop(0))
 }
 

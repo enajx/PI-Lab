@@ -191,8 +191,13 @@ test("agents running before a restart come back at server start; ended, closed a
     await expect.poll(async () => (await pidsMatching(`--session-id ${endedId}`)).length).toBe(0)
     for (const pid of await pidsMatching(`--session-id ${killedId}`)) process.kill(pid, "SIGTERM")
     await expect.poll(async () => (await pidsMatching(`--session-id ${killedId}`)).length).toBe(0)
-    // Let the server record the exit before it stops.
-    await new Promise((resolve) => setTimeout(resolve, 1_000))
+    // The system's shutdown notice follows within the window (what the desktop
+    // app sends on Electron's powerMonitor "shutdown").
+    const notice = connectServer(dataDir)
+    await notice.client.server.systemShutdown.mutate()
+    notice.close()
+    // Past the window: without the notice the exit would now be `killed`.
+    await new Promise((resolve) => setTimeout(resolve, 6_000))
     await closeKeepingAgents()
 
     // 2. Stand-in for a reboot: the server is stopped, the daemon and its agents

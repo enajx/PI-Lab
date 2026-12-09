@@ -23,6 +23,7 @@ import {
 } from "../activity"
 import { ActivityStatusFeed } from "../activity/statusFeed"
 import type { AgentExecutableResolver, AgentLaunchEnvironmentResolver } from "../agents/executable"
+import { ShutdownWatch } from "../agents/shutdownWatch"
 import {
   type NonInteractiveProcessRunner,
   runNonInteractiveProcess,
@@ -89,10 +90,15 @@ export const LONG_FAKE_AGENT: TerminalAgent = {
   defaultArgs: ["-e", "process.stdout.write('AGENT-LIVE');setInterval(()=>{},1000)"],
 }
 
+/** The harness's shutdown window: shorter than the app's, so tests wait less. */
+export const TEST_SHUTDOWN_WINDOW_MS = 1_000
+
 export interface Harness {
   caller: Caller
   /** The context the caller runs with, for code a server runs outside a request. */
   context: AppContext
+  /** Signal exits and system shutdown notices, with {@link TEST_SHUTDOWN_WINDOW_MS}. */
+  shutdownWatch: ShutdownWatch
   db: PiLabDatabase
   /** Data dir backing the DB and managed worktrees (honored by the routers). */
   dataDir: string
@@ -394,9 +400,11 @@ export async function createHarness(
     clock: systemActivityClock,
     scheduler: systemActivityScheduler,
   })
+  const shutdownWatch = new ShutdownWatch(() => db, TEST_SHUTDOWN_WINDOW_MS)
   const activityMonitor = createActivityMonitor({
     db,
     registry: activityRegistry,
+    onSignalExit: (sessionId) => shutdownWatch.signalExit(sessionId),
     getMonitorClient: async () => {
       await ensureDaemon()
       return monitorClient
@@ -496,6 +504,7 @@ export async function createHarness(
   const caller = createCaller(context)
 
   const dispose = async () => {
+    shutdownWatch.dispose()
     dictation.dispose()
     activityMonitor.dispose()
     activityRegistry.dispose()
@@ -514,6 +523,7 @@ export async function createHarness(
   return {
     caller,
     context,
+    shutdownWatch,
     db,
     dataDir,
     skillsHomeDir,
