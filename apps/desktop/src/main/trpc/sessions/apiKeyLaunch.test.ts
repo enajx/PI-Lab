@@ -55,15 +55,22 @@ afterEach(async () => {
   }
 })
 
-async function launchAndReadKeys(agentId: string): Promise<{
+interface SeenKeys {
   a: string | null
   c: string | null
   o: string | null
   g: string | null
   argv: string[]
   shell: Record<string, string>
-}> {
+}
+
+async function launchAndReadKeys(agentId: string): Promise<SeenKeys> {
   const { sessionId } = await h.caller.sessions.start({ origin: "project", projectId, agentId })
+  return readKeys(sessionId, agentId)
+}
+
+/** The key variables and argv the stub agent in `sessionId` printed; the session is then killed. */
+async function readKeys(sessionId: string, agentId: string): Promise<SeenKeys> {
   const chunks: string[] = []
   const stream = await h.caller.terminal.onData({ sessionId })
   const sub = stream.subscribe({
@@ -208,4 +215,42 @@ test("Starting an agent on Subscription reports the shell variables it removed",
   })
   expect(started.shellKeyWarning).toEqual(expect.arrayContaining(["ANTHROPIC_API_KEY"]))
   await h.caller.terminal.kill({ sessionId: started.sessionId })
+})
+
+test("Subscription with an older pty-daemon that ignores unsetEnv: login shell keys still do not reach the session", async () => {
+  // The login shell has the keys; the daemon's own environment does not (as under launchd).
+  await h.dispose()
+  for (const name of Object.keys(SHELL_KEYS)) delete process.env[name]
+  h = await createHarness(
+    [agentWithId("claude-code"), agentWithId("codex"), agentWithId("gemini")],
+    {
+      getAgentLaunchEnvironment: async () => ({
+        ...(process.env as Record<string, string>),
+        ...SHELL_KEYS,
+      }),
+    },
+  )
+  projectId = (await h.caller.projects.open({ path: h.repoDir })).id
+  // Mocked: a protocol 4 daemon, adopted after an update, does not know `unsetEnv`.
+  const spawn = h.client.spawn.bind(h.client)
+  h.client.spawn = (params) => spawn({ ...params, unsetEnv: undefined })
+
+  const started = await h.caller.sessions.start({
+    origin: "project",
+    projectId,
+    agentId: "claude-code",
+  })
+  const fromStart = (await readKeys(started.sessionId, "claude-code")).shell
+  expect(fromStart).not.toHaveProperty("ANTHROPIC_API_KEY")
+  expect(fromStart).not.toHaveProperty("ANTHROPIC_BASE_URL")
+
+  const { sessionId } = await h.caller.workspaces.launchAgent({
+    workspaceId: started.workspaceId,
+    agentId: "codex",
+    cols: 80,
+    rows: 24,
+  })
+  const fromWorkspace = (await readKeys(sessionId, "codex")).shell
+  expect(fromWorkspace).not.toHaveProperty("OPENAI_API_KEY")
+  expect(fromWorkspace).not.toHaveProperty("OPENAI_BASE_URL")
 })

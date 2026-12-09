@@ -25,7 +25,11 @@ import {
 import type { ProjectAgentRow } from "../../../shared/projectAgents"
 import { readProjectAgentConfig } from "../../agents/projectConfig"
 import { isGitRepo } from "../../git"
-import { apiKeyLaunchEnvironment, shellCredentialVariables } from "../../setup/apiKeyEnvironment"
+import {
+  apiKeyLaunchEnvironment,
+  applyAuthEnvironment,
+  shellCredentialVariables,
+} from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
 import { effectiveAnalysisFormat } from "../science/analysis/format"
@@ -317,7 +321,8 @@ export async function startAgentSession(
         command,
         args,
         cwd: dir,
-        env: { ...launchEnvironment, ...agent.env, ...auth.set },
+        // Removed here too, so an older daemon that ignores `unsetEnv` still gets no shell keys.
+        env: applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),
         unsetEnv: auth.unset,
         cols: input.cols ?? 80,
         rows: input.rows ?? 24,
