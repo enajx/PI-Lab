@@ -1606,5 +1606,11 @@
   "New session opens": "새 세션 열기",
   "What the New session shortcut opens": "새 세션 단축키가 여는 항목",
   "Chat agent (not available yet)": "채팅 에이전트(아직 사용할 수 없음)",
-  "Terminal agent": "터미널 에이전트"
+  "Terminal agent": "터미널 에이전트",
+  "is on Subscription, but your login shell sets": "은(는) 구독으로 설정되어 있지만, 로그인 셸에 다음이 설정되어 있습니다:",
+  "Subscription does not pass them to the agent.": "구독에서는 이 변수들이 에이전트에 전달되지 않습니다.",
+  "Don't show again": "다시 표시하지 않음",
+  "Use my shell's settings": "내 셸 설정 사용",
+  "Shell settings": "셸 설정",
+  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "새 에이전트는 로그인 셸이 설정한 키와 라우팅 변수를 사용합니다. PI Lab은 아무것도 저장하지 않습니다."
 }

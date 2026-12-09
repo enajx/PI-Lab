@@ -53,6 +53,8 @@ export interface SpawnParams {
   args?: string[]
   cwd?: string
   env?: Record<string, string>
+  /** Variable names removed from the session environment, including ones the daemon inherited. */
+  unsetEnv?: string[]
   cols?: number
   rows?: number
 }
@@ -315,6 +317,7 @@ export class DaemonClient extends EventEmitter {
       args: params.args,
       cwd: params.cwd,
       env: params.env,
+      unsetEnv: params.unsetEnv,
       cols: params.cols,
       rows: params.rows,
     }))

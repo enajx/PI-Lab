@@ -269,6 +269,8 @@ export interface HarnessOptions {
   setupProbe?: SetupProbe
   /** Login-shell environment supplied to direct agent/workflow launches. */
   getAgentLaunchEnvironment?: AgentLaunchEnvironmentResolver
+  /** Reads the login shell again, replacing what `getAgentLaunchEnvironment` returns. */
+  refreshAgentLaunchEnvironment?: AgentLaunchEnvironmentResolver
   /** Make the fake application focus adapter report another app in front. */
   notificationsUnfocused?: boolean
   /** Make the fake native platform accept and record notification delivery. */
@@ -325,6 +327,7 @@ export async function createHarness(
     | "runNonInteractiveProcess"
     | "setupProbe"
     | "getAgentLaunchEnvironment"
+    | "refreshAgentLaunchEnvironment"
     | "git"
     | "daemon"
     | "appChannel"
@@ -437,6 +440,10 @@ export async function createHarness(
       options.resolveAgentExecutable ??
       (async (candidate) => (candidate === "/missing/pi-lab-agent" ? null : candidate)),
     getAgentLaunchEnvironment:
+      options.getAgentLaunchEnvironment ??
+      (async () => ({ ...process.env }) as Record<string, string>),
+    refreshAgentLaunchEnvironment:
+      options.refreshAgentLaunchEnvironment ??
       options.getAgentLaunchEnvironment ??
       (async () => ({ ...process.env }) as Record<string, string>),
     runNonInteractiveProcess: options.runNonInteractiveProcess ?? runNonInteractiveProcess,

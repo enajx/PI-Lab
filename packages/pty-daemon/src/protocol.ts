@@ -2,7 +2,7 @@
 // unsolicited events have none.
 
 /** Bump when a backward-incompatible change is made to the frame shapes. */
-export const PROTOCOL_VERSION = 4
+export const PROTOCOL_VERSION = 5
 
 export interface SessionInfo {
   /** Daemon-assigned opaque identifier, stable for the session's lifetime. */
@@ -83,6 +83,8 @@ export interface SpawnRequest {
   args?: string[]
   cwd?: string
   env?: Record<string, string>
+  /** Variable names removed from the session environment, including ones the daemon itself inherited. */
+  unsetEnv?: string[]
   cols?: number
   rows?: number
 }
@@ -539,6 +541,7 @@ export function parseClientRequest(value: unknown): ClientRequest | null {
       if (value.args !== undefined && !isStringArray(value.args)) return null
       if (value.cwd !== undefined && typeof value.cwd !== "string") return null
       if (value.env !== undefined && !isStringRecord(value.env)) return null
+      if (value.unsetEnv !== undefined && !isStringArray(value.unsetEnv)) return null
       if (value.cols !== undefined && typeof value.cols !== "number") return null
       if (value.rows !== undefined && typeof value.rows !== "number") return null
       return {
@@ -548,6 +551,7 @@ export function parseClientRequest(value: unknown): ClientRequest | null {
         args: value.args,
         cwd: value.cwd,
         env: value.env,
+        unsetEnv: value.unsetEnv,
         cols: value.cols,
         rows: value.rows,
       }

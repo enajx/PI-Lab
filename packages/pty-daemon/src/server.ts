@@ -322,6 +322,7 @@ export class DaemonServer {
         args: request.args,
         cwd: request.cwd,
         env: request.env,
+        unsetEnv: request.unsetEnv,
         cols: request.cols,
         rows: request.rows,
       })

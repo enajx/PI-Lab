@@ -1,8 +1,10 @@
 import type { NotificationSound } from "@pi-lab/local-db"
+import type { AgentAuthMethod } from "@pi-lab/shared"
 import { Button, cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CheckCircle2, CircleAlert, CircleHelp, Loader2, Plus, RefreshCw } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { ShellKeyWarning } from "../components/ShellKeyWarning/ShellKeyWarning"
 import {
   type InterfaceLanguage,
   LANGUAGES,
@@ -31,7 +33,7 @@ const PLACEHOLDER_HARNESSES: HarnessStatus[] = [
 ]
 
 type HarnessId = "claude-code" | "codex" | "gemini"
-type AuthMethod = "subscription" | "api-key"
+type AuthMethod = AgentAuthMethod
 
 /** The command a user can run to see what the status check sees. */
 const STATUS_COMMAND: Readonly<Record<HarnessId, string>> = {
@@ -129,7 +131,12 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
 
   const updateAgents = useMutation(
     trpc.settings.updateAgents.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
+      onSuccess: () =>
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
+          // The shell key warning shows only for agents on Subscription.
+          queryClient.invalidateQueries({ queryKey: trpc.setup.shellKeyWarnings.queryKey() }),
+        ]),
     }),
   )
   const authMethodFor = (agentId: HarnessId): AuthMethod =>
@@ -627,8 +634,9 @@ function HarnessCard({
 }) {
   const signedIn = !checking && harness.state === "authenticated"
   const usesApiKey = authMethod === "api-key" && apiConfigured
+  const usesShellKey = authMethod === "shell-key"
   // Usable as the default when the picked sign-in method is ready.
-  const detected = usesApiKey || (authMethod === "subscription" && signedIn)
+  const detected = usesApiKey || usesShellKey || (authMethod === "subscription" && signedIn)
   const t = useTranslate()
   return (
     <div
@@ -662,11 +670,13 @@ function HarnessCard({
               >
                 {usesApiKey
                   ? t("API key")
-                  : signedIn
-                    ? t("Detected")
-                    : harness.state === "missing"
-                      ? t("Not detected")
-                      : (harness.message ?? t("Not detected"))}
+                  : usesShellKey
+                    ? t("Use my shell's settings")
+                    : signedIn
+                      ? t("Detected")
+                      : harness.state === "missing"
+                        ? t("Not detected")
+                        : (harness.message ?? t("Not detected"))}
               </span>
             )}
           </span>
@@ -680,7 +690,7 @@ function HarnessCard({
           aria-label={`${harness.label} ${t("sign-in method")}`}
           className="m-0 flex min-w-0 shrink-0 overflow-hidden p-0 rounded-md border border-border text-[11px]"
         >
-          {(["subscription", "api-key"] as const).map((method) => (
+          {(["subscription", "api-key", "shell-key"] as const).map((method) => (
             <button
               key={method}
               type="button"
@@ -695,11 +705,21 @@ function HarnessCard({
                   : "text-muted-foreground hover:bg-muted",
               )}
             >
-              {method === "subscription" ? t("Subscription") : t("API key")}
+              {method === "subscription"
+                ? t("Subscription")
+                : method === "api-key"
+                  ? t("API key")
+                  : t("Shell settings")}
             </button>
           ))}
         </fieldset>
       </div>
+      <ShellKeyWarning
+        className="mt-2"
+        testId={`setup-shell-key-warning-${harness.id}`}
+        agentId={harness.id}
+        agentLabel={harness.label}
+      />
       {authMethod === "api-key" && apiConfigured && !apiOpen ? (
         <button
           type="button"

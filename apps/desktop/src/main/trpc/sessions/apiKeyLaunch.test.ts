@@ -8,7 +8,7 @@ import { createHarness, type Harness } from "../testHarness"
  * argv, so no provider CLI or real key is needed (stubbed agents).
  */
 const PRINT_KEYS =
-  "process.stdout.write('KEYS:'+JSON.stringify({a:process.env.ANTHROPIC_API_KEY??null,c:process.env.CODEX_API_KEY??null,o:process.env.OPENAI_API_KEY??null,g:process.env.GEMINI_API_KEY??null,argv:process.argv.slice(1)})+':END');setInterval(()=>{},1000)"
+  "process.stdout.write('KEYS:'+JSON.stringify({a:process.env.ANTHROPIC_API_KEY??null,c:process.env.CODEX_API_KEY??null,o:process.env.OPENAI_API_KEY??null,g:process.env.GEMINI_API_KEY??null,argv:process.argv.slice(1),shell:Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(ANTHROPIC_|OPENAI_|CODEX_API|GEMINI_|GOOGLE_API|GOOGLE_GENAI|CLAUDE_CODE_(OAUTH|USE_))/.test(k)))})+':END');setInterval(()=>{},1000)"
 
 const agentWithId = (id: string): TerminalAgent => ({
   id,
@@ -21,23 +21,56 @@ const agentWithId = (id: string): TerminalAgent => ({
 let h: Harness
 let projectId: string
 
+/** Fake key and token values, as if exported from the user's shell. */
+const SHELL_KEYS: Record<string, string> = {
+  ANTHROPIC_API_KEY: "shell-anthropic",
+  ANTHROPIC_AUTH_TOKEN: "shell-auth-token",
+  CLAUDE_CODE_OAUTH_TOKEN: "shell-oauth-token",
+  CODEX_API_KEY: "shell-codex",
+  OPENAI_API_KEY: "shell-openai",
+  GEMINI_API_KEY: "shell-gemini",
+  GOOGLE_API_KEY: "shell-google",
+  ANTHROPIC_BASE_URL: "http://shell-proxy",
+  CLAUDE_CODE_USE_BEDROCK: "1",
+  CLAUDE_CODE_USE_VERTEX: "1",
+  OPENAI_BASE_URL: "http://shell-openai-proxy",
+  GOOGLE_GENAI_USE_VERTEXAI: "true",
+}
+const savedEnv: Record<string, string | undefined> = {}
+
 beforeEach(async () => {
+  for (const [name, value] of Object.entries(SHELL_KEYS)) {
+    savedEnv[name] = process.env[name]
+    process.env[name] = value
+  }
   h = await createHarness([agentWithId("claude-code"), agentWithId("codex"), agentWithId("gemini")])
   projectId = (await h.caller.projects.open({ path: h.repoDir })).id
 })
 
 afterEach(async () => {
   await h.dispose()
+  for (const [name, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
 })
 
-async function launchAndReadKeys(agentId: string): Promise<{
+interface SeenKeys {
   a: string | null
   c: string | null
   o: string | null
   g: string | null
   argv: string[]
-}> {
+  shell: Record<string, string>
+}
+
+async function launchAndReadKeys(agentId: string): Promise<SeenKeys> {
   const { sessionId } = await h.caller.sessions.start({ origin: "project", projectId, agentId })
+  return readKeys(sessionId, agentId)
+}
+
+/** The key variables and argv the stub agent in `sessionId` printed; the session is then killed. */
+async function readKeys(sessionId: string, agentId: string): Promise<SeenKeys> {
   const chunks: string[] = []
   const stream = await h.caller.terminal.onData({ sessionId })
   const sub = stream.subscribe({
@@ -101,4 +134,124 @@ test("API key picked but no key saved: the launch fails with a clear message", a
   await expect(
     h.caller.sessions.start({ origin: "project", projectId, agentId: "codex" }),
   ).rejects.toThrow(/no API key is saved/i)
+})
+
+test("Subscription picked: key and token variables from the shell are removed from the session", async () => {
+  await h.caller.settings.updateAgents({
+    launchDefaults: {
+      "claude-code": { authMethod: "subscription" },
+      codex: { authMethod: "subscription" },
+      gemini: { authMethod: "subscription" },
+    },
+  })
+  expect((await launchAndReadKeys("claude-code")).shell).toEqual({
+    // Other providers' variables are not touched by the Claude launch.
+    CODEX_API_KEY: "shell-codex",
+    OPENAI_API_KEY: "shell-openai",
+    GEMINI_API_KEY: "shell-gemini",
+    GOOGLE_API_KEY: "shell-google",
+    OPENAI_BASE_URL: "http://shell-openai-proxy",
+    GOOGLE_GENAI_USE_VERTEXAI: "true",
+  })
+  const codex = (await launchAndReadKeys("codex")).shell
+  for (const name of ["OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"])
+    expect(codex).not.toHaveProperty(name)
+  const gemini = (await launchAndReadKeys("gemini")).shell
+  for (const name of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"])
+    expect(gemini).not.toHaveProperty(name)
+})
+
+test("Nothing picked counts as Subscription: key variables from the shell are removed", async () => {
+  const claude = (await launchAndReadKeys("claude-code")).shell
+  expect(claude).not.toHaveProperty("ANTHROPIC_API_KEY")
+  expect(claude).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN")
+})
+
+test("Use my shell's settings: the shell's variables pass through unchanged", async () => {
+  await h.caller.settings.updateAgents({
+    launchDefaults: { "claude-code": { authMethod: "shell-key" } },
+  })
+  expect((await launchAndReadKeys("claude-code")).shell).toMatchObject({
+    ANTHROPIC_API_KEY: "shell-anthropic",
+    ANTHROPIC_BASE_URL: "http://shell-proxy",
+  })
+})
+
+test("Use my shell's settings with no key in the shell: the launch fails with a clear message", async () => {
+  await h.caller.settings.updateAgents({
+    launchDefaults: { gemini: { authMethod: "shell-key" } },
+  })
+  delete process.env.GEMINI_API_KEY
+  delete process.env.GOOGLE_API_KEY
+  delete process.env.GOOGLE_GENAI_USE_VERTEXAI
+  await expect(
+    h.caller.sessions.start({ origin: "project", projectId, agentId: "gemini" }),
+  ).rejects.toThrow(/none of these variables.*GEMINI_API_KEY/s)
+})
+
+test("Shell key warning: lists variable names for an agent on Subscription, until dismissed or switched", async () => {
+  const warnings = async () => h.caller.setup.shellKeyWarnings()
+  const claude = (await warnings()).find((w) => w.agentId === "claude-code")
+  expect(claude?.variables).toEqual(
+    expect.arrayContaining(["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"]),
+  )
+  expect(JSON.stringify(await warnings())).not.toContain("shell-anthropic")
+
+  await h.caller.settings.updateAgents({
+    launchDefaults: { "claude-code": { shellKeyWarningDismissed: true } },
+  })
+  expect((await warnings()).find((w) => w.agentId === "claude-code")).toBeUndefined()
+
+  await h.caller.settings.updateAgents({
+    launchDefaults: { codex: { authMethod: "shell-key" } },
+  })
+  expect((await warnings()).find((w) => w.agentId === "codex")).toBeUndefined()
+})
+
+test("Starting an agent on Subscription reports the shell variables it removed", async () => {
+  const started = await h.caller.sessions.start({
+    origin: "project",
+    projectId,
+    agentId: "claude-code",
+  })
+  expect(started.shellKeyWarning).toEqual(expect.arrayContaining(["ANTHROPIC_API_KEY"]))
+  await h.caller.terminal.kill({ sessionId: started.sessionId })
+})
+
+test("Subscription with an older pty-daemon that ignores unsetEnv: login shell keys still do not reach the session", async () => {
+  // The login shell has the keys; the daemon's own environment does not (as under launchd).
+  await h.dispose()
+  for (const name of Object.keys(SHELL_KEYS)) delete process.env[name]
+  h = await createHarness(
+    [agentWithId("claude-code"), agentWithId("codex"), agentWithId("gemini")],
+    {
+      getAgentLaunchEnvironment: async () => ({
+        ...(process.env as Record<string, string>),
+        ...SHELL_KEYS,
+      }),
+    },
+  )
+  projectId = (await h.caller.projects.open({ path: h.repoDir })).id
+  // Mocked: a protocol 4 daemon, adopted after an update, does not know `unsetEnv`.
+  const spawn = h.client.spawn.bind(h.client)
+  h.client.spawn = (params) => spawn({ ...params, unsetEnv: undefined })
+
+  const started = await h.caller.sessions.start({
+    origin: "project",
+    projectId,
+    agentId: "claude-code",
+  })
+  const fromStart = (await readKeys(started.sessionId, "claude-code")).shell
+  expect(fromStart).not.toHaveProperty("ANTHROPIC_API_KEY")
+  expect(fromStart).not.toHaveProperty("ANTHROPIC_BASE_URL")
+
+  const { sessionId } = await h.caller.workspaces.launchAgent({
+    workspaceId: started.workspaceId,
+    agentId: "codex",
+    cols: 80,
+    rows: 24,
+  })
+  const fromWorkspace = (await readKeys(sessionId, "codex")).shell
+  expect(fromWorkspace).not.toHaveProperty("OPENAI_API_KEY")
+  expect(fromWorkspace).not.toHaveProperty("OPENAI_BASE_URL")
 })

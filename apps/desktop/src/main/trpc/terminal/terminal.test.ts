@@ -58,6 +58,7 @@ beforeEach(async () => {
     agentCatalog: DEFAULT_AGENT_CATALOG,
     resolveAgentExecutable: async (candidate) => candidate,
     getAgentLaunchEnvironment: async () => ({ ...process.env }) as Record<string, string>,
+    refreshAgentLaunchEnvironment: async () => ({ ...process.env }) as Record<string, string>,
     runNonInteractiveProcess: async () => {
       throw new Error("runNonInteractiveProcess unused in terminal tests")
     },

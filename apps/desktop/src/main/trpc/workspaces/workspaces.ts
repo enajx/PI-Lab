@@ -16,7 +16,7 @@ import { TRPCError } from "@trpc/server"
 import { and, eq, ne } from "drizzle-orm"
 import { z } from "zod"
 import { addWorktree, type GitChange, GitError, isGitRepo, removeWorktree, status } from "../../git"
-import { apiKeyLaunchEnvironment } from "../../setup/apiKeyEnvironment"
+import { apiKeyLaunchEnvironment, applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import { getOrCreateBranchWorkspace } from "../sessions/sessions"
 import { publicProcedure, router } from "../trpc"
@@ -407,11 +407,12 @@ export const workspacesRouter = router({
           message: `${agent.label} is not available at ${candidate || "(no executable configured)"}. Configure its executable path in Settings → Agents & worktrees.`,
         })
       }
-      const keyEnvironment = apiKeyLaunchEnvironment(
+      const auth = await apiKeyLaunchEnvironment(
         ctx.db,
         ctx.credentialCipher,
         agent,
         getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id]?.authMethod,
+        ctx,
       )
 
       const session = await withAgentLaunchGuard({
@@ -434,7 +435,9 @@ export const workspacesRouter = router({
             command,
             args,
             cwd: dir,
-            env: { ...launchEnvironment, ...agent.env, ...keyEnvironment },
+            // Removed here too, so an older daemon that ignores `unsetEnv` still gets no shell keys.
+            env: applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),
+            unsetEnv: auth.unset,
             cols: input.cols,
             rows: input.rows,
           })

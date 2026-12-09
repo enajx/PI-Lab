@@ -13,12 +13,13 @@ import {
   type ProjectCardButton,
   type PythonRunDestination,
 } from "@pi-lab/local-db/editor-settings"
-import { AGENT_EFFORT_LEVELS } from "@pi-lab/shared"
+import { AGENT_EFFORT_LEVELS, type AgentAuthMethod } from "@pi-lab/shared"
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useState } from "react"
 import { type CaffeineMode, type CaffeineScope, useCaffeine } from "../../../../caffeine"
 import { ProjectMarkdownChoice } from "../../../../components/ProjectMarkdownChoice"
+import { ShellKeyWarning } from "../../../../components/ShellKeyWarning/ShellKeyWarning"
 import { allEditorThemes, defaultEditorThemeId } from "../../../../Editor/components/editorThemes"
 import {
   type InterfaceLanguage,
@@ -900,6 +901,8 @@ export function AgentsSection() {
       onSuccess: () => {
         void queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
         void queryClient.invalidateQueries({ queryKey: trpc.agents.list.queryKey() })
+        // The shell key warning shows only for agents on Subscription.
+        void queryClient.invalidateQueries({ queryKey: trpc.setup.shellKeyWarnings.queryKey() })
       },
     }),
   )
@@ -1060,15 +1063,11 @@ function AgentLaunchDefaultsField({
   configured: {
     model?: string
     effort?: string
-    authMethod?: "subscription" | "api-key"
+    authMethod?: AgentAuthMethod
   }
   apiKeySaved: boolean
   savingKey: boolean
-  onSave: (value: {
-    model?: string
-    effort?: string
-    authMethod?: "subscription" | "api-key"
-  }) => void
+  onSave: (value: { model?: string; effort?: string; authMethod?: AgentAuthMethod }) => void
   onSaveKey: (apiKey: string) => Promise<unknown>
 }) {
   const t = useTranslate()
@@ -1088,14 +1087,23 @@ function AgentLaunchDefaultsField({
             ? apiKeySaved
               ? "New agents use the API key saved in PI Lab."
               : "Save an API key below; agents cannot start until one is saved."
-            : "New agents use the CLI's own login (your subscription)."
+            : authMethod === "shell-key"
+              ? "New agents use the key and routing variables your login shell sets; PI Lab stores nothing."
+              : "New agents use the CLI's own login (your subscription)."
         }
         value={authMethod}
         options={[
           { value: "subscription", label: "Subscription" },
           { value: "api-key", label: "API key" },
+          { value: "shell-key", label: "Use my shell's settings" },
         ]}
-        onChange={(value) => onSave({ authMethod: value as "subscription" | "api-key" })}
+        onChange={(value) => onSave({ authMethod: value as AgentAuthMethod })}
+      />
+      <ShellKeyWarning
+        className="mx-4 my-2"
+        testId={`settings-shell-key-warning-${agent.id}`}
+        agentId={agent.id}
+        agentLabel={agent.label}
       />
       {authMethod === "api-key" && apiKeySaved && !keyOpen ? (
         <div className="flex justify-end px-4 pb-2">
