@@ -14,7 +14,9 @@
 #   --no-launchd  start the server as a detached process instead (tests)
 #
 # Layout: <prefix>/versions/<version>/ (unpacked bundles: the current and the
-# previous version are kept), <prefix>/current and <prefix>/previous (symlinks),
+# previous version are kept, and any other version a process still runs from,
+# such as a PTY daemon that keeps its terminals; a later install deletes it once
+# none does), <prefix>/current and <prefix>/previous (symlinks),
 # <prefix>/failed-versions (versions that did not start, one per line).
 #
 # The new server must write `server.json` within PI_LAB_INSTALL_START_TIMEOUT
@@ -231,6 +233,27 @@ stop_server() {
   if alive "$stop_pid"; then kill -KILL "$stop_pid" 2>/dev/null || true; fi
 }
 
+# Whether a process runs from the version folder $1 (its command line names a
+# file in it): a PTY daemon there keeps terminals, so the folder must stay.
+# The process list is read first, so the check itself is not in it. When the
+# list cannot be read, the folder counts as in use and is kept.
+in_use() {
+  processes=$(ps -axww -o command=) || return 0
+  case "$processes" in
+    *"$1/"*) return 0 ;;
+  esac
+  return 1
+}
+
+# Delete the version folder $1, or keep it while a process runs from it.
+remove_version() {
+  if in_use "$1"; then
+    say "kept ${1#"$prefix"/}: a process (a PTY daemon with its terminals) may still run from it; a later install deletes it"
+  else
+    rm -rf "$1"
+  fi
+}
+
 # Replace a symlink in one rename, so `current` always names a version.
 set_link() {
   ln -s "$2" "$prefix/$1.new"
@@ -310,8 +333,13 @@ previous_target=""
 if [ -L "$prefix/current" ]; then previous_target=$(readlink "$prefix/current"); fi
 stop_server "$old_pid"
 old_pid=""
-rm -rf "$prefix/versions/$new_version"
-mv "$bundle" "$prefix/versions/$new_version"
+if [ -d "$prefix/versions/$new_version" ] && in_use "$prefix/versions/$new_version"; then
+  # The same version again: a process runs from its folder, which has the same files.
+  say "keeping versions/$new_version as it is: a process still runs from it"
+else
+  rm -rf "$prefix/versions/$new_version"
+  mv "$bundle" "$prefix/versions/$new_version"
+fi
 set_link current "versions/$new_version"
 if [ -n "$previous_target" ] && [ "$previous_target" != "versions/$new_version" ]; then
   set_link previous "$previous_target"
@@ -343,20 +371,21 @@ if ! wait_for_server "$new_build"; then
   fi
   set_link current "$previous_target"
   rm -f "$prefix/previous"
-  rm -rf "$prefix/versions/$new_version"
+  remove_version "$prefix/versions/$new_version"
   previous_build=$(json_field build "$prefix/$previous_target/bundle.json")
   start_server
   wait_for_server "$previous_build" || die "the previous version did not start either"
   die "version $new_version did not start; $previous_target runs again"
 fi
 
-# 6. Keep the current and the previous version only.
+# 6. Keep the current and the previous version, and any version a process runs from.
 keep_previous=""
 if [ -L "$prefix/previous" ]; then keep_previous=$(readlink "$prefix/previous"); fi
 for dir in "$prefix"/versions/*; do
   [ -d "$dir" ] || continue
   relative="versions/${dir##*/}"
-  [ "$relative" = "versions/$new_version" ] || [ "$relative" = "$keep_previous" ] || rm -rf "$dir"
+  [ "$relative" = "versions/$new_version" ] || [ "$relative" = "$keep_previous" ] ||
+    remove_version "$dir"
 done
 
 say "PI Lab server $new_version runs (pid $(server_pid)), data folder $data_dir"

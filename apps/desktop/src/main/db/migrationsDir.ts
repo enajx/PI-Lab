@@ -21,8 +21,10 @@ export function resolveBundledMigrationsDir(): string {
   const candidates = [
     join(__dirname, "drizzle"),
     join(__dirname, "..", "..", "..", "..", "packages", "local-db", "drizzle"),
-    join(process.cwd(), "..", "..", "packages", "local-db", "drizzle"),
+    // The repo root before `../..`: in a worktree under the main checkout,
+    // `../..` is the main checkout, whose migrations may be older.
     join(process.cwd(), "packages", "local-db", "drizzle"),
+    join(process.cwd(), "..", "..", "packages", "local-db", "drizzle"),
   ]
   for (const dir of candidates) {
     if (existsSync(join(dir, "meta", "_journal.json"))) {

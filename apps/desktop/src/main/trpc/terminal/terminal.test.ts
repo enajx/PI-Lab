@@ -57,9 +57,10 @@ beforeEach(async () => {
     skillsHomeDir: socketDir,
     userDataDir: socketDir,
     getDaemonClient: async () => client,
-    isSessionAlive: async () => {
-      throw new Error("isSessionAlive unused in terminal tests")
+    sessionState: async () => {
+      throw new Error("sessionState unused in terminal tests")
     },
+    daemonInstanceOf: () => null,
     bootId: null,
     agentCatalog: DEFAULT_AGENT_CATALOG,
     resolveAgentExecutable: async (candidate) => candidate,

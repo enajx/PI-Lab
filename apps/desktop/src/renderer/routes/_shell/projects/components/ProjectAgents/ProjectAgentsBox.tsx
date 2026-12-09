@@ -2,7 +2,7 @@ import type { WorkflowTask } from "@pi-lab/local-db"
 import { cn } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { ChartArea, ListTodo, Repeat, Waypoints } from "lucide-react"
+import { Bot, ChartArea, ListTodo, Repeat, Waypoints } from "lucide-react"
 import { useRef, useState } from "react"
 import type { ProjectAgentRow, ProjectAgentStatus } from "../../../../../../shared/projectAgents"
 import { elapsedSince } from "../../../../../components/elapsed"
@@ -135,6 +135,8 @@ export function ProjectAgentsBox({
                     <ListTodo className="size-3.5" aria-label={t("Tasks")} />
                   ) : origin === "routine" ? (
                     <Repeat className="size-3.5" aria-label={t("Routine")} />
+                  ) : origin === "project" ? (
+                    <Bot className="size-3.5" aria-label={t("Agent")} />
                   ) : (
                     <Waypoints className="size-3.5" aria-label={t("Background routine")} />
                   )}

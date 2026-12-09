@@ -251,15 +251,30 @@ export const quitWorkSchema = z.strictObject({
 export const notebookCountSchema = z.number().int()
 
 /**
- * PTY daemon code fingerprints. `running` is null when no daemon runs; its
- * fingerprint is null for a daemon built before fingerprints. `thisBuild` is the
- * daemon code this server's build would start. A running daemon with another
- * fingerprint keeps running (its sessions run the older daemon code).
+ * PTY daemon code fingerprints. `running` is the daemon new sessions start on
+ * (this build's), null when no daemon runs. `thisBuild` is the daemon code this
+ * server's build starts. Older daemons that keep their sessions are in
+ * {@link ptyDaemonsSchema}.
  */
 export const ptyDaemonInfoSchema = z.strictObject({
   running: z.strictObject({ fingerprint: z.string().nullable() }).nullable(),
   thisBuild: z.string(),
 })
+
+/**
+ * The running PTY daemons, this build's first. `current`: new sessions start
+ * there. `draining`: a daemon of another build that keeps its sessions until
+ * they end, then exits. `fingerprint` is null for a daemon built before
+ * fingerprints; `sessions` counts sessions whose program still runs.
+ */
+export const ptyDaemonsSchema = z.array(
+  z.strictObject({
+    fingerprint: z.string().nullable(),
+    protocol: z.number().int(),
+    sessions: z.number().int(),
+    state: z.enum(["current", "draining"]),
+  }),
+)
 
 export const backgroundTraySnapshotSchema = z.strictObject({
   projects: z.array(
@@ -502,7 +517,7 @@ export const projectAgentRowSchema = z.discriminatedUnion("kind", [
     sessionId: z.string(),
     agentId: z.string(),
     workspaceId: z.string().nullable(),
-    origin: z.enum(["latex", "analysis", "tasks", "routine"]),
+    origin: z.enum(["project", "latex", "analysis", "tasks", "routine"]),
     name: z.string(),
     status: projectAgentStatusSchema,
     /** Why a waiting agent waits; left out while it works. */
@@ -537,6 +552,8 @@ const workspaceKindSchema = z.enum(["branch", "worktree"]).nullable()
  * - `fresh`: the server started the agent fresh at start (no saved
  *   conversation, or no known id); attach to `sessionId`;
  * - `failed`: the restart failed; `reason` is the agent's output or the error;
+ * - `pending`: it will be restarted (the server has not reconnected to the
+ *   daemons yet, or a daemon does not answer): ask again;
  * - `none`: the agent was not running before the restart (closed, exited, the
  *   user's Quit): the tab is not started again.
  */
@@ -549,6 +566,7 @@ export const restoredSessionSchema = z.discriminatedUnion("outcome", [
   }),
   z.strictObject({ outcome: z.literal("fresh"), sessionId: z.string(), kind: workspaceKindSchema }),
   z.strictObject({ outcome: z.literal("failed"), reason: z.string() }),
+  z.strictObject({ outcome: z.literal("pending") }),
   z.strictObject({ outcome: z.literal("none") }),
 ])
 

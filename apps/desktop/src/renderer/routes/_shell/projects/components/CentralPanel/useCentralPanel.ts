@@ -18,6 +18,9 @@ import { useTRPC } from "../../../../../trpc/react"
 import { useLatexBuild } from "./useLatexBuild"
 import { type NotebookPane, useNotebookTabs } from "./useNotebookTabs"
 
+/** How often a restored agent tab asks again while the server has not restarted its agent. */
+const RESTORE_PENDING_POLL_MS = 1_000
+
 /** Which kind of pane the central panel is currently showing. */
 export type ActiveRef =
   | { type: "file"; relPath: string }
@@ -330,7 +333,14 @@ export function useCentralPanel({
      * restore never kills them, and the next restore finds them again.
      */
     const restoredAgent = async (pane: SessionPane): Promise<SessionPane | null> => {
-      const result = await client.sessions.restored.query({ sessionId: pane.sessionId })
+      let result = await client.sessions.restored.query({ sessionId: pane.sessionId })
+      // Not restarted yet (the server has not reconnected to a daemon that
+      // crashed, or a daemon does not answer): ask again while this restore is current.
+      while (result.outcome === "pending" && isCurrent()) {
+        await new Promise((resolve) => setTimeout(resolve, RESTORE_PENDING_POLL_MS))
+        result = await client.sessions.restored.query({ sessionId: pane.sessionId })
+      }
+      if (result.outcome === "pending") return pane
       if (result.outcome === "none") return null
       if (result.outcome === "running") return { ...pane, sessionId: result.sessionId }
       if (result.outcome === "failed") {

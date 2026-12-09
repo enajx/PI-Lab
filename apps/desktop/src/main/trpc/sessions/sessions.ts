@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import {
   type AgentSessionOrigin,
+  agentSessions,
   getAgentSettingsOrDefaults,
   getSettingsOrDefaults,
   type PiLabDatabase,
@@ -19,7 +20,7 @@ import {
 import { writeTextFile } from "@pi-lab/workspace-fs"
 import { TRPCError } from "@trpc/server"
 import { observable } from "@trpc/server/observable"
-import { and, eq } from "drizzle-orm"
+import { and, eq, isNotNull } from "drizzle-orm"
 import { z } from "zod"
 import type { LiveAgentStatus } from "../../../shared/agentStatus"
 import {
@@ -309,7 +310,11 @@ export async function startAgentSession(
         rows: input.rows ?? 24,
       })
       // After `track`, which writes the session row.
-      recordLaunch(ctx.db, spawned.id, { conversationId, bootId: ctx.bootId })
+      recordLaunch(ctx.db, spawned.id, {
+        conversationId,
+        bootId: ctx.bootId,
+        daemonInstance: ctx.daemonInstanceOf(spawned.id),
+      })
       const session = spawned
 
       // Mark the workspace active so "recent" ordering reflects the launch.
@@ -568,8 +573,21 @@ export async function startReport(
  */
 export function listProjectAgents(ctx: AppContext, projectId: string): ProjectAgentRow[] {
   const now = Date.now()
+  // Project view agents the server restarted after a restart: listed too, since
+  // their tab may not be open (for example with Restore project tabs off).
+  const restarted = new Set(
+    ctx.db
+      .select({ sessionId: agentSessions.restoredSessionId })
+      .from(agentSessions)
+      .where(
+        and(eq(agentSessions.projectId, projectId), isNotNull(agentSessions.restoredSessionId)),
+      )
+      .all()
+      .map((row) => row.sessionId),
+  )
   const agents = ctx.activityMonitor.liveAgents(projectId).flatMap((session): ProjectAgentRow[] => {
-    if (session.origin === "project" || session.state === "exited") return []
+    if (session.state === "exited") return []
+    if (session.origin === "project" && !restarted.has(session.sessionId)) return []
     return [
       {
         kind: "agent",

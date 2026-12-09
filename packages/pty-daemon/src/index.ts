@@ -6,6 +6,7 @@
 export {
   type AttachResult,
   type AttachStart,
+  type DaemonApi,
   DaemonClient,
   type DaemonClientEvents,
   DaemonError,
@@ -15,6 +16,7 @@ export {
   type AttachReply,
   type AttachRequest,
   type ClientRequest,
+  CORE_PROTOCOL_VERSION,
   type DaemonEvent,
   type DaemonFrame,
   type DaemonReply,

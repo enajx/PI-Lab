@@ -81,6 +81,13 @@ export interface ActivityMonitorOptions {
   clock?: ActivityClock
   terminalFactory: RenderedTerminalFactory
   logger: Pick<Console, "warn">
+  /**
+   * How an agent session the daemons no longer list ended (see
+   * `classifyMissingAgent`); without it such a session counts as `gone`.
+   */
+  missingSession?: (sessionId: string) => Promise<"gone" | "ended" | "unknown">
+  /** Runs after each reconcile that could reach the daemons (at start and after a reconnect). */
+  onReconciled?: () => void
 }
 
 interface MonitoredTerminal {
@@ -228,7 +235,10 @@ export class ActivityMonitor implements ActivityMonitorPort {
       .from(agentSessions)
       .where(ne(agentSessions.state, "exited"))
       .all()
-    if (durable.length === 0 && this.terminalCommands.size === 0) return
+    if (durable.length === 0 && this.terminalCommands.size === 0) {
+      this.options.onReconciled?.()
+      return
+    }
     for (const row of durable) this.options.registry.restore(this.toActivityRecord(row))
     let client: ActivityDaemonClient
     let daemonSessions: Map<string, SessionInfo>
@@ -244,9 +254,15 @@ export class ActivityMonitor implements ActivityMonitorPort {
     for (const row of durable) {
       const daemonSession = daemonSessions.get(row.sessionId)
       if (!daemonSession?.alive) {
-        // Absent: the daemon that ran it is gone (crash, reboot), so it may be resumed.
-        // Present but dead says nothing about how it ended, so nothing is recorded.
-        if (!daemonSession) recordAgentEnd(this.options.db, row.sessionId, "gone")
+        // Listed but dead: its daemon runs, so it ended while no server watched.
+        const how = daemonSession
+          ? "ended"
+          : this.options.missingSession
+            ? await this.options.missingSession(row.sessionId)
+            : "gone"
+        // A daemon that may hold it does not answer: keep it, ask again later.
+        if (how === "unknown") continue
+        recordAgentEnd(this.options.db, row.sessionId, how === "gone" ? "gone" : "exited")
         this.options.registry.processExited(row.sessionId, "Session was not live after restart")
         continue
       }
@@ -261,6 +277,7 @@ export class ActivityMonitor implements ActivityMonitorPort {
       }
       await this.attach(sessionId, daemonSession.cols, daemonSession.rows, "terminal", client)
     }
+    this.options.onReconciled?.()
   }
 
   userInput(sessionId: string, data: string): void {

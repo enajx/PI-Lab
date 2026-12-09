@@ -90,8 +90,11 @@ function harnessContext(): AppContext {
     skillsHomeDir: h.skillsHomeDir,
     userDataDir: h.dataDir,
     getDaemonClient: async () => h.client,
-    isSessionAlive: async (sessionId) =>
-      (await h.client.list()).some((session) => session.id === sessionId && session.alive),
+    sessionState: async (sessionId) =>
+      (await h.client.list()).some((session) => session.id === sessionId && session.alive)
+        ? "alive"
+        : "gone",
+    daemonInstanceOf: () => null,
     bootId: "test-boot",
     agentCatalog: [FAKE_AGENT, WORKFLOW_AGENT],
     resolveAgentExecutable: async (candidate) => candidate,

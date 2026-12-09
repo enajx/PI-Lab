@@ -1,5 +1,5 @@
 import type { PiLabDatabase } from "@pi-lab/local-db"
-import type { DaemonClient } from "@pi-lab/pty-daemon"
+import type { DaemonApi } from "@pi-lab/pty-daemon"
 import { BUILTIN_AGENTS, type TerminalAgent } from "@pi-lab/shared"
 import type { ServerControlPort } from "../../server/controlRouter"
 import type { ActivityMonitorPort } from "../activity"
@@ -58,13 +58,15 @@ export interface AppContext {
   latexUserHome?: string
   /** Local dictation (models, whisper.cpp engine, history); absent in isolated callers. */
   dictation?: DictationService
-  getDaemonClient: () => Promise<DaemonClient>
+  getDaemonClient: () => Promise<DaemonApi>
   /**
-   * True when a PTY daemon this server knows still runs the session's process.
-   * With more than one daemon it must ask each of them; it throws rather than
-   * answer false when a daemon cannot be asked, so nothing is started twice.
+   * Whether a PTY daemon this server knows still runs the session: `alive`,
+   * `gone` (no daemon has it and the daemon that started it is gone), or
+   * `unknown` (a daemon could not be asked). Nothing is started unless `gone`.
    */
-  isSessionAlive: (sessionId: string) => Promise<boolean>
+  sessionState: (sessionId: string) => Promise<"alive" | "gone" | "unknown">
+  /** The daemon running a session (see `terminal/daemonInstance.ts`); null when not known. */
+  daemonInstanceOf: (sessionId: string) => string | null
   /** The machine's boot id (see `agents/bootId.ts`), recorded with each agent session. */
   bootId: string | null
   agentCatalog: readonly TerminalAgent[]

@@ -139,7 +139,8 @@ async function waitForBuild(dataDir: string, build: string, timeoutMs: number): 
 it("updates itself from the release feed while a terminal keeps running", async () => {
   const feed = await startFeed()
   const t = setup("ok", feed)
-  const v2 = repackBundle(v1, "0.0.2-selfupdate", `${v1.build.slice(0, 15)}2`, t.dir, null)
+  // A last character that is not a hex digit, so the build always differs from v1's.
+  const v2 = repackBundle(v1, "0.0.2-selfupdate", `${v1.build.slice(0, 15)}x`, t.dir, null)
 
   const installed = await runInstall(INSTALLER, t.args, t.env)
   expect(installed.code, installed.stderr).toBe(0)
@@ -185,7 +186,7 @@ it("rolls back to v1 and its database copy when v2 does not start", async () => 
   await new Promise<void>((resolve) => busy.listen(0, "127.0.0.1", resolve))
   const address = busy.address()
   if (address === null || typeof address === "string") throw new Error("no busy port")
-  const v2Build = `${v1.build.slice(0, 15)}f`
+  const v2Build = `${v1.build.slice(0, 15)}y`
   const v2 = repackBundle(v1, "0.0.2-selfupdate", v2Build, t.dir, (bundleRoot) => {
     // A fake extra migration, then a port another process holds.
     const drizzle = join(bundleRoot, "app", "out", "main", "drizzle")

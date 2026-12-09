@@ -3,8 +3,8 @@
 // the daemon + sessions + socket down in afterEach. Timing is handled by
 // polling with a deadline, never fixed sleeps, so the suite stays deterministic.
 
-import { execFileSync } from "node:child_process"
-import { opendirSync, readlinkSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { existsSync, opendirSync, readlinkSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { connect } from "node:net"
 import { tmpdir } from "node:os"
@@ -428,6 +428,38 @@ test.skipIf(process.platform === "win32")(
     await expect(probe.connect()).rejects.toThrow()
   },
 )
+
+describe("listen", () => {
+  test("a second daemon refuses a socket a live daemon listens on, and takes over a stale socket file", async () => {
+    const live = await newClient()
+    const session = await live.spawn({ command: "/bin/cat", args: [] })
+    const second = new DaemonServer({ socketPath })
+    await expect(second.listen()).rejects.toThrow(/already listens/)
+    // The first daemon keeps its socket and its session.
+    const after = await newClient()
+    expect((await after.list()).map((entry) => entry.id)).toEqual([session.id])
+    await live.kill(session.id, "SIGKILL")
+
+    // A daemon that was killed leaves its socket file behind with nothing listening on it.
+    const stalePath = join(socketDir, "stale.sock")
+    const crashed = spawnSync(NODE, [
+      "-e",
+      `require('node:net').createServer().listen(${JSON.stringify(stalePath)}, () => process.kill(process.pid, 'SIGKILL'))`,
+    ])
+    expect(crashed.signal).toBe("SIGKILL")
+    expect(existsSync(stalePath)).toBe(true)
+    const replacement = new DaemonServer({ socketPath: stalePath })
+    await replacement.listen()
+    try {
+      const client = new DaemonClient(stalePath)
+      await client.connect()
+      clients.push(client)
+      expect(await client.list()).toEqual([])
+    } finally {
+      await replacement.close()
+    }
+  })
+})
 
 describe("kill", () => {
   test("ends a session and emits an exit event", async () => {

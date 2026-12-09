@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "8019e201-34b8-4010-a90e-c7d86988f4c6",
+  "id": "0062cd43-c73e-4a4e-b495-e5d75e5a23b2",
   "prevId": "fd508663-26ae-4ec1-966f-e0772197b839",
   "tables": {
     "agent_credentials": {
@@ -141,6 +141,13 @@
         },
         "boot_id": {
           "name": "boot_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "daemon_instance": {
+          "name": "daemon_instance",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

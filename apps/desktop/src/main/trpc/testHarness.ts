@@ -45,6 +45,7 @@ import {
 import type { PythonEnvironmentDiscoverer, PythonRuntimeResolver } from "../python"
 import { testCredentialCipher } from "../setup/credentials"
 import type { SetupProbe } from "../setup/probe"
+import { daemonInstance } from "../terminal/daemonInstance"
 import { appRouter } from "./appRouter"
 import type { AppContext, HttpFetch, OpenPath } from "./context"
 import type {
@@ -437,10 +438,14 @@ export async function createHarness(
       await ensureDaemon()
       return client
     },
-    isSessionAlive: async (sessionId) => {
+    sessionState: async (sessionId) => {
       await ensureDaemon()
-      return (await client.list()).some((session) => session.id === sessionId && session.alive)
+      const alive = (await client.list()).some(
+        (session) => session.id === sessionId && session.alive,
+      )
+      return alive ? "alive" : "gone"
     },
+    daemonInstanceOf: () => daemonInstance(socketPath),
     bootId: "test-boot",
     agentCatalog,
     resolveAgentExecutable:

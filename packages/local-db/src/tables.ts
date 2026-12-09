@@ -1141,6 +1141,12 @@ export const agentSessions = sqliteTable(
     endReason: text("end_reason").$type<AgentSessionEndReason>(),
     /** The machine's boot id when the session started (a reboot changes it). */
     bootId: text("boot_id"),
+    /**
+     * The PTY daemon that started the session (its socket and the socket
+     * file's inode, which a new daemon on that socket changes). A session the
+     * daemons no longer list counts as `gone` only when this daemon is gone too.
+     */
+    daemonInstance: text("daemon_instance"),
     /** Set once the server restarted this agent at start; null otherwise. */
     restoreOutcome: text("restore_outcome").$type<AgentRestoreOutcome>(),
     /** The session that took over the conversation (resumed or fresh). */

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { DaemonClient } from "../../packages/pty-daemon/src/index"
 import {
   type ElectronApplication,
   _electron as electron,
@@ -49,6 +50,28 @@ function flagValue(launch: Launch | undefined, flag: string): string | undefined
   if (!launch) return undefined
   const index = launch.args.indexOf(flag)
   return index >= 0 ? launch.args[index + 1] : undefined
+}
+
+/**
+ * The stand-in for Claude Code: logs its folder and arguments to `log`, saves
+ * its conversation file when given `--session-id`, echoes input lines and
+ * exits on "quit".
+ */
+function standInScript(log: string): string {
+  return [
+    "#!/bin/sh",
+    `printf '%s|%s\\n' "$(/bin/pwd -P)" "$*" >> '${log}'`,
+    'previous=""',
+    'for arg in "$@"; do',
+    '  if [ "$previous" = "--session-id" ]; then',
+    '    mkdir -p "$CLAUDE_CONFIG_DIR/projects/stand-in"',
+    '    : > "$CLAUDE_CONFIG_DIR/projects/stand-in/$arg.jsonl"',
+    "  fi",
+    '  previous="$arg"',
+    "done",
+    'while read -r line; do [ "$line" = quit ] && exit 0; echo "got $line"; done',
+    "",
+  ].join("\n")
 }
 
 async function startClaude(window: Page): Promise<void> {
@@ -137,23 +160,7 @@ test("agents running before a restart come back at server start; ended, closed a
       "-m",
       "fixture",
     ])
-    await writeFile(
-      standIn,
-      [
-        "#!/bin/sh",
-        `printf '%s|%s\\n' "$(/bin/pwd -P)" "$*" >> '${log}'`,
-        'previous=""',
-        'for arg in "$@"; do',
-        '  if [ "$previous" = "--session-id" ]; then',
-        '    mkdir -p "$CLAUDE_CONFIG_DIR/projects/stand-in"',
-        '    : > "$CLAUDE_CONFIG_DIR/projects/stand-in/$arg.jsonl"',
-        "  fi",
-        '  previous="$arg"',
-        "done",
-        'while read -r line; do [ "$line" = quit ] && exit 0; echo "got $line"; done',
-        "",
-      ].join("\n"),
-    )
+    await writeFile(standIn, standInScript(log))
     await chmod(standIn, 0o755)
 
     // 1. Boot 1: three Claude Code agents. One exits by itself, one is killed by
@@ -237,6 +244,154 @@ test("agents running before a restart come back at server start; ended, closed a
     expect(await launches(log)).toHaveLength(5)
     expect(await pidsMatching(standIn)).toHaveLength(0)
     await expect(window.getByTestId("central-tab")).toHaveCount(0)
+  } finally {
+    await closeKeepingAgents().catch(() => undefined)
+    for (const pid of await pidsMatching(`/pty-daemon/index.js ${socketPath}`)) {
+      process.kill(pid, "SIGTERM")
+    }
+    await expect.poll(async () => (await pidsMatching(standIn)).length, { timeout: 15_000 }).toBe(0)
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+/**
+ * Same setup as above, with Restore project tabs off. A daemon crash while the
+ * server runs: the server restarts the agents when it reconnects, and tabs
+ * opened in between wait for them. An agent that exits while no server watches,
+ * on a daemon that still runs, is not restarted. After a reboot the agents come
+ * back with no tab and are listed in the project's Agents box.
+ */
+test("a daemon crash restarts agents at the reconnect; an agent ended unwatched does not come back; with tabs off they show in the Agents box", async () => {
+  test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
+  test.setTimeout(300_000)
+  const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pi-lab-e2e-crash-")))
+  const repoDir = join(dataDir, "repo")
+  const socketPath = join(dataDir, "daemon.sock")
+  const standIn = join(dataDir, "claude-stand-in")
+  const log = join(dataDir, "claude-launches.log")
+  let app: ElectronApplication | null = null
+  const launchApp = (bootId: string): Promise<ElectronApplication> =>
+    electron.launch({
+      executablePath: electronPath,
+      args: [join(desktop, "out", "main", "index.js")],
+      env: {
+        ...process.env,
+        PI_LAB_TEST_MODE: "1",
+        PI_LAB_TEST_HIDE_WINDOWS: "1",
+        PI_LAB_TEST_RETAIN_DAEMON: "1",
+        PI_LAB_TEST_BOOT_ID: bootId,
+        PI_LAB_DATA_DIR: dataDir,
+        PI_LAB_SOCKET_PATH: socketPath,
+        PI_LAB_TEST_OPEN_PROJECT: repoDir,
+        CLAUDE_CONFIG_DIR: join(dataDir, "claude-config"),
+      },
+    })
+  const closeKeepingAgents = async (): Promise<void> => {
+    if (!app) return
+    const closed = app.waitForEvent("close")
+    await app.evaluate(() => {
+      const hook = (globalThis as { piLabTestRestartToUpdate?: () => void })
+        .piLabTestRestartToUpdate
+      if (!hook) throw new Error("Missing Restart to Update test seam")
+      setImmediate(hook)
+    })
+    await closed
+    app = null
+  }
+  const start = async (bootId: string): Promise<Page> => {
+    app = await launchApp(bootId)
+    const window = await app.firstWindow()
+    await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+    return window
+  }
+  const resumedIds = async (): Promise<string[]> =>
+    (await launches(log)).flatMap((entry) => {
+      const id = flagValue(entry, "--resume")
+      return id ? [id] : []
+    })
+
+  try {
+    await execFileAsync("git", ["init", "-b", "main", repoDir])
+    await writeFile(join(repoDir, "notes.md"), "# Crash fixture\n")
+    await execFileAsync("git", ["-C", repoDir, "add", "."])
+    await execFileAsync("git", [
+      "-C",
+      repoDir,
+      "-c",
+      "user.name=PI Lab Test",
+      "-c",
+      "user.email=test@pi-lab.local",
+      "commit",
+      "-m",
+      "fixture",
+    ])
+    await writeFile(standIn, standInScript(log))
+    await chmod(standIn, 0o755)
+
+    let window = await start("boot-1")
+    const pinned = connectServer(dataDir)
+    await pinned.client.settings.updateAgents.mutate({
+      executableOverrides: { "claude-code": standIn, codex: standIn, gemini: standIn },
+    })
+    pinned.close()
+    await window.getByTestId("nav-settings").click()
+    const restoreTabs = window.getByTestId("settings-restore-project-tabs")
+    if ((await restoreTabs.getAttribute("aria-checked")) === "true") await restoreTabs.click()
+    await expect(restoreTabs).toHaveAttribute("aria-checked", "false")
+    await window.getByTestId("settings-back").click()
+    await window.getByTestId("project-item").click()
+    for (let count = 1; count <= 3; count += 1) {
+      await startClaude(window)
+      await expect.poll(async () => (await launches(log)).length).toBe(count)
+    }
+    const ids = (await launches(log)).map((entry) => String(flagValue(entry, "--session-id")))
+
+    // 1. The daemon crashes while the server runs, with the project view closed.
+    await window.getByTestId("nav-dashboard").click()
+    for (const pid of await pidsMatching(`/pty-daemon/index.js ${socketPath}`)) {
+      process.kill(pid, "SIGKILL")
+    }
+    // Opened at once: the tabs wait for the restart that follows the reconnect.
+    await window.getByTestId("project-item").click()
+    const outcomes = window.getByTestId("session-restore-outcome")
+    await expect(outcomes).toHaveCount(3, { timeout: 60_000 })
+    for (const outcome of await outcomes.all()) {
+      await expect(outcome).toHaveAttribute("data-outcome", "resumed")
+    }
+    expect((await resumedIds()).sort()).toEqual([...ids].sort())
+    expect(await pidsMatching(standIn)).toHaveLength(3)
+
+    // 2. With no server watching, the third agent exits by itself; its daemon keeps running.
+    await closeKeepingAgents()
+    const daemon = new DaemonClient(socketPath)
+    await daemon.connect()
+    const third = (await daemon.list()).find(
+      (session) => session.alive && session.args.includes(String(ids[2])),
+    )
+    if (!third) throw new Error("The third agent is not running")
+    await daemon.write(third.id, "quit\n")
+    daemon.close()
+    await expect.poll(async () => (await pidsMatching(`--resume ${ids[2]}`)).length).toBe(0)
+    window = await start("boot-1")
+    await new Promise((resolve) => setTimeout(resolve, 4_000))
+    expect(await resumedIds()).toHaveLength(3)
+    expect(await pidsMatching(standIn)).toHaveLength(2)
+
+    // 3. A reboot with Restore project tabs off: the two agents come back with no
+    //    tab, and the project's Agents box lists them.
+    await closeKeepingAgents()
+    for (const pid of await pidsMatching(`/pty-daemon/index.js ${socketPath}`)) {
+      process.kill(pid, "SIGKILL")
+    }
+    await expect.poll(async () => (await pidsMatching(standIn)).length).toBe(0)
+    window = await start("boot-2")
+    await expect.poll(async () => (await resumedIds()).length, { timeout: 30_000 }).toBe(5)
+    expect((await resumedIds()).slice(3).sort()).toEqual([ids[0], ids[1]].sort())
+    await window.getByTestId("project-item").click()
+    await expect(window.getByTestId("central-tab")).toHaveCount(0)
+    const rows = window.getByTestId("project-agent-row")
+    await expect(rows).toHaveCount(2, { timeout: 30_000 })
+    for (const row of await rows.all()) await expect(row).toHaveAttribute("data-origin", "project")
   } finally {
     await closeKeepingAgents().catch(() => undefined)
     for (const pid of await pidsMatching(`/pty-daemon/index.js ${socketPath}`)) {

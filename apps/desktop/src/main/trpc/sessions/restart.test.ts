@@ -20,8 +20,11 @@ import {
   systemActivityClock,
   systemActivityScheduler,
 } from "../../activity"
-import { recordUserStop } from "../../agents/conversations"
+import { classifyMissingAgent, recordUserStop } from "../../agents/conversations"
+import { appRouter } from "../appRouter"
+import type { AppContext } from "../context"
 import { createHarness, type Harness } from "../testHarness"
+import { createCallerFactory } from "../trpc"
 import { agentRestarts } from "./restart"
 
 const CLAUDE_STAND_IN: TerminalAgent = {
@@ -105,6 +108,11 @@ async function launched(sessionId: string): Promise<{ args: string[]; cwd: strin
   return { args: JSON.parse(match[1]) as string[], cwd: match[2] }
 }
 
+/** A caller whose context differs from the harness's in `overrides`. */
+function createCallerWith(overrides: Partial<AppContext>) {
+  return createCallerFactory(appRouter)({ ...h.context, ...overrides })
+}
+
 function row(sessionId: string) {
   return h.db.select().from(agentSessions).where(eq(agentSessions.sessionId, sessionId)).get()
 }
@@ -127,11 +135,27 @@ async function restartServer(sessionIds: string[]): Promise<void> {
   h.activityMonitor.dispose()
   for (const sessionId of sessionIds) await h.client.kill(sessionId, "SIGKILL")
   await waitFor(async () => !(await liveSessions()).some((s) => sessionIds.includes(s.id)))
+  daemonGone(sessionIds)
   await serverStart(async () => [])
 }
 
-/** The new server: reconcile with a daemon listing `list()`, then the start pass. */
-async function serverStart(list: () => Promise<SessionInfo[]>): Promise<void> {
+/** The daemon that started these sessions is gone (crashed, or the Mac restarted). */
+function daemonGone(sessionIds: string[]): void {
+  for (const sessionId of sessionIds) {
+    h.db
+      .update(agentSessions)
+      .set({ daemonInstance: join(claudeConfigDir, "crashed.sock#1") })
+      .where(eq(agentSessions.sessionId, sessionId))
+      .run()
+  }
+}
+
+/** A server monitor reconciling against a daemon listing `list()`. */
+function newMonitor(
+  list: () => Promise<SessionInfo[]>,
+  sessionState: (sessionId: string) => Promise<"alive" | "gone" | "unknown">,
+  onReconciled: () => void,
+) {
   const registry = new ActivityRegistry({
     clock: systemActivityClock,
     scheduler: systemActivityScheduler,
@@ -149,11 +173,24 @@ async function serverStart(list: () => Promise<SessionInfo[]>): Promise<void> {
     notifications: h.notificationService,
     scheduler: systemActivityScheduler,
     logger: { warn: () => {} },
+    missingSession: (sessionId) => classifyMissingAgent(h.db, sessionId, sessionState),
+    onReconciled,
   })
-  await monitor.reconcile()
-  await agentRestarts.restartAll({ ...h.context, activityMonitor: monitor })
-  monitor.dispose()
-  registry.dispose()
+  return {
+    monitor,
+    dispose: () => {
+      monitor.dispose()
+      registry.dispose()
+    },
+  }
+}
+
+/** The new server: reconcile with a daemon listing `list()`, then the start pass. */
+async function serverStart(list: () => Promise<SessionInfo[]>): Promise<void> {
+  const server = newMonitor(list, h.context.sessionState, () => undefined)
+  await server.monitor.reconcile()
+  await agentRestarts.restartAll(h.context)
+  server.dispose()
 }
 
 describe("conversation id at launch", { timeout: 20_000 }, () => {
@@ -344,12 +381,100 @@ describe("restart at server start", { timeout: 30_000 }, () => {
     await launched(started.sessionId)
     // A reconcile that could not see it (an older daemon still runs it).
     await serverStart(async () => [])
-    expect(row(started.sessionId)?.endReason).toBe("gone")
+    expect(row(started.sessionId)?.endReason).toBeNull()
     expect(await h.caller.sessions.restored({ sessionId: started.sessionId })).toEqual({
       outcome: "running",
       sessionId: started.sessionId,
     })
     expect((await liveSessions()).map((session) => session.id)).toEqual([started.sessionId])
+  })
+
+  test("an agent that ended while no server watched, on a daemon that still runs, is not started", async () => {
+    const started = await startClaude()
+    await launched(started.sessionId)
+    h.activityMonitor.dispose()
+    await h.client.write(started.sessionId, "quit\r")
+    await waitFor(async () => (await liveSessions()).length === 0)
+    // The daemon has already forgotten the session, but it is the daemon that started it.
+    await serverStart(async () => [])
+    expect(row(started.sessionId)?.endReason).toBe("exited")
+    expect(await h.caller.sessions.restored({ sessionId: started.sessionId })).toEqual({
+      outcome: "none",
+    })
+    expect(await liveSessions()).toEqual([])
+  })
+
+  test("while a daemon does not answer, a session is neither gone nor started; its tab waits", async () => {
+    const started = await startClaude()
+    await launched(started.sessionId)
+    h.activityMonitor.dispose()
+    await h.client.kill(started.sessionId, "SIGKILL")
+    await waitFor(async () => (await liveSessions()).length === 0)
+    daemonGone([started.sessionId])
+    const unknown = async () => "unknown" as const
+    const blind = newMonitor(
+      async () => [],
+      unknown,
+      () => undefined,
+    )
+    await blind.monitor.reconcile()
+    await agentRestarts.restartAll({ ...h.context, sessionState: unknown })
+    blind.dispose()
+    expect(row(started.sessionId)).toMatchObject({ endReason: null, restoreOutcome: null })
+    expect(
+      await createCallerWith({ sessionState: unknown }).sessions.restored({
+        sessionId: started.sessionId,
+      }),
+    ).toEqual({ outcome: "pending" })
+    expect(await liveSessions()).toEqual([])
+
+    // The daemon answers again: the next reconcile restarts it.
+    await serverStart(async () => [])
+    expect((await h.caller.sessions.restored({ sessionId: started.sessionId })).outcome).toBe(
+      "resumed",
+    )
+  })
+
+  test("a daemon crash while the server runs: the reconnect reconcile restarts the agent, and a tab asking before that waits", async () => {
+    const started = await startClaude()
+    const first = await launched(started.sessionId)
+    h.activityMonitor.dispose()
+    await h.client.kill(started.sessionId, "SIGKILL")
+    await waitFor(async () => (await liveSessions()).length === 0)
+    daemonGone([started.sessionId])
+    // A tab opened before the server reconnected is not dropped.
+    expect(await h.caller.sessions.restored({ sessionId: started.sessionId })).toEqual({
+      outcome: "pending",
+    })
+    let server: ReturnType<typeof newMonitor> | null = null
+    server = newMonitor(
+      async () => [],
+      h.context.sessionState,
+      () => {
+        void agentRestarts.restartAll(h.context)
+      },
+    )
+    await server.monitor.reconcile()
+    let restored = await h.caller.sessions.restored({ sessionId: started.sessionId })
+    while (restored.outcome === "pending") {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      restored = await h.caller.sessions.restored({ sessionId: started.sessionId })
+    }
+    if (restored.outcome !== "resumed") throw new Error(`Not resumed: ${JSON.stringify(restored)}`)
+    expect((await launched(restored.sessionId)).args).toEqual(["--resume", first.args[1]])
+    server.dispose()
+  })
+
+  test("an agent restarted at start is listed in the project's Agents box, with or without a tab", async () => {
+    const started = await startClaude()
+    await launched(started.sessionId)
+    await restartServer([started.sessionId])
+    const restored = await h.caller.sessions.restored({ sessionId: started.sessionId })
+    if (restored.outcome !== "resumed") throw new Error(`Not resumed: ${JSON.stringify(restored)}`)
+    const rows = await h.caller.sessions.projectAgents({ projectId })
+    expect(
+      rows.flatMap((entry) => (entry.kind === "agent" ? [[entry.sessionId, entry.origin]] : [])),
+    ).toEqual([[restored.sessionId, "project"]])
   })
 
   test("each agent is restarted once, and several restart side by side", async () => {

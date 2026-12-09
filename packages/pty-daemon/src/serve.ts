@@ -6,19 +6,22 @@
 //   PI_LAB_SOCKET_PATH=/tmp/pi-lab.sock bun packages/pty-daemon/src/serve.ts
 //   node packages/pty-daemon/src/serve.ts /tmp/pi-lab.sock   (explicit arg wins)
 
+import { PROTOCOL_VERSION } from "./protocol"
 import { DaemonServer, resolveSocketPath } from "./server"
 
 /**
- * Listen on `socketPath`, reporting `fingerprint` (null: none, as in a source run);
- * the process exits after a client's shutdown request.
+ * Listen on `socketPath`, reporting `fingerprint` (null: none, as in a source run)
+ * and `protocol`; the process exits after a client's shutdown request.
  */
 export async function startDaemon(
   socketPath: string,
   fingerprint: string | null,
+  protocol: number,
 ): Promise<DaemonServer> {
   const server = new DaemonServer({
     socketPath,
     afterShutdownRequest: () => process.exit(0),
+    protocol,
     ...(fingerprint === null ? {} : { fingerprint }),
   })
   await server.listen()
@@ -28,7 +31,7 @@ export async function startDaemon(
 async function main(): Promise<void> {
   const socketPath = resolveSocketPath(process.argv[2])
   // A source run has no build, so no fingerprint.
-  const server = await startDaemon(socketPath, null)
+  const server = await startDaemon(socketPath, null, PROTOCOL_VERSION)
   process.stdout.write(`pty-daemon listening on ${socketPath}\n`)
 
   let shuttingDown = false

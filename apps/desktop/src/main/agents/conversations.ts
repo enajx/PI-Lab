@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { type AgentSessionEndReason, agentSessions, type PiLabDatabase } from "@pi-lab/local-db"
 import { and, eq, inArray, isNull, or } from "drizzle-orm"
+import { daemonInstanceRunning } from "../terminal/daemonInstance"
 
 /**
  * Conversation bookkeeping for interactive agents: the agent's own
@@ -10,16 +11,47 @@ import { and, eq, inArray, isNull, or } from "drizzle-orm"
  * (see `trpc/sessions/restart.ts`).
  */
 
-/** Save what a launch knows about its session: the conversation id and the boot id. */
+/**
+ * Save what a launch knows about its session: the conversation id, the boot id
+ * and the daemon that runs it (see `terminal/daemonInstance.ts`).
+ */
 export function recordLaunch(
   db: PiLabDatabase,
   sessionId: string,
-  launch: { conversationId: string | null; bootId: string | null },
+  launch: { conversationId: string | null; bootId: string | null; daemonInstance: string | null },
 ): void {
   db.update(agentSessions)
-    .set({ conversationId: launch.conversationId, bootId: launch.bootId })
+    .set({
+      conversationId: launch.conversationId,
+      bootId: launch.bootId,
+      daemonInstance: launch.daemonInstance,
+    })
     .where(eq(agentSessions.sessionId, sessionId))
     .run()
+}
+
+/**
+ * How an agent session that the daemons no longer list ended, for reconcile:
+ * - `unknown`: a daemon that may run it does not answer (or it runs after
+ *   all); record nothing and ask again at the next reconcile;
+ * - `ended`: the daemon that started it still runs, so the process ended while
+ *   no server watched; it is not started again;
+ * - `gone`: that daemon is gone too (crash, reboot); it may be restarted.
+ * Sessions from before daemons were recorded count as `gone`.
+ */
+export async function classifyMissingAgent(
+  db: PiLabDatabase,
+  sessionId: string,
+  sessionState: (sessionId: string) => Promise<"alive" | "gone" | "unknown">,
+): Promise<"gone" | "ended" | "unknown"> {
+  if ((await sessionState(sessionId)) !== "gone") return "unknown"
+  const instance = db
+    .select({ daemonInstance: agentSessions.daemonInstance })
+    .from(agentSessions)
+    .where(eq(agentSessions.sessionId, sessionId))
+    .get()?.daemonInstance
+  if (instance && (await daemonInstanceRunning(instance))) return "ended"
+  return "gone"
 }
 
 /**

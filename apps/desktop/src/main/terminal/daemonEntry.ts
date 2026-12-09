@@ -12,7 +12,8 @@
  * (`ELECTRON_RUN_AS_NODE=1`), passing the socket path as argv[1] and via
  * `PI_LAB_SOCKET_PATH`; `resolveSocketPath` prefers the explicit arg. The daemon
  * reads its code fingerprint from the file the build wrote beside this bundle
- * (see daemonFingerprint.ts) and reports it to clients.
+ * (see daemonFingerprint.ts) and reports it to clients with its protocol
+ * (daemonIdentity.ts; both have test-mode stand-ins).
  *
  * With `ALPHA_RESET_PROBE_FLAG` and a socket path, it instead checks an existing
  * daemon for live terminals or jobs and exits 1 with the refusal on stderr; the
@@ -24,11 +25,12 @@ import { fileURLToPath } from "node:url"
 import { resolveSocketPath, startDaemon } from "@pi-lab/pty-daemon"
 import { ALPHA_RESET_PROBE_FLAG, assertAlphaResetDaemonIdle } from "./alphaResetGuard"
 import { readDaemonFingerprint } from "./daemonFingerprint"
+import { daemonProtocol } from "./daemonIdentity"
 
 async function main(): Promise<void> {
   const socketPath = resolveSocketPath(process.argv[2])
   const fingerprint = readDaemonFingerprint(dirname(fileURLToPath(import.meta.url)))
-  const server = await startDaemon(socketPath, fingerprint)
+  const server = await startDaemon(socketPath, fingerprint, daemonProtocol())
   process.stdout.write(`pty-daemon listening on ${socketPath}\n`)
 
   let shuttingDown = false

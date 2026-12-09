@@ -22,7 +22,7 @@ import {
 } from "../main/activity"
 import { ActivityStatusFeed } from "../main/activity/statusFeed"
 import { readBootId } from "../main/agents/bootId"
-import { recordUserStop } from "../main/agents/conversations"
+import { classifyMissingAgent, recordUserStop } from "../main/agents/conversations"
 import { agentLaunchLifecycle } from "../main/agents/launchLifecycle"
 import {
   dispatchAutomation,
@@ -50,6 +50,7 @@ import { isTestMode, rendererDevServerUrl, skillsHomeDirOverride } from "../main
 import { testSetupProbe } from "../main/setup/testProbe"
 import { busyTerminals } from "../main/terminal/busyTerminals"
 import { readDaemonFingerprint } from "../main/terminal/daemonFingerprint"
+import { daemonInstance } from "../main/terminal/daemonInstance"
 import { resolveDaemonEntry, TerminalSupervisor } from "../main/terminal/supervisor"
 import {
   type AppContext,
@@ -190,6 +191,17 @@ export class ServerRuntime {
       db: getDb(),
       registry: this.activityRegistry,
       getMonitorClient: () => this.terminalSupervisor.ensureMonitorClient(),
+      missingSession: (sessionId) =>
+        classifyMissingAgent(getDb(), sessionId, (id) => this.terminalSupervisor.sessionState(id)),
+      // After each reconcile (at start, and after a reconnect when a daemon
+      // crashed): restart the agents found gone. Not awaited: restarts wait on
+      // agent launches, which wait on the start recovery. Candidates are known
+      // before this returns, so a tab asking `sessions.restored` waits for them.
+      onReconciled: () => {
+        void agentRestarts.restartAll(this.createAppContext()).catch((error: unknown) => {
+          console.warn(`[pi-lab server] agent restarts failed: ${String(error)}`)
+        })
+      },
       notifications: this.notifications,
       scheduler: systemActivityScheduler,
       logger: { warn: (message) => console.warn(message) },
@@ -223,9 +235,9 @@ export class ServerRuntime {
     await this.ensureAgentRecovery().catch((error) => {
       console.warn(`[pi-lab server] activity reconciliation skipped: ${String(error)}`)
     })
-    // Connect to a running PTY daemon now: one from an earlier build is replaced on
-    // first contact, which takes seconds, and must not fall in the bounded wait of
-    // the user's first Quit or Stop Server and Agents.
+    // Connect to the running PTY daemons now: one outside the protocol core is
+    // stopped on first contact, which takes seconds, and must not fall in the
+    // bounded wait of the user's first Quit or Stop Server and Agents.
     void this.terminalSupervisor.listSessionsIfRunning().catch((error: unknown) => {
       console.warn(`[pi-lab server] pty-daemon check at start failed: ${String(error)}`)
     })
@@ -244,12 +256,6 @@ export class ServerRuntime {
       .then(async () => {
         await this.reconcilePlanningAgents()
         await this.recoverBackgroundAgents()
-        // Not awaited: restarts wait on agent launches, which wait on this
-        // recovery. Its candidates are known before this returns, so a tab
-        // asking `sessions.restored` waits for its agent.
-        void agentRestarts.restartAll(this.createAppContext()).catch((error: unknown) => {
-          console.warn(`[pi-lab server] agent restarts failed: ${String(error)}`)
-        })
       })
       .catch((error: unknown) => {
         this.agentLaunchReady = null
@@ -395,9 +401,9 @@ export class ServerRuntime {
   }
 
   /**
-   * The running PTY daemon's code fingerprint (null when none runs) and the one
-   * this build would start (`out/pty-daemon/fingerprint.txt`). Does not start the
-   * daemon; a daemon with another fingerprint stays running.
+   * The code fingerprint of the PTY daemon new sessions start on (null when
+   * none runs) and the one this build starts (`out/pty-daemon/fingerprint.txt`).
+   * Does not start a daemon when none runs.
    */
   async ptyDaemonInfo(): Promise<{
     running: { fingerprint: string | null } | null
@@ -407,6 +413,20 @@ export class ServerRuntime {
       running: await this.terminalSupervisor.runningDaemon(),
       thisBuild: readDaemonFingerprint(dirname(resolveDaemonEntry())),
     }
+  }
+
+  /** Every running PTY daemon, current or draining (see `ptyDaemonsSchema`). */
+  async ptyDaemons(): Promise<
+    {
+      fingerprint: string | null
+      protocol: number
+      sessions: number
+      state: "current" | "draining"
+    }[]
+  > {
+    return (await this.terminalSupervisor.listDaemons()).map(
+      ({ fingerprint, protocol, sessions, state }) => ({ fingerprint, protocol, sessions, state }),
+    )
   }
 
   /**
@@ -461,16 +481,6 @@ export class ServerRuntime {
     }
     // Bounded: a missing or late daemon confirmation warns and the stop goes on.
     await this.terminalSupervisor.shutdownDaemon(3_000, (message) => console.warn(message))
-  }
-
-  /**
-   * True when the PTY daemon runs this session's process; false when no daemon
-   * is listening. The one place resume asks whether an original still runs:
-   * with several daemons (drain) it must ask every daemon the supervisor knows.
-   */
-  private async isSessionAlive(sessionId: string): Promise<boolean> {
-    const sessions = await this.terminalSupervisor.listSessionsIfRunning()
-    return sessions.some((session) => session.id === sessionId && session.alive)
   }
 
   /** Daemon session ids of PI Lab agents and planning sessions that have not exited. */
@@ -585,7 +595,11 @@ export class ServerRuntime {
       dictation: this.dictation ?? undefined,
       bundledSkillsDir: join(resources, "skills"),
       getDaemonClient: () => this.terminalSupervisor.ensureClient(),
-      isSessionAlive: (sessionId) => this.isSessionAlive(sessionId),
+      sessionState: (sessionId) => this.terminalSupervisor.sessionState(sessionId),
+      daemonInstanceOf: (sessionId) => {
+        const socketPath = this.terminalSupervisor.sessionSocket(sessionId)
+        return socketPath ? daemonInstance(socketPath) : null
+      },
       bootId: this.bootId,
       agentCatalog: this.agentCatalog,
       resolveAgentExecutable: DEFAULT_AGENT_EXECUTABLE_RESOLVER,

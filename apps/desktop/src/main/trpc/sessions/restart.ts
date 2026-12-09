@@ -9,7 +9,7 @@ import {
   projects,
   workspaces,
 } from "@pi-lab/local-db"
-import type { DaemonClient } from "@pi-lab/pty-daemon"
+import type { DaemonApi } from "@pi-lab/pty-daemon"
 import { buildLaunchArgv, getAgent, launchesWithConversationId } from "@pi-lab/shared"
 import { and, eq, isNull, or } from "drizzle-orm"
 import type { z } from "zod"
@@ -98,12 +98,15 @@ export class AgentRestarts {
   /**
    * What became of a tab's agent session `sessionId` (waits for its restart
    * when one runs): still `running`, restarted (`resumed` or `fresh`, with the
-   * session now running it), `failed` with why, or `none` (it is not running
-   * and was not restarted: the tab is not started again).
+   * session now running it), `failed` with why, `pending` (it will be
+   * restarted, or a daemon does not answer yet: ask again), or `none` (it is
+   * not running and is not restarted: the tab is not started again).
    */
   async outcome(ctx: AppContext, sessionId: string): Promise<RestoredSession> {
     await this.#pending.get(sessionId)
-    if (await ctx.isSessionAlive(sessionId)) return { outcome: "running", sessionId }
+    const state = await ctx.sessionState(sessionId)
+    if (state === "alive") return { outcome: "running", sessionId }
+    if (state === "unknown") return { outcome: "pending" }
     const row = sessionRow(ctx.db, sessionId)
     if (!row) return { outcome: "none" }
     if (row.restoreOutcome === "failed") {
@@ -120,7 +123,18 @@ export class AgentRestarts {
     }
     // The conversation may still run in another session (an older daemon).
     for (const other of conversationSessions(ctx.db, row)) {
-      if (await ctx.isSessionAlive(other)) return { outcome: "running", sessionId: other }
+      const otherState = await ctx.sessionState(other)
+      if (otherState === "alive") return { outcome: "running", sessionId: other }
+      if (otherState === "unknown") return { outcome: "pending" }
+    }
+    // Still running as far as the server knows (no reconcile since its daemon
+    // went away), or found gone and not restarted yet: the restart follows.
+    if (
+      row.restoreOutcome === null &&
+      row.workflowRunId === null &&
+      (row.endReason === "gone" || (row.endReason === null && row.state !== "exited"))
+    ) {
+      return { outcome: "pending" }
     }
     return { outcome: "none" }
   }
@@ -132,8 +146,10 @@ export const agentRestarts = new AgentRestarts()
 async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
   // Never a second process: this session, or another of its conversation, may
   // still run in a daemon the reconcile did not see (an older one).
+  // A daemon that does not answer may still run it: leave the outcome unset,
+  // so the next reconcile tries again.
   for (const sessionId of [row.sessionId, ...conversationSessions(ctx.db, row)]) {
-    if (await ctx.isSessionAlive(sessionId)) return
+    if ((await ctx.sessionState(sessionId)) !== "gone") return
   }
   const agent = getAgent(row.agentId, ctx.agentCatalog)
   if (!agent) throw new Error(`PI Lab no longer has the agent "${row.agentId}".`)
@@ -163,7 +179,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
     projectId: project.id,
     gitAvailable: await isGitRepo(project.repoPath),
     liveAgentCount: () => ctx.activityMonitor.liveAgentCount(project.id),
-    launch: async (): Promise<{ client: DaemonClient; sessionId: string }> => {
+    launch: async (): Promise<{ client: DaemonApi; sessionId: string }> => {
       const dir = workspaceWorkingDir(ctx.db, workspace)
       const extraDirs = await paperExtraDirs(project, row.origin, dir)
       const [, ...args] = buildLaunchArgv(agent, {
@@ -196,6 +212,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
       recordLaunch(ctx.db, session.id, {
         conversationId: conversation?.id ?? null,
         bootId: ctx.bootId,
+        daemonInstance: ctx.daemonInstanceOf(session.id),
       })
       return { client, sessionId: session.id }
     },
@@ -264,10 +281,7 @@ function kindOf(db: PiLabDatabase, sessionId: string): "branch" | "worktree" | n
  * or its screen text when it stopped (the daemon keeps an exited session's
  * screen for a few seconds).
  */
-async function outputIfStoppedEarly(
-  client: DaemonClient,
-  sessionId: string,
-): Promise<string | null> {
+async function outputIfStoppedEarly(client: DaemonApi, sessionId: string): Promise<string | null> {
   const deadline = Date.now() + RESTART_CHECK_MS
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, RESTART_POLL_MS))

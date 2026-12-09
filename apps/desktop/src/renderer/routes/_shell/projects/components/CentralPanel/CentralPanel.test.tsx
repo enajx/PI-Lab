@@ -908,6 +908,28 @@ describe("CentralPanel — panel", () => {
       expect(killed).toEqual([])
     })
 
+    test("while the server has not restarted the agent yet, the tab waits for it", async () => {
+      let asked = 0
+      renderRestore({
+        "sessions.restored": () => {
+          asked += 1
+          return asked < 3
+            ? { outcome: "pending" }
+            : { outcome: "resumed", sessionId: "resumed-later", kind: "branch" }
+        },
+      })
+      await waitFor(
+        () =>
+          expect(screen.getByTestId("terminal").getAttribute("data-session-id")).toBe(
+            "resumed-later",
+          ),
+        { timeout: 5_000 },
+      )
+      expect(asked).toBe(3)
+      expect(launchedAgents).toEqual([])
+      expect(outcomeBadge().getAttribute("data-outcome")).toBe("resumed")
+    })
+
     test("an agent that still runs is attached, with nothing started and no outcome", async () => {
       renderRestore({
         "sessions.restored": () => ({ outcome: "running", sessionId: "still-running" }),

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, statSync } from "node:fs"
 import { readFile } from "node:fs/promises"
-import { basename, dirname, join, resolve } from "node:path"
+import { basename, join, resolve } from "node:path"
 import { resolveDataDir } from "@pi-lab/local-db/paths"
 import { app, BrowserWindow, dialog, ipcMain, nativeImage } from "electron"
 import {
@@ -68,7 +68,11 @@ import { isTestMode, testNativeDialogs } from "./runtime/env"
 import { installTestDialogResponder } from "./runtime/testDialogs"
 import { stopServerSync } from "./server/launcher"
 import { assertAlphaResetDaemonIdleSync } from "./terminal/alphaResetProbe"
-import { resolveDaemonEntry, resolveDaemonSocketPath } from "./terminal/socketPath"
+import {
+  daemonSocketCandidates,
+  resolveDaemonEntry,
+  resolveDaemonSockets,
+} from "./terminal/socketPath"
 import { registerAnalysisReportScheme } from "./trpc/science/analysis/reportScheme"
 import { checkForUpdates, updateSnapshot } from "./updates/feedback"
 import { publicReleaseFromPackage } from "./updates/release"
@@ -140,7 +144,9 @@ if (dataDirOverride) {
 function prepareAlphaBuild(): boolean {
   if (!app.isPackaged || channel !== "alpha" || !dataDirOverride) return true
   const dataDir = dataDirOverride
-  const socketPath = resolveDaemonSocketPath()
+  const sockets = resolveDaemonSockets()
+  // Every daemon socket, of this build's daemon and of older ones that still drain.
+  const socketPaths = daemonSocketCandidates(sockets.folder, sockets.pinned, null)
   try {
     prepareAlphaBuildData({
       channel,
@@ -151,10 +157,14 @@ function prepareAlphaBuild(): boolean {
         "SingletonLock",
         "SingletonSocket",
         "SingletonCookie",
-        ...(dirname(socketPath) === dataDir ? [basename(socketPath)] : []),
+        ...(sockets.folder === dataDir
+          ? socketPaths.map((socketPath) => basename(socketPath))
+          : []),
       ],
       beforeReset: () => {
-        assertAlphaResetDaemonIdleSync(resolveDaemonEntry(), socketPath)
+        for (const socketPath of socketPaths) {
+          assertAlphaResetDaemonIdleSync(resolveDaemonEntry(), socketPath)
+        }
         // The previous build's server outlives its app; stop it before its database moves.
         // Test runs never touch the user's real launchd job.
         stopServerSync(
