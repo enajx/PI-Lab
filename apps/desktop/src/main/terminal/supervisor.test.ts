@@ -683,6 +683,59 @@ describe("draining old daemons", () => {
     }
   }, 30_000)
 
+  test("a draining daemon that stops answering after adoption does not block lists; its sessions are unknown, not gone, and it is not stopped", async () => {
+    vi.stubEnv("PI_LAB_SOCKET_PATH", "")
+    vi.stubEnv("PI_LAB_DATA_DIR", socketDir)
+    const oldPath = join(socketDir, "pty-daemon.sock")
+    const old = new DaemonServer({ socketPath: oldPath, fingerprint: "0123456789abcdef" })
+    await old.listen()
+    const direct = new DaemonClient(oldPath)
+    await direct.connect()
+    const oldShell = await direct.spawn({ command: "/bin/cat", args: [] })
+    direct.close()
+    const currentPath = join(socketDir, daemonSocketName(CURRENT))
+    server = new DaemonServer({ socketPath: currentPath, fingerprint: CURRENT.fingerprint })
+    await server.listen()
+    const shutdown = vi.spyOn(old, "close")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      supervisor = new TerminalSupervisor({
+        identity: CURRENT,
+        daemonEntry: join(socketDir, "missing.js"),
+        answerTimeoutMs: 200,
+      })
+      const api = await supervisor.ensureClient()
+      const fresh = await api.spawn({ command: "/bin/cat", args: [] })
+      expect(await supervisor.sessionState(oldShell.id)).toBe("alive")
+      // From now on the old daemon reads requests and never answers.
+      const route = vi
+        .spyOn(old as unknown as { route: () => void }, "route")
+        .mockImplementation(() => {})
+      const started = Date.now()
+      const ids = (await api.list()).map((session) => session.id)
+      expect(Date.now() - started).toBeLessThan(2_000)
+      // Its sessions are still listed as last seen: not reported gone.
+      expect(ids.sort()).toEqual([fresh.id, oldShell.id].sort())
+      expect(await supervisor.sessionState(fresh.id)).toBe("alive")
+      expect(await supervisor.sessionState(oldShell.id)).toBe("unknown")
+      expect(await supervisor.sessionState("no-such-session")).toBe("unknown")
+      // A call for one of its sessions fails at once instead of waiting.
+      await expect(api.write(oldShell.id, "x")).rejects.toThrow(/does not answer/)
+      await api.write(fresh.id, "still-works\n")
+      expect(shutdown).not.toHaveBeenCalled()
+      expect(await isDaemonListening(oldPath)).toBe(true)
+      // Once it answers again, its sessions are known again.
+      route.mockRestore()
+      expect(await supervisor.sessionState(oldShell.id)).toBe("alive")
+      expect(await supervisor.sessionState("no-such-session")).toBe("gone")
+      await api.kill(oldShell.id, "SIGKILL")
+      await api.kill(fresh.id, "SIGKILL")
+    } finally {
+      warn.mockRestore()
+      await old.close()
+    }
+  }, 15_000)
+
   test("an old daemon that does not answer is left running and its socket is kept", async () => {
     vi.stubEnv("PI_LAB_SOCKET_PATH", "")
     vi.stubEnv("PI_LAB_DATA_DIR", socketDir)

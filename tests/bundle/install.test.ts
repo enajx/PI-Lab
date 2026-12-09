@@ -136,6 +136,27 @@ it("keeps a version folder while a process runs from it, and a later install del
   expect(readdirSync(join(t.prefix, "versions")).sort()).toEqual([v2.version, v3.version].sort())
 })
 
+it("keeps old version folders when the process list cannot be read", async () => {
+  const t = setup("no-ps")
+  const [v1, v2, v3] = bundles as [BuiltBundle, BuiltBundle, BuiltBundle]
+  // A `ps` whose full process listing fails; single-pid queries still work.
+  const shims = join(t.dir, "shims")
+  mkdirSync(shims, { recursive: true })
+  writeFileSync(
+    join(shims, "ps"),
+    '#!/bin/sh\ncase "$1" in -axww) exit 1 ;; esac\nexec /bin/ps "$@"\n',
+  )
+  chmodSync(join(shims, "ps"), 0o755)
+  const env = { ...t.env, PATH: `${shims}:${t.env.PATH}` }
+  for (const bundle of [v1, v2, v3]) {
+    const result = await runInstall(INSTALLER, t.args(bundle), env)
+    expect(result.code, result.stderr).toBe(0)
+  }
+  expect(readdirSync(join(t.prefix, "versions")).sort()).toEqual(
+    [v1.version, v2.version, v3.version].sort(),
+  )
+})
+
 it("refuses a bundle whose SHA-256 does not match", async () => {
   const t = setup("bad-sum")
   const bundle = bundles[0] as BuiltBundle

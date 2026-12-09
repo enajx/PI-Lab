@@ -29,6 +29,12 @@ import type {
  * Owners are learned from spawn replies and lists; an id no daemon lists goes
  * to the current daemon, which answers `unknown-session` or `unknown-process`.
  *
+ * Calls that wait on every daemon (`list`, `listProcesses`) give each one
+ * `answerMs` to answer. A daemon that does not answer in time is skipped for
+ * that call: its sessions and jobs are reported as last seen (not as gone),
+ * calls for them fail at once, and {@link DaemonRouter.sessionState} says
+ * "unknown", until it answers again. It is never stopped for this.
+ *
  * Events of every connection are passed on in order, as a {@link DaemonClient}
  * emits them. `close` is emitted when any connection closes on its own (not
  * through {@link DaemonRouter.remove}); observers then attach again through the
@@ -42,12 +48,20 @@ export class DaemonRouter extends EventEmitter implements DaemonApi {
   private readonly sessionOwners = new Map<string, string>()
   /** Job id -> socket path of the daemon that owns it. */
   private readonly jobOwners = new Map<string, string>()
+  /** Daemons whose last list did not come in time, by socket path. */
+  private readonly unanswered = new Set<string>()
+  /** Each daemon's sessions and jobs as it last listed them. */
+  private readonly lastSessions = new Map<string, SessionInfo[]>()
+  private readonly lastJobs = new Map<string, ProcessSummary[]>()
 
   /**
    * `onClosed` runs first when a connection closes on its own and says whether
    * the close is passed on to observers (false for a daemon told to exit).
    */
-  constructor(private readonly onClosed: (socketPath: string, reason: string | null) => boolean) {
+  constructor(
+    private readonly onClosed: (socketPath: string, reason: string | null) => boolean,
+    private readonly answerMs: number,
+  ) {
     super()
   }
 
@@ -101,6 +115,11 @@ export class DaemonRouter extends EventEmitter implements DaemonApi {
     return this.clients.get(socketPath)
   }
 
+  /** The sessions the daemon on `socketPath` listed last (see {@link list}). */
+  lastSeen(socketPath: string): SessionInfo[] {
+    return this.lastSessions.get(socketPath) ?? []
+  }
+
   /** Close every connection; each close is reported like any other. */
   closeAll(): void {
     for (const client of [...this.clients.values()]) client.close()
@@ -108,6 +127,9 @@ export class DaemonRouter extends EventEmitter implements DaemonApi {
 
   private forget(socketPath: string): void {
     this.clients.delete(socketPath)
+    this.unanswered.delete(socketPath)
+    this.lastSessions.delete(socketPath)
+    this.lastJobs.delete(socketPath)
     this.unwire.delete(socketPath)
     if (this.currentPath === socketPath) this.currentPath = null
   }
@@ -125,22 +147,83 @@ export class DaemonRouter extends EventEmitter implements DaemonApi {
     )
   }
 
+  /** The connection to `socketPath`, or an error at once when that daemon does not answer. */
+  private answering(socketPath: string): DaemonClient | undefined {
+    if (this.unanswered.has(socketPath)) {
+      throw new Error(`the pty-daemon on ${socketPath} does not answer; its sessions are unknown`)
+    }
+    return this.clients.get(socketPath)
+  }
+
   private async sessionClient(sessionId: string): Promise<DaemonClient> {
     const known = this.sessionOwners.get(sessionId)
-    const client = known === undefined ? undefined : this.clients.get(known)
+    const client = known === undefined ? undefined : this.answering(known)
     if (client) return client
     await this.list()
     const found = this.sessionOwners.get(sessionId)
-    return (found === undefined ? undefined : this.clients.get(found)) ?? this.current().client
+    return (found === undefined ? undefined : this.answering(found)) ?? this.current().client
   }
 
   private async jobClient(id: string): Promise<DaemonClient> {
     const known = this.jobOwners.get(id)
-    const client = known === undefined ? undefined : this.clients.get(known)
+    const client = known === undefined ? undefined : this.answering(known)
     if (client) return client
     await this.listProcesses()
     const found = this.jobOwners.get(id)
-    return (found === undefined ? undefined : this.clients.get(found)) ?? this.current().client
+    return (found === undefined ? undefined : this.answering(found)) ?? this.current().client
+  }
+
+  /**
+   * `call`, or null when it fails because `client`'s connection closed during
+   * it (the daemon exited or dropped it; the close is reported to observers).
+   */
+  private unlessClosed<T>(client: DaemonClient, call: Promise<T>): Promise<T | null> {
+    return call.catch((error: unknown) => {
+      if ([...this.clients.values()].includes(client)) throw error
+      return null
+    })
+  }
+
+  /**
+   * `call`'s answer, or null when the daemon on `socketPath` does not answer
+   * within `answerMs` (it is then marked as not answering until it does).
+   */
+  private async timely<T>(socketPath: string, call: Promise<T>): Promise<T | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), this.answerMs)
+      timer.unref()
+    })
+    const answer = await Promise.race([call.then((value) => ({ value })), late]).finally(() =>
+      clearTimeout(timer),
+    )
+    if (answer === null) {
+      if (!this.unanswered.has(socketPath)) {
+        console.warn(
+          `[pi-lab] the pty-daemon on ${socketPath} did not answer within ${this.answerMs}ms; its sessions are unknown until it does`,
+        )
+      }
+      this.unanswered.add(socketPath)
+      return null
+    }
+    this.unanswered.delete(socketPath)
+    return answer.value
+  }
+
+  /**
+   * Whether a session runs: "alive" or "gone" when every daemon answered,
+   * "unknown" when it may run on a daemon that does not answer.
+   */
+  async sessionState(sessionId: string): Promise<"alive" | "gone" | "unknown"> {
+    await this.list()
+    const owner = this.sessionOwners.get(sessionId)
+    if (owner !== undefined && this.unanswered.has(owner)) return "unknown"
+    const session =
+      owner === undefined
+        ? undefined
+        : this.lastSessions.get(owner)?.find((entry) => entry.id === sessionId)
+    if (session?.alive) return "alive"
+    return this.unanswered.size > 0 ? "unknown" : "gone"
   }
 
   /** Record what one daemon listed: the ids it owns now, and no others. */
@@ -193,11 +276,13 @@ export class DaemonRouter extends EventEmitter implements DaemonApi {
     return (await this.sessionClient(sessionId)).screenText(sessionId)
   }
 
-  /** Every daemon's sessions, the current daemon's first. */
+  /** Every daemon's sessions, the current daemon's first (as last seen for one that does not answer). */
   async list(): Promise<SessionInfo[]> {
     const lists = await Promise.all(
       this.ordered().map(async ([socketPath, client]) => {
-        const sessions = await client.list()
+        const sessions = await this.timely(socketPath, this.unlessClosed(client, client.list()))
+        if (sessions === null) return this.lastSessions.get(socketPath) ?? []
+        this.lastSessions.set(socketPath, sessions)
         this.learn(
           this.sessionOwners,
           socketPath,
@@ -216,11 +301,16 @@ export class DaemonRouter extends EventEmitter implements DaemonApi {
     return job
   }
 
-  /** Every daemon's jobs, the current daemon's first. */
+  /** Every daemon's jobs, the current daemon's first (as last seen for one that does not answer). */
   async listProcesses(): Promise<ProcessSummary[]> {
     const lists = await Promise.all(
       this.ordered().map(async ([socketPath, client]) => {
-        const jobs = await client.listProcesses()
+        const jobs = await this.timely(
+          socketPath,
+          this.unlessClosed(client, client.listProcesses()),
+        )
+        if (jobs === null) return this.lastJobs.get(socketPath) ?? []
+        this.lastJobs.set(socketPath, jobs)
         this.learn(
           this.jobOwners,
           socketPath,

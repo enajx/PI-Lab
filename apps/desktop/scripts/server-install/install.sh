@@ -235,9 +235,10 @@ stop_server() {
 
 # Whether a process runs from the version folder $1 (its command line names a
 # file in it): a PTY daemon there keeps terminals, so the folder must stay.
-# The process list is read first, so the check itself is not in it.
+# The process list is read first, so the check itself is not in it. When the
+# list cannot be read, the folder counts as in use and is kept.
 in_use() {
-  processes=$(ps -axww -o command=)
+  processes=$(ps -axww -o command=) || return 0
   case "$processes" in
     *"$1/"*) return 0 ;;
   esac
@@ -247,7 +248,7 @@ in_use() {
 # Delete the version folder $1, or keep it while a process runs from it.
 remove_version() {
   if in_use "$1"; then
-    say "kept ${1#"$prefix"/}: a process (a PTY daemon with its terminals) still runs from it; a later install deletes it"
+    say "kept ${1#"$prefix"/}: a process (a PTY daemon with its terminals) may still run from it; a later install deletes it"
   else
     rm -rf "$1"
   fi

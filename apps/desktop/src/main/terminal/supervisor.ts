@@ -85,6 +85,11 @@ export interface SupervisorOptions {
   /** Cap on reconnect backoff. */
   reconnectMaxMs?: number
   /**
+   * How long each daemon gets to answer a call that waits on every daemon
+   * (`list`, `listProcesses`) before it is skipped for that call.
+   */
+  answerTimeoutMs?: number
+  /**
    * How often draining daemons are checked: one with no sessions and no jobs
    * is told to exit. The same check adopts a daemon that did not answer before.
    */
@@ -339,9 +344,14 @@ export class TerminalSupervisor {
     this.reconnectMaxMs = options.reconnectMaxMs ?? DEFAULT_RECONNECT_MAX_MS
     this.drainCheckMs = options.drainCheckMs ?? DEFAULT_DRAIN_CHECK_MS
     this.reapDaemonOnDispose = options.reapDaemonOnDispose ?? false
-    this.primary = new DaemonRouter((socketPath, reason) => this.handleClose(socketPath, reason))
-    this.monitor = new DaemonRouter((socketPath, reason) =>
-      this.handleMonitorClose(socketPath, reason),
+    const answerMs = options.answerTimeoutMs ?? OTHER_DAEMON_ANSWER_MS
+    this.primary = new DaemonRouter(
+      (socketPath, reason) => this.handleClose(socketPath, reason),
+      answerMs,
+    )
+    this.monitor = new DaemonRouter(
+      (socketPath, reason) => this.handleMonitorClose(socketPath, reason),
+      answerMs,
     )
   }
 
@@ -758,6 +768,18 @@ export class TerminalSupervisor {
     return false
   }
 
+  /**
+   * Whether a session runs: "alive", "gone", or "unknown" while a daemon that
+   * may hold it does not answer. Never starts a daemon when none runs (then
+   * "gone"). For callers that must not act on a session that may still run,
+   * such as an agent resume.
+   */
+  async sessionState(sessionId: string): Promise<"alive" | "gone" | "unknown"> {
+    if (!this.primaryReady() && !(await this.anyDaemonListening())) return "gone"
+    await this.ensureClient()
+    return this.primary.sessionState(sessionId)
+  }
+
   /** Sessions of every running daemon; never starts one when none runs. */
   async listSessionsIfRunning(): Promise<SessionInfo[]> {
     if (!this.primaryReady() && !(await this.anyDaemonListening())) return []
@@ -787,10 +809,11 @@ export class TerminalSupervisor {
     const links = [...this.links.values()]
       .filter((link) => !link.retiring)
       .sort((a, b) => Number(b.current) - Number(a.current))
+    // Bounded per daemon: one that does not answer is reported as last seen.
+    await this.primary.list()
     return Promise.all(
       links.map(async (link) => {
-        const client = this.primary.client(link.socketPath)
-        const sessions = client ? await client.list() : []
+        const sessions = this.primary.lastSeen(link.socketPath)
         return {
           socketPath: link.socketPath,
           protocol: link.identity.protocol,
