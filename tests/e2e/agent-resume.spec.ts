@@ -218,7 +218,11 @@ test("agents running before a restart come back at server start; ended, closed a
     )
     expect(await launches(log)).toHaveLength(5)
 
-    // 3. The user's Quit (Stop Server and Agents) in the same boot: nothing comes back.
+    // 3. One agent ends by a signal PI Lab did not send; its tab stays open. Then the
+    //    user's Quit (Stop Server and Agents) and a Mac restart: nothing comes back.
+    for (const pid of await pidsMatching(`--resume ${killedId}`)) process.kill(pid, "SIGTERM")
+    await expect.poll(async () => (await pidsMatching(`--resume ${killedId}`)).length).toBe(0)
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
     const discovery = readServerDiscovery(dataDir)
     const stopping = connectServer(dataDir)
     await stopping.client.server.stop.mutate({ stopAgents: true })
@@ -226,7 +230,7 @@ test("agents running before a restart come back at server start; ended, closed a
     await expect.poll(async () => (await pidsMatching(standIn)).length).toBe(0)
     if (discovery) await expect.poll(() => processAlive(discovery.pid)).toBe(false)
     await closeKeepingAgents()
-    window = await start("boot-2")
+    window = await start("boot-3")
     await window.getByTestId("project-item").click()
     await expect(window.getByTestId("central-launcher")).toBeVisible({ timeout: 30_000 })
     await new Promise((resolve) => setTimeout(resolve, 4_000))

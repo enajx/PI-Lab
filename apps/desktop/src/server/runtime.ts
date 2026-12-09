@@ -494,17 +494,14 @@ export class ServerRuntime {
   }
 
   private async stopTerminalAgents(): Promise<void> {
+    // The user stopped everything: no agent is started again at the next start.
+    recordUserStop(getDb())
     let sessions = await this.liveTerminalAgents()
     if (sessions.length === 0) {
       await this.reconcilePlanningAgents()
       return
     }
     const client = await this.terminalSupervisor.ensureClient()
-    // The user stopped them: they are not started again at the next start.
-    recordUserStop(
-      getDb(),
-      sessions.map((session) => session.id),
-    )
     // Kill the whole agent group together, including children that ignore SIGTERM.
     await Promise.all(sessions.map((session) => client.kill(session.id, "SIGKILL")))
     const deadline = Date.now() + 2_000

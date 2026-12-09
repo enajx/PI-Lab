@@ -263,7 +263,7 @@ describe("restart at server start", { timeout: 30_000 }, () => {
     const started = await startClaude()
     await launched(started.sessionId)
     // What Quit and stop agents does: record the stop, then SIGKILL.
-    recordUserStop(h.db, [started.sessionId])
+    recordUserStop(h.db)
     await h.client.kill(started.sessionId, "SIGKILL")
     await waitFor(() => row(started.sessionId)?.state === "exited")
     h.db
@@ -277,6 +277,34 @@ describe("restart at server start", { timeout: 30_000 }, () => {
     expect(await h.caller.sessions.restored({ sessionId: started.sessionId })).toEqual({
       outcome: "none",
     })
+    expect(await liveSessions()).toEqual([])
+  })
+
+  test("after the user's Quit, agents that had already ended by a signal or were gone are not started after a Mac restart", async () => {
+    const signalled = await startClaude()
+    const gone = await startClaude()
+    await launched(signalled.sessionId)
+    await launched(gone.sessionId)
+    // Ended by a signal PI Lab did not send, before the Quit; its tab stays open.
+    await h.client.write(signalled.sessionId, "term\r")
+    await waitFor(() => row(signalled.sessionId)?.state === "exited")
+    // Its daemon went away while the server ran.
+    await h.client.kill(gone.sessionId, "SIGKILL")
+    await waitFor(() => row(gone.sessionId)?.state === "exited")
+    h.db
+      .update(agentSessions)
+      .set({ endReason: "gone" })
+      .where(eq(agentSessions.sessionId, gone.sessionId))
+      .run()
+    // What Quit and stop agents does, with no agent left running.
+    recordUserStop(h.db)
+    h.db.update(agentSessions).set({ bootId: "previous-boot" }).run()
+    await serverStart(() => h.client.list())
+
+    for (const { sessionId } of [signalled, gone]) {
+      expect(row(sessionId)?.endReason).toBe("quit")
+      expect(await h.caller.sessions.restored({ sessionId })).toEqual({ outcome: "none" })
+    }
     expect(await liveSessions()).toEqual([])
   })
 

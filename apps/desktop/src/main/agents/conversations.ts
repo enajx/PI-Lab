@@ -55,9 +55,17 @@ export function recordTabClosed(db: PiLabDatabase, sessionId: string): void {
     .run()
 }
 
-/** The user's Quit (or Stop Server and Agents) is about to stop these sessions: no restart. */
-export function recordUserStop(db: PiLabDatabase, sessionIds: string[]): void {
-  for (const sessionId of sessionIds) recordAgentEnd(db, sessionId, "quit")
+/**
+ * The user's Quit (or Stop Server and Agents) stops everything: no agent
+ * session comes back at a later start. This covers the running ones about to
+ * be stopped and also ones that already ended without a final reason (a
+ * signal PI Lab did not send) or are `gone` and wait for a restart.
+ */
+export function recordUserStop(db: PiLabDatabase): void {
+  db.update(agentSessions)
+    .set({ endReason: "quit" })
+    .where(or(isNull(agentSessions.endReason), eq(agentSessions.endReason, "gone")))
+    .run()
 }
 
 /**
