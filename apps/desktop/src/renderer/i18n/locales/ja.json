@@ -1600,5 +1600,11 @@
   "New session opens": "新しいセッションで開くもの",
   "What the New session shortcut opens": "新しいセッションのショートカットで開くもの",
   "Chat agent (not available yet)": "チャットエージェント(まだ利用できません)",
-  "Terminal agent": "ターミナルエージェント"
+  "Terminal agent": "ターミナルエージェント",
+  "is on Subscription, but your login shell sets": "はサブスクリプションですが、ログインシェルが次を設定しています:",
+  "Subscription does not pass them to the agent.": "サブスクリプションでは、これらはエージェントに渡されません。",
+  "Don't show again": "今後表示しない",
+  "Use my shell's settings": "シェルの設定を使う",
+  "Shell settings": "シェル設定",
+  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "新しいエージェントは、ログインシェルが設定するキーとルーティング変数を使います。PI Lab には何も保存されません。"
 }

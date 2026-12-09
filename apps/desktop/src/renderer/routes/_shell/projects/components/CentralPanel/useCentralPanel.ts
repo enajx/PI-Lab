@@ -116,6 +116,9 @@ export interface CentralPanelController {
   launchError: string | null
   /** A limit reported by the last agent start (e.g. no access to the paper folder), or null. */
   launchWarning: string | null
+  /** Shell key variables removed from the agent just started on Subscription (names only). */
+  launchShellKey: { agentId: string; agentLabel: string; variables: string[] } | null
+  clearLaunchShellKey: () => void
   latexBuildStatus?: { message: string; log: string } | null
   pdfBuildState?: PdfBuildState | null
   /** Build a saved .tex file as Cmd+S does (status, log, and `onBuilt` after a successful build). */
@@ -195,6 +198,12 @@ export function useCentralPanel({
   )
   const [agentChooserOpen, setAgentChooserOpen] = useState(false)
   const [launchWarning, setLaunchWarning] = useState<string | null>(null)
+  const [launchShellKey, setLaunchShellKey] = useState<{
+    agentId: string
+    agentLabel: string
+    variables: string[]
+  } | null>(null)
+  const clearLaunchShellKey = useCallback(() => setLaunchShellKey(null), [])
   const [initialLayout] = useState<SerializedDockview | null>(() => initialState?.layout ?? null)
   const [layout, setLayout] = useState<SerializedDockview | null>(initialLayout)
   const [restoringRelPaths, setRestoringRelPaths] = useState<string[]>(() =>
@@ -524,6 +533,15 @@ export function useCentralPanel({
         {
           onSuccess: (result) => {
             setLaunchWarning(result.warning)
+            setLaunchShellKey(
+              result.shellKeyWarning
+                ? {
+                    agentId,
+                    agentLabel: option?.label ?? agentId,
+                    variables: result.shellKeyWarning,
+                  }
+                : null,
+            )
             const id = nextPaneId()
             updateSessions((prev) => [
               ...prev,
@@ -699,6 +717,8 @@ export function useCentralPanel({
     pendingTerminal: spawnTerminal.isPending,
     pendingPython: runPythonFile.isPending,
     launchWarning,
+    launchShellKey,
+    clearLaunchShellKey,
     launchError:
       restorationError ??
       defaultAgentError ??

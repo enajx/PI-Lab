@@ -213,7 +213,13 @@ export interface AgentSettings {
   /** Per agent: model, effort, and whether launches use the saved API key or the CLI login. */
   launchDefaults: Record<
     string,
-    { model?: string; effort?: string; authMethod?: "subscription" | "api-key" }
+    {
+      model?: string
+      effort?: string
+      authMethod?: "subscription" | "api-key" | "shell-key"
+      /** The user chose "Don't show again" on the warning about key variables in the shell. */
+      shellKeyWarningDismissed?: boolean
+    }
   >
   projectConfigStorage: ProjectConfigStorage
   /** Explicit executable paths keyed by catalog agent id. */

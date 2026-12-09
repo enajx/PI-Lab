@@ -10,6 +10,7 @@ import {
   settings,
 } from "@pi-lab/local-db"
 import { z } from "zod"
+import { shellCredentialVariables } from "../../setup/apiKeyEnvironment"
 import type { CredentialCipher } from "../../setup/credentials"
 import {
   detectGitHub,
@@ -155,6 +156,22 @@ export const setupRouter = router({
   harnesses: publicProcedure.query(({ ctx }) => checkHarnesses(ctx)),
   github: publicProcedure.query(({ ctx }) => checkGitHub(ctx)),
   zotero: publicProcedure.query(({ ctx }) => checkZotero(ctx)),
+  /**
+   * Agents on Subscription whose login shell has key or routing variables that
+   * Subscription removes, not dismissed. Names only, never values. Reads the
+   * login shell again, so a key added to or removed from the startup file shows.
+   */
+  shellKeyWarnings: publicProcedure.query(async ({ ctx }) => {
+    const shellEnvironment = await ctx.refreshAgentLaunchEnvironment()
+    const launchDefaults = getAgentSettingsOrDefaults(ctx.db).launchDefaults
+    return ctx.agentCatalog.flatMap((agent) => {
+      const settings = launchDefaults[agent.id]
+      if ((settings?.authMethod ?? "subscription") !== "subscription") return []
+      if (settings?.shellKeyWarningDismissed) return []
+      const variables = shellCredentialVariables(agent.id, shellEnvironment)
+      return variables.length > 0 ? [{ agentId: agent.id, variables }] : []
+    })
+  }),
   /** Saved-key presence per agent, without running the CLI checks. */
   apiKeys: publicProcedure.query(({ ctx }) => apiConfigured(ctx)),
 

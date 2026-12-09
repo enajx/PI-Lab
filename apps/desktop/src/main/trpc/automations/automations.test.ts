@@ -93,6 +93,7 @@ function harnessContext(): AppContext {
     agentCatalog: [FAKE_AGENT, WORKFLOW_AGENT],
     resolveAgentExecutable: async (candidate) => candidate,
     getAgentLaunchEnvironment: async () => ({ ...process.env }) as Record<string, string>,
+    refreshAgentLaunchEnvironment: async () => ({ ...process.env }) as Record<string, string>,
     runNonInteractiveProcess: async () => {
       throw new Error("interactive test unexpectedly ran a one-shot workflow")
     },

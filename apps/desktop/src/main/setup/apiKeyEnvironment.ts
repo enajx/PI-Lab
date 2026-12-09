@@ -1,6 +1,8 @@
 import { agentCredentials, type PiLabDatabase } from "@pi-lab/local-db"
+import type { AgentAuthMethod } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
+import type { AppContext } from "../trpc/context"
 import type { CredentialCipher } from "./credentials"
 
 /** Environment variables each provider CLI reads its API key from. */
@@ -12,18 +14,97 @@ const API_KEY_VARIABLES: Readonly<Record<string, readonly string[]>> = {
 }
 
 /**
- * Extra environment for one agent launch. With "api-key" picked, the saved key
- * is decrypted and set in the provider's variables; otherwise nothing is added
- * and the CLI uses its own login. Picking "api-key" without a saved key fails
+ * Variables that make each provider CLI bill an API key, token or cloud account
+ * instead of the signed-in subscription. Removed from the session with "Subscription".
+ */
+const CREDENTIAL_VARIABLES: Readonly<Record<string, readonly string[]>> = {
+  "claude-code": [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    // Routing: a proxy or a cloud provider instead of the signed-in account.
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "ANTHROPIC_BEDROCK_BASE_URL",
+    "ANTHROPIC_VERTEX_BASE_URL",
+    "ANTHROPIC_FOUNDRY_BASE_URL",
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "AWS_BEARER_TOKEN_BEDROCK",
+  ],
+  codex: ["CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"],
+  gemini: [
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GOOGLE_GENAI_USE_VERTEXAI",
+    "GOOGLE_GEMINI_BASE_URL",
+  ],
+}
+
+/**
+ * Names (never values) of the provider's key and routing variables that are set
+ * in `shellEnvironment`, which Subscription would remove.
+ */
+export function shellCredentialVariables(
+  agentId: string,
+  shellEnvironment: Readonly<Record<string, string | undefined>>,
+): string[] {
+  return (CREDENTIAL_VARIABLES[agentId] ?? []).filter((name) => Boolean(shellEnvironment[name]))
+}
+
+/** Environment changes for one agent launch: variables to set, names to remove. */
+export interface AuthEnvironment {
+  set: Record<string, string>
+  unset: string[]
+}
+
+/** The launch environment with the auth changes applied (for runs that get a full environment). */
+export function applyAuthEnvironment(
+  base: Record<string, string>,
+  auth: AuthEnvironment,
+): Record<string, string> {
+  const env = { ...base, ...auth.set }
+  for (const name of auth.unset) delete env[name]
+  return env
+}
+
+/**
+ * Environment changes for one agent launch. With "api-key" picked, the saved key
+ * is decrypted and set in the provider's variables. With "subscription"
+ * or nothing picked, the provider's key and token variables are
+ * removed, so keys exported in the user's shell cannot take over the billing.
+ * With "shell-key" the shell's variables pass through, and the launch fails if
+ * the login shell, read again, sets none of the provider's key or routing variables. Picking "api-key" without a saved key fails
  * the launch instead of silently using the subscription.
  */
-export function apiKeyLaunchEnvironment(
+export async function apiKeyLaunchEnvironment(
   db: PiLabDatabase,
   cipher: CredentialCipher,
   agent: { id: string; label: string },
-  authMethod: "subscription" | "api-key" | undefined,
-): Record<string, string> {
-  if (authMethod !== "api-key") return {}
+  authMethod: AgentAuthMethod | undefined,
+  shell: Pick<AppContext, "getAgentLaunchEnvironment" | "refreshAgentLaunchEnvironment">,
+): Promise<AuthEnvironment> {
+  if (authMethod === "shell-key") {
+    // The cached login shell may be older than the user's last edit of their
+    // startup file, so it is read again before failing.
+    const cached = await shell.getAgentLaunchEnvironment()
+    if (shellCredentialVariables(agent.id, cached).length === 0) {
+      const names = CREDENTIAL_VARIABLES[agent.id] ?? []
+      const current = await shell.refreshAgentLaunchEnvironment()
+      if (shellCredentialVariables(agent.id, current).length === 0) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: `${agent.label} is set to use your shell's settings, but your login shell sets none of these variables: ${names.join(", ")}. Export them in your shell startup file, or switch it to Subscription.`,
+        })
+      }
+    }
+    return { set: {}, unset: [] }
+  }
+  if (authMethod !== "api-key") {
+    // No saved choice counts as Subscription, as Settings and the setup wizard show it.
+    return { set: {}, unset: [...(CREDENTIAL_VARIABLES[agent.id] ?? [])] }
+  }
   const variables = API_KEY_VARIABLES[agent.id]
   if (!variables) {
     throw new TRPCError({
@@ -43,5 +124,5 @@ export function apiKeyLaunchEnvironment(
     })
   }
   const key = cipher.decrypt(row.encryptedValue)
-  return Object.fromEntries(variables.map((name) => [name, key]))
+  return { set: Object.fromEntries(variables.map((name) => [name, key])), unset: [] }
 }

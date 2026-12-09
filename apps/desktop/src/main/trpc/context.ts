@@ -9,6 +9,7 @@ import {
   type AgentLaunchEnvironmentResolver,
   liveAgentExecutableResolver,
   liveAgentLaunchEnvironment,
+  refreshLiveAgentLaunchEnvironment,
 } from "../agents/executable"
 import {
   type NonInteractiveProcessRunner,
@@ -61,6 +62,8 @@ export interface AppContext {
   agentCatalog: readonly TerminalAgent[]
   resolveAgentExecutable: AgentExecutableResolver
   getAgentLaunchEnvironment: AgentLaunchEnvironmentResolver
+  /** Reads the login shell again (the cached one is replaced) and returns it. */
+  refreshAgentLaunchEnvironment: AgentLaunchEnvironmentResolver
   runNonInteractiveProcess: NonInteractiveProcessRunner
   setupProbe?: SetupProbe
   /** Encrypts API credentials before they enter local SQLite. Never renderer-visible. */
@@ -129,6 +132,7 @@ export type OpenPath = (path: string) => Promise<string>
 export const DEFAULT_AGENT_CATALOG: readonly TerminalAgent[] = BUILTIN_AGENTS
 export const DEFAULT_AGENT_EXECUTABLE_RESOLVER = liveAgentExecutableResolver
 export const DEFAULT_AGENT_LAUNCH_ENVIRONMENT = liveAgentLaunchEnvironment
+export const REFRESH_AGENT_LAUNCH_ENVIRONMENT = refreshLiveAgentLaunchEnvironment
 export const DEFAULT_WORKFLOW_PROCESS_RUNNER: NonInteractiveProcessRunner = runNonInteractiveProcess
 export const DEFAULT_SETUP_PROBE: SetupProbe = liveSetupProbe
 

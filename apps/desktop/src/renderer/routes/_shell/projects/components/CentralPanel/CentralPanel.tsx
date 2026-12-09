@@ -19,6 +19,7 @@ import {
 } from "lucide-react"
 import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
+import { ShellKeyStartNotice } from "../../../../../components/ShellKeyWarning/ShellKeyWarning"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { CodeMirrorBuffer } from "../../../../../Editor/components/CodeMirrorBuffer"
 import { EditorSettingsMenu } from "../../../../../Editor/components/EditorSettingsMenu"
@@ -872,6 +873,17 @@ export function CentralPanel({
         >
           {controller.launchError}
         </p>
+      ) : null}
+
+      {controller.launchShellKey ? (
+        <ShellKeyStartNotice
+          testId="central-shell-key-notice"
+          className="mx-4 my-2"
+          agentId={controller.launchShellKey.agentId}
+          agentLabel={controller.launchShellKey.agentLabel}
+          variables={controller.launchShellKey.variables}
+          onDone={controller.clearLaunchShellKey}
+        />
       ) : null}
 
       {controller.launchWarning ? (

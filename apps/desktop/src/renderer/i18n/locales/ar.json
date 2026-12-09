@@ -1600,5 +1600,11 @@
   "New session opens": "الجلسة الجديدة تفتح",
   "What the New session shortcut opens": "ما يفتحه اختصار الجلسة الجديدة",
   "Chat agent (not available yet)": "وكيل دردشة (غير متاح بعد)",
-  "Terminal agent": "وكيل طرفية"
+  "Terminal agent": "وكيل طرفية",
+  "is on Subscription, but your login shell sets": "يعمل بالاشتراك، لكن صدفة تسجيل الدخول لديك تعرّف",
+  "Subscription does not pass them to the agent.": "لا ينقل الاشتراك هذه المتغيرات إلى الوكيل.",
+  "Don't show again": "عدم الإظهار مرة أخرى",
+  "Use my shell's settings": "استخدام إعدادات shell الخاص بي",
+  "Shell settings": "إعدادات shell",
+  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "يستخدم الوكلاء الجدد المفتاح ومتغيرات التوجيه التي يعيّنها shell تسجيل الدخول لديك؛ لا يخزّن PI Lab شيئًا."
 }

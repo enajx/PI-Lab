@@ -59,6 +59,7 @@ import {
   DEFAULT_PYTHON_RUNTIME_RESOLVER,
   DEFAULT_SETUP_PROBE,
   DEFAULT_SSH_EXEC,
+  REFRESH_AGENT_LAUNCH_ENVIRONMENT,
 } from "../main/trpc/context"
 import { nodeThumbnailImageProcessor } from "../main/trpc/projects/nodeThumbnailImage"
 import {
@@ -548,6 +549,10 @@ export class ServerRuntime {
       getAgentLaunchEnvironment: async () => {
         await this.ensureAgentRecovery()
         return DEFAULT_AGENT_LAUNCH_ENVIRONMENT()
+      },
+      refreshAgentLaunchEnvironment: async () => {
+        await this.ensureAgentRecovery()
+        return REFRESH_AGENT_LAUNCH_ENVIRONMENT()
       },
       runNonInteractiveProcess: this.managedProcesses.run,
       setupProbe: isTestMode ? testSetupProbe : DEFAULT_SETUP_PROBE,

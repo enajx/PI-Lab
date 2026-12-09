@@ -1600,5 +1600,11 @@
   "New session opens": "新会话打开",
   "What the New session shortcut opens": "新会话快捷键打开的内容",
   "Chat agent (not available yet)": "聊天代理（暂不可用）",
-  "Terminal agent": "终端代理"
+  "Terminal agent": "终端代理",
+  "is on Subscription, but your login shell sets": "使用订阅，但你的登录 shell 设置了",
+  "Subscription does not pass them to the agent.": "订阅不会把它们传给智能体。",
+  "Don't show again": "不再显示",
+  "Use my shell's settings": "使用我的 shell 设置",
+  "Shell settings": "Shell 设置",
+  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "新的智能体使用登录 shell 设置的密钥和路由变量；PI Lab 不保存任何内容。"
 }
