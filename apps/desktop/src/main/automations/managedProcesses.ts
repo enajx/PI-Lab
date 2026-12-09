@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import {
-  type DaemonClient,
+  type DaemonApi,
   DaemonError,
   type ProcessExitEvent,
   type ProcessOutputEvent,
@@ -32,7 +32,7 @@ export class ManagedProcesses {
 
   constructor(
     private readonly directory: string,
-    private readonly client: () => Promise<DaemonClient>,
+    private readonly client: () => Promise<DaemonApi>,
   ) {}
 
   /** Persist an owner before spawn so reconnect can find a lost spawn reply by owner ID. */

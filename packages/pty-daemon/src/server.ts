@@ -2,7 +2,7 @@
 
 import { existsSync } from "node:fs"
 import { unlink } from "node:fs/promises"
-import { createServer, type Server as NetServer, type Socket } from "node:net"
+import { connect, createServer, type Server as NetServer, type Socket } from "node:net"
 import { type ProcessJob, ProcessJobStore, UnknownProcessError } from "./processJobs"
 import {
   type ClientRequest,
@@ -32,6 +32,11 @@ export interface DaemonServerOptions {
   afterShutdownRequest?: () => void
   /** Fingerprint of this daemon's code, reported in `list-ok`; none for source runs. */
   fingerprint?: string
+  /**
+   * Protocol reported in `list-ok`: {@link PROTOCOL_VERSION}, or a test stand-in
+   * for a build with another protocol.
+   */
+  protocol?: number
 }
 
 /** Per-connection state: the socket, its decoder, and its active subscriptions. */
@@ -170,12 +175,14 @@ export class DaemonServer {
   private readonly socketPath: string
   private readonly afterShutdownRequest: (() => void) | undefined
   private readonly fingerprint: string | undefined
+  private readonly protocol: number
   private closing: Promise<void> | null = null
 
   constructor(options: DaemonServerOptions) {
     this.socketPath = options.socketPath
     this.afterShutdownRequest = options.afterShutdownRequest
     this.fingerprint = options.fingerprint
+    this.protocol = options.protocol ?? PROTOCOL_VERSION
     const onSessionReaped = options.store?.onSessionReaped
     this.store = new SessionStore({
       ...options.store,
@@ -187,17 +194,34 @@ export class DaemonServer {
     this.server = createServer((socket) => this.handleConnection(socket))
   }
 
-  /** Bind the socket. Removes a stale socket file left by a prior crashed daemon. */
+  /**
+   * Bind the socket. A socket file nothing listens on (left by a crashed daemon)
+   * is replaced; a socket another daemon listens on is never taken over, since
+   * that daemon and its sessions would keep running with no way to reach them.
+   */
   async listen(): Promise<void> {
-    if (existsSync(this.socketPath)) {
-      await unlink(this.socketPath).catch(() => {})
+    const bound = await this.bind()
+    if (bound === "bound") return
+    if (await socketAnswers(this.socketPath)) {
+      throw new Error(`another pty-daemon already listens on ${this.socketPath}`)
     }
-    await new Promise<void>((resolve, reject) => {
-      const onError = (error: Error) => reject(error)
+    await unlink(this.socketPath)
+    if ((await this.bind()) !== "bound") {
+      throw new Error(`another pty-daemon took ${this.socketPath} while this one started`)
+    }
+  }
+
+  /** Listen on the socket path, or report that a file already holds it. */
+  private bind(): Promise<"bound" | "in-use"> {
+    return new Promise((resolve, reject) => {
+      const onError = (error: NodeJS.ErrnoException) => {
+        if (error.code === "EADDRINUSE") resolve("in-use")
+        else reject(error)
+      }
       this.server.once("error", onError)
       this.server.listen(this.socketPath, () => {
         this.server.removeListener("error", onError)
-        resolve()
+        resolve("bound")
       })
     })
   }
@@ -469,7 +493,7 @@ export class DaemonServer {
       kind: "list-ok",
       cid: request.cid,
       sessions: this.store.list(),
-      protocol: PROTOCOL_VERSION,
+      protocol: this.protocol,
       ...(this.fingerprint === undefined ? {} : { fingerprint: this.fingerprint }),
     })
   }
@@ -508,6 +532,20 @@ export class DaemonServer {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** Whether something accepts connections on the Unix socket at `path`. */
+function socketAnswers(path: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = connect(path)
+    const settle = (answers: boolean) => {
+      probe.removeAllListeners()
+      probe.destroy()
+      resolve(answers)
+    }
+    probe.once("connect", () => settle(true))
+    probe.once("error", () => settle(false))
+  })
 }
 
 /** Resolve the socket path from an explicit value, then `PI_LAB_SOCKET_PATH`. */

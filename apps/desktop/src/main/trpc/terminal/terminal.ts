@@ -1,6 +1,6 @@
 import type {
   AttachResult,
-  DaemonClient,
+  DaemonApi,
   DataEvent,
   EchoAckEvent,
   EchoEvent,
@@ -26,7 +26,7 @@ import type { FlowItem } from "./outputFlow"
 /**
  * Terminal router — the renderer's contract to the PTY daemon.
  *
- * Every procedure is a thin bridge to the supervisor's {@link DaemonClient}
+ * Every procedure is a thin bridge to the supervisor's {@link DaemonApi}
  * obtained from context; all real PTY ownership (spawn, scrollback, reattach)
  * lives in `@pi-lab/pty-daemon` and is reused, not reimplemented. Keeping these
  * one-liners over a fetched client makes the router `createCaller`-testable
@@ -126,7 +126,7 @@ const resizeInput = z.object({
 const DEFAULT_SHELL = process.env.SHELL ?? "/bin/bash"
 
 // Multiple observers of one session share a physical daemon attachment.
-const sessionObservers = new WeakMap<DaemonClient, Map<string, Set<() => void>>>()
+const sessionObservers = new WeakMap<DaemonApi, Map<string, Set<() => void>>>()
 
 /** What `onData` streams to in-process callers: text chunks, then a terminal exit. */
 export type TerminalEvent =
@@ -151,9 +151,9 @@ export const TYPING_HOLDS_SIZE_MS = 3_000
 const lastTypedAt = new Map<string, number>()
 
 /** The last client that typed into each session, per daemon client. */
-const lastTyping = new WeakMap<DaemonClient, Map<string, { clientId: string; at: number }>>()
+const lastTyping = new WeakMap<DaemonApi, Map<string, { clientId: string; at: number }>>()
 
-function typingMap(client: DaemonClient): Map<string, { clientId: string; at: number }> {
+function typingMap(client: DaemonApi): Map<string, { clientId: string; at: number }> {
   let map = lastTyping.get(client)
   if (!map) {
     map = new Map()
@@ -305,7 +305,7 @@ function attachSession(
 ): SessionAttachmentHandle {
   let cancelled = false
   /** The daemon connection of the current attachment, while it is open. */
-  let current: DaemonClient | null = null
+  let current: DaemonApi | null = null
   let cleanup = () => {}
   /** The resume point after the last start or event forwarded to the handlers. */
   let point: ResumePoint | null = resume

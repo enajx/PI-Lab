@@ -8,8 +8,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { DaemonClient, DaemonServer, PROTOCOL_VERSION } from "@pi-lab/pty-daemon"
+import { type DaemonApi, DaemonClient, DaemonServer, PROTOCOL_VERSION } from "@pi-lab/pty-daemon"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
+import { daemonSocketName } from "./socketPath"
 import {
   daemonPidsFromProcessList,
   isDaemonListening,
@@ -29,6 +30,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   supervisor?.dispose()
   supervisor = null
   if (server) {
@@ -355,7 +357,7 @@ describe("adopting a daemon by protocol", () => {
   }
 
   /** The fingerprint file {@link buildDaemonEntry} writes, as the desktop build does. */
-  const BUILT_FINGERPRINT = "built-fingerprint"
+  const BUILT_FINGERPRINT = "b0117f1a6e5e7a1d"
 
   /** Bundle the current daemon source (the built out/ bundle can be stale) next to node_modules. */
   async function buildDaemonEntry(): Promise<string> {
@@ -386,10 +388,15 @@ describe("adopting a daemon by protocol", () => {
       const client = await supervisor.ensureClient()
       expect(fake.requests).toContain("shutdown")
       // The new daemon reports the fingerprint the build wrote beside its bundle.
-      expect(await client.identity()).toEqual({
-        protocol: PROTOCOL_VERSION,
-        fingerprint: BUILT_FINGERPRINT,
-      })
+      expect(await supervisor.listDaemons()).toEqual([
+        {
+          socketPath,
+          protocol: PROTOCOL_VERSION,
+          fingerprint: BUILT_FINGERPRINT,
+          sessions: 0,
+          state: "current",
+        },
+      ])
       const session = await client.spawn({ command: "/bin/cat", args: [] })
       expect(session.id).toBeTruthy()
       expect(warn.mock.calls[0]?.[0]).toMatch(
@@ -424,10 +431,10 @@ describe("adopting a daemon by protocol", () => {
       }
       // The default spawn wait (60 s, for a slow start) must not delay the replacement.
       supervisor = new TerminalSupervisor({ socketPath, daemonEntry: entry })
-      const client = await supervisor.ensureClient()
+      await supervisor.ensureClient()
       await exited
       expect(old.signalCode).toBe("SIGTERM")
-      expect(await client.protocolVersion()).toBe(PROTOCOL_VERSION)
+      expect(await supervisor.runningDaemon()).toEqual({ fingerprint: BUILT_FINGERPRINT })
       expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).toContain(`pid ${old.pid}`)
       await supervisor.shutdownDaemon(2_000, vi.fn())
     } finally {
@@ -437,15 +444,9 @@ describe("adopting a daemon by protocol", () => {
     }
   }, 15_000)
 
-  test.each([
-    ["a fingerprint", "daemon-fingerprint"],
-    ["no fingerprint (built before fingerprints)", undefined],
-  ])("an adopted current-protocol daemon with %s is kept with its sessions and reports it", async (_name, fingerprint) => {
-    // Whatever its fingerprint, a daemon that speaks this protocol keeps running.
-    server = new DaemonServer({
-      socketPath,
-      ...(fingerprint === undefined ? {} : { fingerprint }),
-    })
+  test("a daemon of this build is adopted as current with its sessions", async () => {
+    // Unit tests run from source: this build's daemon reports no fingerprint, like this one.
+    server = new DaemonServer({ socketPath })
     await server.listen()
     const shutdown = vi.spyOn(server, "close")
     const running = new DaemonClient(socketPath)
@@ -454,17 +455,318 @@ describe("adopting a daemon by protocol", () => {
     running.close()
     supervisor = new TerminalSupervisor({ socketPath, daemonEntry: join(socketDir, "missing.js") })
     const client = await supervisor.ensureClient()
-    expect(await client.protocolVersion()).toBe(PROTOCOL_VERSION)
     expect(shutdown).not.toHaveBeenCalled()
     expect((await client.list()).find((session) => session.id === shell.id)?.alive).toBe(true)
-    expect(await supervisor.runningDaemon()).toEqual({ fingerprint: fingerprint ?? null })
+    expect(await supervisor.runningDaemon()).toEqual({ fingerprint: null })
   })
+
+  test("a daemon of another build on the pinned socket keeps its sessions while this build's daemon starts beside it", async () => {
+    const entry = await buildDaemonEntry()
+    // The old daemon: same protocol, other code, on the pinned socket, with a running shell.
+    server = new DaemonServer({ socketPath, fingerprint: "0123456789abcdef" })
+    await server.listen()
+    const shutdown = vi.spyOn(server, "close")
+    const running = new DaemonClient(socketPath)
+    await running.connect()
+    const shell = await running.spawn({ command: "/bin/cat", args: [] })
+    running.close()
+    try {
+      supervisor = new TerminalSupervisor({ socketPath, daemonEntry: entry })
+      const client = await supervisor.ensureClient()
+      const ownPath = join(
+        socketDir,
+        daemonSocketName({ protocol: PROTOCOL_VERSION, fingerprint: BUILT_FINGERPRINT }),
+      )
+      expect(await supervisor.listDaemons()).toEqual([
+        {
+          socketPath: ownPath,
+          protocol: PROTOCOL_VERSION,
+          fingerprint: BUILT_FINGERPRINT,
+          sessions: 0,
+          state: "current",
+        },
+        {
+          socketPath,
+          protocol: PROTOCOL_VERSION,
+          fingerprint: "0123456789abcdef",
+          sessions: 1,
+          state: "draining",
+        },
+      ])
+      expect(shutdown).not.toHaveBeenCalled()
+      const fresh = await client.spawn({ command: "/bin/cat", args: [] })
+      const onOwn = new DaemonClient(ownPath)
+      await onOwn.connect()
+      expect((await onOwn.list()).map((session) => session.id)).toEqual([fresh.id])
+      onOwn.close()
+      expect((await client.list()).find((session) => session.id === shell.id)?.alive).toBe(true)
+      // Quit stops every daemon, the draining one too.
+      await supervisor.shutdownDaemon(2_000, vi.fn())
+      expect(shutdown).toHaveBeenCalled()
+      expect(await isDaemonListening(ownPath)).toBe(false)
+    } finally {
+      await rm(join(entry, ".."), { recursive: true, force: true })
+    }
+  }, 15_000)
 
   test("runningDaemon reports none and starts no daemon when none runs", async () => {
     supervisor = new TerminalSupervisor({ socketPath, daemonEntry: join(socketDir, "missing.js") })
     expect(await supervisor.runningDaemon()).toBeNull()
     expect(await isDaemonListening(socketPath)).toBe(false)
   })
+})
+
+describe("draining old daemons", () => {
+  /** This build's daemon in these tests (an in-process daemon reports it). */
+  const CURRENT = { protocol: PROTOCOL_VERSION, fingerprint: "c0ffee0011223344" }
+
+  async function until(predicate: () => boolean | Promise<boolean>, what: string): Promise<void> {
+    const deadline = Date.now() + 15_000
+    while (!(await predicate())) {
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`)
+      await new Promise((done) => setTimeout(done, 25))
+    }
+  }
+
+  /** Text a session prints, read through `client`'s events from an attach on. */
+  async function output(client: DaemonApi, sessionId: string): Promise<() => string> {
+    let text = ""
+    client.on(`session:${sessionId}`, (event: { kind: string; bytes?: Buffer }) => {
+      if (event.kind === "data" && event.bytes) text += event.bytes.toString()
+    })
+    await client.attach(sessionId, null, ({ start }) => {
+      text += (start.mode === "replay" ? "" : start.screen) + start.bytes.toString()
+    })
+    return () => text
+  }
+
+  test("with two real daemons, each session goes to the daemon that owns it, new sessions to this build's, and the old one exits after its last session", async () => {
+    // Production socket names: no pinned socket, the data folder holds the sockets.
+    vi.stubEnv("PI_LAB_SOCKET_PATH", "")
+    vi.stubEnv("PI_LAB_DATA_DIR", socketDir)
+    // The old daemon: another build's code on the socket of builds before the drain, with a shell.
+    const oldPath = join(socketDir, "pty-daemon.sock")
+    let oldExits = 0
+    const old = new DaemonServer({
+      socketPath: oldPath,
+      fingerprint: "0123456789abcdef",
+      afterShutdownRequest: () => {
+        oldExits += 1
+      },
+    })
+    await old.listen()
+    const direct = new DaemonClient(oldPath)
+    await direct.connect()
+    const oldShell = await direct.spawn({ command: "/bin/cat", args: [], cols: 80, rows: 24 })
+    direct.close()
+    // This build's daemon, already running on its own socket name.
+    const currentPath = join(socketDir, daemonSocketName(CURRENT))
+    server = new DaemonServer({ socketPath: currentPath, fingerprint: CURRENT.fingerprint })
+    await server.listen()
+    try {
+      supervisor = new TerminalSupervisor({
+        identity: CURRENT,
+        daemonEntry: join(socketDir, "missing.js"),
+        drainCheckMs: 50,
+      })
+      const api = await supervisor.ensureClient()
+      expect(await supervisor.listDaemons()).toEqual([
+        {
+          socketPath: currentPath,
+          protocol: PROTOCOL_VERSION,
+          fingerprint: CURRENT.fingerprint,
+          sessions: 0,
+          state: "current",
+        },
+        {
+          socketPath: oldPath,
+          protocol: PROTOCOL_VERSION,
+          fingerprint: "0123456789abcdef",
+          sessions: 1,
+          state: "draining",
+        },
+      ])
+
+      // A new session starts on this build's daemon.
+      const fresh = await api.spawn({ command: "/bin/cat", args: [], cols: 80, rows: 24 })
+      const onCurrent = new DaemonClient(currentPath)
+      await onCurrent.connect()
+      expect((await onCurrent.list()).map((session) => session.id)).toEqual([fresh.id])
+      onCurrent.close()
+      expect((await api.list()).map((session) => session.id).sort()).toEqual(
+        [fresh.id, oldShell.id].sort(),
+      )
+
+      // Input, output, resize and screen text of the old session go to the old daemon.
+      const oldText = await output(api, oldShell.id)
+      await api.write(oldShell.id, "OLD-ECHO\n")
+      await until(() => oldText().includes("OLD-ECHO"), "the old session's echo")
+      await api.resize(oldShell.id, 100, 30)
+      const resized = (await api.list()).find((session) => session.id === oldShell.id)
+      expect(resized).toMatchObject({ cols: 100, rows: 30, alive: true })
+      expect((await api.screenText(oldShell.id)).text).toContain("OLD-ECHO")
+      const freshText = await output(api, fresh.id)
+      await api.write(fresh.id, "NEW-ECHO\n")
+      await until(() => freshText().includes("NEW-ECHO"), "the new session's echo")
+      expect(oldText()).not.toContain("NEW-ECHO")
+
+      // While its session runs, the old daemon is not told to exit.
+      await new Promise((done) => setTimeout(done, 300))
+      expect(oldExits).toBe(0)
+
+      // After its last session ends (and is reaped), it is told to exit; this build's keeps running.
+      await api.kill(oldShell.id, "SIGKILL")
+      await until(() => oldExits === 1, "the old daemon to be told to exit")
+      await until(async () => !(await isDaemonListening(oldPath)), "the old socket to close")
+      await until(
+        async () => (await supervisor?.listDaemons())?.length === 1,
+        "the supervisor to forget the old daemon",
+      )
+      expect(await supervisor.listDaemons()).toEqual([
+        {
+          socketPath: currentPath,
+          protocol: PROTOCOL_VERSION,
+          fingerprint: CURRENT.fingerprint,
+          sessions: 1,
+          state: "current",
+        },
+      ])
+      await api.write(fresh.id, "STILL-HERE\n")
+      await until(() => freshText().includes("STILL-HERE"), "the new session after the drain")
+      await api.kill(fresh.id, "SIGKILL")
+    } finally {
+      await old.close()
+    }
+  }, 30_000)
+
+  test("an old daemon that stops on its own and removes its socket is forgotten", async () => {
+    vi.stubEnv("PI_LAB_SOCKET_PATH", "")
+    vi.stubEnv("PI_LAB_DATA_DIR", socketDir)
+    const oldPath = join(socketDir, "pty-daemon.sock")
+    const old = new DaemonServer({ socketPath: oldPath, fingerprint: "0123456789abcdef" })
+    await old.listen()
+    const direct = new DaemonClient(oldPath)
+    await direct.connect()
+    await direct.spawn({ command: "/bin/cat", args: [] })
+    direct.close()
+    const currentPath = join(socketDir, daemonSocketName(CURRENT))
+    server = new DaemonServer({ socketPath: currentPath, fingerprint: CURRENT.fingerprint })
+    await server.listen()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      supervisor = new TerminalSupervisor({
+        identity: CURRENT,
+        daemonEntry: join(socketDir, "missing.js"),
+        reconnectBaseMs: 10,
+        reconnectMaxMs: 50,
+      })
+      await supervisor.ensureClient()
+      expect((await supervisor.listDaemons()).map((daemon) => daemon.state)).toEqual([
+        "current",
+        "draining",
+      ])
+      // As on SIGTERM: the old daemon ends its sessions, closes and removes its socket file.
+      await old.close()
+      expect(existsSync(oldPath)).toBe(false)
+      // A list that was in flight when the old daemon closed fails once; ask again.
+      await until(
+        async () => (await supervisor?.listDaemons().catch(() => null))?.length === 1,
+        "the supervisor to forget the stopped daemon",
+      )
+      expect((await supervisor.listDaemons())[0]).toMatchObject({
+        socketPath: currentPath,
+        state: "current",
+      })
+    } finally {
+      warn.mockRestore()
+      await old.close()
+    }
+  }, 30_000)
+
+  test("a draining daemon that stops answering after adoption does not block lists; its sessions are unknown, not gone, and it is not stopped", async () => {
+    vi.stubEnv("PI_LAB_SOCKET_PATH", "")
+    vi.stubEnv("PI_LAB_DATA_DIR", socketDir)
+    const oldPath = join(socketDir, "pty-daemon.sock")
+    const old = new DaemonServer({ socketPath: oldPath, fingerprint: "0123456789abcdef" })
+    await old.listen()
+    const direct = new DaemonClient(oldPath)
+    await direct.connect()
+    const oldShell = await direct.spawn({ command: "/bin/cat", args: [] })
+    direct.close()
+    const currentPath = join(socketDir, daemonSocketName(CURRENT))
+    server = new DaemonServer({ socketPath: currentPath, fingerprint: CURRENT.fingerprint })
+    await server.listen()
+    const shutdown = vi.spyOn(old, "close")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      supervisor = new TerminalSupervisor({
+        identity: CURRENT,
+        daemonEntry: join(socketDir, "missing.js"),
+        answerTimeoutMs: 200,
+      })
+      const api = await supervisor.ensureClient()
+      const fresh = await api.spawn({ command: "/bin/cat", args: [] })
+      expect(await supervisor.sessionState(oldShell.id)).toBe("alive")
+      // From now on the old daemon reads requests and never answers.
+      const route = vi
+        .spyOn(old as unknown as { route: () => void }, "route")
+        .mockImplementation(() => {})
+      const started = Date.now()
+      const ids = (await api.list()).map((session) => session.id)
+      expect(Date.now() - started).toBeLessThan(2_000)
+      // Its sessions are still listed as last seen: not reported gone.
+      expect(ids.sort()).toEqual([fresh.id, oldShell.id].sort())
+      expect(await supervisor.sessionState(fresh.id)).toBe("alive")
+      expect(await supervisor.sessionState(oldShell.id)).toBe("unknown")
+      expect(await supervisor.sessionState("no-such-session")).toBe("unknown")
+      // A call for one of its sessions fails at once instead of waiting.
+      await expect(api.write(oldShell.id, "x")).rejects.toThrow(/does not answer/)
+      await api.write(fresh.id, "still-works\n")
+      expect(shutdown).not.toHaveBeenCalled()
+      expect(await isDaemonListening(oldPath)).toBe(true)
+      // Once it answers again, its sessions are known again.
+      route.mockRestore()
+      expect(await supervisor.sessionState(oldShell.id)).toBe("alive")
+      expect(await supervisor.sessionState("no-such-session")).toBe("gone")
+      await api.kill(oldShell.id, "SIGKILL")
+      await api.kill(fresh.id, "SIGKILL")
+    } finally {
+      warn.mockRestore()
+      await old.close()
+    }
+  }, 15_000)
+
+  test("an old daemon that does not answer is left running and its socket is kept", async () => {
+    vi.stubEnv("PI_LAB_SOCKET_PATH", "")
+    vi.stubEnv("PI_LAB_DATA_DIR", socketDir)
+    // Accepts connections and never answers, like a daemon stalled on a loaded machine.
+    const stalledPath = join(socketDir, "pty-daemon.sock")
+    const stalled = createServer((socket) => socket.resume())
+    await new Promise<void>((resolve) => stalled.listen(stalledPath, resolve))
+    const currentPath = join(socketDir, daemonSocketName(CURRENT))
+    server = new DaemonServer({ socketPath: currentPath, fingerprint: CURRENT.fingerprint })
+    await server.listen()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      supervisor = new TerminalSupervisor({
+        identity: CURRENT,
+        daemonEntry: join(socketDir, "missing.js"),
+      })
+      const api = await supervisor.ensureClient()
+      const shell = await api.spawn({ command: "/bin/cat", args: [] })
+      expect((await api.list()).map((session) => session.id)).toEqual([shell.id])
+      expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).toMatch(
+        /pty-daemon\.sock did not answer.*keeps running/,
+      )
+      expect(stalled.listening).toBe(true)
+      expect(existsSync(stalledPath)).toBe(true)
+      expect(await isDaemonListening(stalledPath)).toBe(true)
+      await api.kill(shell.id, "SIGKILL")
+    } finally {
+      warn.mockRestore()
+      await new Promise((resolve) => stalled.close(resolve))
+    }
+  }, 15_000)
 })
 
 describe("slow daemon start", () => {

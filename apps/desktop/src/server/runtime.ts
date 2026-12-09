@@ -216,9 +216,9 @@ export class ServerRuntime {
     await this.ensureAgentRecovery().catch((error) => {
       console.warn(`[pi-lab server] activity reconciliation skipped: ${String(error)}`)
     })
-    // Connect to a running PTY daemon now: one from an earlier build is replaced on
-    // first contact, which takes seconds, and must not fall in the bounded wait of
-    // the user's first Quit or Stop Server and Agents.
+    // Connect to the running PTY daemons now: one outside the protocol core is
+    // stopped on first contact, which takes seconds, and must not fall in the
+    // bounded wait of the user's first Quit or Stop Server and Agents.
     void this.terminalSupervisor.listSessionsIfRunning().catch((error: unknown) => {
       console.warn(`[pi-lab server] pty-daemon check at start failed: ${String(error)}`)
     })
@@ -382,9 +382,9 @@ export class ServerRuntime {
   }
 
   /**
-   * The running PTY daemon's code fingerprint (null when none runs) and the one
-   * this build would start (`out/pty-daemon/fingerprint.txt`). Does not start the
-   * daemon; a daemon with another fingerprint stays running.
+   * The code fingerprint of the PTY daemon new sessions start on (null when
+   * none runs) and the one this build starts (`out/pty-daemon/fingerprint.txt`).
+   * Does not start a daemon when none runs.
    */
   async ptyDaemonInfo(): Promise<{
     running: { fingerprint: string | null } | null
@@ -394,6 +394,20 @@ export class ServerRuntime {
       running: await this.terminalSupervisor.runningDaemon(),
       thisBuild: readDaemonFingerprint(dirname(resolveDaemonEntry())),
     }
+  }
+
+  /** Every running PTY daemon, current or draining (see `ptyDaemonsSchema`). */
+  async ptyDaemons(): Promise<
+    {
+      fingerprint: string | null
+      protocol: number
+      sessions: number
+      state: "current" | "draining"
+    }[]
+  > {
+    return (await this.terminalSupervisor.listDaemons()).map(
+      ({ fingerprint, protocol, sessions, state }) => ({ fingerprint, protocol, sessions, state }),
+    )
   }
 
   /**

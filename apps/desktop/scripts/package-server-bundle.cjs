@@ -371,8 +371,13 @@ function buildServerBundle(version) {
   chmodSync(join(root, "node", "bin", "node"), 0o755)
   copyFileSync(join(nodeDir, "LICENSE"), join(root, "node", "LICENSE"))
 
-  // Same build id as the desktop app computes for server.js (`serverBuildId`).
-  const build = sha256(join(OUT_DIR, "main", "server.js")).slice(0, 16)
+  // Same build id as the desktop app computes (`serverBuildId`): server.js and the daemon code.
+  const build = createHash("sha256")
+    .update(readFileSync(join(OUT_DIR, "main", "server.js")))
+    .update("\0")
+    .update(readFileSync(join(OUT_DIR, "pty-daemon", "fingerprint.txt"), "utf8").trim())
+    .digest("hex")
+    .slice(0, 16)
   mkdirSync(join(root, "bin"))
   writeFileSync(join(root, "bin", "pi-lab-server"), launcherScript(build, version), { mode: 0o755 })
   copyFileSync(INSTALLER, join(root, "bin", "install.sh"))

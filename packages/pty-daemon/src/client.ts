@@ -121,7 +121,43 @@ export interface DaemonClientEvents {
   close: (reason: string | null) => void
 }
 
-export class DaemonClient extends EventEmitter {
+/**
+ * The daemon calls the PI Lab server makes. A {@link DaemonClient} is one
+ * connection to one daemon; the server's router makes the same calls across
+ * every running daemon, sending each session and job to the daemon that owns
+ * it and new ones to the daemon of its own build.
+ */
+export interface DaemonApi {
+  spawn(params: SpawnParams): Promise<SessionInfo>
+  attach(
+    sessionId: string,
+    resume: ResumePoint | null,
+    onStart?: (result: AttachResult) => void,
+    preferReplay?: true,
+  ): Promise<AttachResult>
+  detach(sessionId: string): Promise<void>
+  write(sessionId: string, data: string): Promise<void>
+  writeMessage(sessionId: string, text: string): Promise<void>
+  writeKey(sessionId: string, data: string, key: KeyInput): Promise<KeyStatus>
+  resize(sessionId: string, cols: number, rows: number): Promise<void>
+  kill(sessionId: string, signal?: string): Promise<void>
+  screenText(sessionId: string): Promise<{ text: string; cols: number; rows: number }>
+  list(): Promise<SessionInfo[]>
+  startProcess(params: ProcessParams): Promise<ProcessSnapshot>
+  listProcesses(): Promise<ProcessSummary[]>
+  attachProcess(
+    id: string,
+    onReplay?: (snapshot: ProcessSnapshot) => void,
+  ): Promise<ProcessSnapshot>
+  killProcess(id: string): Promise<void>
+  forgetProcess(id: string): Promise<void>
+  on<E extends keyof DaemonClientEvents>(event: E, listener: DaemonClientEvents[E]): this
+  on(event: string, listener: (...args: never[]) => void): this
+  off(event: string, listener: (...args: never[]) => void): this
+  once(event: string, listener: (...args: never[]) => void): this
+}
+
+export class DaemonClient extends EventEmitter implements DaemonApi {
   private socket: Socket | null = null
   private readonly decoder = new FrameDecoder()
   private readonly pending = new Map<string, PendingRequest>()
@@ -527,5 +563,13 @@ export class DaemonClient extends EventEmitter {
   override on(event: string, listener: (...args: never[]) => void): this
   override on(event: string, listener: (...args: never[]) => void): this {
     return super.on(event, listener as (...args: unknown[]) => void)
+  }
+
+  override off(event: string, listener: (...args: never[]) => void): this {
+    return super.off(event, listener as (...args: unknown[]) => void)
+  }
+
+  override once(event: string, listener: (...args: never[]) => void): this {
+    return super.once(event, listener as (...args: unknown[]) => void)
   }
 }

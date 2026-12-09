@@ -1,5 +1,5 @@
 import type { PiLabDatabase } from "@pi-lab/local-db"
-import type { DaemonClient } from "@pi-lab/pty-daemon"
+import type { DaemonApi } from "@pi-lab/pty-daemon"
 import { BUILTIN_AGENTS, type TerminalAgent } from "@pi-lab/shared"
 import type { ServerControlPort } from "../../server/controlRouter"
 import type { ActivityMonitorPort } from "../activity"
@@ -58,7 +58,7 @@ export interface AppContext {
   latexUserHome?: string
   /** Local dictation (models, whisper.cpp engine, history); absent in isolated callers. */
   dictation?: DictationService
-  getDaemonClient: () => Promise<DaemonClient>
+  getDaemonClient: () => Promise<DaemonApi>
   agentCatalog: readonly TerminalAgent[]
   resolveAgentExecutable: AgentExecutableResolver
   getAgentLaunchEnvironment: AgentLaunchEnvironmentResolver

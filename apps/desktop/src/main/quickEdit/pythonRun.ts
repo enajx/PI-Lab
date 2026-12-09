@@ -1,6 +1,6 @@
 import { realpath, stat } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join } from "node:path"
-import { type DaemonClient, DaemonError } from "@pi-lab/pty-daemon"
+import { type DaemonApi, DaemonError } from "@pi-lab/pty-daemon"
 import {
   environmentDirForInterpreter,
   inspectPythonRuntime,
@@ -22,7 +22,7 @@ interface QuickPythonPorts {
   discoverStandalonePython: PythonStandaloneDiscoverer
   projectRootForFile?: (filePath: string) => Promise<string | null>
   probeRuntime: PythonProbe
-  getDaemonClient: () => Promise<DaemonClient>
+  getDaemonClient: () => Promise<DaemonApi>
 }
 
 /** Python actions for a quick-opened file, with its registered project when present. */

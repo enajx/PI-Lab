@@ -11,7 +11,7 @@ import { createServer, type Server, type Socket, connect as tcpConnect } from "n
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { projects } from "@pi-lab/local-db"
-import { type DaemonClient, DaemonServer } from "@pi-lab/pty-daemon"
+import { type DaemonApi, type DaemonClient, DaemonServer } from "@pi-lab/pty-daemon"
 import { createTRPCClient } from "@trpc/client"
 import xtermHeadless from "@xterm/headless"
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest"
@@ -624,9 +624,16 @@ test("focusing a view takes the PTY size, unless another client typed in the las
   await control.trpc.terminal.kill.mutate({ sessionId })
 }, 15_000)
 
-/** The socket of one of the server's daemon connections (private; paused to make the server a slow reader). */
-function daemonSocket(client: DaemonClient): Socket {
-  const socket = (client as unknown as { socket: Socket | null }).socket
+/**
+ * The socket of the server's connection to its one daemon, through the
+ * supervisor's router (private; paused to make the server a slow reader).
+ */
+function daemonSocket(router: DaemonApi): Socket {
+  const clients = [
+    ...(router as unknown as { clients: Map<string, DaemonClient> }).clients.values(),
+  ]
+  if (clients.length !== 1 || !clients[0]) throw new Error("expected one daemon connection")
+  const socket = (clients[0] as unknown as { socket: Socket | null }).socket
   if (!socket) throw new Error("daemon client is not connected")
   return socket
 }

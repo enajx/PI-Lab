@@ -72,10 +72,17 @@ export function writeDaemonFingerprint(outDir: string, externals: string[]): str
  * build whose daemon code changed.
  */
 export function readDaemonFingerprint(daemonDir: string): string {
+  return (
+    testFingerprintOverride() ??
+    readFileSync(join(daemonDir, DAEMON_FINGERPRINT_FILE), "utf8").trim()
+  )
+}
+
+/** `PI_LAB_TEST_DAEMON_FINGERPRINT` in test mode, else undefined. */
+export function testFingerprintOverride(): string | undefined {
   const override =
     process.env.PI_LAB_TEST_MODE === "1"
       ? process.env.PI_LAB_TEST_DAEMON_FINGERPRINT?.trim()
       : undefined
-  if (override) return override
-  return readFileSync(join(daemonDir, DAEMON_FINGERPRINT_FILE), "utf8").trim()
+  return override ? override : undefined
 }

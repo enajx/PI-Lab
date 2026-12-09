@@ -1,32 +1,55 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { connect } from "node:net"
-import { DaemonClient, PROTOCOL_VERSION, type SessionInfo } from "@pi-lab/pty-daemon"
-import { resolveDaemonEntry, resolveDaemonSocketPath } from "./socketPath"
+import { dirname, join } from "node:path"
+import {
+  CORE_PROTOCOL_VERSION,
+  type DaemonApi,
+  DaemonClient,
+  type SessionInfo,
+} from "@pi-lab/pty-daemon"
+import { describeDaemon, sameDaemon, thisBuildDaemon } from "./daemonIdentity"
+import { DaemonRouter } from "./daemonRouter"
+import {
+  type DaemonIdentity,
+  daemonSocketCandidates,
+  daemonSocketName,
+  resolveDaemonEntry,
+  resolveDaemonSockets,
+} from "./socketPath"
 
 export { resolveDaemonEntry }
 
 /**
- * Keeps exactly one PTY daemon reachable for the lifetime of the app.
+ * Keeps the PTY daemons reachable for the lifetime of the server.
  *
- * The daemon is a *separate, detached* process on purpose: live
- * terminals and agent sessions must outlive an Electron reload or a full app
- * quit, so in normal use the supervisor only ensures one is listening and holds a
- * client to it. The exceptions are an explicit user Quit, which asks the daemon to
- * stop everything and exit ({@link TerminalSupervisor.shutdownDaemon}), and
- * {@link SupervisorOptions.reapDaemonOnDispose}, enabled under test mode, which
- * reaps the spawned daemon on dispose so E2E runs don't orphan one.
+ * A daemon is a *separate, detached* process on purpose: live terminals and
+ * agent sessions must outlive a server restart or a full app quit, so in
+ * normal use the supervisor only ensures daemons are listening and holds
+ * clients to them. The exceptions are an explicit user Quit, which asks every
+ * daemon to stop everything and exit ({@link TerminalSupervisor.shutdownDaemon}),
+ * and {@link SupervisorOptions.reapDaemonOnDispose}, enabled under test mode,
+ * which reaps the daemon it spawned on dispose so E2E runs don't orphan one.
  *
- * Adopt-or-spawn:
- *   - If something is already listening on the resolved socket (a daemon a prior
- *     run left detached), ADOPT it: just connect a client.
- *   - Otherwise SPAWN one as a detached child (`detached: true` + `unref()`) so
- *     it survives this process exiting, wait for its socket, then connect.
+ * Drain (updates never close running sessions): the daemon whose identity
+ * (protocol and code fingerprint) is this build's is *current* and gets every
+ * new session and job. A running daemon of another build *drains*: it keeps its
+ * sessions, the server keeps reattaching to them through the router, and once
+ * it has no sessions and no jobs it is told to exit. Any number may drain. Each
+ * daemon listens on its own socket in the socket folder
+ * ({@link daemonSocketName}); the one daemon of builds before the drain listens
+ * on `pty-daemon.sock` and drains like any other. A daemon below
+ * {@link CORE_PROTOCOL_VERSION} is outside the frozen core and is stopped.
+ * A daemon is never stopped because it answered slowly or not at all, and no
+ * socket is ever unlinked here.
  *
- * On an unexpected client disconnect (the daemon died, or the socket dropped),
- * the supervisor reconnects with backoff — re-running adopt-or-spawn — so a
- * crashed daemon is transparently replaced while sessions that were spawned
- * before the crash are gone but the app keeps working.
+ * Adopt-or-spawn: daemons already listening (left by earlier runs) are
+ * adopted; when none is this build's, one is spawned as a detached child
+ * (`detached: true` + `unref()`) so it survives this process exiting.
+ *
+ * On an unexpected client disconnect (a daemon died, or dropped a slow
+ * reader), the supervisor reconnects with backoff, re-running adopt-or-spawn,
+ * so a crashed current daemon is replaced while the app keeps working.
  */
 
 /** How the daemon child is launched (so tests can assert without spawning). */
@@ -37,13 +60,20 @@ export interface SpawnPlan {
 }
 
 export interface SupervisorOptions {
-  /** Socket to adopt/serve on. Defaults to {@link resolveDaemonSocketPath}. */
+  /**
+   * Pin this build's daemon to this socket (tests, `PI_LAB_SOCKET_PATH`); other
+   * daemons are looked for in its folder. Defaults to
+   * {@link resolveDaemonSockets}: the data folder, where this build's daemon
+   * uses its own name.
+   */
   socketPath?: string
   /**
    * Absolute path of the bundled daemon entry to run as a child. Defaults to
    * `out/pty-daemon/index.js` next to the compiled main bundle.
    */
   daemonEntry?: string
+  /** This build's daemon identity. Defaults to the one beside the daemon entry. */
+  identity?: DaemonIdentity
   /**
    * Milliseconds to wait for a freshly-spawned daemon's socket to appear while
    * the child is alive. Long, so a slow start on a loaded machine is waited
@@ -55,6 +85,16 @@ export interface SupervisorOptions {
   /** Cap on reconnect backoff. */
   reconnectMaxMs?: number
   /**
+   * How long each daemon gets to answer a call that waits on every daemon
+   * (`list`, `listProcesses`) before it is skipped for that call.
+   */
+  answerTimeoutMs?: number
+  /**
+   * How often draining daemons are checked: one with no sessions and no jobs
+   * is told to exit. The same check adopts a daemon that did not answer before.
+   */
+  drainCheckMs?: number
+  /**
    * Reap the daemon we spawned (and, via its shutdown handler, its PTY children)
    * when the supervisor is disposed, instead of leaving it detached. Off in
    * production — the daemon is meant to outlive an app restart. On under test
@@ -65,15 +105,39 @@ export interface SupervisorOptions {
   reapDaemonOnDispose?: boolean
 }
 
+/** A running daemon, as {@link TerminalSupervisor.listDaemons} reports it. */
+export interface RunningDaemon {
+  socketPath: string
+  protocol: number
+  /** Null for a daemon built before fingerprints. */
+  fingerprint: string | null
+  /** Sessions whose program still runs. */
+  sessions: number
+  /** current: this build's daemon, new sessions start there; draining: kept until its sessions end. */
+  state: "current" | "draining"
+}
+
+/** A daemon the supervisor keeps a connection to. */
+interface DaemonLink {
+  socketPath: string
+  identity: DaemonIdentity
+  current: boolean
+  /** Told to exit after its last session: its connections closing is expected. */
+  retiring: boolean
+}
+
 const DEFAULT_SPAWN_TIMEOUT_MS = 60_000
 /**
- * How long an old daemon that already answered the protocol check gets to
- * confirm shutdown before it is stopped by pid. Short, unlike the spawn wait:
- * a daemon from an earlier build ignores the request.
+ * How long a daemon of another build gets to answer (its identity, its idle
+ * check, its exit). A late answer only defers it to the next check: it is
+ * never stopped for being slow.
  */
+const OTHER_DAEMON_ANSWER_MS = 5_000
+/** How long a daemon outside the core gets to confirm shutdown before it is stopped by pid. */
 const OLD_DAEMON_SHUTDOWN_MS = 5_000
 const DEFAULT_RECONNECT_BASE_MS = 200
 const DEFAULT_RECONNECT_MAX_MS = 3_000
+const DEFAULT_DRAIN_CHECK_MS = 5_000
 
 /**
  * Plan the child launch. We run the daemon with the *current executable* in
@@ -215,171 +279,314 @@ function delay(ms: number): Promise<void> {
   })
 }
 
+/** Whether the socket stops listening within `ms`. */
+async function socketCloses(socketPath: string, ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms
+  while (await isDaemonListening(socketPath)) {
+    if (Date.now() >= deadline) return false
+    await delay(25)
+  }
+  return true
+}
+
+/** `promise`, or a rejection with `message` after `ms`. */
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms)
+    timer.unref()
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
+function disposedError(): Error {
+  return new Error("supervisor disposed")
+}
+
 export class TerminalSupervisor {
-  private readonly socketPath: string
+  private readonly socketDir: string
+  private readonly pinnedSocket: string | null
   private readonly daemonEntry: string
+  private readonly identity: DaemonIdentity
   private readonly spawnTimeoutMs: number
   private readonly reconnectBaseMs: number
   private readonly reconnectMaxMs: number
+  private readonly drainCheckMs: number
   private readonly reapDaemonOnDispose: boolean
 
-  private client: DaemonClient | null = null
-  private starting: Promise<DaemonClient> | null = null
-  private monitorClient: DaemonClient | null = null
-  private monitorStarting: Promise<DaemonClient> | null = null
+  /** Running daemons by socket path. */
+  private readonly links = new Map<string, DaemonLink>()
+  /** The connections the server's calls go through. */
+  private readonly primary: DaemonRouter
+  /** Separate connections for lifecycle monitoring (see {@link ensureMonitorClient}). */
+  private readonly monitor: DaemonRouter
+  private starting: Promise<DaemonApi> | null = null
+  private monitorStarting: Promise<DaemonApi> | null = null
   private disposed = false
   private reconnecting = false
   private monitorReconnecting = false
-  /** The daemon child we spawned (null when we adopted an existing one). */
-  private child: ChildProcess | null = null
+  private drainTimer: ReturnType<typeof setInterval> | null = null
+  private drainCheck: Promise<void> | null = null
+  /** The daemon child we spawned and its socket (null when we adopted every daemon). */
+  private child: { process: ChildProcess; socketPath: string } | null = null
 
   constructor(options: SupervisorOptions = {}) {
-    this.socketPath = options.socketPath ?? resolveDaemonSocketPath()
+    const sockets =
+      options.socketPath === undefined
+        ? resolveDaemonSockets()
+        : { folder: dirname(options.socketPath), pinned: options.socketPath }
+    this.socketDir = sockets.folder
+    this.pinnedSocket = sockets.pinned
     this.daemonEntry = options.daemonEntry ?? resolveDaemonEntry()
+    this.identity = options.identity ?? thisBuildDaemon(dirname(this.daemonEntry))
     this.spawnTimeoutMs = options.spawnTimeoutMs ?? DEFAULT_SPAWN_TIMEOUT_MS
     this.reconnectBaseMs = options.reconnectBaseMs ?? DEFAULT_RECONNECT_BASE_MS
     this.reconnectMaxMs = options.reconnectMaxMs ?? DEFAULT_RECONNECT_MAX_MS
+    this.drainCheckMs = options.drainCheckMs ?? DEFAULT_DRAIN_CHECK_MS
     this.reapDaemonOnDispose = options.reapDaemonOnDispose ?? false
+    const answerMs = options.answerTimeoutMs ?? OTHER_DAEMON_ANSWER_MS
+    this.primary = new DaemonRouter(
+      (socketPath, reason) => this.handleClose(socketPath, reason),
+      answerMs,
+    )
+    this.monitor = new DaemonRouter(
+      (socketPath, reason) => this.handleMonitorClose(socketPath, reason),
+      answerMs,
+    )
   }
 
   /**
-   * Ensure a daemon is reachable and return a connected client. Idempotent and
-   * concurrency-safe: overlapping callers share the same in-flight start.
+   * Ensure the daemons are reachable and return the router over them.
+   * Idempotent and concurrency-safe: overlapping callers share the same
+   * in-flight start.
    */
-  ensureClient(): Promise<DaemonClient> {
-    if (this.disposed) return Promise.reject(new Error("supervisor disposed"))
-    if (this.client) return Promise.resolve(this.client)
-    if (this.starting) return this.starting
-    this.starting = this.start().finally(() => {
-      this.starting = null
-    })
-    return this.starting
+  ensureClient(): Promise<DaemonApi> {
+    if (this.disposed) return Promise.reject(disposedError())
+    if (this.primaryReady()) return Promise.resolve(this.primary)
+    return this.refresh()
   }
 
   /**
-   * Return a second physical daemon connection reserved for lifecycle
-   * monitoring. Renderer subscriptions detach sessions from the shared client;
-   * keeping monitoring on this connection means closing a tab cannot stop
+   * Return a router over separate daemon connections reserved for lifecycle
+   * monitoring. Renderer subscriptions detach sessions from the shared
+   * connections; keeping monitoring on its own means closing a tab cannot stop
    * activity observation.
    */
-  ensureMonitorClient(): Promise<DaemonClient> {
-    if (this.disposed) return Promise.reject(new Error("supervisor disposed"))
-    if (this.monitorClient) return Promise.resolve(this.monitorClient)
-    if (this.monitorStarting) return this.monitorStarting
-    this.monitorStarting = this.startMonitorClient().finally(() => {
+  ensureMonitorClient(): Promise<DaemonApi> {
+    if (this.disposed) return Promise.reject(disposedError())
+    if (this.primaryReady() && this.monitorReady()) return Promise.resolve(this.monitor)
+    this.monitorStarting ??= this.startMonitorClients().finally(() => {
       this.monitorStarting = null
     })
     return this.monitorStarting
   }
 
-  private async startMonitorClient(): Promise<DaemonClient> {
-    await this.ensureClient()
-    if (this.disposed) throw new Error("supervisor disposed")
-    const client = new DaemonClient(this.socketPath)
-    await client.connect()
-    if (this.disposed) {
-      client.close()
-      throw new Error("supervisor disposed")
-    }
-    this.monitorClient = client
-    client.on("close", (reason) => this.handleMonitorClose(reason))
-    return client
+  /** A connection to every known daemon, one of them this build's. */
+  private primaryReady(): boolean {
+    return (
+      this.currentLink() !== undefined &&
+      [...this.links.keys()].every((socketPath) => this.primary.has(socketPath))
+    )
   }
 
-  private async start(): Promise<DaemonClient> {
-    const listening = await isDaemonListening(this.socketPath)
-    if (this.disposed) throw new Error("supervisor disposed")
-    if (!listening) {
-      await this.spawnDaemon()
-    }
-    if (this.disposed) throw new Error("supervisor disposed")
-    let client = new DaemonClient(this.socketPath)
-    await client.connect()
-    if (listening) {
-      // Bounded: a daemon that accepts connections but never answers must fail loudly.
-      const running = await Promise.race([
-        client.protocolVersion(),
-        new Promise<never>((_, reject) =>
-          setTimeout(
-            () =>
-              reject(
-                new Error(
-                  `pty-daemon on ${this.socketPath} did not answer within ${this.spawnTimeoutMs}ms`,
-                ),
-              ),
-            this.spawnTimeoutMs,
-          ).unref(),
-        ),
-      ]).then(undefined, (error: unknown) => {
-        // Close this connection, so each failed attempt leaves no socket open.
+  private monitorReady(): boolean {
+    return [...this.links.values()].every(
+      (link) => link.retiring || this.monitor.has(link.socketPath),
+    )
+  }
+
+  private currentLink(): DaemonLink | undefined {
+    for (const link of this.links.values()) if (link.current) return link
+    return undefined
+  }
+
+  /** This build's daemon socket when it uses its own name. */
+  private ownSocket(): string {
+    return join(this.socketDir, daemonSocketName(this.identity))
+  }
+
+  private refresh(): Promise<DaemonApi> {
+    this.starting ??= this.start().finally(() => {
+      this.starting = null
+    })
+    return this.starting
+  }
+
+  private async startMonitorClients(): Promise<DaemonApi> {
+    await this.ensureClient()
+    for (const link of [...this.links.values()]) {
+      if (this.monitor.has(link.socketPath) || link.retiring) continue
+      if (this.disposed) throw disposedError()
+      const client = new DaemonClient(link.socketPath)
+      await client.connect()
+      if (this.disposed) {
         client.close()
-        throw error
-      })
-      if (running !== PROTOCOL_VERSION) {
-        console.warn(
-          `[pi-lab] the running pty-daemon speaks protocol ${running}, this app speaks protocol ${PROTOCOL_VERSION}: stopping it and starting a new one, its terminals end`,
-        )
-        await this.replaceDaemon(client)
-        client = new DaemonClient(this.socketPath)
-        await client.connect()
+        throw disposedError()
       }
+      this.monitor.add(link.socketPath, client, link.current)
     }
-    if (this.disposed) {
-      client.close()
-      throw new Error("supervisor disposed")
-    }
-    this.client = client
-    client.on("close", (reason) => this.handleClose(reason))
-    return client
+    return this.monitor
   }
 
   /**
-   * Ask an older daemon to exit (or, when it ignores the request, stop it by pid), wait
-   * until its socket stops listening, then spawn a current one.
+   * Adopt every daemon listening in the socket folder (reconnecting dropped
+   * connections, forgetting daemons that stopped), then spawn this build's
+   * daemon when none runs. Cheap when every daemon is connected.
    */
-  private async replaceDaemon(old: DaemonClient): Promise<void> {
-    const timeout = new Promise<never>((_, reject) =>
-      setTimeout(
-        () =>
-          reject(
-            new Error(`old pty-daemon did not confirm shutdown within ${OLD_DAEMON_SHUTDOWN_MS}ms`),
-          ),
-        OLD_DAEMON_SHUTDOWN_MS,
-      ).unref(),
-    )
-    const confirmed = await Promise.race([old.shutdown().then(() => true), timeout]).catch(
+  private async start(): Promise<DaemonApi> {
+    const own = this.ownSocket()
+    // Known daemons too: one that stopped and removed its socket file is forgotten here.
+    const socketPaths = new Set([
+      ...daemonSocketCandidates(this.socketDir, this.pinnedSocket, own),
+      ...this.links.keys(),
+    ])
+    for (const socketPath of socketPaths) {
+      if (this.disposed) throw disposedError()
+      if (this.primary.has(socketPath) || this.links.get(socketPath)?.retiring) continue
+      if (!(await isDaemonListening(socketPath))) {
+        this.forget(socketPath)
+        continue
+      }
+      await this.adopt(socketPath, socketPath === own || socketPath === this.pinnedSocket)
+    }
+    if (this.disposed) throw disposedError()
+    if (!this.currentLink()) {
+      const pinned = this.pinnedSocket
+      const target =
+        pinned !== null && !this.links.has(pinned) && !(await isDaemonListening(pinned))
+          ? pinned
+          : own
+      await this.spawnDaemon(target)
+      await this.adopt(target, true)
+      if (!this.currentLink()) {
+        throw new Error(
+          `the pty-daemon started on ${target} does not report this build's code (${describeDaemon(this.identity)})`,
+        )
+      }
+    }
+    if (this.disposed) throw disposedError()
+    this.startDrainChecks()
+    return this.primary
+  }
+
+  /**
+   * Connect to the daemon on `socketPath` and keep it as this build's daemon
+   * or as one that drains. On this build's socket (`ownPath`) a daemon must
+   * answer within the spawn wait, else the start fails; elsewhere a daemon that
+   * does not answer in time is left running and asked again at the next check.
+   */
+  private async adopt(socketPath: string, ownPath: boolean): Promise<void> {
+    const client = new DaemonClient(socketPath)
+    const connected = await client.connect().then(
+      () => true,
       (error: unknown) => {
-        console.warn(`[pi-lab] ${errorText(error)}; stopping it by pid`)
+        // A daemon of another build that exits right now is not an error of this start.
+        if (ownPath) throw error
+        console.warn(
+          `[pi-lab] could not connect to the pty-daemon on ${socketPath}: ${errorText(error)}`,
+        )
         return false
       },
     )
+    if (!connected) return
+    const answerMs = ownPath ? this.spawnTimeoutMs : OTHER_DAEMON_ANSWER_MS
+    const identity = await withTimeout(
+      client.identity(),
+      answerMs,
+      `pty-daemon on ${socketPath} did not answer within ${answerMs}ms`,
+    ).then(
+      (answer) => answer,
+      (error: unknown) => {
+        // Close this connection, so each failed attempt leaves no socket open.
+        client.close()
+        if (ownPath) throw error
+        console.warn(`[pi-lab] ${errorText(error)}; it keeps running and is asked again later`)
+        return null
+      },
+    )
+    if (identity === null) return
+    if (this.disposed) {
+      client.close()
+      throw disposedError()
+    }
+    const holder = this.currentLink()
+    if (sameDaemon(identity, this.identity) && (!holder || holder.socketPath === socketPath)) {
+      this.addLink({ socketPath, identity, current: true, retiring: false }, client)
+      return
+    }
+    if (identity.protocol < CORE_PROTOCOL_VERSION) {
+      console.warn(
+        `[pi-lab] the pty-daemon on ${socketPath} speaks protocol ${identity.protocol}, older than the core this app keeps (protocol ${CORE_PROTOCOL_VERSION}): stopping it, its terminals end`,
+      )
+      await this.stopOutsideCore(client, socketPath)
+      return
+    }
+    if (!this.links.has(socketPath)) {
+      console.log(
+        `[pi-lab] keeping the pty-daemon on ${socketPath} (${describeDaemon(identity)}) until its sessions end; new sessions start on this build's daemon (${describeDaemon(this.identity)})`,
+      )
+    }
+    this.addLink({ socketPath, identity, current: false, retiring: false }, client)
+  }
+
+  private addLink(link: DaemonLink, client: DaemonClient): void {
+    this.links.set(link.socketPath, link)
+    this.primary.add(link.socketPath, client, link.current)
+  }
+
+  /** A known daemon whose socket no longer listens: it stopped, with its sessions. */
+  private forget(socketPath: string): void {
+    const link = this.links.get(socketPath)
+    if (!link) return
+    this.links.delete(socketPath)
+    this.primary.remove(socketPath)?.close()
+    this.monitor.remove(socketPath)?.close()
+    if (!link.current) {
+      console.warn(
+        `[pi-lab] the old pty-daemon on ${socketPath} (${describeDaemon(link.identity)}) stopped; its sessions ended`,
+      )
+    }
+  }
+
+  /**
+   * Ask a daemon outside the core to exit (or, when it ignores the request,
+   * stop it by pid) and wait until its socket stops listening.
+   */
+  private async stopOutsideCore(old: DaemonClient, socketPath: string): Promise<void> {
+    const confirmed = await withTimeout(
+      old.shutdown().then(() => true),
+      OLD_DAEMON_SHUTDOWN_MS,
+      `old pty-daemon did not confirm shutdown within ${OLD_DAEMON_SHUTDOWN_MS}ms`,
+    ).catch((error: unknown) => {
+      console.warn(`[pi-lab] ${errorText(error)}; stopping it by pid`)
+      return false
+    })
     old.close()
     if (!confirmed) {
-      const stopped = await stopDaemonByPid(this.socketPath, null)
+      const stopped = await stopDaemonByPid(socketPath, null)
       if ("error" in stopped) {
-        throw new Error(`could not stop the old pty-daemon on ${this.socketPath}: ${stopped.error}`)
+        throw new Error(`could not stop the old pty-daemon on ${socketPath}: ${stopped.error}`)
       }
       console.warn(`[pi-lab] stopped old pty-daemon pid ${stopped.pids.join(", ")}`)
     }
     const deadline = Date.now() + this.spawnTimeoutMs
-    while (await isDaemonListening(this.socketPath)) {
+    while (await isDaemonListening(socketPath)) {
       if (Date.now() > deadline) {
         throw new Error(
-          `old pty-daemon still listening on ${this.socketPath} ${this.spawnTimeoutMs}ms after shutdown`,
+          `old pty-daemon still listening on ${socketPath} ${this.spawnTimeoutMs}ms after shutdown`,
         )
       }
       await delay(50)
     }
-    await this.spawnDaemon()
   }
 
-  private async spawnDaemon(): Promise<void> {
+  private async spawnDaemon(socketPath: string): Promise<void> {
     if (!existsSync(this.daemonEntry)) {
       throw new Error(
         `pty-daemon bundle not found at ${this.daemonEntry} — run the desktop build (out/pty-daemon/index.js)`,
       )
     }
-    const plan = planDaemonSpawn(this.daemonEntry, this.socketPath)
+    const plan = planDaemonSpawn(this.daemonEntry, socketPath)
     const child = spawn(plan.command, plan.args, {
       env: plan.env,
       // Detached + unref so the daemon (and its terminals) survive this process
@@ -390,7 +597,7 @@ export class TerminalSupervisor {
     child.unref()
     // Retain the handle for an opt-in reap on dispose (test mode). unref() keeps
     // it from holding the event loop open but does not prevent signalling by pid.
-    this.child = child
+    this.child = { process: child, socketPath }
 
     // Wait for the freshly-spawned daemon to start accepting connections, or for
     // the child to die early. Poll the socket rather than sleep a fixed time.
@@ -400,161 +607,312 @@ export class TerminalSupervisor {
       exited = true
     })
     while (Date.now() < deadline) {
-      if (this.disposed) throw new Error("supervisor disposed")
+      if (this.disposed) throw disposedError()
       if (exited) throw new Error("pty-daemon child exited before it began listening")
-      if (await isDaemonListening(this.socketPath)) return
+      if (await isDaemonListening(socketPath)) return
       await delay(50)
     }
     throw new Error(
-      `pty-daemon did not start listening on ${this.socketPath} within ${this.spawnTimeoutMs}ms`,
+      `pty-daemon did not start listening on ${socketPath} within ${this.spawnTimeoutMs}ms`,
     )
   }
 
   /**
-   * The client's socket closed unexpectedly. Drop it and reconnect with backoff
-   * (re-running adopt-or-spawn each attempt) until we succeed or are disposed.
+   * A connection closed on its own. A daemon told to exit closes it as
+   * expected; otherwise reconnect with backoff (re-running adopt-or-spawn each
+   * attempt) until we succeed or are disposed. Returns whether observers hear
+   * of the close.
    */
-  private handleClose(reason: string | null): void {
-    this.client = null
-    if (this.disposed) return
-    console.warn(`[pi-lab] lost the pty-daemon connection (${closeReason(reason)}); reconnecting`)
-    if (this.reconnecting) return
-    this.reconnecting = true
-    void this.reconnectLoop()
+  private handleClose(socketPath: string, reason: string | null): boolean {
+    if (this.links.get(socketPath)?.retiring) return false
+    if (this.disposed) return true
+    console.warn(
+      `[pi-lab] lost the pty-daemon connection on ${socketPath} (${closeReason(reason)}); reconnecting`,
+    )
+    if (!this.reconnecting) {
+      this.reconnecting = true
+      void this.reconnectLoop()
+    }
+    return true
   }
 
   private async reconnectLoop(): Promise<void> {
     let attempt = 0
-    while (!this.disposed && !this.client) {
+    while (!this.disposed && !this.primaryReady()) {
       const backoff = Math.min(this.reconnectBaseMs * 2 ** attempt, this.reconnectMaxMs)
       await delay(backoff)
       if (this.disposed) break
       attempt += 1
-      try {
-        await this.ensureClient()
-      } catch {
+      await this.ensureClient().catch(() => {
         // Keep retrying; a daemon may not be back yet.
-      }
+      })
     }
     this.reconnecting = false
   }
 
-  private handleMonitorClose(reason: string | null): void {
-    this.monitorClient = null
-    if (this.disposed) return
+  private handleMonitorClose(socketPath: string, reason: string | null): boolean {
+    if (this.links.get(socketPath)?.retiring) return false
+    if (this.disposed) return true
     console.warn(
-      `[pi-lab] lost the pty-daemon connection for activity monitoring (${closeReason(reason)}); reconnecting`,
+      `[pi-lab] lost the pty-daemon connection for activity monitoring on ${socketPath} (${closeReason(reason)}); reconnecting`,
     )
-    if (this.monitorReconnecting) return
-    this.monitorReconnecting = true
-    void this.reconnectMonitorLoop()
+    if (!this.monitorReconnecting) {
+      this.monitorReconnecting = true
+      void this.reconnectMonitorLoop()
+    }
+    return true
   }
 
   private async reconnectMonitorLoop(): Promise<void> {
     let attempt = 0
-    while (!this.disposed && !this.monitorClient) {
+    while (!this.disposed && !(this.primaryReady() && this.monitorReady())) {
       const backoff = Math.min(this.reconnectBaseMs * 2 ** attempt, this.reconnectMaxMs)
       await delay(backoff)
       if (this.disposed) break
       attempt += 1
-      try {
-        await this.ensureMonitorClient()
-      } catch {
+      await this.ensureMonitorClient().catch(() => {
         // The primary reconnect loop may still be restoring the daemon.
-      }
+      })
     }
     this.monitorReconnecting = false
   }
 
-  /** Sessions of a daemon that is already listening; never starts one. */
+  private startDrainChecks(): void {
+    if (this.drainTimer !== null || this.disposed) return
+    this.drainTimer = setInterval(() => {
+      if (this.drainCheck !== null || this.disposed) return
+      this.drainCheck = this.checkDrains()
+        .catch((error: unknown) => {
+          console.warn(`[pi-lab] pty-daemon drain check failed: ${errorText(error)}`)
+        })
+        .finally(() => {
+          this.drainCheck = null
+        })
+    }, this.drainCheckMs)
+    this.drainTimer.unref()
+  }
+
+  private stopDrainChecks(): void {
+    if (this.drainTimer !== null) clearInterval(this.drainTimer)
+    this.drainTimer = null
+  }
+
+  /**
+   * Adopt daemons that are not connected yet (one that did not answer in
+   * time, or whose connection dropped), then tell each draining daemon with no
+   * sessions and no jobs to exit.
+   */
+  private async checkDrains(): Promise<void> {
+    const unconnected = daemonSocketCandidates(this.socketDir, this.pinnedSocket, null).some(
+      (socketPath) =>
+        existsSync(socketPath) &&
+        !this.primary.has(socketPath) &&
+        !this.links.get(socketPath)?.retiring,
+    )
+    if (unconnected) await this.refresh()
+    for (const link of [...this.links.values()]) {
+      if (this.disposed) return
+      if (!link.current && !link.retiring) await this.retireIfIdle(link)
+    }
+  }
+
+  /**
+   * A draining daemon with no sessions (a session counts until the daemon
+   * reaps it, 5 s after its program ends) and no jobs (a finished job counts
+   * until its result is saved and forgotten) is told to exit. Nothing is
+   * stopped on a slow or failed answer; the next check asks again.
+   */
+  private async retireIfIdle(link: DaemonLink): Promise<void> {
+    const client = this.primary.client(link.socketPath)
+    if (!client) return
+    const work = await withTimeout(
+      Promise.all([client.list(), client.listProcesses()]),
+      OTHER_DAEMON_ANSWER_MS,
+      `did not list its sessions and jobs within ${OTHER_DAEMON_ANSWER_MS}ms`,
+    ).catch((error: unknown) => {
+      console.warn(
+        `[pi-lab] old pty-daemon on ${link.socketPath} ${errorText(error)}; asked again later`,
+      )
+      return null
+    })
+    if (work === null || this.disposed || link.retiring) return
+    const [sessions, jobs] = work
+    if (sessions.length > 0 || jobs.length > 0) return
+    link.retiring = true
+    this.monitor.remove(link.socketPath)?.close()
+    // The daemon removes its socket after stopping, then exits; that is the
+    // confirmation, since its reply can be lost when it closes the connection first.
+    const replied = client.shutdown().then(
+      () => "it confirmed",
+      (error: unknown) => `no reply: ${errorText(error)}`,
+    )
+    if (!(await socketCloses(link.socketPath, OTHER_DAEMON_ANSWER_MS))) {
+      console.warn(
+        `[pi-lab] old pty-daemon on ${link.socketPath} still listens ${OTHER_DAEMON_ANSWER_MS}ms after it was told to exit (${await replied}); asked again later`,
+      )
+      link.retiring = false
+      return
+    }
+    this.primary.remove(link.socketPath)?.close()
+    this.links.delete(link.socketPath)
+    console.log(
+      `[pi-lab] the old pty-daemon on ${link.socketPath} (${describeDaemon(link.identity)}) has no sessions or jobs left and exits`,
+    )
+  }
+
+  /** Whether any daemon listens in the socket folder; never starts one. */
+  private async anyDaemonListening(): Promise<boolean> {
+    for (const socketPath of daemonSocketCandidates(this.socketDir, this.pinnedSocket, null)) {
+      if (await isDaemonListening(socketPath)) return true
+    }
+    return false
+  }
+
+  /**
+   * Whether a session runs: "alive", "gone", or "unknown" while a daemon that
+   * may hold it does not answer. Never starts a daemon when none runs (then
+   * "gone"). For callers that must not act on a session that may still run,
+   * such as an agent resume.
+   */
+  async sessionState(sessionId: string): Promise<"alive" | "gone" | "unknown"> {
+    if (!this.primaryReady() && !(await this.anyDaemonListening())) return "gone"
+    await this.ensureClient()
+    return this.primary.sessionState(sessionId)
+  }
+
+  /** Sessions of every running daemon; never starts one when none runs. */
   async listSessionsIfRunning(): Promise<SessionInfo[]> {
-    if (!this.client && !(await isDaemonListening(this.socketPath))) return []
+    if (!this.primaryReady() && !(await this.anyDaemonListening())) return []
     return (await this.ensureClient()).list()
   }
 
   /**
-   * The code fingerprint the running daemon reports (null from a daemon built
-   * before fingerprints), or null when no daemon is listening; never starts one.
-   * A daemon whose fingerprint differs from this build's is kept: only a
-   * protocol mismatch replaces it.
+   * The code fingerprint of this build's running daemon (the one new sessions
+   * start on), or null when no daemon runs; never starts one when none runs.
    */
   async runningDaemon(): Promise<{ fingerprint: string | null } | null> {
-    if (!this.client && !(await isDaemonListening(this.socketPath))) return null
-    return { fingerprint: (await (await this.ensureClient()).identity()).fingerprint }
+    if (!this.primaryReady() && !(await this.anyDaemonListening())) return null
+    await this.ensureClient()
+    const current = this.currentLink()
+    if (!current) throw new Error("no pty-daemon of this build is connected")
+    return { fingerprint: current.identity.fingerprint }
   }
 
   /**
-   * Explicit Quit: ask the daemon (spawned or adopted) to stop every session and
-   * job and exit, then tear down the supervisor without reconnecting. A daemon
-   * this app spawned that is not listening yet is stopped by pid. It never
-   * throws and never waits past `timeoutMs`: on a missing or late confirmation it
-   * warns, sends SIGTERM to the daemon pid when known, and returns so quit goes on.
+   * Every running daemon with its protocol, fingerprint, live session count
+   * and state, this build's first (not one told to exit); never starts one
+   * when none runs.
+   */
+  async listDaemons(): Promise<RunningDaemon[]> {
+    if (!this.primaryReady() && !(await this.anyDaemonListening())) return []
+    await this.ensureClient()
+    const links = [...this.links.values()]
+      .filter((link) => !link.retiring)
+      .sort((a, b) => Number(b.current) - Number(a.current))
+    // Bounded per daemon: one that does not answer is reported as last seen.
+    await this.primary.list()
+    return Promise.all(
+      links.map(async (link) => {
+        const sessions = this.primary.lastSeen(link.socketPath)
+        return {
+          socketPath: link.socketPath,
+          protocol: link.identity.protocol,
+          fingerprint: link.identity.fingerprint,
+          sessions: sessions.filter((session) => session.alive).length,
+          state: link.current ? ("current" as const) : ("draining" as const),
+        }
+      }),
+    )
+  }
+
+  /**
+   * Explicit Quit: ask every daemon (spawned or adopted, current or draining)
+   * to stop every session and job and exit, then tear down the supervisor
+   * without reconnecting. A daemon this app spawned that is not listening yet
+   * is stopped by pid. It never throws and never waits past `timeoutMs`: on a
+   * missing or late confirmation it warns, stops that daemon by pid when it can
+   * find it, and returns so quit goes on.
    */
   async shutdownDaemon(timeoutMs: number, warn: (message: string) => void): Promise<void> {
     // Set first so the daemon closing our connections does not trigger a reconnect.
     this.disposed = true
+    this.stopDrainChecks()
+    const child = this.child
+    const childPid = child?.process.pid ?? null
+    const targets = new Set(this.links.keys())
+    for (const socketPath of daemonSocketCandidates(this.socketDir, this.pinnedSocket, null)) {
+      if (!targets.has(socketPath) && (await isDaemonListening(socketPath))) targets.add(socketPath)
+    }
+    const stops = [...targets].map((socketPath) =>
+      this.shutdownOne(
+        socketPath,
+        child !== null && child.socketPath === socketPath ? childPid : null,
+        timeoutMs,
+        warn,
+      ),
+    )
+    // A daemon this app spawned but that is not listening yet cannot be asked: stop it by pid.
+    if (child !== null && childPid !== null && !targets.has(child.socketPath)) {
+      stops.push(terminateProcess(childPid, 1_000))
+    }
+    await Promise.all(stops)
+    this.dispose()
+  }
+
+  /** Ask the daemon on `socketPath` to exit; see {@link shutdownDaemon}. */
+  private async shutdownOne(
+    socketPath: string,
+    knownPid: number | null,
+    timeoutMs: number,
+    warn: (message: string) => void,
+  ): Promise<void> {
     const deadline = Date.now() + timeoutMs
-    let pid = this.child?.pid ?? null
-    let client = this.client
+    let pid = knownPid
+    let client = this.primary.client(socketPath) ?? null
     const shutdown = (async () => {
       if (!client) {
-        if (!(await isDaemonListening(this.socketPath))) {
-          // A daemon this app spawned but that is not listening yet cannot be asked: stop it by pid.
-          if (pid !== null) await terminateProcess(pid, 1_000)
-          return
-        }
-        client = new DaemonClient(this.socketPath)
+        client = new DaemonClient(socketPath)
         await client.connect()
       }
       pid = (await client.shutdown()).pid
       // The daemon removes its socket after stopping sessions, then exits.
-      while (await isDaemonListening(this.socketPath)) {
+      while (await isDaemonListening(socketPath)) {
         if (Date.now() >= deadline) throw new Error("its socket is still listening")
         await delay(25)
       }
     })()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error(`no reply within ${timeoutMs}ms`)), timeoutMs)
-    })
-    await Promise.race([shutdown, timeout])
-      .catch(async (error: unknown) => {
-        const reason = `[pi-lab] pty-daemon did not confirm shutdown (${errorText(error)})`
-        // An adopted daemon from an earlier build ignores `shutdown` and its pid is unknown:
+    await withTimeout(shutdown, timeoutMs, `no reply within ${timeoutMs}ms`).catch(
+      async (error: unknown) => {
+        const reason = `[pi-lab] pty-daemon on ${socketPath} did not confirm shutdown (${errorText(error)})`
+        // An adopted daemon from an earlier build may ignore `shutdown` and its pid is unknown:
         // stopDaemonByPid finds it by its command line, which names our entry and this socket.
-        await stopDaemonByPid(this.socketPath, pid).then(
+        await stopDaemonByPid(socketPath, pid).then(
           (stopped) =>
             warn(
               "error" in stopped
                 ? `${reason}; ${stopped.error}, so it may still be running`
                 : `${reason}; stopped pid ${stopped.pids.join(", ")} with SIGTERM, then SIGKILL`,
             ),
-          (error: unknown) => warn(`${reason}; could not stop pty-daemon: ${errorText(error)}`),
+          (stopError: unknown) =>
+            warn(`${reason}; could not stop pty-daemon: ${errorText(stopError)}`),
         )
-      })
-      .finally(() => clearTimeout(timer))
+      },
+    )
     client?.close()
-    this.dispose()
-  }
-
-  /** The socket this supervisor uses (for diagnostics/tests). */
-  getSocketPath(): string {
-    return this.socketPath
   }
 
   /**
-   * Tear down the *supervisor*. By default we close our client but deliberately
-   * leave the detached daemon running so sessions survive the app quitting —
+   * Tear down the *supervisor*. By default we close our clients but deliberately
+   * leave the detached daemons running so sessions survive the app quitting —
    * that is the entire reason the daemon is a separate process. When
    * {@link reapDaemonOnDispose} is set (test mode), we also reap the daemon we
    * spawned so it cannot outlive the app.
    */
   dispose(): void {
     this.disposed = true
-    this.client?.close()
-    this.client = null
-    this.monitorClient?.close()
-    this.monitorClient = null
+    this.stopDrainChecks()
+    this.primary.closeAll()
+    this.monitor.closeAll()
     if (this.reapDaemonOnDispose) {
       this.reapDaemon()
     }
@@ -565,10 +923,10 @@ export class TerminalSupervisor {
    * shutdown handler — which SIGKILLs every PTY child and unlinks the socket —
    * before exiting; SIGKILLing the daemon directly would orphan those children
    * (each node-pty shell is its own session leader, so a group kill wouldn't
-   * cascade). No-op when we adopted an existing daemon (no child handle).
+   * cascade). No-op when we adopted every daemon (no child handle).
    */
   private reapDaemon(): void {
-    const pid = this.child?.pid
+    const pid = this.child?.process.pid
     this.child = null
     if (pid === undefined) return
     try {

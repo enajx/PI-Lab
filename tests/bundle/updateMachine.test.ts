@@ -33,7 +33,8 @@ let v2: BuiltBundle
 beforeAll(async () => {
   root = await tempDir("pi-um-")
   v1 = buildBundle("0.0.1-updatetest", root)
-  v2 = repackBundle(v1, "0.0.2-updatetest", `${v1.build.slice(0, 15)}2`, root, null)
+  // A last character that is not a hex digit, so the build always differs from v1's.
+  v2 = repackBundle(v1, "0.0.2-updatetest", `${v1.build.slice(0, 15)}x`, root, null)
   sshd = await startSshTestServer("127.0.0.1")
 })
 
