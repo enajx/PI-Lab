@@ -173,7 +173,8 @@ function newMonitor(
     notifications: h.notificationService,
     scheduler: systemActivityScheduler,
     logger: { warn: () => {} },
-    missingSession: (sessionId) => classifyMissingAgent(h.db, sessionId, sessionState),
+    missingSession: (sessionId) =>
+      classifyMissingAgent(h.db, sessionId, sessionState, h.context.bootId),
     onReconciled,
   })
   return {
@@ -424,6 +425,22 @@ describe("restart at server start", { timeout: 30_000 }, () => {
       outcome: "none",
     })
     expect(await liveSessions()).toEqual([])
+  })
+
+  test("a session from another boot counts as gone even when a daemon with the same socket file runs", async () => {
+    const started = await startClaude()
+    await launched(started.sessionId)
+    h.activityMonitor.dispose()
+    await h.client.kill(started.sessionId, "SIGKILL")
+    await waitFor(async () => (await liveSessions()).length === 0)
+    // It ran in the boot before this one: its daemon cannot be the one that runs now.
+    h.db
+      .update(agentSessions)
+      .set({ bootId: "previous-boot" })
+      .where(eq(agentSessions.sessionId, started.sessionId))
+      .run()
+    await serverStart(async () => [])
+    expect(row(started.sessionId)?.endReason).toBe("gone")
   })
 
   test("while a daemon does not answer, a session is neither gone nor started; its tab waits", async () => {

@@ -195,7 +195,12 @@ export class ServerRuntime {
       registry: this.activityRegistry,
       getMonitorClient: () => this.terminalSupervisor.ensureMonitorClient(),
       missingSession: (sessionId) =>
-        classifyMissingAgent(getDb(), sessionId, (id) => this.terminalSupervisor.sessionState(id)),
+        classifyMissingAgent(
+          getDb(),
+          sessionId,
+          (id) => this.terminalSupervisor.sessionState(id),
+          this.bootId,
+        ),
       // After each reconcile (at start, and after a reconnect when a daemon
       // crashed): restart the agents found gone. Not awaited: restarts wait on
       // agent launches, which wait on the start recovery. Candidates are known

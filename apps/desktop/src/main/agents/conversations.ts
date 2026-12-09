@@ -37,20 +37,23 @@ export function recordLaunch(
  * - `ended`: the daemon that started it still runs, so the process ended while
  *   no server watched; it is not started again;
  * - `gone`: that daemon is gone too (crash, reboot); it may be restarted.
- * Sessions from before daemons were recorded count as `gone`.
+ * Sessions from another boot, or from before daemons were recorded, count as `gone`.
  */
 export async function classifyMissingAgent(
   db: PiLabDatabase,
   sessionId: string,
   sessionState: (sessionId: string) => Promise<"alive" | "gone" | "unknown">,
+  bootId: string | null,
 ): Promise<"gone" | "ended" | "unknown"> {
   if ((await sessionState(sessionId)) !== "gone") return "unknown"
-  const instance = db
-    .select({ daemonInstance: agentSessions.daemonInstance })
+  const row = db
+    .select({ daemonInstance: agentSessions.daemonInstance, bootId: agentSessions.bootId })
     .from(agentSessions)
     .where(eq(agentSessions.sessionId, sessionId))
-    .get()?.daemonInstance
-  if (instance && (await daemonInstanceRunning(instance))) return "ended"
+    .get()
+  // Started in another boot: its daemon cannot be the one running now.
+  if (row?.bootId && bootId && row.bootId !== bootId) return "gone"
+  if (row?.daemonInstance && (await daemonInstanceRunning(row.daemonInstance))) return "ended"
   return "gone"
 }
 
