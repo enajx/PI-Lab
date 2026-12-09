@@ -167,7 +167,7 @@ test("Nothing picked counts as Subscription: key variables from the shell are re
   expect(claude).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN")
 })
 
-test("API key from my shell: the shell's variables pass through unchanged", async () => {
+test("Use my shell's settings: the shell's variables pass through unchanged", async () => {
   await h.caller.settings.updateAgents({
     launchDefaults: { "claude-code": { authMethod: "shell-key" } },
   })
@@ -177,15 +177,16 @@ test("API key from my shell: the shell's variables pass through unchanged", asyn
   })
 })
 
-test("API key from my shell with no key in the shell: the launch fails with a clear message", async () => {
+test("Use my shell's settings with no key in the shell: the launch fails with a clear message", async () => {
   await h.caller.settings.updateAgents({
     launchDefaults: { gemini: { authMethod: "shell-key" } },
   })
   delete process.env.GEMINI_API_KEY
   delete process.env.GOOGLE_API_KEY
+  delete process.env.GOOGLE_GENAI_USE_VERTEXAI
   await expect(
     h.caller.sessions.start({ origin: "project", projectId, agentId: "gemini" }),
-  ).rejects.toThrow(/API key from your shell.*GEMINI_API_KEY/)
+  ).rejects.toThrow(/none of these variables.*GEMINI_API_KEY/s)
 })
 
 test("Shell key warning: lists variable names for an agent on Subscription, until dismissed or switched", async () => {

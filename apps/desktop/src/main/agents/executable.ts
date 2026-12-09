@@ -60,6 +60,12 @@ export const liveAgentLaunchEnvironment: AgentLaunchEnvironmentResolver = () => 
   return loginEnvironment
 }
 
+/** Read the login shell again, replacing the cached environment, and return the new one. */
+export const refreshLiveAgentLaunchEnvironment: AgentLaunchEnvironmentResolver = () => {
+  loginEnvironment = null
+  return liveAgentLaunchEnvironment()
+}
+
 /**
  * Resolve the exact executable the PTY will spawn against the Electron main
  * process environment inherited by the terminal daemon.

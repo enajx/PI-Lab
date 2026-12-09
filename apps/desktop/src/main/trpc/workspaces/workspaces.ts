@@ -407,12 +407,12 @@ export const workspacesRouter = router({
           message: `${agent.label} is not available at ${candidate || "(no executable configured)"}. Configure its executable path in Settings → Agents & worktrees.`,
         })
       }
-      const auth = apiKeyLaunchEnvironment(
+      const auth = await apiKeyLaunchEnvironment(
         ctx.db,
         ctx.credentialCipher,
         agent,
         getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id]?.authMethod,
-        await ctx.getAgentLaunchEnvironment(),
+        ctx,
       )
 
       const session = await withAgentLaunchGuard({

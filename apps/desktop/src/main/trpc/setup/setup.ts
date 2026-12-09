@@ -158,10 +158,11 @@ export const setupRouter = router({
   zotero: publicProcedure.query(({ ctx }) => checkZotero(ctx)),
   /**
    * Agents on Subscription whose login shell has key or routing variables that
-   * Subscription removes, not dismissed. Names only, never values.
+   * Subscription removes, not dismissed. Names only, never values. Reads the
+   * login shell again, so a key added to or removed from the startup file shows.
    */
   shellKeyWarnings: publicProcedure.query(async ({ ctx }) => {
-    const shellEnvironment = await ctx.getAgentLaunchEnvironment()
+    const shellEnvironment = await ctx.refreshAgentLaunchEnvironment()
     const launchDefaults = getAgentSettingsOrDefaults(ctx.db).launchDefaults
     return ctx.agentCatalog.flatMap((agent) => {
       const settings = launchDefaults[agent.id]

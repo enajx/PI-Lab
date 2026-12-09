@@ -67,7 +67,7 @@ function ShellKeyBanner({
             update.mutate({ launchDefaults: { [agentId]: { authMethod: "shell-key" } } })
           }
         >
-          {t("Use my shell's key")}
+          {t("Use my shell's settings")}
         </Button>
         <Button
           type="button"
@@ -99,7 +99,10 @@ export function ShellKeyWarning({
   agentLabel: string
 }) {
   const trpc = useTRPC()
-  const warnings = useQuery(trpc.setup.shellKeyWarnings.queryOptions())
+  const warnings = useQuery(
+    // The server reads the login shell again on each call, so opening Settings or the wizard shows the current state.
+    trpc.setup.shellKeyWarnings.queryOptions(undefined, { staleTime: 0, refetchOnMount: "always" }),
+  )
   const entry = warnings.data?.find((warning) => warning.agentId === agentId)
   if (!entry) return null
   return (

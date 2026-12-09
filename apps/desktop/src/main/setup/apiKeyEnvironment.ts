@@ -2,6 +2,7 @@ import { agentCredentials, type PiLabDatabase } from "@pi-lab/local-db"
 import type { AgentAuthMethod } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
+import type { AppContext } from "../trpc/context"
 import type { CredentialCipher } from "./credentials"
 
 /** Environment variables each provider CLI reads its API key from. */
@@ -41,13 +42,6 @@ const CREDENTIAL_VARIABLES: Readonly<Record<string, readonly string[]>> = {
   ],
 }
 
-/** The key and token variables only (not routing): what "API key from my shell" needs at least one of. */
-const SHELL_KEY_VARIABLES: Readonly<Record<string, readonly string[]>> = {
-  "claude-code": ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"],
-  codex: ["CODEX_API_KEY", "OPENAI_API_KEY"],
-  gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
-}
-
 /**
  * Names (never values) of the provider's key and routing variables that are set
  * in `shellEnvironment`, which Subscription would remove.
@@ -81,23 +75,29 @@ export function applyAuthEnvironment(
  * or nothing picked, the provider's key and token variables are
  * removed, so keys exported in the user's shell cannot take over the billing.
  * With "shell-key" the shell's variables pass through, and the launch fails if
- * the shell has no key for the provider. Picking "api-key" without a saved key fails
+ * the login shell, read again, sets none of the provider's key or routing variables. Picking "api-key" without a saved key fails
  * the launch instead of silently using the subscription.
  */
-export function apiKeyLaunchEnvironment(
+export async function apiKeyLaunchEnvironment(
   db: PiLabDatabase,
   cipher: CredentialCipher,
   agent: { id: string; label: string },
   authMethod: AgentAuthMethod | undefined,
-  shellEnvironment: Readonly<Record<string, string | undefined>>,
-): AuthEnvironment {
+  shell: Pick<AppContext, "getAgentLaunchEnvironment" | "refreshAgentLaunchEnvironment">,
+): Promise<AuthEnvironment> {
   if (authMethod === "shell-key") {
-    const keyNames = SHELL_KEY_VARIABLES[agent.id] ?? []
-    if (!keyNames.some((name) => shellEnvironment[name])) {
-      throw new TRPCError({
-        code: "PRECONDITION_FAILED",
-        message: `${agent.label} is set to use the API key from your shell, but your login shell has none of ${keyNames.join(", ")}. Export one in your shell startup file, or switch it to Subscription.`,
-      })
+    // The cached login shell may be older than the user's last edit of their
+    // startup file, so it is read again before failing.
+    const cached = await shell.getAgentLaunchEnvironment()
+    if (shellCredentialVariables(agent.id, cached).length === 0) {
+      const names = CREDENTIAL_VARIABLES[agent.id] ?? []
+      const current = await shell.refreshAgentLaunchEnvironment()
+      if (shellCredentialVariables(agent.id, current).length === 0) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: `${agent.label} is set to use your shell's settings, but your login shell sets none of these variables: ${names.join(", ")}. Export them in your shell startup file, or switch it to Subscription.`,
+        })
+      }
     }
     return { set: {}, unset: [] }
   }

@@ -1031,14 +1031,14 @@ function AgentLaunchDefaultsField({
               ? "New agents use the API key saved in PI Lab."
               : "Save an API key below; agents cannot start until one is saved."
             : authMethod === "shell-key"
-              ? "New agents use the key your login shell sets; PI Lab stores nothing."
+              ? "New agents use the key and routing variables your login shell sets; PI Lab stores nothing."
               : "New agents use the CLI's own login (your subscription)."
         }
         value={authMethod}
         options={[
           { value: "subscription", label: "Subscription" },
           { value: "api-key", label: "API key" },
-          { value: "shell-key", label: "API key from my shell" },
+          { value: "shell-key", label: "Use my shell's settings" },
         ]}
         onChange={(value) => onSave({ authMethod: value as AgentAuthMethod })}
       />

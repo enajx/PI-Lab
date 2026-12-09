@@ -671,7 +671,7 @@ function HarnessCard({
                 {usesApiKey
                   ? t("API key")
                   : usesShellKey
-                    ? t("API key from my shell")
+                    ? t("Use my shell's settings")
                     : signedIn
                       ? t("Detected")
                       : harness.state === "missing"
@@ -709,7 +709,7 @@ function HarnessCard({
                 ? t("Subscription")
                 : method === "api-key"
                   ? t("API key")
-                  : t("From my shell")}
+                  : t("Shell settings")}
             </button>
           ))}
         </fieldset>

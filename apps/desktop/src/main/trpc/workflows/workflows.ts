@@ -417,12 +417,12 @@ async function executeWorkflow(
   startStream(stream, `${command} ${shownArgs}`)
 
   const launchEnvironment = await ctx.getAgentLaunchEnvironment()
-  const auth = apiKeyLaunchEnvironment(
+  const auth = await apiKeyLaunchEnvironment(
     ctx.db,
     ctx.credentialCipher,
     agent,
     getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id]?.authMethod,
-    await ctx.getAgentLaunchEnvironment(),
+    ctx,
   )
   const started = await ctx.runNonInteractiveProcess({
     metadata: {

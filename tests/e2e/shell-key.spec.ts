@@ -101,7 +101,7 @@ async function seenEnv(): Promise<string> {
   return text
 }
 
-test("setup wizard: warning names the variables, 'Use my shell's key' and 'Don't show again' work", async () => {
+test("setup wizard: warning names the variables, 'Use my shell's settings' and 'Don't show again' work", async () => {
   test.setTimeout(120_000)
   const zdot = await loginShellWith([
     "export ANTHROPIC_API_KEY=fake-shell-anthropic",
@@ -139,7 +139,7 @@ test("setup wizard: warning names the variables, 'Use my shell's key' and 'Don't
   )
 })
 
-test("Settings and agent start: warning in both, the agent starts without the key, then with it after 'Use my shell's key'", async () => {
+test("Settings and agent start: warning in both, the agent starts without the key, then with it after 'Use my shell's settings'", async () => {
   test.setTimeout(180_000)
   const zdot = await loginShellWith([
     "export ANTHROPIC_API_KEY=fake-shell-anthropic",
@@ -177,7 +177,7 @@ test("Settings and agent start: warning in both, the agent starts without the ke
   expect(subscriptionEnv).not.toContain("ANTHROPIC_API_KEY")
   expect(subscriptionEnv).toContain("PI_LAB_TEST_MODE=1")
 
-  // "Use my shell's key" switches the agent; the next one starts with the key.
+  // "Use my shell's settings" switches the agent; the next one starts with the key.
   await window.getByTestId("central-shell-key-notice-use").click()
   await expect(notice).toHaveCount(0)
   await window.getByTestId("central-new-agent").click()
@@ -199,7 +199,7 @@ test("Settings and agent start: warning in both, the agent starts without the ke
   close()
 })
 
-test("API key from my shell with no key in the login shell: the launch fails with a clear message", async () => {
+test("Use my shell's settings with nothing set in the login shell: the launch fails with a clear message", async () => {
   test.setTimeout(120_000)
   const zdot = await loginShellWith(["export VERIFY_LOGIN_SHELL=1"])
   const script = await fakeAgent()
@@ -213,9 +213,68 @@ test("API key from my shell with no key in the login shell: the launch fails wit
   })
   await window.getByTestId("project-item").click()
   await window.getByTestId("central-new-agent").click()
-  await expect(window.getByTestId("central-error")).toContainText("API key from your shell", {
+  await expect(window.getByTestId("central-error")).toContainText("your shell's settings", {
     timeout: 30_000,
   })
   expect(existsSync(join(dataDir, "ENV_SEEN.txt"))).toBe(false)
+  close()
+})
+
+test("Use my shell's settings: a Bedrock-only shell works, and a variable added to the startup file later is picked up", async () => {
+  test.setTimeout(180_000)
+  const zdot = await loginShellWith(["export CLAUDE_CODE_USE_BEDROCK=1", "export AWS_PROFILE=fake"])
+  const script = await fakeAgent()
+  app = await launch(zdot, false)
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  const { client, close } = connectServer(dataDir)
+  await client.settings.updateAgents.mutate({
+    executableOverrides: { "claude-code": script },
+    launchDefaults: { "claude-code": { authMethod: "shell-key" } },
+  })
+
+  // (a) Only routing variables in the shell: the launch works and passes them through.
+  await window.getByTestId("project-item").click()
+  await window.getByTestId("central-new-agent").click()
+  const bedrockEnv = await seenEnv()
+  expect(bedrockEnv).toContain("CLAUDE_CODE_USE_BEDROCK=1")
+  expect(bedrockEnv).not.toContain("ANTHROPIC_API_KEY")
+
+  // (b) A key is added to the startup file while the app runs. On Subscription the
+  // Settings warning shows it when Settings is opened again, with no restart.
+  await client.settings.updateAgents.mutate({
+    launchDefaults: { "claude-code": { authMethod: "subscription" } },
+  })
+  await window.getByTestId("nav-settings").click()
+  await window.getByTestId("settings-nav-agents").click()
+  await expect(window.getByTestId("settings-shell-key-warning-claude-code")).toContainText(
+    "CLAUDE_CODE_USE_BEDROCK",
+    { timeout: 30_000 },
+  )
+  await expect(window.getByTestId("settings-shell-key-warning-claude-code")).not.toContainText(
+    "ANTHROPIC_API_KEY",
+  )
+  await window.getByTestId("settings-back").click()
+  await writeFile(
+    join(zdot, ".zshenv"),
+    "export CLAUDE_CODE_USE_BEDROCK=1\nexport ANTHROPIC_API_KEY=fake-added-later\n",
+  )
+  await window.getByTestId("nav-settings").click()
+  await window.getByTestId("settings-nav-agents").click()
+  await expect(window.getByTestId("settings-shell-key-warning-claude-code")).toContainText(
+    "ANTHROPIC_API_KEY",
+    { timeout: 30_000 },
+  )
+
+  // The shell choice with only the new key (Bedrock removed from the file): the
+  // next launch reads the shell and has the key. First remove everything, so the
+  // cache is stale in the other direction too.
+  await client.settings.updateAgents.mutate({
+    launchDefaults: { "claude-code": { authMethod: "shell-key" } },
+  })
+  await window.getByTestId("settings-back").click()
+  await window.getByTestId("central-new-agent").click()
+  const laterEnv = await seenEnv()
+  expect(laterEnv).toContain("ANTHROPIC_API_KEY=fake-added-later")
   close()
 })

@@ -337,12 +337,12 @@ export const planningProcedures = {
         code: "PRECONDITION_FAILED",
         message: `${agent.label} is not available`,
       })
-    const auth = apiKeyLaunchEnvironment(
+    const auth = await apiKeyLaunchEnvironment(
       ctx.db,
       ctx.credentialCipher,
       agent,
       getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id]?.authMethod,
-      await ctx.getAgentLaunchEnvironment(),
+      ctx,
     )
     const env = applyAuthEnvironment(
       { ...(await ctx.getAgentLaunchEnvironment()), ...agent.env },

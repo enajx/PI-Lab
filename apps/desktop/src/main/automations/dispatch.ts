@@ -142,12 +142,12 @@ async function dispatchNonInteractiveAutomation(
       )
     }
 
-    const auth = apiKeyLaunchEnvironment(
+    const auth = await apiKeyLaunchEnvironment(
       ctx.db,
       ctx.credentialCipher,
       agent,
       getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id]?.authMethod,
-      await ctx.getAgentLaunchEnvironment(),
+      ctx,
     )
 
     const gitAvailable = await isGitRepo(project.repoPath)

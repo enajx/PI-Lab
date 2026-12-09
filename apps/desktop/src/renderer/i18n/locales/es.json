@@ -1601,11 +1601,10 @@
   "What the New session shortcut opens": "Qué abre el atajo Nueva sesión",
   "Chat agent (not available yet)": "Agente de chat (aún no disponible)",
   "Terminal agent": "Agente de terminal",
-  "New agents use the key your login shell sets; PI Lab stores nothing.": "Los agentes nuevos usan la clave que define tu shell de inicio de sesión; PI Lab no guarda nada.",
-  "API key from my shell": "Clave API de mi shell",
-  "From my shell": "De mi shell",
   "is on Subscription, but your login shell sets": "está en Suscripción, pero tu shell de inicio de sesión define",
   "Subscription does not pass them to the agent.": "La Suscripción no se los pasa al agente.",
-  "Use my shell's key": "Usar la clave de mi shell",
-  "Don't show again": "No volver a mostrar"
+  "Don't show again": "No volver a mostrar",
+  "Use my shell's settings": "Usar la configuración de mi shell",
+  "Shell settings": "Config. del shell",
+  "New agents use the key and routing variables your login shell sets; PI Lab stores nothing.": "Los agentes nuevos usan la clave y las variables de enrutamiento que define tu shell de inicio de sesión; PI Lab no guarda nada."
 }
