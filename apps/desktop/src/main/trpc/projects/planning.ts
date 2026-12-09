@@ -342,6 +342,7 @@ export const planningProcedures = {
       ctx.credentialCipher,
       agent,
       getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id]?.authMethod,
+      await ctx.getAgentLaunchEnvironment(),
     )
     const env = applyAuthEnvironment(
       { ...(await ctx.getAgentLaunchEnvironment()), ...agent.env },

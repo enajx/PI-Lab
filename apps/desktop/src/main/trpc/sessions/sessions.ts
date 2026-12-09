@@ -25,7 +25,7 @@ import {
 import type { ProjectAgentRow } from "../../../shared/projectAgents"
 import { readProjectAgentConfig } from "../../agents/projectConfig"
 import { isGitRepo } from "../../git"
-import { apiKeyLaunchEnvironment } from "../../setup/apiKeyEnvironment"
+import { apiKeyLaunchEnvironment, shellCredentialVariables } from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
 import { effectiveAnalysisFormat } from "../science/analysis/format"
@@ -98,6 +98,12 @@ export interface StartSessionResult {
    * that cannot be given the paper folder; null when there is none.
    */
   warning: string | null
+  /**
+   * Names (never values) of the key and routing variables from the login shell
+   * that were removed because the agent is on Subscription and the warning is
+   * not dismissed; null when there are none.
+   */
+  shellKeyWarning: string[] | null
 }
 
 /**
@@ -256,6 +262,7 @@ export async function startAgentSession(
     ctx.credentialCipher,
     agent,
     agentSettings.launchDefaults[agent.id]?.authMethod,
+    await ctx.getAgentLaunchEnvironment(),
   )
 
   return withAgentLaunchGuard({
@@ -336,7 +343,19 @@ export async function startAgentSession(
         .where(eq(workspaces.id, workspace.id))
         .run()
 
-      return { sessionId: session.id, workspaceId: workspace.id, kind, warning }
+      const launchSettings = agentSettings.launchDefaults[agent.id]
+      const removed =
+        (launchSettings?.authMethod ?? "subscription") === "subscription" &&
+        !launchSettings?.shellKeyWarningDismissed
+          ? shellCredentialVariables(agent.id, launchEnvironment)
+          : []
+      return {
+        sessionId: session.id,
+        workspaceId: workspace.id,
+        kind,
+        warning,
+        shellKeyWarning: removed.length > 0 ? removed : null,
+      }
     },
   })
 }

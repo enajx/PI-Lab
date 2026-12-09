@@ -509,6 +509,8 @@ export const startSessionResultSchema = z.strictObject({
   kind: z.enum(["branch", "worktree"]),
   /** Shown to the user after a start that worked with a limit; null when there is none. */
   warning: z.string().nullable(),
+  /** Names (never values) of shell key variables removed on a Subscription start; null when none. */
+  shellKeyWarning: z.array(z.string()).nullable(),
 })
 
 // ---------------------------------------------------------------------------

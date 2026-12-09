@@ -147,6 +147,7 @@ async function dispatchNonInteractiveAutomation(
       ctx.credentialCipher,
       agent,
       getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id]?.authMethod,
+      await ctx.getAgentLaunchEnvironment(),
     )
 
     const gitAvailable = await isGitRepo(project.repoPath)

@@ -422,6 +422,7 @@ async function executeWorkflow(
     ctx.credentialCipher,
     agent,
     getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id]?.authMethod,
+    await ctx.getAgentLaunchEnvironment(),
   )
   const started = await ctx.runNonInteractiveProcess({
     metadata: {

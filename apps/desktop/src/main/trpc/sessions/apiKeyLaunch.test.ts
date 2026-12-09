@@ -154,9 +154,58 @@ test("Subscription picked: key and token variables from the shell are removed fr
     expect(gemini).not.toHaveProperty(name)
 })
 
-test("Nothing picked: the shell's variables pass through unchanged", async () => {
+test("Nothing picked counts as Subscription: key variables from the shell are removed", async () => {
+  const claude = (await launchAndReadKeys("claude-code")).shell
+  expect(claude).not.toHaveProperty("ANTHROPIC_API_KEY")
+  expect(claude).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN")
+})
+
+test("API key from my shell: the shell's variables pass through unchanged", async () => {
+  await h.caller.settings.updateAgents({
+    launchDefaults: { "claude-code": { authMethod: "shell-key" } },
+  })
   expect((await launchAndReadKeys("claude-code")).shell).toMatchObject({
     ANTHROPIC_API_KEY: "shell-anthropic",
-    CLAUDE_CODE_OAUTH_TOKEN: "shell-oauth-token",
+    ANTHROPIC_BASE_URL: "http://shell-proxy",
   })
+})
+
+test("API key from my shell with no key in the shell: the launch fails with a clear message", async () => {
+  await h.caller.settings.updateAgents({
+    launchDefaults: { gemini: { authMethod: "shell-key" } },
+  })
+  delete process.env.GEMINI_API_KEY
+  delete process.env.GOOGLE_API_KEY
+  await expect(
+    h.caller.sessions.start({ origin: "project", projectId, agentId: "gemini" }),
+  ).rejects.toThrow(/API key from your shell.*GEMINI_API_KEY/)
+})
+
+test("Shell key warning: lists variable names for an agent on Subscription, until dismissed or switched", async () => {
+  const warnings = async () => h.caller.setup.shellKeyWarnings()
+  const claude = (await warnings()).find((w) => w.agentId === "claude-code")
+  expect(claude?.variables).toEqual(
+    expect.arrayContaining(["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"]),
+  )
+  expect(JSON.stringify(await warnings())).not.toContain("shell-anthropic")
+
+  await h.caller.settings.updateAgents({
+    launchDefaults: { "claude-code": { shellKeyWarningDismissed: true } },
+  })
+  expect((await warnings()).find((w) => w.agentId === "claude-code")).toBeUndefined()
+
+  await h.caller.settings.updateAgents({
+    launchDefaults: { codex: { authMethod: "shell-key" } },
+  })
+  expect((await warnings()).find((w) => w.agentId === "codex")).toBeUndefined()
+})
+
+test("Starting an agent on Subscription reports the shell variables it removed", async () => {
+  const started = await h.caller.sessions.start({
+    origin: "project",
+    projectId,
+    agentId: "claude-code",
+  })
+  expect(started.shellKeyWarning).toEqual(expect.arrayContaining(["ANTHROPIC_API_KEY"]))
+  await h.caller.terminal.kill({ sessionId: started.sessionId })
 })

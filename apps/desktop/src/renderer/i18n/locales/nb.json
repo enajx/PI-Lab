@@ -1600,5 +1600,12 @@
   "New session opens": "Ny økt åpner",
   "What the New session shortcut opens": "Hva Ny økt-snarveien åpner",
   "Chat agent (not available yet)": "Chat-agent (ikke tilgjengelig ennå)",
-  "Terminal agent": "Terminalagent"
+  "Terminal agent": "Terminalagent",
+  "New agents use the key your login shell sets; PI Lab stores nothing.": "Nye agenter bruker nøkkelen som innloggingsskallet ditt setter; PI Lab lagrer ingenting.",
+  "API key from my shell": "API-nøkkel fra skallet mitt",
+  "From my shell": "Fra skallet mitt",
+  "is on Subscription, but your login shell sets": "bruker abonnement, men innloggingsskallet ditt setter",
+  "Subscription does not pass them to the agent.": "Abonnement sender ikke disse videre til agenten.",
+  "Use my shell's key": "Bruk nøkkelen fra skallet mitt",
+  "Don't show again": "Ikke vis igjen"
 }

@@ -7,8 +7,8 @@ export const AGENT_EFFORT_LEVELS: Readonly<Record<string, readonly string[]>> = 
   gemini: ["low", "medium", "high", "xhigh", "max"],
 }
 
-/** How a launched agent signs in: the CLI's own login, or the API key saved in PI Lab. */
-export type AgentAuthMethod = "subscription" | "api-key"
+/** How a launched agent signs in: the CLI's own login, the API key saved in PI Lab, or the key in the user's shell. */
+export type AgentAuthMethod = "subscription" | "api-key" | "shell-key"
 
 export interface LaunchOptions {
   /** Extra arguments appended after the agent's default args. */
@@ -78,7 +78,9 @@ function launchDefaultsArgv(agent: TerminalAgent, options: LaunchOptions): strin
     ]
     const settings = {
       ...(trusted.length > 0 ? { trustedWorkspaces: trusted } : {}),
-      ...(options.authMethod === "api-key" ? { modelProvider: "gemini" } : {}),
+      ...(options.authMethod === "api-key" || options.authMethod === "shell-key"
+        ? { modelProvider: "gemini" }
+        : {}),
     }
     if (Object.keys(settings).length > 0) defaults.push("--settings", JSON.stringify(settings))
   }

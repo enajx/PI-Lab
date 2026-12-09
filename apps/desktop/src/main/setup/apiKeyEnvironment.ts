@@ -1,4 +1,5 @@
 import { agentCredentials, type PiLabDatabase } from "@pi-lab/local-db"
+import type { AgentAuthMethod } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import type { CredentialCipher } from "./credentials"
@@ -40,6 +41,24 @@ const CREDENTIAL_VARIABLES: Readonly<Record<string, readonly string[]>> = {
   ],
 }
 
+/** The key and token variables only (not routing): what "API key from my shell" needs at least one of. */
+const SHELL_KEY_VARIABLES: Readonly<Record<string, readonly string[]>> = {
+  "claude-code": ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"],
+  codex: ["CODEX_API_KEY", "OPENAI_API_KEY"],
+  gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+}
+
+/**
+ * Names (never values) of the provider's key and routing variables that are set
+ * in `shellEnvironment`, which Subscription would remove.
+ */
+export function shellCredentialVariables(
+  agentId: string,
+  shellEnvironment: Readonly<Record<string, string | undefined>>,
+): string[] {
+  return (CREDENTIAL_VARIABLES[agentId] ?? []).filter((name) => Boolean(shellEnvironment[name]))
+}
+
 /** Environment changes for one agent launch: variables to set, names to remove. */
 export interface AuthEnvironment {
   set: Record<string, string>
@@ -58,22 +77,34 @@ export function applyAuthEnvironment(
 
 /**
  * Environment changes for one agent launch. With "api-key" picked, the saved key
- * is decrypted and set in the provider's variables. With "subscription",
- * the provider's key and token variables are
+ * is decrypted and set in the provider's variables. With "subscription"
+ * or nothing picked, the provider's key and token variables are
  * removed, so keys exported in the user's shell cannot take over the billing.
- * With nothing picked the environment is left as it is. Picking "api-key" without a saved key fails
+ * With "shell-key" the shell's variables pass through, and the launch fails if
+ * the shell has no key for the provider. Picking "api-key" without a saved key fails
  * the launch instead of silently using the subscription.
  */
 export function apiKeyLaunchEnvironment(
   db: PiLabDatabase,
   cipher: CredentialCipher,
   agent: { id: string; label: string },
-  authMethod: "subscription" | "api-key" | undefined,
+  authMethod: AgentAuthMethod | undefined,
+  shellEnvironment: Readonly<Record<string, string | undefined>>,
 ): AuthEnvironment {
-  if (authMethod === "subscription") {
+  if (authMethod === "shell-key") {
+    const keyNames = SHELL_KEY_VARIABLES[agent.id] ?? []
+    if (!keyNames.some((name) => shellEnvironment[name])) {
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: `${agent.label} is set to use the API key from your shell, but your login shell has none of ${keyNames.join(", ")}. Export one in your shell startup file, or switch it to Subscription.`,
+      })
+    }
+    return { set: {}, unset: [] }
+  }
+  if (authMethod !== "api-key") {
+    // No saved choice counts as Subscription, as Settings and the setup wizard show it.
     return { set: {}, unset: [...(CREDENTIAL_VARIABLES[agent.id] ?? [])] }
   }
-  if (authMethod !== "api-key") return { set: {}, unset: [] }
   const variables = API_KEY_VARIABLES[agent.id]
   if (!variables) {
     throw new TRPCError({

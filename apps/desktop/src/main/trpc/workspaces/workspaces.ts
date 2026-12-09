@@ -412,6 +412,7 @@ export const workspacesRouter = router({
         ctx.credentialCipher,
         agent,
         getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id]?.authMethod,
+        await ctx.getAgentLaunchEnvironment(),
       )
 
       const session = await withAgentLaunchGuard({
