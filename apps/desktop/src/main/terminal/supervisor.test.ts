@@ -736,7 +736,7 @@ describe("draining old daemons", () => {
     }
   }, 15_000)
 
-  test("an old daemon that does not answer is left running and its socket is kept", async () => {
+  test("an old daemon that does not answer is left running, its socket is kept, and sessions it may hold are unknown", async () => {
     vi.stubEnv("PI_LAB_SOCKET_PATH", "")
     vi.stubEnv("PI_LAB_DATA_DIR", socketDir)
     // Accepts connections and never answers, like a daemon stalled on a loaded machine.
@@ -761,6 +761,9 @@ describe("draining old daemons", () => {
       expect(stalled.listening).toBe(true)
       expect(existsSync(stalledPath)).toBe(true)
       expect(await isDaemonListening(stalledPath)).toBe(true)
+      // It may run a session no daemon lists: never reported gone (an agent restart would start it twice).
+      expect(await supervisor.sessionState(shell.id)).toBe("alive")
+      expect(await supervisor.sessionState("no-such-session")).toBe("unknown")
       await api.kill(shell.id, "SIGKILL")
     } finally {
       warn.mockRestore()
