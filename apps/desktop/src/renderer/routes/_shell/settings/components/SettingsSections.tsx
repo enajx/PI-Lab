@@ -844,6 +844,8 @@ export function AgentsSection() {
       onSuccess: () => {
         void queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
         void queryClient.invalidateQueries({ queryKey: trpc.agents.list.queryKey() })
+        // The shell key warning shows only for agents on Subscription.
+        void queryClient.invalidateQueries({ queryKey: trpc.setup.shellKeyWarnings.queryKey() })
       },
     }),
   )

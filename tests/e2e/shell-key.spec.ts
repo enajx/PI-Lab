@@ -126,6 +126,11 @@ test("setup wizard: warning names the variables, 'Use my shell's key' and 'Don't
 
   const codex = window.getByTestId("setup-shell-key-warning-codex")
   await expect(codex).toContainText("OPENAI_API_KEY")
+  // The sign-in buttons on the card hide and show the warning too.
+  await window.getByTestId("setup-auth-codex-shell-key").click()
+  await expect(codex).toHaveCount(0)
+  await window.getByTestId("setup-auth-codex-subscription").click()
+  await expect(codex).toContainText("OPENAI_API_KEY")
   await window.getByTestId("setup-shell-key-warning-codex-dismiss").click()
   await expect(codex).toHaveCount(0)
   await expect(window.getByTestId("setup-auth-codex-subscription")).toHaveAttribute(
@@ -153,6 +158,11 @@ test("Settings and agent start: warning in both, the agent starts without the ke
   const claudeSettings = window.getByTestId("settings-shell-key-warning-claude-code")
   await expect(claudeSettings).toContainText("ANTHROPIC_API_KEY", { timeout: 30_000 })
   await expect(claudeSettings).not.toContainText("fake-shell-anthropic")
+  // Changing the sign-in choice with the dropdown hides the warning, and choosing Subscription shows it again.
+  await window.getByTestId("settings-agent-auth-claude-code").selectOption("shell-key")
+  await expect(claudeSettings).toHaveCount(0)
+  await window.getByTestId("settings-agent-auth-claude-code").selectOption("subscription")
+  await expect(claudeSettings).toContainText("ANTHROPIC_API_KEY")
   await window.getByTestId("settings-shell-key-warning-codex-dismiss").click()
   await expect(window.getByTestId("settings-shell-key-warning-codex")).toHaveCount(0)
   await window.getByTestId("settings-back").click()

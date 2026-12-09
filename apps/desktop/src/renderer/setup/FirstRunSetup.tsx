@@ -131,7 +131,12 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
 
   const updateAgents = useMutation(
     trpc.settings.updateAgents.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
+      onSuccess: () =>
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
+          // The shell key warning shows only for agents on Subscription.
+          queryClient.invalidateQueries({ queryKey: trpc.setup.shellKeyWarnings.queryKey() }),
+        ]),
     }),
   )
   const authMethodFor = (agentId: HarnessId): AuthMethod =>
