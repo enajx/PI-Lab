@@ -2,7 +2,7 @@ import { DEFAULT_TASK_PRIORITY_FORMAT } from "@pi-lab/local-db/editor-settings"
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { HeaderShortcuts } from "../../../../../components/HeaderShortcuts/HeaderShortcuts"
 import { ProjectMarkdownChoice } from "../../../../../components/ProjectMarkdownChoice"
 import { useTranslate } from "../../../../../i18n/language"
@@ -281,15 +281,68 @@ export function ScienceTasks({
     })
   }
 
+  // Writes from the TODO view run one at a time (see writeFromView).
+  const viewWrites = useRef<Promise<unknown>>(Promise.resolve())
+  // The open task as the last view write left it, and the revisions that write replaced.
+  const lastViewWrite = useRef<{ replaced: Set<string>; task: TaskRecord } | null>(null)
+  const openTodo = (locator: TaskLocator | null) => {
+    lastViewWrite.current = null
+    setOpenTask(locator)
+  }
+
+  /**
+   * Run one write of the open task after the previous one. When the task shown
+   * is still a version an earlier write replaced (the list was not read again
+   * yet), the write starts from the task that earlier write returned, so quick
+   * consecutive edits do not fail on an old revision.
+   */
+  const writeFromView = <T extends { task: unknown }>(
+    task: TaskRecord,
+    write: (current: TaskRecord) => Promise<T>,
+  ): Promise<T> => {
+    const run = viewWrites.current.then(async () => {
+      const last = lastViewWrite.current
+      const current =
+        last?.replaced.has(task.revision) &&
+        last.task.projectId === task.projectId &&
+        last.task.relPath === task.relPath
+          ? last.task
+          : task
+      const result = await write(current)
+      const replaced = new Set(current === task ? [] : (last?.replaced ?? []))
+      replaced.add(task.revision)
+      replaced.add(current.revision)
+      lastViewWrite.current = { replaced, task: result.task as TaskRecord }
+      return result
+    })
+    viewWrites.current = run.catch(() => undefined)
+    return run
+  }
+
   /** Write only the given fields of a task (the TODO view's edits). */
   const updateFields = async (task: TaskRecord, patch: Partial<TaskDraft>) => {
-    await updateTask.mutateAsync({
-      projectId: task.projectId,
-      relPath: task.relPath,
-      expectedRevision: task.revision,
-      selector: selectorFor(task),
-      ...patch,
-    })
+    await writeFromView(task, (current) =>
+      updateTask.mutateAsync({
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
+        ...patch,
+      }),
+    )
+  }
+
+  /** Move the open task under another heading. */
+  const moveToHeading = async (task: TaskRecord, headingKey: string) => {
+    await writeFromView(task, (current) =>
+      moveTask.mutateAsync({
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
+        destination: { mode: "heading", headingKey },
+      }),
+    )
   }
 
   /** Start an agent on a task and open its session in the project workspace. */
@@ -331,14 +384,16 @@ export function ScienceTasks({
   const build = async (task: TaskRecord, agentId: string, place: BuildPlace) => {
     const todoPath = sourceFor(task.projectId, task.relPath)?.path ?? null
     if (place !== "main" && !todoPath) throw new Error(`No TODO file path for ${task.projectName}`)
-    const marked = await updateTask.mutateAsync({
-      projectId: task.projectId,
-      relPath: task.relPath,
-      expectedRevision: task.revision,
-      selector: selectorFor(task),
-      status: "wip",
-      owner: agentId,
-    })
+    const marked = await writeFromView(task, (current) =>
+      updateTask.mutateAsync({
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
+        status: "wip",
+        owner: agentId,
+      }),
+    )
     const built = marked.task as TaskRecord
     const prompt = taskPrompt(
       built,
@@ -352,13 +407,15 @@ export function ScienceTasks({
   const attach = async (task: TaskRecord) => {
     const sourcePath = await client.system.pickFile.mutate()
     if (!sourcePath) return
-    await attachFile.mutateAsync({
-      projectId: task.projectId,
-      relPath: task.relPath,
-      expectedRevision: task.revision,
-      selector: selectorFor(task),
-      sourcePath,
-    })
+    await writeFromView(task, (current) =>
+      attachFile.mutateAsync({
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
+        sourcePath,
+      }),
+    )
   }
 
   const shownTask = openTask ? findTask(tasks, openTask) : null
@@ -444,12 +501,12 @@ export function ScienceTasks({
               priorityFormat={priorityFormat}
               busy={busy}
               error={error}
-              onBack={() => setOpenTask(null)}
+              onBack={() => openTodo(null)}
               onUpdate={updateFields}
-              onMoveToHeading={(task, headingKey) => move(task, { kind: "heading", headingKey })}
+              onMoveToHeading={moveToHeading}
               onDelete={async (task) => {
                 await remove(task)
-                setOpenTask(null)
+                openTodo(null)
               }}
               onAttachFile={attach}
               onBuild={build}
@@ -461,7 +518,7 @@ export function ScienceTasks({
             >
               <div className="flex flex-col items-center gap-3">
                 <p>{t("This task is no longer in the TODO file.")}</p>
-                <Button variant="outline" size="sm" onClick={() => setOpenTask(null)}>
+                <Button variant="outline" size="sm" onClick={() => openTodo(null)}>
                   {t("Back to tasks")}
                 </Button>
               </div>
@@ -504,7 +561,7 @@ export function ScienceTasks({
                 priorityFormat={priorityFormat}
                 onCreate={create}
                 onUpdate={update}
-                onOpen={(task) => setOpenTask(locatorOf(task))}
+                onOpen={(task) => openTodo(locatorOf(task))}
                 onMove={move}
                 onRun={run}
                 toolbarEnd={null}

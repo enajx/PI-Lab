@@ -234,11 +234,17 @@ function TitleField({
 }) {
   const t = useTranslate()
   const [draft, setDraft] = useState<string | null>(null)
+  // The typed text stays in the field until the save succeeds, so a refused save loses nothing.
   const commit = () => {
     if (draft === null) return
     const title = draft.trim()
-    setDraft(null)
-    if (title && title !== task.title) void onSave(title).catch(reportFailure)
+    if (!title || title === task.title) {
+      setDraft(null)
+      return
+    }
+    void onSave(title)
+      .then(() => setDraft(null))
+      .catch(reportFailure)
   }
   return (
     <input
@@ -276,8 +282,14 @@ function DescriptionField({
       onBlur={() => {
         if (draft === null) return
         const details = draft.replace(/\s+$/, "")
-        setDraft(null)
-        if (details !== task.details) void onSave(details).catch(reportFailure)
+        if (details === task.details) {
+          setDraft(null)
+          return
+        }
+        // The typed text stays in the field until the save succeeds.
+        void onSave(details)
+          .then(() => setDraft(null))
+          .catch(reportFailure)
       }}
       className="mt-3 w-full resize-none bg-transparent text-sm leading-6 outline-none"
     />
@@ -663,11 +675,14 @@ function ResearchProperty({
       ].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
     : []
   const current = task.rq
+  // The `#rq/` value as written may differ in case from the id in the files.
+  const selected =
+    choices.find((choice) => choice.id.toUpperCase() === current?.toUpperCase())?.id ?? current
   return (
     <Property label={t("Research question")}>
       <select
         aria-label={t("Research question")}
-        value={current ?? ""}
+        value={selected ?? ""}
         onChange={(event) => void onChange(event.target.value || null).catch(reportFailure)}
         className={SELECT}
       >

@@ -315,3 +315,70 @@ test("Build on a new branch runs in the main checkout and asks the agent to make
     }),
   )
 })
+
+test("a refused title save keeps the typed text in the field and shows the error", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  const update = vi.fn(() => {
+    throw new Error("TODO Markdown changed since it was loaded")
+  })
+  renderTasks(task({}), { "science.tasks.update": update })
+  const view = await openTask()
+  const title = within(view).getByLabelText("Title") as HTMLInputElement
+  fireEvent.change(title, { target: { value: "Sweep rates" } })
+  fireEvent.blur(title)
+  await waitFor(() => expect(update).toHaveBeenCalled())
+  await screen.findByText("TODO Markdown changed since it was loaded")
+  expect((within(view).getByLabelText("Title") as HTMLInputElement).value).toBe("Sweep rates")
+  warn.mockRestore()
+})
+
+test("a refused description save keeps the typed text", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  const update = vi.fn(() => {
+    throw new Error("TODO Markdown changed since it was loaded")
+  })
+  renderTasks(task({ details: "Old." }), { "science.tasks.update": update })
+  const view = await openTask()
+  const description = within(view).getByLabelText("Description")
+  fireEvent.change(description, { target: { value: "New text." } })
+  fireEvent.blur(description)
+  await waitFor(() => expect(update).toHaveBeenCalled())
+  await screen.findByText("TODO Markdown changed since it was loaded")
+  expect((within(view).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(
+    "New text.",
+  )
+  warn.mockRestore()
+})
+
+test("two quick edits are written one after the other, the second with the new revision", async () => {
+  const calls: Array<{ expectedRevision: string; selector: unknown }> = []
+  let count = 0
+  const update = vi.fn(async (input: unknown) => {
+    const call = input as { expectedRevision: string; selector: unknown }
+    calls.push(call)
+    count += 1
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    // The listing below keeps returning the old revision, like a poll not yet run.
+    return {
+      task: task({ id: "abc123", key: "p1:TODO.md:id:abc123", revision: `sha256:after-${count}` }),
+      revision: `sha256:after-${count}`,
+    }
+  })
+  renderTasks(task({}), { "science.tasks.update": update })
+  const view = await openTask()
+  fireEvent.change(within(view).getByLabelText("Status"), { target: { value: "wip" } })
+  fireEvent.change(within(view).getByLabelText("Priority"), { target: { value: "high" } })
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+  expect(calls[0]).toMatchObject({ expectedRevision: "sha256:one", selector: { sourceStart: 20 } })
+  expect(calls[1]).toMatchObject({ expectedRevision: "sha256:after-1", selector: { id: "abc123" } })
+})
+
+test("a lowercase #rq/ value selects its research question without rewriting it", async () => {
+  const update = vi.fn()
+  renderTasks(task({ rq: "rq1.1" }), { "science.tasks.update": update })
+  const view = await openTask()
+  const select = within(view).getByLabelText("Research question") as HTMLSelectElement
+  await waitFor(() => expect(select.value).toBe("RQ1.1"))
+  expect(await within(view).findByTestId("todo-research-branch")).toBeTruthy()
+  expect(update).not.toHaveBeenCalled()
+})
