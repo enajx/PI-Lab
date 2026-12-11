@@ -1549,7 +1549,6 @@
   "Running:": "실행 중:",
   "This app:": "이 앱:",
   "Not running": "실행 중이 아님",
-  "Code fingerprints of the running terminal service and of this app's. They differ when the service started from an earlier build.": "실행 중인 터미널 서비스와 이 앱의 터미널 서비스 코드 지문입니다. 서비스가 이전 버전에서 시작된 경우 서로 다릅니다.",
   "Keep running after window closes": "창을 닫아도 계속 실행",
   "Keep PI Lab running after its last window closes.": "마지막 창을 닫은 후에도 PI Lab을 계속 실행합니다.",
   "When quitting": "종료할 때",
@@ -1619,5 +1618,18 @@
   "A new conversation was started: the earlier one could not be resumed.": "새 대화를 시작했습니다. 이전 대화는 재개할 수 없었습니다.",
   "Close this tab, or start a new agent.": "이 탭을 닫거나 새 에이전트를 시작하세요.",
   "Could not restart this agent:": "이 에이전트를 다시 시작할 수 없습니다:",
-  "The agent could not be restarted.": "에이전트를 다시 시작할 수 없었습니다."
+  "The agent could not be restarted.": "에이전트를 다시 시작할 수 없었습니다.",
+  "Code fingerprints of the terminal service new terminals start on and of this app's. After an update, terminals keep running on the service of the older version until they end; that service then stops.": "새 터미널이 시작되는 터미널 서비스와 이 앱의 터미널 서비스 코드 지문입니다. 업데이트 후에도 터미널은 끝날 때까지 이전 버전의 서비스에서 계속 실행되며, 그 후 해당 서비스는 중지됩니다.",
+  "Older version:": "이전 버전:",
+  "1 terminal": "터미널 1개",
+  "{count} terminals": "터미널 {count}개",
+  "1 terminal runs on an older version": "터미널 1개가 이전 버전에서 실행 중입니다",
+  "{count} terminals run on an older version": "터미널 {count}개가 이전 버전에서 실행 중입니다",
+  "Restart them": "다시 시작",
+  "Agents resume their conversation and shells waiting at their prompt reopen in the same folder, on this version. A shell still running a command keeps going on the older version.": "이 버전에서 에이전트는 대화를 이어 가고, 프롬프트에서 대기 중인 셸은 같은 폴더에서 다시 열립니다. 아직 명령을 실행 중인 셸은 이전 버전에서 계속 실행됩니다.",
+  "Could not restart an agent:": "에이전트를 다시 시작하지 못했습니다:",
+  "Settings > General can restart them.": "설정 > 일반에서 다시 시작할 수 있습니다.",
+  "1 run keeps going on the older version": "실행 1개가 이전 버전에서 계속됩니다",
+  "{count} runs keep going on the older version": "실행 {count}개가 이전 버전에서 계속됩니다",
+  "This run keeps going on the older version until it finishes.": "이 실행은 끝날 때까지 이전 버전에서 계속됩니다."
 }

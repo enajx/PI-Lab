@@ -179,6 +179,8 @@ export const screenTextSchema = z.strictObject({
  * - `agent-resume`: the server restarts agents that were running before a
  *   restart, and `sessions.restored` tells an agent tab what became of its
  *   session (a client then never starts an agent tab fresh by itself).
+ * - `old-sessions`: `terminal.oldSessions` (sessions on an older PTY daemon,
+ *   and where "Restart them" moved them) and `terminal.restartOldSessions`.
  */
 export const SERVER_CAPABILITIES = [
   "devices",
@@ -188,6 +190,7 @@ export const SERVER_CAPABILITIES = [
   "screen-text",
   "dictation-stream",
   "agent-resume",
+  "old-sessions",
 ] as const
 
 /**
@@ -569,6 +572,32 @@ export const restoredSessionSchema = z.discriminatedUnion("outcome", [
   z.strictObject({ outcome: z.literal("pending") }),
   z.strictObject({ outcome: z.literal("none") }),
 ])
+
+/** A session that "Restart them" replaced; `outcome` is set for an agent (resumed or fresh). */
+const movedSessionSchema = z.strictObject({
+  from: z.string(),
+  to: z.string(),
+  outcome: z.enum(["resumed", "fresh"]).nullable(),
+})
+
+/**
+ * `terminal.oldSessions`: the sessions whose program runs on an older (draining)
+ * PTY daemon, split into `restartable` (agents and plain shells, which "Restart
+ * them" moves) and `staying` (runs such as Python scripts, and workflow agents,
+ * which finish on the older version), and every move "Restart them" saved, so a
+ * tab showing an old session attaches to the new one.
+ */
+export const oldSessionsSchema = z.strictObject({
+  restartable: z.array(z.string()),
+  staying: z.array(z.string()),
+  moved: z.array(movedSessionSchema),
+})
+
+/** `terminal.restartOldSessions`: what moved, and the agents that could not be started again. */
+export const restartOldSessionsSchema = z.strictObject({
+  moved: z.array(movedSessionSchema),
+  failed: z.array(z.strictObject({ sessionId: z.string(), reason: z.string() })),
+})
 
 // ---------------------------------------------------------------------------
 // Automations

@@ -453,6 +453,7 @@ export async function createHarness(
       )
       return alive ? "alive" : "gone"
     },
+    drainingSessions: async () => [],
     daemonInstanceOf: () => daemonInstance(socketPath),
     bootId: "test-boot",
     agentCatalog,

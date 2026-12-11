@@ -1549,7 +1549,6 @@
   "Running:": "En ejecución:",
   "This app:": "Esta app:",
   "Not running": "No está en ejecución",
-  "Code fingerprints of the running terminal service and of this app's. They differ when the service started from an earlier build.": "Huellas del código del servicio de terminal en ejecución y del de esta app. Son distintas cuando el servicio se inició desde una versión anterior.",
   "Keep running after window closes": "Seguir ejecutándose al cerrar la ventana",
   "Keep PI Lab running after its last window closes.": "Mantiene PI Lab en ejecución después de cerrar su última ventana.",
   "When quitting": "Al salir",
@@ -1619,5 +1618,18 @@
   "A new conversation was started: the earlier one could not be resumed.": "Se inició una conversación nueva: la anterior no se pudo reanudar.",
   "Close this tab, or start a new agent.": "Cierra esta pestaña o inicia un agente nuevo.",
   "Could not restart this agent:": "No se pudo reiniciar este agente:",
-  "The agent could not be restarted.": "No se pudo reiniciar el agente."
+  "The agent could not be restarted.": "No se pudo reiniciar el agente.",
+  "Code fingerprints of the terminal service new terminals start on and of this app's. After an update, terminals keep running on the service of the older version until they end; that service then stops.": "Huellas del código del servicio de terminal en el que se abren las terminales nuevas y del de esta app. Tras una actualización, las terminales siguen en el servicio de la versión anterior hasta que terminan; después ese servicio se detiene.",
+  "Older version:": "Versión anterior:",
+  "1 terminal": "1 terminal",
+  "{count} terminals": "{count} terminales",
+  "1 terminal runs on an older version": "1 terminal se ejecuta en una versión anterior",
+  "{count} terminals run on an older version": "{count} terminales se ejecutan en una versión anterior",
+  "Restart them": "Reiniciarlas",
+  "Agents resume their conversation and shells waiting at their prompt reopen in the same folder, on this version. A shell still running a command keeps going on the older version.": "Los agentes retoman su conversación y las shells que esperan en su prompt se vuelven a abrir en la misma carpeta, en esta versión. Una shell que todavía ejecuta un comando sigue en la versión anterior.",
+  "Could not restart an agent:": "No se pudo reiniciar un agente:",
+  "Settings > General can restart them.": "Puedes reiniciarlas en Ajustes > General.",
+  "1 run keeps going on the older version": "1 ejecución sigue en la versión anterior",
+  "{count} runs keep going on the older version": "{count} ejecuciones siguen en la versión anterior",
+  "This run keeps going on the older version until it finishes.": "Esta ejecución sigue en la versión anterior hasta que termine."
 }

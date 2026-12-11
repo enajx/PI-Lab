@@ -1549,7 +1549,6 @@
   "Running:": "実行中:",
   "This app:": "このアプリ:",
   "Not running": "実行されていません",
-  "Code fingerprints of the running terminal service and of this app's. They differ when the service started from an earlier build.": "実行中のターミナルサービスと、このアプリのターミナルサービスのコードフィンガープリントです。サービスが以前のバージョンで起動された場合は異なります。",
   "Keep running after window closes": "ウィンドウを閉じても実行を続ける",
   "Keep PI Lab running after its last window closes.": "最後のウィンドウを閉じても PI Lab を実行し続けます。",
   "When quitting": "終了時",
@@ -1619,5 +1618,18 @@
   "A new conversation was started: the earlier one could not be resumed.": "新しい会話を開始しました。以前の会話は再開できませんでした。",
   "Close this tab, or start a new agent.": "このタブを閉じるか、新しいエージェントを起動してください。",
   "Could not restart this agent:": "このエージェントを再起動できませんでした:",
-  "The agent could not be restarted.": "エージェントを再起動できませんでした。"
+  "The agent could not be restarted.": "エージェントを再起動できませんでした。",
+  "Code fingerprints of the terminal service new terminals start on and of this app's. After an update, terminals keep running on the service of the older version until they end; that service then stops.": "新しいターミナルが起動するターミナルサービスと、このアプリのターミナルサービスのコードフィンガープリントです。アップデート後も、ターミナルは終了するまで以前のバージョンのサービスで動き続け、その後そのサービスは停止します。",
+  "Older version:": "以前のバージョン:",
+  "1 terminal": "1 個のターミナル",
+  "{count} terminals": "{count} 個のターミナル",
+  "1 terminal runs on an older version": "1 個のターミナルが以前のバージョンで動いています",
+  "{count} terminals run on an older version": "{count} 個のターミナルが以前のバージョンで動いています",
+  "Restart them": "再起動",
+  "Agents resume their conversation and shells waiting at their prompt reopen in the same folder, on this version. A shell still running a command keeps going on the older version.": "このバージョンで、エージェントは会話を再開し、プロンプトで待機しているシェルは同じフォルダーで開き直されます。コマンドを実行中のシェルは、以前のバージョンで動き続けます。",
+  "Could not restart an agent:": "エージェントを再起動できませんでした:",
+  "Settings > General can restart them.": "設定 > 一般 で再起動できます。",
+  "1 run keeps going on the older version": "1 個の実行が以前のバージョンで続いています",
+  "{count} runs keep going on the older version": "{count} 個の実行が以前のバージョンで続いています",
+  "This run keeps going on the older version until it finishes.": "この実行は終了するまで以前のバージョンで続きます。"
 }

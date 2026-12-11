@@ -78,17 +78,9 @@ export class AgentRestarts {
       .all()
       .filter((row) => !this.#pending.has(row.sessionId))
     const restarts = candidates.map((row) => {
-      const restart = restartAgent(ctx, row)
-        .catch((error: unknown) => {
-          // The tab shows why; the server log keeps it too.
-          console.warn(`[pi-lab] agent ${row.sessionId} could not be restarted: ${String(error)}`)
-          recordOutcome(ctx.db, row.sessionId, {
-            outcome: "failed",
-            sessionId: null,
-            output: error instanceof Error ? error.message : String(error),
-          })
-        })
-        .finally(() => this.#pending.delete(row.sessionId))
+      const restart = restartAgentRecorded(ctx, row).finally(() =>
+        this.#pending.delete(row.sessionId),
+      )
       this.#pending.set(row.sessionId, restart)
       return restart
     })
@@ -142,6 +134,23 @@ export class AgentRestarts {
 
 /** The server process's restarts (one per server lifetime). */
 export const agentRestarts = new AgentRestarts()
+
+/**
+ * Start the agent of session `row` again (see {@link AgentRestarts}) and save
+ * the result on its row; a launch error is saved as `failed`, never thrown.
+ * Nothing starts while a session of its conversation may still run.
+ */
+export function restartAgentRecorded(ctx: AppContext, row: AgentSession): Promise<void> {
+  return restartAgent(ctx, row).catch((error: unknown) => {
+    // The tab shows why; the server log keeps it too.
+    console.warn(`[pi-lab] agent ${row.sessionId} could not be restarted: ${String(error)}`)
+    recordOutcome(ctx.db, row.sessionId, {
+      outcome: "failed",
+      sessionId: null,
+      output: error instanceof Error ? error.message : String(error),
+    })
+  })
+}
 
 async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
   // Never a second process: this session, or another of its conversation, may

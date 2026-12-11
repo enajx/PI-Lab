@@ -60,6 +60,7 @@ beforeEach(async () => {
     sessionState: async () => {
       throw new Error("sessionState unused in terminal tests")
     },
+    drainingSessions: async () => [],
     daemonInstanceOf: () => null,
     bootId: null,
     agentCatalog: DEFAULT_AGENT_CATALOG,

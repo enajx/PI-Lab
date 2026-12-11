@@ -1549,7 +1549,6 @@
   "Running:": "Kjører:",
   "This app:": "Denne appen:",
   "Not running": "Kjører ikke",
-  "Code fingerprints of the running terminal service and of this app's. They differ when the service started from an earlier build.": "Kodefingeravtrykk for terminaltjenesten som kjører og for denne appens. De er ulike når tjenesten ble startet fra en tidligere versjon.",
   "Keep running after window closes": "Fortsett å kjøre etter at vinduet lukkes",
   "Keep PI Lab running after its last window closes.": "Hold PI Lab kjørende etter at det siste vinduet lukkes.",
   "When quitting": "Ved avslutning",
@@ -1619,5 +1618,18 @@
   "A new conversation was started: the earlier one could not be resumed.": "En ny samtale ble startet: den forrige kunne ikke gjenopptas.",
   "Close this tab, or start a new agent.": "Lukk denne fanen, eller start en ny agent.",
   "Could not restart this agent:": "Kunne ikke starte denne agenten på nytt:",
-  "The agent could not be restarted.": "Agenten kunne ikke startes på nytt."
+  "The agent could not be restarted.": "Agenten kunne ikke startes på nytt.",
+  "Code fingerprints of the terminal service new terminals start on and of this app's. After an update, terminals keep running on the service of the older version until they end; that service then stops.": "Kodefingeravtrykk for terminaltjenesten nye terminaler starter på, og for denne appens. Etter en oppdatering fortsetter terminalene på tjenesten fra den eldre versjonen til de avsluttes; da stopper den tjenesten.",
+  "Older version:": "Eldre versjon:",
+  "1 terminal": "1 terminal",
+  "{count} terminals": "{count} terminaler",
+  "1 terminal runs on an older version": "1 terminal kjører på en eldre versjon",
+  "{count} terminals run on an older version": "{count} terminaler kjører på en eldre versjon",
+  "Restart them": "Start dem på nytt",
+  "Agents resume their conversation and shells waiting at their prompt reopen in the same folder, on this version. A shell still running a command keeps going on the older version.": "Agenter fortsetter samtalen sin, og skall som venter ved ledeteksten åpnes på nytt i samme mappe, i denne versjonen. Et skall som fortsatt kjører en kommando, fortsetter i den eldre versjonen.",
+  "Could not restart an agent:": "Kunne ikke starte en agent på nytt:",
+  "Settings > General can restart them.": "Du kan starte dem på nytt i Innstillinger > Generelt.",
+  "1 run keeps going on the older version": "1 kjøring fortsetter på den eldre versjonen",
+  "{count} runs keep going on the older version": "{count} kjøringer fortsetter på den eldre versjonen",
+  "This run keeps going on the older version until it finishes.": "Denne kjøringen fortsetter på den eldre versjonen til den er ferdig."
 }

@@ -16,12 +16,15 @@ import {
   type ChooseOptionResult,
   chooseOptionResultSchema,
   menuActionSchema,
+  oldSessionsSchema,
+  restartOldSessionsSchema,
   screenTextSchema,
 } from "../../../shared/clientApi"
 import { menuKeys, parseTerminalMenu } from "../../activity/terminalMenu"
 import { recordTabClosed } from "../../agents/conversations"
 import type { AppContext } from "../context"
 import { publicProcedure, router } from "../trpc"
+import { oldSessionRestarts } from "./oldSessions"
 import type { FlowItem } from "./outputFlow"
 
 /**
@@ -583,6 +586,23 @@ export const terminalRouter = router({
       const parsed = parseTerminalMenu(screen.text, screen.cols)
       return parsed === null ? screen : { ...screen, menu: parsed.menu }
     }),
+
+  /**
+   * Sessions whose program runs on an older PTY daemon (the tabs mark them),
+   * and the sessions "Restart them" moved, so their tabs attach to the new ones.
+   */
+  oldSessions: publicProcedure
+    .output(oldSessionsSchema)
+    .query(({ ctx }) => oldSessionRestarts.state(ctx)),
+
+  /**
+   * "Restart them": move every session on an older PTY daemon to this build's
+   * daemon (agents resume their conversation, shells reopen in the same
+   * folder). See `OldSessionRestarts`.
+   */
+  restartOldSessions: publicProcedure
+    .output(restartOldSessionsSchema)
+    .mutation(({ ctx }) => oldSessionRestarts.restartAll(ctx)),
 
   /** Live sessions known to the daemon. */
   list: publicProcedure.query(async ({ ctx }) => {

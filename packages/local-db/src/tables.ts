@@ -66,10 +66,12 @@ export type AgentSessionOrigin = "project" | "latex" | "analysis" | "tasks" | "r
  *   crash, reboot);
  * - `killed`: ended by a signal PI Lab did not send, found at a later server
  *   start in the same boot.
+ * - `restarted`: the user's "Restart them" moved it from an older PTY daemon
+ *   to a new session (`restored_session_id`).
  * No value while it runs, and after an exit by a signal until the next server
  * start decides: a different boot id then means the Mac restarted.
  */
-export type AgentSessionEndReason = "closed" | "exited" | "quit" | "gone" | "killed"
+export type AgentSessionEndReason = "closed" | "exited" | "quit" | "gone" | "killed" | "restarted"
 /** What the server did at start for an agent that was running before the restart. */
 export type AgentRestoreOutcome = "resumed" | "fresh" | "failed"
 
@@ -1166,6 +1168,22 @@ export const agentSessions = sqliteTable(
     index("ix_agent_sessions_conversation").on(t.conversationId),
   ],
 )
+
+// ---------------------------------------------------------------------------
+// movedSessions — sessions that "Restart them" (Settings > General) moved from
+// an older PTY daemon to a new session. A tab saved with the old session id
+// attaches to the new one, also after a server restart.
+// ---------------------------------------------------------------------------
+
+export const movedSessions = sqliteTable("moved_sessions", {
+  /** The session on the older daemon. */
+  fromSessionId: text("from_session_id").primaryKey(),
+  /** The session that took its place on this build's daemon. */
+  toSessionId: text("to_session_id").notNull(),
+  /** `resumed` or `fresh` for an agent; null for a shell. */
+  outcome: text("outcome").$type<"resumed" | "fresh">(),
+  createdAt: createdNow(),
+})
 
 // ---------------------------------------------------------------------------
 // automationPromptVersions — prompt revision history for an automation.

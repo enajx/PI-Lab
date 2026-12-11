@@ -53,7 +53,7 @@ import { CollapsibleSection } from "./CollapsibleSection"
 import { NotebookSurface } from "./NotebookSurface"
 import { useNewSessionShortcut, useOpenNewSession } from "./newSessionShortcut"
 import { pdfBesideSource } from "./pdfBesideSource"
-import { RestoreBadge, ResumeFailed } from "./RestoreOutcome"
+import { OldVersionMark, RestoreBadge, ResumeFailed } from "./RestoreOutcome"
 import type { CentralPanelController, SessionPane } from "./useCentralPanel"
 
 /** A new Run tab per run, so each run is placed below the split of the file that ran. */
@@ -371,6 +371,14 @@ export function CentralPanel({
   const hasPythonActive =
     hasFileActive && editor.active !== null && isPythonPath(editor.active.relPath)
 
+  const restartable = new Set(controller.oldSessions.restartable)
+  const staying = new Set(controller.oldSessions.staying)
+  const oldMark = (sessionId: string): ReactNode =>
+    restartable.has(sessionId) ? (
+      <OldVersionMark count={restartable.size} staying={false} />
+    ) : staying.has(sessionId) ? (
+      <OldVersionMark count={staying.size} staying />
+    ) : null
   const dockItems: DockItem[] = [
     ...sessions.map(
       (session): DockItem => ({
@@ -380,10 +388,16 @@ export function CentralPanel({
             kind={session.kind}
             label={session.label}
             badge={
-              session.kind === "agent" && (session.wsKind || session.restore) ? (
+              (session.kind === "agent" && (session.wsKind || session.restore)) ||
+              oldMark(session.sessionId) ? (
                 <span className="flex items-center gap-1">
-                  {session.wsKind ? <KindBadge kind={session.wsKind} /> : null}
-                  {session.restore ? <RestoreBadge restore={session.restore} /> : null}
+                  {session.kind === "agent" && session.wsKind ? (
+                    <KindBadge kind={session.wsKind} />
+                  ) : null}
+                  {session.kind === "agent" && session.restore ? (
+                    <RestoreBadge restore={session.restore} />
+                  ) : null}
+                  {oldMark(session.sessionId)}
                 </span>
               ) : undefined
             }
@@ -504,6 +518,7 @@ export function CentralPanel({
               <CentralTab
                 kind="terminal"
                 label={belowEditorRun.label}
+                badge={oldMark(belowEditorRun.sessionId) ?? undefined}
                 active={visible}
                 onSelect={activate}
                 onClose={controller.closeBelowEditorRun}

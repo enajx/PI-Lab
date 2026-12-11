@@ -94,6 +94,7 @@ function harnessContext(): AppContext {
       (await h.client.list()).some((session) => session.id === sessionId && session.alive)
         ? "alive"
         : "gone",
+    drainingSessions: async () => [],
     daemonInstanceOf: () => null,
     bootId: "test-boot",
     agentCatalog: [FAKE_AGENT, WORKFLOW_AGENT],

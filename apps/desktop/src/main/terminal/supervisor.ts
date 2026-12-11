@@ -838,6 +838,21 @@ export class TerminalSupervisor {
   }
 
   /**
+   * Sessions whose program still runs on a draining daemon (one of another
+   * build); never starts a daemon when none runs. A daemon that does not
+   * answer is reported as last seen.
+   */
+  async drainingSessions(): Promise<SessionInfo[]> {
+    if (!this.primaryReady() && !(await this.anyDaemonListening())) return []
+    await this.ensureClient()
+    await this.primary.list()
+    return [...this.links.values()]
+      .filter((link) => !link.retiring && !link.current)
+      .flatMap((link) => this.primary.lastSeen(link.socketPath))
+      .filter((session) => session.alive)
+  }
+
+  /**
    * Explicit Quit: ask every daemon (spawned or adopted, current or draining)
    * to stop every session and job and exit, then tear down the supervisor
    * without reconnecting. A daemon this app spawned that is not listening yet

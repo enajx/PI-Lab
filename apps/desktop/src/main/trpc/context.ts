@@ -1,5 +1,5 @@
 import type { PiLabDatabase } from "@pi-lab/local-db"
-import type { DaemonApi } from "@pi-lab/pty-daemon"
+import type { DaemonApi, SessionInfo } from "@pi-lab/pty-daemon"
 import { BUILTIN_AGENTS, type TerminalAgent } from "@pi-lab/shared"
 import type { ServerControlPort } from "../../server/controlRouter"
 import type { ActivityMonitorPort } from "../activity"
@@ -65,6 +65,11 @@ export interface AppContext {
    * `unknown` (a daemon could not be asked). Nothing is started unless `gone`.
    */
   sessionState: (sessionId: string) => Promise<"alive" | "gone" | "unknown">
+  /**
+   * Sessions whose program still runs on a draining PTY daemon (one of an
+   * older or other build, see `TerminalSupervisor.drainingSessions`).
+   */
+  drainingSessions: () => Promise<SessionInfo[]>
   /** The daemon running a session (see `terminal/daemonInstance.ts`); null when not known. */
   daemonInstanceOf: (sessionId: string) => string | null
   /** The machine's boot id (see `agents/bootId.ts`), recorded with each agent session. */
