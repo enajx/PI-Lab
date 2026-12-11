@@ -1626,7 +1626,7 @@
   "1 terminal runs on an older version": "1 terminal kjører på en eldre versjon",
   "{count} terminals run on an older version": "{count} terminaler kjører på en eldre versjon",
   "Restart them": "Start dem på nytt",
-  "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.": "Agenter fortsetter samtalen sin, og skall åpnes på nytt i samme mappe, på denne versjonen. Programmer som kjører i disse skallene avsluttes.",
+  "Agents resume their conversation and shells waiting at their prompt reopen in the same folder, on this version. A shell still running a command keeps going on the older version.": "Agenter fortsetter samtalen sin, og skall som venter ved ledeteksten åpnes på nytt i samme mappe, i denne versjonen. Et skall som fortsatt kjører en kommando, fortsetter i den eldre versjonen.",
   "Could not restart an agent:": "Kunne ikke starte en agent på nytt:",
   "Settings > General can restart them.": "Du kan starte dem på nytt i Innstillinger > Generelt.",
   "1 run keeps going on the older version": "1 kjøring fortsetter på den eldre versjonen",

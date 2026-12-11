@@ -1626,7 +1626,7 @@
   "1 terminal runs on an older version": "1 terminal se ejecuta en una versión anterior",
   "{count} terminals run on an older version": "{count} terminales se ejecutan en una versión anterior",
   "Restart them": "Reiniciarlas",
-  "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.": "Los agentes retoman su conversación y las shells se vuelven a abrir en la misma carpeta, en esta versión. Los programas que se ejecutan en esas shells terminan.",
+  "Agents resume their conversation and shells waiting at their prompt reopen in the same folder, on this version. A shell still running a command keeps going on the older version.": "Los agentes retoman su conversación y las shells que esperan en su prompt se vuelven a abrir en la misma carpeta, en esta versión. Una shell que todavía ejecuta un comando sigue en la versión anterior.",
   "Could not restart an agent:": "No se pudo reiniciar un agente:",
   "Settings > General can restart them.": "Puedes reiniciarlas en Ajustes > General.",
   "1 run keeps going on the older version": "1 ejecución sigue en la versión anterior",

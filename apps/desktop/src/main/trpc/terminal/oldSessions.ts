@@ -16,23 +16,46 @@ type MovedSession = OldSessions["moved"][number]
 const STOP_WAIT_MS = 10_000
 const STOP_POLL_MS = 100
 
-/** Interactive shells a terminal tab starts (`$SHELL` with no arguments). */
-const SHELL_NAMES = new Set(["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu"])
+/**
+ * Interactive shells a terminal tab starts (`$SHELL` with no arguments), and
+ * the names a PTY reports as foreground while one waits at its prompt (macOS
+ * /bin/sh reports `bash`).
+ */
+const SHELL_NAMES = new Set([
+  "sh",
+  "bash",
+  "zsh",
+  "fish",
+  "dash",
+  "ksh",
+  "mksh",
+  "tcsh",
+  "csh",
+  "nu",
+])
 
 /**
  * What "Restart them" does with a session on an older daemon:
  * - `agent`: an interactive agent (a row in `agent_sessions`, not a
  *   workflow's): stopped, then resumed on its conversation (or fresh);
- * - `shell`: a plain interactive shell (a known shell with no arguments):
- *   reopened fresh in the same folder; its running program ends;
- * - `stay`: anything else (a Python run, an experiment script, a workflow's
- *   agent): left running on the older daemon until it finishes.
+ * - `shell`: a plain interactive shell (a known shell with no arguments)
+ *   waiting at its prompt: reopened fresh in the same folder;
+ * - `stay`: anything else (a Python run, an experiment script, a command typed
+ *   in a shell that still runs, a workflow's agent, or a session whose
+ *   foreground program is not known): left running on the older daemon until
+ *   it finishes.
  */
 type OldSessionKind = "agent" | "shell" | "stay"
 
 function kindOf(session: SessionInfo, row: AgentSession | undefined): OldSessionKind {
   if (row) return row.workflowRunId ? "stay" : "agent"
-  return session.args.length === 0 && SHELL_NAMES.has(basename(session.command)) ? "shell" : "stay"
+  const foreground = session.foregroundProcess ? basename(session.foregroundProcess) : null
+  return session.args.length === 0 &&
+    SHELL_NAMES.has(basename(session.command)) &&
+    foreground !== null &&
+    SHELL_NAMES.has(foreground)
+    ? "shell"
+    : "stay"
 }
 
 /**

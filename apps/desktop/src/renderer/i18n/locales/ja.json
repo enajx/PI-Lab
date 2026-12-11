@@ -1626,7 +1626,7 @@
   "1 terminal runs on an older version": "1 個のターミナルが以前のバージョンで動いています",
   "{count} terminals run on an older version": "{count} 個のターミナルが以前のバージョンで動いています",
   "Restart them": "再起動",
-  "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.": "このバージョンで、エージェントは会話を再開し、シェルは同じフォルダで開き直されます。それらのシェルで実行中のプログラムは終了します。",
+  "Agents resume their conversation and shells waiting at their prompt reopen in the same folder, on this version. A shell still running a command keeps going on the older version.": "このバージョンで、エージェントは会話を再開し、プロンプトで待機しているシェルは同じフォルダーで開き直されます。コマンドを実行中のシェルは、以前のバージョンで動き続けます。",
   "Could not restart an agent:": "エージェントを再起動できませんでした:",
   "Settings > General can restart them.": "設定 > 一般 で再起動できます。",
   "1 run keeps going on the older version": "1 個の実行が以前のバージョンで続いています",

@@ -583,6 +583,13 @@ describe("Restart them (sessions on an older daemon)", { timeout: 30_000 }, () =
       })
     const shell = await spawn("/bin/sh", [])
     const run = await spawn("/bin/sleep", ["600"])
+    // At its prompt (macOS /bin/sh reports `bash`).
+    await waitFor(async () =>
+      (await liveSessions()).some(
+        (session) =>
+          session.id === shell.id && ["sh", "bash"].includes(String(session.foregroundProcess)),
+      ),
+    )
     const oldIds = [agent.sessionId, shell.id, run.id]
     const caller = createCallerWith({
       drainingSessions: async () =>
@@ -629,5 +636,35 @@ describe("Restart them (sessions on an older daemon)", { timeout: 30_000 }, () =
     expect(afterRestart.moved).toEqual(expect.arrayContaining(result.moved))
     await agentRestarts.restartAll(h.context)
     expect((await liveSessions()).length).toBe(3)
+  })
+
+  test("a shell running a command (typed at its prompt) is a run: it stays, and the command keeps running", async () => {
+    const shell = await h.client.spawn({
+      command: "/bin/sh",
+      args: [],
+      cwd: h.repoDir,
+      env: { ...process.env } as Record<string, string>,
+      cols: 80,
+      rows: 24,
+    })
+    await h.client.write(shell.id, "sleep 600\n")
+    await waitFor(async () =>
+      (await liveSessions()).some(
+        (session) => session.id === shell.id && session.foregroundProcess === "sleep",
+      ),
+    )
+    const caller = createCallerWith({
+      drainingSessions: async () =>
+        (await liveSessions()).filter((session) => session.id === shell.id),
+    })
+    expect(await caller.terminal.oldSessions()).toMatchObject({
+      restartable: [],
+      staying: [shell.id],
+    })
+
+    const result = await caller.terminal.restartOldSessions()
+
+    expect(result).toEqual({ moved: [], failed: [] })
+    expect((await liveSessions()).map((session) => session.id)).toEqual([shell.id])
   })
 })

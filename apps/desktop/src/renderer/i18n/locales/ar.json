@@ -1626,7 +1626,7 @@
   "1 terminal runs on an older version": "طرفية واحدة تعمل على إصدار أقدم",
   "{count} terminals run on an older version": "{count} طرفيات تعمل على إصدار أقدم",
   "Restart them": "إعادة تشغيلها",
-  "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.": "يستأنف الوكلاء محادثاتهم وتُفتح الأصداف من جديد في المجلد نفسه، على هذا الإصدار. تنتهي البرامج التي تعمل في تلك الأصداف.",
+  "Agents resume their conversation and shells waiting at their prompt reopen in the same folder, on this version. A shell still running a command keeps going on the older version.": "يستأنف الوكلاء محادثاتهم، وتُفتح الأصداف التي تنتظر عند موجّهها من جديد في المجلد نفسه، في هذا الإصدار. أما الصدفة التي لا تزال تشغّل أمرًا فتستمر في الإصدار الأقدم.",
   "Could not restart an agent:": "تعذّرت إعادة تشغيل وكيل:",
   "Settings > General can restart them.": "يمكن إعادة تشغيلها من الإعدادات > عام.",
   "1 run keeps going on the older version": "تشغيل واحد يستمر على الإصدار الأقدم",

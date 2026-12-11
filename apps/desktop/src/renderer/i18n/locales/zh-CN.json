@@ -1626,7 +1626,7 @@
   "1 terminal runs on an older version": "1 个终端在旧版本上运行",
   "{count} terminals run on an older version": "{count} 个终端在旧版本上运行",
   "Restart them": "重新启动",
-  "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.": "在此版本上，代理会继续其对话，shell 会在同一文件夹中重新打开。这些 shell 中正在运行的程序会结束。",
+  "Agents resume their conversation and shells waiting at their prompt reopen in the same folder, on this version. A shell still running a command keeps going on the older version.": "在此版本上，代理会继续其对话，在提示符处等待的 shell 会在同一文件夹中重新打开。仍在运行命令的 shell 会在旧版本上继续运行。",
   "Could not restart an agent:": "无法重新启动代理：",
   "Settings > General can restart them.": "可在 设置 > 通用 中重新启动它们。",
   "1 run keeps going on the older version": "1 个运行在旧版本上继续",

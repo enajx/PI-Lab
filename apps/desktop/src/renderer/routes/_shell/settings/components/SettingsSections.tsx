@@ -256,7 +256,7 @@ function VersionInfo() {
       {oldCount > 0 ? (
         <p className="text-muted-foreground text-xs">
           {t(
-            "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.",
+            "Agents resume their conversation and shells waiting at their prompt reopen in the same folder, on this version. A shell still running a command keeps going on the older version.",
           )}
         </p>
       ) : null}

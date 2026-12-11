@@ -116,7 +116,7 @@ function standInScript(log: string): string {
  * (never the real agent). `PI_LAB_TEST_DAEMON_FINGERPRINT` stands in for an
  * update with other daemon code, so the first run's daemon drains.
  */
-test("terminals on an older daemon are shown in Settings and on their tabs, Restart them moves shells and agents to the new daemon and runs keep going there, and the moves outlive a server restart", async () => {
+test("terminals on an older daemon are shown in Settings and on their tabs, Restart them moves idle shells and agents to the new daemon while runs and shells running a command keep going there, and the moves outlive a server restart", async () => {
   test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
   test.setTimeout(300_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pi-lab-e2e-old-")))
@@ -192,8 +192,9 @@ test("terminals on an older daemon are shown in Settings and on their tabs, Rest
     await writeFile(standIn, standInScript(log))
     await chmod(standIn, 0o755)
 
-    // Run 1, this build: a shell running `sleep 600`, a Claude Code agent, and
-    // a run (a command started as itself, as a Python run is) with no tab.
+    // Run 1, this build: a shell running `sleep 600`, a shell at its prompt, a
+    // Claude Code agent, and a run (a command started as itself, as a Python
+    // run is) with no tab. The shells are the user's login shell ($SHELL).
     let window = await start({})
     const pinned = connectServer(dataDir)
     await pinned.client.settings.updateAgents.mutate({
@@ -219,6 +220,11 @@ test("terminals on an older daemon are shown in Settings and on their tabs, Rest
       .toBe(1)
     const [sleepPid] = await childrenRunning(shell.pid, "sleep 600")
     await window.getByTestId("central-add-menu").click()
+    await window.getByTestId("central-add-terminal").click()
+    await expect.poll(async () => (await listed()).length, { timeout: 30_000 }).toBe(2)
+    const idleShell = (await listed()).find((session) => session.id !== shell.id)
+    if (!idleShell) throw new Error("no second shell")
+    await window.getByTestId("central-add-menu").click()
     await window.getByTestId("central-add-agent").click()
     const chooser = window.getByTestId("new-agent-dialog")
     await chooser.getByLabel("Claude Code").locator("..").click()
@@ -228,7 +234,7 @@ test("terminals on an older daemon are shown in Settings and on their tabs, Rest
     const conversationId = flagValue((await launches(log))[0], "--session-id")
     expect(conversationId).toMatch(/^[0-9a-f-]{36}$/)
     const tabIds = (await listed()).map((session) => session.id).sort()
-    expect(tabIds).toHaveLength(2)
+    expect(tabIds).toHaveLength(3)
     const runner = connectServer(dataDir)
     const run = await runner.client.terminal.spawn.mutate({
       command: "/bin/sleep",
@@ -244,18 +250,25 @@ test("terminals on an older daemon are shown in Settings and on their tabs, Rest
     const [oldDaemon] = await daemonProcesses(dataDir)
     await restartToUpdate()
 
-    // Run 2, an update with other daemon code: both sessions stay on the old daemon.
+    // Run 2, an update with other daemon code: every session stays on the old daemon.
     window = await start(CODE_UPDATE)
     await window.getByTestId("project-item").click()
-    await expect(window.getByTestId("central-tab")).toHaveCount(2, { timeout: 30_000 })
+    await expect(window.getByTestId("central-tab")).toHaveCount(3, { timeout: 30_000 })
     const marks = window.getByTestId("session-old-version")
-    await expect(marks).toHaveCount(2, { timeout: 30_000 })
-    await expect(marks.first()).toHaveAttribute("title", /2 terminals run on an older version/)
+    const restartMarks = window.locator(
+      '[data-testid="session-old-version"][title*="terminals run on an older version"]',
+    )
+    await expect(marks).toHaveCount(3, { timeout: 30_000 })
+    await expect(restartMarks).toHaveCount(2)
+    await expect(restartMarks.first()).toHaveAttribute(
+      "title",
+      /2 terminals run on an older version/,
+    )
     await window.getByTestId("nav-settings").click()
     const note = window.getByTestId("settings-old-sessions")
     await expect(note).toContainText("2 terminals run on an older version", { timeout: 30_000 })
     const runsNote = window.getByTestId("settings-old-runs")
-    await expect(runsNote).toHaveText("1 run keeps going on the older version")
+    await expect(runsNote).toHaveText("2 runs keep going on the older version")
     for (const id of oldIds) {
       expect(await ownerFingerprint(dataDir, id)).not.toBe(
         CODE_UPDATE.PI_LAB_TEST_DAEMON_FINGERPRINT,
@@ -265,20 +278,24 @@ test("terminals on an older daemon are shown in Settings and on their tabs, Rest
     await window.getByTestId("settings-restart-old-sessions").click()
     await expect(note).toHaveCount(0, { timeout: 60_000 })
 
-    // The run keeps going on the old daemon until it finishes.
-    await expect(runsNote).toHaveText("1 run keeps going on the older version")
-    expect(await ownerFingerprint(dataDir, run.sessionId)).not.toBe(
-      CODE_UPDATE.PI_LAB_TEST_DAEMON_FINGERPRINT,
-    )
+    // The run and the shell running `sleep 600` keep going on the old daemon.
+    await expect(runsNote).toHaveText("2 runs keep going on the older version")
+    for (const id of [run.sessionId, shell.id]) {
+      expect(await ownerFingerprint(dataDir, id)).not.toBe(
+        CODE_UPDATE.PI_LAB_TEST_DAEMON_FINGERPRINT,
+      )
+    }
     expect(() => process.kill(runPid as number, 0)).not.toThrow()
+    expect(() => process.kill(sleepPid as number, 0)).not.toThrow()
 
     // The agent resumed its conversation in the same folder; the shell is fresh there.
     const all = await launches(log)
     expect(all).toHaveLength(2)
     expect(flagValue(all[1], "--resume")).toBe(conversationId)
     expect(all[1]?.cwd).toBe(repoDir)
-    expect(() => process.kill(sleepPid as number, 0)).toThrow()
-    const now = (await listed()).filter((session) => session.id !== run.sessionId)
+    const now = (await listed()).filter(
+      (session) => session.id !== run.sessionId && session.id !== shell.id,
+    )
     expect(now).toHaveLength(2)
     for (const session of now) {
       expect(oldIds).not.toContain(session.id)
@@ -288,11 +305,12 @@ test("terminals on an older daemon are shown in Settings and on their tabs, Rest
       expect(await realpath(session.cwd)).toBe(repoDir)
     }
 
-    // The tabs stay and attach to the new sessions; the marks are gone.
+    // The tabs stay and attach to the new sessions; only the busy shell keeps its mark.
     await window.getByTestId("settings-back").click()
     await window.getByTestId("project-item").click()
-    await expect(window.getByTestId("central-tab")).toHaveCount(2)
-    await expect(marks).toHaveCount(0, { timeout: 30_000 })
+    await expect(window.getByTestId("central-tab")).toHaveCount(3)
+    await expect(restartMarks).toHaveCount(0, { timeout: 30_000 })
+    await expect(marks).toHaveCount(1)
     await typeInto(window, "AFTER-RESTART")
     await expect(window.locator('[data-testid="terminal"]:visible')).toContainText(
       "got AFTER-RESTART",
@@ -308,7 +326,7 @@ test("terminals on an older daemon are shown in Settings and on their tabs, Rest
     window = await start(CODE_UPDATE)
     expect(readServerDiscovery(dataDir)?.pid).not.toBe(serverPid)
     await window.getByTestId("project-item").click()
-    await expect(window.getByTestId("central-tab")).toHaveCount(2, { timeout: 30_000 })
+    await expect(window.getByTestId("central-tab")).toHaveCount(3, { timeout: 30_000 })
     await expect(window.locator('[data-testid="terminal"]:visible')).toContainText(
       "got AFTER-RESTART",
       { timeout: 30_000 },
@@ -317,16 +335,26 @@ test("terminals on an older daemon are shown in Settings and on their tabs, Rest
     expect((await listed()).map((session) => session.id).sort()).toEqual(liveBefore)
     expect(await launches(log)).toHaveLength(2)
 
-    // The run ends; then the old daemon exits by the drain rule.
+    // The run and `sleep 600` end; the shell is back at its prompt, so Restart
+    // them now reopens it, and the old daemon exits by the drain rule.
     expect(await daemonProcesses(dataDir)).toHaveLength(2)
     process.kill(runPid as number, "SIGTERM")
+    process.kill(sleepPid as number, "SIGTERM")
+    await window.getByTestId("nav-settings").click()
+    const noteNow = window.getByTestId("settings-old-sessions")
+    await expect(noteNow).toContainText("1 terminal runs on an older version", {
+      timeout: 30_000,
+    })
+    await window.getByTestId("settings-restart-old-sessions").click()
+    await expect(noteNow).toHaveCount(0, { timeout: 60_000 })
+    expect(await launches(log)).toHaveLength(2)
     await expect
       .poll(async () => (await daemonProcesses(dataDir)).map((daemon) => daemon.pid), {
         timeout: 45_000,
       })
       .not.toContain(oldDaemon?.pid)
     expect(await daemonProcesses(dataDir)).toHaveLength(1)
-    await window.getByTestId("nav-settings").click()
+    expect(await listed()).toHaveLength(3)
     await expect(window.getByTestId("settings-pty-daemon")).toBeVisible()
     await expect(window.getByTestId("settings-old-runs")).toHaveCount(0, { timeout: 30_000 })
   } finally {
