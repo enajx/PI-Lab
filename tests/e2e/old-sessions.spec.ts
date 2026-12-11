@@ -13,7 +13,7 @@ import {
   type Page,
   test,
 } from "./fixtures/playwright"
-import { connectServer } from "./fixtures/serverClient"
+import { connectServer, processAlive, readServerDiscovery } from "./fixtures/serverClient"
 import { stopServerIn } from "./fixtures/stopServer"
 
 const execFileAsync = promisify(execFile)
@@ -116,7 +116,7 @@ function standInScript(log: string): string {
  * (never the real agent). `PI_LAB_TEST_DAEMON_FINGERPRINT` stands in for an
  * update with other daemon code, so the first run's daemon drains.
  */
-test("terminals on an older daemon are shown in Settings and on their tabs, and Restart them moves them to the new daemon", async () => {
+test("terminals on an older daemon are shown in Settings and on their tabs, Restart them moves shells and agents to the new daemon and runs keep going there, and the moves outlive a server restart", async () => {
   test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
   test.setTimeout(300_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pi-lab-e2e-old-")))
@@ -192,7 +192,8 @@ test("terminals on an older daemon are shown in Settings and on their tabs, and 
     await writeFile(standIn, standInScript(log))
     await chmod(standIn, 0o755)
 
-    // Run 1, this build: a shell running `sleep 600` and a Claude Code agent.
+    // Run 1, this build: a shell running `sleep 600`, a Claude Code agent, and
+    // a run (a command started as itself, as a Python run is) with no tab.
     let window = await start({})
     const pinned = connectServer(dataDir)
     await pinned.client.settings.updateAgents.mutate({
@@ -226,8 +227,20 @@ test("terminals on an older daemon are shown in Settings and on their tabs, and 
     await expect.poll(async () => (await launches(log)).length).toBe(1)
     const conversationId = flagValue((await launches(log))[0], "--session-id")
     expect(conversationId).toMatch(/^[0-9a-f-]{36}$/)
-    const oldIds = (await listed()).map((session) => session.id).sort()
-    expect(oldIds).toHaveLength(2)
+    const tabIds = (await listed()).map((session) => session.id).sort()
+    expect(tabIds).toHaveLength(2)
+    const runner = connectServer(dataDir)
+    const run = await runner.client.terminal.spawn.mutate({
+      command: "/bin/sleep",
+      args: ["600"],
+      cwd: repoDir,
+      cols: 80,
+      rows: 24,
+    })
+    runner.close()
+    const runPid = (await listed()).find((session) => session.id === run.sessionId)?.pid
+    expect(runPid).toBeGreaterThan(0)
+    const oldIds = [...tabIds, run.sessionId]
     const [oldDaemon] = await daemonProcesses(dataDir)
     await restartToUpdate()
 
@@ -241,6 +254,8 @@ test("terminals on an older daemon are shown in Settings and on their tabs, and 
     await window.getByTestId("nav-settings").click()
     const note = window.getByTestId("settings-old-sessions")
     await expect(note).toContainText("2 terminals run on an older version", { timeout: 30_000 })
+    const runsNote = window.getByTestId("settings-old-runs")
+    await expect(runsNote).toHaveText("1 run keeps going on the older version")
     for (const id of oldIds) {
       expect(await ownerFingerprint(dataDir, id)).not.toBe(
         CODE_UPDATE.PI_LAB_TEST_DAEMON_FINGERPRINT,
@@ -250,13 +265,20 @@ test("terminals on an older daemon are shown in Settings and on their tabs, and 
     await window.getByTestId("settings-restart-old-sessions").click()
     await expect(note).toHaveCount(0, { timeout: 60_000 })
 
+    // The run keeps going on the old daemon until it finishes.
+    await expect(runsNote).toHaveText("1 run keeps going on the older version")
+    expect(await ownerFingerprint(dataDir, run.sessionId)).not.toBe(
+      CODE_UPDATE.PI_LAB_TEST_DAEMON_FINGERPRINT,
+    )
+    expect(() => process.kill(runPid as number, 0)).not.toThrow()
+
     // The agent resumed its conversation in the same folder; the shell is fresh there.
     const all = await launches(log)
     expect(all).toHaveLength(2)
     expect(flagValue(all[1], "--resume")).toBe(conversationId)
     expect(all[1]?.cwd).toBe(repoDir)
     expect(() => process.kill(sleepPid as number, 0)).toThrow()
-    const now = await listed()
+    const now = (await listed()).filter((session) => session.id !== run.sessionId)
     expect(now).toHaveLength(2)
     for (const session of now) {
       expect(oldIds).not.toContain(session.id)
@@ -276,13 +298,37 @@ test("terminals on an older daemon are shown in Settings and on their tabs, and 
       "got AFTER-RESTART",
     )
 
-    // The old daemon exits by the drain rule.
+    // After a server restart (here a crash) the tabs still find the new sessions:
+    // nothing new starts.
+    const liveBefore = (await listed()).map((session) => session.id).sort()
+    await restartToUpdate()
+    const serverPid = readServerDiscovery(dataDir)?.pid as number
+    process.kill(serverPid, "SIGKILL")
+    await expect.poll(() => processAlive(serverPid)).toBe(false)
+    window = await start(CODE_UPDATE)
+    expect(readServerDiscovery(dataDir)?.pid).not.toBe(serverPid)
+    await window.getByTestId("project-item").click()
+    await expect(window.getByTestId("central-tab")).toHaveCount(2, { timeout: 30_000 })
+    await expect(window.locator('[data-testid="terminal"]:visible')).toContainText(
+      "got AFTER-RESTART",
+      { timeout: 30_000 },
+    )
+    await new Promise((resolve) => setTimeout(resolve, 3_000))
+    expect((await listed()).map((session) => session.id).sort()).toEqual(liveBefore)
+    expect(await launches(log)).toHaveLength(2)
+
+    // The run ends; then the old daemon exits by the drain rule.
+    expect(await daemonProcesses(dataDir)).toHaveLength(2)
+    process.kill(runPid as number, "SIGTERM")
     await expect
       .poll(async () => (await daemonProcesses(dataDir)).map((daemon) => daemon.pid), {
         timeout: 45_000,
       })
       .not.toContain(oldDaemon?.pid)
     expect(await daemonProcesses(dataDir)).toHaveLength(1)
+    await window.getByTestId("nav-settings").click()
+    await expect(window.getByTestId("settings-pty-daemon")).toBeVisible()
+    await expect(window.getByTestId("settings-old-runs")).toHaveCount(0, { timeout: 30_000 })
   } finally {
     await app
       ?.evaluate(({ dialog }) => {

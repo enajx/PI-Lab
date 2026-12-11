@@ -1628,5 +1628,8 @@
   "Restart them": "إعادة تشغيلها",
   "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.": "يستأنف الوكلاء محادثاتهم وتُفتح الأصداف من جديد في المجلد نفسه، على هذا الإصدار. تنتهي البرامج التي تعمل في تلك الأصداف.",
   "Could not restart an agent:": "تعذّرت إعادة تشغيل وكيل:",
-  "Settings > General can restart them.": "يمكن إعادة تشغيلها من الإعدادات > عام."
+  "Settings > General can restart them.": "يمكن إعادة تشغيلها من الإعدادات > عام.",
+  "1 run keeps going on the older version": "تشغيل واحد يستمر على الإصدار الأقدم",
+  "{count} runs keep going on the older version": "{count} عمليات تشغيل تستمر على الإصدار الأقدم",
+  "This run keeps going on the older version until it finishes.": "يستمر هذا التشغيل على الإصدار الأقدم حتى ينتهي."
 }

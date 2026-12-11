@@ -23,6 +23,7 @@ import {
 import { classifyMissingAgent, recordUserStop } from "../../agents/conversations"
 import { appRouter } from "../appRouter"
 import type { AppContext } from "../context"
+import { OldSessionRestarts } from "../terminal/oldSessions"
 import { createHarness, type Harness, TEST_SHUTDOWN_WINDOW_MS } from "../testHarness"
 import { createCallerFactory } from "../trpc"
 import { agentRestarts } from "./restart"
@@ -567,56 +568,66 @@ describe("end reasons", { timeout: 20_000 }, () => {
 // stood in by `drainingSessions` naming sessions on it. The real drain is in
 // tests/e2e/old-sessions.spec.ts.
 describe("Restart them (sessions on an older daemon)", { timeout: 30_000 }, () => {
-  test("an agent resumes its conversation in a new session and a shell reopens in the same folder; the old ones end and are recorded as restarted", async () => {
+  test("an agent resumes its conversation and a plain shell reopens in the same folder; a run keeps going on the older daemon; the moves outlive the server", async () => {
     const agent = await startClaude()
     const first = await launched(agent.sessionId)
     const conversationId = first.args[first.args.indexOf("--session-id") + 1]
-    const shell = await h.client.spawn({
-      command: "/bin/sleep",
-      args: ["600"],
-      cwd: h.repoDir,
-      env: { ...process.env } as Record<string, string>,
-      cols: 80,
-      rows: 24,
-    })
-    const oldIds = [agent.sessionId, shell.id]
+    const spawn = (command: string, args: string[]) =>
+      h.client.spawn({
+        command,
+        args,
+        cwd: h.repoDir,
+        env: { ...process.env } as Record<string, string>,
+        cols: 80,
+        rows: 24,
+      })
+    const shell = await spawn("/bin/sh", [])
+    const run = await spawn("/bin/sleep", ["600"])
+    const oldIds = [agent.sessionId, shell.id, run.id]
     const caller = createCallerWith({
       drainingSessions: async () =>
         (await liveSessions()).filter((session) => oldIds.includes(session.id)),
     })
-    expect((await caller.terminal.oldSessions()).sessionIds.sort()).toEqual([...oldIds].sort())
+    const before = await caller.terminal.oldSessions()
+    expect(before.restartable.sort()).toEqual([agent.sessionId, shell.id].sort())
+    expect(before.staying).toEqual([run.id])
 
     const result = await caller.terminal.restartOldSessions()
 
     expect(result.failed).toEqual([])
+    expect(result.moved).toHaveLength(2)
     const agentMove = result.moved.find((move) => move.from === agent.sessionId)
     const shellMove = result.moved.find((move) => move.from === shell.id)
     expect(agentMove?.outcome).toBe("resumed")
     expect(shellMove?.outcome).toBeNull()
     const resumed = await launched(String(agentMove?.to))
-    expect(resumed.args).toContain("--resume")
     expect(resumed.args[resumed.args.indexOf("--resume") + 1]).toBe(conversationId)
     expect(resumed.cwd).toBe(first.cwd)
     const live = await liveSessions()
     expect(live.map((session) => session.id).sort()).toEqual(
-      [String(agentMove?.to), String(shellMove?.to)].sort(),
+      [String(agentMove?.to), String(shellMove?.to), run.id].sort(),
     )
-    const reopened = live.find((session) => session.id === shellMove?.to)
-    expect(reopened).toMatchObject({ command: "/bin/sleep", args: ["600"], cwd: h.repoDir })
+    expect(live.find((session) => session.id === shellMove?.to)).toMatchObject({
+      command: "/bin/sh",
+      args: [],
+      cwd: h.repoDir,
+    })
     expect(row(agent.sessionId)).toMatchObject({
       endReason: "restarted",
       restoreOutcome: "resumed",
       restoredSessionId: agentMove?.to,
     })
-    // A tab of the old agent session finds the new one; the server start pass leaves it alone.
     expect(await h.caller.sessions.restored({ sessionId: agent.sessionId })).toMatchObject({
       outcome: "resumed",
       sessionId: agentMove?.to,
     })
-    expect((await caller.terminal.oldSessions()).moved).toEqual(
-      expect.arrayContaining(result.moved),
-    )
+    // A new server (a new OldSessionRestarts over the same database) still knows the moves.
+    const afterRestart = await new OldSessionRestarts().state({
+      ...h.context,
+      drainingSessions: async () => [],
+    })
+    expect(afterRestart.moved).toEqual(expect.arrayContaining(result.moved))
     await agentRestarts.restartAll(h.context)
-    expect((await liveSessions()).length).toBe(2)
+    expect((await liveSessions()).length).toBe(3)
   })
 })

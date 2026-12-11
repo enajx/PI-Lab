@@ -371,7 +371,14 @@ export function CentralPanel({
   const hasPythonActive =
     hasFileActive && editor.active !== null && isPythonPath(editor.active.relPath)
 
-  const oldSessionIds = new Set(controller.oldSessionIds)
+  const restartable = new Set(controller.oldSessions.restartable)
+  const staying = new Set(controller.oldSessions.staying)
+  const oldMark = (sessionId: string): ReactNode =>
+    restartable.has(sessionId) ? (
+      <OldVersionMark count={restartable.size} staying={false} />
+    ) : staying.has(sessionId) ? (
+      <OldVersionMark count={staying.size} staying />
+    ) : null
   const dockItems: DockItem[] = [
     ...sessions.map(
       (session): DockItem => ({
@@ -382,7 +389,7 @@ export function CentralPanel({
             label={session.label}
             badge={
               (session.kind === "agent" && (session.wsKind || session.restore)) ||
-              oldSessionIds.has(session.sessionId) ? (
+              oldMark(session.sessionId) ? (
                 <span className="flex items-center gap-1">
                   {session.kind === "agent" && session.wsKind ? (
                     <KindBadge kind={session.wsKind} />
@@ -390,9 +397,7 @@ export function CentralPanel({
                   {session.kind === "agent" && session.restore ? (
                     <RestoreBadge restore={session.restore} />
                   ) : null}
-                  {oldSessionIds.has(session.sessionId) ? (
-                    <OldVersionMark count={oldSessionIds.size} />
-                  ) : null}
+                  {oldMark(session.sessionId)}
                 </span>
               ) : undefined
             }
@@ -513,6 +518,7 @@ export function CentralPanel({
               <CentralTab
                 kind="terminal"
                 label={belowEditorRun.label}
+                badge={oldMark(belowEditorRun.sessionId) ?? undefined}
                 active={visible}
                 onSelect={activate}
                 onClose={controller.closeBelowEditorRun}

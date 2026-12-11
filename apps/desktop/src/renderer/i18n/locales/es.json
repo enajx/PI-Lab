@@ -1628,5 +1628,8 @@
   "Restart them": "Reiniciarlas",
   "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.": "Los agentes retoman su conversación y las shells se vuelven a abrir en la misma carpeta, en esta versión. Los programas que se ejecutan en esas shells terminan.",
   "Could not restart an agent:": "No se pudo reiniciar un agente:",
-  "Settings > General can restart them.": "Puedes reiniciarlas en Ajustes > General."
+  "Settings > General can restart them.": "Puedes reiniciarlas en Ajustes > General.",
+  "1 run keeps going on the older version": "1 ejecución sigue en la versión anterior",
+  "{count} runs keep going on the older version": "{count} ejecuciones siguen en la versión anterior",
+  "This run keeps going on the older version until it finishes.": "Esta ejecución sigue en la versión anterior hasta que termine."
 }

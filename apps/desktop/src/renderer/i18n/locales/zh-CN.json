@@ -1628,5 +1628,8 @@
   "Restart them": "重新启动",
   "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.": "在此版本上，代理会继续其对话，shell 会在同一文件夹中重新打开。这些 shell 中正在运行的程序会结束。",
   "Could not restart an agent:": "无法重新启动代理：",
-  "Settings > General can restart them.": "可在 设置 > 通用 中重新启动它们。"
+  "Settings > General can restart them.": "可在 设置 > 通用 中重新启动它们。",
+  "1 run keeps going on the older version": "1 个运行在旧版本上继续",
+  "{count} runs keep going on the older version": "{count} 个运行在旧版本上继续",
+  "This run keeps going on the older version until it finishes.": "此运行会在旧版本上继续，直到结束。"
 }

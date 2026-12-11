@@ -582,11 +582,14 @@ const movedSessionSchema = z.strictObject({
 
 /**
  * `terminal.oldSessions`: the sessions whose program runs on an older (draining)
- * PTY daemon, and the sessions "Restart them" has moved in this server's
- * lifetime, so a tab showing an old session attaches to the new one.
+ * PTY daemon, split into `restartable` (agents and plain shells, which "Restart
+ * them" moves) and `staying` (runs such as Python scripts, and workflow agents,
+ * which finish on the older version), and every move "Restart them" saved, so a
+ * tab showing an old session attaches to the new one.
  */
 export const oldSessionsSchema = z.strictObject({
-  sessionIds: z.array(z.string()),
+  restartable: z.array(z.string()),
+  staying: z.array(z.string()),
   moved: z.array(movedSessionSchema),
 })
 

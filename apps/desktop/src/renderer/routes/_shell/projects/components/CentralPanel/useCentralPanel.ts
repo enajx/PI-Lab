@@ -91,10 +91,11 @@ export interface CentralPanelController {
   editor: EditorBuffersApi
   sessions: SessionPane[]
   /**
-   * Ids of every session on this server whose program runs on an older PTY
-   * daemon (their tabs show a mark); empty for a server without `old-sessions`.
+   * Sessions on this server whose program runs on an older PTY daemon (their
+   * tabs show a mark): `restartable` ones "Restart them" moves, `staying` ones
+   * finish there. Empty for a server without `old-sessions`.
    */
-  oldSessionIds: string[]
+  oldSessions: { restartable: string[]; staying: string[] }
   active: ActiveRef | null
   /** The split layout restored for this project, read once when the panel mounts. */
   initialLayout: SerializedDockview | null
@@ -832,7 +833,10 @@ export function useCentralPanel({
     launchChosenAgent,
     agentChooserOpen,
     agentOptions: agentsQuery.data ?? [],
-    oldSessionIds: oldSessions.data?.sessionIds ?? [],
+    oldSessions: {
+      restartable: oldSessions.data?.restartable ?? [],
+      staying: oldSessions.data?.staying ?? [],
+    },
     preferredAgentId: projectChoiceQuery.data?.agentId ?? resolveLaunchAgentId(defaultAgentId),
     openTerminal,
     openNewMarkdown,

@@ -1628,5 +1628,8 @@
   "Restart them": "再起動",
   "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.": "このバージョンで、エージェントは会話を再開し、シェルは同じフォルダで開き直されます。それらのシェルで実行中のプログラムは終了します。",
   "Could not restart an agent:": "エージェントを再起動できませんでした:",
-  "Settings > General can restart them.": "設定 > 一般 で再起動できます。"
+  "Settings > General can restart them.": "設定 > 一般 で再起動できます。",
+  "1 run keeps going on the older version": "1 個の実行が以前のバージョンで続いています",
+  "{count} runs keep going on the older version": "{count} 個の実行が以前のバージョンで続いています",
+  "This run keeps going on the older version until it finishes.": "この実行は終了するまで以前のバージョンで続きます。"
 }

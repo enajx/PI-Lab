@@ -83,7 +83,10 @@ import { useProjectCardButtons } from "../../../../trpc/useProjectCardButtons"
 import { requestUpdateCheck } from "../../../../updates/UpdateFeedback"
 import { ProjectSetupWizard } from "../../components/ProjectSetupWizard"
 import { CHANNEL_NAMES } from "../../components/StatusBar/StatusBar"
-import { oldSessionsSentence } from "../../projects/components/CentralPanel/RestoreOutcome"
+import {
+  oldRunsSentence,
+  oldSessionsSentence,
+} from "../../projects/components/CentralPanel/RestoreOutcome"
 import { ExperimentsStructureSelect } from "../../science/components/ScienceAnalysis/components/ExperimentsStructure"
 import { PALETTES } from "../../science/components/ScienceAnalysis/components/MetricChart/palettes"
 import { LibrarySourceChooser } from "../../science/components/ScienceLibrary/components/LibrarySourceChooser"
@@ -173,7 +176,13 @@ function VersionInfo() {
       query.state.data?.some((entry) => entry.state === "draining") ? DRAINING_POLL_MS : false,
   })
   const draining = (daemons.data ?? []).filter((entry) => entry.state === "draining")
-  const oldCount = draining.reduce((sum, entry) => sum + entry.sessions, 0)
+  const old = useQuery({
+    ...trpc.terminal.oldSessions.queryOptions(),
+    enabled: draining.length > 0,
+    refetchInterval: DRAINING_POLL_MS,
+  })
+  const oldCount = draining.length > 0 ? (old.data?.restartable.length ?? 0) : 0
+  const runCount = draining.length > 0 ? (old.data?.staying.length ?? 0) : 0
   const restart = useMutation(
     trpc.terminal.restartOldSessions.mutationOptions({
       onSettled: () => {
@@ -183,7 +192,7 @@ function VersionInfo() {
     }),
   )
   const failed = restart.data?.failed ?? []
-  const error = app.error ?? daemon.error ?? daemons.error ?? restart.error
+  const error = app.error ?? daemon.error ?? daemons.error ?? old.error ?? restart.error
   const running = daemon.data?.running
   const runningText =
     running === undefined
@@ -249,6 +258,11 @@ function VersionInfo() {
           {t(
             "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.",
           )}
+        </p>
+      ) : null}
+      {runCount > 0 ? (
+        <p data-testid="settings-old-runs" className="text-sm">
+          {oldRunsSentence(t, runCount)}
         </p>
       ) : null}
       {failed.map((entry) => (

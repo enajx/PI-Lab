@@ -1,4 +1,5 @@
-import { agentSessions } from "@pi-lab/local-db"
+import { basename } from "node:path"
+import { type AgentSession, agentSessions, movedSessions } from "@pi-lab/local-db"
 import type { SessionInfo } from "@pi-lab/pty-daemon"
 import { eq } from "drizzle-orm"
 import type { z } from "zod"
@@ -15,34 +16,64 @@ type MovedSession = OldSessions["moved"][number]
 const STOP_WAIT_MS = 10_000
 const STOP_POLL_MS = 100
 
+/** Interactive shells a terminal tab starts (`$SHELL` with no arguments). */
+const SHELL_NAMES = new Set(["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu"])
+
+/**
+ * What "Restart them" does with a session on an older daemon:
+ * - `agent`: an interactive agent (a row in `agent_sessions`, not a
+ *   workflow's): stopped, then resumed on its conversation (or fresh);
+ * - `shell`: a plain interactive shell (a known shell with no arguments):
+ *   reopened fresh in the same folder; its running program ends;
+ * - `stay`: anything else (a Python run, an experiment script, a workflow's
+ *   agent): left running on the older daemon until it finishes.
+ */
+type OldSessionKind = "agent" | "shell" | "stay"
+
+function kindOf(session: SessionInfo, row: AgentSession | undefined): OldSessionKind {
+  if (row) return row.workflowRunId ? "stay" : "agent"
+  return session.args.length === 0 && SHELL_NAMES.has(basename(session.command)) ? "shell" : "stay"
+}
+
 /**
  * "Restart them" for sessions on an older (draining) PTY daemon, chosen by the
- * user in Settings. Each session moves to a new session on this build's
- * daemon, and its tab attaches to that one (see {@link OldSessionRestarts.state}):
- * - an agent (a row in `agent_sessions`) is stopped first, with end reason
- *   `restarted`, and started again through the restart at server start
- *   (`restartAgentRecorded`): Claude Code resumes its conversation
- *   (`--resume <id>`), agents without an id start fresh; same folder. It
- *   starts only once no session of its conversation runs, so never twice;
- * - any other session (a shell, a Python run) is started again with the same
- *   command and folder, and the old one is stopped: its running program ends.
- * Workflow-owned agents are left on the old daemon: their run follows that
- * session. The old daemon exits by the drain rule once nothing runs on it.
+ * user in Settings. Agents and plain shells move to a new session on this
+ * build's daemon (see {@link kindOf}); runs stay until they finish. Each move
+ * is saved in `moved_sessions`, so a tab showing the old session attaches to
+ * the new one, also after a server restart (see {@link OldSessionRestarts.state}).
+ * - An agent is stopped first, with end reason `restarted`, and started again
+ *   through the restart at server start (`restartAgentRecorded`): Claude Code
+ *   resumes its conversation (`--resume <id>`), agents without an id start
+ *   fresh; same folder. It starts only once no session of its conversation
+ *   runs, so never twice.
+ * - A shell is started again with the same command and folder, then the old
+ *   one is stopped.
+ * The old daemon exits by the drain rule once nothing runs on it.
  */
 export class OldSessionRestarts {
-  /** Old session id to the session that took its place; kept for this server's lifetime. */
-  readonly #moved = new Map<string, MovedSession>()
   #running: Promise<RestartOldSessionsResult> | null = null
 
-  /** The sessions still on an older daemon, and the moves done so far. */
+  /** The sessions still on an older daemon, by what Restart them does with them, and every move saved. */
   async state(ctx: AppContext): Promise<OldSessions> {
+    const kinds = (await ctx.drainingSessions()).map((session) => ({
+      id: session.id,
+      kind: kindOf(session, agentRow(ctx, session.id)),
+    }))
     return {
-      sessionIds: (await ctx.drainingSessions()).map((session) => session.id),
-      moved: [...this.#moved.values()],
+      restartable: kinds.filter((entry) => entry.kind !== "stay").map((entry) => entry.id),
+      staying: kinds.filter((entry) => entry.kind === "stay").map((entry) => entry.id),
+      moved: ctx.db
+        .select({
+          from: movedSessions.fromSessionId,
+          to: movedSessions.toSessionId,
+          outcome: movedSessions.outcome,
+        })
+        .from(movedSessions)
+        .all(),
     }
   }
 
-  /** Move every session on an older daemon; a second call while one runs joins it. */
+  /** Move every agent and shell on an older daemon; a second call while one runs joins it. */
   restartAll(ctx: AppContext): Promise<RestartOldSessionsResult> {
     this.#running ??= this.#restartAll(ctx).finally(() => {
       this.#running = null
@@ -54,68 +85,76 @@ export class OldSessionRestarts {
     const sessions = await ctx.drainingSessions()
     const results = await Promise.all(
       sessions.map(async (session) => {
-        const row = ctx.db
-          .select()
-          .from(agentSessions)
-          .where(eq(agentSessions.sessionId, session.id))
-          .get()
-        if (row?.workflowRunId) return null
-        return row ? this.#restartAgent(ctx, session) : this.#reopen(ctx, session)
+        const kind = kindOf(session, agentRow(ctx, session.id))
+        if (kind === "stay") return null
+        return kind === "agent" ? restartAgent(ctx, session) : reopenShell(ctx, session)
       }),
     )
     const failed = results.flatMap((result) => (result && "reason" in result ? [result] : []))
     const moved = results.flatMap((result) => (result && "to" in result ? [result] : []))
-    for (const move of moved) this.#moved.set(move.from, move)
     return { moved, failed }
   }
+}
 
-  async #restartAgent(
-    ctx: AppContext,
-    session: SessionInfo,
-  ): Promise<MovedSession | { sessionId: string; reason: string }> {
-    recordAgentEnd(ctx.db, session.id, "restarted")
-    const client = await ctx.getDaemonClient()
-    await client.kill(session.id)
-    if (!(await stopped(ctx, session.id))) {
-      return {
-        sessionId: session.id,
-        reason: "The agent did not stop on the older version, so it was not started again.",
-      }
-    }
-    const row = ctx.db
-      .select()
-      .from(agentSessions)
-      .where(eq(agentSessions.sessionId, session.id))
-      .get()
-    if (!row) throw new Error(`agent session ${session.id} has no row`)
-    await restartAgentRecorded(ctx, row)
-    const after = ctx.db
-      .select()
-      .from(agentSessions)
-      .where(eq(agentSessions.sessionId, session.id))
-      .get()
-    if (after?.restoredSessionId && after.restoreOutcome && after.restoreOutcome !== "failed") {
-      return { from: session.id, to: after.restoredSessionId, outcome: after.restoreOutcome }
-    }
+function agentRow(ctx: AppContext, sessionId: string): AgentSession | undefined {
+  return ctx.db.select().from(agentSessions).where(eq(agentSessions.sessionId, sessionId)).get()
+}
+
+function saveMove(ctx: AppContext, move: MovedSession): MovedSession {
+  ctx.db
+    .insert(movedSessions)
+    .values({ fromSessionId: move.from, toSessionId: move.to, outcome: move.outcome })
+    .onConflictDoUpdate({
+      target: movedSessions.fromSessionId,
+      set: { toSessionId: move.to, outcome: move.outcome },
+    })
+    .run()
+  return move
+}
+
+async function restartAgent(
+  ctx: AppContext,
+  session: SessionInfo,
+): Promise<MovedSession | { sessionId: string; reason: string }> {
+  recordAgentEnd(ctx.db, session.id, "restarted")
+  const client = await ctx.getDaemonClient()
+  await client.kill(session.id)
+  if (!(await stopped(ctx, session.id))) {
     return {
       sessionId: session.id,
-      reason: after?.restoreOutput ?? "The agent was not started again.",
+      reason: "The agent did not stop on the older version, so it was not started again.",
     }
   }
-
-  async #reopen(ctx: AppContext, session: SessionInfo): Promise<MovedSession> {
-    const client = await ctx.getDaemonClient()
-    const next = await client.spawn({
-      command: session.command,
-      args: session.args,
-      cwd: session.cwd,
-      env: await ctx.getAgentLaunchEnvironment(),
-      cols: session.cols,
-      rows: session.rows,
+  const row = agentRow(ctx, session.id)
+  if (!row) throw new Error(`agent session ${session.id} has no row`)
+  await restartAgentRecorded(ctx, row)
+  const after = agentRow(ctx, session.id)
+  if (after?.restoredSessionId && after.restoreOutcome && after.restoreOutcome !== "failed") {
+    return saveMove(ctx, {
+      from: session.id,
+      to: after.restoredSessionId,
+      outcome: after.restoreOutcome,
     })
-    await client.kill(session.id)
-    return { from: session.id, to: next.id, outcome: null }
   }
+  return {
+    sessionId: session.id,
+    reason: after?.restoreOutput ?? "The agent was not started again.",
+  }
+}
+
+async function reopenShell(ctx: AppContext, session: SessionInfo): Promise<MovedSession> {
+  const client = await ctx.getDaemonClient()
+  const next = await client.spawn({
+    command: session.command,
+    args: session.args,
+    cwd: session.cwd,
+    env: await ctx.getAgentLaunchEnvironment(),
+    cols: session.cols,
+    rows: session.rows,
+  })
+  const move = saveMove(ctx, { from: session.id, to: next.id, outcome: null })
+  await client.kill(session.id)
+  return move
 }
 
 /** True once the session's program no longer runs on any daemon; false after {@link STOP_WAIT_MS}. */

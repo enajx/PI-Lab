@@ -1628,5 +1628,8 @@
   "Restart them": "다시 시작",
   "Agents resume their conversation and shells reopen in the same folder, on this version. Programs running in those shells end.": "이 버전에서 에이전트는 대화를 이어가고 셸은 같은 폴더에서 다시 열립니다. 해당 셸에서 실행 중인 프로그램은 종료됩니다.",
   "Could not restart an agent:": "에이전트를 다시 시작하지 못했습니다:",
-  "Settings > General can restart them.": "설정 > 일반에서 다시 시작할 수 있습니다."
+  "Settings > General can restart them.": "설정 > 일반에서 다시 시작할 수 있습니다.",
+  "1 run keeps going on the older version": "실행 1개가 이전 버전에서 계속됩니다",
+  "{count} runs keep going on the older version": "실행 {count}개가 이전 버전에서 계속됩니다",
+  "This run keeps going on the older version until it finishes.": "이 실행은 끝날 때까지 이전 버전에서 계속됩니다."
 }
