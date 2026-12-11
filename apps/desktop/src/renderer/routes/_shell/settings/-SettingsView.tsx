@@ -31,6 +31,7 @@ import {
   ShortcutsSection,
   TerminalSection,
 } from "./components/SettingsSections"
+import { TasksSection } from "./components/TasksSection"
 
 /**
  * Settings (plan "Settings panel, project-view rework"). A local-only preferences
@@ -89,6 +90,12 @@ const SECTIONS = [
     label: "Notes",
     description: "Choose the default notes folder for Notes mode.",
     render: () => <NotesSection />,
+  },
+  {
+    id: "tasks",
+    label: "Tasks",
+    description: "Choose the attachments folder and the priority format for tasks.",
+    render: () => <TasksSection />,
   },
   {
     id: "quick-editor",

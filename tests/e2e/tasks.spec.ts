@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -17,6 +17,10 @@ const DESKTOP_DIR = join(HERE, "..", "..", "apps", "desktop")
 const MAIN_ENTRY = join(DESKTOP_DIR, "out", "main", "index.js")
 const ELECTRON_PATH = createRequire(join(DESKTOP_DIR, "package.json"))("electron") as string
 const execFileAsync = promisify(execFile)
+
+/** A valid 1x1 PNG, the file attached in the TODO view test. */
+const ONE_PIXEL_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
 let app: ElectronApplication
 let dataDir: string
@@ -38,7 +42,22 @@ async function initRepo(dir: string): Promise<void> {
       "",
       "## Experiments",
       "",
-      "- [~] Run benchmark #priority/high #label/ml #owner/alex",
+      "- [~] Run benchmark #priority/high #label/ml #owner/alex #rq/RQ1.1",
+      "",
+    ].join("\n"),
+  )
+  await writeFile(
+    join(dir, "RESEARCH.md"),
+    "# Research\n\n### RQ1 · Warmup\n\nDoes a longer warmup help small models?\n",
+  )
+  await writeFile(
+    join(dir, "EXPERIMENTS.md"),
+    [
+      "# Subquestions",
+      "",
+      "| Research question | Subquestion ID | Subquestion |",
+      "| --- | --- | --- |",
+      '| [RQ1 · Warmup](RESEARCH.md#rq1) | <a id="rq1.1"></a>RQ1.1 | Does warmup reduce loss spikes? |',
       "",
     ].join("\n"),
   )
@@ -50,6 +69,8 @@ test.beforeEach(async () => {
   dataDir = await mkdtemp(join(tmpdir(), "pi-lab-e2e-tasks-"))
   repoDir = join(dataDir, "repo")
   await initRepo(repoDir)
+  // The file the native file picker returns in test mode ("Add link or file").
+  await writeFile(join(dataDir, "figure.png"), Buffer.from(ONE_PIXEL_PNG, "base64"))
   app = await electron.launch({
     executablePath: ELECTRON_PATH,
     args: [MAIN_ENTRY],
@@ -59,6 +80,7 @@ test.beforeEach(async () => {
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: repoDir,
+      PI_LAB_TEST_PICK_FILE: join(dataDir, "figure.png"),
     },
   })
 })
@@ -193,4 +215,81 @@ test("Tasks reads and surgically updates the project's TODO Markdown", async () 
     .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
     .toContain("Write the report")
   await expect(window.getByText("Write the report")).toBeVisible()
+})
+
+/** Open the Tasks tab and the TODO view of the "Run benchmark" task. */
+async function openBenchmarkTodo(window: Awaited<ReturnType<ElectronApplication["firstWindow"]>>) {
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  await expect(window.getByTestId("tasks-heading-board")).toBeVisible({ timeout: 30_000 })
+  const card = window.getByTestId("task-card").filter({ hasText: "Run benchmark" })
+  // The priority shows as a flag on the card.
+  await expect(card.getByRole("img", { name: "Priority: High" })).toBeVisible()
+  await card.click()
+  await expect(window.getByTestId("todo-view")).toBeVisible()
+}
+
+test("Clicking a task opens its TODO view, which writes edits and attachments to the Markdown", async () => {
+  const window = await app.firstWindow()
+  await openBenchmarkTodo(window)
+  const view = window.getByTestId("todo-view")
+  await expect(view.getByLabel("Title")).toHaveValue("Run benchmark")
+  await expect(view.getByRole("combobox", { name: "Priority" })).toHaveValue("high")
+
+  // The right panel shows this TODO's branch: RQ1 → RQ1.1 → this TODO.
+  const branch = view.getByTestId("todo-research-branch")
+  await expect(branch).toContainText("RQ1")
+  await expect(branch).toContainText("Does a longer warmup help small models?")
+  await expect(branch).toContainText("RQ1.1")
+  await expect(branch).toContainText("Does warmup reduce loss spikes?")
+
+  // Viewing never rewrites the file.
+  expect(await readFile(join(repoDir, "TODO.md"), "utf8")).toContain(
+    "- [~] Run benchmark #priority/high #label/ml #owner/alex #rq/RQ1.1\n",
+  )
+
+  // Editing the title writes it to TODO.md.
+  await view.getByLabel("Title").fill("Run the benchmark")
+  await view.getByLabel("Title").press("Enter")
+  await expect
+    .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
+    .toMatch(
+      /- \[~\] Run the benchmark #id\/\w+ #status\/wip #priority\/high #label\/ml #owner\/alex #rq\/RQ1\.1/,
+    )
+
+  // Attaching a file copies it into md/attachments and embeds it in the details.
+  await view.getByRole("button", { name: "Add link or file" }).click()
+  await window.getByRole("button", { name: "Choose file…" }).click()
+  await expect
+    .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
+    .toContain("  ![figure.png](md/attachments/figure.png)")
+  expect((await stat(join(repoDir, "md", "attachments", "figure.png"))).size).toBe(
+    Buffer.from(ONE_PIXEL_PNG, "base64").length,
+  )
+  const artifact = view.getByTestId("todo-artifact")
+  await expect(artifact).toHaveAttribute("data-kind", "image")
+  await expect(artifact.getByRole("img")).toHaveAttribute("src", /^data:image\/png;base64,/)
+
+  // Back returns to the board.
+  await view.getByRole("button", { name: "Back to tasks" }).click()
+  await expect(window.getByTestId("tasks-heading-board")).toBeVisible()
+})
+
+test("Build starts the chosen agent in a new worktree and marks the task WIP for that agent", async () => {
+  const window = await app.firstWindow()
+  await openBenchmarkTodo(window)
+  await window.getByTestId("todo-view").getByRole("button", { name: "Build" }).click()
+  // The test-mode stand-in agent, so no real agent CLI starts.
+  await window.getByLabel("Build agent").selectOption({ label: "Test Echo" })
+  await window.getByLabel("New git worktree").check()
+  await window.getByRole("button", { name: "Start" }).click()
+  await expect
+    .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
+    .toMatch(
+      /- \[~\] Run benchmark #id\/\w+ #status\/wip #priority\/high #label\/ml #owner\/test-echo #rq\/RQ1\.1/,
+    )
+  // The session opens in the project workspace.
+  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
+  await expect(window.getByText("Run benchmark").first()).toBeVisible({ timeout: 30_000 })
 })

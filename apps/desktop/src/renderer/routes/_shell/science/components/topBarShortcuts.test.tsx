@@ -1,4 +1,5 @@
 import type { Project } from "@pi-lab/local-db"
+import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
 import { QueryClient } from "@tanstack/react-query"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
@@ -41,7 +42,11 @@ const skillsCatalog = () => ({
 function sessionHandlers(): FakeHandlers {
   return {
     "workspaces.ensureMain": () => ({ id: "ws-1" }),
-    "settings.get": () => ({ agents: { defaultAgentId: "claude-code" } }),
+    "settings.get": () => ({
+      editor: DEFAULT_EDITOR_SETTINGS,
+      agents: { defaultAgentId: "claude-code" },
+    }),
+    "system.homeDir": () => "/Users/ada",
     "settings.updateEditor": () => ({}),
     "agents.list": () => [
       { id: "claude-code", label: "Claude Code", available: true, executable: "/usr/bin/claude" },
@@ -70,6 +75,7 @@ function source(projectId: string, projectName: string): TaskSource {
     projectName,
     state: "ready",
     relPath: "TODO.md",
+    path: "/repo/TODO.md",
     candidates: ["TODO.md"],
     revision: `sha256:${projectId}`,
     headings: [{ key: "heading:0", label: "TODO", path: ["TODO"] }],

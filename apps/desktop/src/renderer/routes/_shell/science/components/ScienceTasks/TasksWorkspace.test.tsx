@@ -1,3 +1,4 @@
+import { DEFAULT_TASK_PRIORITY_FORMAT } from "@pi-lab/local-db/editor-settings"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ComponentProps } from "react"
 import { afterEach, describe, expect, test, vi } from "vitest"
@@ -10,6 +11,7 @@ const sources: TaskSource[] = [
     projectName: "Alpha",
     state: "ready",
     relPath: "TODO.md",
+    path: "/repo/TODO.md",
     candidates: ["TODO.md"],
     revision: "sha256:one",
     headings: [
@@ -27,6 +29,7 @@ const sources: TaskSource[] = [
     projectName: "Beta",
     state: "ready",
     relPath: "TODO.md",
+    path: "/repo/TODO.md",
     candidates: ["TODO.md"],
     revision: "sha256:two",
     headings: [{ key: "heading:40", label: "Experiments", path: ["TODO", "Experiments"] }],
@@ -37,6 +40,7 @@ const sources: TaskSource[] = [
     projectName: "Gamma",
     state: "missing",
     relPath: null,
+    path: null,
     candidates: [],
     revision: null,
     headings: [],
@@ -56,6 +60,7 @@ function task(overrides: Partial<TaskRecord> & Pick<TaskRecord, "key" | "title">
     priority: null,
     labels: [],
     owner: null,
+    rq: null,
     heading: { key: "heading:10", label: "Implementation", path: ["TODO", "Implementation"] },
     boardHeadingKey: "heading:10",
     source: { start: 20, end: 50, line: 4 },
@@ -89,7 +94,8 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     defaultAgentId: "codex",
     onCreate: vi.fn(async () => {}),
     onUpdate: vi.fn(async () => {}),
-    onDelete: vi.fn(async () => {}),
+    onOpen: vi.fn(),
+    priorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
     onMove: vi.fn(async () => {}),
     onRun: vi.fn(async () => {}),
     toolbarEnd: null,

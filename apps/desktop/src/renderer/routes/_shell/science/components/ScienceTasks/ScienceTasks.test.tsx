@@ -1,3 +1,4 @@
+import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
 import { QueryClient } from "@tanstack/react-query"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
@@ -31,6 +32,7 @@ function source(projectId: string, projectName: string): TaskSource {
     projectName,
     state: "ready",
     relPath: "TODO.md",
+    path: "/repo/TODO.md",
     candidates: ["TODO.md"],
     revision: `sha256:${projectId}`,
     headings: [{ key: "heading:0", label: "TODO", path: ["TODO"] }],
@@ -53,6 +55,7 @@ function task(projectId: string, projectName: string, title: string): TaskRecord
     priority: null,
     labels: [],
     owner: null,
+    rq: null,
     heading: { key: "heading:0", label: "TODO", path: ["TODO"] },
     boardHeadingKey: "heading:0",
     source: { start: 0, end: 10, line: 2 },
@@ -68,7 +71,11 @@ function renderTasks(initialProjectId: string | undefined, focusSession?: FocusS
     }),
     "agents.list": () => [],
     "workspaces.ensureMain": () => ({ id: "ws-2" }),
-    "settings.get": () => ({ agents: { defaultAgentId: "claude-code" } }),
+    "settings.get": () => ({
+      editor: DEFAULT_EDITOR_SETTINGS,
+      agents: { defaultAgentId: "claude-code" },
+    }),
+    "system.homeDir": () => "/Users/ada",
     "agents.projectChoice": () => ({ agentId: null, storage: "app" }),
     "terminal.list": () => [{ id: "agent-9", alive: true }],
     "files.tree": () => [],

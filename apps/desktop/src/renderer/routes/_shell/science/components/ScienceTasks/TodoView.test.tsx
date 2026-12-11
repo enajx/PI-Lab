@@ -1,0 +1,317 @@
+import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
+import { QueryClient } from "@tanstack/react-query"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { AppProviders } from "../../../../../providers/AppProviders"
+import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fakeTrpcClient"
+import type { TaskRecord, TaskSource } from "./TasksWorkspace"
+
+/**
+ * Component tests for the TODO view, opened from the Tasks tab. The tRPC server
+ * and the router are fakes (mocked); tests/e2e/tasks.spec.ts covers the real app.
+ */
+const mocks = vi.hoisted(() => ({ navigate: vi.fn() }))
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }))
+vi.mock("../../../../../Terminal", () => ({ Terminal: () => <div data-testid="terminal" /> }))
+
+const { ScienceTasks } = await import("./ScienceTasks")
+
+const SOURCE: TaskSource = {
+  projectId: "p1",
+  projectName: "Alpha",
+  state: "ready",
+  relPath: "TODO.md",
+  path: "/work/alpha/TODO.md",
+  candidates: ["TODO.md"],
+  revision: "sha256:one",
+  headings: [
+    { key: "heading:0", label: "TODO", path: ["TODO"] },
+    { key: "heading:7", label: "Implementation", path: ["TODO", "Implementation"] },
+    { key: "heading:40", label: "Experiments", path: ["TODO", "Experiments"] },
+  ],
+  boardHeadings: [
+    { key: "heading:7", label: "Implementation", path: ["TODO", "Implementation"] },
+    { key: "heading:40", label: "Experiments", path: ["TODO", "Experiments"] },
+  ],
+}
+
+function task(overrides: Partial<TaskRecord>): TaskRecord {
+  return {
+    key: "p1:TODO.md:source:20",
+    id: null,
+    projectId: "p1",
+    projectName: "Alpha",
+    relPath: "TODO.md",
+    revision: "sha256:one",
+    title: "Sweep learning rates",
+    details: "",
+    status: "planned",
+    priority: null,
+    labels: [],
+    owner: null,
+    rq: null,
+    heading: { key: "heading:7", label: "Implementation", path: ["TODO", "Implementation"] },
+    boardHeadingKey: "heading:7",
+    source: { start: 20, end: 60, line: 3 },
+    ...overrides,
+  }
+}
+
+const RESEARCH = {
+  research: {
+    relPath: "RESEARCH.md",
+    found: true,
+    questions: [{ id: "RQ1", title: "Warmup", question: "Does warmup help?" }],
+  },
+  experiments: {
+    relPath: "EXPERIMENTS.md",
+    found: true,
+    subquestions: [
+      { id: "RQ1.1", parentId: "RQ1", parentLabel: "RQ1 · Warmup", text: "Fewer loss spikes?" },
+    ],
+  },
+}
+
+function renderTasks(record: TaskRecord, handlers: FakeHandlers) {
+  const client = createFakeTrpcClient({
+    "science.tasks.list": () => ({ tasks: [record], sources: [SOURCE] }),
+    "science.tasks.researchQuestions": () => RESEARCH,
+    "agents.list": () => [
+      { id: "claude-code", label: "Claude Code" },
+      { id: "codex", label: "Codex" },
+    ],
+    "settings.get": () => ({
+      editor: {
+        ...DEFAULT_EDITOR_SETTINGS,
+        taskPriorityFormat: {
+          write: { urgent: "P0", high: "P1", medium: "P2", low: "P3" },
+          read: { urgent: ["critical"], high: [], medium: [], low: [] },
+        },
+      },
+      agents: { defaultAgentId: "claude-code" },
+    }),
+    "system.homeDir": () => "/Users/ada",
+    "agents.projectChoice": () => ({ agentId: null, storage: "app" }),
+    "workspaces.ensureMain": () => ({ id: "ws-1" }),
+    "terminal.list": () => [],
+    "files.tree": () => [],
+    ...handlers,
+  })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <AppProviders client={client} queryClient={queryClient}>
+      <ScienceTasks initialProjectId="p1" focusSession={null} />
+    </AppProviders>,
+  )
+}
+
+async function openTask(): Promise<HTMLElement> {
+  const card = await screen.findByRole("button", { name: /Sweep learning rates/ })
+  fireEvent.click(card)
+  return screen.findByTestId("todo-view")
+}
+
+beforeEach(() => {
+  window.localStorage.clear()
+  mocks.navigate.mockReset()
+})
+afterEach(() => cleanup())
+
+test("clicking a task opens the TODO view, and Back returns to the board", async () => {
+  renderTasks(task({ details: "Use a log scale." }), {})
+  const view = await openTask()
+  expect((within(view).getByLabelText("Title") as HTMLInputElement).value).toBe(
+    "Sweep learning rates",
+  )
+  expect((within(view).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(
+    "Use a log scale.",
+  )
+  fireEvent.click(within(view).getByRole("button", { name: "Back to tasks" }))
+  expect(screen.queryByTestId("todo-view")).toBeNull()
+  expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
+})
+
+test("editing the title writes only the title to the TODO Markdown", async () => {
+  const update = vi.fn(() => ({ task: task({ title: "Sweep rates" }), revision: "sha256:two" }))
+  renderTasks(task({}), { "science.tasks.update": update })
+  const view = await openTask()
+  const title = within(view).getByLabelText("Title")
+  fireEvent.change(title, { target: { value: "Sweep rates" } })
+  fireEvent.blur(title)
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith({
+      projectId: "p1",
+      relPath: "TODO.md",
+      expectedRevision: "sha256:one",
+      selector: { sourceStart: 20 },
+      title: "Sweep rates",
+    }),
+  )
+})
+
+test("shows the priority flag and writes the value set in the priority format", async () => {
+  const update = vi.fn(() => ({ task: task({ priority: "P1" }), revision: "sha256:two" }))
+  renderTasks(task({ priority: "critical" }), { "science.tasks.update": update })
+  const card = await screen.findByRole("button", { name: /Sweep learning rates/ })
+  expect(within(card).getByLabelText("Priority: Urgent")).toBeTruthy()
+  const view = await openTask()
+  const priority = within(view).getByLabelText("Priority") as HTMLSelectElement
+  expect(priority.value).toBe("urgent")
+  fireEvent.change(priority, { target: { value: "high" } })
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ priority: "P1" })),
+  )
+})
+
+test("an unparsable priority is shown as plain text with no flag", async () => {
+  renderTasks(task({ priority: "someday" }), {})
+  const card = await screen.findByRole("button", { name: /Sweep learning rates/ })
+  expect(within(card).getByText("someday")).toBeTruthy()
+  expect(within(card).queryByLabelText(/^Priority:/)).toBeNull()
+})
+
+test("the right panel shows this TODO's research question branch", async () => {
+  renderTasks(task({ rq: "RQ1.1" }), {})
+  const view = await openTask()
+  const branch = await within(view).findByTestId("todo-research-branch")
+  expect(branch.textContent).toContain("RQ1")
+  expect(branch.textContent).toContain("Does warmup help?")
+  expect(branch.textContent).toContain("RQ1.1")
+  expect(branch.textContent).toContain("Fewer loss spikes?")
+  expect(branch.textContent).toContain("Sweep learning rates")
+})
+
+test("a research question that is not in the files is shown as missing", async () => {
+  renderTasks(task({ rq: "RQ4.2" }), {})
+  const view = await openTask()
+  const branch = await within(view).findByTestId("todo-research-branch")
+  expect(branch.textContent).toContain("RQ4 is not in RESEARCH.md")
+  expect(branch.textContent).toContain("RQ4.2 is not in EXPERIMENTS.md")
+})
+
+test("shows links, documents and images of the details as artifacts", async () => {
+  const image = vi.fn(() => "data:image/png;base64,AQID")
+  renderTasks(
+    task({
+      details: "See https://example.org/paper and docs/spec.md\n![loss](md/attachments/loss.png)",
+    }),
+    { "science.tasks.image": image },
+  )
+  const view = await openTask()
+  const artifacts = within(view).getAllByTestId("todo-artifact")
+  expect(artifacts.map((chip) => chip.getAttribute("data-kind"))).toEqual([
+    "link",
+    "document",
+    "image",
+  ])
+  const thumbnail = await within(artifacts[2] as HTMLElement).findByRole("img")
+  expect(thumbnail.getAttribute("src")).toBe("data:image/png;base64,AQID")
+  expect(image).toHaveBeenCalledWith({ projectId: "p1", relPath: "md/attachments/loss.png" })
+})
+
+test("Add link writes the link into the details", async () => {
+  const update = vi.fn(() => ({ task: task({}), revision: "sha256:two" }))
+  renderTasks(task({ details: "Notes." }), { "science.tasks.update": update })
+  const view = await openTask()
+  fireEvent.click(within(view).getByRole("button", { name: "Add link or file" }))
+  fireEvent.change(screen.getByLabelText("Link"), {
+    target: { value: "https://example.org/data" },
+  })
+  fireEvent.click(screen.getByRole("button", { name: "Add link" }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ details: "Notes.\nhttps://example.org/data" }),
+    ),
+  )
+})
+
+test("the assignee picker offers the user and the agents, and free text", async () => {
+  const update = vi.fn(() => ({ task: task({}), revision: "sha256:two" }))
+  renderTasks(task({}), { "science.tasks.update": update })
+  const view = await openTask()
+  const assignee = within(view).getByLabelText("Assignee") as HTMLSelectElement
+  await waitFor(() =>
+    expect([...assignee.options].map((option) => option.value)).toEqual([
+      "",
+      "ada",
+      "claude-code",
+      "codex",
+      "__other__",
+    ]),
+  )
+  fireEvent.change(assignee, { target: { value: "codex" } })
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ owner: "codex" })),
+  )
+  fireEvent.change(assignee, { target: { value: "__other__" } })
+  const other = within(view).getByLabelText("Other assignee")
+  fireEvent.change(other, { target: { value: "lin" } })
+  fireEvent.blur(other)
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ owner: "lin" })),
+  )
+})
+
+test("moving to another heading uses the move action", async () => {
+  const move = vi.fn(() => ({ task: task({}), revision: "sha256:two" }))
+  renderTasks(task({}), { "science.tasks.move": move })
+  const view = await openTask()
+  fireEvent.change(within(view).getByLabelText("Heading"), { target: { value: "heading:40" } })
+  await waitFor(() =>
+    expect(move).toHaveBeenCalledWith(
+      expect.objectContaining({ destination: { mode: "heading", headingKey: "heading:40" } }),
+    ),
+  )
+})
+
+test("Build starts the chosen agent in a new worktree, marks the task WIP and assigns it", async () => {
+  const update = vi.fn(() => ({
+    task: task({ id: "abc123", status: "wip", owner: "codex" }),
+    revision: "sha256:two",
+  }))
+  const start = vi.fn(() => ({ sessionId: "s-1", workspaceId: "ws-2", kind: "worktree" }))
+  renderTasks(task({ details: "Use a log scale." }), {
+    "science.tasks.update": update,
+    "sessions.start": start,
+  })
+  const view = await openTask()
+  fireEvent.click(within(view).getByRole("button", { name: "Build" }))
+  fireEvent.change(screen.getByLabelText("Build agent"), { target: { value: "codex" } })
+  fireEvent.click(screen.getByLabelText("New git worktree"))
+  fireEvent.click(screen.getByRole("button", { name: "Start" }))
+
+  await waitFor(() => expect(start).toHaveBeenCalled())
+  expect(update).toHaveBeenCalledWith(
+    expect.objectContaining({ status: "wip", owner: "codex", selector: { sourceStart: 20 } }),
+  )
+  expect(start).toHaveBeenCalledWith(
+    expect.objectContaining({
+      projectId: "p1",
+      agentId: "codex",
+      workspaceMode: "worktree",
+      prompt: expect.stringContaining("/work/alpha/TODO.md"),
+    }),
+  )
+  await waitFor(() => expect(mocks.navigate).toHaveBeenCalled())
+})
+
+test("Build on a new branch runs in the main checkout and asks the agent to make the branch", async () => {
+  const update = vi.fn(() => ({
+    task: task({ id: "abc123", status: "wip", owner: "claude-code" }),
+    revision: "sha256:two",
+  }))
+  const start = vi.fn(() => ({ sessionId: "s-1", workspaceId: "ws-1", kind: "branch" }))
+  renderTasks(task({}), { "science.tasks.update": update, "sessions.start": start })
+  const view = await openTask()
+  fireEvent.click(within(view).getByRole("button", { name: "Build" }))
+  fireEvent.click(screen.getByLabelText("New branch"))
+  fireEvent.click(screen.getByRole("button", { name: "Start" }))
+  await waitFor(() => expect(start).toHaveBeenCalled())
+  expect(start).toHaveBeenCalledWith(
+    expect.objectContaining({
+      agentId: "claude-code",
+      workspaceMode: "main",
+      prompt: expect.stringContaining("git switch -c todo/abc123"),
+    }),
+  )
+})
