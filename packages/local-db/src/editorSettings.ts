@@ -89,6 +89,11 @@ export interface EditorSettings {
   /** Ask where to put such a paper, proposing a folder in {@link papersFolder} (default on). */
   askPapersFolder: boolean
   /**
+   * Default notes folder of Notes mode: where new notes are saved unless the
+   * user picks a project or another folder ("~" is the home folder; default `~/Notes`).
+   */
+  notesFolder: string
+  /**
    * Where Add Overleaf project clones a paper for an existing project: "ask"
    * each time (default), "project" for `<project>/paper`, or "folder" for
    * `<overleafCloneFolder>/<Overleaf project id>`.
@@ -134,6 +139,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   confirmOverleafCommit: true,
   papersFolder: "~/Papers",
   askPapersFolder: true,
+  notesFolder: "~/Notes",
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",

@@ -34,6 +34,7 @@ const SETTINGS: EditorSettings = {
   confirmOverleafCommit: true,
   papersFolder: "~/Papers",
   askPapersFolder: true,
+  notesFolder: "~/Notes",
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",

@@ -17,6 +17,7 @@ import {
   LayoutDashboard,
   Library,
   Moon,
+  NotebookPen,
   PanelLeft,
   Save,
   ScanSearch,
@@ -32,6 +33,7 @@ import { openDictationHistory } from "../dictation/historyPicker"
 import { useTranslate } from "../i18n/language"
 import { ISSUE_ACTION_LABELS, useOpenIssueForm } from "../issueReport/issueForms"
 import { projectRoute } from "../machines/projectRoute"
+import { notesActionSearch } from "../Notes/noteState"
 import {
   useExperimentalV2,
   useShowCodeChanges,
@@ -97,6 +99,7 @@ const NAV_TARGETS = [
   { id: "skills", label: "Go to Skills", icon: FlaskConical, to: "/science/skills" },
   { id: "workflows", label: "Go to Routines", icon: Waypoints, to: "/automations" },
   { id: "editor", label: "Go to Editor", icon: FileCode2, to: "/quick-edit" },
+  { id: "notes", label: "Go to Notes", icon: NotebookPen, to: "/notes" },
   { id: "settings", label: "Open Settings", icon: Settings, to: "/settings" },
 ] as const
 
@@ -189,6 +192,31 @@ export function usePaletteCommands(): PaletteCommand[] {
         : navigate({ to: target.to }))
     },
   }))
+
+  const notesCommands: PaletteCommand[] = [
+    {
+      id: "new-note",
+      label: "New note",
+      group: "Navigate",
+      icon: NotebookPen,
+      run: () =>
+        void navigate({
+          to: "/notes",
+          search: notesActionSearch(location.pathname, location.search, "new"),
+        }),
+    },
+    {
+      id: "open-vault",
+      label: "Open vault…",
+      group: "Navigate",
+      icon: NotebookPen,
+      run: () =>
+        void navigate({
+          to: "/notes",
+          search: notesActionSearch(location.pathname, location.search, "open-vault"),
+        }),
+    },
+  ]
 
   const viewCommands: PaletteCommand[] = [
     {
@@ -330,6 +358,7 @@ export function usePaletteCommands(): PaletteCommand[] {
 
   return [
     ...navCommands,
+    ...notesCommands,
     ...viewCommands,
     dictationHistoryCommand,
     ...settingsCommands,

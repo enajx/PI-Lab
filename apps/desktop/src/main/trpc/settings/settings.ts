@@ -85,6 +85,13 @@ const editorPatch = z.object({
   confirmOverleafCommit: z.boolean().optional(),
   papersFolder: z.string().trim().min(1).max(1024).optional(),
   askPapersFolder: z.boolean().optional(),
+  /** A full path, or one starting with `~` (the home folder). */
+  notesFolder: z
+    .string()
+    .trim()
+    .max(1024)
+    .regex(/^(~|~\/.*|\/.*)$/, "Use a full path that starts with / or ~.")
+    .optional(),
   overleafCloneLocation: z.enum(["ask", "project", "folder"]).optional(),
   overleafCloneFolder: z.string().trim().max(1024).optional(),
   researchDiaryFormat: z.enum(["md", "qmd", "myst"]).optional(),

@@ -74,6 +74,13 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
     editable: true,
   },
   {
+    id: "new-note",
+    label: "New note",
+    description: "Open Notes with a new note",
+    defaultBinding: "Mod+Shift+n",
+    editable: true,
+  },
+  {
     id: "go-to-dashboard",
     label: "Go to Dashboard",
     description:
