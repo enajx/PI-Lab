@@ -1,9 +1,31 @@
 import { randomUUID } from "node:crypto"
 import type { Dirent } from "node:fs"
-import { readdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises"
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { constants } from "node:fs"
+import {
+  copyFile,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises"
+import {
+  basename,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  posix,
+  relative,
+  resolve,
+  sep,
+} from "node:path"
 import type { Project } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
+import { resolveInsideDir } from "../../files/files"
 import {
   type ParsedTask,
   type ParsedTaskDocument,
@@ -70,6 +92,7 @@ export async function listProjectTasks(projectRows: Project[]): Promise<TaskList
         projectName: project.name,
         state: discovered.state,
         relPath: discovered.relPath,
+        path: discovered.relPath ? join(project.repoPath, discovered.relPath) : null,
         candidates: discovered.candidates,
         revision: null,
         headings: [],
@@ -88,6 +111,7 @@ export async function listProjectTasks(projectRows: Project[]): Promise<TaskList
         projectName: project.name,
         state: "ready",
         relPath: discovered.relPath,
+        path: join(project.repoPath, discovered.relPath),
         candidates: discovered.candidates,
         revision: document.revision,
         headings: document.headings.map((heading) => ({
@@ -104,6 +128,7 @@ export async function listProjectTasks(projectRows: Project[]): Promise<TaskList
         projectName: project.name,
         state: "error",
         relPath: discovered.relPath,
+        path: join(project.repoPath, discovered.relPath),
         candidates: discovered.candidates,
         revision: null,
         headings: [],
@@ -167,6 +192,78 @@ export async function updateTask(input: UpdateTaskInput): Promise<{
   const next = replaceRange(document.content, task.source.start, task.source.end, rendered.block)
   await atomicWrite(path, next, input.expectedRevision)
   return readBackTask(next, input.project, input.relPath, rendered.id)
+}
+
+export interface AttachFileInput extends MutationFile {
+  selector: TaskSelector
+  /** Full path of the file to copy into the project. */
+  sourcePath: string
+  /** Attachments folder, relative to the project root. */
+  folder: string
+}
+
+/**
+ * Copy a file into the project's attachments folder and add a Markdown link to
+ * it at the end of the task's details: an image is embedded (`![name](path)`),
+ * any other file is linked. A taken file name gets a number (`name-1.ext`); an
+ * existing file is never replaced. The link is relative to the TODO file.
+ */
+export async function attachFile(input: AttachFileInput): Promise<{
+  task: ScienceTask
+  revision: string
+  attachedRelPath: string
+}> {
+  const { document, task, path } = await loadMutationTarget(input)
+  const source = await stat(input.sourcePath)
+  if (!source.isFile()) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: `Not a file: ${input.sourcePath}` })
+  }
+  const folder = resolveInsideDir(input.project.repoPath, input.folder)
+  await mkdir(folder, { recursive: true })
+  const target = await copyToFreeName(input.sourcePath, folder)
+  const attachedRelPath = relative(input.project.repoPath, target).split(sep).join("/")
+  const linkPath = posix.relative(posix.dirname(input.relPath), attachedRelPath)
+  const name = basename(input.sourcePath)
+  const destination = /\s/.test(linkPath) ? `<${linkPath}>` : linkPath
+  const link = IMAGE_EXTENSION.test(name)
+    ? `![${name}](${destination})`
+    : `[${name}](${destination})`
+  const details = task.details.trim() ? `${task.details.replace(/\n+$/, "")}\n${link}` : link
+  const rendered = renderUpdatedTask(task, mergeFields(task, { details }), document.newline)
+  const next = replaceRange(document.content, task.source.start, task.source.end, rendered.block)
+  await atomicWrite(path, next, input.expectedRevision)
+  const result = await readBackTask(next, input.project, input.relPath, rendered.id)
+  return { ...result, attachedRelPath }
+}
+
+const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|svg|bmp)$/i
+
+/** Copy `sourcePath` into `folder` under its own name, or `name-N.ext` when that is taken. */
+async function copyToFreeName(sourcePath: string, folder: string): Promise<string> {
+  const extension = extname(sourcePath)
+  const stem = basename(sourcePath, extension)
+  for (let attempt = 0; attempt < 1000; attempt += 1) {
+    const name = attempt === 0 ? `${stem}${extension}` : `${stem}-${attempt}${extension}`
+    const target = join(folder, name)
+    const copied = await copyFile(sourcePath, target, constants.COPYFILE_EXCL).then(
+      () => true,
+      (error: unknown) => {
+        if (isAlreadyExists(error)) return false
+        throw error
+      },
+    )
+    if (copied) return target
+  }
+  throw new Error(`No free file name for ${basename(sourcePath)} in ${folder}`)
+}
+
+function isAlreadyExists(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "EEXIST"
+  )
 }
 
 export interface DeleteTaskInput extends MutationFile {
@@ -249,6 +346,7 @@ function mergeFields(task: ParsedTask, patch: Partial<TaskFields>): TaskFields {
     priority: patch.priority === undefined ? task.priority : patch.priority,
     labels: patch.labels ?? task.labels,
     owner: patch.owner === undefined ? task.owner : patch.owner,
+    rq: patch.rq === undefined ? task.rq : patch.rq,
   }
 }
 
@@ -306,6 +404,7 @@ function toPublicTask(task: ParsedTask): ScienceTask {
     priority: task.priority,
     labels: task.labels,
     owner: task.owner,
+    rq: task.rq,
     heading: task.heading,
     boardHeadingKey: task.boardHeadingKey,
     source: task.source,

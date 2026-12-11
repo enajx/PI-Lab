@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import type { ScienceTask, TaskHeading, TaskSelector, TaskStatus } from "./model"
 
-const RECOGNIZED_TAG = /(?:^|[ \t])#(id|status|priority|label|owner)\/([^\s#]+)/gi
+const RECOGNIZED_TAG = /(?:^|[ \t])#(id|status|priority|label|owner|rq)\/([^\s#]+)/gi
 const VALID_STATUS = new Set<TaskStatus>(["backlog", "planned", "wip", "done"])
 
 interface SourceLine {
@@ -36,6 +36,7 @@ export interface ParsedTask extends ScienceTask {
     priority: string | null
     labels: string[]
     owner: string | null
+    rq: string | null
   }
 }
 
@@ -154,6 +155,7 @@ export function parseTaskDocument(
       priority: parsedMetadata.priority,
       labels: parsedMetadata.labels,
       owner: parsedMetadata.owner,
+      rq: parsedMetadata.rq,
       heading: start.heading
         ? { key: start.heading.key, label: start.heading.label, path: start.heading.path }
         : null,
@@ -220,6 +222,7 @@ export interface TaskFields {
   priority: string | null
   labels: string[]
   owner: string | null
+  rq: string | null
 }
 
 /**
@@ -254,6 +257,7 @@ function renderTail(fields: TaskFields, id: string): string {
   if (fields.priority) tags.push(`#priority/${fields.priority}`)
   for (const label of fields.labels) tags.push(`#label/${label}`)
   if (fields.owner) tags.push(`#owner/${fields.owner}`)
+  if (fields.rq) tags.push(`#rq/${fields.rq}`)
   return `${fields.title.trim()} ${tags.join(" ")}`.trim()
 }
 
@@ -278,6 +282,7 @@ function parseMetadata(tail: string): ParsedTask["metadata"] {
   let priority: string | null = null
   const labels: string[] = []
   let owner: string | null = null
+  let rq: string | null = null
 
   for (const match of tail.matchAll(RECOGNIZED_TAG)) {
     const kind = capture(match, 1).toLowerCase()
@@ -288,8 +293,9 @@ function parseMetadata(tail: string): ParsedTask["metadata"] {
     } else if (kind === "priority" && priority === null) priority = value
     else if (kind === "label") labels.push(value)
     else if (kind === "owner" && owner === null) owner = value
+    else if (kind === "rq" && rq === null) rq = value
   }
-  return { id, status, priority, labels, owner }
+  return { id, status, priority, labels, owner, rq }
 }
 
 function removeRecognizedTags(tail: string): string {

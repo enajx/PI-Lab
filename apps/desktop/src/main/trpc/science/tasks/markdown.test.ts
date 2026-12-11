@@ -122,11 +122,47 @@ describe("parseTaskDocument", () => {
         priority: null,
         labels: [],
         owner: null,
+        rq: null,
       },
       "\n",
     )
     expect(rewritten.block).toContain(`#id/${rewritten.id}`)
     expect(rewritten.block).toContain("#status/wip")
     expect(rewritten.block).toContain("  detail")
+  })
+
+  test("reads the research question tag and keeps it out of the title", () => {
+    const parsed = parseTaskDocument(
+      "- [ ] Sweep learning rates #rq/RQ1.2 #priority/p1\n",
+      project,
+      "TODO.md",
+    )
+    expect(parsed.tasks[0]).toMatchObject({
+      title: "Sweep learning rates",
+      rq: "RQ1.2",
+      priority: "p1",
+    })
+  })
+
+  test("writes the research question tag when a task is rewritten", () => {
+    const parsed = parseTaskDocument("- [ ] Sweep learning rates\n", project, "TODO.md")
+    const task = parsed.tasks[0]
+    if (!task) throw new Error("fixture task missing")
+    const rewritten = renderUpdatedTask(
+      task,
+      {
+        title: task.title,
+        details: "",
+        status: "planned",
+        priority: null,
+        labels: [],
+        owner: null,
+        rq: "RQ2",
+      },
+      "\n",
+    )
+    expect(rewritten.block).toBe(
+      `- [ ] Sweep learning rates #id/${rewritten.id} #status/planned #rq/RQ2\n`,
+    )
   })
 })

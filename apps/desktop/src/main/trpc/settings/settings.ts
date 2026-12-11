@@ -69,6 +69,16 @@ const importedTheme = z.object({
     .max(512),
 })
 
+/** A `#priority/` value: one tag word, no spaces or `#`. */
+const priorityValue = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(/^[^\s#]+$/, "A priority value cannot contain spaces or #.")
+const priorityLevels = <T extends z.ZodTypeAny>(value: T) =>
+  z.object({ urgent: value, high: value, medium: value, low: value })
+
 const editorPatch = z.object({
   autosave: z.boolean().optional(),
   vim: z.boolean().optional(),
@@ -91,6 +101,26 @@ const editorPatch = z.object({
     .trim()
     .max(1024)
     .regex(/^(~|~\/.*|\/.*)$/, "Use a full path that starts with / or ~.")
+    .optional(),
+  /** A folder inside the project: relative, with no `..` part. */
+  taskAttachmentsFolder: z
+    .string()
+    .trim()
+    .min(1)
+    .max(1024)
+    .refine(
+      (value) =>
+        !value.startsWith("/") &&
+        !value.startsWith("~") &&
+        !value.split(/[\\/]/).some((part) => part === ".."),
+      "Use a folder inside the project, such as md/attachments.",
+    )
+    .optional(),
+  taskPriorityFormat: z
+    .object({
+      write: priorityLevels(priorityValue),
+      read: priorityLevels(z.array(priorityValue).max(50)),
+    })
     .optional(),
   overleafCloneLocation: z.enum(["ask", "project", "folder"]).optional(),
   overleafCloneFolder: z.string().trim().max(1024).optional(),

@@ -211,6 +211,7 @@ describe("surgical task mutations", () => {
         priority: "high",
         labels: ["lab"],
         owner: null,
+        rq: null,
       },
     })
     expect(created.task.heading?.label).toBe("Planned")
@@ -333,6 +334,7 @@ describe("surgical task mutations", () => {
         priority: null,
         labels: [],
         owner: null,
+        rq: null,
       },
     })
     const afterCreate = await readFile(path, "utf8")
@@ -355,6 +357,7 @@ describe("surgical task mutations", () => {
         priority: null,
         labels: [],
         owner: null,
+        rq: null,
       },
     })
     expect(created.task.status).toBe("backlog")
@@ -382,6 +385,7 @@ describe("surgical task mutations", () => {
           priority: null,
           labels: [],
           owner: null,
+          rq: null,
         },
       }),
     ).rejects.toMatchObject({ code: "CONFLICT" })
@@ -414,7 +418,15 @@ describe("surgical task mutations", () => {
         project,
         relPath,
         expectedRevision: taskRevision(initial),
-        fields: { title, details: "", status: "planned", priority: null, labels: [], owner: null },
+        fields: {
+          title,
+          details: "",
+          status: "planned",
+          priority: null,
+          labels: [],
+          owner: null,
+          rq: null,
+        },
       })
     const first = create("First", "TODO.md")
     await checking

@@ -48,6 +48,35 @@ export const ANALYSIS_FORMAT_LABELS: Readonly<Record<AnalysisFormat, string>> = 
   ipynb: "Jupyter notebook",
 }
 
+/** The four task priority levels PI Lab shows, most urgent first. */
+export const TASK_PRIORITY_LEVELS = ["urgent", "high", "medium", "low"] as const
+
+/** One of {@link TASK_PRIORITY_LEVELS}. */
+export type TaskPriorityLevel = (typeof TASK_PRIORITY_LEVELS)[number]
+
+/**
+ * How `#priority/` values map to the four levels. A value is read as a level
+ * when it equals, ignoring case, that level's written value or one of its read
+ * values; a value matching no level is shown as plain text.
+ */
+export interface TaskPriorityFormat {
+  /** The value PI Lab writes for each level. */
+  write: Record<TaskPriorityLevel, string>
+  /** Other values read as each level. */
+  read: Record<TaskPriorityLevel, string[]>
+}
+
+/** Default {@link TaskPriorityFormat}: the level names, plus common P0 to P3 forms. */
+export const DEFAULT_TASK_PRIORITY_FORMAT: TaskPriorityFormat = {
+  write: { urgent: "urgent", high: "high", medium: "medium", low: "low" },
+  read: {
+    urgent: ["p0", "critical", "crit", "blocker", "highest"],
+    high: ["p1"],
+    medium: ["p2", "normal", "med"],
+    low: ["p3", "lowest"],
+  },
+}
+
 export interface EditorSettings {
   /** Save on debounce/blur instead of requiring an explicit ⌘S (default off). */
   autosave: boolean
@@ -93,6 +122,13 @@ export interface EditorSettings {
    * user picks a project or another folder ("~" is the home folder; default `~/Notes`).
    */
   notesFolder: string
+  /**
+   * Folder, relative to the project, where files attached to a task in the TODO
+   * view are copied (default `md/attachments`).
+   */
+  taskAttachmentsFolder: string
+  /** How `#priority/` values in TODO Markdown map to the four priority levels. */
+  taskPriorityFormat: TaskPriorityFormat
   /**
    * Where Add Overleaf project clones a paper for an existing project: "ask"
    * each time (default), "project" for `<project>/paper`, or "folder" for
@@ -140,6 +176,8 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   papersFolder: "~/Papers",
   askPapersFolder: true,
   notesFolder: "~/Notes",
+  taskAttachmentsFolder: "md/attachments",
+  taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",
