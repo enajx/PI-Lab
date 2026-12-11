@@ -11,6 +11,7 @@ import { filesRouter } from "./files"
 import { healthRouter } from "./health/health"
 import { latexRouter } from "./latex/latex"
 import { notebooksRouter } from "./notebooks/notebooks"
+import { notesRouter } from "./notes/notes"
 import { notificationsRouter } from "./notifications"
 import { paperRouter } from "./paper/paper"
 import { pdfRouter } from "./pdf/pdf"
@@ -51,6 +52,7 @@ export const serverProcedures = {
   dictation: dictationRouter,
   science: scienceRouter,
   diary: diaryRouter,
+  notes: notesRouter,
   documents: documentsRouter,
   notebooks: notebooksRouter,
   agents: agentsRouter,

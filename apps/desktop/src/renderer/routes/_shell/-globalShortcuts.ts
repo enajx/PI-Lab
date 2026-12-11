@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router"
 import { useLayoutEffect, useRef } from "react"
 import { isProjectPath } from "../../machines/projectRoute"
+import { notesActionSearch } from "../../Notes/noteState"
 import { escapeIsFree } from "../../shortcuts/keyGuards"
 import { eventMatchesShortcut, paletteForKeydown } from "../../shortcuts/shortcuts"
 import { rememberSettingsReturnRoute } from "./-settingsReturnRoute"
@@ -10,7 +11,7 @@ import { rememberSettingsReturnRoute } from "./-settingsReturnRoute"
  * command palette, and so does ⌘P outside a project view (inside one, ⌘P opens the project
  * palette). ⌘Escape (rebindable) opens the Projects Dashboard, but only when Escape is free
  * (see {@link escapeIsFree}): focus in an editor, terminal or text field, or an open dialog,
- * menu or popover, keeps the key. Handlers read the *current* binding at event time, so a
+ * menu or popover, keeps the key. ⇧⌘N (rebindable) opens Notes with a new note. Handlers read the *current* binding at event time, so a
  * rebind in Settings takes effect with no listener re-subscription.
  */
 export function useGlobalShortcuts(
@@ -43,6 +44,14 @@ export function useGlobalShortcuts(
         return
       }
       if (routeRef.current.pathname.startsWith("/settings")) return
+      if (eventMatchesShortcut(event, "new-note")) {
+        event.preventDefault()
+        void navigate({
+          to: "/notes",
+          search: notesActionSearch(routeRef.current.pathname, routeRef.current.search, "new"),
+        })
+        return
+      }
       if (eventMatchesShortcut(event, "open-settings")) {
         event.preventDefault()
         rememberSettingsReturnRoute(routeRef.current)

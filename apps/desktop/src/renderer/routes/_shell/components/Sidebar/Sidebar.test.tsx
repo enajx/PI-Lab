@@ -331,6 +331,7 @@ describe("Sidebar", () => {
     const nav = await screen.findByTestId("science-nav")
     expect([...nav.children].map((row) => row.getAttribute("data-science-tab"))).toEqual([
       "tasks",
+      "notes",
       "library",
       "analysis",
       "latex",
@@ -990,6 +991,7 @@ describe("Sidebar view-entry menu", () => {
     expect(within(menu).getByTestId("sidebar-view-menu-hide").textContent).toBe("Hide 'Library'")
     expect(menuEntries()).toEqual([
       { label: "Tasks", checked: "true" },
+      { label: "Notes", checked: "true" },
       { label: "Library", checked: "true" },
       { label: "Analysis", checked: "true" },
       { label: "LaTeX Editor", checked: "true" },
@@ -1024,7 +1026,7 @@ describe("Sidebar view-entry menu", () => {
     expect(navRow("library")).toBeTruthy()
     // The saved order is kept: Library is back in its place.
     const nav = screen.getByTestId("science-nav")
-    expect(nav.children[1]?.getAttribute("data-science-tab")).toBe("library")
+    expect(nav.children[2]?.getAttribute("data-science-tab")).toBe("library")
   })
 
   test("hiding the entry you are on keeps you on that page", async () => {

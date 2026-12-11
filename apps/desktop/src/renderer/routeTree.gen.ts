@@ -14,6 +14,7 @@ import { Route as ShellIndexRouteImport } from './routes/_shell/index'
 import { Route as ShellSetupRouteImport } from './routes/_shell/setup'
 import { Route as ShellSettingsRouteImport } from './routes/_shell/settings'
 import { Route as ShellQuickEditRouteImport } from './routes/_shell/quick-edit'
+import { Route as ShellNotesRouteImport } from './routes/_shell/notes'
 import { Route as ShellAutomationsRouteImport } from './routes/_shell/automations'
 import { Route as ShellScienceTasksRouteImport } from './routes/_shell/science/tasks'
 import { Route as ShellScienceSkillsRouteImport } from './routes/_shell/science/skills'
@@ -46,6 +47,11 @@ const ShellSettingsRoute = ShellSettingsRouteImport.update({
 const ShellQuickEditRoute = ShellQuickEditRouteImport.update({
   id: '/quick-edit',
   path: '/quick-edit',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellNotesRoute = ShellNotesRouteImport.update({
+  id: '/notes',
+  path: '/notes',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellAutomationsRoute = ShellAutomationsRouteImport.update({
@@ -98,6 +104,7 @@ const ShellMMachineIdProjectsProjectIdRoute =
 export interface FileRoutesByFullPath {
   '/': typeof ShellIndexRoute
   '/automations': typeof ShellAutomationsRoute
+  '/notes': typeof ShellNotesRoute
   '/quick-edit': typeof ShellQuickEditRoute
   '/settings': typeof ShellSettingsRoute
   '/setup': typeof ShellSetupRoute
@@ -112,6 +119,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/automations': typeof ShellAutomationsRoute
+  '/notes': typeof ShellNotesRoute
   '/quick-edit': typeof ShellQuickEditRoute
   '/settings': typeof ShellSettingsRoute
   '/setup': typeof ShellSetupRoute
@@ -129,6 +137,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_shell': typeof ShellRouteWithChildren
   '/_shell/automations': typeof ShellAutomationsRoute
+  '/_shell/notes': typeof ShellNotesRoute
   '/_shell/quick-edit': typeof ShellQuickEditRoute
   '/_shell/settings': typeof ShellSettingsRoute
   '/_shell/setup': typeof ShellSetupRoute
@@ -147,6 +156,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/automations'
+    | '/notes'
     | '/quick-edit'
     | '/settings'
     | '/setup'
@@ -161,6 +171,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/automations'
+    | '/notes'
     | '/quick-edit'
     | '/settings'
     | '/setup'
@@ -177,6 +188,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_shell'
     | '/_shell/automations'
+    | '/_shell/notes'
     | '/_shell/quick-edit'
     | '/_shell/settings'
     | '/_shell/setup'
@@ -230,6 +242,13 @@ declare module '@tanstack/react-router' {
       path: '/quick-edit'
       fullPath: '/quick-edit'
       preLoaderRoute: typeof ShellQuickEditRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/notes': {
+      id: '/_shell/notes'
+      path: '/notes'
+      fullPath: '/notes'
+      preLoaderRoute: typeof ShellNotesRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/automations': {
@@ -300,6 +319,7 @@ declare module '@tanstack/react-router' {
 
 interface ShellRouteChildren {
   ShellAutomationsRoute: typeof ShellAutomationsRoute
+  ShellNotesRoute: typeof ShellNotesRoute
   ShellQuickEditRoute: typeof ShellQuickEditRoute
   ShellSettingsRoute: typeof ShellSettingsRoute
   ShellSetupRoute: typeof ShellSetupRoute
@@ -316,6 +336,7 @@ interface ShellRouteChildren {
 
 const ShellRouteChildren: ShellRouteChildren = {
   ShellAutomationsRoute: ShellAutomationsRoute,
+  ShellNotesRoute: ShellNotesRoute,
   ShellQuickEditRoute: ShellQuickEditRoute,
   ShellSettingsRoute: ShellSettingsRoute,
   ShellSetupRoute: ShellSetupRoute,

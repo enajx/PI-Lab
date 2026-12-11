@@ -8,6 +8,7 @@ const SETTINGS_SECTION_IDS = [
   "latex",
   "dictation",
   "document-tools",
+  "notes",
   "quick-editor",
   "agents",
   "terminal",

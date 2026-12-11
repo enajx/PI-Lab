@@ -9,6 +9,7 @@ import {
   EyeOff,
   FileCode2,
   LayoutDashboard,
+  NotebookPen,
   PanelLeft,
   PanelLeftClose,
   Pencil,
@@ -97,6 +98,7 @@ const navStateClass = (isActive: boolean): string =>
  */
 const DEFAULT_NAV_ORDER = [
   "tasks",
+  "notes",
   "library",
   "analysis",
   "latex",
@@ -115,6 +117,15 @@ const navItems: ScienceNavItem[] = [
     icon: Waypoints,
     ready: true,
     to: "/automations",
+  },
+  {
+    id: "notes",
+    label: "Notes",
+    description:
+      "Write Markdown notes outside your projects, in a notes folder that is useful across projects, like an Obsidian vault.",
+    icon: NotebookPen,
+    ready: true,
+    to: "/notes",
   },
   {
     id: "editor",

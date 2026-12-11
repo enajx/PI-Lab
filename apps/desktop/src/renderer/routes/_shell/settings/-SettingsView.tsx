@@ -12,6 +12,7 @@ import { DictationSection } from "./components/DictationSection"
 import { DocumentToolsSection } from "./components/DocumentToolsSection"
 import { LatexSection } from "./components/LatexSection"
 import { MachinesSection } from "./components/MachinesSection"
+import { NotesSection } from "./components/NotesSection"
 import { ProjectTemplateSection } from "./components/ProjectTemplateSection"
 import { QuickEditorSection } from "./components/QuickEditorSection"
 import {
@@ -82,6 +83,12 @@ const SECTIONS = [
     label: "Document tools",
     description: "Find or install Quarto and MyST for the Render button.",
     render: () => <DocumentToolsSection />,
+  },
+  {
+    id: "notes",
+    label: "Notes",
+    description: "Choose the default notes folder for Notes mode.",
+    render: () => <NotesSection />,
   },
   {
     id: "quick-editor",

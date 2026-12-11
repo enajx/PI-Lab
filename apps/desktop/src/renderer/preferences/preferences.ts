@@ -131,6 +131,31 @@ export const useQuickEditorMarkdownMode = (): [
   return [stored === "render" ? "render" : "source", setStored]
 }
 
+// --- Notes mode ----------------------------------------------------------------
+
+/**
+ * The folder opened as the Notes vault on one machine (`local` or a machine id),
+ * as a full path; "" means the default notes folder from Settings.
+ */
+export const useNotesVault = (machineKey: string): [string, (next: string) => void] =>
+  useStringPref(`pi-lab.notes.vault.${machineKey}`, "")
+
+/** Notes mode's center: the note editor or the list of notes. */
+export type NotesView = "editor" | "list"
+
+export const useNotesView = (): [NotesView, (next: NotesView) => void] => {
+  const [stored, setStored] = useStringPref("pi-lab.notes.view", "editor")
+  return [stored === "list" ? "list" : "editor", setStored]
+}
+
+/** Notes mode's right panel: the files of the vault (or a project) or the projects list. */
+export type NotesPanel = "files" | "projects"
+
+export const useNotesPanel = (): [NotesPanel, (next: NotesPanel) => void] => {
+  const [stored, setStored] = useStringPref("pi-lab.notes.panel", "files")
+  return [stored === "projects" ? "projects" : "files", setStored]
+}
+
 /** Per-project dismissal state for the concise non-Git capability notice. */
 export const useNonGitNoticeDismissed = (projectId: string): [boolean, (next: boolean) => void] =>
   useBooleanPref(`pi-lab.project.${projectId}.nonGitNoticeDismissed`, false)
@@ -284,6 +309,7 @@ const NAV_ENTRY_SHOW_PREFS: Record<string, { key: string; fallback: boolean }> =
   skills: { key: "pi-lab.sections.showSkills", fallback: true },
   workflows: { key: "pi-lab.sections.showRoutines", fallback: true },
   editor: { key: SHOW_EDITOR_SECTION_KEY, fallback: false },
+  notes: { key: "pi-lab.sections.showNotes", fallback: true },
 }
 
 function navEntryShowPref(id: string): { key: string; fallback: boolean } {
