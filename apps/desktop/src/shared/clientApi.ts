@@ -163,6 +163,100 @@ export const screenTextSchema = z.strictObject({
 })
 
 // ---------------------------------------------------------------------------
+// Chat view of a terminal agent session
+// ---------------------------------------------------------------------------
+
+/**
+ * One step of the agent's own work: a tool call (with a one-line summary of
+ * its input and, once it is back, a short result) or a thinking block.
+ */
+export const chatWorkStepSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("tool"),
+    id: z.string(),
+    name: z.string(),
+    summary: z.string(),
+    /** The tool's result text, shortened; null while it runs. */
+    result: z.string().nullable(),
+    failed: z.boolean(),
+  }),
+  z.strictObject({ kind: z.literal("thinking"), id: z.string(), text: z.string() }),
+])
+
+export type ChatWorkStep = z.infer<typeof chatWorkStepSchema>
+
+/**
+ * One item of a chat view, in order. `user`: a message the user sent.
+ * `assistant`: a text reply, shown in full. `work`: the agent's steps between
+ * two texts, shown as one collapsed line; `startedAt` and `endedAt` give its
+ * length. Times are epoch milliseconds.
+ */
+export const chatItemSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("user"), id: z.string(), text: z.string(), at: z.number() }),
+  z.strictObject({
+    kind: z.literal("assistant"),
+    id: z.string(),
+    text: z.string(),
+    at: z.number(),
+  }),
+  z.strictObject({
+    kind: z.literal("work"),
+    id: z.string(),
+    startedAt: z.number(),
+    endedAt: z.number(),
+    steps: z.array(chatWorkStepSchema),
+  }),
+])
+
+export type ChatItem = z.infer<typeof chatItemSchema>
+
+/**
+ * What the agent asks the user, shown as a card or in the bar above the input
+ * box. `permission`: a tool needs approval. `question`: a question with
+ * choices. `plan`: a plan to approve. `menu` is the agent's menu as read from
+ * its screen; answers go through `terminal.chooseOption` with its `id`.
+ * `detail`: what the request is about (the command, the file, the plan text).
+ */
+export const chatPromptSchema = z.strictObject({
+  kind: z.enum(["permission", "question", "plan"]),
+  title: z.string(),
+  detail: z.string().nullable(),
+  menu: terminalMenuSchema,
+})
+
+export type ChatPrompt = z.infer<typeof chatPromptSchema>
+
+/**
+ * A chat view of one agent session. `supported`: the agent has a readable
+ * transcript (false: the session can only be shown as a terminal).
+ * `state`: working, waiting for the user, done with its turn, or exited.
+ */
+export const chatViewSchema = z.strictObject({
+  sessionId: z.string(),
+  agentId: z.string(),
+  supported: z.boolean(),
+  state: z.enum(["working", "waiting", "done", "exited"]),
+  items: z.array(chatItemSchema),
+  prompt: chatPromptSchema.nullable(),
+})
+
+export type ChatView = z.infer<typeof chatViewSchema>
+
+/**
+ * `chat.send`'s result, nothing sent for: `draft`, the terminal has text the
+ * user typed there and did not send; `prompt`, the agent shows a menu (its
+ * keys would answer it).
+ */
+export const chatSendResultSchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("sent") }),
+  z.strictObject({ status: z.literal("duplicate") }),
+  z.strictObject({ status: z.literal("draft") }),
+  z.strictObject({ status: z.literal("prompt") }),
+])
+
+export type ChatSendResult = z.infer<typeof chatSendResultSchema>
+
+// ---------------------------------------------------------------------------
 // Server
 // ---------------------------------------------------------------------------
 
@@ -181,6 +275,7 @@ export const screenTextSchema = z.strictObject({
  *   session (a client then never starts an agent tab fresh by itself).
  * - `old-sessions`: `terminal.oldSessions` (sessions on an older PTY daemon,
  *   and where "Restart them" moved them) and `terminal.restartOldSessions`.
+ * - `chat-view`: `chat.view`, `chat.send` (a chat view of a terminal agent session).
  */
 export const SERVER_CAPABILITIES = [
   "devices",
@@ -191,6 +286,7 @@ export const SERVER_CAPABILITIES = [
   "dictation-stream",
   "agent-resume",
   "old-sessions",
+  "chat-view",
 ] as const
 
 /**

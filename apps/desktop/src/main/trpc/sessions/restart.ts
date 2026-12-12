@@ -198,11 +198,16 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
         ...(conversation ? { conversation } : {}),
       })
       const client = await ctx.getDaemonClient()
+      // The agent's hooks report its state and transcript (see chat/hookLaunch.ts).
+      const hooks = ctx.chat?.prepareLaunch(agent.id) ?? null
       const session = await client.spawn({
         command,
-        args,
+        args: [...(hooks?.args ?? []), ...args],
         cwd: dir,
-        env: applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),
+        env: {
+          ...applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),
+          ...hooks?.env,
+        },
         unsetEnv: auth.unset,
         cols: 80,
         rows: 24,
@@ -218,6 +223,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
         cols: 80,
         rows: 24,
       })
+      if (hooks) ctx.chat?.launched(hooks.key, session.id)
       recordLaunch(ctx.db, session.id, {
         conversationId: conversation?.id ?? null,
         bootId: ctx.bootId,

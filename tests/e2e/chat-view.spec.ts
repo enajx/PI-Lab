@@ -1,0 +1,190 @@
+import { execFile } from "node:child_process"
+import { chmod, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
+import {
+  type ElectronApplication,
+  _electron as electron,
+  expect,
+  type Page,
+  test,
+} from "./fixtures/playwright"
+import { connectServer } from "./fixtures/serverClient"
+
+const execFileAsync = promisify(execFile)
+const here = dirname(fileURLToPath(import.meta.url))
+const desktop = join(here, "..", "..", "apps", "desktop")
+const electronPath = createRequire(join(desktop, "package.json"))("electron") as string
+const standInScript = join(here, "fixtures", "chatStandIn.cjs")
+
+const PROVIDERS = [
+  { format: "claude", agentId: "claude-code", label: "Claude Code", tool: "Bash" },
+  { format: "codex", agentId: "codex", label: "Codex", tool: "shell" },
+] as const
+
+/**
+ * Chat view of a terminal agent session, for each provider format. Real built
+ * app (hidden windows, own data folder, daemon socket, Claude config folder
+ * and Codex home in a temp folder). The agent's executable is pinned in
+ * Settings to a stand-in (fixtures/chatStandIn.cjs, run by this test's Node)
+ * that draws a TUI-like screen, writes a transcript in the provider's format,
+ * runs the hook command PI Lab passed at launch and answers keypresses. No
+ * real agent starts and no API key is used.
+ */
+for (const provider of PROVIDERS) {
+  test(`${provider.label}: the chat view shows replies, work and prompts, and answers go into the same terminal`, async () => {
+    test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
+    test.setTimeout(240_000)
+    const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pl-cv-")))
+    const repoDir = join(dataDir, "repo")
+    const standIn = join(dataDir, "stand-in")
+    let app: ElectronApplication | null = null
+    try {
+      await execFileAsync("git", ["init", "-b", "main", repoDir])
+      await writeFile(join(repoDir, "notes.md"), "# Notes\n")
+      await execFileAsync("git", ["-C", repoDir, "add", "."])
+      await execFileAsync("git", [
+        "-C",
+        repoDir,
+        "-c",
+        "user.name=PI Lab Test",
+        "-c",
+        "user.email=test@pi-lab.local",
+        "commit",
+        "-m",
+        "fixture",
+      ])
+      await writeFile(
+        standIn,
+        `#!/bin/sh\nexec '${process.execPath}' '${standInScript}' ${provider.format} "$@"\n`,
+      )
+      await chmod(standIn, 0o755)
+
+      app = await electron.launch({
+        executablePath: electronPath,
+        args: [join(desktop, "out", "main", "index.js")],
+        env: {
+          ...process.env,
+          PI_LAB_TEST_MODE: "1",
+          PI_LAB_TEST_HIDE_WINDOWS: "1",
+          PI_LAB_DATA_DIR: dataDir,
+          PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
+          PI_LAB_TEST_OPEN_PROJECT: repoDir,
+          CLAUDE_CONFIG_DIR: join(dataDir, "claude-config"),
+          CODEX_HOME: join(dataDir, "codex-home"),
+        },
+      })
+      const window = await app.firstWindow()
+      await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+      const pinned = connectServer(dataDir)
+      await pinned.client.settings.updateAgents.mutate({
+        executableOverrides: { [provider.agentId]: standIn },
+      })
+      pinned.close()
+
+      await window.getByTestId("project-item").click()
+      await startAgent(window, provider.label)
+      const terminal = window.locator('[data-testid="terminal"]:visible')
+      await expect(terminal).toContainText(`${provider.label} stand-in`, { timeout: 20_000 })
+
+      // 1. Chat view: a reply shows, the work before it is one collapsed line.
+      await window.getByTestId("session-view-chat").click()
+      const chat = window.getByTestId("chat-view")
+      await expect(chat).toBeVisible()
+      await send(window, "hello")
+      await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Hello from the stand-in")
+      await expect(chat.getByTestId("chat-state")).toHaveText("Done")
+      await expect(chat.getByTestId("chat-user").last()).toHaveText("hello")
+      const work = chat.getByTestId("chat-work").last()
+      await expect(work).toContainText("Worked for 2m 14s")
+      await expect(chat.getByText("Read: notes.md")).toHaveCount(0)
+      await work.getByRole("button").click()
+      await expect(chat.getByText("Read: notes.md")).toBeVisible()
+
+      // 2. A permission card; Allow sends the right key and the agent goes on.
+      await send(window, "run tool")
+      const card = chat.getByTestId("chat-prompt-card")
+      await expect(card).toContainText(`Allow ${provider.tool}?`)
+      await expect(card).toContainText("touch build.log")
+      await expect(chat.getByTestId("chat-state")).toHaveText("Waiting for you")
+      await card.getByRole("button", { name: "Allow", exact: true }).click()
+      await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Command done")
+      await expect(card).toHaveCount(0)
+
+      // 3. A plan card; Approve.
+      await send(window, "make a plan")
+      await expect(card).toContainText("Plan")
+      await expect(card).toContainText("Read the data")
+      await card.getByRole("button", { name: "Approve", exact: true }).click()
+      await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Plan approved")
+
+      // 4. Settings > Terminal: prompts in the bar above the input box.
+      await window.getByTestId("nav-settings").click()
+      await window.getByTestId("settings-nav-terminal").click()
+      await window.getByTestId("settings-chat-prompts").selectOption("bar")
+      await window.getByTestId("settings-back").click()
+      await expect(chat).toBeVisible()
+      await send(window, "run tool")
+      const bar = chat.getByTestId("chat-prompt-bar")
+      await expect(bar).toContainText(`Allow ${provider.tool}?`)
+      await expect(card).toHaveCount(0)
+      // A message while the agent asks would answer its menu: nothing is sent.
+      await send(window, "not now")
+      await expect(chat.getByTestId("chat-error")).toContainText("Answer it above")
+      await expect(bar).toBeVisible()
+      await bar.getByRole("button", { name: "Allow", exact: true }).click()
+      await expect(bar).toHaveCount(0)
+      await expect(
+        chat.getByTestId("chat-assistant").filter({ hasText: "Command done" }),
+      ).toHaveCount(2)
+
+      // 5. Back to the terminal: the same live session, which still takes input.
+      await window.getByTestId("session-view-terminal").click()
+      await expect(terminal).toContainText("Command done")
+      await terminal.locator(".xterm-helper-textarea").focus()
+      await window.keyboard.insertText("typed in terminal")
+      await window.keyboard.press("Enter")
+      await expect(terminal).toContainText("Echo: typed in terminal")
+      await window.getByTestId("session-view-chat").click()
+      await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Echo: typed in terminal")
+
+      // A draft typed in the terminal and not sent: the chat does not type over it.
+      await window.getByTestId("session-view-terminal").click()
+      await terminal.locator(".xterm-helper-textarea").focus()
+      await window.keyboard.insertText("half typed")
+      await expect(terminal).toContainText("half typed")
+      await window.getByTestId("session-view-chat").click()
+      await send(window, "from chat")
+      await expect(chat.getByTestId("chat-error")).toContainText("did not send")
+      await expect(chat.getByTestId("chat-user").last()).toHaveText("typed in terminal")
+
+      // The hooks PI Lab passed at launch ran: the server read the transcript
+      // path from their events and kept it in the launch's hook folder.
+      const [launch] = await readdir(join(dataDir, "agent-hooks"))
+      expect(
+        await readFile(join(dataDir, "agent-hooks", launch ?? "", "transcript"), "utf8"),
+      ).toContain(provider.format === "claude" ? "claude-config" : "codex-home")
+    } finally {
+      await app?.close()
+      await rm(dataDir, { recursive: true, force: true })
+    }
+  })
+}
+
+async function startAgent(window: Page, label: string): Promise<void> {
+  await window.getByTestId("central-add-menu").click()
+  await window.getByTestId("central-add-agent").click()
+  const chooser = window.getByTestId("new-agent-dialog")
+  await chooser.getByLabel(label).locator("..").click()
+  await chooser.getByRole("button", { name: "Start agent" }).click()
+  await expect(chooser).toBeHidden()
+}
+
+async function send(window: Page, text: string): Promise<void> {
+  const input = window.getByTestId("chat-input")
+  await input.fill(text)
+  await input.press("Enter")
+}

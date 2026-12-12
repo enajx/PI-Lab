@@ -1,0 +1,388 @@
+// Stand-in for Claude Code and Codex in chat view tests. Never the real agent.
+//
+// Usage: node chatStandIn.cjs <claude|codex> [agent arguments...]
+//
+// It draws a small TUI-like screen, writes a transcript in the provider's
+// format, runs the hook command PI Lab passed at launch (Claude: --settings
+// JSON; Codex: -c hooks={...} TOML) with each event's JSON on stdin, and
+// answers keypresses. Messages it understands:
+// - "hello": a reply after some work (thinking, a Read tool call);
+// - "run tool": a Bash command that needs permission (a Claude or Codex
+//   permission menu on screen); Allow runs it;
+// - "make a plan": a plan to approve (Claude ExitPlanMode menu, Codex
+//   "Implement this plan?" list).
+// Anything else gets "Echo: <text>".
+
+const { execSync } = require("node:child_process")
+const { appendFileSync, mkdirSync } = require("node:fs")
+const { randomUUID } = require("node:crypto")
+const { join } = require("node:path")
+
+const format = process.argv[2]
+const args = process.argv.slice(3)
+const cwd = process.cwd()
+
+function argAfter(flag) {
+  const index = args.indexOf(flag)
+  return index >= 0 ? args[index + 1] : undefined
+}
+
+// The hook command PI Lab passed, per event.
+const hookCommands = {}
+if (format === "claude") {
+  const settings = argAfter("--settings")
+  if (settings) {
+    for (const [event, groups] of Object.entries(JSON.parse(settings).hooks ?? {})) {
+      hookCommands[event] = groups.flatMap((group) => group.hooks.map((hook) => hook.command))
+    }
+  }
+} else {
+  const override = args.find((arg, index) => args[index - 1] === "-c" && arg.startsWith("hooks="))
+  if (override) {
+    const events = override.slice("hooks={ ".length).split(/, (?=[A-Z][A-Za-z]+ = \[)/)
+    for (const part of events) {
+      const event = /^([A-Z][A-Za-z]+) = \[/.exec(part)?.[1]
+      const command = /command = ("(?:[^"\\]|\\.)*")/.exec(part)?.[1]
+      if (event && command) hookCommands[event] = [JSON.parse(command)]
+    }
+  }
+}
+
+const sessionId = format === "claude" ? (argAfter("--session-id") ?? randomUUID()) : randomUUID()
+const transcript =
+  format === "claude"
+    ? join(
+        process.env.CLAUDE_CONFIG_DIR,
+        "projects",
+        cwd.replace(/[^a-zA-Z0-9]/g, "-"),
+        `${sessionId}.jsonl`,
+      )
+    : join(
+        process.env.CODEX_HOME,
+        "sessions",
+        "2026",
+        "12",
+        "12",
+        `rollout-2026-12-12T10-00-00-${sessionId}.jsonl`,
+      )
+mkdirSync(join(transcript, ".."), { recursive: true })
+
+/** A fake clock, so the work in a turn lasts 2m 14s. */
+let clock = Date.now()
+const stamp = (advanceMs = 0) => {
+  clock += advanceMs
+  return new Date(clock).toISOString()
+}
+
+function hook(event, extra = {}) {
+  for (const command of hookCommands[event] ?? []) {
+    execSync(command, {
+      shell: "/bin/sh",
+      input: JSON.stringify({
+        hook_event_name: event,
+        session_id: sessionId,
+        transcript_path: transcript,
+        cwd,
+        ...extra,
+      }),
+      env: process.env,
+    })
+  }
+}
+
+function write(record) {
+  appendFileSync(transcript, `${JSON.stringify(record)}\n`)
+}
+
+// --- Transcript records per provider ---------------------------------------
+
+function userMessage(text) {
+  if (format === "claude") {
+    write({
+      type: "user",
+      uuid: randomUUID(),
+      timestamp: stamp(),
+      sessionId,
+      message: { role: "user", content: text },
+    })
+  } else {
+    write({
+      timestamp: stamp(),
+      type: "event_msg",
+      payload: { type: "user_message", message: text },
+    })
+  }
+}
+
+function assistantText(text) {
+  if (format === "claude") {
+    write({
+      type: "assistant",
+      uuid: randomUUID(),
+      timestamp: stamp(1000),
+      message: { id: randomUUID(), role: "assistant", content: [{ type: "text", text }] },
+    })
+  } else {
+    write({
+      timestamp: stamp(1000),
+      type: "event_msg",
+      payload: { type: "agent_message", message: text },
+    })
+  }
+}
+
+function thinking(text) {
+  if (format === "claude") {
+    write({
+      type: "assistant",
+      uuid: randomUUID(),
+      timestamp: stamp(1000),
+      message: {
+        id: randomUUID(),
+        role: "assistant",
+        content: [{ type: "thinking", thinking: text }],
+      },
+    })
+  } else {
+    write({
+      timestamp: stamp(1000),
+      type: "response_item",
+      payload: { type: "reasoning", summary: [{ type: "summary_text", text }] },
+    })
+  }
+}
+
+function toolCall(id, name, input) {
+  if (format === "claude") {
+    write({
+      type: "assistant",
+      uuid: randomUUID(),
+      timestamp: stamp(1000),
+      message: {
+        id: randomUUID(),
+        role: "assistant",
+        content: [{ type: "tool_use", id, name, input }],
+      },
+    })
+  } else {
+    write({
+      timestamp: stamp(1000),
+      type: "response_item",
+      payload: { type: "function_call", name, arguments: JSON.stringify(input), call_id: id },
+    })
+  }
+}
+
+function toolResult(id, text, advanceMs) {
+  if (format === "claude") {
+    write({
+      type: "user",
+      uuid: randomUUID(),
+      timestamp: stamp(advanceMs),
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: text }] },
+    })
+  } else {
+    write({
+      timestamp: stamp(advanceMs),
+      type: "response_item",
+      payload: { type: "function_call_output", call_id: id, output: text },
+    })
+  }
+}
+
+function turnEnd() {
+  if (format === "claude") {
+    write({ type: "system", subtype: "turn_duration", timestamp: stamp(), durationMs: 1 })
+  } else {
+    write({ timestamp: stamp(), type: "event_msg", payload: { type: "task_complete" } })
+  }
+  hook("Stop")
+  mode = "prompt"
+  draw()
+}
+
+// --- Screen -----------------------------------------------------------------
+
+const history = []
+let input = ""
+/** "prompt" | "permission" | "plan" */
+let mode = "prompt"
+let cursor = 0
+
+const RULE = "─".repeat(60)
+
+function menuLines() {
+  if (format === "claude") {
+    if (mode === "permission") {
+      return [
+        RULE,
+        " Bash command",
+        "",
+        " touch build.log",
+        "",
+        " Do you want to proceed?",
+        ` ${cursor === 0 ? "❯" : " "} 1. Yes`,
+        ` ${cursor === 1 ? "❯" : " "} 2. Yes, and don't ask again for touch commands in this project`,
+        ` ${cursor === 2 ? "❯" : " "} 3. No`,
+        "",
+        " Esc to cancel · Tab to amend",
+      ]
+    }
+    return [
+      RULE,
+      " Claude has written up a plan and is ready to execute. Would you like to",
+      " proceed?",
+      ` ${cursor === 0 ? "❯" : " "} 1. Yes, and auto-accept edits`,
+      ` ${cursor === 1 ? "❯" : " "} 2. Yes, manually approve edits`,
+      ` ${cursor === 2 ? "❯" : " "} 3. No, keep planning`,
+      "",
+      " ctrl+g to edit in nano · ~/.claude/plans/stand-in-plan.md",
+    ]
+  }
+  if (mode === "permission") {
+    return [
+      "  Would you like to run the following command?",
+      "",
+      "  $ touch build.log",
+      "",
+      `${cursor === 0 ? "›" : " "} 1. Yes, proceed (y)`,
+      `${cursor === 1 ? "›" : " "} 2. Yes, and don't ask again for commands that start with \`touch\` (p)`,
+      `${cursor === 2 ? "›" : " "} 3. No, and tell Codex what to do differently (esc)`,
+      "",
+      "  Press enter to confirm or esc to cancel",
+    ]
+  }
+  return [
+    "  Implement this plan?",
+    "",
+    `${cursor === 0 ? "›" : " "} 1. Yes, implement this plan          Switch to Default and start coding`,
+    `${cursor === 1 ? "›" : " "} 2. Yes, clear context and implement  Fresh thread with this plan`,
+    `${cursor === 2 ? "›" : " "} 3. No, stay in Plan mode             Continue planning with the model`,
+    "",
+    "  enter select · esc back",
+  ]
+}
+
+function draw() {
+  const rows = process.stdout.rows || 24
+  const bottom =
+    mode === "prompt"
+      ? format === "claude"
+        ? [RULE, `❯ ${input}`, RULE]
+        : [`› ${input}`, "", "  ? for shortcuts"]
+      : menuLines()
+  const space = Math.max(0, rows - bottom.length - 1)
+  const shown = history.slice(-space)
+  const lines = [...shown, ...Array(space - shown.length).fill(""), ...bottom]
+  process.stdout.write(`\u001b[2J\u001b[H${lines.join("\r\n")}`)
+}
+
+function say(text) {
+  history.push(`● ${text}`)
+  draw()
+}
+
+// --- Turns ------------------------------------------------------------------
+
+function submit(text) {
+  history.push(`> ${text}`)
+  hook("UserPromptSubmit", { prompt: text })
+  userMessage(text)
+  if (text === "hello") {
+    thinking("The user says hello. I will read the notes first.")
+    hook("PreToolUse", { tool_name: "Read", tool_input: { file_path: "notes.md" } })
+    toolCall("call-read-1", "Read", { file_path: "notes.md" })
+    toolResult("call-read-1", "# Notes", 132_000)
+    hook("PostToolUse", { tool_name: "Read" })
+    assistantText("Hello from the stand-in")
+    say("Hello from the stand-in")
+    turnEnd()
+  } else if (text === "run tool") {
+    const name = format === "claude" ? "Bash" : "shell"
+    const toolInput =
+      format === "claude"
+        ? { command: "touch build.log", description: "Create the build log" }
+        : { command: ["bash", "-lc", "touch build.log"] }
+    toolCall("call-bash-1", name, toolInput)
+    hook("PermissionRequest", { tool_name: name, tool_input: toolInput })
+    mode = "permission"
+    cursor = 0
+    draw()
+  } else if (text === "make a plan") {
+    if (format === "claude") {
+      const plan = "1. Read the data\n2. Plot the results"
+      toolCall("call-plan-1", "ExitPlanMode", { plan })
+      hook("PermissionRequest", { tool_name: "ExitPlanMode", tool_input: { plan } })
+    } else {
+      assistantText("Plan: 1. Read the data 2. Plot the results")
+    }
+    mode = "plan"
+    cursor = 0
+    draw()
+  } else {
+    assistantText(`Echo: ${text}`)
+    say(`Echo: ${text}`)
+    turnEnd()
+  }
+}
+
+/** The option chosen on the menu (0-based), from a number key or Enter. */
+function answer(choice) {
+  const finished = mode
+  mode = "working"
+  if (finished === "permission") {
+    if (choice === 2) {
+      toolResult("call-bash-1", "The user did not allow this command.", 1000)
+      assistantText("Command not run")
+      say("Command not run")
+    } else {
+      hook("PostToolUse", { tool_name: format === "claude" ? "Bash" : "shell" })
+      toolResult("call-bash-1", "", 1000)
+      assistantText("Command done")
+      say("Command done")
+    }
+  } else {
+    if (format === "claude") toolResult("call-plan-1", "User approved the plan.", 1000)
+    const text = choice === 2 ? "Still planning" : "Plan approved"
+    assistantText(text)
+    say(text)
+  }
+  turnEnd()
+}
+
+process.stdin.setRawMode(true)
+process.stdin.setEncoding("utf8")
+process.stdout.write("\u001b[?2004h")
+hook("SessionStart", { source: "startup" })
+history.push(format === "claude" ? "Claude Code stand-in" : "Codex stand-in")
+draw()
+
+process.stdin.on("data", (data) => {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: bracketed paste marks.
+  const text = data.replace(/\u001b\[20[01]~/g, "")
+  if (mode === "permission" || mode === "plan") {
+    if (text === "\u001b[B") cursor = Math.min(2, cursor + 1)
+    else if (text === "\u001b[A") cursor = Math.max(0, cursor - 1)
+    else if (format === "claude" && /^[1-3]$/.test(text)) return answer(Number(text) - 1)
+    else if (format === "codex" && text === "\r") return answer(cursor)
+    else if (text === "\u001b") return answer(2)
+    draw()
+    return
+  }
+  if (mode !== "prompt") return
+  for (const character of text) {
+    if (character === "\r") {
+      const line = input.trim()
+      input = ""
+      if (line === "quit") process.exit(0)
+      if (line) submit(line)
+      else draw()
+    } else if (character === "\u007f") {
+      input = input.slice(0, -1)
+      draw()
+    } else if (character >= " ") {
+      input += character
+      draw()
+    }
+  }
+})

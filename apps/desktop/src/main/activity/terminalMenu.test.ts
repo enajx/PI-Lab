@@ -233,7 +233,7 @@ describe("parseTerminalMenu", () => {
       "an unknown footer",
       fixture("claude-single-choice").replace("Enter to select", "Press to pick"),
     ],
-    ["a Codex screen (not covered)", fixture("codex-trust")],
+    ["a Codex trust screen (not covered)", fixture("codex-trust")],
     ["a menu above other output", `${fixture("claude-single-choice")}\nlater output line`],
     [
       "a line in the option list that is no option",
@@ -242,6 +242,41 @@ describe("parseTerminalMenu", () => {
     ["empty", ""],
   ])("gives no menu for %s", (_name, screen) => {
     expect(parseTerminalMenu(screen, COLS)).toBeNull()
+  })
+})
+
+describe("parseTerminalMenu on Codex lists", () => {
+  test("reads a Codex command approval, without the shortcut hints", () => {
+    const { menu, numbered, cursorRow } = menuOf("codex-approval-command")
+    expect(menu.question).toBe("Would you like to run the following command?")
+    expect(numbered).toBe(false)
+    expect(cursorRow).toBe(0)
+    expect(menu.options.map((option) => [option.key, option.label])).toEqual([
+      ["1", "Yes, proceed"],
+      ["2", "Yes, and don't ask again for commands that start with `touch`"],
+      ["3", "No, and tell Codex what to do differently"],
+    ])
+  })
+
+  test("reads the Codex plan prompt with its descriptions", () => {
+    const { menu } = menuOf("codex-plan")
+    expect(menu.question).toBe("Implement this plan?")
+    expect(menu.options.map((option) => [option.label, option.detail])).toEqual([
+      ["Yes, implement this plan", "Switch to Default and start coding"],
+      ["Yes, clear context and implement", "Start a fresh thread (current context:"],
+      ["No, stay in Plan mode", "Continue planning with the model"],
+    ])
+  })
+
+  test("a Codex choice is arrows to its row, then Enter", () => {
+    expect(menuKeys(menuOf("codex-plan"), { kind: "choose", option: "3" })).toEqual({
+      writes: [DOWN, DOWN, "\r"],
+      finishes: true,
+    })
+    expect(menuKeys(menuOf("codex-approval-command"), { kind: "choose", option: "1" })).toEqual({
+      writes: ["\r"],
+      finishes: true,
+    })
   })
 })
 

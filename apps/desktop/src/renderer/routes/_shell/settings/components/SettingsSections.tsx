@@ -38,6 +38,7 @@ import {
   playNotificationSound,
 } from "../../../../notifications/sounds"
 import {
+  type ChatPromptStyle,
   EDITOR_FONT_DEFAULT_FAMILY,
   EDITOR_FONT_DEFAULT_SIZE,
   EDITOR_FONT_MAX_SIZE,
@@ -46,6 +47,7 @@ import {
   type NewSessionKind,
   useAnalysisChartColors,
   useAnalysisFlatList,
+  useChatPromptStyle,
   useDefaultAgentId,
   useDefaultResultsFolder,
   useDigitalRainDensity,
@@ -2097,6 +2099,7 @@ export function ShortcutsSection() {
 export function TerminalSection() {
   const t = useTranslate()
   const [localEcho, setLocalEcho] = useLocalEcho()
+  const [chatPrompts, setChatPrompts] = useChatPromptStyle()
   return (
     <SettingsSection
       testId="settings-section-terminal"
@@ -2124,6 +2127,28 @@ export function TerminalSection() {
           <option value="adaptive">{t("Adaptive")}</option>
           <option value="always">{t("Always")}</option>
           <option value="off">{t("Off")}</option>
+        </select>
+      </div>
+      <div className="flex items-center justify-between gap-4 px-4 py-3">
+        <div className="flex min-w-0 flex-col">
+          <label htmlFor="settings-chat-prompts" className="text-foreground text-sm">
+            {t("Prompts in the chat view")}
+          </label>
+          <span className="text-muted-foreground text-xs">
+            {t(
+              "Where an agent's permission requests, questions and plans show when its session is shown as a chat.",
+            )}
+          </span>
+        </div>
+        <select
+          id="settings-chat-prompts"
+          data-testid="settings-chat-prompts"
+          value={chatPrompts}
+          onChange={(event) => setChatPrompts(event.target.value as ChatPromptStyle)}
+          className="rounded-md border border-border bg-background px-2 py-1 text-foreground text-sm outline-none"
+        >
+          <option value="cards">{t("Cards in the chat")}</option>
+          <option value="bar">{t("Bar above the input box")}</option>
         </select>
       </div>
     </SettingsSection>

@@ -1,0 +1,119 @@
+import { describe, expect, test } from "vitest"
+import { ChatBuilder } from "./build"
+import { createClaudeTranscriptParser } from "./claudeTranscript"
+import { createCodexTranscriptParser } from "./codexTranscript"
+import type { TranscriptParser } from "./events"
+
+const T0 = Date.parse("2026-12-12T10:00:00.000Z")
+const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString()
+
+function build(parser: TranscriptParser, records: unknown[]) {
+  const builder = new ChatBuilder()
+  for (const record of records) builder.add(parser.parseLine(JSON.stringify(record)))
+  return builder
+}
+
+describe("Claude Code transcript", () => {
+  const claude = (type: string, seconds: number, content: unknown, extra = {}) => ({
+    type,
+    uuid: `u-${seconds}`,
+    timestamp: at(seconds),
+    message: { role: type, content },
+    ...extra,
+  })
+
+  test("typed messages and replies show; work between them is one item with its length", () => {
+    const builder = build(createClaudeTranscriptParser(), [
+      { type: "file-history-snapshot", snapshot: {} },
+      claude("user", 0, "Plot the results"),
+      claude("user", 0, "<command-name>/clear</command-name>"),
+      claude("user", 0, "Caveat: injected", { isMeta: true }),
+      claude("assistant", 2, [{ type: "thinking", thinking: "Read first." }]),
+      claude("assistant", 3, [
+        { type: "tool_use", id: "t1", name: "Bash", input: { command: "ls -la" } },
+      ]),
+      claude("user", 134, [{ type: "tool_result", tool_use_id: "t1", content: "a.csv" }]),
+      claude("assistant", 134, [{ type: "text", text: "Done: **one** file." }]),
+      { type: "system", subtype: "turn_duration", timestamp: at(134) },
+    ])
+    expect(builder.items()).toEqual([
+      { kind: "user", id: "u-0", text: "Plot the results", at: T0 },
+      {
+        kind: "work",
+        id: "work-1",
+        startedAt: T0,
+        endedAt: T0 + 134_000,
+        steps: [
+          { kind: "thinking", id: "u-2:0", text: "Read first." },
+          {
+            kind: "tool",
+            id: "t1",
+            name: "Bash",
+            summary: "Bash: ls -la",
+            result: "a.csv",
+            failed: false,
+          },
+        ],
+      },
+      { kind: "assistant", id: "u-134:0", text: "Done: **one** file.", at: T0 + 134_000 },
+    ])
+    expect(builder.pendingTool()).toBeNull()
+  })
+
+  test("a tool call without its result is what a prompt is about", () => {
+    const builder = build(createClaudeTranscriptParser(), [
+      claude("assistant", 1, [
+        { type: "tool_use", id: "p", name: "ExitPlanMode", input: { plan: "1. Read" } },
+      ]),
+    ])
+    expect(builder.pendingTool()).toMatchObject({
+      name: "ExitPlanMode",
+      input: { plan: "1. Read" },
+    })
+  })
+
+  test("a bad line is skipped", () => {
+    expect(createClaudeTranscriptParser().parseLine("{not json")).toEqual([])
+  })
+})
+
+describe("Codex rollout", () => {
+  const line = (seconds: number, type: string, payload: unknown) => ({
+    timestamp: at(seconds),
+    type,
+    payload,
+  })
+
+  test("texts from event messages, work from response items", () => {
+    const builder = build(createCodexTranscriptParser(), [
+      line(0, "session_meta", { id: "s", cwd: "/x" }),
+      line(0, "response_item", {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "<environment_context>…" }],
+      }),
+      line(0, "event_msg", { type: "user_message", message: "Run the tests" }),
+      line(5, "response_item", {
+        type: "function_call",
+        name: "shell",
+        arguments: JSON.stringify({ command: ["bash", "-lc", "pytest -q"] }),
+        call_id: "c1",
+      }),
+      line(65, "response_item", {
+        type: "function_call_output",
+        call_id: "c1",
+        output: JSON.stringify({ output: "3 passed", metadata: { exit_code: 0 } }),
+      }),
+      line(66, "event_msg", { type: "agent_message", message: "All 3 tests pass." }),
+      line(66, "event_msg", { type: "task_complete" }),
+    ])
+    const items = builder.items()
+    expect(items.map((item) => item.kind)).toEqual(["user", "work", "assistant"])
+    expect(items[1]).toMatchObject({
+      startedAt: T0,
+      endedAt: T0 + 65_000,
+      steps: [{ summary: "shell: pytest -q", result: "3 passed" }],
+    })
+    expect(items[2]).toMatchObject({ text: "All 3 tests pass." })
+  })
+})

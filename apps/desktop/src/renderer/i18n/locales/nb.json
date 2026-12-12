@@ -1636,5 +1636,9 @@
   "Settings > General can restart them.": "Du kan starte dem på nytt i Innstillinger > Generelt.",
   "1 run keeps going on the older version": "1 kjøring fortsetter på den eldre versjonen",
   "{count} runs keep going on the older version": "{count} kjøringer fortsetter på den eldre versjonen",
-  "This run keeps going on the older version until it finishes.": "Denne kjøringen fortsetter på den eldre versjonen til den er ferdig."
+  "This run keeps going on the older version until it finishes.": "Denne kjøringen fortsetter på den eldre versjonen til den er ferdig.",
+  "Prompts in the chat view": "Spørsmål i chatvisningen",
+  "Where an agent's permission requests, questions and plans show when its session is shown as a chat.": "Hvor en agents forespørsler om tillatelse, spørsmål og planer vises når økten vises som en chat.",
+  "Cards in the chat": "Kort i chatten",
+  "Bar above the input box": "Felt over inndataboksen"
 }

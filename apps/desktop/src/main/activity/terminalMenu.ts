@@ -8,6 +8,7 @@ export type { MenuAction } from "../../shared/clientApi"
  * (permission prompts, the folder trust prompt, AskUserQuestion questions,
  * multi-select questions, tabbed plan-mode forms and their review step, the
  * plan approval prompt) and maps a choice to the keys Claude Code accepts.
+ * Codex selection lists are read too (see {@link parseCodexMenu}).
  * Any screen whose shape is not known exactly gives no menu: a client then
  * shows the plain screen, never buttons that could press the wrong thing.
  *
@@ -205,6 +206,72 @@ function menuId(menu: Omit<TerminalMenu, "id">): string {
  * `cols` wide), or null when there is none or its shape is not known.
  */
 export function parseTerminalMenu(text: string, cols: number): ParsedMenu | null {
+  return parseClaudeMenu(text, cols) ?? parseCodexMenu(text)
+}
+
+/** Footers of Codex selection lists (approval prompts and the plan prompt). */
+const CODEX_FOOTERS = [
+  /^Press enter to confirm or esc to (?:cancel|go back)\b/,
+  /^enter select · esc back$/,
+]
+const CODEX_OPTION = /^(›|\s)\s(\d+)\.\s(.*)$/
+/** A shortcut hint Codex shows after a label: `(y)`, `(esc)`. */
+const CODEX_SHORTCUT = /\s+\((?:[a-z]|esc)\)$/
+
+/**
+ * A Codex selection list at the bottom of the screen (approval prompts,
+ * "Implement this plan?"), read from the shape in the Codex TUI's own
+ * snapshots: numbered rows with `›` on the selected one, the description in
+ * a second column, and a footer line. Codex takes arrows and Enter on these
+ * lists, so the menu counts as not `numbered` (the keys are arrows, then Enter).
+ */
+function parseCodexMenu(text: string): ParsedMenu | null {
+  const lines = text.split("\n").map((line) => line.trimEnd())
+  let last = lines.length - 1
+  while (last >= 0 && lines[last] === "") last -= 1
+  if (last < 0) return null
+  const footer = lines[last]?.trim() ?? ""
+  if (!CODEX_FOOTERS.some((pattern) => pattern.test(footer))) return null
+  let end = last - 1
+  while (end >= 0 && lines[end] === "") end -= 1
+  let top = end
+  while (top - 1 >= 0 && (lines[top - 1] ?? "").trim() !== "") top -= 1
+  const options: TerminalMenu["options"] = []
+  const rows: ParsedMenu["rows"] = []
+  let cursorRow = -1
+  for (let index = top; index <= end; index += 1) {
+    const match = CODEX_OPTION.exec(lines[index] ?? "")
+    if (match === null) {
+      // A description that wrapped onto the next line.
+      if (options.length === 0) return null
+      continue
+    }
+    const [label = "", detail = null] = (match[3] ?? "").split(/\s{2,}/, 2)
+    const cursor = match[1] === "›"
+    if (cursor) cursorRow = rows.length
+    const key = match[2] ?? ""
+    options.push({
+      key,
+      label: label.replace(CODEX_SHORTCUT, "").trim(),
+      detail: detail?.trim() || null,
+      cursor,
+      checked: null,
+      freeText: false,
+    })
+    rows.push(key)
+  }
+  if (options.length === 0 || options.length > MAX_OPTIONS || cursorRow < 0) return null
+  if (options.some((option, index) => option.key !== String(index + 1))) return null
+  const body: Omit<TerminalMenu, "id"> = {
+    question: readQuestion(lines, top),
+    multiSelect: false,
+    options,
+    tabs: null,
+  }
+  return { menu: { id: menuId(body), ...body }, numbered: false, rows, cursorRow, review: false }
+}
+
+function parseClaudeMenu(text: string, cols: number): ParsedMenu | null {
   const lines = text.split("\n").map((line) => line.trimEnd())
   let last = lines.length - 1
   while (last >= 0 && lines[last] === "") last -= 1
