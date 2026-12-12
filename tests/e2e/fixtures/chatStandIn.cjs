@@ -298,6 +298,8 @@ function submit(text) {
     say("Hello from the stand-in")
     turnEnd()
   } else if (text === "run tool") {
+    // Real times in this turn, so the wait for the answer shows in the work line.
+    clock = Date.now()
     const name = format === "claude" ? "Bash" : "shell"
     const toolInput =
       format === "claude"
@@ -319,6 +321,11 @@ function submit(text) {
     mode = "plan"
     cursor = 0
     draw()
+  } else if (text === "size") {
+    const size = `Size: ${process.stdout.columns}x${process.stdout.rows}`
+    assistantText(size)
+    say(size)
+    turnEnd()
   } else {
     assistantText(`Echo: ${text}`)
     say(`Echo: ${text}`)
@@ -337,7 +344,8 @@ function answer(choice) {
       say("Command not run")
     } else {
       hook("PostToolUse", { tool_name: format === "claude" ? "Bash" : "shell" })
-      toolResult("call-bash-1", "", 1000)
+      clock = Date.now()
+      toolResult("call-bash-1", "", 0)
       assistantText("Command done")
       say("Command done")
     }

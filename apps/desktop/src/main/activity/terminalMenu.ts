@@ -63,6 +63,7 @@ const FOOTERS = [
   // The plan approval prompt.
   /^ctrl\+g to edit in nano · /,
 ]
+const PLAN_FOOTER = /^ctrl\+g to edit in nano · /
 const TRUST_FOOTER = FOOTERS[2]
 const REVIEW_TITLE = "Review your answers"
 /** Labels of options that take typed text before any text is typed. */
@@ -276,6 +277,13 @@ function parseClaudeMenu(text: string, cols: number): ParsedMenu | null {
   let last = lines.length - 1
   while (last >= 0 && lines[last] === "") last -= 1
   if (last < 0) return null
+  // The plan prompt's footer ends with the plan's path, which can wrap onto a second line.
+  if (
+    !FOOTERS.some((pattern) => pattern.test(lines[last]?.trim() ?? "")) &&
+    PLAN_FOOTER.test(lines[last - 1]?.trim() ?? "")
+  ) {
+    last -= 1
+  }
   const footerLine = lines[last]?.trim() ?? ""
   const footer = FOOTERS.find((pattern) => pattern.test(footerLine)) ?? null
   const reviewTitle = lines.findLastIndex((line) => line.trim() === REVIEW_TITLE)

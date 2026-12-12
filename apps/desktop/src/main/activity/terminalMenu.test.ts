@@ -182,6 +182,10 @@ describe("parseTerminalMenu", () => {
     )
   })
 
+  test("reads the plan approval prompt when a long plan path wraps its footer", () => {
+    expect(menuOf("claude-plan-approval-wrapped").menu).toEqual(menuOf("claude-plan-approval").menu)
+  })
+
   test("reads the plan approval prompt, whose third option takes typed text", () => {
     const { menu } = menuOf("claude-plan-approval")
     expect(menu.question).toBe(

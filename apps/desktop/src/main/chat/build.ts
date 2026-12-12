@@ -24,9 +24,16 @@ export class ChatBuilder {
     for (const event of events) this.#add(event)
   }
 
-  items(): ChatItem[] {
+  /** The items; `waits` are the times the agent waited for the user (left out of `workedMs`). */
+  items(waits: readonly Wait[]): ChatItem[] {
     return this.#items.map((item) =>
-      item.kind === "work" ? { ...item, steps: item.steps.map((step) => ({ ...step })) } : item,
+      item.kind === "work"
+        ? {
+            ...item,
+            workedMs: workedMs(item.startedAt, item.endedAt, waits),
+            steps: item.steps.map((step) => ({ ...step })),
+          }
+        : item,
     )
   }
 
@@ -90,11 +97,29 @@ export class ChatBuilder {
       id: `work-${this.#items.length}`,
       startedAt: this.#lastAt ?? at,
       endedAt: at,
+      workedMs: 0,
       steps: [],
     }
     this.#items.push(item)
     return item
   }
+}
+
+/** A time the agent waited for the user; `end` null while it still waits. */
+export interface Wait {
+  start: number
+  end: number | null
+}
+
+/** Milliseconds from `start` to `end` that fall in no wait. */
+export function workedMs(start: number, end: number, waits: readonly Wait[]): number {
+  let waited = 0
+  for (const wait of waits) {
+    const from = Math.max(start, wait.start)
+    const to = Math.min(end, wait.end ?? end)
+    if (to > from) waited += to - from
+  }
+  return Math.max(0, end - start - waited)
 }
 
 function shorten(text: string, limit: number): string {

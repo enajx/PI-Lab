@@ -18,7 +18,7 @@ const ALWAYS = /don't ask again|always|for this (?:session|conversation)|in the 
  * The buttons of a prompt card or bar, from the agent's own menu options:
  * a permission gets Allow, Always and Deny; a plan gets Approve and Keep
  * planning; any other option keeps its own label, so every choice the agent
- * offers stays reachable.
+ * offers stays reachable. The buttons keep the order of the agent's menu.
  */
 export function promptButtons(prompt: ChatPrompt): PromptButton[] {
   const options = prompt.menu.options
@@ -39,7 +39,8 @@ export function promptButtons(prompt: ChatPrompt): PromptButton[] {
     if (yes[0]) named.set(yes[0].key, "Approve")
     if (no) named.set(no.key, "Keep planning")
   }
-  const buttons = options.map(
+  // In the agent's own order, as the terminal shows them.
+  return options.map(
     (option): PromptButton => ({
       label: named.get(option.key) ?? option.label,
       option: option.key,
@@ -47,8 +48,6 @@ export function promptButtons(prompt: ChatPrompt): PromptButton[] {
       needsText: option.freeText,
     }),
   )
-  // The named answers first, in the order Allow / Always / Deny (Approve / Keep planning).
-  return [...buttons.filter((button) => button.primary), ...buttons.filter((b) => !b.primary)]
 }
 
 /** The action that answers with `button` (typed `text` for an option that takes it). */

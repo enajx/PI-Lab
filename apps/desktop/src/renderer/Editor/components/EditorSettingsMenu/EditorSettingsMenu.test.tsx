@@ -27,6 +27,7 @@ const SETTINGS: EditorSettings = {
   editorTheme: "default",
   customEditorThemes: [],
   pythonRunDestination: "central",
+  chatPromptStyle: "cards",
   latexProvider: "bundled",
   latexOutputDir: "build",
   showHiddenFiles: true,

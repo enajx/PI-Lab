@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { ChatBuilder } from "./build"
+import { ChatBuilder, workedMs } from "./build"
 import { createClaudeTranscriptParser } from "./claudeTranscript"
 import { createCodexTranscriptParser } from "./codexTranscript"
 import type { TranscriptParser } from "./events"
@@ -36,13 +36,14 @@ describe("Claude Code transcript", () => {
       claude("assistant", 134, [{ type: "text", text: "Done: **one** file." }]),
       { type: "system", subtype: "turn_duration", timestamp: at(134) },
     ])
-    expect(builder.items()).toEqual([
+    expect(builder.items([])).toEqual([
       { kind: "user", id: "u-0", text: "Plot the results", at: T0 },
       {
         kind: "work",
         id: "work-1",
         startedAt: T0,
         endedAt: T0 + 134_000,
+        workedMs: 134_000,
         steps: [
           { kind: "thinking", id: "u-2:0", text: "Read first." },
           {
@@ -107,7 +108,7 @@ describe("Codex rollout", () => {
       line(66, "event_msg", { type: "agent_message", message: "All 3 tests pass." }),
       line(66, "event_msg", { type: "task_complete" }),
     ])
-    const items = builder.items()
+    const items = builder.items([])
     expect(items.map((item) => item.kind)).toEqual(["user", "work", "assistant"])
     expect(items[1]).toMatchObject({
       startedAt: T0,
@@ -115,5 +116,19 @@ describe("Codex rollout", () => {
       steps: [{ summary: "shell: pytest -q", result: "3 passed" }],
     })
     expect(items[2]).toMatchObject({ text: "All 3 tests pass." })
+  })
+})
+
+describe("work length", () => {
+  test("time spent waiting for the user's answer is not work", () => {
+    // A 1 s command that waited 103 s for its permission answer.
+    const waits = [{ start: T0 + 1_000, end: T0 + 104_000 }]
+    expect(workedMs(T0, T0 + 105_000, waits)).toBe(2_000)
+  })
+
+  test("waits outside the stretch, or still open, count only their overlap", () => {
+    expect(workedMs(T0, T0 + 10_000, [{ start: T0 - 5_000, end: T0 + 2_000 }])).toBe(8_000)
+    expect(workedMs(T0, T0 + 10_000, [{ start: T0 + 6_000, end: null }])).toBe(6_000)
+    expect(workedMs(T0, T0 + 10_000, [])).toBe(10_000)
   })
 })

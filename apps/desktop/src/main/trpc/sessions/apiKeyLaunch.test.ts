@@ -255,3 +255,31 @@ test("Subscription with an older pty-daemon that ignores unsetEnv: login shell k
   expect(fromWorkspace).not.toHaveProperty("OPENAI_API_KEY")
   expect(fromWorkspace).not.toHaveProperty("OPENAI_BASE_URL")
 })
+
+test("markers of an agent session PI Lab was started from do not reach launched agents", async () => {
+  // PI Lab started from inside a Claude Code or Codex session inherits its markers;
+  // Claude Code then turns transcript saving off ("inherited CLAUDE_CODE_CHILD_SESSION").
+  const markers = {
+    CLAUDECODE: "1",
+    CLAUDE_CODE_CHILD_SESSION: "1",
+    CLAUDE_CODE_ENTRYPOINT: "cli",
+    CODEX_THREAD_ID: "parent-thread",
+  }
+  const kept = { CLAUDE_CONFIG_DIR: "/tmp/kept-claude-config" }
+  for (const [name, value] of Object.entries({ ...markers, ...kept })) {
+    savedEnv[name] = process.env[name]
+    process.env[name] = value
+  }
+  await h.dispose()
+  const printEnv = `process.stdout.write('KEYS:'+JSON.stringify({shell:Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(CLAUDECODE|CLAUDE_CODE_CHILD_SESSION|CLAUDE_CODE_ENTRYPOINT|CODEX_THREAD_ID|CLAUDE_CONFIG_DIR)$/.test(k)))})+':END');setInterval(()=>{},1000)`
+  h = await createHarness(
+    ["claude-code", "codex"].map((id) => ({
+      ...agentWithId(id),
+      defaultArgs: ["-e", printEnv, "--"],
+    })),
+  )
+  projectId = (await h.caller.projects.open({ path: h.repoDir })).id
+  for (const agentId of ["claude-code", "codex"]) {
+    expect((await launchAndReadKeys(agentId)).shell).toEqual(kept)
+  }
+})

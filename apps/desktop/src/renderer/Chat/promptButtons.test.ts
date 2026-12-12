@@ -25,7 +25,7 @@ function prompt(kind: ChatPrompt["kind"], labels: string[], freeText: string[] =
 }
 
 describe("prompt buttons", () => {
-  test("a Claude Code permission: Allow, Always, Deny, then the other options", () => {
+  test("a Claude Code permission keeps the agent's order of options", () => {
     const buttons = promptButtons(
       prompt("permission", [
         "Yes",
@@ -37,8 +37,8 @@ describe("prompt buttons", () => {
     expect(buttons.map((button) => [button.label, button.option])).toEqual([
       ["Allow", "1"],
       ["Always", "2"],
-      ["Deny", "4"],
       ["Yes, and switch to auto mode", "3"],
+      ["Deny", "4"],
     ])
   })
 
@@ -67,8 +67,8 @@ describe("prompt buttons", () => {
     )
     expect(buttons.map((button) => [button.label, button.needsText])).toEqual([
       ["Approve", false],
-      ["Keep planning", true],
       ["Yes, manually approve edits", false],
+      ["Keep planning", true],
     ])
   })
 

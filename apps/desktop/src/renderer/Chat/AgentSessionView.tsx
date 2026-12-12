@@ -48,17 +48,26 @@ export function AgentSessionView({ client, sessionId, visible }: AgentSessionVie
           />
         </div>
       ) : null}
-      <div className={cn("min-h-0 flex-1 flex-col", shown === "terminal" ? "flex" : "hidden")}>
-        <Terminal
-          client={client}
-          inputKind="agent"
-          sessionId={sessionId}
-          visible={visible && shown === "terminal"}
-        />
+      {/* The terminal stays laid out under the chat (unseen), so the PTY keeps the pane's size. */}
+      <div className="relative min-h-0 flex-1">
+        <div
+          className={cn("absolute inset-0 flex flex-col", shown === "chat" && "invisible")}
+          aria-hidden={shown === "chat"}
+        >
+          <Terminal
+            client={client}
+            inputKind="agent"
+            sessionId={sessionId}
+            visible={visible && shown === "terminal"}
+            takesPaneSize={visible && shown === "chat"}
+          />
+        </div>
+        {shown === "chat" ? (
+          <div className="absolute inset-0 flex flex-col">
+            <ChatView client={client} sessionId={sessionId} visible={visible} />
+          </div>
+        ) : null}
       </div>
-      {shown === "chat" ? (
-        <ChatView client={client} sessionId={sessionId} visible={visible} />
-      ) : null}
     </div>
   )
 }

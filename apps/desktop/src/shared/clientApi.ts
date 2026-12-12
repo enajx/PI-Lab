@@ -188,8 +188,9 @@ export type ChatWorkStep = z.infer<typeof chatWorkStepSchema>
 /**
  * One item of a chat view, in order. `user`: a message the user sent.
  * `assistant`: a text reply, shown in full. `work`: the agent's steps between
- * two texts, shown as one collapsed line; `startedAt` and `endedAt` give its
- * length. Times are epoch milliseconds.
+ * two texts, shown as one collapsed line: `startedAt` to `endedAt`, of which
+ * `workedMs` the agent worked (without the time it waited for the user's
+ * answers). Times are epoch milliseconds.
  */
 export const chatItemSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("user"), id: z.string(), text: z.string(), at: z.number() }),
@@ -204,6 +205,7 @@ export const chatItemSchema = z.discriminatedUnion("kind", [
     id: z.string(),
     startedAt: z.number(),
     endedAt: z.number(),
+    workedMs: z.number(),
     steps: z.array(chatWorkStepSchema),
   }),
 ])
@@ -229,13 +231,14 @@ export type ChatPrompt = z.infer<typeof chatPromptSchema>
 /**
  * A chat view of one agent session. `supported`: the agent has a readable
  * transcript (false: the session can only be shown as a terminal).
- * `state`: working, waiting for the user, done with its turn, or exited.
+ * `state`: starting (no sign of work yet), working, waiting for the user,
+ * done with its turn, or exited.
  */
 export const chatViewSchema = z.strictObject({
   sessionId: z.string(),
   agentId: z.string(),
   supported: z.boolean(),
-  state: z.enum(["working", "waiting", "done", "exited"]),
+  state: z.enum(["starting", "working", "waiting", "done", "exited"]),
   items: z.array(chatItemSchema),
   prompt: chatPromptSchema.nullable(),
 })

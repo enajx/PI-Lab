@@ -31,6 +31,9 @@ let nextKeySeq = 0
 /** The daemon sends a key's echo ack this long after writing it (ECHO_ACK_DELAY_MS). */
 const ECHO_ACK_DELAY_MS = 50
 
+/** Just over the server's hold on a typing client's size (TYPING_HOLDS_SIZE_MS, 3 s). */
+const RESIZE_RETRY_MS = 3_100
+
 /** Agent terminals show the compose line on their own over this round trip, unless the user chose. */
 const COMPOSE_DEFAULT_ROUND_TRIP_MS = 80
 
@@ -99,6 +102,12 @@ interface TerminalProps {
   args?: string[]
   /** Whether the pane is on screen (a dock tab in front); hidden panes get no output. */
   visible: boolean
+  /**
+   * The PTY follows this pane's size even when the pane has no focus: an
+   * agent shown as a chat (the terminal is laid out under the chat, unseen).
+   * Without it only the focused pane resizes the PTY.
+   */
+  takesPaneSize?: boolean
 }
 
 /**
@@ -133,6 +142,7 @@ export function Terminal({
   command,
   args,
   visible,
+  takesPaneSize,
 }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const t = useTranslate()
@@ -173,6 +183,12 @@ export function Terminal({
   const machine = useMachineScope()
   const optionsRef = useRef({ client, inputKind, sessionId, cwd, command, args, machine })
   optionsRef.current = { client, inputKind, sessionId, cwd, command, args, machine }
+  const takesPaneSizeRef = useRef(takesPaneSize === true)
+  takesPaneSizeRef.current = takesPaneSize === true
+  const takeSizeRef = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    if (takesPaneSize) takeSizeRef.current?.()
+  }, [takesPaneSize])
 
   // Track the app's resolved mode and CSS-token palette so the terminal follows
   // Appearance changes without re-attaching the session.
@@ -355,15 +371,22 @@ export function Terminal({
       void trpc.terminal.resize
         .mutate({ sessionId, cols: proposed.cols, rows: proposed.rows, clientId: CLIENT_ID })
         .then(
-          () => clearNotice("resize"),
+          (reply) => {
+            clearNotice("resize")
+            // Refused while another client typed: a pane that keeps the size tries again after.
+            if (!reply.applied && takesPaneSizeRef.current) {
+              setTimeout(takeSize, RESIZE_RETRY_MS)
+            }
+          },
           (error: unknown) => reportTransportFailure("resize", error),
         )
     }
 
     const onPaneResize = () => {
       fitView()
-      if (document.activeElement === focusTarget) takeSize()
+      if (document.activeElement === focusTarget || takesPaneSizeRef.current) takeSize()
     }
+    takeSizeRef.current = takeSize
 
     /** Wire the streaming subscription + stdin forwarding for a session id. */
     const bind = (id: string) => {

@@ -1,12 +1,13 @@
 import { cn } from "@pi-lab/ui"
+import { useQuery } from "@tanstack/react-query"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 import type { ChatItem, ChatPrompt, ChatView as ChatViewModel } from "../../shared/clientApi"
 import { useTranslate } from "../i18n/language"
-import { useChatPromptStyle } from "../preferences/preferences"
 import { Markdown } from "../routes/_shell/projects/components/RightSidebar/components/Markdown"
 import type { PiLabTrpcClient } from "../trpc/client"
 import { startOnce } from "../trpc/launch"
+import { useTRPC } from "../trpc/react"
 import { buttonAction, type PromptButton, promptButtons, workDuration } from "./promptButtons"
 
 /** This document's id toward the server's terminals, for menu choices sent from chats. */
@@ -31,7 +32,9 @@ export function ChatView({ client, sessionId, visible }: ChatViewProps) {
   const t = useTranslate()
   const [view, setView] = useState<ChatViewModel | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [promptStyle] = useChatPromptStyle()
+  const trpc = useTRPC()
+  const settings = useQuery(trpc.settings.get.queryOptions())
+  const promptStyle = settings.data?.editor.chatPromptStyle ?? "cards"
   const scroller = useRef<HTMLDivElement | null>(null)
   const pinnedToBottom = useRef(true)
 
@@ -177,7 +180,7 @@ function ChatItemRow({ item, running }: { item: ChatItem; running: boolean }) {
       </div>
     )
   }
-  const length = workDuration(item.endedAt - item.startedAt)
+  const length = workDuration(item.workedMs)
   return (
     <div data-testid="chat-work" className="text-muted-foreground text-xs">
       <button
@@ -294,6 +297,7 @@ function PromptPanel({
 }
 
 const STATE_LABELS: Record<ChatViewModel["state"], string> = {
+  starting: "Starting",
   working: "Working",
   waiting: "Waiting for you",
   done: "Done",

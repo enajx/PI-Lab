@@ -8,6 +8,7 @@ import {
   ANALYSIS_FORMAT_LABELS,
   ANALYSIS_FORMATS,
   type AnalysisFormat,
+  type ChatPromptStyle,
   DEFAULT_EDITOR_SETTINGS,
   type EditorSettings,
   type ProjectCardButton,
@@ -38,7 +39,6 @@ import {
   playNotificationSound,
 } from "../../../../notifications/sounds"
 import {
-  type ChatPromptStyle,
   EDITOR_FONT_DEFAULT_FAMILY,
   EDITOR_FONT_DEFAULT_SIZE,
   EDITOR_FONT_MAX_SIZE,
@@ -47,7 +47,6 @@ import {
   type NewSessionKind,
   useAnalysisChartColors,
   useAnalysisFlatList,
-  useChatPromptStyle,
   useDefaultAgentId,
   useDefaultResultsFolder,
   useDigitalRainDensity,
@@ -2099,7 +2098,16 @@ export function ShortcutsSection() {
 export function TerminalSection() {
   const t = useTranslate()
   const [localEcho, setLocalEcho] = useLocalEcho()
-  const [chatPrompts, setChatPrompts] = useChatPromptStyle()
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
+  const settingsQuery = useQuery(trpc.settings.get.queryOptions())
+  const chatPrompts = settingsQuery.data?.editor.chatPromptStyle ?? "cards"
+  const updateEditor = useMutation(
+    trpc.settings.updateEditor.mutationOptions({
+      onSuccess: () =>
+        void queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
+    }),
+  )
   return (
     <SettingsSection
       testId="settings-section-terminal"
@@ -2144,7 +2152,9 @@ export function TerminalSection() {
           id="settings-chat-prompts"
           data-testid="settings-chat-prompts"
           value={chatPrompts}
-          onChange={(event) => setChatPrompts(event.target.value as ChatPromptStyle)}
+          onChange={(event) =>
+            updateEditor.mutate({ chatPromptStyle: event.target.value as ChatPromptStyle })
+          }
           className="rounded-md border border-border bg-background px-2 py-1 text-foreground text-sm outline-none"
         >
           <option value="cards">{t("Cards in the chat")}</option>

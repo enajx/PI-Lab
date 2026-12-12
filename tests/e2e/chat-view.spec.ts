@@ -110,8 +110,11 @@ for (const provider of PROVIDERS) {
       await expect(card).toContainText(`Allow ${provider.tool}?`)
       await expect(card).toContainText("touch build.log")
       await expect(chat.getByTestId("chat-state")).toHaveText("Waiting for you")
+      // The 3 s the card waits for an answer are not counted as work.
+      await window.waitForTimeout(3_000)
       await card.getByRole("button", { name: "Allow", exact: true }).click()
       await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Command done")
+      await expect(chat.getByTestId("chat-work").last()).toContainText(/Worked for [0-2]s/)
       await expect(card).toHaveCount(0)
 
       // 3. A plan card; Approve.
@@ -150,6 +153,38 @@ for (const provider of PROVIDERS) {
       await expect(terminal).toContainText("Echo: typed in terminal")
       await window.getByTestId("session-view-chat").click()
       await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Echo: typed in terminal")
+      // The tab opens in the chat view (after a reload), and the window is
+      // resized while the chat shows: the PTY follows the pane's size.
+      await window.reload()
+      await expect(chat).toBeVisible({ timeout: 30_000 })
+      const ptySize = async (): Promise<[number, number]> => {
+        await send(window, "size")
+        const reply = chat.getByTestId("chat-assistant").last()
+        await expect(reply).toHaveText(/^Size: \d+x\d+$/)
+        const match = /Size: (\d+)x(\d+)/.exec((await reply.textContent()) ?? "")
+        await expect(reply).not.toHaveText("")
+        return [Number(match?.[1]), Number(match?.[2])]
+      }
+      const resizeWindow = (width: number, height: number) =>
+        app?.evaluate(
+          ({ BrowserWindow }, size) =>
+            BrowserWindow.getAllWindows()[0]?.setSize(size.width, size.height),
+          { width, height },
+        )
+      await resizeWindow(1000, 700)
+      await expect.poll(ptySize).not.toEqual([0, 0])
+      const before = await ptySize()
+      expect(before[0]).toBeGreaterThan(40)
+      expect(before[1]).toBeGreaterThan(10)
+      await resizeWindow(1500, 1000)
+      await expect
+        .poll(async () => (await ptySize())[0], { timeout: 15_000 })
+        .toBeGreaterThan(before[0])
+      // Back in the terminal view the PTY has the terminal pane's size.
+      await window.getByTestId("session-view-terminal").click()
+      await window.getByTestId("session-view-chat").click()
+      const after = await ptySize()
+      expect(after[0]).toBeGreaterThan(before[0])
 
       // A draft typed in the terminal and not sent: the chat does not type over it.
       await window.getByTestId("session-view-terminal").click()
@@ -159,7 +194,7 @@ for (const provider of PROVIDERS) {
       await window.getByTestId("session-view-chat").click()
       await send(window, "from chat")
       await expect(chat.getByTestId("chat-error")).toContainText("did not send")
-      await expect(chat.getByTestId("chat-user").last()).toHaveText("typed in terminal")
+      await expect(chat.getByTestId("chat-user").last()).toHaveText("size")
 
       // The hooks PI Lab passed at launch ran: the server read the transcript
       // path from their events and kept it in the launch's hook folder.

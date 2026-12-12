@@ -3,16 +3,17 @@ import { join } from "node:path"
 import { agentSessions, type PiLabDatabase } from "@pi-lab/local-db"
 import type { DaemonApi } from "@pi-lab/pty-daemon"
 import { eq } from "drizzle-orm"
-import type { ChatPrompt, ChatView, TerminalMenu } from "../../shared/clientApi"
+import type { ChatItem, ChatView, TerminalMenu } from "../../shared/clientApi"
 import type { ActivityRegistry } from "../activity/registry"
 import { parseTerminalMenu } from "../activity/terminalMenu"
-import { ChatBuilder, toolSummary } from "./build"
+import { ChatBuilder, type Wait } from "./build"
 import { createClaudeTranscriptParser } from "./claudeTranscript"
 import { createCodexTranscriptParser } from "./codexTranscript"
-import { asRecord, asString, type TranscriptParser } from "./events"
+import type { TranscriptParser } from "./events"
 import { readHookEvent } from "./hookEvents"
 import { HOOK_DIR_VARIABLE, hookLaunchArgs } from "./hookLaunch"
 import { type HookPayload, HookSpool } from "./hookSpool"
+import { chatPrompt, chatState } from "./prompt"
 import { TranscriptTail } from "./transcriptTail"
 
 /** How often a shown chat view reads the transcript and the screen. */
@@ -73,6 +74,12 @@ export class ChatService {
   readonly #sessions = new Map<string, ChatSession>()
   /** Characters the user typed in the terminal since the last Enter, per session. */
   readonly #drafts = new Map<string, number>()
+  /** Sessions whose hooks reported at least once (a sign the agent runs). */
+  readonly #hooked = new Set<string>()
+  /** The last send per session; the next one waits for it. */
+  readonly #sending = new Map<string, Promise<unknown>>()
+  /** Times each session waited for the user (left out of "Worked for"). */
+  readonly #waits = new Map<string, Wait[]>()
 
   constructor(options: ChatServiceOptions) {
     this.#options = options
@@ -93,6 +100,9 @@ export class ChatService {
         if (record.state !== "exited") continue
         this.#spool.forget(record.sessionId)
         this.#drafts.delete(record.sessionId)
+        this.#hooked.delete(record.sessionId)
+        this.#sending.delete(record.sessionId)
+        this.#waits.delete(record.sessionId)
       }
     })
   }
@@ -165,7 +175,15 @@ export class ChatService {
    * Send a message into the agent's terminal, unless a menu shows or the terminal holds a
    * draft the user typed there and did not send (it would be sent with it).
    */
-  async send(sessionId: string, text: string): Promise<"sent" | "draft" | "prompt"> {
+  send(sessionId: string, text: string): Promise<"sent" | "draft" | "prompt"> {
+    // One send at a time per session: another's text must not land between a text and its Enter.
+    const previous = this.#sending.get(sessionId) ?? Promise.resolve()
+    const next = previous.catch(() => undefined).then(() => this.#sendNow(sessionId, text))
+    this.#sending.set(sessionId, next)
+    return next
+  }
+
+  async #sendNow(sessionId: string, text: string): Promise<"sent" | "draft" | "prompt"> {
     const client = await this.#options.getDaemonClient()
     const screen = await client.screenText(sessionId)
     // A menu on screen would take the text's keys and Enter as an answer.
@@ -228,9 +246,13 @@ export class ChatService {
   }
 
   #onHook(sessionId: string, payload: HookPayload): void {
+    this.#hooked.add(sessionId)
     const agentId = this.#agentOf(sessionId)
     const facts = readHookEvent(agentId, payload)
-    if (facts.state) this.#options.registry.observeHook(sessionId, facts.state)
+    if (facts.state) {
+      this.#options.registry.observeHook(sessionId, facts.state)
+      this.#markWaiting(sessionId, facts.state.state === "waiting")
+    }
     const session = this.#sessions.get(sessionId)
     if (facts.transcriptPath) {
       if (this.#spool.recall(sessionId, "transcript") !== facts.transcriptPath) {
@@ -246,6 +268,18 @@ export class ChatService {
       session.hookTool = facts.state?.state === "waiting" ? facts.tool : null
       void this.#refresh(sessionId)
     }
+  }
+
+  /** Open a wait when the agent starts waiting for the user, close it when it stops. */
+  #markWaiting(sessionId: string, waiting: boolean): void {
+    const waits = this.#waits.get(sessionId) ?? []
+    const open = waits.at(-1)?.end === null
+    if (waiting && !open) waits.push({ start: Date.now(), end: null })
+    if (!waiting && open) {
+      const last = waits.at(-1)
+      if (last) last.end = Date.now()
+    }
+    this.#waits.set(sessionId, waits)
   }
 
   /** The Claude Code transcript of the session's conversation id, when there is one. */
@@ -289,20 +323,24 @@ export class ChatService {
         const screen = await client.screenText(sessionId)
         menu = parseTerminalMenu(screen.text, screen.cols)?.menu ?? null
       }
+      // A menu on screen is a wait too (also for agents whose hooks did not report it).
+      if (menu) this.#markWaiting(sessionId, true)
+      else if (record?.state !== "waiting") this.#markWaiting(sessionId, false)
+      const items = session.builder.items(this.#waits.get(sessionId) ?? [])
+      const prompt = menu
+        ? chatPrompt(
+            menu,
+            session.hookTool ?? session.builder.pendingTool(),
+            lastAssistantText(items),
+          )
+        : null
       const view: ChatView = {
         sessionId,
         agentId: session.agentId,
         supported: chatSupported(session.agentId),
-        state:
-          record === null || record.state === "exited"
-            ? "exited"
-            : record.state === "working"
-              ? "working"
-              : record.waitingReason === "permission" || record.waitingReason === "question"
-                ? "waiting"
-                : "done",
-        items: session.builder.items(),
-        prompt: menu ? chatPrompt(menu, session) : null,
+        state: chatState(record, prompt !== null, this.#hooked.has(sessionId) || items.length > 0),
+        items,
+        prompt,
       }
       const json = JSON.stringify(view)
       if (json === session.lastSent) return
@@ -323,34 +361,7 @@ function emptyInputLine(screen: string): boolean {
   return lines.some((line) => /^\s*[❯›>]\s*$/.test(line))
 }
 
-/**
- * What the menu on screen asks, for the card: a plan (Claude's ExitPlanMode,
- * Codex's "Implement this plan?"), a question (a question tool), or a
- * permission (a menu with Yes and No options).
- */
-function chatPrompt(menu: TerminalMenu, session: ChatSession): ChatPrompt {
-  const tool = session.hookTool ?? session.builder.pendingTool()
-  const labels = menu.options.map((option) => option.label)
-  const isPlan =
-    tool?.name === "ExitPlanMode" || /implement this plan|ready to code/i.test(menu.question ?? "")
-  if (isPlan) {
-    const plan = asString(asRecord(tool?.input)?.plan) ?? lastAssistantText(session)
-    return { kind: "plan", title: "Plan", detail: plan, menu }
-  }
-  const isQuestion = tool?.name === "AskUserQuestion" || tool?.name === "request_user_input"
-  if (!isQuestion && labels.some((label) => /^yes\b/i.test(label))) {
-    return {
-      kind: "permission",
-      title: tool ? `Allow ${tool.name}?` : (menu.question ?? "Allow?"),
-      detail: tool ? toolSummary(tool.name, tool.input) : menu.question,
-      menu,
-    }
-  }
-  return { kind: "question", title: menu.question ?? "Question", detail: null, menu }
-}
-
-function lastAssistantText(session: ChatSession): string | null {
-  const items = session.builder.items()
+function lastAssistantText(items: readonly ChatItem[]): string | null {
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const item = items[index]
     if (item?.kind === "assistant") return item.text
