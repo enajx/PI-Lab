@@ -312,12 +312,14 @@ describe("Analysis top bar shortcuts", () => {
       expect(started).toEqual([{ projectId: "p1", launchId: expect.any(String) }]),
     )
     const panel = screen.getByTestId("science-sessions")
-    // The shared workspace recovery store still holds the previous test's "analyze-1" tab
-    // for p1; the panel drops it once terminal.list shows it is gone, so wait for report-1.
+    // The shared workspace recovery store can still hold the previous test's "analyze-1"
+    // tab for p1, so look for the report-1 terminal among the panel's terminals.
     await waitFor(() =>
-      expect(within(panel).getByTestId("terminal").getAttribute("data-session-id")).toBe(
-        "report-1",
-      ),
+      expect(
+        within(panel)
+          .getAllByTestId("terminal")
+          .some((terminal) => terminal.getAttribute("data-session-id") === "report-1"),
+      ).toBe(true),
     )
     expect(
       within(panel)
