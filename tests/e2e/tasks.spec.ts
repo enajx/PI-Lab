@@ -291,5 +291,19 @@ test("Build starts the chosen agent in a new worktree and marks the task WIP for
     )
   // The session opens in the project workspace.
   await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
-  await expect(window.getByText("Run benchmark").first()).toBeVisible({ timeout: 30_000 })
+  await expect(
+    window.getByTestId("central-tab-select").filter({ hasText: "Run benchmark" }),
+  ).toBeVisible({ timeout: 30_000 })
+
+  // A second Build opens its session too, now that the project workspace has saved tabs.
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  await window.getByTestId("task-card").filter({ hasText: "Parse human Markdown" }).click()
+  await window.getByTestId("todo-view").getByRole("button", { name: "Build" }).click()
+  await window.getByLabel("Build agent").selectOption({ label: "Test Echo" })
+  await window.getByLabel("Main checkout").check()
+  await window.getByRole("button", { name: "Start" }).click()
+  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
+  await expect(
+    window.getByTestId("central-tab-select").filter({ hasText: "Parse human Markdown" }),
+  ).toBeVisible({ timeout: 30_000 })
 })

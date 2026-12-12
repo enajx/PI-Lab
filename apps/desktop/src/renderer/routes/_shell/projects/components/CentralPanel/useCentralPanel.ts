@@ -211,12 +211,19 @@ export function useCentralPanel({
     onBuffersChange,
     retainedBuffers,
   })
+  // A just-launched task session opens as a new tab after any restored tabs.
   const initialPane = useRef<SessionPane | null>(
-    !initialState && initialSession ? { ...initialSession, id: "pane-1" } : null,
+    initialSession
+      ? {
+          ...initialSession,
+          id: `pane-${highestPaneNumber(initialState?.sessions ?? []) + 1}`,
+        }
+      : null,
   )
-  const [sessions, setSessions] = useState<SessionPane[]>(
-    () => initialState?.sessions ?? (initialPane.current ? [initialPane.current] : []),
-  )
+  const [sessions, setSessions] = useState<SessionPane[]>(() => [
+    ...(initialState?.sessions ?? []),
+    ...(initialPane.current ? [initialPane.current] : []),
+  ])
   const [belowEditorRun, setBelowEditorRun] = useState<BelowEditorRun | null>(
     () => initialState?.belowEditorRun ?? null,
   )
@@ -240,8 +247,9 @@ export function useCentralPanel({
   belowEditorRunRef.current = belowEditorRun
   const [active, setActive] = useState<ActiveRef | null>(
     () =>
+      (initialPane.current ? { type: "session", id: initialPane.current.id } : null) ??
       initialState?.active ??
-      (initialPane.current ? { type: "session", id: initialPane.current.id } : null),
+      null,
   )
   const sessionsRef = useRef(sessions)
   sessionsRef.current = sessions
