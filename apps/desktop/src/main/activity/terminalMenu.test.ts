@@ -188,6 +188,17 @@ describe("parseTerminalMenu", () => {
     )
   })
 
+  test("joins a wrapped option label also when Claude wraps narrower than the PTY", () => {
+    // Claude Code wrapped this screen at 80 columns; the PTY and its rules are 84 or 85 wide (Claude wraps option text short of the edge).
+    for (const cols of [84, 85]) {
+      const parsed = parseTerminalMenu(fixture("claude-plan-approval-narrow-wrap"), cols)
+      expect(parsed?.menu.options[0]?.label).toBe(
+        "Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session",
+      )
+      expect(parsed?.menu.options[2]?.detail).toBe("shift+tab to approve with this feedback")
+    }
+  })
+
   test("reads the plan approval prompt when a long plan path wraps its footer", () => {
     expect(menuOf("claude-plan-approval-wrapped").menu).toEqual(menuOf("claude-plan-approval").menu)
   })
@@ -296,6 +307,22 @@ describe("parseTerminalMenu on Codex lists", () => {
     })
     expect(menuKeys(menuOf("codex-approval-command"), { kind: "choose", option: "1" })).toEqual({
       writes: ["\r"],
+      finishes: true,
+    })
+  })
+})
+
+describe("parseTerminalMenu on agy lists", () => {
+  // Shape from agy 1.5.25's first-run sign-in menu (as reported by the real-app check).
+  test("reads agy's sign-in menu: its own labels, arrows then Enter", () => {
+    const parsed = menuOf("agy-sign-in")
+    expect(parsed.menu.question).toBe("You are currently not signed in. Select login method:")
+    expect(parsed.menu.options.map((option) => [option.key, option.label, option.cursor])).toEqual([
+      ["1", "Google OAuth", true],
+      ["2", "Use a Google Cloud project", false],
+    ])
+    expect(menuKeys(parsed, { kind: "choose", option: "2" })).toEqual({
+      writes: [DOWN, "\r"],
       finishes: true,
     })
   })

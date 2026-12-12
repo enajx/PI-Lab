@@ -226,6 +226,22 @@ for (const provider of PROVIDERS) {
         await window.keyboard.press("Backspace")
       }
       await window.getByTestId("session-view-chat").click()
+      if (provider.format === "codex") {
+        // Codex completes `@notes` to a file name, and the Enter picks the file:
+        // the text changed and stayed in the input line, so nothing was sent.
+        await send(window, "Summarize @notes")
+        await expect(chat.getByTestId("chat-error")).toContainText("was not sent", {
+          timeout: 15_000,
+        })
+        await send(window, "next message")
+        await expect(chat.getByTestId("chat-error")).toContainText("did not send")
+        await window.getByTestId("session-view-terminal").click()
+        await terminal.locator(".xterm-helper-textarea").focus()
+        for (let index = 0; index < "Summarize notes.md".length; index += 1) {
+          await window.keyboard.press("Backspace")
+        }
+        await window.getByTestId("session-view-chat").click()
+      }
       await send(window, "ignore enter")
       await expect(chat.getByTestId("chat-error")).toContainText("was not sent", {
         timeout: 15_000,

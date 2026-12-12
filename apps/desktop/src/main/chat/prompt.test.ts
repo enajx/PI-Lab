@@ -30,6 +30,13 @@ describe("chat prompts", () => {
     expect(prompt.detail).toBeNull()
   })
 
+  test("agy's sign-in menu is a question with agy's own options", () => {
+    const prompt = chatPrompt(menu("agy-sign-in"), null, null)
+    expect(prompt.kind).toBe("question")
+    expect(prompt.title).toBe("You are currently not signed in. Select login method:")
+    expect(chatState(record({ state: "working" }), true, false)).toBe("waiting")
+  })
+
   test("a permission names the tool and shows what it runs", () => {
     const prompt = chatPrompt(
       menu("claude-permission-bash"),

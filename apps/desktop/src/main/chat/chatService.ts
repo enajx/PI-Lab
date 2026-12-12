@@ -98,6 +98,10 @@ export class ChatService {
   readonly #hooked = new Set<string>()
   /** Sessions whose last chat message stayed in the agent's input line (not sent). */
   readonly #unsent = new Set<string>()
+  /** The input line as it showed before the last send (squashed). */
+  readonly #idleLine = new Map<string, string>()
+  /** When each session's last turn started, by its hooks (UserPromptSubmit, agy's PreInvocation). */
+  readonly #turnStartedAt = new Map<string, number>()
   /** The last send per session; the next one waits for it. */
   readonly #sending = new Map<string, Promise<unknown>>()
   /** Times each session waited for the user (left out of "Worked for"). */
@@ -124,6 +128,8 @@ export class ChatService {
         this.#drafts.delete(record.sessionId)
         this.#hooked.delete(record.sessionId)
         this.#unsent.delete(record.sessionId)
+        this.#idleLine.delete(record.sessionId)
+        this.#turnStartedAt.delete(record.sessionId)
         this.#sending.delete(record.sessionId)
         this.#waits.delete(record.sessionId)
       }
@@ -223,6 +229,10 @@ export class ChatService {
       line !== null && (squash(line).includes(expected) || PASTE_CHIP.test(line))
     const inputLine = async (): Promise<string | null> =>
       inputLineText((await client.screenText(sessionId)).text)
+    // The input line as it shows with nothing typed (empty, or a placeholder or
+    // suggestion the screen text cannot tell from typed text).
+    const idle = squash((await inputLine()) ?? "")
+    this.#idleLine.set(sessionId, idle)
     await client.write(sessionId, framed)
     await sleep(SUBMIT_DELAY_MS)
     // Enter once the text has landed in the input line.
@@ -234,13 +244,24 @@ export class ChatService {
       previous = line
       await sleep(LINE_POLL_MS)
     }
+    const enteredAt = Date.now()
     onEnter()
     await client.write(sessionId, "\r")
-    // Sent once the text has left the input line.
+    // Show Working at once, not at the next read of the view.
+    void this.#refresh(sessionId)
+    // Sent once the agent's turn started (a hook says so) or the input line is
+    // back to how it was before the send. Text that is merely different (an
+    // agent's completion changed it, and Enter went to its popup) is not sent.
     const submittedBy = Date.now() + SUBMITTED_MAX_WAIT_MS
     for (;;) {
       await sleep(LINE_POLL_MS)
-      if (!shows(await inputLine())) {
+      const line = await inputLine()
+      if (
+        (this.#turnStartedAt.get(sessionId) ?? 0) >= enteredAt ||
+        line === null ||
+        squash(line) === "" ||
+        squash(line) === idle
+      ) {
         this.#unsent.delete(sessionId)
         return "sent"
       }
@@ -258,8 +279,10 @@ export class ChatService {
   async #hasDraft(client: DaemonApi, sessionId: string): Promise<boolean> {
     if ((this.#drafts.get(sessionId) ?? 0) === 0 && !this.#unsent.has(sessionId)) return false
     const screen = await client.screenText(sessionId)
-    // The input line shown empty: whatever was typed is gone (sent or cleared).
-    if (emptyInputLine(screen.text)) {
+    const line = inputLineText(screen.text)
+    // The input line shown empty, or as it was before the last send: whatever
+    // was typed is gone (sent or cleared).
+    if (line === "" || (line !== null && squash(line) === this.#idleLine.get(sessionId))) {
       this.#drafts.set(sessionId, 0)
       this.#unsent.delete(sessionId)
       return false
@@ -304,6 +327,7 @@ export class ChatService {
     this.#hooked.add(sessionId)
     const agentId = this.#agentOf(sessionId)
     const facts = readHookEvent(agentId, payload)
+    if (facts.turnStarted) this.#turnStartedAt.set(sessionId, Date.now())
     if (facts.state) {
       this.#options.registry.observeHook(sessionId, facts.state)
       this.#markWaiting(sessionId, facts.state.state === "waiting")
@@ -463,11 +487,6 @@ export function inputLineText(screen: string): string | null {
     parts.push(line.trim())
   }
   return parts.join("\n").trim()
-}
-
-/** True when the agent's input line is on the screen and holds no text. */
-function emptyInputLine(screen: string): boolean {
-  return inputLineText(screen) === ""
 }
 
 function lastAssistantText(items: readonly ChatItem[]): string | null {

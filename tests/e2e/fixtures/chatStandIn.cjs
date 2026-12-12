@@ -264,6 +264,8 @@ const history = []
 /** An Enter this soon after typed text is taken as part of a paste (a new line). */
 const PASTE_BURST_MS = 400
 let lastTextAt = 0
+/** Codex only: the file popup is open (the next Enter picks the file). */
+let popupOpen = false
 let input = ""
 /** "prompt" | "permission" | "plan" */
 let mode = "prompt"
@@ -456,7 +458,11 @@ process.stdin.on("data", (data) => {
   // typed text joins it as a new line instead of sending it.
   const burst = Date.now() - lastTextAt < PASTE_BURST_MS
   for (const character of text) {
-    if (character === "\r" && (burst || input.trim() === "ignore enter")) {
+    if (character === "\r" && popupOpen) {
+      // Like Codex's file popup: Enter picks the file, the message is not sent.
+      popupOpen = false
+      draw()
+    } else if (character === "\r" && (burst || input.trim() === "ignore enter")) {
       if (burst) input += "\n"
       draw()
     } else if (character === "\r") {
@@ -471,6 +477,11 @@ process.stdin.on("data", (data) => {
     } else if (character >= " ") {
       input += character
       lastTextAt = Date.now()
+      // Like Codex's file popup: `@notes` is completed to the file name.
+      if (format === "codex" && input.endsWith("@notes")) {
+        input = `${input.slice(0, -"@notes".length)}notes.md`
+        popupOpen = true
+      }
       draw()
     }
   }

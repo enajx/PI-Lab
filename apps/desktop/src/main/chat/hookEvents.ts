@@ -9,6 +9,8 @@ export interface HookFacts {
   /** The agent's own conversation id. */
   conversationId: string | null
   transcriptPath: string | null
+  /** The event starts a turn (UserPromptSubmit; agy's PreInvocation). */
+  turnStarted: boolean
   /** The tool the event is about (permission requests, tool use). */
   tool: { name: string; input: unknown } | null
 }
@@ -59,6 +61,7 @@ export function readHookEvent(agentId: string, payload: HookPayload): HookFacts 
   })()
   return {
     state,
+    turnStarted: event === "UserPromptSubmit" || event === "PreInvocation",
     conversationId: asString(payload.session_id) ?? asString(payload.conversationId),
     transcriptPath: asString(payload.transcript_path) ?? asString(payload.transcriptPath),
     tool,
