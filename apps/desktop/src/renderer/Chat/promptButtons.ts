@@ -7,9 +7,12 @@ import type { ChatPrompt, MenuAction } from "../../shared/clientApi"
  */
 export interface PromptButton {
   label: string
+  /** The menu option it picks; empty for a cancel button. */
   option: string
   primary: boolean
   needsText: boolean
+  /** Presses Escape instead of picking an option. */
+  cancel: boolean
 }
 
 const ALWAYS = /don't ask again|always|for this (?:session|conversation)|in the future/i
@@ -41,21 +44,35 @@ export function promptButtons(prompt: ChatPrompt): PromptButton[] {
     if (no) named.set(no.key, "Deny")
   } else if (prompt.kind === "plan") {
     // Approve options keep the agent's words: they say which mode the agent goes on in.
-    if (no) named.set(no.key, "Keep planning")
+    // A no option that takes typed feedback (Claude's "Tell Claude what to
+    // change") keeps its words too; Keep planning is then Escape.
+    if (no && !no.freeText) named.set(no.key, "Keep planning")
   }
   // In the agent's own order, as the terminal shows them.
-  return options.map(
+  const buttons = options.map(
     (option): PromptButton => ({
       label: named.get(option.key) ?? option.label,
       option: option.key,
       primary: named.has(option.key) || (prompt.kind === "plan" && yes.includes(option)),
       needsText: option.freeText,
+      cancel: false,
     }),
   )
+  if (prompt.kind === "plan" && no?.freeText) {
+    buttons.push({
+      label: "Keep planning",
+      option: "",
+      primary: true,
+      needsText: false,
+      cancel: true,
+    })
+  }
+  return buttons
 }
 
 /** The action that answers with `button` (typed `text` for an option that takes it). */
 export function buttonAction(button: PromptButton, text: string | null): MenuAction {
+  if (button.cancel) return { kind: "cancel" }
   return button.needsText && text !== null
     ? { kind: "text", option: button.option, text }
     : { kind: "choose", option: button.option }

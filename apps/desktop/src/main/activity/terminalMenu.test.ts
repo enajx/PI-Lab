@@ -329,6 +329,13 @@ describe("parseTerminalMenu on agy lists", () => {
 })
 
 describe("menuKeys", () => {
+  test("cancel is Escape, which keeps Claude planning at its plan menu", () => {
+    expect(menuKeys(menuOf("claude-plan-approval"), { kind: "cancel" })).toEqual({
+      writes: ["\u001b"],
+      finishes: false,
+    })
+  })
+
   function keys(name: string, action: MenuAction) {
     return menuKeys(menuOf(name), action)
   }

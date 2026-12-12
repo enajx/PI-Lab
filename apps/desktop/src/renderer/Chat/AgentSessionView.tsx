@@ -58,7 +58,9 @@ export function AgentSessionView({ client, sessionId, visible }: AgentSessionVie
             client={client}
             inputKind="agent"
             sessionId={sessionId}
-            visible={visible && shown === "terminal"}
+            // Kept attached under the chat: the terminal answers the agent's
+            // queries (cursor position, ...), which agents wait on (Codex for 2 s).
+            visible={visible}
             takesPaneSize={visible && shown === "chat"}
           />
         </div>

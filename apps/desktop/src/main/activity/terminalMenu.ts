@@ -49,6 +49,7 @@ const SUBMIT_ROW = Symbol("submit")
 const CURSOR = "❯"
 const DOWN = "\u001b[B"
 const UP = "\u001b[A"
+const ESCAPE = "\u001b"
 
 /** A divider line (box borders and rules Claude Code draws). */
 const RULE = /^\s*[─━═╌┄┈▔]{10,}\s*$/
@@ -474,6 +475,9 @@ function arrowsTo(parsed: ParsedMenu, target: number): string[] {
  */
 export function menuKeys(parsed: ParsedMenu, action: MenuAction): MenuKeys | null {
   const { menu } = parsed
+  // Escape leaves the menu; what the agent does next (keep planning, deny) is
+  // its own, so the session's state is left to its hooks and screen.
+  if (action.kind === "cancel") return { writes: [ESCAPE], finishes: false }
   // A single choice ends the menu, except a pick in a form that moves on to its next question.
   const endsMenu = !menu.multiSelect && (menu.tabs === null || parsed.review)
   if (action.kind === "submit") {

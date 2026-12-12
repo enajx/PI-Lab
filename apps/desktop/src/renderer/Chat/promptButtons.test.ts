@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 import type { ChatPrompt } from "../../shared/clientApi"
-import { promptButtons, workDuration } from "./promptButtons"
+import { buttonAction, type PromptButton, promptButtons, workDuration } from "./promptButtons"
 
 function prompt(kind: ChatPrompt["kind"], labels: string[], freeText: string[] = []): ChatPrompt {
   return {
@@ -53,7 +53,7 @@ describe("prompt buttons", () => {
     expect(buttons.map((button) => button.label)).toEqual(["Allow", "Always", "Deny"])
   })
 
-  test("a plan keeps the agent's wording for each approve option; the no option is Keep planning", () => {
+  test("a plan keeps the agent's wording for each approve option; Keep planning is Escape", () => {
     const buttons = promptButtons(
       prompt(
         "plan",
@@ -65,11 +65,14 @@ describe("prompt buttons", () => {
         ["Tell Claude what to change"],
       ),
     )
-    expect(buttons.map((button) => [button.label, button.needsText])).toEqual([
-      ["Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session", false],
-      ["Yes, manually approve edits", false],
-      ["Keep planning", true],
+    // Claude's no option takes typed feedback; Keep planning is Escape, which keeps Claude planning.
+    expect(buttons.map((button) => [button.label, button.needsText, button.cancel])).toEqual([
+      ["Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session", false, false],
+      ["Yes, manually approve edits", false, false],
+      ["Tell Claude what to change", true, false],
+      ["Keep planning", false, true],
     ])
+    expect(buttonAction(buttons[3] as PromptButton, null)).toEqual({ kind: "cancel" })
   })
 
   test("an option that changes the agent's mode is never renamed", () => {

@@ -257,7 +257,7 @@ function PromptPanel({
       <div className="mt-2 flex flex-wrap gap-2">
         {buttons.map((button) => (
           <button
-            key={button.option}
+            key={button.cancel ? "cancel" : button.option}
             type="button"
             onClick={() => (button.needsText ? setTyping(button) : onAnswer(button, null))}
             className={cn(

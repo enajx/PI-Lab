@@ -296,7 +296,8 @@ function menuLines() {
       " proceed?",
       ` ${cursor === 0 ? "❯" : " "} 1. Yes, and auto-accept edits`,
       ` ${cursor === 1 ? "❯" : " "} 2. Yes, manually approve edits`,
-      ` ${cursor === 2 ? "❯" : " "} 3. No, keep planning`,
+      ` ${cursor === 2 ? "❯" : " "} 3. Tell Claude what to change`,
+      "      shift+tab to approve with this feedback",
       "",
       " ctrl+g to edit in nano · ~/.claude/plans/stand-in-plan.md",
     ]
@@ -350,7 +351,11 @@ function say(text) {
 
 // --- Turns ------------------------------------------------------------------
 
+/** Messages sent so far (for Up's history recall). */
+const sent = []
+
 function submit(text) {
+  sent.push(text)
   history.push(`> ${text}`)
   hook("UserPromptSubmit", { prompt: text })
   userMessage(text)
@@ -431,6 +436,28 @@ function answer(choice) {
 process.stdin.setRawMode(true)
 process.stdin.setEncoding("utf8")
 process.stdout.write("\u001b[?2004h")
+/**
+ * Codex only, like crossterm: after a resize Codex asks the terminal for the
+ * cursor position and reads no keys until the reply comes, or 2 s pass.
+ */
+let positionWait = null
+if (format === "codex") {
+  process.stdout.write("\u001b[?1004h")
+  process.on("SIGWINCH", () => {
+    process.stdout.write("\u001b[6n")
+    const held = []
+    positionWait = { held, timer: setTimeout(() => releaseKeys(), 2_000) }
+    draw()
+  })
+}
+
+function releaseKeys() {
+  if (positionWait === null) return
+  clearTimeout(positionWait.timer)
+  const held = positionWait.held
+  positionWait = null
+  for (const data of held) onKeys(data)
+}
 hook("SessionStart", { source: "startup" })
 history.push(
   format === "claude"
@@ -442,8 +469,27 @@ history.push(
 draw()
 
 process.stdin.on("data", (data) => {
+  // Every byte the agent receives, for tests that check no stray key arrives.
+  if (process.env.STAND_IN_KEY_LOG) {
+    appendFileSync(process.env.STAND_IN_KEY_LOG, `${JSON.stringify({ at: Date.now(), data })}\n`)
+  }
+  if (positionWait !== null) {
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the cursor position reply.
+    if (/\u001b\[\d+;\d+R/.test(data)) releaseKeys()
+    else positionWait.held.push(data)
+    return
+  }
+  onKeys(data)
+})
+
+function onKeys(data) {
+  // Terminal reports are events, not typed text (as crossterm reads them):
+  // focus in and out, cursor position replies.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: escape sequences from the terminal.
+  const reports = /\u001b\[[IO]|\u001b\[\d+;\d+R/g
   // biome-ignore lint/suspicious/noControlCharactersInRegex: bracketed paste marks.
-  const text = data.replace(/\u001b\[20[01]~/g, "")
+  const text = data.replace(/\u001b\[20[01]~/g, "").replace(reports, "")
+  if (text === "") return
   if (mode === "permission" || mode === "plan") {
     if (text === "\u001b[B") cursor = Math.min(2, cursor + 1)
     else if (text === "\u001b[A") cursor = Math.max(0, cursor - 1)
@@ -454,6 +500,17 @@ process.stdin.on("data", (data) => {
     return
   }
   if (mode !== "prompt") return
+  // Like Codex: Up recalls the previous message into the input line, Down clears it.
+  if (text === "\u001b[A") {
+    input = sent.at(-1) ?? input
+    draw()
+    return
+  }
+  if (text === "\u001b[B") {
+    input = ""
+    draw()
+    return
+  }
   // Like Codex's paste-burst handling: an Enter that comes right after fast
   // typed text joins it as a new line instead of sending it.
   const burst = Date.now() - lastTextAt < PASTE_BURST_MS
@@ -485,4 +542,4 @@ process.stdin.on("data", (data) => {
       draw()
     }
   }
-})
+}

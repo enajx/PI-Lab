@@ -127,12 +127,14 @@ export type TerminalMenu = z.infer<typeof terminalMenuSchema>
 /**
  * What the phone asks for on a menu: `choose` picks an option (in a
  * multi-select question it ticks or unticks it), `text` sends typed text to
- * a free-text option, `submit` confirms a multi-select question.
+ * a free-text option, `submit` confirms a multi-select question, `cancel`
+ * presses Escape (at Claude Code's plan menu it keeps Claude planning).
  */
 export const menuActionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("choose"), option: z.string().min(1) }),
   z.strictObject({ kind: z.literal("text"), option: z.string().min(1), text: z.string() }),
   z.strictObject({ kind: z.literal("submit") }),
+  z.strictObject({ kind: z.literal("cancel") }),
 ])
 
 export type MenuAction = z.infer<typeof menuActionSchema>

@@ -89,6 +89,7 @@ for (const provider of PROVIDERS) {
           PI_LAB_TEST_OPEN_PROJECT: repoDir,
           CLAUDE_CONFIG_DIR: join(dataDir, "claude-config"),
           CODEX_HOME: join(dataDir, "codex-home"),
+          STAND_IN_KEY_LOG: join(dataDir, "keys.log"),
         },
       })
       const window = await app.firstWindow()
@@ -138,6 +139,18 @@ for (const provider of PROVIDERS) {
       await expect(card.getByRole("button", { name: "Keep planning" })).toBeVisible()
       await card.getByRole("button", { name: provider.approve, exact: true }).click()
       await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Plan approved")
+      // A second plan: Keep planning (Escape for Claude, "No, stay in Plan mode" for Codex).
+      const keysBeforePlan = (await readFile(join(dataDir, "keys.log"), "utf8")).length
+      await send(window, "make a plan")
+      await card.getByRole("button", { name: "Keep planning", exact: true }).click()
+      await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Still planning")
+      await expect(card).toHaveCount(0)
+      const planKeys = (await readFile(join(dataDir, "keys.log"), "utf8"))
+        .slice(keysBeforePlan)
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .map((line) => (JSON.parse(line) as { data: string }).data)
+      expect(planKeys.at(-1)).toBe(provider.format === "claude" ? "\u001b" : "\r")
 
       // 4. Settings > Terminal: prompts in the bar above the input box.
       await window.getByTestId("nav-settings").click()
@@ -147,11 +160,23 @@ for (const provider of PROVIDERS) {
       await expect(chat).toBeVisible()
       // Right after a Settings visit a send is as quick as any other (it once
       // waited the 5 s cap for the text to show in the agent's input line).
+      const keysBefore = (await readFile(join(dataDir, "keys.log"), "utf8")).split("\n").length - 1
       const sentAt = Date.now()
       await send(window, "run tool")
       const bar = chat.getByTestId("chat-prompt-bar")
       await expect(bar).toContainText(`Allow ${provider.tool}?`)
       expect(Date.now() - sentAt).toBeLessThan(3_000)
+      // Only the message and its Enter reached the agent: no stray keys.
+      const received = (await readFile(join(dataDir, "keys.log"), "utf8"))
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .slice(keysBefore)
+        .map((line) => (JSON.parse(line) as { data: string }).data)
+        .join("")
+        // Terminal reports (focus, cursor position) are the terminal's answers, not keys.
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal reports.
+        .replace(/\u001b\[[IO]|\u001b\[\d+;\d+R/g, "")
+      expect(received).toBe("run tool\r")
       await expect(card).toHaveCount(0)
       // A message while the agent asks would answer its menu: nothing is sent.
       await send(window, "not now")
