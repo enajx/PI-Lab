@@ -34,6 +34,7 @@ import { ManagedProcesses } from "../main/automations/managedProcesses"
 import { AutomationScheduler } from "../main/automations/scheduler"
 import { trayProjectSnapshot } from "../main/background/projectSnapshot"
 import { CaffeineController } from "../main/caffeine"
+import { agyHomeDir } from "../main/chat/agyHooks"
 import { ChatService } from "../main/chat/chatService"
 import { getDb, initDatabase } from "../main/db/db"
 import { DICTATION_MODELS, type DictationModel, withTestPins } from "../main/dictation/catalog"
@@ -225,6 +226,7 @@ export class ServerRuntime {
       hookRoot: join(this.config.dataDir, "agent-hooks"),
       claudeConfigDir: async () =>
         (await DEFAULT_AGENT_LAUNCH_ENVIRONMENT()).CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
+      agyHomeDir: async () => agyHomeDir(await DEFAULT_AGENT_LAUNCH_ENVIRONMENT()),
       logger: { warn: (message) => console.warn(message) },
     })
     this.chat.start()

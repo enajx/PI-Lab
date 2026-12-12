@@ -6,6 +6,8 @@ import { eq } from "drizzle-orm"
 import type { ChatItem, ChatView, TerminalMenu } from "../../shared/clientApi"
 import type { ActivityRegistry } from "../activity/registry"
 import { parseTerminalMenu } from "../activity/terminalMenu"
+import { agyTranscriptPath } from "./agyHooks"
+import { createAgyTranscriptParser } from "./agyTranscript"
 import { ChatBuilder, type Wait } from "./build"
 import { createClaudeTranscriptParser } from "./claudeTranscript"
 import { createCodexTranscriptParser } from "./codexTranscript"
@@ -38,7 +40,15 @@ const SUBMITTED_MAX_WAIT_MS = 3_000
 const PARSERS: Record<string, () => TranscriptParser> = {
   "claude-code": createClaudeTranscriptParser,
   codex: createCodexTranscriptParser,
+  gemini: createAgyTranscriptParser,
 }
+
+/**
+ * Agents whose hooks are installed once in their user-level configuration
+ * (agy, from the setup wizard) instead of passed at launch: their launches get
+ * only the hook folder variable.
+ */
+const INSTALLED_HOOK_AGENTS = new Set(["gemini"])
 
 /** True for agents whose sessions can be shown as a chat. */
 export function chatSupported(agentId: string): boolean {
@@ -53,6 +63,8 @@ export interface ChatServiceOptions {
   hookRoot: string
   /** Claude Code's configuration folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`). */
   claudeConfigDir: () => Promise<string>
+  /** agy's home (`GEMINI_HOME`, else `~/.gemini`). */
+  agyHomeDir: () => Promise<string>
   logger: Pick<Console, "warn">
 }
 
@@ -133,7 +145,7 @@ export class ChatService {
     agentId: string,
   ): { key: string; args: string[]; env: Record<string, string> } | null {
     const args = hookLaunchArgs(agentId)
-    if (args.length === 0) return null
+    if (args.length === 0 && !INSTALLED_HOOK_AGENTS.has(agentId)) return null
     const { key, dir } = this.#spool.prepare()
     return { key, args, env: { [HOOK_DIR_VARIABLE]: dir } }
   }
@@ -297,18 +309,32 @@ export class ChatService {
       this.#markWaiting(sessionId, facts.state.state === "waiting")
     }
     const session = this.#sessions.get(sessionId)
-    if (facts.transcriptPath) {
-      if (this.#spool.recall(sessionId, "transcript") !== facts.transcriptPath) {
-        this.#spool.remember(sessionId, "transcript", facts.transcriptPath)
-      }
-      if (session && session.tail?.path !== facts.transcriptPath) {
-        session.tail = new TranscriptTail(facts.transcriptPath)
-        session.builder = new ChatBuilder()
-        session.parser = (PARSERS[session.agentId] ?? createClaudeTranscriptParser)()
-      }
+    if (agentId === "gemini" && facts.conversationId) {
+      // agy's CLI transcript is found from the conversation id (Orca found the
+      // path agy's TUI sends to be the desktop app's, not the CLI's).
+      const conversationId = facts.conversationId
+      void this.#options
+        .agyHomeDir()
+        .then((home) => this.#followTranscript(sessionId, agyTranscriptPath(home, conversationId)))
+    } else if (facts.transcriptPath) {
+      this.#followTranscript(sessionId, facts.transcriptPath)
     }
     if (session) {
       session.hookTool = facts.state?.state === "waiting" ? facts.tool : null
+      void this.#refresh(sessionId)
+    }
+  }
+
+  /** Read the session's chat from `path` from now on (kept in its hook folder). */
+  #followTranscript(sessionId: string, path: string): void {
+    if (this.#spool.recall(sessionId, "transcript") !== path) {
+      this.#spool.remember(sessionId, "transcript", path)
+    }
+    const session = this.#sessions.get(sessionId)
+    if (session && session.tail?.path !== path) {
+      session.tail = new TranscriptTail(path)
+      session.builder = new ChatBuilder()
+      session.parser = (PARSERS[session.agentId] ?? createClaudeTranscriptParser)()
       void this.#refresh(sessionId)
     }
   }

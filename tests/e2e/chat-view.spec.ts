@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { chmod, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -260,3 +260,78 @@ async function send(window: Page, text: string): Promise<void> {
   await input.fill(text)
   await input.press("Enter")
 }
+
+/**
+ * agy (Gemini) chat view: hooks installed once from the setup wizard into
+ * agy's hooks file (here in a temp GEMINI_HOME, never the user's ~/.gemini),
+ * then a session shown as a chat with messages and replies only. The stand-in
+ * (format "agy") runs PI Lab's entry from that file and writes agy's
+ * transcript steps.
+ */
+test("Antigravity: hooks installed from the setup wizard, the chat shows messages and replies", async () => {
+  test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
+  test.setTimeout(240_000)
+  const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pl-cv-")))
+  const repoDir = join(dataDir, "repo")
+  const geminiHome = join(dataDir, "gemini-home")
+  const hooksFile = join(geminiHome, "config", "hooks.json")
+  const standIn = join(dataDir, "stand-in")
+  let app: ElectronApplication | null = null
+  try {
+    await execFileAsync("git", ["init", "-b", "main", repoDir])
+    await writeFile(join(repoDir, "notes.md"), "# Notes\n")
+    await mkdir(join(geminiHome, "config"), { recursive: true })
+    const mine = { "my-hooks": { Stop: [{ hooks: [{ type: "command", command: "true" }] }] } }
+    await writeFile(hooksFile, JSON.stringify(mine))
+    await writeFile(standIn, `#!/bin/sh\nexec '${process.execPath}' '${standInScript}' agy "$@"\n`)
+    await chmod(standIn, 0o755)
+    app = await electron.launch({
+      executablePath: electronPath,
+      args: [join(desktop, "out", "main", "index.js")],
+      env: {
+        ...process.env,
+        PI_LAB_TEST_MODE: "1",
+        PI_LAB_TEST_HIDE_WINDOWS: "1",
+        PI_LAB_DATA_DIR: dataDir,
+        PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
+        PI_LAB_TEST_OPEN_PROJECT: repoDir,
+        GEMINI_HOME: geminiHome,
+      },
+    })
+    const window = await app.firstWindow()
+    await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+    const pinned = connectServer(dataDir)
+    await pinned.client.settings.updateAgents.mutate({ executableOverrides: { gemini: standIn } })
+    pinned.close()
+
+    // Setup wizard: install PI Lab's hooks entry once.
+    await window.keyboard.press("ControlOrMeta+p")
+    await window.getByTestId("command-palette-input").fill("Run first-launch setup")
+    await window.locator('[data-command-id="open-first-run-setup"]').click()
+    await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
+    await expect(window.getByTestId("setup-agy-hooks-row")).toContainText(hooksFile)
+    await window.getByTestId("setup-agy-hooks").click()
+    await expect(window.getByTestId("setup-agy-hooks-installed")).toBeVisible()
+    const hooks = JSON.parse(await readFile(hooksFile, "utf8"))
+    expect(hooks["my-hooks"]).toEqual(mine["my-hooks"])
+    expect(Object.keys(hooks["pi-lab"])).toEqual(["SessionStart", "PreInvocation", "Stop"])
+    await window.getByTestId("first-run-setup-finish").click()
+    await expect(window.getByTestId("first-run-setup")).toHaveCount(0)
+
+    await window.getByTestId("project-item").click()
+    await startAgent(window, "Gemini")
+    const terminal = window.locator('[data-testid="terminal"]:visible')
+    await expect(terminal).toContainText("Gemini stand-in", { timeout: 20_000 })
+    await window.getByTestId("session-view-chat").click()
+    const chat = window.getByTestId("chat-view")
+    await send(window, "hello")
+    await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Hello from the stand-in")
+    await expect(chat.getByTestId("chat-user").last()).toHaveText("hello")
+    await expect(chat.getByTestId("chat-state")).toHaveText("Done")
+    // agy's transcript has no tool steps: no work line.
+    await expect(chat.getByTestId("chat-work")).toHaveCount(0)
+  } finally {
+    await app?.close()
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})

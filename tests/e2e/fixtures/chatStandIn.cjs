@@ -1,6 +1,10 @@
-// Stand-in for Claude Code and Codex in chat view tests. Never the real agent.
+// Stand-in for Claude Code, Codex and agy in chat view tests. Never the real agent.
 //
-// Usage: node chatStandIn.cjs <claude|codex> [agent arguments...]
+// Usage: node chatStandIn.cjs <claude|codex|agy> [agent arguments...]
+//
+// agy: reads PI Lab's `pi-lab` entry from $GEMINI_HOME/config/hooks.json (as
+// installed from the setup wizard), sends camelCase payloads and writes
+// agy's transcript steps (requests and replies only).
 //
 // It draws a small TUI-like screen, writes a transcript in the provider's
 // format, runs the hook command PI Lab passed at launch (Claude: --settings
@@ -14,7 +18,7 @@
 // Anything else gets "Echo: <text>".
 
 const { execSync } = require("node:child_process")
-const { appendFileSync, mkdirSync } = require("node:fs")
+const { appendFileSync, mkdirSync, readFileSync } = require("node:fs")
 const { randomUUID } = require("node:crypto")
 const { join } = require("node:path")
 
@@ -36,6 +40,12 @@ if (format === "claude") {
       hookCommands[event] = groups.flatMap((group) => group.hooks.map((hook) => hook.command))
     }
   }
+} else if (format === "agy") {
+  const file = join(process.env.GEMINI_HOME, "config", "hooks.json")
+  const entry = JSON.parse(readFileSync(file, "utf8"))["pi-lab"] ?? {}
+  for (const [event, groups] of Object.entries(entry)) {
+    hookCommands[event] = groups.flatMap((group) => group.hooks.map((hook) => hook.command))
+  }
 } else {
   const override = args.find((arg, index) => args[index - 1] === "-c" && arg.startsWith("hooks="))
   if (override) {
@@ -50,21 +60,31 @@ if (format === "claude") {
 
 const sessionId = format === "claude" ? (argAfter("--session-id") ?? randomUUID()) : randomUUID()
 const transcript =
-  format === "claude"
+  format === "agy"
     ? join(
-        process.env.CLAUDE_CONFIG_DIR,
-        "projects",
-        cwd.replace(/[^a-zA-Z0-9]/g, "-"),
-        `${sessionId}.jsonl`,
+        process.env.GEMINI_HOME,
+        "antigravity-cli",
+        "brain",
+        sessionId,
+        ".system_generated",
+        "logs",
+        "transcript.jsonl",
       )
-    : join(
-        process.env.CODEX_HOME,
-        "sessions",
-        "2026",
-        "12",
-        "12",
-        `rollout-2026-12-12T10-00-00-${sessionId}.jsonl`,
-      )
+    : format === "claude"
+      ? join(
+          process.env.CLAUDE_CONFIG_DIR,
+          "projects",
+          cwd.replace(/[^a-zA-Z0-9]/g, "-"),
+          `${sessionId}.jsonl`,
+        )
+      : join(
+          process.env.CODEX_HOME,
+          "sessions",
+          "2026",
+          "12",
+          "12",
+          `rollout-2026-12-12T10-00-00-${sessionId}.jsonl`,
+        )
 mkdirSync(join(transcript, ".."), { recursive: true })
 
 /** A fake clock, so the work in a turn lasts 2m 14s. */
@@ -74,20 +94,30 @@ const stamp = (advanceMs = 0) => {
   return new Date(clock).toISOString()
 }
 
+/** agy's events for the ones the stand-in fires (agy has no prompt or tool events here). */
+const AGY_EVENTS = { SessionStart: "SessionStart", UserPromptSubmit: "PreInvocation", Stop: "Stop" }
+
 function hook(event, extra = {}) {
-  for (const command of hookCommands[event] ?? []) {
-    execSync(command, {
-      shell: "/bin/sh",
-      input: JSON.stringify({
-        hook_event_name: event,
-        session_id: sessionId,
-        transcript_path: transcript,
-        cwd,
-        ...extra,
-      }),
-      env: process.env,
-    })
+  const name = format === "agy" ? AGY_EVENTS[event] : event
+  if (!name) return
+  const payload =
+    format === "agy"
+      ? { hookEventName: name, conversationId: sessionId, transcriptPath: transcript, cwd }
+      : {
+          hook_event_name: event,
+          session_id: sessionId,
+          transcript_path: transcript,
+          cwd,
+          ...extra,
+        }
+  for (const command of hookCommands[name] ?? []) {
+    execSync(command, { shell: "/bin/sh", input: JSON.stringify(payload), env: process.env })
   }
+}
+
+let agyStep = 0
+function agyStepRecord(source, type, content) {
+  write({ step_index: agyStep++, source, type, content, created_at: stamp(1000) })
 }
 
 function write(record) {
@@ -108,7 +138,9 @@ function codexItem(timestamp, item) {
 }
 
 function userMessage(text) {
-  if (format === "claude") {
+  if (format === "agy") {
+    agyStepRecord("USER_EXPLICIT", "USER_INPUT", `<USER_REQUEST>\n${text}\n</USER_REQUEST>`)
+  } else if (format === "claude") {
     write({
       type: "user",
       uuid: randomUUID(),
@@ -125,7 +157,9 @@ function userMessage(text) {
 }
 
 function assistantText(text) {
-  if (format === "claude") {
+  if (format === "agy") {
+    agyStepRecord("MODEL", "PLANNER_RESPONSE", text)
+  } else if (format === "claude") {
     write({
       type: "assistant",
       uuid: randomUUID(),
@@ -142,7 +176,9 @@ function assistantText(text) {
 }
 
 function thinking(text) {
-  if (format === "claude") {
+  if (format === "agy") {
+    agyStepRecord("MODEL", "PLANNER_RESPONSE", "")
+  } else if (format === "claude") {
     write({
       type: "assistant",
       uuid: randomUUID(),
@@ -159,7 +195,9 @@ function thinking(text) {
 }
 
 function toolCall(id, name, input) {
-  if (format === "claude") {
+  if (format === "agy") {
+    agyStepRecord("MODEL", "TOOL_CALL", "")
+  } else if (format === "claude") {
     write({
       type: "assistant",
       uuid: randomUUID(),
@@ -187,7 +225,10 @@ function toolCall(id, name, input) {
 }
 
 function toolResult(id, text, advanceMs) {
-  if (format === "claude") {
+  if (format === "agy") {
+    clock += advanceMs
+    agyStepRecord("SYSTEM", "TOOL_RESULT", "")
+  } else if (format === "claude") {
     write({
       type: "user",
       uuid: randomUUID(),
@@ -209,7 +250,7 @@ function toolResult(id, text, advanceMs) {
 function turnEnd() {
   if (format === "claude") {
     write({ type: "system", subtype: "turn_duration", timestamp: stamp(), durationMs: 1 })
-  } else {
+  } else if (format === "codex") {
     write({ timestamp: stamp(), type: "event_msg", payload: { type: "task_complete" } })
   }
   hook("Stop")
@@ -286,8 +327,8 @@ function draw() {
   const rows = process.stdout.rows || 24
   const bottom =
     mode === "prompt"
-      ? format === "claude"
-        ? [RULE, ...`❯ ${input}`.split("\n"), RULE]
+      ? format !== "codex"
+        ? [RULE, ...`${format === "agy" ? ">" : "❯"} ${input}`.split("\n"), RULE]
         : [
             ...`› ${input}`.split("\n").map((line, index) => (index === 0 ? line : `  ${line}`)),
             "",
@@ -389,7 +430,13 @@ process.stdin.setRawMode(true)
 process.stdin.setEncoding("utf8")
 process.stdout.write("\u001b[?2004h")
 hook("SessionStart", { source: "startup" })
-history.push(format === "claude" ? "Claude Code stand-in" : "Codex stand-in")
+history.push(
+  format === "claude"
+    ? "Claude Code stand-in"
+    : format === "codex"
+      ? "Codex stand-in"
+      : "Gemini stand-in",
+)
 draw()
 
 process.stdin.on("data", (data) => {

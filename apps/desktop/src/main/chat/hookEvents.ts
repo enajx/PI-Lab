@@ -24,9 +24,11 @@ const QUESTION_TOOLS = new Set(["AskUserQuestion", "request_user_input"])
  * - waiting: PermissionRequest, a Claude permission Notification, and
  *   PreToolUse of a question tool (it shows a menu at once);
  * - done: Stop, and Codex's Interrupt (a turn stopped with Esc).
+ * agy sends camelCase fields; its PreInvocation (a model call starts) is working.
  */
 export function readHookEvent(agentId: string, payload: HookPayload): HookFacts {
-  const event = asString(payload.hook_event_name) ?? ""
+  // agy sends camelCase fields (hookEventName, conversationId, transcriptPath).
+  const event = asString(payload.hook_event_name) ?? asString(payload.hookEventName) ?? ""
   const toolName = asString(payload.tool_name) ?? asString(payload.name)
   const tool =
     toolName === null
@@ -37,6 +39,8 @@ export function readHookEvent(agentId: string, payload: HookPayload): HookFacts 
     switch (event) {
       case "UserPromptSubmit":
       case "PostToolUse":
+      // agy: a model call starts.
+      case "PreInvocation":
         return { state: "working" }
       case "PreToolUse":
         return question ? { state: "waiting", reason: "question" } : { state: "working" }
@@ -55,8 +59,8 @@ export function readHookEvent(agentId: string, payload: HookPayload): HookFacts 
   })()
   return {
     state,
-    conversationId: asString(payload.session_id),
-    transcriptPath: asString(payload.transcript_path),
+    conversationId: asString(payload.session_id) ?? asString(payload.conversationId),
+    transcriptPath: asString(payload.transcript_path) ?? asString(payload.transcriptPath),
     tool,
   }
 }
