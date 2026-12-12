@@ -157,12 +157,18 @@ for (const provider of PROVIDERS) {
       // resized while the chat shows: the PTY follows the pane's size.
       await window.reload()
       await expect(chat).toBeVisible({ timeout: 30_000 })
+      await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Echo: typed in terminal")
+      /** The PTY size the stand-in reports, waiting for this send's own reply. */
       const ptySize = async (): Promise<[number, number]> => {
+        const replies = chat.getByTestId("chat-assistant")
+        // The chat (shown again after a toggle) has loaded the conversation.
+        await expect(replies.first()).toBeVisible()
+        const count = await replies.count()
         await send(window, "size")
-        const reply = chat.getByTestId("chat-assistant").last()
+        await expect(replies).toHaveCount(count + 1)
+        const reply = replies.nth(count)
         await expect(reply).toHaveText(/^Size: \d+x\d+$/)
         const match = /Size: (\d+)x(\d+)/.exec((await reply.textContent()) ?? "")
-        await expect(reply).not.toHaveText("")
         return [Number(match?.[1]), Number(match?.[2])]
       }
       const resizeWindow = (width: number, height: number) =>
@@ -172,7 +178,6 @@ for (const provider of PROVIDERS) {
           { width, height },
         )
       await resizeWindow(1000, 700)
-      await expect.poll(ptySize).not.toEqual([0, 0])
       const before = await ptySize()
       expect(before[0]).toBeGreaterThan(40)
       expect(before[1]).toBeGreaterThan(10)
