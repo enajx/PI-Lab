@@ -307,3 +307,27 @@ test("Build starts the chosen agent in a new worktree and marks the task WIP for
     window.getByTestId("central-tab-select").filter({ hasText: "Parse human Markdown" }),
   ).toBeVisible({ timeout: 30_000 })
 })
+
+test("When Build fails to start, the task's status and owner are put back and the error shows", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  await expect(window.getByTestId("tasks-heading-board")).toBeVisible({ timeout: 30_000 })
+  await window.getByTestId("task-card").filter({ hasText: "Parse human Markdown" }).click()
+  const view = window.getByTestId("todo-view")
+  await expect(view).toBeVisible()
+  // Without Git the new worktree cannot be made, so the agent does not start.
+  await rm(join(repoDir, ".git"), { recursive: true, force: true })
+  await view.getByRole("button", { name: "Build" }).click()
+  await window.getByLabel("Build agent").selectOption({ label: "Test Echo" })
+  await window.getByLabel("New git worktree").check()
+  await window.getByRole("button", { name: "Start" }).click()
+  await expect(view.getByText("Worktree agents require Git", { exact: false })).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect
+    .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
+    .toMatch(/- \[ \] Parse human Markdown #id\/\w+ #status\/planned\n/)
+  expect(await readFile(join(repoDir, "TODO.md"), "utf8")).not.toContain("#owner/test-echo")
+})

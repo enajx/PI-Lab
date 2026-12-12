@@ -377,9 +377,9 @@ export function ScienceTasks({
 
   /**
    * Build from the TODO view: mark the task WIP and assign it to the agent, then
-   * start the agent with the task prompt. Away from the main checkout the prompt
-   * gives the full path of the main checkout's TODO file; "branch" runs in the
-   * main checkout and asks the agent to make a new branch first.
+   * start the agent with the task prompt. In a new worktree the prompt gives the
+   * full path of the main checkout's TODO file. When the agent fails to start,
+   * the task's status and owner are put back and the start error is thrown.
    */
   const build = async (task: TaskRecord, agentId: string, place: BuildPlace) => {
     const todoPath = sourceFor(task.projectId, task.relPath)?.path ?? null
@@ -395,12 +395,24 @@ export function ScienceTasks({
       }),
     )
     const built = marked.task as TaskRecord
-    const prompt = taskPrompt(
-      built,
-      place === "main" ? null : todoPath,
-      place === "branch" ? `todo/${built.id}` : null,
-    )
-    await launch(built, agentId, prompt, place === "worktree" ? "worktree" : "main")
+    const prompt = taskPrompt(built, place === "main" ? null : todoPath)
+    await launch(built, agentId, prompt, place).catch(async (startError: unknown) => {
+      const message = startError instanceof Error ? startError.message : String(startError)
+      await writeFromView(built, (current) =>
+        updateTask.mutateAsync({
+          projectId: current.projectId,
+          relPath: current.relPath,
+          expectedRevision: current.revision,
+          selector: selectorFor(current),
+          status: task.status,
+          owner: task.owner,
+        }),
+      ).catch((undoError: unknown) => {
+        const undo = undoError instanceof Error ? undoError.message : String(undoError)
+        throw new Error(`${message} The task stays marked WIP for ${agentId}: ${undo}`)
+      })
+      throw startError
+    })
   }
 
   /** Pick a file and attach it to the task (copied into the attachments folder and linked). */

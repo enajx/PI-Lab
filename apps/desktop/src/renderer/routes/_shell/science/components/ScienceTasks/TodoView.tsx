@@ -35,8 +35,8 @@ import {
   taskPriorityLevel,
 } from "./taskMeta"
 
-/** Where a Build agent works: the main checkout, a new branch in it, or a new worktree. */
-export type BuildPlace = "main" | "branch" | "worktree"
+/** Where a Build agent works: the main checkout or a new git worktree. */
+export type BuildPlace = "main" | "worktree"
 
 const STATUS_CHOICES: Array<{ value: TaskStatus; label: string }> = [
   { value: "backlog", label: "Backlog" },
@@ -875,7 +875,6 @@ function BuildMenu({
     (agents.some((agent) => agent.id === defaultAgentId) ? defaultAgentId : (agents[0]?.id ?? ""))
   const places: Array<{ value: BuildPlace; label: string }> = [
     { value: "main", label: t("Main checkout") },
-    { value: "branch", label: t("New branch") },
     { value: "worktree", label: t("New git worktree") },
   ]
   return (
@@ -885,7 +884,7 @@ function BuildMenu({
         className="h-8 gap-1.5"
         aria-label={t("Build")}
         data-feature-help={t(
-          "Start an agent on this task in the main checkout, a new branch or a new git worktree. The task is marked WIP and assigned to the agent.",
+          "Start an agent on this task in the main checkout or a new git worktree. The task is marked WIP and assigned to the agent.",
         )}
         aria-expanded={open}
         disabled={busy || agents.length === 0}

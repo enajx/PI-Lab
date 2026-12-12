@@ -24,22 +24,14 @@ export const PRIORITY_COLOR: Record<TaskPriorityLevel, string> = {
 /**
  * The prompt an agent gets for a task. `todoPath` is the full path of the TODO
  * file in the main checkout, given when the agent does not work in the main
- * checkout (null names the file by its project path). `branch` asks the agent
- * to make and switch to that new branch first (null: no new branch).
+ * checkout (null names the file by its project path).
  */
-export function taskPrompt(
-  task: TaskRecord,
-  todoPath: string | null,
-  branch: string | null,
-): string {
+export function taskPrompt(task: TaskRecord, todoPath: string | null): string {
   const details = task.details ? `\n\nDetails:\n${task.details}` : ""
   const source = todoPath
     ? `The source of truth is the TODO file in the project's main checkout: ${todoPath}. Update that file, not a copy in your checkout, and keep that task's status current as work progresses.`
     : `The source of truth is ${task.relPath}. Keep that task's status current as work progresses.`
-  const start = branch
-    ? `\n\nBefore you start, create a new git branch for this work and switch to it: git switch -c ${branch}`
-    : ""
-  return `Work on this task in ${task.projectName}:\n\n${task.title}${details}\n\n${source}${start}`
+  return `Work on this task in ${task.projectName}:\n\n${task.title}${details}\n\n${source}`
 }
 
 /**

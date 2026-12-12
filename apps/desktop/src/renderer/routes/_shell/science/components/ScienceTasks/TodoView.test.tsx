@@ -302,7 +302,7 @@ test("Build starts the chosen agent in a new worktree, marks the task WIP and as
   await waitFor(() => expect(mocks.navigate).toHaveBeenCalled())
 })
 
-test("Build on a new branch runs in the main checkout and asks the agent to make the branch", async () => {
+test("Build offers the main checkout and a new git worktree, and the prompt asks for no new branch", async () => {
   const update = vi.fn(() => ({
     task: task({ id: "abc123", status: "wip", owner: "claude-code" }),
     revision: "sha256:two",
@@ -311,16 +311,58 @@ test("Build on a new branch runs in the main checkout and asks the agent to make
   renderTasks(task({}), { "science.tasks.update": update, "sessions.start": start })
   const view = await openTask()
   fireEvent.click(within(view).getByRole("button", { name: "Build" }))
-  fireEvent.click(screen.getByLabelText("New branch"))
+  expect(screen.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label"))).toEqual([
+    "Main checkout",
+    "New git worktree",
+  ])
+  fireEvent.click(screen.getByLabelText("Main checkout"))
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
   await waitFor(() => expect(start).toHaveBeenCalled())
   expect(start).toHaveBeenCalledWith(
-    expect.objectContaining({
-      agentId: "claude-code",
-      workspaceMode: "main",
-      prompt: expect.stringContaining("git switch -c todo/abc123"),
-    }),
+    expect.objectContaining({ agentId: "claude-code", workspaceMode: "main" }),
   )
+  const { prompt } = (start.mock.calls[0] as unknown as [{ prompt: string }])[0]
+  expect(prompt).not.toContain("git switch")
+})
+
+test("when Build fails to start, the task's status and owner are put back and the error shows", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  let record = task({ status: "planned", owner: "alex" })
+  let count = 0
+  const update = vi.fn((input: unknown) => {
+    const call = input as { status: TaskRecord["status"]; owner: string | null }
+    count += 1
+    record = task({
+      id: "abc123",
+      key: "p1:TODO.md:id:abc123",
+      status: call.status,
+      owner: call.owner,
+      revision: `sha256:after-${count}`,
+    })
+    return { task: record, revision: record.revision }
+  })
+  const start = vi.fn(() => {
+    throw new Error("Could not create the worktree")
+  })
+  renderTasks(() => record, {
+    "science.tasks.update": update,
+    "sessions.start": start,
+  })
+  const view = await openTask()
+  fireEvent.click(within(view).getByRole("button", { name: "Build" }))
+  fireEvent.click(screen.getByLabelText("New git worktree"))
+  fireEvent.click(screen.getByRole("button", { name: "Start" }))
+  await screen.findByText("Could not create the worktree")
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+  expect(update.mock.calls[0]?.[0]).toMatchObject({ status: "wip", owner: "claude-code" })
+  expect(update.mock.calls[1]?.[0]).toMatchObject({
+    status: "planned",
+    owner: "alex",
+    selector: { id: "abc123" },
+    expectedRevision: "sha256:after-1",
+  })
+  expect(mocks.navigate).not.toHaveBeenCalled()
+  warn.mockRestore()
 })
 
 test("a refused title save keeps the typed text in the field and shows the error", async () => {

@@ -1262,7 +1262,7 @@ function RunTaskDialog({
   const [agentId, setAgentId] = useState(
     agents.some((agent) => agent.id === defaultAgentId) ? defaultAgentId : (agents[0]?.id ?? ""),
   )
-  const [prompt, setPrompt] = useState(() => taskPrompt(task, null, null))
+  const [prompt, setPrompt] = useState(() => taskPrompt(task, null))
   return (
     <Modal title={t("Run agent from task")} onClose={onClose}>
       <div className="flex flex-col gap-4">
