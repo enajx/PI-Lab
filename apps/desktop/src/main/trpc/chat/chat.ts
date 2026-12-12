@@ -57,7 +57,7 @@ export const chatRouter = router({
       }
       const result = (async (): Promise<ChatSendResult> => {
         const status = await chatOf(ctx).send(input.sessionId, input.text)
-        if (status === "draft") return { status }
+        if (status !== "sent") return { status }
         // The Enter after the message starts a turn, as Enter typed in the terminal does.
         ctx.activityMonitor.userInput(input.sessionId, "\r")
         ctx.caffeine.markTerminalActivity()

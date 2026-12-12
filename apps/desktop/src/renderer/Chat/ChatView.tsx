@@ -70,6 +70,10 @@ export function ChatView({ client, sessionId, visible }: ChatViewProps) {
       )
       return false
     }
+    if (result?.status === "prompt") {
+      setError(t("The agent is asking something. Answer it above before sending a message."))
+      return false
+    }
     return result !== null
   }
 

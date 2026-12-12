@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { chmod, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -131,6 +131,10 @@ for (const provider of PROVIDERS) {
       const bar = chat.getByTestId("chat-prompt-bar")
       await expect(bar).toContainText(`Allow ${provider.tool}?`)
       await expect(card).toHaveCount(0)
+      // A message while the agent asks would answer its menu: nothing is sent.
+      await send(window, "not now")
+      await expect(chat.getByTestId("chat-error")).toContainText("Answer it above")
+      await expect(bar).toBeVisible()
       await bar.getByRole("button", { name: "Allow", exact: true }).click()
       await expect(bar).toHaveCount(0)
       await expect(
@@ -157,8 +161,12 @@ for (const provider of PROVIDERS) {
       await expect(chat.getByTestId("chat-error")).toContainText("did not send")
       await expect(chat.getByTestId("chat-user").last()).toHaveText("typed in terminal")
 
-      // The hooks PI Lab passed at launch ran (they wrote into its hook folder).
-      expect(await readdir(join(dataDir, "agent-hooks"))).toHaveLength(1)
+      // The hooks PI Lab passed at launch ran: the server read the transcript
+      // path from their events and kept it in the launch's hook folder.
+      const [launch] = await readdir(join(dataDir, "agent-hooks"))
+      expect(
+        await readFile(join(dataDir, "agent-hooks", launch ?? "", "transcript"), "utf8"),
+      ).toContain(provider.format === "claude" ? "claude-config" : "codex-home")
     } finally {
       await app?.close()
       await rm(dataDir, { recursive: true, force: true })

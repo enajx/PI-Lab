@@ -162,11 +162,14 @@ export class ChatService {
   }
 
   /**
-   * Send a message into the agent's terminal, unless the terminal holds a
+   * Send a message into the agent's terminal, unless a menu shows or the terminal holds a
    * draft the user typed there and did not send (it would be sent with it).
    */
-  async send(sessionId: string, text: string): Promise<"sent" | "draft"> {
+  async send(sessionId: string, text: string): Promise<"sent" | "draft" | "prompt"> {
     const client = await this.#options.getDaemonClient()
+    const screen = await client.screenText(sessionId)
+    // A menu on screen would take the text's keys and Enter as an answer.
+    if (parseTerminalMenu(screen.text, screen.cols) !== null) return "prompt"
     if (await this.#hasDraft(client, sessionId)) return "draft"
     // An Escape inside the text would press the key.
     const body = text.replaceAll("\u001b", "␛")

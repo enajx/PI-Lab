@@ -242,11 +242,16 @@ export const chatViewSchema = z.strictObject({
 
 export type ChatView = z.infer<typeof chatViewSchema>
 
-/** `chat.send`'s result: `draft` when the terminal has text the user typed and did not send. */
+/**
+ * `chat.send`'s result, nothing sent for: `draft`, the terminal has text the
+ * user typed there and did not send; `prompt`, the agent shows a menu (its
+ * keys would answer it).
+ */
 export const chatSendResultSchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("sent") }),
   z.strictObject({ status: z.literal("duplicate") }),
   z.strictObject({ status: z.literal("draft") }),
+  z.strictObject({ status: z.literal("prompt") }),
 ])
 
 export type ChatSendResult = z.infer<typeof chatSendResultSchema>
