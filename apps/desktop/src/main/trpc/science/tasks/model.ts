@@ -35,6 +35,8 @@ export interface ScienceTask {
   priority: string | null
   labels: string[]
   owner: string | null
+  /** Research question or subquestion id from `#rq/`, e.g. `RQ1` or `RQ1.2`. */
+  rq: string | null
   heading: TaskHeading | null
   /** Selected board column containing this task, or null when outside that depth. */
   boardHeadingKey: string | null
@@ -47,6 +49,8 @@ export interface TaskSource {
   projectName: string
   state: "ready" | "missing" | "ambiguous" | "error"
   relPath: string | null
+  /** Full path of the task file in the project's main checkout, or null when none is selected. */
+  path: string | null
   candidates: string[]
   revision: string | null
   /** Every document heading, including sections that currently contain no tasks. */

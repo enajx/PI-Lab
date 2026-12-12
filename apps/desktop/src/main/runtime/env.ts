@@ -61,6 +61,11 @@ export const pickDirectoryOverride = isTestMode
   ? process.env.PI_LAB_TEST_PICK_DIRECTORY?.trim() || undefined
   : undefined
 
+/** Test-only deterministic replacement for the native file picker (the file it returns). */
+export const pickFileOverride = isTestMode
+  ? process.env.PI_LAB_TEST_PICK_FILE?.trim() || undefined
+  : undefined
+
 /** Test-only deterministic replacement for the native save dialog (the path to save to). */
 export const saveFileOverride = isTestMode
   ? process.env.PI_LAB_TEST_SAVE_FILE?.trim() || undefined

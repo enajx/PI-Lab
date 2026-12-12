@@ -1,3 +1,4 @@
+import { TASK_PRIORITY_LEVELS, type TaskPriorityFormat } from "@pi-lab/local-db/editor-settings"
 import { fuzzyMatch } from "@pi-lab/shared/search/fuzzy"
 import { Button, cn, Input } from "@pi-lab/ui"
 import {
@@ -7,21 +8,31 @@ import {
   Columns3,
   Eye,
   EyeOff,
+  Flag,
   Heading2,
   List,
   ListTree,
-  Pencil,
+  PanelRight,
   Plus,
   Search,
   SquareKanban,
-  Trash2,
   Ungroup,
   X,
 } from "lucide-react"
-import { type DragEvent, type FormEvent, type ReactNode, useMemo, useRef, useState } from "react"
+import {
+  createContext,
+  type DragEvent,
+  type FormEvent,
+  type ReactNode,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
+import { PRIORITY_COLOR, PRIORITY_LABEL, taskPriorityLevel, taskPrompt } from "./taskMeta"
 
 export type TaskStatus = "backlog" | "planned" | "wip" | "done"
 
@@ -44,6 +55,7 @@ export interface TaskRecord {
   priority: string | null
   labels: string[]
   owner: string | null
+  rq: string | null
   heading: TaskHeading | null
   boardHeadingKey: string | null
   source: { start: number; end: number; line: number }
@@ -54,6 +66,8 @@ export interface TaskSource {
   projectName: string
   state: "ready" | "missing" | "ambiguous" | "error"
   relPath: string | null
+  /** Full path of the task file in the main checkout, or null when none is selected. */
+  path: string | null
   candidates: string[]
   revision: string | null
   headings: TaskHeading[]
@@ -68,6 +82,7 @@ export interface TaskDraft {
   priority: string | null
   labels: string[]
   owner: string | null
+  rq: string | null
 }
 
 export interface AgentChoice {
@@ -84,9 +99,12 @@ interface TasksWorkspaceProps {
   defaultAgentId: string
   busy?: boolean
   error?: string | null
+  /** How `#priority/` values map to the four priority levels. */
+  priorityFormat: TaskPriorityFormat
   onCreate: (projectId: string, relPath: string, draft: TaskDraft) => Promise<void>
   onUpdate: (task: TaskRecord, draft: TaskDraft) => Promise<void>
-  onDelete: (task: TaskRecord) => Promise<void>
+  /** Open the task's TODO view. */
+  onOpen: (task: TaskRecord) => void
   onMove: (
     task: TaskRecord,
     target: { kind: "status"; status: TaskStatus } | { kind: "heading"; headingKey: string },
@@ -95,6 +113,9 @@ interface TasksWorkspaceProps {
   /** Shown at the right end of the toolbar row (the collapsed right panel's expand button). */
   toolbarEnd: ReactNode
 }
+
+/** The priority format of the open Tasks view, for the priority flags of rows and cards. */
+const PriorityFormatContext = createContext<TaskPriorityFormat | null>(null)
 
 type ViewMode = "list" | "board"
 type ListMode = "plain" | "headings"
@@ -175,9 +196,10 @@ export function TasksWorkspace({
   defaultAgentId,
   busy = false,
   error,
+  priorityFormat,
   onCreate,
   onUpdate,
-  onDelete,
+  onOpen,
   onMove,
   onRun,
   toolbarEnd,
@@ -193,7 +215,6 @@ export function TasksWorkspace({
   const [owner, setOwner] = useState("")
   const [label, setLabel] = useState("")
   const [showDone, setShowDone] = useState(false)
-  const [editing, setEditing] = useState<TaskRecord | null>(null)
   const [creating, setCreating] = useState(false)
   const [running, setRunning] = useState<TaskRecord | null>(null)
   const [draggedKey, setDraggedKey] = useState<string | null>(null)
@@ -228,261 +249,250 @@ export function TasksWorkspace({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="tasks-workspace">
-      <div className="flex flex-wrap items-center gap-2 border-border border-b px-4 py-2">
-        <div className="relative min-w-44 flex-1 sm:max-w-xs">
-          <Search
-            aria-hidden
-            className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            data-testid="tasks-search"
-            aria-label={t("Search tasks")}
-            title={t("Search task titles, details, projects, headings, owners, and labels")}
-            data-feature-help={t(
-              "Search task titles, details, projects, headings, owners, and labels",
-            )}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t("Search tasks")}
-            className="h-8 pl-8"
-          />
-        </div>
-        <FilterSelect
-          label={t("All statuses")}
-          description={t("Filter tasks by status")}
-          value={status}
-          values={STATUS_ORDER}
-          render={(value) => t(STATUS_LABEL[value as TaskStatus])}
-          onChange={setStatus}
-        />
-        <FilterSelect
-          label={t("All priorities")}
-          description={t("Filter tasks by priority")}
-          value={priority}
-          values={priorities}
-          onChange={setPriority}
-        />
-        <FilterSelect
-          label={t("All owners")}
-          description={t("Filter tasks by owner")}
-          value={owner}
-          values={owners}
-          onChange={setOwner}
-        />
-        <FilterSelect
-          label={t("All labels")}
-          description={t("Filter tasks by label")}
-          value={label}
-          values={labels}
-          onChange={setLabel}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={t(showDone ? "Hide done" : "Show done")}
-          data-feature-help={t(
-            showDone
-              ? "Hide completed tasks from this view"
-              : "Reveal completed tasks in this view",
-          )}
-          aria-pressed={showDone}
-          onClick={() => setShowDone((current) => !current)}
-          className="h-8 gap-1.5 text-muted-foreground"
-        >
-          {showDone ? <EyeOff /> : <Eye />}
-          {t(showDone ? "Hide done" : "Show done")}
-        </Button>
-        <div
-          data-testid="tasks-toolbar-controls"
-          className="ml-auto flex shrink-0 items-center gap-1.5"
-        >
-          <fieldset
-            aria-label={t("Grouping")}
-            data-testid="tasks-group-toggle"
-            className="flex rounded-md border border-border bg-muted/30 p-0.5"
-          >
-            {view === "list" ? (
-              <>
-                <ViewButton
-                  active={listMode === "plain"}
-                  label={t("No grouping")}
-                  description={t("Show all tasks in one flat list")}
-                  onClick={() => setListMode("plain")}
-                >
-                  <Ungroup />
-                </ViewButton>
-                <ViewButton
-                  active={listMode === "headings"}
-                  label={t("Group by headings")}
-                  description={t("Organize tasks using the TODO Markdown headings")}
-                  onClick={() => setListMode("headings")}
-                >
-                  <ListTree />
-                </ViewButton>
-              </>
-            ) : (
-              <>
-                <ViewButton
-                  active={boardMode === "headings"}
-                  label={t("Group by headings")}
-                  description={t("Organize tasks using the TODO Markdown headings")}
-                  onClick={() => setBoardMode("headings")}
-                >
-                  <Heading2 />
-                </ViewButton>
-                <ViewButton
-                  active={boardMode === "status"}
-                  label={t("Group by Kanban")}
-                  description={t("Organize tasks into Todo, In Progress, and Done")}
-                  onClick={() => setBoardMode("status")}
-                >
-                  <SquareKanban />
-                </ViewButton>
-              </>
-            )}
-          </fieldset>
-          <fieldset
-            aria-label={t("View")}
-            data-testid="tasks-view-toggle"
-            className="flex rounded-md border border-border bg-muted/30 p-0.5"
-          >
-            <ViewButton
-              active={view === "list"}
-              label={t("List view")}
-              description={t("Show tasks as compact rows")}
-              onClick={() => setView("list")}
-            >
-              <List />
-            </ViewButton>
-            <ViewButton
-              active={view === "board"}
-              label={t("Kanban view")}
-              description={t("Show tasks as draggable columns")}
-              onClick={() => setView("board")}
-            >
-              <Columns3 />
-            </ViewButton>
-          </fieldset>
-        </div>
-        <Button
-          size="sm"
-          className="h-8 gap-1.5"
-          disabled={writableSources.length === 0 || busy}
-          data-feature-help={t("Create a task in a project's TODO Markdown")}
-          onClick={() => setCreating(true)}
-        >
-          <Plus className="size-4" />
-          {t("New task")}
-        </Button>
-        {toolbarEnd ? <div className="-me-2 flex shrink-0">{toolbarEnd}</div> : null}
-      </div>
-
-      {error ? <ErrorBanner message={translateKnownError(language, error)} /> : null}
-      <SourceNotices sources={shownSources} />
-
-      <div className="min-h-0 flex-1 overflow-auto">
-        {filtered.length === 0 && view === "list" ? (
-          <div data-testid="tasks-empty" className="grid h-full place-items-center p-8 text-center">
-            <div>
-              <p className="font-medium text-sm">{t("No tasks found")}</p>
-              <p className="mt-1 text-muted-foreground text-xs">
-                {t("Tasks remain ordinary checkbox items in each project's TODO Markdown.")}
-              </p>
-            </div>
+    <PriorityFormatContext.Provider value={priorityFormat}>
+      <div className="flex min-h-0 flex-1 flex-col" data-testid="tasks-workspace">
+        <div className="flex flex-wrap items-center gap-2 border-border border-b px-4 py-2">
+          <div className="relative min-w-44 flex-1 sm:max-w-xs">
+            <Search
+              aria-hidden
+              className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              data-testid="tasks-search"
+              aria-label={t("Search tasks")}
+              title={t("Search task titles, details, projects, headings, owners, and labels")}
+              data-feature-help={t(
+                "Search task titles, details, projects, headings, owners, and labels",
+              )}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t("Search tasks")}
+              className="h-8 pl-8"
+            />
           </div>
-        ) : view === "list" && listMode === "plain" ? (
-          <TaskList
-            tasks={filtered}
-            onEdit={setEditing}
-            onRun={setRunning}
-            onToggle={(task) =>
-              void onUpdate(task, {
-                ...taskToDraft(task),
-                status: task.status === "done" ? "planned" : "done",
-              }).catch(reportTaskActionFailure)
-            }
+          <FilterSelect
+            label={t("All statuses")}
+            description={t("Filter tasks by status")}
+            value={status}
+            values={STATUS_ORDER}
+            render={(value) => t(STATUS_LABEL[value as TaskStatus])}
+            onChange={setStatus}
           />
-        ) : view === "list" ? (
-          <HeadingTaskList
-            tasks={filtered}
-            sources={shownSources}
-            showProjectHeadings={!projectId}
-            onEdit={setEditing}
-            onRun={setRunning}
-            onToggle={(task) =>
-              void onUpdate(task, {
-                ...taskToDraft(task),
-                status: task.status === "done" ? "planned" : "done",
-              }).catch(reportTaskActionFailure)
-            }
+          <FilterSelect
+            label={t("All priorities")}
+            description={t("Filter tasks by priority")}
+            value={priority}
+            values={priorities}
+            onChange={setPriority}
           />
-        ) : boardMode === "status" ? (
-          <StatusBoard
-            tasks={filtered}
-            draggedKey={draggedKey}
-            onDrag={setDraggedKey}
-            onDrop={dropOn}
-            onEdit={setEditing}
+          <FilterSelect
+            label={t("All owners")}
+            description={t("Filter tasks by owner")}
+            value={owner}
+            values={owners}
+            onChange={setOwner}
           />
-        ) : (
-          <HeadingBoard
-            tasks={filtered}
-            sources={shownSources}
-            selections={headingSelections}
-            onSelectionChange={(selectedProjectId, keys) =>
-              setHeadingSelections((current) => ({ ...current, [selectedProjectId]: keys }))
-            }
-            draggedKey={draggedKey}
-            onDrag={setDraggedKey}
-            onDrop={dropOn}
-            onEdit={setEditing}
+          <FilterSelect
+            label={t("All labels")}
+            description={t("Filter tasks by label")}
+            value={label}
+            values={labels}
+            onChange={setLabel}
           />
-        )}
-      </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t(showDone ? "Hide done" : "Show done")}
+            data-feature-help={t(
+              showDone
+                ? "Hide completed tasks from this view"
+                : "Reveal completed tasks in this view",
+            )}
+            aria-pressed={showDone}
+            onClick={() => setShowDone((current) => !current)}
+            className="h-8 gap-1.5 text-muted-foreground"
+          >
+            {showDone ? <EyeOff /> : <Eye />}
+            {t(showDone ? "Hide done" : "Show done")}
+          </Button>
+          <div
+            data-testid="tasks-toolbar-controls"
+            className="ml-auto flex shrink-0 items-center gap-1.5"
+          >
+            <fieldset
+              aria-label={t("Grouping")}
+              data-testid="tasks-group-toggle"
+              className="flex rounded-md border border-border bg-muted/30 p-0.5"
+            >
+              {view === "list" ? (
+                <>
+                  <ViewButton
+                    active={listMode === "plain"}
+                    label={t("No grouping")}
+                    description={t("Show all tasks in one flat list")}
+                    onClick={() => setListMode("plain")}
+                  >
+                    <Ungroup />
+                  </ViewButton>
+                  <ViewButton
+                    active={listMode === "headings"}
+                    label={t("Group by headings")}
+                    description={t("Organize tasks using the TODO Markdown headings")}
+                    onClick={() => setListMode("headings")}
+                  >
+                    <ListTree />
+                  </ViewButton>
+                </>
+              ) : (
+                <>
+                  <ViewButton
+                    active={boardMode === "headings"}
+                    label={t("Group by headings")}
+                    description={t("Organize tasks using the TODO Markdown headings")}
+                    onClick={() => setBoardMode("headings")}
+                  >
+                    <Heading2 />
+                  </ViewButton>
+                  <ViewButton
+                    active={boardMode === "status"}
+                    label={t("Group by Kanban")}
+                    description={t("Organize tasks into Todo, In Progress, and Done")}
+                    onClick={() => setBoardMode("status")}
+                  >
+                    <SquareKanban />
+                  </ViewButton>
+                </>
+              )}
+            </fieldset>
+            <fieldset
+              aria-label={t("View")}
+              data-testid="tasks-view-toggle"
+              className="flex rounded-md border border-border bg-muted/30 p-0.5"
+            >
+              <ViewButton
+                active={view === "list"}
+                label={t("List view")}
+                description={t("Show tasks as compact rows")}
+                onClick={() => setView("list")}
+              >
+                <List />
+              </ViewButton>
+              <ViewButton
+                active={view === "board"}
+                label={t("Kanban view")}
+                description={t("Show tasks as draggable columns")}
+                onClick={() => setView("board")}
+              >
+                <Columns3 />
+              </ViewButton>
+            </fieldset>
+          </div>
+          <Button
+            size="sm"
+            className="h-8 gap-1.5"
+            disabled={writableSources.length === 0 || busy}
+            data-feature-help={t("Create a task in a project's TODO Markdown")}
+            onClick={() => setCreating(true)}
+          >
+            <Plus className="size-4" />
+            {t("New task")}
+          </Button>
+          {toolbarEnd ? <div className="-me-2 flex shrink-0">{toolbarEnd}</div> : null}
+        </div>
 
-      {creating ? (
-        <TaskEditorDialog
-          sources={writableSources}
-          initialProjectId={projectId}
-          busy={busy}
-          onClose={() => setCreating(false)}
-          onSave={async (selectedProjectId, relPath, draft) => {
-            await onCreate(selectedProjectId, relPath, draft)
-            setCreating(false)
-          }}
-        />
-      ) : null}
-      {editing ? (
-        <TaskEditorDialog
-          task={editing}
-          sources={sources}
-          busy={busy}
-          onClose={() => setEditing(null)}
-          onSave={async (_projectId, _relPath, draft) => {
-            await onUpdate(editing, draft)
-            setEditing(null)
-          }}
-          onDelete={async () => {
-            await onDelete(editing)
-            setEditing(null)
-          }}
-        />
-      ) : null}
-      {running ? (
-        <RunTaskDialog
-          task={running}
-          agents={agents}
-          defaultAgentId={defaultAgentId}
-          busy={busy}
-          onClose={() => setRunning(null)}
-          onRun={async (agentId, prompt) => {
-            await onRun(running, agentId, prompt)
-            setRunning(null)
-          }}
-        />
-      ) : null}
-    </div>
+        {error ? <ErrorBanner message={translateKnownError(language, error)} /> : null}
+        <SourceNotices sources={shownSources} />
+
+        <div className="min-h-0 flex-1 overflow-auto">
+          {filtered.length === 0 && view === "list" ? (
+            <div
+              data-testid="tasks-empty"
+              className="grid h-full place-items-center p-8 text-center"
+            >
+              <div>
+                <p className="font-medium text-sm">{t("No tasks found")}</p>
+                <p className="mt-1 text-muted-foreground text-xs">
+                  {t("Tasks remain ordinary checkbox items in each project's TODO Markdown.")}
+                </p>
+              </div>
+            </div>
+          ) : view === "list" && listMode === "plain" ? (
+            <TaskList
+              tasks={filtered}
+              onEdit={onOpen}
+              onRun={setRunning}
+              onToggle={(task) =>
+                void onUpdate(task, {
+                  ...taskToDraft(task),
+                  status: task.status === "done" ? "planned" : "done",
+                }).catch(reportTaskActionFailure)
+              }
+            />
+          ) : view === "list" ? (
+            <HeadingTaskList
+              tasks={filtered}
+              sources={shownSources}
+              showProjectHeadings={!projectId}
+              onEdit={onOpen}
+              onRun={setRunning}
+              onToggle={(task) =>
+                void onUpdate(task, {
+                  ...taskToDraft(task),
+                  status: task.status === "done" ? "planned" : "done",
+                }).catch(reportTaskActionFailure)
+              }
+            />
+          ) : boardMode === "status" ? (
+            <StatusBoard
+              tasks={filtered}
+              draggedKey={draggedKey}
+              onDrag={setDraggedKey}
+              onDrop={dropOn}
+              onEdit={onOpen}
+            />
+          ) : (
+            <HeadingBoard
+              tasks={filtered}
+              sources={shownSources}
+              selections={headingSelections}
+              onSelectionChange={(selectedProjectId, keys) =>
+                setHeadingSelections((current) => ({ ...current, [selectedProjectId]: keys }))
+              }
+              draggedKey={draggedKey}
+              onDrag={setDraggedKey}
+              onDrop={dropOn}
+              onEdit={onOpen}
+            />
+          )}
+        </div>
+
+        {creating ? (
+          <TaskEditorDialog
+            sources={writableSources}
+            initialProjectId={projectId}
+            busy={busy}
+            onClose={() => setCreating(false)}
+            onSave={async (selectedProjectId, relPath, draft) => {
+              await onCreate(selectedProjectId, relPath, draft)
+              setCreating(false)
+            }}
+          />
+        ) : null}
+        {running ? (
+          <RunTaskDialog
+            task={running}
+            agents={agents}
+            defaultAgentId={defaultAgentId}
+            busy={busy}
+            onClose={() => setRunning(null)}
+            onRun={async (agentId, prompt) => {
+              await onRun(running, agentId, prompt)
+              setRunning(null)
+            }}
+          />
+        ) : null}
+      </div>
+    </PriorityFormatContext.Provider>
   )
 }
 
@@ -617,9 +627,7 @@ function TaskRows({
       <button
         type="button"
         data-feature-label={task.title}
-        data-feature-help={t(
-          "Edit this Markdown-backed task's title, details, status, and metadata",
-        )}
+        data-feature-help={t("Open this task's TODO view")}
         onClick={() => onEdit(task)}
         className="min-w-0 flex-1 text-left"
       >
@@ -652,14 +660,12 @@ function TaskRows({
       </button>
       <button
         type="button"
-        aria-label={`${t("Edit")} ${task.title}`}
-        data-feature-help={t(
-          "Edit this Markdown-backed task's title, details, status, and metadata",
-        )}
+        aria-label={`${t("Open")} ${task.title}`}
+        data-feature-help={t("Open this task's TODO view")}
         onClick={() => onEdit(task)}
         className="rounded p-1.5 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100 focus:opacity-100"
       >
-        <Pencil className="size-4" />
+        <PanelRight className="size-4" />
       </button>
     </article>
   ))
@@ -983,7 +989,7 @@ function BoardColumn({
             data-dragging={draggedKey === task.key}
             data-feature-label={task.title}
             data-feature-help={t(
-              "Edit this Markdown-backed task or drag it to update the TODO Markdown",
+              "Open this task's TODO view, or drag it to update the TODO Markdown",
             )}
             onDragStart={() => onDrag(task.key)}
             onDragEnd={() => onDrag(null)}
@@ -1004,10 +1010,21 @@ function BoardColumn({
 
 function TaskBadges({ task }: { task: TaskRecord }) {
   const t = useTranslate()
+  const format = useContext(PriorityFormatContext)
+  if (!format) throw new Error("TaskBadges needs the priority format")
+  const level = taskPriorityLevel(task.priority, format)
   return (
     <>
       <Badge>{t(STATUS_LABEL[task.status])}</Badge>
-      {task.priority ? <Badge>{t(task.priority)}</Badge> : null}
+      {level ? (
+        <Flag
+          role="img"
+          aria-label={`${t("Priority")}: ${t(PRIORITY_LABEL[level])}`}
+          className={cn("size-3 shrink-0", PRIORITY_COLOR[level])}
+        />
+      ) : task.priority ? (
+        <Badge>{task.priority}</Badge>
+      ) : null}
       {task.owner ? <Badge>@{task.owner}</Badge> : null}
       {task.labels.map((value) => (
         <Badge key={value}>#{value}</Badge>
@@ -1057,40 +1074,38 @@ function reportTaskActionFailure(error: unknown): void {
   console.warn("Task action failed:", error)
 }
 
+/** The New task dialog; an existing task is edited in its TODO view. */
 function TaskEditorDialog({
-  task,
   sources,
   initialProjectId,
   busy,
   onClose,
   onSave,
-  onDelete,
 }: {
-  task?: TaskRecord
   sources: TaskSource[]
-  initialProjectId?: string
+  initialProjectId: string
   busy: boolean
   onClose: () => void
   onSave: (projectId: string, relPath: string, draft: TaskDraft) => Promise<void>
-  onDelete?: () => Promise<void>
 }) {
   const t = useTranslate()
   const initialSource =
-    sources.find((source) => source.projectId === (task?.projectId ?? initialProjectId)) ??
-    sources[0]
-  const [projectId, setProjectId] = useState(task?.projectId ?? initialSource?.projectId ?? "")
+    sources.find((source) => source.projectId === initialProjectId) ?? sources[0]
+  const [projectId, setProjectId] = useState(initialSource?.projectId ?? "")
   const source = sources.find((candidate) => candidate.projectId === projectId)
   const sourceChoices =
     source?.state === "ambiguous"
       ? source.candidates
-      : [task?.relPath ?? source?.relPath ?? "TODO.md"].filter(isString)
-  const [relPath, setRelPath] = useState(task?.relPath ?? sourceChoices[0] ?? "TODO.md")
-  const [title, setTitle] = useState(task?.title ?? "")
-  const [details, setDetails] = useState(task?.details ?? "")
-  const [status, setStatus] = useState<TaskStatus>(task?.status ?? "planned")
-  const [priority, setPriority] = useState(task?.priority ?? "")
-  const [labels, setLabels] = useState(task?.labels.join(", ") ?? "")
-  const [owner, setOwner] = useState(task?.owner ?? "")
+      : [source?.relPath ?? "TODO.md"].filter(isString)
+  const [relPath, setRelPath] = useState(sourceChoices[0] ?? "TODO.md")
+  const [title, setTitle] = useState("")
+  const [details, setDetails] = useState("")
+  const [status, setStatus] = useState<TaskStatus>("planned")
+  const [priority, setPriority] = useState("")
+  const [labels, setLabels] = useState("")
+  const [owner, setOwner] = useState("")
+  const format = useContext(PriorityFormatContext)
+  if (!format) throw new Error("The New task dialog needs the priority format")
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -1105,52 +1120,51 @@ function TaskEditorDialog({
         .map((value) => value.trim())
         .filter(Boolean),
       owner: owner.trim() || null,
+      rq: null,
     })
   }
 
   return (
-    <Modal title={t(task ? "Edit task" : "New task")} onClose={onClose}>
+    <Modal title={t("New task")} onClose={onClose}>
       <form
         onSubmit={(event) => void submit(event).catch(reportTaskActionFailure)}
         className="flex flex-col gap-4"
       >
-        {!task ? (
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={t("Project")}>
-              <select
-                aria-label={t("Project")}
-                value={projectId}
-                onChange={(event) => {
-                  const next = event.target.value
-                  setProjectId(next)
-                  const nextSource = sources.find((candidate) => candidate.projectId === next)
-                  setRelPath(nextSource?.relPath ?? nextSource?.candidates[0] ?? "TODO.md")
-                }}
-                className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
-              >
-                {sources.map((candidate) => (
-                  <option key={candidate.projectId} value={candidate.projectId}>
-                    {candidate.projectName}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label={t("TODO file")}>
-              <select
-                aria-label={t("TODO file")}
-                value={relPath}
-                onChange={(event) => setRelPath(event.target.value)}
-                className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
-              >
-                {sourceChoices.map((candidate) => (
-                  <option key={candidate} value={candidate}>
-                    {candidate}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
-        ) : null}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={t("Project")}>
+            <select
+              aria-label={t("Project")}
+              value={projectId}
+              onChange={(event) => {
+                const next = event.target.value
+                setProjectId(next)
+                const nextSource = sources.find((candidate) => candidate.projectId === next)
+                setRelPath(nextSource?.relPath ?? nextSource?.candidates[0] ?? "TODO.md")
+              }}
+              className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
+            >
+              {sources.map((candidate) => (
+                <option key={candidate.projectId} value={candidate.projectId}>
+                  {candidate.projectName}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label={t("TODO file")}>
+            <select
+              aria-label={t("TODO file")}
+              value={relPath}
+              onChange={(event) => setRelPath(event.target.value)}
+              className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
+            >
+              {sourceChoices.map((candidate) => (
+                <option key={candidate} value={candidate}>
+                  {candidate}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
         <Field label={t("Title")}>
           <Input
             aria-label={t("Title")}
@@ -1192,9 +1206,11 @@ function TaskEditorDialog({
               className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
             >
               <option value="">{t("None")}</option>
-              <option value="low">{t("Low")}</option>
-              <option value="medium">{t("Medium")}</option>
-              <option value="high">{t("High")}</option>
+              {TASK_PRIORITY_LEVELS.map((level) => (
+                <option key={level} value={format.write[level]}>
+                  {t(PRIORITY_LABEL[level])}
+                </option>
+              ))}
             </select>
           </Field>
           <Field label={t("Labels")}>
@@ -1214,30 +1230,13 @@ function TaskEditorDialog({
             />
           </Field>
         </div>
-        <div className="flex items-center justify-between pt-1">
-          <div>
-            {onDelete ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="gap-1.5 text-destructive"
-                disabled={busy}
-                onClick={() => void onDelete().catch(reportTaskActionFailure)}
-              >
-                <Trash2 className="size-4" />
-                {t("Delete")}
-              </Button>
-            ) : null}
-          </div>
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={onClose}>
-              {t("Cancel")}
-            </Button>
-            <Button type="submit" size="sm" disabled={busy || !title.trim()}>
-              {t("Save")}
-            </Button>
-          </div>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="outline" size="sm" onClick={onClose}>
+            {t("Cancel")}
+          </Button>
+          <Button type="submit" size="sm" disabled={busy || !title.trim()}>
+            {t("Save")}
+          </Button>
         </div>
       </form>
     </Modal>
@@ -1263,7 +1262,7 @@ function RunTaskDialog({
   const [agentId, setAgentId] = useState(
     agents.some((agent) => agent.id === defaultAgentId) ? defaultAgentId : (agents[0]?.id ?? ""),
   )
-  const [prompt, setPrompt] = useState(() => taskPrompt(task))
+  const [prompt, setPrompt] = useState(() => taskPrompt(task, null))
   return (
     <Modal title={t("Run agent from task")} onClose={onClose}>
       <div className="flex flex-col gap-4">
@@ -1428,12 +1427,8 @@ function taskToDraft(task: TaskRecord): TaskDraft {
     priority: task.priority,
     labels: task.labels,
     owner: task.owner,
+    rq: task.rq,
   }
-}
-
-function taskPrompt(task: TaskRecord): string {
-  const details = task.details ? `\n\nDetails:\n${task.details}` : ""
-  return `Work on this task in ${task.projectName}:\n\n${task.title}${details}\n\nThe source of truth is ${task.relPath}. Keep that task's status current as work progresses.`
 }
 
 function firstLine(value: string): string {

@@ -1,4 +1,5 @@
 import type { EditorSettings } from "@pi-lab/local-db/editor-settings"
+import { DEFAULT_TASK_PRIORITY_FORMAT } from "@pi-lab/local-db/editor-settings"
 import { fireEvent, type RenderResult, render as renderBare, screen } from "@testing-library/react"
 import type { ReactElement } from "react"
 import { afterEach, describe, expect, test, vi } from "vitest"
@@ -36,6 +37,8 @@ const SETTINGS: EditorSettings = {
   papersFolder: "~/Papers",
   askPapersFolder: true,
   notesFolder: "~/Notes",
+  taskAttachmentsFolder: "md/attachments",
+  taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",

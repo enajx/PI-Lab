@@ -1,4 +1,5 @@
 import type { Project } from "@pi-lab/local-db"
+import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
 import { QueryClient } from "@tanstack/react-query"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
@@ -41,7 +42,11 @@ const skillsCatalog = () => ({
 function sessionHandlers(): FakeHandlers {
   return {
     "workspaces.ensureMain": () => ({ id: "ws-1" }),
-    "settings.get": () => ({ agents: { defaultAgentId: "claude-code" } }),
+    "settings.get": () => ({
+      editor: DEFAULT_EDITOR_SETTINGS,
+      agents: { defaultAgentId: "claude-code" },
+    }),
+    "system.homeDir": () => "/Users/ada",
     "settings.updateEditor": () => ({}),
     "agents.list": () => [
       { id: "claude-code", label: "Claude Code", available: true, executable: "/usr/bin/claude" },
@@ -70,6 +75,7 @@ function source(projectId: string, projectName: string): TaskSource {
     projectName,
     state: "ready",
     relPath: "TODO.md",
+    path: "/repo/TODO.md",
     candidates: ["TODO.md"],
     revision: `sha256:${projectId}`,
     headings: [{ key: "heading:0", label: "TODO", path: ["TODO"] }],
@@ -306,12 +312,14 @@ describe("Analysis top bar shortcuts", () => {
       expect(started).toEqual([{ projectId: "p1", launchId: expect.any(String) }]),
     )
     const panel = screen.getByTestId("science-sessions")
-    // The shared workspace recovery store still holds the previous test's "analyze-1" tab
-    // for p1; the panel drops it once terminal.list shows it is gone, so wait for report-1.
+    // The shared workspace recovery store can still hold the previous test's "analyze-1"
+    // tab for p1, so look for the report-1 terminal among the panel's terminals.
     await waitFor(() =>
-      expect(within(panel).getByTestId("terminal").getAttribute("data-session-id")).toBe(
-        "report-1",
-      ),
+      expect(
+        within(panel)
+          .getAllByTestId("terminal")
+          .some((terminal) => terminal.getAttribute("data-session-id") === "report-1"),
+      ).toBe(true),
     )
     expect(
       within(panel)

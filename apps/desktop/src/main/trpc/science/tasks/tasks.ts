@@ -1,9 +1,11 @@
-import { type PiLabDatabase, type Project, projects } from "@pi-lab/local-db"
+import { getSettingsOrDefaults, type PiLabDatabase, type Project, projects } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
 import { and, eq, isNull } from "drizzle-orm"
 import { z } from "zod"
 import { publicProcedure, router } from "../../trpc"
-import { createTask, deleteTask, listProjectTasks, moveTask, updateTask } from "./store"
+import { readProjectImage } from "./image"
+import { readResearchQuestionIndex } from "./researchQuestions"
+import { attachFile, createTask, deleteTask, listProjectTasks, moveTask, updateTask } from "./store"
 
 const taskStatus = z.enum(["backlog", "planned", "wip", "done"])
 const tagValue = z
@@ -24,6 +26,7 @@ const taskFields = z.object({
   priority: nullableTag,
   labels: z.array(tagValue).max(100),
   owner: nullableTag,
+  rq: nullableTag,
 })
 const selector = z.union([
   z.object({ id: z.string().min(1) }).strict(),
@@ -95,6 +98,7 @@ export const tasksRouter = router({
         priority: nullableTag.optional(),
         labels: taskFields.shape.labels.optional(),
         owner: nullableTag.optional(),
+        rq: nullableTag.optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -106,6 +110,7 @@ export const tasksRouter = router({
         ...(input.priority === undefined ? {} : { priority: input.priority }),
         ...(input.labels === undefined ? {} : { labels: input.labels }),
         ...(input.owner === undefined ? {} : { owner: input.owner }),
+        ...(input.rq === undefined ? {} : { rq: input.rq }),
       }
       return updateTask({
         project,
@@ -127,6 +132,38 @@ export const tasksRouter = router({
         selector: input.selector,
       })
     }),
+
+  /**
+   * Copy a file into the project's attachments folder (editor setting
+   * `taskAttachmentsFolder`) and link it at the end of the task's details.
+   */
+  attachFile: publicProcedure
+    .input(mutationFile.extend({ selector, sourcePath: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      const project = requireProject(ctx.db, input.projectId)
+      return attachFile({
+        project,
+        relPath: input.relPath,
+        expectedRevision: input.expectedRevision,
+        selector: input.selector,
+        sourcePath: input.sourcePath,
+        folder: getSettingsOrDefaults(ctx.db).editor.taskAttachmentsFolder,
+      })
+    }),
+
+  /** The project's research questions (RESEARCH.md) and subquestions (EXPERIMENTS.md). */
+  researchQuestions: publicProcedure
+    .input(z.object({ projectId: z.string().min(1) }))
+    .query(async ({ ctx, input }) =>
+      readResearchQuestionIndex(requireProject(ctx.db, input.projectId)),
+    ),
+
+  /** An image inside the project as a data URL, or null when the file is missing. */
+  image: publicProcedure
+    .input(z.object({ projectId: z.string().min(1), relPath: z.string().min(1) }))
+    .query(async ({ ctx, input }) =>
+      readProjectImage(requireProject(ctx.db, input.projectId).repoPath, input.relPath),
+    ),
 
   move: publicProcedure
     .input(
@@ -158,5 +195,6 @@ function pickFields(input: z.infer<typeof taskFields>): z.infer<typeof taskField
     priority: input.priority,
     labels: input.labels,
     owner: input.owner,
+    rq: input.rq,
   }
 }

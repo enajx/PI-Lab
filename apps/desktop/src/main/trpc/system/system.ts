@@ -9,7 +9,12 @@ import {
 } from "../../fonts/systemFonts"
 import { readBuildCommit } from "../../identity/buildCommit"
 import { type PiLabChannel, resolveAppChannel } from "../../identity/channel"
-import { pickDirectoryOverride, saveFileOverride, testFontFamilies } from "../../runtime/env"
+import {
+  pickDirectoryOverride,
+  pickFileOverride,
+  saveFileOverride,
+  testFontFamilies,
+} from "../../runtime/env"
 import { publicReleaseFromPackage } from "../../updates/release"
 import { fitWindowToContent, restoreWindowSize } from "../../window/contentFit"
 import { liveStartAtLoginService, type StartAtLoginService } from "../../window/startAtLogin"
@@ -120,10 +125,11 @@ export function createSystemRouter(
     /**
      * Open the native single-file picker (parented like `pickDirectory`), returning the
      * chosen absolute path or `null` on cancel. Backs "Attach file…" in the Library tab,
-     * which hands the path to `science.library.attachFile`. Like `pickDirectory`, the
-     * native dialog can't be driven by the E2E, so this is for real, human use.
+     * which hands the path to `science.library.attachFile`, and "Add link or file" in
+     * the TODO view. Test mode can return `PI_LAB_TEST_PICK_FILE` instead.
      */
     pickFile: publicProcedure.mutation(async (): Promise<string | null> => {
+      if (pickFileOverride) return pickFileOverride
       const parent =
         BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? undefined
       const result = parent

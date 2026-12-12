@@ -1,6 +1,8 @@
+import { DEFAULT_TASK_PRIORITY_FORMAT } from "@pi-lab/local-db/editor-settings"
+import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { HeaderShortcuts } from "../../../../../components/HeaderShortcuts/HeaderShortcuts"
 import { ProjectMarkdownChoice } from "../../../../../components/ProjectMarkdownChoice"
 import { useTranslate } from "../../../../../i18n/language"
@@ -12,7 +14,7 @@ import {
   useTasksProject,
 } from "../../../../../preferences/preferences"
 import { withLaunchId } from "../../../../../trpc/launch"
-import { useTRPC } from "../../../../../trpc/react"
+import { useTRPC, useTRPCClient } from "../../../../../trpc/react"
 import { useReportViewProject } from "../../../components/StatusBar/viewProjectStore"
 import { setPendingTaskSession } from "../../../projects/-pendingTaskSession"
 import { DIARY_TAB_ID } from "../../../projects/components/RightSidebar"
@@ -30,9 +32,66 @@ import {
 import { PANEL_DRAWN_MIN_WIDTH, TASKS_BOARD_MIN_WIDTH } from "../ScienceSessionPanel/panelFit"
 import { ScienceTabShell } from "../ScienceTabShell"
 import { type TaskDraft, type TaskRecord, type TaskStatus, TasksWorkspace } from "./TasksWorkspace"
+import { type BuildPlace, type TaskPatch, TodoView } from "./TodoView"
+import { taskPrompt } from "./taskMeta"
 
 function selectorFor(task: TaskRecord): { id: string } | { sourceStart: number } {
   return task.id ? { id: task.id } : { sourceStart: task.source.start }
+}
+
+/** How the open TODO view finds its task again after the list is read anew. */
+interface TaskLocator {
+  projectId: string
+  relPath: string
+  id: string | null
+  sourceStart: number
+  title: string
+}
+
+function locatorOf(task: TaskRecord): TaskLocator {
+  return {
+    projectId: task.projectId,
+    relPath: task.relPath,
+    id: task.id,
+    sourceStart: task.source.start,
+    title: task.title,
+  }
+}
+
+/**
+ * The task a locator names: by id when it has one, else the untagged task with
+ * the same title, preferring the one at the same place in the file.
+ */
+function findTask(tasks: TaskRecord[], locator: TaskLocator): TaskRecord | null {
+  const inFile = tasks.filter(
+    (task) => task.projectId === locator.projectId && task.relPath === locator.relPath,
+  )
+  if (locator.id) {
+    const matches = inFile.filter((task) => task.id === locator.id)
+    return matches.length === 1 ? (matches[0] ?? null) : null
+  }
+  const untagged = inFile.filter((task) => task.id === null && task.title === locator.title)
+  return (
+    untagged.find((task) => task.source.start === locator.sourceStart) ??
+    (untagged.length === 1 ? (untagged[0] ?? null) : null)
+  )
+}
+
+/** Whether a mutation's selector named the task of the open TODO view. */
+function selectsLocated(
+  locator: TaskLocator,
+  variables: {
+    projectId: string
+    relPath: string
+    selector: { id: string } | { key: string } | { sourceStart: number }
+  },
+): boolean {
+  if (variables.projectId !== locator.projectId || variables.relPath !== locator.relPath)
+    return false
+  const selector = variables.selector
+  if ("id" in selector) return selector.id === locator.id
+  if ("sourceStart" in selector) return selector.sourceStart === locator.sourceStart
+  return false
 }
 
 /**
@@ -78,6 +137,13 @@ export function ScienceTasks({
     refetchOnWindowFocus: true,
   })
   const agents = useQuery(trpc.agents.list.queryOptions(undefined, { staleTime: 0 }))
+  const settings = useQuery(trpc.settings.get.queryOptions())
+  const priorityFormat = settings.data?.editor.taskPriorityFormat ?? DEFAULT_TASK_PRIORITY_FORMAT
+  const homeDir = useQuery(trpc.system.homeDir.queryOptions())
+  const userName = homeDir.data?.split(/[\\/]/).filter(Boolean).at(-1) ?? null
+  const client = useTRPCClient()
+  // The task shown in the TODO view, or null for the list or board.
+  const [openTask, setOpenTask] = useState<TaskLocator | null>(null)
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: trpc.science.tasks.list.queryKey() })
@@ -86,10 +152,24 @@ export function ScienceTasks({
     onSuccess: refresh,
     onError: refresh,
   }
+  /** After a write to the open task, follow it (it may have a new id or place) before the list is read again. */
+  const followOptions = {
+    onSuccess: async (
+      data: { task: TaskRecord },
+      variables: Parameters<typeof selectsLocated>[1],
+    ): Promise<void> => {
+      setOpenTask((current) =>
+        current && selectsLocated(current, variables) ? locatorOf(data.task) : current,
+      )
+      await refresh()
+    },
+    onError: refresh,
+  }
   const createTask = useMutation(trpc.science.tasks.create.mutationOptions(mutationOptions))
-  const updateTask = useMutation(trpc.science.tasks.update.mutationOptions(mutationOptions))
+  const updateTask = useMutation(trpc.science.tasks.update.mutationOptions(followOptions))
   const deleteTask = useMutation(trpc.science.tasks.delete.mutationOptions(mutationOptions))
-  const moveTask = useMutation(trpc.science.tasks.move.mutationOptions(mutationOptions))
+  const moveTask = useMutation(trpc.science.tasks.move.mutationOptions(followOptions))
+  const attachFile = useMutation(trpc.science.tasks.attachFile.mutationOptions(followOptions))
   const startSession = useMutation(withLaunchId(trpc.sessions.start.mutationOptions()))
   // A skill session a top bar button started, until the session panel opens it.
   const [sessionRequest, setSessionRequest] = useState<ScienceSessionRequest | null>(null)
@@ -126,6 +206,7 @@ export function ScienceTasks({
     updateTask.isPending ||
     deleteTask.isPending ||
     moveTask.isPending ||
+    attachFile.isPending ||
     startSession.isPending
   const error = useMemo(
     () =>
@@ -134,6 +215,7 @@ export function ScienceTasks({
       updateTask.error?.message ??
       deleteTask.error?.message ??
       moveTask.error?.message ??
+      attachFile.error?.message ??
       startSession.error?.message ??
       shortcutError ??
       null,
@@ -143,6 +225,7 @@ export function ScienceTasks({
       updateTask.error,
       deleteTask.error,
       moveTask.error,
+      attachFile.error,
       startSession.error,
       shortcutError,
     ],
@@ -198,34 +281,156 @@ export function ScienceTasks({
     })
   }
 
-  const run = async (task: TaskRecord, agentId: string, prompt: string) => {
-    if (!task.id) {
-      await update(task, {
-        title: task.title,
-        details: task.details,
-        status: task.status,
-        priority: task.priority,
-        labels: task.labels,
-        owner: task.owner,
-      })
-    }
+  // Writes from the TODO view run one at a time (see writeFromView).
+  const viewWrites = useRef<Promise<unknown>>(Promise.resolve())
+  // The open task as the last view write left it, and the revisions that write replaced.
+  const lastViewWrite = useRef<{ replaced: Set<string>; task: TaskRecord } | null>(null)
+  const openTodo = (locator: TaskLocator | null) => {
+    lastViewWrite.current = null
+    setOpenTask(locator)
+  }
+
+  /**
+   * Run one write of the open task after the previous one. When the task shown
+   * is still a version an earlier write replaced (the list was not read again
+   * yet), the write starts from the task that earlier write returned, so quick
+   * consecutive edits do not fail on an old revision.
+   */
+  const writeFromView = <T extends { task: unknown }>(
+    task: TaskRecord,
+    write: (current: TaskRecord) => Promise<T>,
+  ): Promise<T> => {
+    const run = viewWrites.current.then(async () => {
+      const last = lastViewWrite.current
+      const current =
+        last?.replaced.has(task.revision) &&
+        last.task.projectId === task.projectId &&
+        last.task.relPath === task.relPath
+          ? last.task
+          : task
+      const result = await write(current)
+      const replaced = new Set(current === task ? [] : (last?.replaced ?? []))
+      replaced.add(task.revision)
+      replaced.add(current.revision)
+      lastViewWrite.current = { replaced, task: result.task as TaskRecord }
+      return result
+    })
+    viewWrites.current = run.catch(() => undefined)
+    return run
+  }
+
+  /** Write only the given fields of a task (the TODO view's edits). */
+  const updateFields = async (task: TaskRecord, patch: TaskPatch) => {
+    await writeFromView(task, (current) =>
+      updateTask.mutateAsync({
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
+        ...(typeof patch === "function" ? patch(current) : patch),
+      }),
+    )
+  }
+
+  /** Move the open task under another heading. */
+  const moveToHeading = async (task: TaskRecord, headingKey: string) => {
+    await writeFromView(task, (current) =>
+      moveTask.mutateAsync({
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
+        destination: { mode: "heading", headingKey },
+      }),
+    )
+  }
+
+  /** Start an agent on a task and open its session in the project workspace. */
+  const launch = async (
+    task: TaskRecord,
+    agentId: string,
+    prompt: string,
+    workspaceMode: "main" | "worktree",
+  ) => {
     const result = await startSession.mutateAsync({
       projectId: task.projectId,
       // Task agents open as tabs in the Project view.
       origin: "project",
       agentId,
       prompt,
-      workspaceMode: "main",
+      workspaceMode,
     })
     setPendingTaskSession(task.projectId, {
       kind: "agent",
       sessionId: result.sessionId,
       label: task.title,
       wsKind: result.kind,
-      launch: { type: "agent", agentId, workspaceMode: "main" },
+      launch: { type: "agent", agentId, workspaceMode },
     })
     await navigate(projectRoute(machineId, task.projectId))
   }
+
+  const run = async (task: TaskRecord, agentId: string, prompt: string) => {
+    if (!task.id) await updateFields(task, {})
+    await launch(task, agentId, prompt, "main")
+  }
+
+  /**
+   * Build from the TODO view: mark the task WIP and assign it to the agent, then
+   * start the agent with the task prompt. In a new worktree the prompt gives the
+   * full path of the main checkout's TODO file. When the agent fails to start,
+   * the task's status and owner are put back and the start error is thrown.
+   */
+  const build = async (task: TaskRecord, agentId: string, place: BuildPlace) => {
+    const todoPath = sourceFor(task.projectId, task.relPath)?.path ?? null
+    if (place !== "main" && !todoPath) throw new Error(`No TODO file path for ${task.projectName}`)
+    const marked = await writeFromView(task, (current) =>
+      updateTask.mutateAsync({
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
+        status: "wip",
+        owner: agentId,
+      }),
+    )
+    const built = marked.task as TaskRecord
+    const prompt = taskPrompt(built, place === "main" ? null : todoPath)
+    await launch(built, agentId, prompt, place).catch(async (startError: unknown) => {
+      const message = startError instanceof Error ? startError.message : String(startError)
+      await writeFromView(built, (current) =>
+        updateTask.mutateAsync({
+          projectId: current.projectId,
+          relPath: current.relPath,
+          expectedRevision: current.revision,
+          selector: selectorFor(current),
+          status: task.status,
+          owner: task.owner,
+        }),
+      ).catch((undoError: unknown) => {
+        const undo = undoError instanceof Error ? undoError.message : String(undoError)
+        throw new Error(`${message} The task stays marked WIP for ${agentId}: ${undo}`)
+      })
+      throw startError
+    })
+  }
+
+  /** Pick a file and attach it to the task (copied into the attachments folder and linked). */
+  const attach = async (task: TaskRecord) => {
+    const sourcePath = await client.system.pickFile.mutate()
+    if (!sourcePath) return
+    await writeFromView(task, (current) =>
+      attachFile.mutateAsync({
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
+        sourcePath,
+      }),
+    )
+  }
+
+  const shownTask = openTask ? findTask(tasks, openTask) : null
 
   return (
     <ScienceTabShell
@@ -292,6 +497,44 @@ export function ScienceTasks({
             <div className="grid min-h-0 flex-1 place-items-center text-muted-foreground text-sm">
               {t("Loading tasks…")}
             </div>
+          ) : openTask && shownTask ? (
+            <TodoView
+              task={shownTask}
+              source={
+                sources.find(
+                  (source) =>
+                    source.projectId === shownTask.projectId &&
+                    source.relPath === shownTask.relPath,
+                ) ?? null
+              }
+              agents={agents.data ?? []}
+              defaultAgentId={readDefaultAgentId()}
+              userName={userName}
+              priorityFormat={priorityFormat}
+              busy={busy}
+              error={error}
+              onBack={() => openTodo(null)}
+              onUpdate={updateFields}
+              onMoveToHeading={moveToHeading}
+              onDelete={async (task) => {
+                await remove(task)
+                openTodo(null)
+              }}
+              onAttachFile={attach}
+              onBuild={build}
+            />
+          ) : openTask ? (
+            <div
+              data-testid="todo-view-missing"
+              className="grid min-h-0 flex-1 place-items-center p-8 text-center text-sm"
+            >
+              <div className="flex flex-col items-center gap-3">
+                <p>{t("This task is no longer in the TODO file.")}</p>
+                <Button variant="outline" size="sm" onClick={() => openTodo(null)}>
+                  {t("Back to tasks")}
+                </Button>
+              </div>
+            </div>
           ) : (
             <>
               {sources
@@ -327,9 +570,10 @@ export function ScienceTasks({
                 defaultAgentId={readDefaultAgentId()}
                 busy={busy}
                 error={error}
+                priorityFormat={priorityFormat}
                 onCreate={create}
                 onUpdate={update}
-                onDelete={remove}
+                onOpen={(task) => openTodo(locatorOf(task))}
                 onMove={move}
                 onRun={run}
                 toolbarEnd={null}

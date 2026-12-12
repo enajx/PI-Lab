@@ -1,4 +1,5 @@
 import type { EditorSettings } from "@pi-lab/local-db/editor-settings"
+import { DEFAULT_TASK_PRIORITY_FORMAT } from "@pi-lab/local-db/editor-settings"
 import { QueryClient } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { useEffect, useState } from "react"
@@ -109,6 +110,8 @@ const DEFAULT_SETTINGS: EditorSettings = {
   papersFolder: "~/Papers",
   askPapersFolder: true,
   notesFolder: "~/Notes",
+  taskAttachmentsFolder: "md/attachments",
+  taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",
