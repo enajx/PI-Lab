@@ -346,6 +346,20 @@ function parseCodexMenu(text: string): ParsedMenu | null {
   return { menu: { id: menuId(body), ...body }, numbered: false, rows, cursorRow, review: false }
 }
 
+/**
+ * True when the lines ending at `last` (no blank line between) are numbered
+ * options, one of them with Claude Code's cursor (`❯ 1.`), and `last` is an
+ * option or one of its indented lines. A numbered list in a reply has no cursor.
+ */
+function cursorOptionAtBottom(lines: readonly string[], last: number): boolean {
+  const lastLine = lines[last] ?? ""
+  if (!NUMBERED_OPTION.test(lastLine) && indentOf(lastLine) < 2) return false
+  for (let index = last; index >= 0 && (lines[index] ?? "").trim() !== ""; index -= 1) {
+    if (/^\s*❯\s+\d+\.\s/.test(lines[index] ?? "")) return true
+  }
+  return false
+}
+
 function parseClaudeMenu(text: string, ptyCols: number): ParsedMenu | null {
   const lines = text.split("\n").map((line) => line.trimEnd())
   // Claude Code may wrap narrower than the PTY (a screen drawn before a
@@ -370,7 +384,10 @@ function parseClaudeMenu(text: string, ptyCols: number): ParsedMenu | null {
   const footer = FOOTERS.find((pattern) => pattern.test(footerLine)) ?? null
   const reviewTitle = lines.findLastIndex((line) => line.trim() === REVIEW_TITLE)
   const review = footer === null && reviewTitle >= 0
-  if (footer === null && !review) return null
+  // A menu with no footer (Claude Code's "Exit plan mode?"): numbered options
+  // at the very bottom with Claude's cursor on one, under a question.
+  const bare = footer === null && !review && cursorOptionAtBottom(lines, last)
+  if (footer === null && !review && !bare) return null
   const numbered = footer !== TRUST_FOOTER
 
   // The option block: the lines above the footer up to a blank line, from
@@ -453,6 +470,8 @@ function parseClaudeMenu(text: string, ptyCols: number): ParsedMenu | null {
   const question = review
     ? joinQuestion(lines.slice(reviewTitle, top).filter((line) => line.trim() !== ""))
     : readQuestion(lines, top)
+  // A list with no footer is a menu only under a question.
+  if (bare && question === null) return null
   const body: Omit<TerminalMenu, "id"> = {
     question,
     multiSelect: options.some((option) => option.checked !== null),

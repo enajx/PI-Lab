@@ -15,6 +15,10 @@ import {
  * assistant message is written as one record per block. Records the chat
  * does not show (snapshots, titles, summaries, ...) give no events.
  *
+ * Feedback the user typed at a permission or plan menu is a user message too:
+ * Claude Code writes it as `userFeedback` on the rejected tool use's record
+ * (2.1.332), and in the tool result's text after "the user said:".
+ *
  * Not a user message: records marked `isMeta`, `isSynthetic` or
  * `isCompactSummary`, task notifications, sidechains (subagents), and text
  * Claude Code wraps in its own tags (slash commands, their output, `!`
@@ -47,6 +51,7 @@ export function createClaudeTranscriptParser(): TranscriptParser {
       }
       if (!Array.isArray(content)) return []
       const events: TranscriptEvent[] = []
+      let feedbackShown = false
       for (const [index, part] of content.entries()) {
         const block = asRecord(part)
         if (block === null) continue
@@ -72,13 +77,22 @@ export function createClaudeTranscriptParser(): TranscriptParser {
             at,
           })
         } else if (block.type === "tool_result") {
+          const text = resultText(block.content)
           events.push({
             type: "tool-result",
             id: asString(block.tool_use_id) ?? blockId,
-            text: resultText(block.content),
+            text,
             failed: block.is_error === true,
             at,
           })
+          // Words the user typed at a permission or plan menu ("Tell Claude what
+          // to change"): Claude keeps them with the rejected tool use.
+          const feedback =
+            (feedbackShown ? null : asString(record.userFeedback)?.trim()) || saidInRejection(text)
+          if (feedback) {
+            feedbackShown = true
+            events.push({ type: "user", id: `${blockId}:feedback`, text: feedback, at })
+          }
         }
       }
       return events
@@ -94,6 +108,16 @@ function isTypedText(text: string): boolean {
   return !/^<(command-name|command-message|command-args|local-command-|bash-input|bash-stdout|bash-stderr|system-reminder|task-notification|user-memory-input)/.test(
     trimmed,
   )
+}
+
+/**
+ * The user's words in a rejected tool use's result ("…To tell you how to
+ * proceed, the user said:\n<words>"), for Claude Code versions that do not
+ * write `userFeedback`.
+ */
+function saidInRejection(text: string): string | null {
+  const match = /To tell you how to proceed, the user said:\n([\s\S]+)$/.exec(text)
+  return match?.[1]?.trim() || null
 }
 
 /** A tool result's text: a string, or the text of its parts. */

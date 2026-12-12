@@ -409,6 +409,36 @@ function submit(text) {
 }
 
 /** The option chosen on the menu (0-based), from a number key or Enter. */
+/** Claude only: feedback being typed at the plan menu, or null. */
+let feedback = null
+
+/** Claude keeps the user's words with the rejected plan (as Claude Code 2.1.332 does). */
+function rejectPlan(words) {
+  feedback = null
+  mode = "working"
+  write({
+    type: "user",
+    uuid: randomUUID(),
+    timestamp: stamp(1000),
+    toolDenialKind: "user-rejected",
+    userFeedback: words,
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "call-plan-1",
+          is_error: true,
+          content: `The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\n${words}`,
+        },
+      ],
+    },
+  })
+  assistantText("Changing the plan")
+  say("Changing the plan")
+  turnEnd()
+}
+
 function answer(choice) {
   const finished = mode
   mode = "working"
@@ -490,6 +520,16 @@ function onKeys(data) {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: bracketed paste marks.
   const text = data.replace(/\u001b\[20[01]~/g, "").replace(reports, "")
   if (text === "") return
+  // Claude's "Tell Claude what to change": typed feedback, then Enter.
+  if (mode === "plan" && feedback !== null) {
+    if (text === "\r") return rejectPlan(feedback)
+    feedback += text
+    return
+  }
+  if (mode === "plan" && format === "claude" && text === "3") {
+    feedback = ""
+    return
+  }
   if (mode === "permission" || mode === "plan") {
     if (text === "\u001b[B") cursor = Math.min(2, cursor + 1)
     else if (text === "\u001b[A") cursor = Math.max(0, cursor - 1)

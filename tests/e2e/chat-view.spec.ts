@@ -151,6 +151,17 @@ for (const provider of PROVIDERS) {
         .filter((line) => line.length > 0)
         .map((line) => (JSON.parse(line) as { data: string }).data)
       expect(planKeys.at(-1)).toBe(provider.format === "claude" ? "\u001b" : "\r")
+      if (provider.format === "claude") {
+        // Feedback typed through "Tell Claude what to change" shows as the user's message.
+        await send(window, "make a plan")
+        await card.getByRole("button", { name: "Tell Claude what to change", exact: true }).click()
+        await card.getByRole("textbox").fill("Name the file hello.txt instead")
+        await card.getByRole("button", { name: "Send", exact: true }).click()
+        await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Changing the plan")
+        await expect(chat.getByTestId("chat-user").last()).toHaveText(
+          "Name the file hello.txt instead",
+        )
+      }
 
       // 4. Settings > Terminal: prompts in the bar above the input box.
       await window.getByTestId("nav-settings").click()

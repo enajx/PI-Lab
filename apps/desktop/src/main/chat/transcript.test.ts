@@ -74,6 +74,33 @@ describe("Claude Code transcript", () => {
     })
   })
 
+  test("feedback typed at a permission or plan menu shows as the user's message", () => {
+    // Shaped like Claude Code 2.1.332: a rejected tool use that carries the user's words.
+    const said =
+      "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\nName the file hello.txt instead"
+    const builder = build(createClaudeTranscriptParser(), [
+      claude("assistant", 1, [
+        { type: "tool_use", id: "p", name: "ExitPlanMode", input: { plan: "1. Write hi.txt" } },
+      ]),
+      claude(
+        "user",
+        5,
+        [{ type: "tool_result", tool_use_id: "p", content: said, is_error: true }],
+        {
+          toolDenialKind: "user-rejected",
+          userFeedback: "Name the file hello.txt instead",
+        },
+      ),
+      // Older Claude Code: only the tool result text holds the words.
+      claude("user", 9, [{ type: "tool_result", tool_use_id: "q", content: said, is_error: true }]),
+    ])
+    const users = builder.items([]).filter((item) => item.kind === "user")
+    expect(users.map((item) => item.kind === "user" && item.text)).toEqual([
+      "Name the file hello.txt instead",
+      "Name the file hello.txt instead",
+    ])
+  })
+
   test("a bad line is skipped", () => {
     expect(createClaudeTranscriptParser().parseLine("{not json")).toEqual([])
   })

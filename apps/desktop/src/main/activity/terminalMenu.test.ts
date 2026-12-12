@@ -265,6 +265,28 @@ describe("parseTerminalMenu", () => {
   })
 })
 
+describe("parseTerminalMenu on a Claude Code menu with no footer", () => {
+  test("reads the Exit plan mode question in Claude's own words", () => {
+    const parsed = menuOf("claude-exit-plan-mode")
+    expect(parsed.menu.question).toBe("Exit plan mode?")
+    expect(parsed.menu.options.map((option) => [option.key, option.label, option.cursor])).toEqual([
+      ["1", "Yes, and switch to default (ask each time) for this session", true],
+      ["2", "No", false],
+    ])
+    expect(menuKeys(parsed, { kind: "choose", option: "2" })).toEqual({
+      writes: ["2"],
+      finishes: true,
+    })
+  })
+
+  test.each([
+    "claude-reply-numbered-list",
+    "claude-reply-numbered-list-end",
+  ])("a numbered list in a normal reply is no menu (%s)", (name) => {
+    expect(parseTerminalMenu(fixture(name), COLS)).toBeNull()
+  })
+})
+
 describe("parseTerminalMenu on Codex lists", () => {
   test("reads a Codex command approval, without the shortcut hints", () => {
     const { menu, numbered, cursorRow } = menuOf("codex-approval-command")
