@@ -1,0 +1,4 @@
+⏺ Which file? Two choices:
+
+  1. notes.md
+  2. data.csv

@@ -182,6 +182,27 @@ describe("parseTerminalMenu", () => {
     )
   })
 
+  test("reads a permission prompt under which Claude Code draws a rule with the session title", () => {
+    expect(menuOf("claude-permission-titled-rule").menu).toEqual(
+      menuOf("claude-permission-create").menu,
+    )
+  })
+
+  test("joins a wrapped option label also when Claude wraps narrower than the PTY", () => {
+    // Claude Code wrapped this screen at 80 columns; the PTY and its rules are 84 or 85 wide (Claude wraps option text short of the edge).
+    for (const cols of [84, 85]) {
+      const parsed = parseTerminalMenu(fixture("claude-plan-approval-narrow-wrap"), cols)
+      expect(parsed?.menu.options[0]?.label).toBe(
+        "Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session",
+      )
+      expect(parsed?.menu.options[2]?.detail).toBe("shift+tab to approve with this feedback")
+    }
+  })
+
+  test("reads the plan approval prompt when a long plan path wraps its footer", () => {
+    expect(menuOf("claude-plan-approval-wrapped").menu).toEqual(menuOf("claude-plan-approval").menu)
+  })
+
   test("reads the plan approval prompt, whose third option takes typed text", () => {
     const { menu } = menuOf("claude-plan-approval")
     expect(menu.question).toBe(
@@ -233,7 +254,6 @@ describe("parseTerminalMenu", () => {
       "an unknown footer",
       fixture("claude-single-choice").replace("Enter to select", "Press to pick"),
     ],
-    ["a Codex screen (not covered)", fixture("codex-trust")],
     ["a menu above other output", `${fixture("claude-single-choice")}\nlater output line`],
     [
       "a line in the option list that is no option",
@@ -245,7 +265,99 @@ describe("parseTerminalMenu", () => {
   })
 })
 
+describe("parseTerminalMenu on a Claude Code menu with no footer", () => {
+  test("reads the Exit plan mode question in Claude's own words", () => {
+    const parsed = menuOf("claude-exit-plan-mode")
+    expect(parsed.menu.question).toBe("Exit plan mode?")
+    expect(parsed.menu.options.map((option) => [option.key, option.label, option.cursor])).toEqual([
+      ["1", "Yes, and switch to default (ask each time) for this session", true],
+      ["2", "No", false],
+    ])
+    expect(menuKeys(parsed, { kind: "choose", option: "2" })).toEqual({
+      writes: ["2"],
+      finishes: true,
+    })
+  })
+
+  test.each([
+    "claude-reply-numbered-list",
+    "claude-reply-numbered-list-end",
+  ])("a numbered list in a normal reply is no menu (%s)", (name) => {
+    expect(parseTerminalMenu(fixture(name), COLS)).toBeNull()
+  })
+})
+
+describe("parseTerminalMenu on Codex lists", () => {
+  test("reads a Codex command approval, without the shortcut hints", () => {
+    const { menu, numbered, cursorRow } = menuOf("codex-approval-command")
+    expect(menu.question).toBe("Would you like to run the following command?")
+    expect(numbered).toBe(false)
+    expect(cursorRow).toBe(0)
+    expect(menu.options.map((option) => [option.key, option.label])).toEqual([
+      ["1", "Yes, proceed"],
+      ["2", "Yes, and don't ask again for commands that start with `touch`"],
+      ["3", "No, and tell Codex what to do differently"],
+    ])
+  })
+
+  test("reads the Codex plan prompt with its descriptions", () => {
+    const { menu } = menuOf("codex-plan")
+    expect(menu.question).toBe("Implement this plan?")
+    expect(menu.options.map((option) => [option.label, option.detail])).toEqual([
+      ["Yes, implement this plan", "Switch to Default and start coding"],
+      ["Yes, clear context and implement", "Start a fresh thread (current context:"],
+      ["No, stay in Plan mode", "Continue planning with the model"],
+    ])
+  })
+
+  test.each([
+    "codex-trust",
+    "codex-trust-quit",
+  ])("reads the Codex folder trust prompt (%s)", (name) => {
+    const { menu } = menuOf(name)
+    expect(menu.question).toContain("Trust this folder?")
+    expect(menu.options.map((option) => option.label)).toEqual([
+      "Trust and continue",
+      "Back to Agent Command Center",
+    ])
+  })
+
+  test("a Codex choice is arrows to its row, then Enter", () => {
+    expect(menuKeys(menuOf("codex-plan"), { kind: "choose", option: "3" })).toEqual({
+      writes: [DOWN, DOWN, "\r"],
+      finishes: true,
+    })
+    expect(menuKeys(menuOf("codex-approval-command"), { kind: "choose", option: "1" })).toEqual({
+      writes: ["\r"],
+      finishes: true,
+    })
+  })
+})
+
+describe("parseTerminalMenu on agy lists", () => {
+  // Shape from agy 1.5.25's first-run sign-in menu (as reported by the real-app check).
+  test("reads agy's sign-in menu: its own labels, arrows then Enter", () => {
+    const parsed = menuOf("agy-sign-in")
+    expect(parsed.menu.question).toBe("You are currently not signed in. Select login method:")
+    expect(parsed.menu.options.map((option) => [option.key, option.label, option.cursor])).toEqual([
+      ["1", "Google OAuth", true],
+      ["2", "Use a Google Cloud project", false],
+    ])
+    expect(menuKeys(parsed, { kind: "choose", option: "2" })).toEqual({
+      writes: [DOWN, "\r"],
+      finishes: true,
+    })
+  })
+})
+
 describe("menuKeys", () => {
+  test("cancel is Escape, which keeps Claude planning at its plan menu", () => {
+    expect(menuKeys(menuOf("claude-plan-approval"), { kind: "cancel" })).toEqual({
+      writes: ["\u001b"],
+      finishes: false,
+    })
+  })
+
   function keys(name: string, action: MenuAction) {
     return menuKeys(menuOf(name), action)
   }

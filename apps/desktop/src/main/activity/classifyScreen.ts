@@ -68,6 +68,8 @@ function matchesAny(screen: string, patterns: readonly RegExp[]): boolean {
 
 /** A full-width line of Claude Code's input box border. */
 const BOX_RULE = /^\s*─{20,}\s*$/
+/** The top border can carry the session title: `──── title ─`. */
+const TITLED_BOX_RULE = /^\s*─{4,} \S.* ─+\s*$/
 
 /**
  * Claude Code's input box near the bottom of the screen: a `❯` line between
@@ -79,7 +81,7 @@ function hasClaudeInputBox(lines: readonly string[]): boolean {
   return lines.some(
     (line, index) =>
       /^\s*❯/.test(line) &&
-      BOX_RULE.test(lines[index - 1] ?? "") &&
+      (BOX_RULE.test(lines[index - 1] ?? "") || TITLED_BOX_RULE.test(lines[index - 1] ?? "")) &&
       BOX_RULE.test(lines[index + 1] ?? ""),
   )
 }
@@ -91,8 +93,23 @@ function hasCurrentNormalPrompt(screen: string): boolean {
     .filter((line) => line.trim().length > 0)
   return (
     lines.slice(-4).some((line) => matchesAny(line, NORMAL_PROMPT_PATTERNS)) ||
-    hasClaudeInputBox(lines.slice(-6))
+    hasClaudeInputBox(lines.slice(-10))
   )
+}
+
+/**
+ * The screen down to Claude Code's input box (its bottom rule), without the
+ * status lines under it: a status line that updates (usage, time, a custom
+ * status command) must not keep an idle prompt from being confirmed.
+ */
+function aboveStatusLines(screen: string): string {
+  const lines = screen.split("\n")
+  for (let index = lines.length - 1; index >= 1; index -= 1) {
+    if (BOX_RULE.test(lines[index] ?? "") && /^\s*❯/.test(lines[index - 1] ?? "") && index >= 2) {
+      return lines.slice(0, index + 1).join("\n")
+    }
+  }
+  return screen
 }
 
 /**
@@ -118,7 +135,7 @@ export function classifyRenderedAgentScreen(screen: string): ScreenClassificatio
   }
 
   if (hasCurrentNormalPrompt(rendered)) {
-    return { kind: "normal-prompt", fingerprint: screenFingerprint }
+    return { kind: "normal-prompt", fingerprint: fingerprint(aboveStatusLines(rendered)) }
   }
 
   if (matchesAny(rendered, PERMISSION_PATTERNS)) {

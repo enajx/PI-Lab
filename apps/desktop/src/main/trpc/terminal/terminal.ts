@@ -449,11 +449,15 @@ export const terminalRouter = router({
         ...input.key,
       })
       // A duplicate or dropped key was not written now.
-      if (status === "applied") ctx.activityMonitor.userInput(input.sessionId, input.data)
+      if (status === "applied") {
+        ctx.activityMonitor.userInput(input.sessionId, input.data)
+        ctx.chat?.userInput(input.sessionId, input.data)
+      }
       ctx.caffeine.markTerminalActivity()
       return { ok: true as const, status }
     }
     ctx.activityMonitor.userInput(input.sessionId, input.data)
+    ctx.chat?.userInput(input.sessionId, input.data)
     await client.write(input.sessionId, input.data)
     ctx.caffeine.markTerminalActivity()
     return { ok: true as const, status: "applied" as const }
@@ -474,6 +478,7 @@ export const terminalRouter = router({
     const written = (async () => {
       const client = await ctx.getDaemonClient()
       ctx.activityMonitor.userInput(input.sessionId, `${input.text}\r`)
+      ctx.chat?.userInput(input.sessionId, "\r")
       typingMap(client).set(input.sessionId, { clientId: input.clientId, at: Date.now() })
       lastTypedAt.set(input.sessionId, Date.now())
       await client.writeMessage(input.sessionId, input.text)

@@ -287,12 +287,17 @@ export async function startAgentSession(
 
       const client = await ctx.getDaemonClient()
       const launchEnvironment = await ctx.getAgentLaunchEnvironment()
+      // The agent's hooks report its state and transcript (see chat/hookLaunch.ts).
+      const hooks = ctx.chat?.prepareLaunch(agent.id) ?? null
       const spawned = await client.spawn({
         command,
-        args,
+        args: [...(hooks?.args ?? []), ...args],
         cwd: dir,
         // Removed here too, so an older daemon that ignores `unsetEnv` still gets no shell keys.
-        env: applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),
+        env: {
+          ...applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),
+          ...hooks?.env,
+        },
         unsetEnv: auth.unset,
         cols: input.cols ?? 80,
         rows: input.rows ?? 24,
@@ -310,6 +315,7 @@ export async function startAgentSession(
         rows: input.rows ?? 24,
       })
       // After `track`, which writes the session row.
+      if (hooks) ctx.chat?.launched(hooks.key, spawned.id)
       recordLaunch(ctx.db, spawned.id, {
         conversationId,
         bootId: ctx.bootId,

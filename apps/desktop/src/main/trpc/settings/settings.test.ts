@@ -66,6 +66,7 @@ describe("settings.get", () => {
       diagnosticsEnabled: false,
       customEditorThemes: [],
       pythonRunDestination: "central",
+      chatPromptStyle: "cards",
       latexProvider: "auto",
       latexOutputDir: "build",
       showHiddenFiles: true,
@@ -206,6 +207,7 @@ describe("settings.updateEditor", () => {
       editorTheme: "default",
       customEditorThemes: [],
       pythonRunDestination: "central",
+      chatPromptStyle: "cards",
       latexProvider: "auto",
       latexOutputDir: "build",
       showHiddenFiles: true,
@@ -255,6 +257,7 @@ describe("settings.updateEditor", () => {
       editorTheme: "default",
       customEditorThemes: [],
       pythonRunDestination: "central",
+      chatPromptStyle: "cards",
       latexProvider: "auto",
       latexOutputDir: "build",
       showHiddenFiles: true,
@@ -304,6 +307,11 @@ describe("settings.updateEditor", () => {
       pythonRunDestination: "below-editor",
     })
     expect(JSON.stringify((await harness.caller.settings.get()).editor)).not.toContain("sourcePath")
+  })
+  it("keeps where chat views show prompts on the server, cards by default", async () => {
+    expect((await harness.caller.settings.get()).editor.chatPromptStyle).toBe("cards")
+    await harness.caller.settings.updateEditor({ chatPromptStyle: "bar" })
+    expect((await harness.caller.settings.get()).editor.chatPromptStyle).toBe("bar")
   })
 })
 

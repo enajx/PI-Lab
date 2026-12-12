@@ -77,6 +77,9 @@ export const DEFAULT_TASK_PRIORITY_FORMAT: TaskPriorityFormat = {
   },
 }
 
+/** Where a chat view of an agent session shows what the agent asks. */
+export type ChatPromptStyle = "cards" | "bar"
+
 export interface EditorSettings {
   /** Save on debounce/blur instead of requiring an explicit ⌘S (default off). */
   autosave: boolean
@@ -97,6 +100,11 @@ export interface EditorSettings {
   customEditorThemes: ImportedEditorTheme[]
   /** Default destination for Run Python; each run may override it. */
   pythonRunDestination: PythonRunDestination
+  /**
+   * Chat views of agent sessions: permission requests, questions and plans as
+   * cards in the chat (default) or in a bar above the input box.
+   */
+  chatPromptStyle: ChatPromptStyle
   /** LaTeX compiler used for every project; "auto" uses system LaTeX when found, else bundled Tectonic. */
   latexProvider: LatexProvider
   /**
@@ -168,6 +176,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   editorTheme: "default",
   customEditorThemes: [],
   pythonRunDestination: "central",
+  chatPromptStyle: "cards",
   latexProvider: "auto",
   latexOutputDir: "build",
   showHiddenFiles: true,

@@ -10,6 +10,7 @@ import {
   settings,
 } from "@pi-lab/local-db"
 import { z } from "zod"
+import { agyHomeDir, agyHooksFile, agyHooksInstalled, installAgyHooks } from "../../chat/agyHooks"
 import { shellCredentialVariables } from "../../setup/apiKeyEnvironment"
 import type { CredentialCipher } from "../../setup/credentials"
 import {
@@ -171,6 +172,23 @@ export const setupRouter = router({
       const variables = shellCredentialVariables(agent.id, shellEnvironment)
       return variables.length > 0 ? [{ agentId: agent.id, variables }] : []
     })
+  }),
+  /**
+   * agy (Antigravity) hooks for its chat view: whether PI Lab's entry is in
+   * agy's user-level hooks file, and that file's path (see `chat/agyHooks.ts`).
+   */
+  agyHooks: publicProcedure
+    .output(z.strictObject({ installed: z.boolean(), file: z.string() }))
+    .query(async ({ ctx }) => {
+      const file = agyHooksFile(agyHomeDir(await ctx.getAgentLaunchEnvironment()))
+      return { installed: await agyHooksInstalled(file), file }
+    }),
+
+  /** Add PI Lab's entry to agy's user-level hooks file, keeping the user's own entries. */
+  installAgyHooks: publicProcedure.mutation(async ({ ctx }) => {
+    const file = agyHooksFile(agyHomeDir(await ctx.getAgentLaunchEnvironment()))
+    await installAgyHooks(file)
+    return { installed: true as const, file }
   }),
   /** Saved-key presence per agent, without running the CLI checks. */
   apiKeys: publicProcedure.query(({ ctx }) => apiConfigured(ctx)),

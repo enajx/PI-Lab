@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react"
 import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { AgentSessionView } from "../../../../../Chat/AgentSessionView"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
 import { ShellKeyStartNotice } from "../../../../../components/ShellKeyWarning/ShellKeyWarning"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
@@ -414,6 +415,13 @@ export function CentralPanel({
           >
             {session.restore?.outcome === "failed" ? (
               <ResumeFailed reason={session.restore.reason} />
+            ) : session.kind === "agent" ? (
+              <AgentSessionView
+                key={session.sessionId}
+                client={client}
+                sessionId={session.sessionId}
+                visible={visible}
+              />
             ) : (
               <Terminal
                 key={session.sessionId}

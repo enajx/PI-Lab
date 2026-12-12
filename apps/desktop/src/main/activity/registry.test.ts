@@ -460,3 +460,90 @@ describe("ActivityRegistry interactive workflow lifecycle", () => {
     })
   })
 })
+
+describe("agent status from hooks", () => {
+  const PROMPT = `${"─".repeat(40)}\n❯ \n${"─".repeat(40)}`
+
+  test("hooks set working, waiting and done at once, without the screen's confirmation", () => {
+    const { registry } = setup()
+    registry.register(AGENT_SESSION)
+    registry.observeHook("session-agent", { state: "waiting", reason: "permission" })
+    expect(registry.get("session-agent")).toMatchObject({
+      state: "waiting",
+      waitingReason: "permission",
+    })
+    registry.observeHook("session-agent", { state: "working" })
+    expect(registry.get("session-agent")?.state).toBe("working")
+    registry.observeHook("session-agent", { state: "done" })
+    expect(registry.get("session-agent")).toMatchObject({
+      state: "waiting",
+      waitingReason: "turn-complete",
+    })
+  })
+
+  test("after a hook, screen output does not start a turn, but the screen still confirms waiting", () => {
+    const { time, registry } = setup()
+    registry.register(AGENT_SESSION)
+    registry.observeHook("session-agent", { state: "done" })
+    registry.observeRenderedScreen("session-agent", "Some redrawn reply text")
+    expect(registry.get("session-agent")?.state).toBe("waiting")
+
+    // A turn whose end no hook reports (interrupted): the prompt on screen ends it.
+    registry.observeHook("session-agent", { state: "working" })
+    registry.observeRenderedScreen("session-agent", PROMPT)
+    time.advance(WAITING_CONFIRMATION_MS)
+    expect(registry.get("session-agent")).toMatchObject({
+      state: "waiting",
+      waitingReason: "turn-complete",
+    })
+  })
+})
+
+describe("a submit that started no turn", () => {
+  test("goes back to the wait before it, without a new notification episode", () => {
+    const { registry } = setup()
+    registry.register(AGENT_SESSION)
+    registry.observeHook("session-agent", { state: "done" })
+    const before = registry.get("session-agent")
+    registry.claimWaitingNotification("session-agent")
+    registry.userSubmitted("session-agent")
+    expect(registry.get("session-agent")?.state).toBe("working")
+    registry.undoSubmit("session-agent", {
+      waitingReason: before?.waitingReason ?? null,
+      waitingSince: before?.waitingSince ?? null,
+    })
+    expect(registry.get("session-agent")).toMatchObject({
+      state: "waiting",
+      waitingReason: "turn-complete",
+      turnArmed: false,
+      waitingEpisode: before?.waitingEpisode,
+    })
+    expect(registry.claimWaitingNotification("session-agent")).toBeNull()
+  })
+})
+
+describe("an idle Claude Code prompt under a changing status line", () => {
+  const screen = (status: string) =>
+    [
+      "⏺ You've hit your 5-hour limit · resets 6pm",
+      "",
+      "─".repeat(60),
+      "❯ ",
+      "─".repeat(60),
+      `  ${status}`,
+    ].join("\n")
+
+  test("the prompt ends the turn even while the status line under it changes", () => {
+    const { time, registry } = setup()
+    registry.register({ ...AGENT_SESSION, turnArmed: true })
+    registry.observeHook("session-agent", { state: "working" })
+    for (let second = 0; second < 5; second += 1) {
+      registry.observeRenderedScreen("session-agent", screen(`usage ${second}% · 12:0${second}`))
+      time.advance(1_000)
+    }
+    expect(registry.get("session-agent")).toMatchObject({
+      state: "waiting",
+      waitingReason: "turn-complete",
+    })
+  })
+})

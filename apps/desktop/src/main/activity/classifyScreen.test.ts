@@ -155,3 +155,24 @@ gpt-5 · 97% left
     expect(classifyRenderedAgentScreen(screen).kind).toBe("unknown")
   })
 })
+
+describe("Claude Code at its prompt after a usage-limit reply", () => {
+  // Shaped like Claude Code 2.1.332 (cleaned): the reply that ends the turn, and
+  // the input box whose top rule carries the session title (no Stop hook fires).
+  const screen = `
+❯ Summarize the notes
+
+⏺ You've hit your 5-hour limit · resets 6pm (Europe/Copenhagen)
+
+──────────────────────────────────────────────────────── summarize-notes ─
+❯\u00a0
+────────────────────────────────────────────────────────────────────────────────
+  Model · example-project
+  ⏵⏵ bypass permissions on (shift+tab to cycle)
+  usage 41% · resets 6pm
+  ctx 12%
+`
+  test("reads as the normal prompt", () => {
+    expect(classifyRenderedAgentScreen(screen).kind).toBe("normal-prompt")
+  })
+})

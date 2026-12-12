@@ -3,6 +3,7 @@ import { agentsRouter } from "./agents"
 import { alphaTestingRouter } from "./alphaTesting/alphaTesting"
 import { automationsRouter } from "./automations"
 import { caffeineRouter } from "./caffeine"
+import { chatRouter } from "./chat/chat"
 import { diagnosticsRouter } from "./diagnostics"
 import { diaryRouter } from "./diary/diary"
 import { dictationRouter } from "./dictation/dictation"
@@ -39,6 +40,7 @@ export const serverProcedures = {
   notifications: notificationsRouter,
   caffeine: caffeineRouter,
   terminal: terminalRouter,
+  chat: chatRouter,
   projects: projectsRouter,
   python: pythonRouter,
   workspaces: workspacesRouter,
