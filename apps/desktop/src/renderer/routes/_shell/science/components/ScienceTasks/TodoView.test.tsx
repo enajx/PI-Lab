@@ -1,6 +1,6 @@
 import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
 import { QueryClient } from "@tanstack/react-query"
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fakeTrpcClient"
@@ -72,9 +72,15 @@ const RESEARCH = {
   },
 }
 
-function renderTasks(record: TaskRecord, handlers: FakeHandlers) {
+/** The query client of the last renderTasks call, to read the task list again. */
+let lastQueryClient: QueryClient | null = null
+
+function renderTasks(record: TaskRecord | (() => TaskRecord), handlers: FakeHandlers) {
   const client = createFakeTrpcClient({
-    "science.tasks.list": () => ({ tasks: [record], sources: [SOURCE] }),
+    "science.tasks.list": () => ({
+      tasks: [typeof record === "function" ? record() : record],
+      sources: [SOURCE],
+    }),
     "science.tasks.researchQuestions": () => RESEARCH,
     "agents.list": () => [
       { id: "claude-code", label: "Claude Code" },
@@ -98,6 +104,7 @@ function renderTasks(record: TaskRecord, handlers: FakeHandlers) {
     ...handlers,
   })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  lastQueryClient = queryClient
   return render(
     <AppProviders client={client} queryClient={queryClient}>
       <ScienceTasks initialProjectId="p1" focusSession={null} />
@@ -381,4 +388,81 @@ test("a lowercase #rq/ value selects its research question without rewriting it"
   await waitFor(() => expect(select.value).toBe("RQ1.1"))
   expect(await within(view).findByTestId("todo-research-branch")).toBeTruthy()
   expect(update).not.toHaveBeenCalled()
+})
+
+test("a description changed in the file during an edit is not overwritten without a warning", async () => {
+  let record = task({ details: "Old." })
+  const update = vi.fn((input: unknown) => {
+    const { details } = input as { details: string }
+    record = task({ details, revision: "sha256:three" })
+    return { task: record, revision: "sha256:three" }
+  })
+  let served = ""
+  renderTasks(
+    () => {
+      served = record.details
+      return record
+    },
+    { "science.tasks.update": update },
+  )
+  const view = await openTask()
+  const description = within(view).getByLabelText("Description")
+  fireEvent.change(description, { target: { value: "Old. Mine." } })
+  // An agent changes the details while the user is typing; the list is read again.
+  record = task({ details: "Old. Agent notes.", revision: "sha256:two" })
+  await act(async () => {
+    await lastQueryClient?.invalidateQueries()
+  })
+  await waitFor(() => expect(served).toBe("Old. Agent notes."))
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  fireEvent.blur(description)
+  await screen.findByText(/changed in the TODO file while you were editing/)
+  expect(update).not.toHaveBeenCalled()
+  expect((within(view).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(
+    "Old. Mine.",
+  )
+  // Leaving the field again saves the typed text over the new one.
+  fireEvent.focus(description)
+  fireEvent.blur(description)
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+  expect(update.mock.calls[0]?.[0]).toMatchObject({
+    details: "Old. Mine.",
+    expectedRevision: "sha256:two",
+  })
+})
+
+test("two quick label adds keep both labels", async () => {
+  let count = 0
+  const update = vi.fn(async (input: unknown) => {
+    const { labels } = input as { labels: string[] }
+    count += 1
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    return {
+      task: task({ id: "abc123", labels, revision: `sha256:after-${count}` }),
+      revision: `sha256:after-${count}`,
+    }
+  })
+  renderTasks(task({ labels: ["ml"] }), { "science.tasks.update": update })
+  const view = await openTask()
+  const input = within(view).getByLabelText("Add label")
+  fireEvent.change(input, { target: { value: "a" } })
+  fireEvent.submit(input)
+  fireEvent.change(input, { target: { value: "b" } })
+  fireEvent.submit(input)
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+  expect(update.mock.calls[1]?.[0]).toMatchObject({ labels: ["ml", "a", "b"] })
+})
+
+test("a failed file pick shows its error in the view", async () => {
+  renderTasks(task({}), {
+    "system.pickFile": () => {
+      throw new Error("The file picker could not open")
+    },
+  })
+  const view = await openTask()
+  fireEvent.click(within(view).getByRole("button", { name: "Add link or file" }))
+  fireEvent.click(screen.getByRole("button", { name: "Choose file…" }))
+  await screen.findByText("The file picker could not open")
 })

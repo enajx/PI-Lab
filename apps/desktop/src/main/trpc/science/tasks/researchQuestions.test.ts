@@ -78,6 +78,25 @@ describe("parseSubquestions", () => {
     ])
   })
 
+  test("reads a subquestion whose ID cell also keeps its former ID", () => {
+    const markdown = [
+      "# Subquestions",
+      "",
+      "| Parent research question | Subquestion ID | Subquestion |",
+      "|---|---|---|",
+      '| [RQ1 · Warmup](RESEARCH.md#rq1) | <a id="rq1.3"></a>RQ1.3 (was RQ0.2) | Does data order matter? |',
+      "",
+    ].join("\n")
+    expect(parseSubquestions(markdown)).toEqual([
+      {
+        id: "RQ1.3",
+        parentId: "RQ1",
+        parentLabel: "RQ1 · Warmup",
+        text: "Does data order matter?",
+      },
+    ])
+  })
+
   test("returns no subquestions when the heading is missing", () => {
     expect(parseSubquestions("# Experiments\n\n| a | b |\n| - | - |\n| 1 | 2 |\n")).toEqual([])
   })

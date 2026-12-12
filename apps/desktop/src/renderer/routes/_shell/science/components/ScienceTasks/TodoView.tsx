@@ -19,7 +19,7 @@ import {
   Trash2,
   X,
 } from "lucide-react"
-import { type ReactNode, useRef, useState } from "react"
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
@@ -45,6 +45,12 @@ const STATUS_CHOICES: Array<{ value: TaskStatus; label: string }> = [
   { value: "done", label: "Done" },
 ]
 
+/**
+ * Fields to write, or a function that computes them from the task as the
+ * previous write left it (for edits that build on the current value).
+ */
+export type TaskPatch = Partial<TaskDraft> | ((current: TaskRecord) => Partial<TaskDraft>)
+
 /** Select value of the "Other…" assignee choice. */
 const OTHER_ASSIGNEE = "__other__"
 
@@ -60,7 +66,7 @@ interface TodoViewProps {
   error: string | null
   onBack: () => void
   /** Write only the given fields of the task. */
-  onUpdate: (task: TaskRecord, patch: Partial<TaskDraft>) => Promise<void>
+  onUpdate: (task: TaskRecord, patch: TaskPatch) => Promise<void>
   onMoveToHeading: (task: TaskRecord, headingKey: string) => Promise<void>
   onDelete: (task: TaskRecord) => Promise<void>
   /** Pick a file, copy it into the attachments folder and link it in the details. */
@@ -91,129 +97,142 @@ export function TodoView({
 }: TodoViewProps) {
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
+  // A failure that is not a write's error (those come in `error`), e.g. the file picker.
+  const [failure, setFailure] = useState<string | null>(null)
+  // A successful write gives the task a new revision, which clears the old failure.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cleared on each new revision.
+  useEffect(() => setFailure(null), [task.revision])
+  const report = (cause: unknown) => {
+    console.warn("Task action failed:", cause)
+    setFailure(cause instanceof Error ? cause.message : String(cause))
+  }
+  const shownError = error ?? failure
   return (
-    <div data-testid="todo-view" className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-border border-b px-4 py-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-8 gap-1.5"
-          aria-label={t("Back to tasks")}
-          data-feature-help={t("Go back to the task list or board")}
-          onClick={onBack}
-        >
-          <ArrowLeft className="size-4" />
-          {t("Tasks")}
-        </Button>
-        <span className="min-w-0 truncate text-muted-foreground text-xs">
-          {task.projectName}
-          {task.heading ? ` › ${task.heading.path.join(" / ")}` : ""}
-        </span>
-        <div className="ml-auto flex items-center gap-1.5">
-          <BuildMenu
-            agents={agents}
-            defaultAgentId={defaultAgentId}
-            busy={busy}
-            onBuild={(agentId, place) => onBuild(task, agentId, place)}
-          />
+    <ReportFailure.Provider value={report}>
+      <div data-testid="todo-view" className="flex min-h-0 flex-1 flex-col">
+        <header className="flex items-center gap-2 border-border border-b px-4 py-2">
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 gap-1.5 text-destructive"
-            data-feature-help={t("Delete this task from the TODO Markdown")}
-            disabled={busy}
-            onClick={() => void onDelete(task).catch(reportFailure)}
+            className="h-8 gap-1.5"
+            aria-label={t("Back to tasks")}
+            data-feature-help={t("Go back to the task list or board")}
+            onClick={onBack}
           >
-            <Trash2 className="size-4" />
-            {t("Delete")}
+            <ArrowLeft className="size-4" />
+            {t("Tasks")}
           </Button>
-        </div>
-      </header>
-      {error ? (
-        <div className="border-destructive/30 border-b bg-destructive/10 px-4 py-2 text-destructive text-xs">
-          {translateKnownError(language, error)}
-        </div>
-      ) : null}
-      <div className="flex min-h-0 flex-1">
-        <main className="min-w-0 flex-1 overflow-auto px-8 py-6">
-          <TitleField task={task} onSave={(title) => onUpdate(task, { title })} />
-          <DescriptionField task={task} onSave={(details) => onUpdate(task, { details })} />
-          <Artifacts
-            task={task}
-            onAddLink={(link) =>
-              onUpdate(task, {
-                details: task.details.trim()
-                  ? `${task.details.replace(/\n+$/, "")}\n${link}`
-                  : link,
-              })
-            }
-            onAttachFile={() => onAttachFile(task)}
-          />
-        </main>
-        <aside
-          aria-label={t("Properties")}
-          className="flex w-72 shrink-0 flex-col gap-4 overflow-auto border-border border-l px-4 py-5"
-        >
-          <Property label={t("Status")}>
-            <select
-              aria-label={t("Status")}
-              value={task.status}
-              onChange={(event) =>
-                void onUpdate(task, { status: event.target.value as TaskStatus }).catch(
-                  reportFailure,
-                )
-              }
-              className={SELECT}
+          <span className="min-w-0 truncate text-muted-foreground text-xs">
+            {task.projectName}
+            {task.heading ? ` › ${task.heading.path.join(" / ")}` : ""}
+          </span>
+          <div className="ml-auto flex items-center gap-1.5">
+            <BuildMenu
+              agents={agents}
+              defaultAgentId={defaultAgentId}
+              busy={busy}
+              onBuild={(agentId, place) => onBuild(task, agentId, place)}
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1.5 text-destructive"
+              data-feature-help={t("Delete this task from the TODO Markdown")}
+              disabled={busy}
+              onClick={() => void onDelete(task).catch(report)}
             >
-              {STATUS_CHOICES.map((choice) => (
-                <option key={choice.value} value={choice.value}>
-                  {t(choice.label)}
-                </option>
-              ))}
-            </select>
-          </Property>
-          <PriorityProperty
-            value={task.priority}
-            format={priorityFormat}
-            onChange={(priority) => onUpdate(task, { priority })}
-          />
-          <AssigneeProperty
-            value={task.owner}
-            agents={agents}
-            userName={userName}
-            onChange={(owner) => onUpdate(task, { owner })}
-          />
-          <LabelsProperty labels={task.labels} onChange={(labels) => onUpdate(task, { labels })} />
-          <Property label={t("Heading")}>
-            <select
-              aria-label={t("Heading")}
-              value={task.heading?.key ?? ""}
-              onChange={(event) =>
-                void onMoveToHeading(task, event.target.value).catch(reportFailure)
+              <Trash2 className="size-4" />
+              {t("Delete")}
+            </Button>
+          </div>
+        </header>
+        {shownError ? (
+          <div className="border-destructive/30 border-b bg-destructive/10 px-4 py-2 text-destructive text-xs">
+            {translateKnownError(language, shownError)}
+          </div>
+        ) : null}
+        <div className="flex min-h-0 flex-1">
+          <main className="min-w-0 flex-1 overflow-auto px-8 py-6">
+            <TitleField task={task} onSave={(title) => onUpdate(task, { title })} />
+            <DescriptionField task={task} onSave={(details) => onUpdate(task, { details })} />
+            <Artifacts
+              task={task}
+              onAddLink={(link) =>
+                onUpdate(task, (current) => ({
+                  details: current.details.trim()
+                    ? `${current.details.replace(/\n+$/, "")}\n${link}`
+                    : link,
+                }))
               }
-              className={SELECT}
-            >
-              {task.heading ? null : <option value="">{t("No heading")}</option>}
-              {(source?.headings ?? []).map((heading) => (
-                <option key={heading.key} value={heading.key}>
-                  {heading.path.join(" / ")}
-                </option>
-              ))}
-            </select>
-          </Property>
-          <ResearchProperty task={task} onChange={(rq) => onUpdate(task, { rq })} />
-        </aside>
+              onAttachFile={() => onAttachFile(task)}
+            />
+          </main>
+          <aside
+            aria-label={t("Properties")}
+            className="flex w-72 shrink-0 flex-col gap-4 overflow-auto border-border border-l px-4 py-5"
+          >
+            <Property label={t("Status")}>
+              <select
+                aria-label={t("Status")}
+                value={task.status}
+                onChange={(event) =>
+                  void onUpdate(task, { status: event.target.value as TaskStatus }).catch(report)
+                }
+                className={SELECT}
+              >
+                {STATUS_CHOICES.map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {t(choice.label)}
+                  </option>
+                ))}
+              </select>
+            </Property>
+            <PriorityProperty
+              value={task.priority}
+              format={priorityFormat}
+              onChange={(priority) => onUpdate(task, { priority })}
+            />
+            <AssigneeProperty
+              value={task.owner}
+              agents={agents}
+              userName={userName}
+              onChange={(owner) => onUpdate(task, { owner })}
+            />
+            <LabelsProperty
+              labels={task.labels}
+              onChange={(change) =>
+                onUpdate(task, (current) => ({ labels: change(current.labels) }))
+              }
+            />
+            <Property label={t("Heading")}>
+              <select
+                aria-label={t("Heading")}
+                value={task.heading?.key ?? ""}
+                onChange={(event) => void onMoveToHeading(task, event.target.value).catch(report)}
+                className={SELECT}
+              >
+                {task.heading ? null : <option value="">{t("No heading")}</option>}
+                {(source?.headings ?? []).map((heading) => (
+                  <option key={heading.key} value={heading.key}>
+                    {heading.path.join(" / ")}
+                  </option>
+                ))}
+              </select>
+            </Property>
+            <ResearchProperty task={task} onChange={(rq) => onUpdate(task, { rq })} />
+          </aside>
+        </div>
       </div>
-    </div>
+    </ReportFailure.Provider>
   )
 }
 
 const SELECT = "h-8 w-full rounded-md border border-border bg-background px-2 text-sm"
 
-/** Handle a rejected edit; the owning mutation shows the error banner. */
-function reportFailure(error: unknown): void {
-  console.warn("Task action failed:", error)
-}
+/** Shows a failed action's message in the view's error banner. */
+const ReportFailure = createContext<(cause: unknown) => void>((cause) => {
+  console.warn("Task action failed:", cause)
+})
 
 function Property({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -233,24 +252,37 @@ function TitleField({
   onSave: (title: string) => Promise<void>
 }) {
   const t = useTranslate()
-  const [draft, setDraft] = useState<string | null>(null)
+  const report = useContext(ReportFailure)
+  const [draft, setDraft] = useState<{ text: string; base: string } | null>(null)
   // The typed text stays in the field until the save succeeds, so a refused save loses nothing.
   const commit = () => {
     if (draft === null) return
-    const title = draft.trim()
+    const title = draft.text.trim()
     if (!title || title === task.title) {
       setDraft(null)
       return
     }
+    if (draft.base !== task.title) {
+      // Changed in the file since the edit began: warn once, then the next save writes.
+      setDraft({ text: draft.text, base: task.title })
+      report(
+        new Error(
+          t(
+            "The title was changed in the TODO file while you were editing. Your text is kept; leave the field again to save it over the new title.",
+          ),
+        ),
+      )
+      return
+    }
     void onSave(title)
       .then(() => setDraft(null))
-      .catch(reportFailure)
+      .catch(report)
   }
   return (
     <input
       aria-label={t("Title")}
-      value={draft ?? task.title}
-      onChange={(event) => setDraft(event.target.value)}
+      value={draft?.text ?? task.title}
+      onChange={(event) => setDraft({ text: event.target.value, base: draft?.base ?? task.title })}
       onBlur={commit}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur()
@@ -270,26 +302,41 @@ function DescriptionField({
   onSave: (details: string) => Promise<void>
 }) {
   const t = useTranslate()
-  const [draft, setDraft] = useState<string | null>(null)
-  const value = draft ?? task.details
+  const report = useContext(ReportFailure)
+  const [draft, setDraft] = useState<{ text: string; base: string } | null>(null)
+  const value = draft?.text ?? task.details
   return (
     <textarea
       aria-label={t("Description")}
       value={value}
       placeholder={t("Add a description…")}
       rows={Math.max(4, value.split("\n").length + 1)}
-      onChange={(event) => setDraft(event.target.value)}
+      onChange={(event) =>
+        setDraft({ text: event.target.value, base: draft?.base ?? task.details })
+      }
       onBlur={() => {
         if (draft === null) return
-        const details = draft.replace(/\s+$/, "")
+        const details = draft.text.replace(/\s+$/, "")
         if (details === task.details) {
           setDraft(null)
+          return
+        }
+        if (draft.base !== task.details) {
+          // Changed in the file since the edit began: warn once, then the next save writes.
+          setDraft({ text: draft.text, base: task.details })
+          report(
+            new Error(
+              t(
+                "The description was changed in the TODO file while you were editing. Your text is kept; leave the field again to save it over the new description.",
+              ),
+            ),
+          )
           return
         }
         // The typed text stays in the field until the save succeeds.
         void onSave(details)
           .then(() => setDraft(null))
-          .catch(reportFailure)
+          .catch(report)
       }}
       className="mt-3 w-full resize-none bg-transparent text-sm leading-6 outline-none"
     />
@@ -402,6 +449,7 @@ function AddArtifact({
   onAttachFile: () => Promise<void>
 }) {
   const t = useTranslate()
+  const report = useContext(ReportFailure)
   const [open, setOpen] = useState(false)
   const [link, setLink] = useState("")
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -434,7 +482,7 @@ function AddArtifact({
                   setLink("")
                   setOpen(false)
                 })
-                .catch(reportFailure)
+                .catch(report)
             }}
           >
             <Input
@@ -456,7 +504,7 @@ function AddArtifact({
             onClick={() =>
               void onAttachFile()
                 .then(() => setOpen(false))
-                .catch(reportFailure)
+                .catch(report)
             }
           >
             <File className="size-4" />
@@ -478,6 +526,7 @@ function PriorityProperty({
   onChange: (priority: string | null) => Promise<void>
 }) {
   const t = useTranslate()
+  const report = useContext(ReportFailure)
   const level = taskPriorityLevel(value, format)
   // An unparsable value stays selected as itself until another level is chosen.
   const selected = level ?? (value === null ? "" : `raw:${value}`)
@@ -497,9 +546,7 @@ function PriorityProperty({
           onChange={(event) => {
             const next = event.target.value
             if (next.startsWith("raw:")) return
-            void onChange(next ? format.write[next as TaskPriorityLevel] : null).catch(
-              reportFailure,
-            )
+            void onChange(next ? format.write[next as TaskPriorityLevel] : null).catch(report)
           }}
           className={SELECT}
         >
@@ -530,6 +577,7 @@ function AssigneeProperty({
   onChange: (owner: string | null) => Promise<void>
 }) {
   const t = useTranslate()
+  const report = useContext(ReportFailure)
   const [other, setOther] = useState<string | null>(null)
   const known = [
     ...(userName ? [{ id: userName, label: `${userName} (${t("you")})` }] : []),
@@ -550,7 +598,7 @@ function AssigneeProperty({
           }
           setOther(null)
           if (next === (value ?? "")) return
-          void onChange(next || null).catch(reportFailure)
+          void onChange(next || null).catch(report)
         }}
         className={SELECT}
       >
@@ -575,7 +623,7 @@ function AssigneeProperty({
           onBlur={() => {
             const next = other.trim()
             setOther(null)
-            if (next && next !== value) void onChange(next).catch(reportFailure)
+            if (next && next !== value) void onChange(next).catch(report)
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter") event.currentTarget.blur()
@@ -593,9 +641,11 @@ function LabelsProperty({
   onChange,
 }: {
   labels: string[]
-  onChange: (labels: string[]) => Promise<void>
+  /** Write the labels `change` makes from the task's current labels. */
+  onChange: (change: (current: string[]) => string[]) => Promise<void>
 }) {
   const t = useTranslate()
+  const report = useContext(ReportFailure)
   const [draft, setDraft] = useState("")
   return (
     <Property label={t("Labels")}>
@@ -610,9 +660,9 @@ function LabelsProperty({
               type="button"
               aria-label={`${t("Remove label")} ${label}`}
               onClick={() =>
-                void onChange(labels.filter((candidate) => candidate !== label)).catch(
-                  reportFailure,
-                )
+                void onChange((current) =>
+                  current.filter((candidate) => candidate !== label),
+                ).catch(report)
               }
               className="rounded hover:text-foreground"
             >
@@ -626,9 +676,13 @@ function LabelsProperty({
           event.preventDefault()
           const label = draft.trim()
           if (!label || labels.includes(label)) return
-          void onChange([...labels, label])
-            .then(() => setDraft(""))
-            .catch(reportFailure)
+          setDraft("")
+          void onChange((current) =>
+            current.includes(label) ? current : [...current, label],
+          ).catch((cause: unknown) => {
+            setDraft(label)
+            report(cause)
+          })
         }}
       >
         <Input
@@ -656,6 +710,7 @@ function ResearchProperty({
   onChange: (rq: string | null) => Promise<void>
 }) {
   const t = useTranslate()
+  const report = useContext(ReportFailure)
   const trpc = useTRPC()
   const index = useQuery(
     trpc.science.tasks.researchQuestions.queryOptions({ projectId: task.projectId }),
@@ -683,7 +738,7 @@ function ResearchProperty({
       <select
         aria-label={t("Research question")}
         value={selected ?? ""}
-        onChange={(event) => void onChange(event.target.value || null).catch(reportFailure)}
+        onChange={(event) => void onChange(event.target.value || null).catch(report)}
         className={SELECT}
       >
         <option value="">{t("No research question")}</option>
@@ -809,6 +864,7 @@ function BuildMenu({
   onBuild: (agentId: string, place: BuildPlace) => Promise<void>
 }) {
   const t = useTranslate()
+  const report = useContext(ReportFailure)
   const [open, setOpen] = useState(false)
   const [chosenAgentId, setAgentId] = useState<string | null>(null)
   const [place, setPlace] = useState<BuildPlace>("main")
@@ -877,7 +933,7 @@ function BuildMenu({
             onClick={() =>
               void onBuild(agentId, place)
                 .then(() => setOpen(false))
-                .catch(reportFailure)
+                .catch(report)
             }
           >
             {t("Start")}

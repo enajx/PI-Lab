@@ -32,7 +32,7 @@ import {
 import { PANEL_DRAWN_MIN_WIDTH, TASKS_BOARD_MIN_WIDTH } from "../ScienceSessionPanel/panelFit"
 import { ScienceTabShell } from "../ScienceTabShell"
 import { type TaskDraft, type TaskRecord, type TaskStatus, TasksWorkspace } from "./TasksWorkspace"
-import { type BuildPlace, TodoView } from "./TodoView"
+import { type BuildPlace, type TaskPatch, TodoView } from "./TodoView"
 import { taskPrompt } from "./taskMeta"
 
 function selectorFor(task: TaskRecord): { id: string } | { sourceStart: number } {
@@ -320,14 +320,14 @@ export function ScienceTasks({
   }
 
   /** Write only the given fields of a task (the TODO view's edits). */
-  const updateFields = async (task: TaskRecord, patch: Partial<TaskDraft>) => {
+  const updateFields = async (task: TaskRecord, patch: TaskPatch) => {
     await writeFromView(task, (current) =>
       updateTask.mutateAsync({
         projectId: current.projectId,
         relPath: current.relPath,
         expectedRevision: current.revision,
         selector: selectorFor(current),
-        ...patch,
+        ...(typeof patch === "function" ? patch(current) : patch),
       }),
     )
   }

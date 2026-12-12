@@ -24,7 +24,8 @@ export interface Subquestion {
 
 const RQ_HEADING = /^ {0,3}###[ \t]+(RQ\d+)\b[ \t]*[:·.\-–—]?[ \t]*(.*?)[ \t]*#*[ \t]*$/i
 const ANY_HEADING = /^ {0,3}#{1,6}[ \t]+/
-const SUBQUESTION_ID = /^(?:<a\s+id="[^"]*"\s*>\s*<\/a>\s*)?(RQ(\d+)\.\d+)\s*$/i
+// The ID cell starts with the ID, after its optional anchor; text after it (a former ID) is kept out.
+const SUBQUESTION_ID = /^(?:<a\s+id="[^"]*"\s*>\s*<\/a>\s*)?(RQ(\d+)\.\d+)(?![\w.])/i
 
 /** Read the `### RQn` headings of RESEARCH.md and the question paragraph under each. */
 export function parseResearchQuestions(markdown: string): ResearchQuestion[] {
