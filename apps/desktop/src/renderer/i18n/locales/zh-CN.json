@@ -1636,5 +1636,9 @@
   "Settings > General can restart them.": "可在 设置 > 通用 中重新启动它们。",
   "1 run keeps going on the older version": "1 个运行在旧版本上继续",
   "{count} runs keep going on the older version": "{count} 个运行在旧版本上继续",
-  "This run keeps going on the older version until it finishes.": "此运行会在旧版本上继续，直到结束。"
+  "This run keeps going on the older version until it finishes.": "此运行会在旧版本上继续，直到结束。",
+  "Prompts in the chat view": "聊天视图中的请求",
+  "Where an agent's permission requests, questions and plans show when its session is shown as a chat.": "会话以聊天形式显示时，智能体的权限请求、问题和计划显示的位置。",
+  "Cards in the chat": "聊天中的卡片",
+  "Bar above the input box": "输入框上方的栏"
 }

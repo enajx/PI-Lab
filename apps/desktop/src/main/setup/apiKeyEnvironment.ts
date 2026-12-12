@@ -43,6 +43,39 @@ const CREDENTIAL_VARIABLES: Readonly<Record<string, readonly string[]>> = {
 }
 
 /**
+ * Markers a Claude Code or Codex session puts in the environment of the programs
+ * it runs (Orca's list, `parent-agent-session-env.ts`). When PI Lab is started
+ * from inside such a session, its agents would inherit them and take themselves
+ * for that session's children: Claude Code then saves no transcript. Removed
+ * from every agent launch. The user's own settings (`CLAUDE_CONFIG_DIR`,
+ * `CODEX_HOME`, ...) are kept.
+ */
+export const AGENT_SESSION_MARKERS: readonly string[] = [
+  "CLAUDECODE",
+  "CLAUDE_CODE_CHILD_SESSION",
+  "CLAUDE_CODE_SESSION_ID",
+  "CLAUDE_CODE_BRIDGE_SESSION_ID",
+  "CLAUDE_CODE_HOST_SESSION_ID",
+  "CLAUDE_CODE_SESSION_ATTENDED",
+  "CLAUDE_CODE_MESSAGING_SOCKET",
+  "CLAUDE_CODE_MESSAGING_TOKEN",
+  "CLAUDE_CODE_EXECPATH",
+  "CLAUDE_CODE_ENTRYPOINT",
+  "CLAUDE_CODE_DESKTOP_APP_VERSION",
+  "CLAUDE_EFFORT",
+  "CLAUDE_PID",
+  "CLAUDE_AGENT_SDK_VERSION",
+  "CODEX_THREAD_ID",
+  "CODEX_SESSION_ID",
+  "CODEX_TOOL_CALL_ID",
+  "CODEX_VERSION",
+  "CODEX_CI",
+  "CODEX_PERMISSION_PROFILE",
+  "CODEX_APPLY_PATCH_PRESERVE_LINE_ENDINGS",
+  "CODEX_PLUGIN_METRICS_OUTPUT",
+]
+
+/**
  * Names (never values) of the provider's key and routing variables that are set
  * in `shellEnvironment`, which Subscription would remove.
  */
@@ -70,7 +103,8 @@ export function applyAuthEnvironment(
 }
 
 /**
- * Environment changes for one agent launch. With "api-key" picked, the saved key
+ * Environment changes for one agent launch; every one removes the
+ * {@link AGENT_SESSION_MARKERS}. With "api-key" picked, the saved key
  * is decrypted and set in the provider's variables. With "subscription"
  * or nothing picked, the provider's key and token variables are
  * removed, so keys exported in the user's shell cannot take over the billing.
@@ -99,11 +133,14 @@ export async function apiKeyLaunchEnvironment(
         })
       }
     }
-    return { set: {}, unset: [] }
+    return { set: {}, unset: [...AGENT_SESSION_MARKERS] }
   }
   if (authMethod !== "api-key") {
     // No saved choice counts as Subscription, as Settings and the setup wizard show it.
-    return { set: {}, unset: [...(CREDENTIAL_VARIABLES[agent.id] ?? [])] }
+    return {
+      set: {},
+      unset: [...(CREDENTIAL_VARIABLES[agent.id] ?? []), ...AGENT_SESSION_MARKERS],
+    }
   }
   const variables = API_KEY_VARIABLES[agent.id]
   if (!variables) {
@@ -124,5 +161,8 @@ export async function apiKeyLaunchEnvironment(
     })
   }
   const key = cipher.decrypt(row.encryptedValue)
-  return { set: Object.fromEntries(variables.map((name) => [name, key])), unset: [] }
+  return {
+    set: Object.fromEntries(variables.map((name) => [name, key])),
+    unset: [...AGENT_SESSION_MARKERS],
+  }
 }

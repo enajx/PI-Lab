@@ -841,6 +841,15 @@ export const useLocalEcho = (): [LocalEchoPreference, (next: LocalEchoPreference
   return [toLocalEcho(stored), setStored]
 }
 
+// --- Chat view of agent sessions -------------------------------------------------
+const sessionViewKey = (sessionId: string): string => `pi-lab.session.view.${sessionId}`
+
+/** The view (terminal or chat) the user chose for one agent session; terminal before a choice. */
+export const readSessionView = (sessionId: string): "terminal" | "chat" =>
+  readString(sessionViewKey(sessionId), "terminal") === "chat" ? "chat" : "terminal"
+export const writeSessionView = (sessionId: string, view: "terminal" | "chat"): void =>
+  persist(sessionViewKey(sessionId), view)
+
 const composeKey = (sessionId: string): string => `pi-lab.terminal.compose.${sessionId}`
 
 /** The user's compose-line choice for one terminal session, or null when never chosen. */

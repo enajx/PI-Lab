@@ -1,0 +1,395 @@
+import { execFile } from "node:child_process"
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
+import {
+  type ElectronApplication,
+  _electron as electron,
+  expect,
+  type Page,
+  test,
+} from "./fixtures/playwright"
+import { connectServer } from "./fixtures/serverClient"
+
+const execFileAsync = promisify(execFile)
+const here = dirname(fileURLToPath(import.meta.url))
+const desktop = join(here, "..", "..", "apps", "desktop")
+const electronPath = createRequire(join(desktop, "package.json"))("electron") as string
+const standInScript = join(here, "fixtures", "chatStandIn.cjs")
+
+const PROVIDERS = [
+  {
+    format: "claude",
+    agentId: "claude-code",
+    label: "Claude Code",
+    tool: "Bash",
+    readStep: "Read: notes.md",
+    approve: "Yes, and auto-accept edits",
+  },
+  {
+    format: "codex",
+    agentId: "codex",
+    label: "Codex",
+    tool: "shell",
+    readStep: "shell: cat notes.md",
+    approve: "Yes, implement this plan",
+  },
+] as const
+
+/**
+ * Chat view of a terminal agent session, for each provider format. Real built
+ * app (hidden windows, own data folder, daemon socket, Claude config folder
+ * and Codex home in a temp folder). The agent's executable is pinned in
+ * Settings to a stand-in (fixtures/chatStandIn.cjs, run by this test's Node)
+ * that draws a TUI-like screen, writes a transcript in the provider's format,
+ * runs the hook command PI Lab passed at launch and answers keypresses. No
+ * real agent starts and no API key is used.
+ */
+for (const provider of PROVIDERS) {
+  test(`${provider.label}: the chat view shows replies, work and prompts, and answers go into the same terminal`, async () => {
+    test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
+    test.setTimeout(240_000)
+    const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pl-cv-")))
+    const repoDir = join(dataDir, "repo")
+    const standIn = join(dataDir, "stand-in")
+    let app: ElectronApplication | null = null
+    try {
+      await execFileAsync("git", ["init", "-b", "main", repoDir])
+      await writeFile(join(repoDir, "notes.md"), "# Notes\n")
+      await execFileAsync("git", ["-C", repoDir, "add", "."])
+      await execFileAsync("git", [
+        "-C",
+        repoDir,
+        "-c",
+        "user.name=PI Lab Test",
+        "-c",
+        "user.email=test@pi-lab.local",
+        "commit",
+        "-m",
+        "fixture",
+      ])
+      await writeFile(
+        standIn,
+        `#!/bin/sh\nexec '${process.execPath}' '${standInScript}' ${provider.format} "$@"\n`,
+      )
+      await chmod(standIn, 0o755)
+
+      app = await electron.launch({
+        executablePath: electronPath,
+        args: [join(desktop, "out", "main", "index.js")],
+        env: {
+          ...process.env,
+          PI_LAB_TEST_MODE: "1",
+          PI_LAB_TEST_HIDE_WINDOWS: "1",
+          PI_LAB_DATA_DIR: dataDir,
+          PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
+          PI_LAB_TEST_OPEN_PROJECT: repoDir,
+          CLAUDE_CONFIG_DIR: join(dataDir, "claude-config"),
+          CODEX_HOME: join(dataDir, "codex-home"),
+          STAND_IN_KEY_LOG: join(dataDir, "keys.log"),
+        },
+      })
+      const window = await app.firstWindow()
+      await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+      const pinned = connectServer(dataDir)
+      await pinned.client.settings.updateAgents.mutate({
+        executableOverrides: { [provider.agentId]: standIn },
+      })
+      pinned.close()
+
+      await window.getByTestId("project-item").click()
+      await startAgent(window, provider.label)
+      const terminal = window.locator('[data-testid="terminal"]:visible')
+      await expect(terminal).toContainText(`${provider.label} stand-in`, { timeout: 20_000 })
+
+      // 1. Chat view: a reply shows, the work before it is one collapsed line.
+      await window.getByTestId("session-view-chat").click()
+      const chat = window.getByTestId("chat-view")
+      await expect(chat).toBeVisible()
+      await send(window, "hello")
+      await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Hello from the stand-in")
+      await expect(chat.getByTestId("chat-state")).toHaveText("Done")
+      await expect(chat.getByTestId("chat-user").last()).toHaveText("hello")
+      const work = chat.getByTestId("chat-work").last()
+      await expect(work).toContainText("Worked for 2m 14s")
+      await expect(chat.getByText(provider.readStep)).toHaveCount(0)
+      await work.getByRole("button").click()
+      await expect(chat.getByText(provider.readStep)).toBeVisible()
+
+      // 2. A permission card; Allow sends the right key and the agent goes on.
+      await send(window, "run tool")
+      const card = chat.getByTestId("chat-prompt-card")
+      await expect(card).toContainText(`Allow ${provider.tool}?`)
+      await expect(card).toContainText("touch build.log")
+      await expect(chat.getByTestId("chat-state")).toHaveText("Waiting for you")
+      // The 3 s the card waits for an answer are not counted as work.
+      await window.waitForTimeout(3_000)
+      await card.getByRole("button", { name: "Allow", exact: true }).click()
+      await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Command done")
+      await expect(chat.getByTestId("chat-work").last()).toContainText(/Worked for [0-2]s/)
+      await expect(card).toHaveCount(0)
+
+      // 3. A plan card: approve options in the agent's own words, Keep planning for no.
+      await send(window, "make a plan")
+      await expect(card).toContainText("Plan")
+      await expect(card).toContainText("Read the data")
+      await expect(card.getByRole("button", { name: "Keep planning" })).toBeVisible()
+      await card.getByRole("button", { name: provider.approve, exact: true }).click()
+      await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Plan approved")
+      // A second plan: Keep planning (Escape for Claude, "No, stay in Plan mode" for Codex).
+      const keysBeforePlan = (await readFile(join(dataDir, "keys.log"), "utf8")).length
+      await send(window, "make a plan")
+      await card.getByRole("button", { name: "Keep planning", exact: true }).click()
+      await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Still planning")
+      await expect(card).toHaveCount(0)
+      const planKeys = (await readFile(join(dataDir, "keys.log"), "utf8"))
+        .slice(keysBeforePlan)
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .map((line) => (JSON.parse(line) as { data: string }).data)
+      expect(planKeys.at(-1)).toBe(provider.format === "claude" ? "\u001b" : "\r")
+      if (provider.format === "claude") {
+        // Feedback typed through "Tell Claude what to change" shows as the user's message.
+        await send(window, "make a plan")
+        await card.getByRole("button", { name: "Tell Claude what to change", exact: true }).click()
+        await card.getByRole("textbox").fill("Name the file hello.txt instead")
+        await card.getByRole("button", { name: "Send", exact: true }).click()
+        await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Changing the plan")
+        await expect(chat.getByTestId("chat-user").last()).toHaveText(
+          "Name the file hello.txt instead",
+        )
+      }
+
+      // 4. Settings > Terminal: prompts in the bar above the input box.
+      await window.getByTestId("nav-settings").click()
+      await window.getByTestId("settings-nav-terminal").click()
+      await window.getByTestId("settings-chat-prompts").selectOption("bar")
+      await window.getByTestId("settings-back").click()
+      await expect(chat).toBeVisible()
+      // Right after a Settings visit a send is as quick as any other (it once
+      // waited the 5 s cap for the text to show in the agent's input line).
+      const keysBefore = (await readFile(join(dataDir, "keys.log"), "utf8")).split("\n").length - 1
+      const sentAt = Date.now()
+      await send(window, "run tool")
+      const bar = chat.getByTestId("chat-prompt-bar")
+      await expect(bar).toContainText(`Allow ${provider.tool}?`)
+      expect(Date.now() - sentAt).toBeLessThan(3_000)
+      // Only the message and its Enter reached the agent: no stray keys.
+      const received = (await readFile(join(dataDir, "keys.log"), "utf8"))
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .slice(keysBefore)
+        .map((line) => (JSON.parse(line) as { data: string }).data)
+        .join("")
+        // Terminal reports (focus, cursor position) are the terminal's answers, not keys.
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: terminal reports.
+        .replace(/\u001b\[[IO]|\u001b\[\d+;\d+R/g, "")
+      expect(received).toBe("run tool\r")
+      await expect(card).toHaveCount(0)
+      // A message while the agent asks would answer its menu: nothing is sent.
+      await send(window, "not now")
+      await expect(chat.getByTestId("chat-error")).toContainText("Answer it above")
+      await expect(bar).toBeVisible()
+      await bar.getByRole("button", { name: "Allow", exact: true }).click()
+      await expect(bar).toHaveCount(0)
+      await expect(
+        chat.getByTestId("chat-assistant").filter({ hasText: "Command done" }),
+      ).toHaveCount(2)
+
+      // 5. Back to the terminal: the same live session, which still takes input.
+      await window.getByTestId("session-view-terminal").click()
+      await expect(terminal).toContainText("Command done")
+      await terminal.locator(".xterm-helper-textarea").focus()
+      await window.keyboard.insertText("typed in terminal")
+      // A person's Enter comes later than a paste's (the stand-in, like Codex, joins a fast one).
+      await window.waitForTimeout(600)
+      await window.keyboard.press("Enter")
+      await expect(terminal).toContainText("Echo: typed in terminal")
+      await window.getByTestId("session-view-chat").click()
+      await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Echo: typed in terminal")
+      // The tab opens in the chat view (after a reload), and the window is
+      // resized while the chat shows: the PTY follows the pane's size.
+      await window.reload()
+      await expect(chat).toBeVisible({ timeout: 30_000 })
+      await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Echo: typed in terminal")
+      /** The PTY size the stand-in reports, waiting for this send's own reply. */
+      const ptySize = async (): Promise<[number, number]> => {
+        const replies = chat.getByTestId("chat-assistant")
+        // The chat (shown again after a toggle) has loaded the conversation.
+        await expect(replies.first()).toBeVisible()
+        const count = await replies.count()
+        await send(window, "size")
+        await expect(replies).toHaveCount(count + 1)
+        const reply = replies.nth(count)
+        await expect(reply).toHaveText(/^Size: \d+x\d+$/)
+        const match = /Size: (\d+)x(\d+)/.exec((await reply.textContent()) ?? "")
+        return [Number(match?.[1]), Number(match?.[2])]
+      }
+      const resizeWindow = (width: number, height: number) =>
+        app?.evaluate(
+          ({ BrowserWindow }, size) =>
+            BrowserWindow.getAllWindows()[0]?.setSize(size.width, size.height),
+          { width, height },
+        )
+      await resizeWindow(1000, 700)
+      const before = await ptySize()
+      expect(before[0]).toBeGreaterThan(40)
+      expect(before[1]).toBeGreaterThan(10)
+      await resizeWindow(1500, 1000)
+      await expect
+        .poll(async () => (await ptySize())[0], { timeout: 15_000 })
+        .toBeGreaterThan(before[0])
+      // Back in the terminal view the PTY has the terminal pane's size.
+      await window.getByTestId("session-view-terminal").click()
+      await window.getByTestId("session-view-chat").click()
+      const after = await ptySize()
+      expect(after[0]).toBeGreaterThan(before[0])
+
+      // A draft typed in the terminal and not sent: the chat does not type over it.
+      await window.getByTestId("session-view-terminal").click()
+      await terminal.locator(".xterm-helper-textarea").focus()
+      await window.keyboard.insertText("half typed")
+      await expect(terminal).toContainText("half typed")
+      await window.getByTestId("session-view-chat").click()
+      await send(window, "from chat")
+      await expect(chat.getByTestId("chat-error")).toContainText("did not send")
+      await expect(chat.getByTestId("chat-user").last()).toHaveText("size")
+
+      // A chat message whose Enter the agent does not take: the chat says so, and
+      // the text left in the agent's input line counts as a draft.
+      await window.getByTestId("session-view-terminal").click()
+      await terminal.locator(".xterm-helper-textarea").focus()
+      for (let index = 0; index < "half typed".length; index += 1) {
+        await window.keyboard.press("Backspace")
+      }
+      await window.getByTestId("session-view-chat").click()
+      if (provider.format === "codex") {
+        // Codex completes `@notes` to a file name, and the Enter picks the file:
+        // the text changed and stayed in the input line, so nothing was sent.
+        await send(window, "Summarize @notes")
+        await expect(chat.getByTestId("chat-error")).toContainText("was not sent", {
+          timeout: 15_000,
+        })
+        await send(window, "next message")
+        await expect(chat.getByTestId("chat-error")).toContainText("did not send")
+        await window.getByTestId("session-view-terminal").click()
+        await terminal.locator(".xterm-helper-textarea").focus()
+        for (let index = 0; index < "Summarize notes.md".length; index += 1) {
+          await window.keyboard.press("Backspace")
+        }
+        await window.getByTestId("session-view-chat").click()
+      }
+      await send(window, "ignore enter")
+      await expect(chat.getByTestId("chat-error")).toContainText("was not sent", {
+        timeout: 15_000,
+      })
+      // The send did not start a turn: the agent is not shown as working.
+      await expect(chat.getByTestId("chat-state")).toHaveText("Done")
+      await send(window, "another")
+      await expect(chat.getByTestId("chat-error")).toContainText("did not send")
+
+      // The hooks PI Lab passed at launch ran: the server read the transcript
+      // path from their events and kept it in the launch's hook folder.
+      const [launch] = await readdir(join(dataDir, "agent-hooks"))
+      expect(
+        await readFile(join(dataDir, "agent-hooks", launch ?? "", "transcript"), "utf8"),
+      ).toContain(provider.format === "claude" ? "claude-config" : "codex-home")
+    } finally {
+      await app?.close()
+      await rm(dataDir, { recursive: true, force: true })
+    }
+  })
+}
+
+async function startAgent(window: Page, label: string): Promise<void> {
+  await window.getByTestId("central-add-menu").click()
+  await window.getByTestId("central-add-agent").click()
+  const chooser = window.getByTestId("new-agent-dialog")
+  await chooser.getByLabel(label).locator("..").click()
+  await chooser.getByRole("button", { name: "Start agent" }).click()
+  await expect(chooser).toBeHidden()
+}
+
+async function send(window: Page, text: string): Promise<void> {
+  const input = window.getByTestId("chat-input")
+  await input.fill(text)
+  await input.press("Enter")
+}
+
+/**
+ * agy (Gemini) chat view: hooks installed once from the setup wizard into
+ * agy's hooks file (here in a temp GEMINI_HOME, never the user's ~/.gemini),
+ * then a session shown as a chat with messages and replies only. The stand-in
+ * (format "agy") runs PI Lab's entry from that file and writes agy's
+ * transcript steps.
+ */
+test("Antigravity: hooks installed from the setup wizard, the chat shows messages and replies", async () => {
+  test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
+  test.setTimeout(240_000)
+  const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pl-cv-")))
+  const repoDir = join(dataDir, "repo")
+  const geminiHome = join(dataDir, "gemini-home")
+  const hooksFile = join(geminiHome, "config", "hooks.json")
+  const standIn = join(dataDir, "stand-in")
+  let app: ElectronApplication | null = null
+  try {
+    await execFileAsync("git", ["init", "-b", "main", repoDir])
+    await writeFile(join(repoDir, "notes.md"), "# Notes\n")
+    await mkdir(join(geminiHome, "config"), { recursive: true })
+    const mine = { "my-hooks": { Stop: [{ hooks: [{ type: "command", command: "true" }] }] } }
+    await writeFile(hooksFile, JSON.stringify(mine))
+    await writeFile(standIn, `#!/bin/sh\nexec '${process.execPath}' '${standInScript}' agy "$@"\n`)
+    await chmod(standIn, 0o755)
+    app = await electron.launch({
+      executablePath: electronPath,
+      args: [join(desktop, "out", "main", "index.js")],
+      env: {
+        ...process.env,
+        PI_LAB_TEST_MODE: "1",
+        PI_LAB_TEST_HIDE_WINDOWS: "1",
+        PI_LAB_DATA_DIR: dataDir,
+        PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
+        PI_LAB_TEST_OPEN_PROJECT: repoDir,
+        GEMINI_HOME: geminiHome,
+      },
+    })
+    const window = await app.firstWindow()
+    await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+    const pinned = connectServer(dataDir)
+    await pinned.client.settings.updateAgents.mutate({ executableOverrides: { gemini: standIn } })
+    pinned.close()
+
+    // Setup wizard: install PI Lab's hooks entry once.
+    await window.keyboard.press("ControlOrMeta+p")
+    await window.getByTestId("command-palette-input").fill("Run first-launch setup")
+    await window.locator('[data-command-id="open-first-run-setup"]').click()
+    await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
+    await expect(window.getByTestId("setup-agy-hooks-row")).toContainText(hooksFile)
+    await window.getByTestId("setup-agy-hooks").click()
+    await expect(window.getByTestId("setup-agy-hooks-installed")).toBeVisible()
+    const hooks = JSON.parse(await readFile(hooksFile, "utf8"))
+    expect(hooks["my-hooks"]).toEqual(mine["my-hooks"])
+    expect(Object.keys(hooks["pi-lab"])).toEqual(["SessionStart", "PreInvocation", "Stop"])
+    await window.getByTestId("first-run-setup-finish").click()
+    await expect(window.getByTestId("first-run-setup")).toHaveCount(0)
+
+    await window.getByTestId("project-item").click()
+    await startAgent(window, "Gemini")
+    const terminal = window.locator('[data-testid="terminal"]:visible')
+    await expect(terminal).toContainText("Gemini stand-in", { timeout: 20_000 })
+    await window.getByTestId("session-view-chat").click()
+    const chat = window.getByTestId("chat-view")
+    await send(window, "hello")
+    await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Hello from the stand-in")
+    await expect(chat.getByTestId("chat-user").last()).toHaveText("hello")
+    await expect(chat.getByTestId("chat-state")).toHaveText("Done")
+    // agy's transcript has no tool steps: no work line.
+    await expect(chat.getByTestId("chat-work")).toHaveCount(0)
+  } finally {
+    await app?.close()
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})

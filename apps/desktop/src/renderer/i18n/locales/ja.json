@@ -1636,5 +1636,9 @@
   "Settings > General can restart them.": "設定 > 一般 で再起動できます。",
   "1 run keeps going on the older version": "1 個の実行が以前のバージョンで続いています",
   "{count} runs keep going on the older version": "{count} 個の実行が以前のバージョンで続いています",
-  "This run keeps going on the older version until it finishes.": "この実行は終了するまで以前のバージョンで続きます。"
+  "This run keeps going on the older version until it finishes.": "この実行は終了するまで以前のバージョンで続きます。",
+  "Prompts in the chat view": "チャット表示での確認",
+  "Where an agent's permission requests, questions and plans show when its session is shown as a chat.": "セッションをチャットとして表示するときに、エージェントの許可の確認、質問、計画を表示する場所。",
+  "Cards in the chat": "チャット内のカード",
+  "Bar above the input box": "入力欄の上のバー"
 }

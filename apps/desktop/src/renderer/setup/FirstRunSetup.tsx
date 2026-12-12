@@ -82,6 +82,12 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
   const harnessCheck = useQuery(trpc.setup.harnesses.queryOptions(undefined, { staleTime: 0 }))
   const githubCheck = useQuery(trpc.setup.github.queryOptions(undefined, { staleTime: 0 }))
   const zoteroCheck = useQuery(trpc.setup.zotero.queryOptions(undefined, { staleTime: 0 }))
+  const agyHooks = useQuery(trpc.setup.agyHooks.queryOptions(undefined, { staleTime: 0 }))
+  const installAgyHooks = useMutation(
+    trpc.setup.installAgyHooks.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.setup.agyHooks.queryKey() }),
+    }),
+  )
   const checkingHarnesses = harnessCheck.isFetching
   const recheckAll = () => {
     void harnessCheck.refetch()
@@ -425,6 +431,43 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
             {selectedAgent === null && !checkingHarnesses ? (
               <p className="mt-2 text-muted-foreground text-xs">{t("No default selected.")}</p>
             ) : null}
+            <div
+              data-testid="setup-agy-hooks-row"
+              className="mt-2 flex items-center justify-between gap-3 text-xs"
+            >
+              <p className="min-w-0 text-muted-foreground">
+                {t(
+                  "Chat view for Antigravity: PI Lab adds its own entry to agy's hooks file. It does nothing in agy sessions PI Lab did not start.",
+                )}{" "}
+                <span className="cursor-text select-text font-mono">
+                  {agyHooks.data?.file ?? ""}
+                </span>
+                {installAgyHooks.error ? (
+                  <span role="alert" className="block text-destructive">
+                    {installAgyHooks.error.message}
+                  </span>
+                ) : null}
+              </p>
+              {agyHooks.data?.installed ? (
+                <span
+                  data-testid="setup-agy-hooks-installed"
+                  className="shrink-0 text-muted-foreground"
+                >
+                  {t("Installed")}
+                </span>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="setup-agy-hooks"
+                  disabled={installAgyHooks.isPending || agyHooks.data === undefined}
+                  onClick={() => installAgyHooks.mutate()}
+                >
+                  {t("Install hooks")}
+                </Button>
+              )}
+            </div>
           </section>
 
           <section className="rounded-lg border border-border bg-card p-3">

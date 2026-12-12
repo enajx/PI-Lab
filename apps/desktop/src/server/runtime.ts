@@ -34,6 +34,8 @@ import { ManagedProcesses } from "../main/automations/managedProcesses"
 import { AutomationScheduler } from "../main/automations/scheduler"
 import { trayProjectSnapshot } from "../main/background/projectSnapshot"
 import { CaffeineController } from "../main/caffeine"
+import { agyHomeDir } from "../main/chat/agyHooks"
+import { ChatService } from "../main/chat/chatService"
 import { getDb, initDatabase } from "../main/db/db"
 import { DICTATION_MODELS, type DictationModel, withTestPins } from "../main/dictation/catalog"
 import { resolveWhisperServer, WhisperServerEngine } from "../main/dictation/engine"
@@ -159,6 +161,7 @@ export class ServerRuntime {
   private caffeineController: CaffeineController | null = null
   private automationScheduler: AutomationScheduler | null = null
   private dictation: DictationService | null = null
+  private chat: ChatService | null = null
   private readonly appSettingsListeners = new Set<() => void>()
 
   constructor(readonly config: ServerConfig) {
@@ -216,6 +219,17 @@ export class ServerRuntime {
       logger: { warn: (message) => console.warn(message) },
     })
     this.notifications.watch(this.activityRegistry)
+    this.chat = new ChatService({
+      db: getDb(),
+      registry: this.activityRegistry,
+      getDaemonClient: () => this.terminalSupervisor.ensureClient(),
+      hookRoot: join(this.config.dataDir, "agent-hooks"),
+      claudeConfigDir: async () =>
+        (await DEFAULT_AGENT_LAUNCH_ENVIRONMENT()).CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
+      agyHomeDir: async () => agyHomeDir(await DEFAULT_AGENT_LAUNCH_ENVIRONMENT()),
+      logger: { warn: (message) => console.warn(message) },
+    })
+    this.chat.start()
     this.caffeineController = new CaffeineController({
       power: caffeinateAdapter,
       clock: systemActivityClock,
@@ -570,6 +584,7 @@ export class ServerRuntime {
     this.automationScheduler?.stop()
     this.caffeineController?.dispose()
     this.dictation?.dispose()
+    this.chat?.dispose()
     this.activityMonitor?.dispose()
     this.notifications.dispose()
     this.activityRegistry.dispose()
@@ -652,6 +667,7 @@ export class ServerRuntime {
       notifications: this.notificationBrokers,
       activityStatus: this.activityStatus,
       activityMonitor: this.activityMonitor,
+      chat: this.chat ?? undefined,
       notificationService: this.notifications,
       caffeine: this.caffeineController,
     }
