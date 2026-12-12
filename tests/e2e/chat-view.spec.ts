@@ -145,9 +145,13 @@ for (const provider of PROVIDERS) {
       await window.getByTestId("settings-chat-prompts").selectOption("bar")
       await window.getByTestId("settings-back").click()
       await expect(chat).toBeVisible()
+      // Right after a Settings visit a send is as quick as any other (it once
+      // waited the 5 s cap for the text to show in the agent's input line).
+      const sentAt = Date.now()
       await send(window, "run tool")
       const bar = chat.getByTestId("chat-prompt-bar")
       await expect(bar).toContainText(`Allow ${provider.tool}?`)
+      expect(Date.now() - sentAt).toBeLessThan(3_000)
       await expect(card).toHaveCount(0)
       // A message while the agent asks would answer its menu: nothing is sent.
       await send(window, "not now")
@@ -246,6 +250,8 @@ for (const provider of PROVIDERS) {
       await expect(chat.getByTestId("chat-error")).toContainText("was not sent", {
         timeout: 15_000,
       })
+      // The send did not start a turn: the agent is not shown as working.
+      await expect(chat.getByTestId("chat-state")).toHaveText("Done")
       await send(window, "another")
       await expect(chat.getByTestId("chat-error")).toContainText("did not send")
 

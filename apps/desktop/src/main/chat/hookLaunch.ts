@@ -47,6 +47,8 @@ export const CLAUDE_HOOK_EVENTS = [
   "PermissionRequest",
   "Notification",
   "Stop",
+  // A turn that ended on an API error (a usage limit, an overload): no Stop fires.
+  "StopFailure",
 ] as const
 
 /** Codex events PI Lab listens to (`Interrupt`: a turn the user stopped with Esc). */

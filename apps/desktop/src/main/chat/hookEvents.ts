@@ -53,6 +53,8 @@ export function readHookEvent(agentId: string, payload: HookPayload): HookFacts 
           ? { state: "waiting", reason: "permission" }
           : null
       case "Stop":
+      // Claude Code: a turn that ended on an API error (usage limit, overload).
+      case "StopFailure":
       case "Interrupt":
         return { state: "done" }
       default:

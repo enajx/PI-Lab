@@ -6,6 +6,7 @@ import { agyHooksInstalled, agyTranscriptPath, installAgyHooks } from "./agyHook
 import { createAgyTranscriptParser } from "./agyTranscript"
 import { ChatBuilder } from "./build"
 import { readHookEvent } from "./hookEvents"
+import { hookLaunchArgs } from "./hookLaunch"
 
 describe("agy transcript", () => {
   test("the user's requests and the model's replies; other steps are left out", () => {
@@ -57,6 +58,16 @@ describe("agy transcript", () => {
     expect(agyTranscriptPath("/g", "abc")).toBe(
       "/g/antigravity-cli/brain/abc/.system_generated/logs/transcript.jsonl",
     )
+  })
+})
+
+describe("Claude Code turn that fails", () => {
+  test("StopFailure (an API error such as a usage limit) ends the turn and is passed at launch", () => {
+    expect(readHookEvent("claude-code", { hook_event_name: "StopFailure" }).state).toEqual({
+      state: "done",
+    })
+    const settings = JSON.parse(hookLaunchArgs("claude-code")[1] ?? "{}")
+    expect(Object.keys(settings.hooks)).toContain("StopFailure")
   })
 })
 

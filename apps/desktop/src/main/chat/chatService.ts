@@ -224,9 +224,6 @@ export class ChatService {
       /[\r\n]/.test(body) || Buffer.byteLength(body) > UNFRAMED_MAX_BYTES
         ? `\u001b[200~${body.replace(/\r?\n/g, "\r")}\u001b[201~`
         : body
-    const expected = squash(body)
-    const shows = (line: string | null): boolean =>
-      line !== null && (squash(line).includes(expected) || PASTE_CHIP.test(line))
     const inputLine = async (): Promise<string | null> =>
       inputLineText((await client.screenText(sessionId)).text)
     // The input line as it shows with nothing typed (empty, or a placeholder or
@@ -236,15 +233,18 @@ export class ChatService {
     await client.write(sessionId, framed)
     await sleep(SUBMIT_DELAY_MS)
     // Enter once the text has landed in the input line.
-    const landedBy = Date.now() + LANDED_MAX_WAIT_MS
-    let previous: string | null = null
-    for (;;) {
-      const line = await inputLine()
-      if ((line !== null && line === previous && shows(line)) || Date.now() >= landedBy) break
-      previous = line
-      await sleep(LINE_POLL_MS)
+    const landed = await waitForText(inputLine, body, {
+      pollMs: LINE_POLL_MS,
+      maxWaitMs: LANDED_MAX_WAIT_MS,
+    })
+    if (!landed.shown) {
+      // Enter goes anyway; the line read helps find why the text did not show.
+      this.#options.logger.warn(
+        `[pi-lab] chat send: the text did not show in the input line of ${sessionId} within ${LANDED_MAX_WAIT_MS} ms; last line read: ${JSON.stringify(landed.lastLine?.slice(0, 200) ?? null)}`,
+      )
     }
     const enteredAt = Date.now()
+    const before = this.#options.registry.get(sessionId)
     onEnter()
     await client.write(sessionId, "\r")
     // Show Working at once, not at the next read of the view.
@@ -267,8 +267,12 @@ export class ChatService {
       }
       if (Date.now() >= submittedBy) break
     }
-    // Still in the input line: the next send must not be added to it.
+    // Still in the input line: the next send must not be added to it, and the
+    // turn the Enter armed did not start.
     this.#unsent.add(sessionId)
+    if (before && before.state === "waiting") {
+      this.#options.registry.undoSubmit(sessionId, before)
+    }
     return "not-sent"
   }
 
@@ -450,6 +454,34 @@ export class ChatService {
 
 /** What `send` did: sent, or nothing sent (`draft`, `prompt`), or not sent after Enter (`not-sent`). */
 export type SendStatus = "sent" | "draft" | "prompt" | "not-sent"
+
+/**
+ * Wait until the agent's input line (read by `read`) shows `text` on two reads
+ * in a row (or a paste placeholder), at most `maxWaitMs`. The read in between
+ * lets a paste the agent is still taking in finish (Orca's check).
+ */
+export async function waitForText(
+  read: () => Promise<string | null>,
+  text: string,
+  timing: { pollMs: number; maxWaitMs: number },
+): Promise<{ shown: boolean; lastLine: string | null }> {
+  const expected = squash(text)
+  const shows = (line: string | null): boolean =>
+    line !== null && (squash(line).includes(expected) || PASTE_CHIP.test(line))
+  const deadline = Date.now() + timing.maxWaitMs
+  // Two reads in a row that show the text, not two identical lines: an agent
+  // can redraw the line around the text (a cursor mark, a hint), which would
+  // keep identical reads from ever happening and hold Enter until the cap.
+  let shownBefore = false
+  for (;;) {
+    const line = await read()
+    const shown = shows(line)
+    if (shown && shownBefore) return { shown: true, lastLine: line }
+    if (Date.now() >= deadline) return { shown: false, lastLine: line }
+    shownBefore = shown
+    await sleep(timing.pollMs)
+  }
+}
 
 /** Claude Code's placeholder for a long paste, instead of its text. */
 const PASTE_CHIP = /\[Pasted text #\d+/

@@ -212,6 +212,34 @@ export class ActivityRegistry {
   }
 
   /**
+   * A submit that started no turn (a chat message whose Enter the agent did not
+   * take): back to the wait before it. The waiting episode stays the same, so
+   * no second notification is sent for it.
+   */
+  undoSubmit(
+    sessionId: string,
+    previous: Pick<AgentActivityRecord, "waitingReason" | "waitingSince">,
+  ): AgentActivityRecord | null {
+    const record = this.sessions.get(sessionId)
+    if (record?.state !== "working" || previous.waitingReason === null) {
+      return record ? cloneRecord(record) : null
+    }
+    const runtime = this.requireRuntime(sessionId)
+    this.cancelWaitingCandidate(runtime)
+    this.cancelIdleTimer(runtime)
+    const at = this.clock.now()
+    record.state = "waiting"
+    record.waitingReason = previous.waitingReason
+    record.waitingSince = previous.waitingSince ?? at
+    record.turnArmed = false
+    record.updatedAt = at
+    const events: ActivityEvent[] = [{ phase: "release", sessionId, at }]
+    if (!this.hasWorkingSession()) events.push({ phase: "idle", sessionId: null, at })
+    this.publish(events)
+    return cloneRecord(record)
+  }
+
+  /**
    * Apply an agent hook event: working, waiting on a permission or question,
    * or done with its turn. Applied at once, without the screen's two-second
    * confirmation.
