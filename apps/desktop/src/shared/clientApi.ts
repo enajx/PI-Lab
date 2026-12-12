@@ -231,14 +231,15 @@ export type ChatPrompt = z.infer<typeof chatPromptSchema>
 /**
  * A chat view of one agent session. `supported`: the agent has a readable
  * transcript (false: the session can only be shown as a terminal).
- * `state`: starting (no sign of work yet), working, waiting for the user,
+ * `state`: starting (no sign of work yet), ready (at its prompt before a
+ * first turn), working, waiting for the user,
  * done with its turn, or exited.
  */
 export const chatViewSchema = z.strictObject({
   sessionId: z.string(),
   agentId: z.string(),
   supported: z.boolean(),
-  state: z.enum(["starting", "working", "waiting", "done", "exited"]),
+  state: z.enum(["starting", "ready", "working", "waiting", "done", "exited"]),
   items: z.array(chatItemSchema),
   prompt: chatPromptSchema.nullable(),
 })
@@ -248,13 +249,15 @@ export type ChatView = z.infer<typeof chatViewSchema>
 /**
  * `chat.send`'s result, nothing sent for: `draft`, the terminal has text the
  * user typed there and did not send; `prompt`, the agent shows a menu (its
- * keys would answer it).
+ * keys would answer it); `not-sent`, the text reached the agent's input line
+ * but Enter did not send it (the next send then counts it as a draft).
  */
 export const chatSendResultSchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("sent") }),
   z.strictObject({ status: z.literal("duplicate") }),
   z.strictObject({ status: z.literal("draft") }),
   z.strictObject({ status: z.literal("prompt") }),
+  z.strictObject({ status: z.literal("not-sent") }),
 ])
 
 export type ChatSendResult = z.infer<typeof chatSendResultSchema>

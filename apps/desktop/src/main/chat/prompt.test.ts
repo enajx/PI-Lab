@@ -64,6 +64,15 @@ describe("chat state", () => {
     )
   })
 
+  test("a new agent at its prompt, before its first turn, is ready, not done", () => {
+    expect(
+      chatState(record({ state: "waiting", waitingReason: "initial-prompt" }), false, false),
+    ).toBe("ready")
+    expect(chatState(record({ state: "waiting", waitingReason: "idle" }), false, false)).toBe(
+      "ready",
+    )
+  })
+
   test("done, waiting and exited", () => {
     expect(
       chatState(record({ state: "waiting", waitingReason: "turn-complete" }), false, true),

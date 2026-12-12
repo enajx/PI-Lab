@@ -95,6 +95,17 @@ function write(record) {
 }
 
 // --- Transcript records per provider ---------------------------------------
+// Codex: the format of Codex 0.177 (`event_msg` `item_completed`), from a real rollout.
+
+const codexCalls = new Map()
+
+function codexItem(timestamp, item) {
+  write({
+    timestamp,
+    type: "event_msg",
+    payload: { type: "item_completed", item: { id: randomUUID(), ...item } },
+  })
+}
 
 function userMessage(text) {
   if (format === "claude") {
@@ -106,10 +117,9 @@ function userMessage(text) {
       message: { role: "user", content: text },
     })
   } else {
-    write({
-      timestamp: stamp(),
-      type: "event_msg",
-      payload: { type: "user_message", message: text },
+    codexItem(stamp(), {
+      type: "UserMessage",
+      content: [{ type: "text", text, text_elements: [] }],
     })
   }
 }
@@ -123,10 +133,10 @@ function assistantText(text) {
       message: { id: randomUUID(), role: "assistant", content: [{ type: "text", text }] },
     })
   } else {
-    write({
-      timestamp: stamp(1000),
-      type: "event_msg",
-      payload: { type: "agent_message", message: text },
+    codexItem(stamp(1000), {
+      type: "AgentMessage",
+      content: [{ type: "Text", text }],
+      phase: "final_answer",
     })
   }
 }
@@ -144,11 +154,7 @@ function thinking(text) {
       },
     })
   } else {
-    write({
-      timestamp: stamp(1000),
-      type: "response_item",
-      payload: { type: "reasoning", summary: [{ type: "summary_text", text }] },
-    })
+    codexItem(stamp(1000), { type: "Reasoning", summary: [{ type: "summary_text", text }] })
   }
 }
 
@@ -165,10 +171,17 @@ function toolCall(id, name, input) {
       },
     })
   } else {
+    // Codex 0.177 writes the call as a code-mode script; the command shows on completion.
+    codexCalls.set(id, input.command)
     write({
       timestamp: stamp(1000),
       type: "response_item",
-      payload: { type: "function_call", name, arguments: JSON.stringify(input), call_id: id },
+      payload: {
+        type: "custom_tool_call",
+        call_id: id,
+        name: "exec",
+        input: `text(await tools.exec_command({cmd:${JSON.stringify(input.command[2])}}))\n`,
+      },
     })
   }
 }
@@ -182,10 +195,13 @@ function toolResult(id, text, advanceMs) {
       message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: text }] },
     })
   } else {
-    write({
-      timestamp: stamp(advanceMs),
-      type: "response_item",
-      payload: { type: "function_call_output", call_id: id, output: text },
+    codexItem(stamp(advanceMs), {
+      type: "CommandExecution",
+      id,
+      command: codexCalls.get(id),
+      aggregated_output: text,
+      exit_code: 0,
+      status: "completed",
     })
   }
 }
@@ -204,6 +220,9 @@ function turnEnd() {
 // --- Screen -----------------------------------------------------------------
 
 const history = []
+/** An Enter this soon after typed text is taken as part of a paste (a new line). */
+const PASTE_BURST_MS = 400
+let lastTextAt = 0
 let input = ""
 /** "prompt" | "permission" | "plan" */
 let mode = "prompt"
@@ -268,8 +287,12 @@ function draw() {
   const bottom =
     mode === "prompt"
       ? format === "claude"
-        ? [RULE, `❯ ${input}`, RULE]
-        : [`› ${input}`, "", "  ? for shortcuts"]
+        ? [RULE, ...`❯ ${input}`.split("\n"), RULE]
+        : [
+            ...`› ${input}`.split("\n").map((line, index) => (index === 0 ? line : `  ${line}`)),
+            "",
+            "  ? for shortcuts",
+          ]
       : menuLines()
   const space = Math.max(0, rows - bottom.length - 1)
   const shown = history.slice(-space)
@@ -290,10 +313,14 @@ function submit(text) {
   userMessage(text)
   if (text === "hello") {
     thinking("The user says hello. I will read the notes first.")
-    hook("PreToolUse", { tool_name: "Read", tool_input: { file_path: "notes.md" } })
-    toolCall("call-read-1", "Read", { file_path: "notes.md" })
+    const [readTool, readInput] =
+      format === "claude"
+        ? ["Read", { file_path: "notes.md" }]
+        : ["shell", { command: ["/bin/zsh", "-lc", "cat notes.md"] }]
+    hook("PreToolUse", { tool_name: readTool, tool_input: readInput })
+    toolCall("call-read-1", readTool, readInput)
     toolResult("call-read-1", "# Notes", 132_000)
-    hook("PostToolUse", { tool_name: "Read" })
+    hook("PostToolUse", { tool_name: readTool })
     assistantText("Hello from the stand-in")
     say("Hello from the stand-in")
     turnEnd()
@@ -304,7 +331,7 @@ function submit(text) {
     const toolInput =
       format === "claude"
         ? { command: "touch build.log", description: "Create the build log" }
-        : { command: ["bash", "-lc", "touch build.log"] }
+        : { command: ["/bin/zsh", "-lc", "touch build.log"] }
     toolCall("call-bash-1", name, toolInput)
     hook("PermissionRequest", { tool_name: name, tool_input: toolInput })
     mode = "permission"
@@ -378,8 +405,14 @@ process.stdin.on("data", (data) => {
     return
   }
   if (mode !== "prompt") return
+  // Like Codex's paste-burst handling: an Enter that comes right after fast
+  // typed text joins it as a new line instead of sending it.
+  const burst = Date.now() - lastTextAt < PASTE_BURST_MS
   for (const character of text) {
-    if (character === "\r") {
+    if (character === "\r" && (burst || input.trim() === "ignore enter")) {
+      if (burst) input += "\n"
+      draw()
+    } else if (character === "\r") {
       const line = input.trim()
       input = ""
       if (line === "quit") process.exit(0)
@@ -390,6 +423,7 @@ process.stdin.on("data", (data) => {
       draw()
     } else if (character >= " ") {
       input += character
+      lastTextAt = Date.now()
       draw()
     }
   }

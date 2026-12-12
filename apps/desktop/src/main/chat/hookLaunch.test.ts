@@ -37,3 +37,42 @@ describe("hooks passed at launch", () => {
     expect(hookLaunchArgs("gemini")).toEqual([])
   })
 })
+
+describe("Codex trusts every hook PI Lab passes", () => {
+  /**
+   * Codex's timeout normalization before hashing (`normalize_command_hook`,
+   * codex-rs/hooks/src/engine/discovery.rs at rust-v0.177.3): SessionEnd and
+   * Interrupt are clamped to 1..3 s, every other event to at least 1 s.
+   */
+  const codexTimeout = (event: string, timeout: number): number =>
+    event === "SessionEnd" || event === "Interrupt"
+      ? Math.min(Math.max(timeout, 1), 3)
+      : Math.max(timeout, 1)
+  const labels: Record<string, string> = {
+    SessionStart: "session_start",
+    UserPromptSubmit: "user_prompt_submit",
+    PreToolUse: "pre_tool_use",
+    PostToolUse: "post_tool_use",
+    PermissionRequest: "permission_request",
+    Stop: "stop",
+    Interrupt: "interrupt",
+  }
+
+  test.each(Object.keys(labels))("%s: the trust hash is the one Codex computes", (event) => {
+    const override = hookLaunchArgs("codex")[1] ?? ""
+    const handler = new RegExp(
+      `${event} = \\[\\{ hooks = \\[\\{ type = "command", command = "(?:[^"\\\\]|\\\\.)*", timeout = (\\d+) \\}\\] \\}\\]`,
+    ).exec(override)
+    expect(handler).not.toBeNull()
+    const timeout = Number(handler?.[1])
+    const label = labels[event] ?? ""
+    const trusted = new RegExp(
+      `"/<session-flags>/config.toml:${label}:0:0" = \\{ trusted_hash = "([^"]+)" \\}`,
+    ).exec(override)?.[1]
+    expect(trusted).toBe(
+      codexHookTrustHash(label, null, HOOK_COMMAND, codexTimeout(event, timeout)),
+    )
+    // No clamping warning either: the given timeout is the one Codex keeps.
+    expect(codexTimeout(event, timeout)).toBe(timeout)
+  })
+})

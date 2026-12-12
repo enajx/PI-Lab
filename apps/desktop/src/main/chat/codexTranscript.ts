@@ -18,9 +18,19 @@ import {
  * - Work comes from `response_item`: `function_call`, `custom_tool_call` and
  *   `local_shell_call`, their `*_output` items, and `reasoning` summaries.
  * - `event_msg` `task_complete` and `turn_aborted` end a turn.
+ *
+ * Codex 0.177 (read from a real rollout, 2026-12-12) writes `event_msg`
+ * `item_completed` instead: `item.type` `UserMessage` and `AgentMessage`
+ * (`content: [{text}]`) for texts, `CommandExecution` (`command`,
+ * `aggregated_output`, `exit_code`) for commands, `Reasoning` for thinking.
+ * Its `response_item` tool calls are code-mode scripts
+ * (`text(await tools.exec_command({...}))`), so once a rollout has
+ * `item_completed` events its `response_item` calls are left out.
  */
 export function createCodexTranscriptParser(): TranscriptParser {
   let line = 0
+  /** The rollout uses `item_completed` events (Codex 0.177 and later). */
+  let items = false
   return {
     parseLine(text: string): TranscriptEvent[] {
       line += 1
@@ -30,6 +40,10 @@ export function createCodexTranscriptParser(): TranscriptParser {
       const payload = asRecord(record.payload)
       if (payload === null) return []
       const id = `line-${line}`
+      if (record.type === "event_msg" && payload.type === "item_completed") {
+        items = true
+        return completedItem(asRecord(payload.item), id, at)
+      }
       if (record.type === "event_msg") {
         const message = asString(payload.message) ?? ""
         if (payload.type === "user_message") {
@@ -43,7 +57,7 @@ export function createCodexTranscriptParser(): TranscriptParser {
         }
         return []
       }
-      if (record.type !== "response_item") return []
+      if (record.type !== "response_item" || items) return []
       const callId = asString(payload.call_id) ?? asString(payload.id) ?? id
       switch (payload.type) {
         case "function_call":
@@ -108,4 +122,52 @@ function unwrapOutput(text: string): string {
   const wrapped = jsonObject(text)
   const output = wrapped === null ? null : asString(wrapped.output)
   return output ?? text
+}
+
+/** The text parts of an item's `content` (`text` or `Text` parts). */
+function contentText(content: unknown): string {
+  if (!Array.isArray(content)) return ""
+  return content
+    .map((part) => asString(asRecord(part)?.text) ?? "")
+    .filter((part) => part.length > 0)
+    .join("\n")
+}
+
+/** Events of one Codex 0.177 `item_completed` item. */
+function completedItem(
+  item: Record<string, unknown> | null,
+  id: string,
+  at: number,
+): TranscriptEvent[] {
+  if (item === null) return []
+  const itemId = asString(item.id) ?? id
+  switch (item.type) {
+    case "UserMessage": {
+      const text = contentText(item.content)
+      return text.trim() ? [{ type: "user", id: itemId, text, at }] : []
+    }
+    case "AgentMessage": {
+      const text = contentText(item.content)
+      return text.trim() ? [{ type: "assistant", id: itemId, text, at }] : []
+    }
+    case "Reasoning": {
+      const text = contentText(item.summary) || contentText(item.content)
+      return text.trim() ? [{ type: "thinking", id: itemId, text, at }] : []
+    }
+    case "CommandExecution": {
+      const command = Array.isArray(item.command) ? item.command.map(String) : []
+      return [
+        { type: "tool-call", id: itemId, name: "shell", input: { command }, at },
+        {
+          type: "tool-result",
+          id: itemId,
+          text: asString(item.aggregated_output) ?? "",
+          failed: typeof item.exit_code === "number" && item.exit_code !== 0,
+          at,
+        },
+      ]
+    }
+    default:
+      return []
+  }
 }

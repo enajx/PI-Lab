@@ -13,12 +13,15 @@ export interface PromptButton {
 }
 
 const ALWAYS = /don't ask again|always|for this (?:session|conversation)|in the future/i
+/** Options that change the agent's mode (bypass, auto-accept): always shown in the agent's words. */
+const MODE_CHANGE = /switch to|bypass|auto-accept|auto-approve|auto mode|\bmode\b/i
 
 /**
  * The buttons of a prompt card or bar, from the agent's own menu options:
- * a permission gets Allow, Always and Deny; a plan gets Approve and Keep
- * planning; any other option keeps its own label, so every choice the agent
- * offers stays reachable. The buttons keep the order of the agent's menu.
+ * a permission gets Allow, Always and Deny; a plan's no option is Keep
+ * planning; every other option keeps the agent's own words. An option that
+ * changes the agent's mode (bypass permissions, auto-accept) is never renamed,
+ * so the user sees what it does. The buttons keep the order of the agent's menu.
  */
 export function promptButtons(prompt: ChatPrompt): PromptButton[] {
   const options = prompt.menu.options
@@ -29,14 +32,15 @@ export function promptButtons(prompt: ChatPrompt): PromptButton[] {
       /^no\b/i.test(option.label) ||
       /keep planning|stay in plan|tell \w+ what to change/i.test(option.label),
   )
+  const plain = yes.filter((option) => !MODE_CHANGE.test(option.label))
   if (prompt.kind === "permission") {
-    const allow = yes.find((option) => !ALWAYS.test(option.label)) ?? yes[0]
-    const always = yes.find((option) => option !== allow && ALWAYS.test(option.label))
+    const allow = plain.find((option) => !ALWAYS.test(option.label))
+    const always = plain.find((option) => option !== allow && ALWAYS.test(option.label))
     if (allow) named.set(allow.key, "Allow")
     if (always) named.set(always.key, "Always")
     if (no) named.set(no.key, "Deny")
   } else if (prompt.kind === "plan") {
-    if (yes[0]) named.set(yes[0].key, "Approve")
+    // Approve options keep the agent's words: they say which mode the agent goes on in.
     if (no) named.set(no.key, "Keep planning")
   }
   // In the agent's own order, as the terminal shows them.
@@ -44,7 +48,7 @@ export function promptButtons(prompt: ChatPrompt): PromptButton[] {
     (option): PromptButton => ({
       label: named.get(option.key) ?? option.label,
       option: option.key,
-      primary: named.has(option.key),
+      primary: named.has(option.key) || (prompt.kind === "plan" && yes.includes(option)),
       needsText: option.freeText,
     }),
   )

@@ -26,6 +26,18 @@ export const HOOK_COMMAND = `if [ -n "$${HOOK_DIR_VARIABLE}" ] && [ -d "$${HOOK_
 /** Seconds an agent waits for the hook command. */
 const HOOK_TIMEOUT_SECONDS = 10
 
+/**
+ * Codex allows at most 3 s for an Interrupt hook (`SESSION_END_MAX_TIMEOUT_SEC`,
+ * codex-rs/hooks at rust-v0.177.3) and hashes the clamped value, so a longer
+ * timeout gives a hash Codex does not match (the hook then needs review).
+ */
+const CODEX_INTERRUPT_TIMEOUT_SECONDS = 3
+
+/** The timeout PI Lab gives a Codex hook: the one Codex keeps unchanged. */
+function codexTimeout(event: (typeof CODEX_HOOK_EVENTS)[number]): number {
+  return event === "Interrupt" ? CODEX_INTERRUPT_TIMEOUT_SECONDS : HOOK_TIMEOUT_SECONDS
+}
+
 /** Claude Code events PI Lab listens to. */
 export const CLAUDE_HOOK_EVENTS = [
   "SessionStart",
@@ -120,12 +132,13 @@ export function hookLaunchArgs(agentId: string): string[] {
     return ["--settings", JSON.stringify({ hooks })]
   }
   if (agentId === "codex") {
-    const handler = `{ type = "command", command = ${tomlString(HOOK_COMMAND)}, timeout = ${HOOK_TIMEOUT_SECONDS} }`
-    const events = CODEX_HOOK_EVENTS.map((event) => `${event} = [{ hooks = [${handler}] }]`)
+    const handler = (event: (typeof CODEX_HOOK_EVENTS)[number]) =>
+      `{ type = "command", command = ${tomlString(HOOK_COMMAND)}, timeout = ${codexTimeout(event)} }`
+    const events = CODEX_HOOK_EVENTS.map((event) => `${event} = [{ hooks = [${handler(event)}] }]`)
     const state = CODEX_HOOK_EVENTS.map((event) => {
       const label = CODEX_EVENT_LABELS[event]
       const key = `${CODEX_SESSION_FLAGS_SOURCE}:${label}:0:0`
-      const hash = codexHookTrustHash(label, null, HOOK_COMMAND, HOOK_TIMEOUT_SECONDS)
+      const hash = codexHookTrustHash(label, null, HOOK_COMMAND, codexTimeout(event))
       return `${tomlString(key)} = { trusted_hash = ${tomlString(hash)} }`
     })
     return ["-c", `hooks={ ${events.join(", ")}, state = { ${state.join(", ")} } }`]

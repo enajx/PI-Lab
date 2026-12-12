@@ -48,7 +48,8 @@ export function chatPrompt(
  * The state a chat view shows. A menu on screen means the agent waits for the
  * user, whatever the activity record says (the folder trust prompt comes before
  * any hook). `Working` needs a sign of work: a hook, screen output or a message
- * in the transcript; before that the agent is `starting`.
+ * in the transcript; before that the agent is `starting`. At its prompt
+ * before a first turn it is `ready`, not `done`.
  */
 export function chatState(
   record: AgentActivityRecord | null,
@@ -60,7 +61,7 @@ export function chatState(
   if (record.state === "working") {
     return workSeen || record.lastQualifyingOutputAt !== null ? "working" : "starting"
   }
-  return record.waitingReason === "permission" || record.waitingReason === "question"
-    ? "waiting"
-    : "done"
+  if (record.waitingReason === "permission" || record.waitingReason === "question") return "waiting"
+  // At its prompt before a first turn: nothing is done yet.
+  return record.waitingReason === "initial-prompt" || !workSeen ? "ready" : "done"
 }

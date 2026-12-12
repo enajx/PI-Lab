@@ -21,10 +21,18 @@ const REFRESH_MS = 250
 /** Messages longer than this, or with several lines, are sent as a bracketed paste. */
 const UNFRAMED_MAX_BYTES = 512
 /**
- * Wait between the message and its Enter: an agent's TUI takes an Enter in
- * the same write as a paste as part of the paste (Orca's finding).
+ * Sending follows Orca (`native-chat-runtime-send.ts`, `native-chat-paste-landed.ts`):
+ * the text, then Enter as a separate write once the agent's input line shows
+ * the whole text, unchanged across two reads. An Enter that comes while the
+ * agent still takes the text in joins it as a new line (Codex's paste-burst
+ * handling).
  */
-const SUBMIT_DELAY_MS = 300
+const SUBMIT_DELAY_MS = 500
+const LINE_POLL_MS = 100
+/** After this, Enter goes anyway. */
+const LANDED_MAX_WAIT_MS = 5_000
+/** How long the text may stay in the input line after Enter before the send counts as failed. */
+const SUBMITTED_MAX_WAIT_MS = 3_000
 
 /** A transcript parser per agent: only these agents have a chat view. */
 const PARSERS: Record<string, () => TranscriptParser> = {
@@ -76,6 +84,8 @@ export class ChatService {
   readonly #drafts = new Map<string, number>()
   /** Sessions whose hooks reported at least once (a sign the agent runs). */
   readonly #hooked = new Set<string>()
+  /** Sessions whose last chat message stayed in the agent's input line (not sent). */
+  readonly #unsent = new Set<string>()
   /** The last send per session; the next one waits for it. */
   readonly #sending = new Map<string, Promise<unknown>>()
   /** Times each session waited for the user (left out of "Worked for"). */
@@ -101,6 +111,7 @@ export class ChatService {
         this.#spool.forget(record.sessionId)
         this.#drafts.delete(record.sessionId)
         this.#hooked.delete(record.sessionId)
+        this.#unsent.delete(record.sessionId)
         this.#sending.delete(record.sessionId)
         this.#waits.delete(record.sessionId)
       }
@@ -175,15 +186,15 @@ export class ChatService {
    * Send a message into the agent's terminal, unless a menu shows or the terminal holds a
    * draft the user typed there and did not send (it would be sent with it).
    */
-  send(sessionId: string, text: string): Promise<"sent" | "draft" | "prompt"> {
+  send(sessionId: string, text: string, onEnter: () => void): Promise<SendStatus> {
     // One send at a time per session: another's text must not land between a text and its Enter.
     const previous = this.#sending.get(sessionId) ?? Promise.resolve()
-    const next = previous.catch(() => undefined).then(() => this.#sendNow(sessionId, text))
+    const next = previous.catch(() => undefined).then(() => this.#sendNow(sessionId, text, onEnter))
     this.#sending.set(sessionId, next)
     return next
   }
 
-  async #sendNow(sessionId: string, text: string): Promise<"sent" | "draft" | "prompt"> {
+  async #sendNow(sessionId: string, text: string, onEnter: () => void): Promise<SendStatus> {
     const client = await this.#options.getDaemonClient()
     const screen = await client.screenText(sessionId)
     // A menu on screen would take the text's keys and Enter as an answer.
@@ -195,18 +206,50 @@ export class ChatService {
       /[\r\n]/.test(body) || Buffer.byteLength(body) > UNFRAMED_MAX_BYTES
         ? `\u001b[200~${body.replace(/\r?\n/g, "\r")}\u001b[201~`
         : body
+    const expected = squash(body)
+    const shows = (line: string | null): boolean =>
+      line !== null && (squash(line).includes(expected) || PASTE_CHIP.test(line))
+    const inputLine = async (): Promise<string | null> =>
+      inputLineText((await client.screenText(sessionId)).text)
     await client.write(sessionId, framed)
-    await new Promise((resolve) => setTimeout(resolve, SUBMIT_DELAY_MS))
+    await sleep(SUBMIT_DELAY_MS)
+    // Enter once the text has landed in the input line.
+    const landedBy = Date.now() + LANDED_MAX_WAIT_MS
+    let previous: string | null = null
+    for (;;) {
+      const line = await inputLine()
+      if ((line !== null && line === previous && shows(line)) || Date.now() >= landedBy) break
+      previous = line
+      await sleep(LINE_POLL_MS)
+    }
+    onEnter()
     await client.write(sessionId, "\r")
-    return "sent"
+    // Sent once the text has left the input line.
+    const submittedBy = Date.now() + SUBMITTED_MAX_WAIT_MS
+    for (;;) {
+      await sleep(LINE_POLL_MS)
+      if (!shows(await inputLine())) {
+        this.#unsent.delete(sessionId)
+        return "sent"
+      }
+      if (Date.now() >= submittedBy) break
+    }
+    // Still in the input line: the next send must not be added to it.
+    this.#unsent.add(sessionId)
+    return "not-sent"
   }
 
+  /**
+   * True when the agent's input line holds text the user typed in the terminal,
+   * or a chat message that was not sent, and does not show empty.
+   */
   async #hasDraft(client: DaemonApi, sessionId: string): Promise<boolean> {
-    if ((this.#drafts.get(sessionId) ?? 0) === 0) return false
+    if ((this.#drafts.get(sessionId) ?? 0) === 0 && !this.#unsent.has(sessionId)) return false
     const screen = await client.screenText(sessionId)
     // The input line shown empty: whatever was typed is gone (sent or cleared).
     if (emptyInputLine(screen.text)) {
       this.#drafts.set(sessionId, 0)
+      this.#unsent.delete(sessionId)
       return false
     }
     return true
@@ -355,10 +398,50 @@ export class ChatService {
   }
 }
 
+/** What `send` did: sent, or nothing sent (`draft`, `prompt`), or not sent after Enter (`not-sent`). */
+export type SendStatus = "sent" | "draft" | "prompt" | "not-sent"
+
+/** Claude Code's placeholder for a long paste, instead of its text. */
+const PASTE_CHIP = /\[Pasted text #\d+/
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** Text without white space (rows wrap a long message). */
+function squash(text: string): string {
+  return text.replace(/\s+/g, "")
+}
+
+/** The agent's input line: Claude Code's `❯` or Codex's `›` line near the bottom. */
+const INPUT_LINE = /^\s*[❯›>](?:\s|$)/
+
+/**
+ * The text in the agent's input line and the lines it wrapped onto (up to a
+ * rule or a blank line), or null when no input line shows.
+ */
+export function inputLineText(screen: string): string | null {
+  const lines = screen.split("\n").map((line) => line.trimEnd())
+  let start = -1
+  for (let index = lines.length - 1; index >= Math.max(0, lines.length - 15); index -= 1) {
+    if (INPUT_LINE.test(lines[index] ?? "") && !/^\s*[❯›]\s*\d+\.\s/.test(lines[index] ?? "")) {
+      start = index
+      break
+    }
+  }
+  if (start < 0) return null
+  const parts = [(lines[start] ?? "").replace(/^\s*[❯›>]\s?/, "")]
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const line = lines[index] ?? ""
+    if (line.trim() === "" || /^\s*[─━]{4,}/.test(line)) break
+    parts.push(line.trim())
+  }
+  return parts.join("\n").trim()
+}
+
 /** True when the agent's input line is on the screen and holds no text. */
 function emptyInputLine(screen: string): boolean {
-  const lines = screen.split("\n").map((line) => line.trimEnd())
-  return lines.some((line) => /^\s*[❯›>]\s*$/.test(line))
+  return inputLineText(screen) === ""
 }
 
 function lastAssistantText(items: readonly ChatItem[]): string | null {

@@ -21,8 +21,22 @@ const electronPath = createRequire(join(desktop, "package.json"))("electron") as
 const standInScript = join(here, "fixtures", "chatStandIn.cjs")
 
 const PROVIDERS = [
-  { format: "claude", agentId: "claude-code", label: "Claude Code", tool: "Bash" },
-  { format: "codex", agentId: "codex", label: "Codex", tool: "shell" },
+  {
+    format: "claude",
+    agentId: "claude-code",
+    label: "Claude Code",
+    tool: "Bash",
+    readStep: "Read: notes.md",
+    approve: "Yes, and auto-accept edits",
+  },
+  {
+    format: "codex",
+    agentId: "codex",
+    label: "Codex",
+    tool: "shell",
+    readStep: "shell: cat notes.md",
+    approve: "Yes, implement this plan",
+  },
 ] as const
 
 /**
@@ -100,9 +114,9 @@ for (const provider of PROVIDERS) {
       await expect(chat.getByTestId("chat-user").last()).toHaveText("hello")
       const work = chat.getByTestId("chat-work").last()
       await expect(work).toContainText("Worked for 2m 14s")
-      await expect(chat.getByText("Read: notes.md")).toHaveCount(0)
+      await expect(chat.getByText(provider.readStep)).toHaveCount(0)
       await work.getByRole("button").click()
-      await expect(chat.getByText("Read: notes.md")).toBeVisible()
+      await expect(chat.getByText(provider.readStep)).toBeVisible()
 
       // 2. A permission card; Allow sends the right key and the agent goes on.
       await send(window, "run tool")
@@ -117,11 +131,12 @@ for (const provider of PROVIDERS) {
       await expect(chat.getByTestId("chat-work").last()).toContainText(/Worked for [0-2]s/)
       await expect(card).toHaveCount(0)
 
-      // 3. A plan card; Approve.
+      // 3. A plan card: approve options in the agent's own words, Keep planning for no.
       await send(window, "make a plan")
       await expect(card).toContainText("Plan")
       await expect(card).toContainText("Read the data")
-      await card.getByRole("button", { name: "Approve", exact: true }).click()
+      await expect(card.getByRole("button", { name: "Keep planning" })).toBeVisible()
+      await card.getByRole("button", { name: provider.approve, exact: true }).click()
       await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Plan approved")
 
       // 4. Settings > Terminal: prompts in the bar above the input box.
@@ -149,6 +164,8 @@ for (const provider of PROVIDERS) {
       await expect(terminal).toContainText("Command done")
       await terminal.locator(".xterm-helper-textarea").focus()
       await window.keyboard.insertText("typed in terminal")
+      // A person's Enter comes later than a paste's (the stand-in, like Codex, joins a fast one).
+      await window.waitForTimeout(600)
       await window.keyboard.press("Enter")
       await expect(terminal).toContainText("Echo: typed in terminal")
       await window.getByTestId("session-view-chat").click()
@@ -200,6 +217,21 @@ for (const provider of PROVIDERS) {
       await send(window, "from chat")
       await expect(chat.getByTestId("chat-error")).toContainText("did not send")
       await expect(chat.getByTestId("chat-user").last()).toHaveText("size")
+
+      // A chat message whose Enter the agent does not take: the chat says so, and
+      // the text left in the agent's input line counts as a draft.
+      await window.getByTestId("session-view-terminal").click()
+      await terminal.locator(".xterm-helper-textarea").focus()
+      for (let index = 0; index < "half typed".length; index += 1) {
+        await window.keyboard.press("Backspace")
+      }
+      await window.getByTestId("session-view-chat").click()
+      await send(window, "ignore enter")
+      await expect(chat.getByTestId("chat-error")).toContainText("was not sent", {
+        timeout: 15_000,
+      })
+      await send(window, "another")
+      await expect(chat.getByTestId("chat-error")).toContainText("did not send")
 
       // The hooks PI Lab passed at launch ran: the server read the transcript
       // path from their events and kept it in the launch's hook folder.

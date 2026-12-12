@@ -56,11 +56,11 @@ export const chatRouter = router({
         return first.status === "sent" ? { status: "duplicate" } : first
       }
       const result = (async (): Promise<ChatSendResult> => {
-        const status = await chatOf(ctx).send(input.sessionId, input.text)
-        if (status !== "sent") return { status }
         // The Enter after the message starts a turn, as Enter typed in the terminal does.
-        ctx.activityMonitor.userInput(input.sessionId, "\r")
-        ctx.caffeine.markTerminalActivity()
+        const status = await chatOf(ctx).send(input.sessionId, input.text, () =>
+          ctx.activityMonitor.userInput(input.sessionId, "\r"),
+        )
+        if (status === "sent") ctx.caffeine.markTerminalActivity()
         return { status }
       })()
       sentMessages.set(input.messageId, result)

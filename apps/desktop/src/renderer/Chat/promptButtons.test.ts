@@ -53,12 +53,12 @@ describe("prompt buttons", () => {
     expect(buttons.map((button) => button.label)).toEqual(["Allow", "Always", "Deny"])
   })
 
-  test("a Claude Code plan whose Keep planning takes typed text", () => {
+  test("a plan keeps the agent's wording for each approve option; the no option is Keep planning", () => {
     const buttons = promptButtons(
       prompt(
         "plan",
         [
-          "Yes, and switch to BYPASS PERMISSIONS",
+          "Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session",
           "Yes, manually approve edits",
           "Tell Claude what to change",
         ],
@@ -66,9 +66,24 @@ describe("prompt buttons", () => {
       ),
     )
     expect(buttons.map((button) => [button.label, button.needsText])).toEqual([
-      ["Approve", false],
+      ["Yes, and switch to BYPASS PERMISSIONS (no further prompts) for this session", false],
       ["Yes, manually approve edits", false],
       ["Keep planning", true],
+    ])
+  })
+
+  test("an option that changes the agent's mode is never renamed", () => {
+    const buttons = promptButtons(
+      prompt("permission", [
+        "Yes",
+        "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+        "No",
+      ]),
+    )
+    expect(buttons.map((button) => button.label)).toEqual([
+      "Allow",
+      "Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "Deny",
     ])
   })
 

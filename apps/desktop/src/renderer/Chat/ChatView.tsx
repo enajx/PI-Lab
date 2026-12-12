@@ -73,6 +73,12 @@ export function ChatView({ client, sessionId, visible }: ChatViewProps) {
       )
       return false
     }
+    if (result?.status === "not-sent") {
+      setError(
+        t("The message reached the agent's input line but was not sent. Check the terminal view."),
+      )
+      return false
+    }
     if (result?.status === "prompt") {
       setError(t("The agent is asking something. Answer it above before sending a message."))
       return false
@@ -298,6 +304,7 @@ function PromptPanel({
 
 const STATE_LABELS: Record<ChatViewModel["state"], string> = {
   starting: "Starting",
+  ready: "Ready",
   working: "Working",
   waiting: "Waiting for you",
   done: "Done",

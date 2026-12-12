@@ -52,6 +52,8 @@ const UP = "\u001b[A"
 
 /** A divider line (box borders and rules Claude Code draws). */
 const RULE = /^\s*[─━═╌┄┈▔]{10,}\s*$/
+/** A rule with text in it: Claude Code draws the session title in the rule under its menus. */
+const TITLED_RULE = /^\s*[─━]{4,} \S.* [─━]+\s*$/
 /** Footer of AskUserQuestion questions and plan-mode forms. */
 const QUESTION_FOOTER = /^Enter to select · .*to navigate\b/
 const FOOTERS = [
@@ -214,6 +216,8 @@ export function parseTerminalMenu(text: string, cols: number): ParsedMenu | null
 const CODEX_FOOTERS = [
   /^Press enter to confirm or esc to (?:cancel|go back)\b/,
   /^enter select · esc back$/,
+  // The folder trust prompt.
+  /^enter continue · esc back\b/,
 ]
 const CODEX_OPTION = /^(›|\s)\s(\d+)\.\s(.*)$/
 /** A shortcut hint Codex shows after a label: `(y)`, `(esc)`. */
@@ -276,6 +280,11 @@ function parseClaudeMenu(text: string, cols: number): ParsedMenu | null {
   const lines = text.split("\n").map((line) => line.trimEnd())
   let last = lines.length - 1
   while (last >= 0 && lines[last] === "") last -= 1
+  // A rule under the menu, plain or with the session title in it.
+  while (last >= 0 && (RULE.test(lines[last] ?? "") || TITLED_RULE.test(lines[last] ?? ""))) {
+    last -= 1
+    while (last >= 0 && lines[last] === "") last -= 1
+  }
   if (last < 0) return null
   // The plan prompt's footer ends with the plan's path, which can wrap onto a second line.
   if (

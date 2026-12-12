@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { describe, expect, test } from "vitest"
 import { ChatBuilder, workedMs } from "./build"
 import { createClaudeTranscriptParser } from "./claudeTranscript"
@@ -130,5 +131,41 @@ describe("work length", () => {
     expect(workedMs(T0, T0 + 10_000, [{ start: T0 - 5_000, end: T0 + 2_000 }])).toBe(8_000)
     expect(workedMs(T0, T0 + 10_000, [{ start: T0 + 6_000, end: null }])).toBe(6_000)
     expect(workedMs(T0, T0 + 10_000, [])).toBe(10_000)
+  })
+})
+
+describe("Codex 0.177 rollout (item_completed events)", () => {
+  // Lines from a real Codex 0.177.3 session (folder renamed).
+  const lines = readFileSync(
+    new URL("./__fixtures__/codex-rollout-0.177.jsonl", import.meta.url),
+    "utf8",
+  )
+    .split("\n")
+    .filter((line) => line.length > 0)
+
+  test("messages, replies, and the command with its result; no code-mode call text", () => {
+    const parser = createCodexTranscriptParser()
+    const builder = new ChatBuilder()
+    for (const line of lines) builder.add(parser.parseLine(line))
+    const items = builder.items([])
+    expect(
+      items.map((item) => (item.kind === "work" ? "work" : `${item.kind}: ${item.text}`)),
+    ).toEqual([
+      "user: Reply with just the word hello",
+      "assistant: hello",
+      "user: Create a file named note.txt containing hi",
+      "assistant: I’ll create `note.txt` in the workspace and verify its contents.",
+      "work",
+      "assistant: Created `note.txt` containing `hi`.",
+    ])
+    const work = items[4]
+    if (work?.kind !== "work") throw new Error("no work item")
+    expect(work.steps).toHaveLength(1)
+    expect(work.steps[0]).toMatchObject({
+      kind: "tool",
+      summary: "shell: printf '%s' hi > note.txt && od -An -tx1 note.txt",
+      failed: false,
+    })
+    expect(work.steps[0]?.kind === "tool" && work.steps[0].result?.trim()).toBe("68  69")
   })
 })

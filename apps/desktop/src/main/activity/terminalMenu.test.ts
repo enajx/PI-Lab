@@ -182,6 +182,12 @@ describe("parseTerminalMenu", () => {
     )
   })
 
+  test("reads a permission prompt under which Claude Code draws a rule with the session title", () => {
+    expect(menuOf("claude-permission-titled-rule").menu).toEqual(
+      menuOf("claude-permission-create").menu,
+    )
+  })
+
   test("reads the plan approval prompt when a long plan path wraps its footer", () => {
     expect(menuOf("claude-plan-approval-wrapped").menu).toEqual(menuOf("claude-plan-approval").menu)
   })
@@ -237,7 +243,6 @@ describe("parseTerminalMenu", () => {
       "an unknown footer",
       fixture("claude-single-choice").replace("Enter to select", "Press to pick"),
     ],
-    ["a Codex trust screen (not covered)", fixture("codex-trust")],
     ["a menu above other output", `${fixture("claude-single-choice")}\nlater output line`],
     [
       "a line in the option list that is no option",
@@ -269,6 +274,18 @@ describe("parseTerminalMenu on Codex lists", () => {
       ["Yes, implement this plan", "Switch to Default and start coding"],
       ["Yes, clear context and implement", "Start a fresh thread (current context:"],
       ["No, stay in Plan mode", "Continue planning with the model"],
+    ])
+  })
+
+  test.each([
+    "codex-trust",
+    "codex-trust-quit",
+  ])("reads the Codex folder trust prompt (%s)", (name) => {
+    const { menu } = menuOf(name)
+    expect(menu.question).toContain("Trust this folder?")
+    expect(menu.options.map((option) => option.label)).toEqual([
+      "Trust and continue",
+      "Back to Agent Command Center",
     ])
   })
 
