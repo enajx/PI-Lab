@@ -460,3 +460,41 @@ describe("ActivityRegistry interactive workflow lifecycle", () => {
     })
   })
 })
+
+describe("agent status from hooks", () => {
+  const PROMPT = `${"─".repeat(40)}\n❯ \n${"─".repeat(40)}`
+
+  test("hooks set working, waiting and done at once, without the screen's confirmation", () => {
+    const { registry } = setup()
+    registry.register(AGENT_SESSION)
+    registry.observeHook("session-agent", { state: "waiting", reason: "permission" })
+    expect(registry.get("session-agent")).toMatchObject({
+      state: "waiting",
+      waitingReason: "permission",
+    })
+    registry.observeHook("session-agent", { state: "working" })
+    expect(registry.get("session-agent")?.state).toBe("working")
+    registry.observeHook("session-agent", { state: "done" })
+    expect(registry.get("session-agent")).toMatchObject({
+      state: "waiting",
+      waitingReason: "turn-complete",
+    })
+  })
+
+  test("after a hook, screen output does not start a turn, but the screen still confirms waiting", () => {
+    const { time, registry } = setup()
+    registry.register(AGENT_SESSION)
+    registry.observeHook("session-agent", { state: "done" })
+    registry.observeRenderedScreen("session-agent", "Some redrawn reply text")
+    expect(registry.get("session-agent")?.state).toBe("waiting")
+
+    // A turn whose end no hook reports (interrupted): the prompt on screen ends it.
+    registry.observeHook("session-agent", { state: "working" })
+    registry.observeRenderedScreen("session-agent", PROMPT)
+    time.advance(WAITING_CONFIRMATION_MS)
+    expect(registry.get("session-agent")).toMatchObject({
+      state: "waiting",
+      waitingReason: "turn-complete",
+    })
+  })
+})

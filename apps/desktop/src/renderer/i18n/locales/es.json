@@ -1636,5 +1636,9 @@
   "Settings > General can restart them.": "Puedes reiniciarlas en Ajustes > General.",
   "1 run keeps going on the older version": "1 ejecución sigue en la versión anterior",
   "{count} runs keep going on the older version": "{count} ejecuciones siguen en la versión anterior",
-  "This run keeps going on the older version until it finishes.": "Esta ejecución sigue en la versión anterior hasta que termine."
+  "This run keeps going on the older version until it finishes.": "Esta ejecución sigue en la versión anterior hasta que termine.",
+  "Prompts in the chat view": "Solicitudes en la vista de chat",
+  "Where an agent's permission requests, questions and plans show when its session is shown as a chat.": "Dónde se muestran las solicitudes de permiso, las preguntas y los planes de un agente cuando su sesión se muestra como chat.",
+  "Cards in the chat": "Tarjetas en el chat",
+  "Bar above the input box": "Barra sobre el cuadro de entrada"
 }

@@ -32,7 +32,19 @@ interface SessionRuntime {
    * again, never the initial prompt: redraws must not turn it into one.
    */
   completedTurn: boolean
+  /**
+   * The agent's hooks reported at least once. Hooks then decide when it
+   * works; the screen still confirms waiting states, as a fallback for a
+   * hook that does not fire (an interrupted turn, a denied permission).
+   */
+  hooks: boolean
 }
+
+/** What one agent hook event says about the session (see `chat/hookEvents.ts`). */
+export type HookState =
+  | { state: "working" }
+  | { state: "waiting"; reason: "permission" | "question" }
+  | { state: "done" }
 
 export interface ActivityRegistryDependencies {
   clock: ActivityClock
@@ -124,6 +136,7 @@ export class ActivityRegistry {
       idleTimer: null,
       lastScreenFingerprint: null,
       completedTurn: false,
+      hooks: false,
     })
     this.publish([{ phase: "acquire", sessionId: input.sessionId, at }])
     return cloneRecord(record)
@@ -143,6 +156,7 @@ export class ActivityRegistry {
       idleTimer: null,
       lastScreenFingerprint: null,
       completedTurn: restored.waitingReason === "turn-complete",
+      hooks: false,
     }
     this.runtime.set(restored.sessionId, runtime)
     if (restored.state === "working") {
@@ -195,6 +209,30 @@ export class ActivityRegistry {
     const classification = classifyRenderedAgentScreen(screen)
     this.applyClassification(record, classification)
     return classification
+  }
+
+  /**
+   * Apply an agent hook event: working, waiting on a permission or question,
+   * or done with its turn. Applied at once, without the screen's two-second
+   * confirmation.
+   */
+  observeHook(sessionId: string, hook: HookState): AgentActivityRecord | null {
+    const record = this.sessions.get(sessionId)
+    if (!record || record.state === "exited") return record ? cloneRecord(record) : null
+    const runtime = this.requireRuntime(sessionId)
+    runtime.hooks = true
+    this.cancelWaitingCandidate(runtime)
+    this.cancelIdleTimer(runtime)
+    const at = this.clock.now()
+    if (hook.state === "working") {
+      record.turnArmed = true
+      this.transitionToWorking(record, at)
+    } else if (hook.state === "waiting") {
+      this.confirmWaiting(record, hook.reason, at)
+    } else {
+      this.confirmWaiting(record, "turn-complete", at)
+    }
+    return cloneRecord(record)
   }
 
   processExited(sessionId: string, exitDescription: string | null): AgentActivityRecord | null {
@@ -272,6 +310,9 @@ export class ActivityRegistry {
     }
 
     this.cancelWaitingCandidate(runtime)
+    // With hooks, output on the screen does not mean a new turn (a redraw after
+    // the turn ended would look like work): hooks and user input decide.
+    if (runtime.hooks) return
     if (
       classification.kind === "agent-output" &&
       classification.fingerprint !== runtime.lastScreenFingerprint

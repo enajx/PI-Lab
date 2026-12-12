@@ -1,0 +1,90 @@
+import { cn } from "@pi-lab/ui"
+import { MessageSquare, TerminalSquare } from "lucide-react"
+import { useState } from "react"
+import { useTranslate } from "../i18n/language"
+import { readSessionView, writeSessionView } from "../preferences/preferences"
+import { Terminal } from "../Terminal"
+import type { PiLabTrpcClient } from "../trpc/client"
+import { useServerCapability } from "../trpc/serverCapabilities"
+import { ChatView } from "./ChatView"
+
+interface AgentSessionViewProps {
+  client: PiLabTrpcClient
+  sessionId: string
+  visible: boolean
+}
+
+/**
+ * An agent session's pane with a toggle between its terminal and a chat
+ * view of the same session. The terminal stays mounted while the chat shows
+ * (it only stops receiving output), so switching back shows the live session.
+ */
+export function AgentSessionView({ client, sessionId, visible }: AgentSessionViewProps) {
+  const t = useTranslate()
+  const chatAvailable = useServerCapability("chat-view")
+  const [view, setView] = useState(() => readSessionView(sessionId))
+  const shown = chatAvailable ? view : "terminal"
+  const choose = (next: "terminal" | "chat"): void => {
+    writeSessionView(sessionId, next)
+    setView(next)
+  }
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {chatAvailable ? (
+        <div className="flex h-7 shrink-0 items-center justify-end gap-0.5 border-border border-b px-2">
+          <ViewButton
+            testId="session-view-terminal"
+            active={shown === "terminal"}
+            onClick={() => choose("terminal")}
+            label={t("Terminal")}
+            icon={<TerminalSquare className="size-3.5" />}
+          />
+          <ViewButton
+            testId="session-view-chat"
+            active={shown === "chat"}
+            onClick={() => choose("chat")}
+            label={t("Chat")}
+            icon={<MessageSquare className="size-3.5" />}
+          />
+        </div>
+      ) : null}
+      <div className={cn("min-h-0 flex-1 flex-col", shown === "terminal" ? "flex" : "hidden")}>
+        <Terminal
+          client={client}
+          inputKind="agent"
+          sessionId={sessionId}
+          visible={visible && shown === "terminal"}
+        />
+      </div>
+      {shown === "chat" ? (
+        <ChatView client={client} sessionId={sessionId} visible={visible} />
+      ) : null}
+    </div>
+  )
+}
+
+function ViewButton(props: {
+  testId: string
+  active: boolean
+  onClick: () => void
+  label: string
+  icon: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={props.testId}
+      aria-pressed={props.active}
+      onClick={props.onClick}
+      className={cn(
+        "flex items-center gap-1 rounded px-1.5 py-0.5 text-xs",
+        props.active
+          ? "bg-muted text-foreground"
+          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+      )}
+    >
+      {props.icon}
+      {props.label}
+    </button>
+  )
+}

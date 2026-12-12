@@ -16,6 +16,7 @@ import {
   runNonInteractiveProcess,
 } from "../automations/nonInteractiveRunner"
 import type { CaffeineControllerPort } from "../caffeine"
+import type { ChatService } from "../chat/chatService"
 import { livePyToolsExec, type PyToolsExec } from "../diagnostics"
 import type { DictationService } from "../dictation/service"
 import type { PiLabChannel } from "../identity/channel"
@@ -103,6 +104,8 @@ export interface AppContext {
   notifications: NotificationBrokers
   activityStatus: Pick<ActivityStatusFeed, "subscribe" | "projectsChanged">
   activityMonitor: ActivityMonitorPort
+  /** Chat views of terminal agent sessions; absent in router tests that do not need them. */
+  chat?: ChatService
   notificationService: NotificationSink
   caffeine: CaffeineControllerPort
   thumbnailImageProcessor: ThumbnailImageProcessor

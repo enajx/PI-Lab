@@ -1636,5 +1636,9 @@
   "Settings > General can restart them.": "설정 > 일반에서 다시 시작할 수 있습니다.",
   "1 run keeps going on the older version": "실행 1개가 이전 버전에서 계속됩니다",
   "{count} runs keep going on the older version": "실행 {count}개가 이전 버전에서 계속됩니다",
-  "This run keeps going on the older version until it finishes.": "이 실행은 끝날 때까지 이전 버전에서 계속됩니다."
+  "This run keeps going on the older version until it finishes.": "이 실행은 끝날 때까지 이전 버전에서 계속됩니다.",
+  "Prompts in the chat view": "채팅 보기의 요청",
+  "Where an agent's permission requests, questions and plans show when its session is shown as a chat.": "세션을 채팅으로 볼 때 에이전트의 권한 요청, 질문, 계획이 표시되는 위치입니다.",
+  "Cards in the chat": "채팅 안의 카드",
+  "Bar above the input box": "입력란 위의 막대"
 }

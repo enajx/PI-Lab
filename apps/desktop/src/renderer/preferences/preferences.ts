@@ -841,6 +841,24 @@ export const useLocalEcho = (): [LocalEchoPreference, (next: LocalEchoPreference
   return [toLocalEcho(stored), setStored]
 }
 
+// --- Chat view of agent sessions -------------------------------------------------
+/** Where a chat view shows what the agent asks: cards in the chat, or a bar above the input box. */
+export type ChatPromptStyle = "cards" | "bar"
+const CHAT_PROMPT_STYLE_KEY = "pi-lab.chat.promptStyle"
+
+export const useChatPromptStyle = (): [ChatPromptStyle, (next: ChatPromptStyle) => void] => {
+  const [stored, setStored] = useStringPref(CHAT_PROMPT_STYLE_KEY, "cards")
+  return [stored === "bar" ? "bar" : "cards", setStored]
+}
+
+/** Each agent session's view (terminal or chat), for this app run. */
+const sessionViews = new Map<string, "terminal" | "chat">()
+export const readSessionView = (sessionId: string): "terminal" | "chat" =>
+  sessionViews.get(sessionId) ?? "terminal"
+export const writeSessionView = (sessionId: string, view: "terminal" | "chat"): void => {
+  sessionViews.set(sessionId, view)
+}
+
 const composeKey = (sessionId: string): string => `pi-lab.terminal.compose.${sessionId}`
 
 /** The user's compose-line choice for one terminal session, or null when never chosen. */

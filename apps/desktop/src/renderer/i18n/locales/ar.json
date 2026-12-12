@@ -1636,5 +1636,9 @@
   "Settings > General can restart them.": "يمكن إعادة تشغيلها من الإعدادات > عام.",
   "1 run keeps going on the older version": "تشغيل واحد يستمر على الإصدار الأقدم",
   "{count} runs keep going on the older version": "{count} عمليات تشغيل تستمر على الإصدار الأقدم",
-  "This run keeps going on the older version until it finishes.": "يستمر هذا التشغيل على الإصدار الأقدم حتى ينتهي."
+  "This run keeps going on the older version until it finishes.": "يستمر هذا التشغيل على الإصدار الأقدم حتى ينتهي.",
+  "Prompts in the chat view": "الطلبات في عرض المحادثة",
+  "Where an agent's permission requests, questions and plans show when its session is shown as a chat.": "أين تظهر طلبات الإذن والأسئلة والخطط من الوكيل عندما تُعرض جلسته كمحادثة.",
+  "Cards in the chat": "بطاقات في المحادثة",
+  "Bar above the input box": "شريط فوق مربع الإدخال"
 }

@@ -1,0 +1,351 @@
+import { cn } from "@pi-lab/ui"
+import { ChevronDown, ChevronRight } from "lucide-react"
+import { type KeyboardEvent, useEffect, useRef, useState } from "react"
+import type { ChatItem, ChatPrompt, ChatView as ChatViewModel } from "../../shared/clientApi"
+import { useTranslate } from "../i18n/language"
+import { useChatPromptStyle } from "../preferences/preferences"
+import { Markdown } from "../routes/_shell/projects/components/RightSidebar/components/Markdown"
+import type { PiLabTrpcClient } from "../trpc/client"
+import { startOnce } from "../trpc/launch"
+import { buttonAction, type PromptButton, promptButtons, workDuration } from "./promptButtons"
+
+/** This document's id toward the server's terminals, for menu choices sent from chats. */
+const CLIENT_ID = crypto.randomUUID()
+
+interface ChatViewProps {
+  client: PiLabTrpcClient
+  sessionId: string
+  /** Whether the view is on screen; a hidden view does not follow the session. */
+  visible: boolean
+}
+
+/**
+ * A chat view of a terminal agent session (see `main/chat/chatService.ts`).
+ * The agent keeps running in its terminal: the view shows its transcript
+ * (messages, replies in full, its work as one collapsed line per stretch),
+ * what it asks (a card in the chat or a bar above the input box, chosen in
+ * Settings > Terminal), and sends what the user types, and the answers, into
+ * the same terminal.
+ */
+export function ChatView({ client, sessionId, visible }: ChatViewProps) {
+  const t = useTranslate()
+  const [view, setView] = useState<ChatViewModel | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [promptStyle] = useChatPromptStyle()
+  const scroller = useRef<HTMLDivElement | null>(null)
+  const pinnedToBottom = useRef(true)
+
+  useEffect(() => {
+    if (!visible) return
+    const subscription = client.chat.view.subscribe(
+      { sessionId },
+      {
+        onData: (next) => setView(next),
+        onError: (cause) => setError(String(cause)),
+      },
+    )
+    return () => subscription.unsubscribe()
+  }, [client, sessionId, visible])
+
+  // Follow new items while the user has not scrolled up.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs after each new view.
+  useEffect(() => {
+    const element = scroller.current
+    if (element && pinnedToBottom.current) element.scrollTop = element.scrollHeight
+  }, [view])
+
+  const send = async (text: string): Promise<boolean> => {
+    setError(null)
+    const result = await startOnce((messageId) =>
+      client.chat.send.mutate({ sessionId, messageId, text }),
+    ).catch((cause: unknown) => {
+      setError(String(cause))
+      return null
+    })
+    if (result?.status === "draft") {
+      setError(
+        t(
+          "The terminal has text you typed there and did not send. Send or clear it in the terminal view first.",
+        ),
+      )
+      return false
+    }
+    return result !== null
+  }
+
+  const answer = async (prompt: ChatPrompt, button: PromptButton, text: string | null) => {
+    setError(null)
+    const result = await startOnce((messageId) =>
+      client.terminal.chooseOption.mutate({
+        sessionId,
+        messageId,
+        clientId: CLIENT_ID,
+        menuId: prompt.menu.id,
+        action: buttonAction(button, text),
+      }),
+    ).catch((cause: unknown) => {
+      setError(String(cause))
+      return null
+    })
+    if (result?.status === "menu-changed") {
+      setError(t("The agent's menu changed before your answer arrived. Nothing was sent."))
+    }
+  }
+
+  if (view !== null && !view.supported) {
+    return (
+      <div data-testid="chat-view" className="p-4 text-muted-foreground text-sm">
+        {t("This agent has no chat view. Use the terminal view.")}
+      </div>
+    )
+  }
+  const prompt = view?.prompt ?? null
+  const lastWork = view?.items.findLast((item) => item.kind === "work")
+  return (
+    <div data-testid="chat-view" className="flex min-h-0 flex-1 flex-col bg-background">
+      <div
+        ref={scroller}
+        onScroll={(event) => {
+          const element = event.currentTarget
+          pinnedToBottom.current =
+            element.scrollHeight - element.scrollTop - element.clientHeight < 40
+        }}
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-3"
+      >
+        <div className="mx-auto flex max-w-3xl flex-col gap-3">
+          {view === null ? (
+            <p className="text-muted-foreground text-sm">{t("Loading the conversation…")}</p>
+          ) : view.items.length === 0 ? (
+            <p className="text-muted-foreground text-sm">{t("No messages yet.")}</p>
+          ) : null}
+          {view?.items.map((item) => (
+            <ChatItemRow
+              key={item.id}
+              item={item}
+              running={item === lastWork && item === view.items.at(-1) && view.state === "working"}
+            />
+          ))}
+          {prompt && promptStyle === "cards" ? (
+            <PromptPanel
+              testId="chat-prompt-card"
+              prompt={prompt}
+              onAnswer={(button, text) => void answer(prompt, button, text)}
+              className="rounded-md border border-border bg-muted/30 p-3"
+            />
+          ) : null}
+        </div>
+      </div>
+      {prompt && promptStyle === "bar" ? (
+        <PromptPanel
+          testId="chat-prompt-bar"
+          prompt={prompt}
+          onAnswer={(button, text) => void answer(prompt, button, text)}
+          className="border-border border-t bg-muted/30 px-4 py-2"
+        />
+      ) : null}
+      <ChatInput
+        state={view?.state ?? null}
+        error={error}
+        send={send}
+        disabled={view?.state === "exited"}
+      />
+    </div>
+  )
+}
+
+function ChatItemRow({ item, running }: { item: ChatItem; running: boolean }) {
+  const t = useTranslate()
+  const [open, setOpen] = useState(false)
+  if (item.kind === "user") {
+    return (
+      <div
+        data-testid="chat-user"
+        className="cursor-text select-text self-end whitespace-pre-wrap rounded-md bg-muted px-3 py-2 text-foreground text-sm"
+      >
+        {item.text}
+      </div>
+    )
+  }
+  if (item.kind === "assistant") {
+    return (
+      <div data-testid="chat-assistant">
+        <Markdown content={item.text} />
+      </div>
+    )
+  }
+  const length = workDuration(item.endedAt - item.startedAt)
+  return (
+    <div data-testid="chat-work" className="text-muted-foreground text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex items-center gap-1 hover:text-foreground"
+      >
+        {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+        {running ? t("Working…") : `${t("Worked for")} ${length}`}
+      </button>
+      {open ? (
+        <ul className="mt-1 ml-4 flex flex-col gap-1 border-border border-l pl-3">
+          {item.steps.map((step) =>
+            step.kind === "thinking" ? (
+              <li key={step.id} className="cursor-text select-text whitespace-pre-wrap italic">
+                {step.text}
+              </li>
+            ) : (
+              <li key={step.id} className="cursor-text select-text">
+                <span className={cn("font-mono", step.failed && "text-destructive")}>
+                  {step.summary}
+                </span>
+                {step.result ? (
+                  <pre className="mt-0.5 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted/40 px-2 py-1 font-mono">
+                    {step.result}
+                  </pre>
+                ) : null}
+              </li>
+            ),
+          )}
+        </ul>
+      ) : null}
+    </div>
+  )
+}
+
+/** A prompt's question and answer buttons, as a card or as the bar above the input box. */
+function PromptPanel({
+  prompt,
+  onAnswer,
+  className,
+  testId,
+}: {
+  prompt: ChatPrompt
+  onAnswer: (button: PromptButton, text: string | null) => void
+  className: string
+  testId: string
+}) {
+  const t = useTranslate()
+  const [typing, setTyping] = useState<PromptButton | null>(null)
+  const [text, setText] = useState("")
+  const buttons = promptButtons(prompt)
+  return (
+    <div data-testid={testId} data-prompt-kind={prompt.kind} className={className}>
+      <p className="font-medium text-foreground text-sm">{t(prompt.title)}</p>
+      {prompt.detail ? (
+        prompt.kind === "plan" ? (
+          <div className="mt-2 max-h-64 overflow-y-auto">
+            <Markdown content={prompt.detail} />
+          </div>
+        ) : (
+          <pre className="mt-1 cursor-text select-text whitespace-pre-wrap font-mono text-muted-foreground text-xs">
+            {prompt.detail}
+          </pre>
+        )
+      ) : null}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {buttons.map((button) => (
+          <button
+            key={button.option}
+            type="button"
+            onClick={() => (button.needsText ? setTyping(button) : onAnswer(button, null))}
+            className={cn(
+              "rounded-md border px-2.5 py-1 text-xs",
+              button.primary
+                ? "border-foreground/30 bg-foreground text-background hover:bg-foreground/90"
+                : "border-border bg-background text-foreground hover:bg-muted",
+            )}
+          >
+            {t(button.label)}
+          </button>
+        ))}
+      </div>
+      {typing ? (
+        <form
+          className="mt-2 flex gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (text.trim().length === 0) return
+            onAnswer(typing, text)
+            setTyping(null)
+            setText("")
+          }}
+        >
+          <input
+            // biome-ignore lint/a11y/noAutofocus: the user just asked to type this answer.
+            autoFocus
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder={typing.label}
+            className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm outline-none"
+          />
+          <button
+            type="submit"
+            className="rounded-md border border-border px-2.5 py-1 text-xs hover:bg-muted"
+          >
+            {t("Send")}
+          </button>
+        </form>
+      ) : null}
+    </div>
+  )
+}
+
+const STATE_LABELS: Record<ChatViewModel["state"], string> = {
+  working: "Working",
+  waiting: "Waiting for you",
+  done: "Done",
+  exited: "The agent has exited",
+}
+
+function ChatInput({
+  state,
+  error,
+  send,
+  disabled,
+}: {
+  state: ChatViewModel["state"] | null
+  error: string | null
+  send: (text: string) => Promise<boolean>
+  disabled: boolean
+}) {
+  const t = useTranslate()
+  const [text, setText] = useState("")
+  const [sending, setSending] = useState(false)
+  const submit = async (): Promise<void> => {
+    const message = text.trim()
+    if (message.length === 0 || sending) return
+    setSending(true)
+    const sent = await send(message)
+    setSending(false)
+    if (sent) setText("")
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    void submit()
+  }
+  return (
+    <div className="border-border border-t px-4 py-2">
+      <div className="mx-auto flex max-w-3xl flex-col gap-1">
+        <textarea
+          data-testid="chat-input"
+          value={text}
+          disabled={disabled}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={onKeyDown}
+          rows={2}
+          placeholder={t("Message the agent (Enter sends, Shift+Enter adds a line)")}
+          className="w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-foreground text-sm outline-none focus:border-foreground/40"
+        />
+        <div className="flex items-center justify-between gap-2 text-muted-foreground text-xs">
+          <span data-testid="chat-state">{state ? t(STATE_LABELS[state]) : ""}</span>
+          {sending ? <span>{t("Sending…")}</span> : null}
+        </div>
+        {error ? (
+          <p data-testid="chat-error" className="text-destructive text-xs">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  )
+}
