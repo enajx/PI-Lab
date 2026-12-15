@@ -1022,6 +1022,7 @@ export function ScienceAnalysis({
           width={row.width}
           openSession={sessionRequest}
           onSessionOpened={clearSessionRequest}
+          taskTab={null}
         />
       </div>
 

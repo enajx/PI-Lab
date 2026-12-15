@@ -217,96 +217,196 @@ test("Tasks reads and surgically updates the project's TODO Markdown", async () 
   await expect(window.getByText("Write the report")).toBeVisible()
 })
 
-/** Open the Tasks tab and the TODO view of the "Run benchmark" task. */
-async function openBenchmarkTodo(window: Awaited<ReturnType<ElectronApplication["firstWindow"]>>) {
+type Window = Awaited<ReturnType<ElectronApplication["firstWindow"]>>
+
+/** Where the TODO view opens: a tab in the Tasks right panel, or a pop-up. */
+type TodoViewMode = "panel" | "popup"
+
+/** Open the Tasks tab and show the board. */
+async function openTasks(window: Window) {
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
   await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
   await expect(window.getByTestId("tasks-heading-board")).toBeVisible({ timeout: 30_000 })
+}
+
+/**
+ * Open the Tasks tab and the TODO view of the "Run benchmark" task, in `mode`
+ * (switched with the view's own button when it is not the default side panel).
+ */
+async function openBenchmarkTodo(window: Window, mode: TodoViewMode) {
+  await openTasks(window)
   const card = window.getByTestId("task-card").filter({ hasText: "Run benchmark" })
   // The priority shows as a flag on the card.
   await expect(card.getByRole("img", { name: "Priority: High" })).toBeVisible()
   await card.click()
-  await expect(window.getByTestId("todo-view")).toBeVisible()
+  await expect(window.getByTestId("panel-todo").getByTestId("todo-view")).toBeVisible()
+  if (mode === "popup") {
+    await window.getByTestId("todo-view").getByRole("button", { name: "Open as pop-up" }).click()
+    await expect(window.getByTestId("todo-popup").getByTestId("todo-view")).toBeVisible()
+  }
 }
 
-test("Clicking a task opens its TODO view, which writes edits and attachments to the Markdown", async () => {
+test("A clicked task opens in the right panel, and its view switches to a pop-up and back", async () => {
   const window = await app.firstWindow()
-  await openBenchmarkTodo(window)
-  const view = window.getByTestId("todo-view")
-  await expect(view.getByLabel("Title")).toHaveValue("Run benchmark")
-  await expect(view.getByRole("combobox", { name: "Priority" })).toHaveValue("high")
+  await openTasks(window)
+  const board = window.getByTestId("tasks-heading-board")
+  const panelTodo = window.getByTestId("panel-todo")
 
-  // The right panel shows this TODO's branch: RQ1 → RQ1.1 → this TODO.
-  const branch = view.getByTestId("todo-research-branch")
-  await expect(branch).toContainText("RQ1")
-  await expect(branch).toContainText("Does a longer warmup help small models?")
-  await expect(branch).toContainText("RQ1.1")
-  await expect(branch).toContainText("Does warmup reduce loss spikes?")
+  // (a) The task opens in the Tasks right panel (with All projects chosen, in
+  // place of the Sessions card); the board stays visible.
+  await window.getByTestId("task-card").filter({ hasText: "Run benchmark" }).click()
+  await expect(panelTodo.getByLabel("Title")).toHaveValue("Run benchmark")
+  await expect(board).toBeVisible()
 
-  // Viewing never rewrites the file.
-  expect(await readFile(join(repoDir, "TODO.md"), "utf8")).toContain(
-    "- [~] Run benchmark #priority/high #label/ml #owner/alex #rq/RQ1.1\n",
-  )
-
-  // Editing the title writes it to TODO.md.
-  await view.getByLabel("Title").fill("Run the benchmark")
-  await view.getByLabel("Title").press("Enter")
-  await expect
-    .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
-    .toMatch(
-      /- \[~\] Run the benchmark #id\/\w+ #status\/wip #priority\/high #label\/ml #owner\/alex #rq\/RQ1\.1/,
-    )
-
-  // Attaching a file copies it into md/attachments and embeds it in the details.
-  await view.getByRole("button", { name: "Add link or file" }).click()
-  await window.getByRole("button", { name: "Choose file…" }).click()
-  await expect
-    .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
-    .toContain("  ![figure.png](md/attachments/figure.png)")
-  expect((await stat(join(repoDir, "md", "attachments", "figure.png"))).size).toBe(
-    Buffer.from(ONE_PIXEL_PNG, "base64").length,
-  )
-  const artifact = view.getByTestId("todo-artifact")
-  await expect(artifact).toHaveAttribute("data-kind", "image")
-  await expect(artifact.getByRole("img")).toHaveAttribute("src", /^data:image\/png;base64,/)
-
-  // Back returns to the board.
-  await view.getByRole("button", { name: "Back to tasks" }).click()
-  await expect(window.getByTestId("tasks-heading-board")).toBeVisible()
-})
-
-test("Build starts the chosen agent in a new worktree and marks the task WIP for that agent", async () => {
-  const window = await app.firstWindow()
-  await openBenchmarkTodo(window)
-  await window.getByTestId("todo-view").getByRole("button", { name: "Build" }).click()
-  // The test-mode stand-in agent, so no real agent CLI starts.
-  await window.getByLabel("Build agent").selectOption({ label: "Test Echo" })
-  await window.getByLabel("New git worktree").check()
-  await window.getByRole("button", { name: "Start" }).click()
-  await expect
-    .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
-    .toMatch(
-      /- \[~\] Run benchmark #id\/\w+ #status\/wip #priority\/high #label\/ml #owner\/test-echo #rq\/RQ1\.1/,
-    )
-  // The session opens in the project workspace.
-  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
-  await expect(
-    window.getByTestId("central-tab-select").filter({ hasText: "Run benchmark" }),
-  ).toBeVisible({ timeout: 30_000 })
-
-  // A second Build opens its session too, now that the project workspace has saved tabs.
-  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  // (b) Another task shows in the same tab.
   await window.getByTestId("task-card").filter({ hasText: "Parse human Markdown" }).click()
-  await window.getByTestId("todo-view").getByRole("button", { name: "Build" }).click()
-  await window.getByLabel("Build agent").selectOption({ label: "Test Echo" })
-  await window.getByLabel("Main checkout").check()
-  await window.getByRole("button", { name: "Start" }).click()
-  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
-  await expect(
-    window.getByTestId("central-tab-select").filter({ hasText: "Parse human Markdown" }),
-  ).toBeVisible({ timeout: 30_000 })
+  await expect(panelTodo.getByLabel("Title")).toHaveValue("Parse human Markdown")
+  await expect(window.getByTestId("todo-view")).toHaveCount(1)
+
+  // (c) The view's button opens it as a pop-up over the board.
+  await panelTodo.getByRole("button", { name: "Open as pop-up" }).click()
+  const popup = window.getByTestId("todo-popup")
+  await expect(popup.getByLabel("Title")).toHaveValue("Parse human Markdown")
+  await expect(panelTodo).toHaveCount(0)
+
+  // (e) Escape closes the pop-up; the board is where it was.
+  await window.keyboard.press("Escape")
+  await expect(popup).toHaveCount(0)
+  await expect(board).toBeVisible()
+
+  // (c) The choice is kept: the next task opens as a pop-up too, and ✕ closes it.
+  await window.getByTestId("task-card").filter({ hasText: "Run benchmark" }).click()
+  await expect(popup.getByLabel("Title")).toHaveValue("Run benchmark")
+  await popup.getByRole("button", { name: "Close task" }).click()
+  await expect(popup).toHaveCount(0)
+
+  // (d) Settings > Tasks shows the same choice, and changing it there is used next.
+  await window.getByTestId("nav-settings").click()
+  await window.getByTestId("settings-nav-tasks").click()
+  const setting = window.getByLabel("Open tasks in")
+  await expect(setting).toHaveValue("popup")
+  await setting.selectOption("panel")
+  await window.getByRole("button", { name: "Back" }).click()
+  await expect(board).toBeVisible({ timeout: 30_000 })
+  await window.getByTestId("task-card").filter({ hasText: "Run benchmark" }).click()
+  await expect(panelTodo.getByLabel("Title")).toHaveValue("Run benchmark")
+
+  // (c) Back to a pop-up from the panel, and back to the panel from the pop-up.
+  await panelTodo.getByRole("button", { name: "Open as pop-up" }).click()
+  await popup.getByRole("button", { name: "Open in side panel" }).click()
+  await expect(popup).toHaveCount(0)
+  await expect(panelTodo.getByLabel("Title")).toHaveValue("Run benchmark")
+
+  // ✕ in the panel closes the task.
+  await panelTodo.getByRole("button", { name: "Close task" }).click()
+  await expect(panelTodo).toHaveCount(0)
+  await expect(board).toBeVisible()
+
+  // With a project chosen, the task is a tab after Sessions, and its tab's ✕ closes it.
+  await window.getByTestId("tasks-project-select").click()
+  await window.getByRole("listbox", { name: "Project filter" }).getByRole("option").nth(1).click()
+  await window.getByTestId("task-card").filter({ hasText: "Run benchmark" }).click()
+  const tab = window.getByTestId("panel-tab-todo")
+  await expect(tab).toHaveAttribute("data-active", "true")
+  await expect(tab).toHaveText("Run benchmark")
+  await expect(panelTodo.getByLabel("Title")).toHaveValue("Run benchmark")
+  await expect(window.getByTestId("panel-tab-sessions")).toBeVisible()
+  await window.getByTestId("panel-tab-close-todo").click()
+  await expect(tab).toHaveCount(0)
+  await expect(window.getByTestId("panel-tab-sessions")).toHaveAttribute("data-active", "true")
 })
+
+for (const mode of ["panel", "popup"] as const) {
+  test(`The TODO view (${mode}) writes edits, attachments and a heading move to the Markdown`, async () => {
+    const window = await app.firstWindow()
+    await openBenchmarkTodo(window, mode)
+    const view = window.getByTestId("todo-view")
+    await expect(view.getByLabel("Title")).toHaveValue("Run benchmark")
+    await expect(view.getByRole("combobox", { name: "Priority" })).toHaveValue("high")
+
+    // The right panel shows this TODO's branch: RQ1 → RQ1.1 → this TODO.
+    const branch = view.getByTestId("todo-research-branch")
+    await expect(branch).toContainText("RQ1")
+    await expect(branch).toContainText("Does a longer warmup help small models?")
+    await expect(branch).toContainText("RQ1.1")
+    await expect(branch).toContainText("Does warmup reduce loss spikes?")
+
+    // Viewing never rewrites the file.
+    expect(await readFile(join(repoDir, "TODO.md"), "utf8")).toContain(
+      "- [~] Run benchmark #priority/high #label/ml #owner/alex #rq/RQ1.1\n",
+    )
+
+    // Editing the title writes it to TODO.md.
+    await view.getByLabel("Title").fill("Run the benchmark")
+    await view.getByLabel("Title").press("Enter")
+    await expect
+      .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
+      .toMatch(
+        /- \[~\] Run the benchmark #id\/\w+ #status\/wip #priority\/high #label\/ml #owner\/alex #rq\/RQ1\.1/,
+      )
+
+    // Attaching a file copies it into md/attachments and embeds it in the details.
+    await view.getByRole("button", { name: "Add link or file" }).click()
+    await window.getByRole("button", { name: "Choose file…" }).click()
+    await expect
+      .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
+      .toContain("  ![figure.png](md/attachments/figure.png)")
+    expect((await stat(join(repoDir, "md", "attachments", "figure.png"))).size).toBe(
+      Buffer.from(ONE_PIXEL_PNG, "base64").length,
+    )
+    const artifact = view.getByTestId("todo-artifact")
+    await expect(artifact).toHaveAttribute("data-kind", "image")
+    await expect(artifact.getByRole("img")).toHaveAttribute("src", /^data:image\/png;base64,/)
+
+    // Choosing another heading moves the task block there.
+    await view
+      .getByRole("combobox", { name: "Heading" })
+      .selectOption({ label: "TODO / Implementation" })
+    await expect
+      .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
+      .toMatch(/## Implementation\n[\s\S]*Run the benchmark[\s\S]*## Experiments/)
+
+    // Close returns to the board.
+    await view.getByRole("button", { name: "Close task" }).click()
+    await expect(view).toHaveCount(0)
+    await expect(window.getByTestId("tasks-heading-board")).toBeVisible()
+  })
+}
+
+for (const mode of ["panel", "popup"] as const) {
+  test(`Build (${mode}) starts the chosen agent in a new worktree and marks the task WIP for that agent`, async () => {
+    const window = await app.firstWindow()
+    await openBenchmarkTodo(window, mode)
+    await window.getByTestId("todo-view").getByRole("button", { name: "Build" }).click()
+    // The test-mode stand-in agent, so no real agent CLI starts.
+    await window.getByLabel("Build agent").selectOption({ label: "Test Echo" })
+    await window.getByLabel("New git worktree").check()
+    await window.getByRole("button", { name: "Start" }).click()
+    await expect
+      .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
+      .toMatch(
+        /- \[~\] Run benchmark #id\/\w+ #status\/wip #priority\/high #label\/ml #owner\/test-echo #rq\/RQ1\.1/,
+      )
+    // The session opens in the project workspace.
+    await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
+    await expect(
+      window.getByTestId("central-tab-select").filter({ hasText: "Run benchmark" }),
+    ).toBeVisible({ timeout: 30_000 })
+
+    // A second Build opens its session too, now that the project workspace has saved tabs.
+    await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+    await window.getByTestId("task-card").filter({ hasText: "Parse human Markdown" }).click()
+    await window.getByTestId("todo-view").getByRole("button", { name: "Build" }).click()
+    await window.getByLabel("Build agent").selectOption({ label: "Test Echo" })
+    await window.getByLabel("Main checkout").check()
+    await window.getByRole("button", { name: "Start" }).click()
+    await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
+    await expect(
+      window.getByTestId("central-tab-select").filter({ hasText: "Parse human Markdown" }),
+    ).toBeVisible({ timeout: 30_000 })
+  })
+}
 
 test("When Build fails to start, the task's status and owner are put back and the error shows", async () => {
   const window = await app.firstWindow()

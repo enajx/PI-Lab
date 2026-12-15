@@ -138,6 +138,11 @@ export interface EditorSettings {
   /** How `#priority/` values in TODO Markdown map to the four priority levels. */
   taskPriorityFormat: TaskPriorityFormat
   /**
+   * Where a clicked task opens its TODO view in Tasks: a tab in the right panel
+   * ("panel", default) or a pop-up over the board ("popup").
+   */
+  taskViewMode: TaskViewMode
+  /**
    * Where Add Overleaf project clones a paper for an existing project: "ask"
    * each time (default), "project" for `<project>/paper`, or "folder" for
    * `<overleafCloneFolder>/<Overleaf project id>`.
@@ -166,6 +171,9 @@ export interface EditorSettings {
   projectCardButtons?: ProjectCardButton[]
 }
 
+/** Where Tasks opens a clicked task's TODO view: the right panel or a pop-up. */
+export type TaskViewMode = "panel" | "popup"
+
 /** Spec defaults for {@link EditorSettings}. */
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   autosave: false,
@@ -187,6 +195,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   notesFolder: "~/Notes",
   taskAttachmentsFolder: "md/attachments",
   taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
+  taskViewMode: "panel",
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",

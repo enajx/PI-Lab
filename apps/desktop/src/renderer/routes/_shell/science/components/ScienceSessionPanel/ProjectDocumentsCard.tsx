@@ -18,8 +18,8 @@ import {
  * pin button), in the project's main folder. The pinned panels are the project's own
  * list, shared with the project view. `onCollapse` is the sidebar's collapse button,
  * or null for none (the panel has its collapse button elsewhere). Files the Files tab
- * opens go to `onOpenFile`. `leadingTab` is a tab shown first (the Sessions tab of
- * Analysis and Tasks), or null. `tabVisibility` is the view's choice of shown tabs
+ * opens go to `onOpenFile`. `leadingTabs` are tabs shown first (the Sessions tab of
+ * Analysis and Tasks, and the open task in Tasks). `tabVisibility` is the view's choice of shown tabs
  * (Analysis and Tasks), or null to show them all. The parent keys it by project.
  */
 export function ProjectDocumentsCard({
@@ -28,7 +28,7 @@ export function ProjectDocumentsCard({
   onActiveIdChange,
   onCollapse,
   onOpenFile,
-  leadingTab,
+  leadingTabs,
   tabVisibility,
   settingsMenu,
 }: {
@@ -37,7 +37,7 @@ export function ProjectDocumentsCard({
   onActiveIdChange: (id: string) => void
   onCollapse: (() => void) | null
   onOpenFile: (relPath: string) => void
-  leadingTab: RightSidebarLeadingTab | null
+  leadingTabs: RightSidebarLeadingTab[]
   tabVisibility: RightSidebarTabVisibility | null
   /** Shown in place of the header's View options menu, or null for that menu. */
   settingsMenu: ReactNode | null
@@ -98,7 +98,7 @@ export function ProjectDocumentsCard({
       onUnpinFile={(relPath) => setPinnedPanels((prev) => prev.filter((path) => path !== relPath))}
       gitAvailable={capabilities.data?.git === true}
       filesPanelOpen={false}
-      leadingTab={leadingTab}
+      leadingTabs={leadingTabs}
       tabVisibility={tabVisibility}
       settingsMenu={settingsMenu ?? undefined}
     />

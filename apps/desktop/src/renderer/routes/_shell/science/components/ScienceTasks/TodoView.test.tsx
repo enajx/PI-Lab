@@ -124,7 +124,7 @@ beforeEach(() => {
 })
 afterEach(() => cleanup())
 
-test("clicking a task opens the TODO view, and Back returns to the board", async () => {
+test("clicking a task opens the TODO view in the right panel next to the board, and Close closes it", async () => {
   renderTasks(task({ details: "Use a log scale." }), {})
   const view = await openTask()
   expect((within(view).getByLabelText("Title") as HTMLInputElement).value).toBe(
@@ -133,8 +133,43 @@ test("clicking a task opens the TODO view, and Back returns to the board", async
   expect((within(view).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(
     "Use a log scale.",
   )
-  fireEvent.click(within(view).getByRole("button", { name: "Back to tasks" }))
+  // The view is the panel's task tab; the board stays.
+  expect(screen.getByTestId("panel-todo").contains(view)).toBe(true)
+  expect(screen.getByTestId("panel-tab-todo").getAttribute("aria-selected")).toBe("true")
+  expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
+  fireEvent.click(within(view).getByRole("button", { name: "Close task" }))
   expect(screen.queryByTestId("todo-view")).toBeNull()
+  expect(screen.queryByTestId("panel-tab-todo")).toBeNull()
+  expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
+})
+
+test("the view's button saves the pop-up choice, and with it set the task opens in a pop-up that Escape closes", async () => {
+  let mode: "panel" | "popup" = "panel"
+  const updateEditor = vi.fn((patch: { taskViewMode?: "panel" | "popup" }) => {
+    if (patch.taskViewMode) mode = patch.taskViewMode
+    return {}
+  })
+  renderTasks(task({}), {
+    "settings.get": () => ({
+      editor: { ...DEFAULT_EDITOR_SETTINGS, taskViewMode: mode },
+      agents: { defaultAgentId: "claude-code" },
+    }),
+    "settings.updateEditor": updateEditor,
+  })
+  const view = await openTask()
+  fireEvent.click(within(view).getByRole("button", { name: "Open as pop-up" }))
+  await waitFor(() => expect(updateEditor).toHaveBeenCalled())
+  expect(updateEditor.mock.calls[0]?.[0]).toEqual({ taskViewMode: "popup" })
+  const popup = await screen.findByTestId("todo-popup")
+  expect(within(popup).getByTestId("todo-view")).toBeTruthy()
+  expect(screen.queryByTestId("panel-tab-todo")).toBeNull()
+  expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
+
+  // Escape in the title field is the field's own (it puts the saved title back).
+  fireEvent.keyDown(within(popup).getByLabelText("Title"), { key: "Escape" })
+  expect(screen.getByTestId("todo-popup")).toBeTruthy()
+  fireEvent.keyDown(popup, { key: "Escape" })
+  expect(screen.queryByTestId("todo-popup")).toBeNull()
   expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
 })
 
@@ -352,7 +387,7 @@ test("when Build fails to start, the task's status and owner are put back and th
   fireEvent.click(within(view).getByRole("button", { name: "Build" }))
   fireEvent.click(screen.getByLabelText("New git worktree"))
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
-  await screen.findByText("Could not create the worktree")
+  await within(view).findByText("Could not create the worktree")
   await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
   expect(update.mock.calls[0]?.[0]).toMatchObject({ status: "wip", owner: "claude-code" })
   expect(update.mock.calls[1]?.[0]).toMatchObject({
@@ -376,7 +411,7 @@ test("a refused title save keeps the typed text in the field and shows the error
   fireEvent.change(title, { target: { value: "Sweep rates" } })
   fireEvent.blur(title)
   await waitFor(() => expect(update).toHaveBeenCalled())
-  await screen.findByText("TODO Markdown changed since it was loaded")
+  await within(view).findByText("TODO Markdown changed since it was loaded")
   expect((within(view).getByLabelText("Title") as HTMLInputElement).value).toBe("Sweep rates")
   warn.mockRestore()
 })
@@ -392,7 +427,7 @@ test("a refused description save keeps the typed text", async () => {
   fireEvent.change(description, { target: { value: "New text." } })
   fireEvent.blur(description)
   await waitFor(() => expect(update).toHaveBeenCalled())
-  await screen.findByText("TODO Markdown changed since it was loaded")
+  await within(view).findByText("TODO Markdown changed since it was loaded")
   expect((within(view).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(
     "New text.",
   )
@@ -460,7 +495,7 @@ test("a description changed in the file during an edit is not overwritten withou
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
   fireEvent.blur(description)
-  await screen.findByText(/changed in the TODO file while you were editing/)
+  await within(view).findByText(/changed in the TODO file while you were editing/)
   expect(update).not.toHaveBeenCalled()
   expect((within(view).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(
     "Old. Mine.",
@@ -506,5 +541,5 @@ test("a failed file pick shows its error in the view", async () => {
   const view = await openTask()
   fireEvent.click(within(view).getByRole("button", { name: "Add link or file" }))
   fireEvent.click(screen.getByRole("button", { name: "Choose file…" }))
-  await screen.findByText("The file picker could not open")
+  await within(view).findByText("The file picker could not open")
 })

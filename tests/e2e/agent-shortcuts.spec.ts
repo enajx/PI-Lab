@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -12,6 +12,7 @@ import {
   type Page,
   test,
 } from "./fixtures/playwright"
+import { connectServer } from "./fixtures/serverClient"
 
 /**
  * Whole-app E2E for the Dashboard and waiting-agent shortcuts. It launches the real
@@ -23,6 +24,7 @@ import {
 const execFileAsync = promisify(execFile)
 const HERE = dirname(fileURLToPath(import.meta.url))
 const DESKTOP_DIR = join(HERE, "..", "..", "apps", "desktop")
+const STAND_IN_SCRIPT = join(HERE, "fixtures", "chatStandIn.cjs")
 const MAIN_ENTRY = join(DESKTOP_DIR, "out", "main", "index.js")
 const ELECTRON_PATH = createRequire(join(DESKTOP_DIR, "package.json"))("electron") as string
 
@@ -55,8 +57,23 @@ test.beforeEach(async () => {
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: repo,
+      CLAUDE_CONFIG_DIR: join(dataDir, "claude-config"),
     },
   })
+  // Pin Claude Code to the stand-in, so "New agent" never starts the real CLI.
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  const standIn = join(dataDir, "stand-in")
+  await writeFile(
+    standIn,
+    `#!/bin/sh\nexec '${process.execPath}' '${STAND_IN_SCRIPT}' claude "$@"\n`,
+  )
+  await chmod(standIn, 0o755)
+  const pinned = connectServer(dataDir)
+  await pinned.client.settings.updateAgents.mutate({
+    executableOverrides: { "claude-code": standIn },
+  })
+  pinned.close()
 })
 
 test.afterEach(async () => {

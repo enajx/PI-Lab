@@ -47,6 +47,7 @@ import type {
 import {
   DIARY_TAB_ID,
   FILES_TAB_ID,
+  type RightSidebarLeadingTab,
   type RightSidebarTabVisibility,
 } from "../../../projects/components/RightSidebar"
 import { ProjectDocumentsCard } from "./ProjectDocumentsCard"
@@ -397,6 +398,11 @@ interface ScienceSessionPanelProps {
   openSession: ScienceSessionRequest | null
   /** Called once `openSession` is open, so the caller can clear it. */
   onSessionOpened: () => void
+  /**
+   * A closable tab after Sessions (the open task in Tasks), or null. With no
+   * project chosen its content takes the place of the Sessions card.
+   */
+  taskTab: RightSidebarLeadingTab | null
 }
 
 /**
@@ -422,6 +428,7 @@ export function ScienceSessionPanel({
   width,
   openSession,
   onSessionOpened,
+  taskTab,
 }: ScienceSessionPanelProps) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -493,29 +500,43 @@ export function ScienceSessionPanel({
               />
             ) : null
           }
-          leadingTab={{
-            id: SESSIONS_TAB_ID,
-            label: t("Sessions"),
-            description: t("This project's agent and terminal sessions."),
-            content: (
-              <ProjectSessions
-                view={view}
-                project={project}
-                hidden={!sessionsShown}
-                onExpand={expand}
-                onShowSessions={showSessions}
-                openSession={request?.projectId === project.id ? request : null}
-                onSessionOpened={requestOpened}
-              />
-            ),
-          }}
+          leadingTabs={[
+            {
+              id: SESSIONS_TAB_ID,
+              label: t("Sessions"),
+              description: t("This project's agent and terminal sessions."),
+              content: (
+                <ProjectSessions
+                  view={view}
+                  project={project}
+                  hidden={!sessionsShown}
+                  onExpand={expand}
+                  onShowSessions={showSessions}
+                  openSession={request?.projectId === project.id ? request : null}
+                  onSessionOpened={requestOpened}
+                />
+              ),
+              onClose: null,
+            },
+            ...(taskTab ? [taskTab] : []),
+          ]}
         />
       ) : (
-        <NoProjectSessions
-          collapsed={collapsed}
-          onCollapse={() => setCollapsed(true)}
-          onExpand={expand}
-        />
+        <>
+          <NoProjectSessions
+            collapsed={collapsed || taskTab !== null}
+            onCollapse={() => setCollapsed(true)}
+            onExpand={expand}
+          />
+          {taskTab && !collapsed ? (
+            <div
+              data-testid={`panel-${taskTab.id}`}
+              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
+            >
+              {taskTab.content}
+            </div>
+          ) : null}
+        </>
       )}
     </aside>
   )

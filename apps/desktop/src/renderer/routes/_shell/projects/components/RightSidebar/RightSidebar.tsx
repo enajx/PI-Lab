@@ -252,16 +252,19 @@ function buildPanelTabs(options: {
 }
 
 /**
- * A tab a view adds before the built-in tabs (Sessions in Analysis and Tasks). It is
- * not reordered or saved in the tab order, and its content stays mounted (hidden)
- * while another tab shows, so its sessions keep running. `label` and `description`
- * are already translated.
+ * A tab a view adds before the built-in tabs (Sessions in Analysis and Tasks, and
+ * the open task in Tasks). It is not reordered or saved in the tab order, and its
+ * content stays mounted (hidden) while another tab shows, so its sessions keep
+ * running. `label` and `description` are already translated. A tab with `onClose`
+ * has a close button, is always shown and is left out of the pin menu.
  */
 export interface RightSidebarLeadingTab {
   id: string
   label: string
   description: string
   content: ReactNode
+  /** Close the tab, or null for a tab that cannot be closed. */
+  onClose: (() => void) | null
 }
 
 /**
@@ -328,7 +331,7 @@ export function RightSidebar({
   editorTabs,
   settingsMenu,
   filesPanelOpen,
-  leadingTab,
+  leadingTabs,
   tabVisibility,
 }: {
   projectId: string
@@ -358,8 +361,8 @@ export function RightSidebar({
   settingsMenu?: ReactNode
   /** Whether this project's left Files column is open; Files then leaves this sidebar. */
   filesPanelOpen: boolean
-  /** A tab shown first, whose content stays mounted; the project view leaves it out. */
-  leadingTab?: RightSidebarLeadingTab | null
+  /** Tabs shown first, whose content stays mounted; the project view has none. */
+  leadingTabs: RightSidebarLeadingTab[]
   /** The view's choice of shown tabs, or null to show every tab (the project view). */
   tabVisibility: RightSidebarTabVisibility | null
 }) {
@@ -390,7 +393,9 @@ export function RightSidebar({
   })
   const isShown = (id: string) => tabVisibility === null || tabVisibility.shown(id)
   const shownTabs = tabs.filter((tab) => isShown(tab.id))
-  const leadingShown = leadingTab != null && isShown(leadingTab.id)
+  // A closable leading tab is always shown; the others follow the view's choice.
+  const leadingShown = (tab: RightSidebarLeadingTab) => tab.onClose !== null || isShown(tab.id)
+  const shownLeading = leadingTabs.filter(leadingShown)
   const tabIds = shownTabs.map((tab) => tab.id)
   const moveTab = (moved: string, target: string, after: boolean) =>
     setTabOrder(movedTabOrder(tabOrder, tabIds, moved, target, after))
@@ -467,11 +472,13 @@ export function RightSidebar({
   // The selected tab can vanish (Files toggled to the left, Code changes hidden, a
   // pinned panel unpinned) or be unset in controlled mode, so fall back to Files, or to
   // the first tab when Files is in the left column, whenever the stored id no longer resolves.
-  // While the leading tab is selected no built-in tab is.
-  // The leading tab is also selected when it is the only tab shown.
-  const leadingActive =
-    leadingTab != null && (activeId === leadingTab.id || (leadingShown && shownTabs.length === 0))
-  const active = leadingActive
+  // While a leading tab is selected no built-in tab is.
+  // The first leading tab is also selected when only leading tabs are shown.
+  const activeLeading =
+    shownLeading.find((tab) => tab.id === activeId) ??
+    (shownTabs.length === 0 ? shownLeading[0] : undefined) ??
+    null
+  const active = activeLeading
     ? null
     : (shownTabs.find((tab) => tab.id === activeId) ??
       shownTabs.find((tab) => tab.id === FILES_TAB_ID) ??
@@ -487,9 +494,10 @@ export function RightSidebar({
 
   // The pin menu lists every tab. Hiding the selected tab selects the first other
   // shown tab; the last shown tab cannot be hidden.
-  const menuTabIds = [...(leadingTab ? [leadingTab.id] : []), ...tabs.map((tab) => tab.id)]
+  const menuLeading = leadingTabs.filter((tab) => tab.onClose === null)
+  const menuTabIds = [...menuLeading.map((tab) => tab.id), ...tabs.map((tab) => tab.id)]
   const shownIds = menuTabIds.filter(isShown)
-  const selectedId = leadingActive && leadingTab ? leadingTab.id : active?.id
+  const selectedId = activeLeading ? activeLeading.id : active?.id
   const toggleTab = (id: string) => {
     if (tabVisibility === null) return
     if (!isShown(id)) {
@@ -505,7 +513,7 @@ export function RightSidebar({
     tabVisibility === null
       ? []
       : [
-          ...(leadingTab ? [{ id: leadingTab.id, label: leadingTab.label }] : []),
+          ...menuLeading.map((tab) => ({ id: tab.id, label: tab.label })),
           ...tabs.map((tab) => ({
             id: tab.id,
             label: pinnedRelPath(tab.id) ? tab.label : t(tab.label),
@@ -529,26 +537,49 @@ export function RightSidebar({
           aria-label={t("Project panels")}
           className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
         >
-          {leadingTab && leadingShown ? (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={leadingActive}
-              data-testid={`panel-tab-${leadingTab.id}`}
-              data-active={leadingActive}
-              data-feature-label={leadingTab.label}
-              data-feature-help={leadingTab.description}
-              onClick={() => selectTab(leadingTab.id)}
-              className={cn(
-                "min-w-0 flex-auto truncate rounded-md px-1.5 py-1 text-xs transition-colors",
-                leadingActive
-                  ? "bg-selected text-selected-foreground"
-                  : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-              )}
-            >
-              {leadingTab.label}
-            </button>
-          ) : null}
+          {shownLeading.map((tab) => {
+            const selected = tab.id === activeLeading?.id
+            const tabButton = (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                data-testid={`panel-tab-${tab.id}`}
+                data-active={selected}
+                data-feature-label={tab.label}
+                data-feature-help={tab.description}
+                title={tab.onClose ? tab.label : undefined}
+                onClick={() => selectTab(tab.id)}
+                className={cn(
+                  "min-w-0 flex-auto truncate rounded-md px-1.5 py-1 text-xs transition-colors",
+                  selected
+                    ? "bg-selected text-selected-foreground"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                )}
+              >
+                {tab.label}
+              </button>
+            )
+            const close = tab.onClose
+            if (close === null) return tabButton
+            return (
+              // A closable tab keeps room for a few letters of its label and its close button.
+              <span key={tab.id} className="flex min-w-20 flex-1 items-center rounded-md">
+                {tabButton}
+                <button
+                  type="button"
+                  data-testid={`panel-tab-close-${tab.id}`}
+                  aria-label={`${t("Close ")}${tab.label}`}
+                  title={t("Close tab")}
+                  onClick={close}
+                  className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <X className="size-3" aria-hidden />
+                </button>
+              </span>
+            )
+          })}
           {shownTabs.map((tab) => {
             const selected = tab.id === active?.id
             const relPath = pinnedRelPath(tab.id)
@@ -659,15 +690,19 @@ export function RightSidebar({
             {setMain.error.message}
           </p>
         ) : null}
-        {leadingTab ? (
-          <div
-            data-testid={`panel-${leadingTab.id}`}
-            hidden={!leadingActive}
-            className={leadingActive ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}
-          >
-            {leadingTab.content}
-          </div>
-        ) : null}
+        {leadingTabs.map((tab) => {
+          const selected = tab.id === activeLeading?.id
+          return (
+            <div
+              key={tab.id}
+              data-testid={`panel-${tab.id}`}
+              hidden={!selected}
+              className={selected ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}
+            >
+              {tab.content}
+            </div>
+          )
+        })}
         {active?.render({
           projectId,
           workspaceId,

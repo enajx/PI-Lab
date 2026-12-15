@@ -39,6 +39,7 @@ const SETTINGS: EditorSettings = {
   notesFolder: "~/Notes",
   taskAttachmentsFolder: "md/attachments",
   taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
+  taskViewMode: "panel",
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",
