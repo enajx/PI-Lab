@@ -24,14 +24,18 @@ const execFileAsync = promisify(execFile)
  * Put a task in review when the newest agent session started for it ends its
  * turn as Done (each new turn-complete wait the activity registry reports
  * while this watch runs), while Settings > Review says agent work needs
- * approval. A wait the session was already in when the watch first saw it (at
- * a server start) is not a new end of turn. A task that is already done or in
- * review is left as it is. Failures are logged. Returns the function that
- * stops watching.
+ * approval. A turn whose last message asks the user something (see
+ * {@link asksUser}) is not finished work; a wait for a permission or an answer
+ * is not a turn-complete wait. A wait the session was already in when the
+ * watch first saw it (at a server start) is not a new end of turn. A task that
+ * is already done or in review is left as it is. Failures are logged. Returns
+ * the function that stops watching.
  */
 export function watchTaskReviews(options: {
   registry: ActivityRegistry
   db: PiLabDatabase
+  /** The agent's last text message (from its transcript), or null when there is none. */
+  lastMessage: (sessionId: string) => Promise<string | null>
   logger: Pick<Console, "warn">
 }): () => void {
   // The last turn-complete wait handled per session.
@@ -49,11 +53,13 @@ export function watchTaskReviews(options: {
       handled.set(record.sessionId, record.waitingEpisode)
       // Already waiting when first seen: the turn ended before this watch ran.
       if (firstSeen) continue
-      void markForReview(options.db, record.sessionId).catch((error: unknown) => {
-        options.logger.warn(
-          `[pi-lab] task of agent session ${record.sessionId} not put in review: ${String(error)}`,
-        )
-      })
+      void markForReview(options.db, options.lastMessage, record.sessionId).catch(
+        (error: unknown) => {
+          options.logger.warn(
+            `[pi-lab] task of agent session ${record.sessionId} not put in review: ${String(error)}`,
+          )
+        },
+      )
     }
   })
 }
@@ -61,10 +67,27 @@ export function watchTaskReviews(options: {
 /** Attempts at writing `#status/review` when another write changed the TODO file meanwhile. */
 const REVIEW_WRITE_ATTEMPTS = 3
 
-async function markForReview(db: PiLabDatabase, sessionId: string): Promise<void> {
+/**
+ * Whether an agent's message asks the user something: its last line ends with
+ * a question mark (Markdown marks and quotes after it aside), or it has the
+ * "NEED FROM YOU" marker.
+ */
+export function asksUser(message: string): boolean {
+  if (/NEED FROM YOU/i.test(message)) return true
+  const lastLine = message.trim().split("\n").at(-1) ?? ""
+  return /\?[\s*_`'"»”)\]]*$/.test(lastLine)
+}
+
+async function markForReview(
+  db: PiLabDatabase,
+  lastMessage: (sessionId: string) => Promise<string | null>,
+  sessionId: string,
+): Promise<void> {
   const row = db.select().from(agentSessions).where(eq(agentSessions.sessionId, sessionId)).get()
   if (!row?.taskId || !row.taskRelPath) return
   if (getSettingsOrDefaults(db).editor.reviewApprover === "none") return
+  const message = await lastMessage(sessionId)
+  if (message !== null && asksUser(message)) return
   // An older session of the task (a newer one was started since) leaves it alone.
   const newest = listTaskSessions(db).find(
     (entry) =>

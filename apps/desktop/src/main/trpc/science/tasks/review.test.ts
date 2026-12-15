@@ -31,12 +31,21 @@ beforeEach(async () => {
   ])
   const project = await h.caller.projects.open({ path: h.repoDir })
   projectId = project.id
-  stopWatch = watchTaskReviews({
+  lastMessage = "Plotted the loss curves in loss.png."
+  stopWatch = watch()
+})
+
+/** The agent's last text message, as the chat view reads it from its transcript. */
+let lastMessage: string | null
+
+function watch(): () => void {
+  return watchTaskReviews({
     registry: h.activityRegistry,
     db: h.db,
+    lastMessage: async () => lastMessage,
     logger: { warn: (message) => console.warn(message) },
   })
-})
+}
 
 afterEach(async () => {
   stopWatch()
@@ -86,12 +95,36 @@ describe("waiting for review", () => {
     // The user sends the work back without a note to the agent, then the server restarts.
     await writeFile(join(h.repoDir, "TODO.md"), TODO)
     stopWatch()
-    stopWatch = watchTaskReviews({
-      registry: h.activityRegistry,
-      db: h.db,
-      logger: { warn: (message) => console.warn(message) },
-    })
+    stopWatch = watch()
     h.activityRegistry.observeHook(sessionId, { state: "done" })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(await todoText()).toBe(TODO)
+  })
+
+  test("a turn that ends with the agent asking a question leaves the task as it is", async () => {
+    lastMessage = "I found two datasets.\n\nShould I use the **larger one**?"
+    const sessionId = await startOnTask()
+    endTurn(sessionId)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(await todoText()).toBe(TODO)
+
+    lastMessage = "Blocked.\n\n> 🟡 NEED FROM YOU — the cluster account name."
+    endTurn(sessionId)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(await todoText()).toBe(TODO)
+
+    // The next turn ends with a plain summary: now the task waits for review.
+    lastMessage = "Used the larger dataset; the plot is in loss.png."
+    endTurn(sessionId)
+    await poll(todoText, /#status\/review/)
+  })
+
+  test("an agent waiting for permission or an answer leaves the task as it is", async () => {
+    const sessionId = await startOnTask()
+    h.activityRegistry.observeHook(sessionId, { state: "working" })
+    h.activityRegistry.observeHook(sessionId, { state: "waiting", reason: "permission" })
+    h.activityRegistry.observeHook(sessionId, { state: "working" })
+    h.activityRegistry.observeHook(sessionId, { state: "waiting", reason: "question" })
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(await todoText()).toBe(TODO)
   })

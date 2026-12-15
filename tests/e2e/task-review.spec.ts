@@ -111,10 +111,22 @@ test("An agent's finished turn puts its task in review; the review shows its wor
       timeout: 30_000,
     })
 
-    // The agent's work: a figure, then a turn that ends with its Stop hook.
-    await writeFile(join(repoDir, "loss.png"), "png")
+    // A turn that ends with the agent asking a question is not finished work.
     await central.getByTestId("session-view-chat").click()
     const input = central.getByTestId("chat-input")
+    await input.fill("Should I use a log scale?")
+    await input.press("Enter")
+    await expect(central.getByTestId("chat-assistant").last()).toHaveText(
+      "Echo: Should I use a log scale?",
+      { timeout: 30_000 },
+    )
+    await new Promise((resolve) => setTimeout(resolve, 2_000))
+    expect(await readFile(todo, "utf8")).toMatch(
+      /- \[~\] Plot the loss curves #id\/\w+ #status\/wip #owner\/claude-code #rq\/RQ1\n/,
+    )
+
+    // The agent's work: a figure, then a turn that ends with its Stop hook.
+    await writeFile(join(repoDir, "loss.png"), "png")
     await input.fill("hello")
     await input.press("Enter")
     await expect(central.getByTestId("chat-assistant").last()).toHaveText(
