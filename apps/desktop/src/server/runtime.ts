@@ -6,6 +6,7 @@ import {
   agentSessions,
   automationRuns,
   automations,
+  getAgentSettingsOrDefaults,
   getSettingsOrDefaults,
   projects,
   projectWorkflowRuns,
@@ -36,6 +37,7 @@ import { trayProjectSnapshot } from "../main/background/projectSnapshot"
 import { CaffeineController } from "../main/caffeine"
 import { agyHomeDir } from "../main/chat/agyHooks"
 import { ChatService } from "../main/chat/chatService"
+import { opencodeDatabasePath } from "../main/chat/opencodeTranscript"
 import { getDb, initDatabase } from "../main/db/db"
 import { DICTATION_MODELS, type DictationModel, withTestPins } from "../main/dictation/catalog"
 import { resolveWhisperServer, WhisperServerEngine } from "../main/dictation/engine"
@@ -49,8 +51,14 @@ import { createNotificationBrokers } from "../main/notifications"
 import { livePythonProbe, liveQuickPythonRuntimeResolver } from "../main/python"
 import { liveStandalonePythonDiscoverer } from "../main/python/standaloneInterpreters"
 import { QuickPythonRunner } from "../main/quickEdit/pythonRun"
-import { isTestMode, rendererDevServerUrl, skillsHomeDirOverride } from "../main/runtime/env"
-import { testSetupProbe } from "../main/setup/testProbe"
+import {
+  isTestMode,
+  rendererDevServerUrl,
+  skillsHomeDirOverride,
+  testInstallCommand,
+  testStandInDir,
+} from "../main/runtime/env"
+import { createTestSetupProbe } from "../main/setup/testProbe"
 import { busyTerminals } from "../main/terminal/busyTerminals"
 import { readDaemonFingerprint } from "../main/terminal/daemonFingerprint"
 import { daemonInstance } from "../main/terminal/daemonInstance"
@@ -139,7 +147,7 @@ export class ServerRuntime {
     rendererDevServerUrl ? new URL(rendererDevServerUrl).origin : null,
     async () => clientOnly("Opening a notebook in the browser"),
   )
-  private readonly agentCatalog = buildAgentCatalog(isTestMode)
+  private readonly agentCatalog = buildAgentCatalog(isTestMode, testInstallCommand)
   private readonly notificationBrokers = createNotificationBrokers()
   readonly notifications: NotificationFeed
   readonly activityRegistry = new ActivityRegistry({
@@ -235,6 +243,13 @@ export class ServerRuntime {
       claudeConfigDir: async () =>
         (await DEFAULT_AGENT_LAUNCH_ENVIRONMENT()).CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
       agyHomeDir: async () => agyHomeDir(await DEFAULT_AGENT_LAUNCH_ENVIRONMENT()),
+      opencodeDatabase: async () => {
+        const configured = getAgentSettingsOrDefaults(getDb()).executableOverrides.opencode?.trim()
+        const candidate = configured || "opencode"
+        const executable = await DEFAULT_AGENT_EXECUTABLE_RESOLVER(candidate)
+        if (!executable) throw new Error(`OpenCode is not available at ${candidate}`)
+        return opencodeDatabasePath(executable, await DEFAULT_AGENT_LAUNCH_ENVIRONMENT())
+      },
       logger: { warn: (message) => console.warn(message) },
     })
     this.chat.start()
@@ -658,7 +673,7 @@ export class ServerRuntime {
         return REFRESH_AGENT_LAUNCH_ENVIRONMENT()
       },
       runNonInteractiveProcess: this.managedProcesses.run,
-      setupProbe: isTestMode ? testSetupProbe : DEFAULT_SETUP_PROBE,
+      setupProbe: isTestMode ? createTestSetupProbe(testStandInDir) : DEFAULT_SETUP_PROBE,
       credentialCipher: this.secrets,
       sshExec: DEFAULT_SSH_EXEC,
       httpFetch: DEFAULT_HTTP_FETCH,

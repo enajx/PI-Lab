@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import {
@@ -10,11 +9,17 @@ import {
   workspaces,
 } from "@pi-lab/local-db"
 import type { DaemonApi } from "@pi-lab/pty-daemon"
-import { buildLaunchArgv, getAgent, launchesWithConversationId } from "@pi-lab/shared"
+import {
+  buildLaunchArgv,
+  getAgent,
+  launchesWithConversationId,
+  newConversationId,
+} from "@pi-lab/shared"
 import { and, eq, isNull, or } from "drizzle-orm"
 import type { z } from "zod"
 import type { restoredSessionSchema } from "../../../shared/clientApi"
 import { claudeConversationExists, recordLaunch } from "../../agents/conversations"
+import { opencodeDatabasePath, opencodeSessionExists } from "../../chat/opencodeTranscript"
 import { isGitRepo } from "../../git"
 import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
@@ -153,6 +158,24 @@ export function restartAgentRecorded(ctx: AppContext, row: AgentSession): Promis
   })
 }
 
+/**
+ * True when the agent saved conversation `id`: Claude Code's conversation file
+ * (`<id>.jsonl` in a folder under `<CLAUDE_CONFIG_DIR or ~/.claude>/projects`), or the session
+ * in OpenCode's database. OpenCode's `--session` is the same flag either way;
+ * this only tells resumed from fresh.
+ */
+async function conversationSaved(
+  agentId: string,
+  id: string,
+  command: string,
+  environment: Record<string, string>,
+): Promise<boolean> {
+  if (agentId === "opencode") {
+    return opencodeSessionExists(await opencodeDatabasePath(command, environment), id)
+  }
+  return claudeConversationExists(environment.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), id)
+}
+
 async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
   // Never a second process: this session, or another of its conversation, may
   // still run in a daemon the reconcile did not see (an older one).
@@ -174,13 +197,10 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
   const launchEnvironment = await ctx.getAgentLaunchEnvironment()
   const conversation = launchesWithConversationId(agent.id)
     ? row.conversationId &&
-      claudeConversationExists(
-        launchEnvironment.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
-        row.conversationId,
-      )
+      (await conversationSaved(agent.id, row.conversationId, command, launchEnvironment))
       ? { id: row.conversationId, resume: true }
       : // Nothing was saved (nothing typed): a fresh start keeps the same id.
-        { id: row.conversationId ?? randomUUID(), resume: false }
+        { id: row.conversationId ?? newConversationId(agent.id), resume: false }
     : null
 
   // Launches of one project run one after another, so the guard covers only the

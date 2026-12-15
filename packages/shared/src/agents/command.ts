@@ -1,3 +1,4 @@
+import { codexProviderArgs } from "../providers/catalog"
 import type { TerminalAgent } from "./catalog"
 
 /** Provider CLI effort names; the selected model may support only a subset. */
@@ -5,10 +6,16 @@ export const AGENT_EFFORT_LEVELS: Readonly<Record<string, readonly string[]>> = 
   codex: ["low", "medium", "high", "xhigh", "max", "ultra"],
   "claude-code": ["low", "medium", "high", "xhigh", "max", "ultracode"],
   gemini: ["low", "medium", "high", "xhigh", "max"],
+  // OpenCode has no effort setting PI Lab passes.
+  opencode: [],
 }
 
-/** How a launched agent signs in: the CLI's own login, the API key saved in PI Lab, or the key in the user's shell. */
-export type AgentAuthMethod = "subscription" | "api-key" | "shell-key"
+/**
+ * How a launched agent signs in: the CLI's own login, the API key saved in PI
+ * Lab, the key in the user's shell, or (Claude Code and Codex) another
+ * provider's model with a key saved in PI Lab.
+ */
+export type AgentAuthMethod = "subscription" | "api-key" | "shell-key" | "other-provider"
 
 export interface LaunchOptions {
   /** Extra arguments appended after the agent's default args. */
@@ -19,6 +26,9 @@ export interface LaunchOptions {
   extraDirs?: string[]
   /** "api-key" makes the agent use the saved key; the key itself goes in the environment. */
   authMethod?: AgentAuthMethod
+  /** With "other-provider": the provider preset id, and for "custom" its address. */
+  provider?: string
+  providerUrl?: string
   /** Folder the agent runs in; agy is told to trust it so it does not stop on a trust prompt. */
   workingDir?: string
   /**
@@ -31,12 +41,23 @@ export interface LaunchOptions {
 /**
  * True for agents PI Lab can give a conversation id at launch, so the same
  * conversation can be resumed after its process is gone. Claude Code takes
- * `--session-id <uuid>` and `--resume <uuid>`. Codex and Gemini (agy) can resume
- * a conversation by id, but start a new one with an id only they choose, which
- * PI Lab cannot read without hooks; they start fresh instead.
+ * `--session-id <uuid>` and `--resume <uuid>`; OpenCode takes `--session <id>`
+ * for both (it creates the session when it does not exist). Codex and Gemini
+ * (agy) can resume a conversation by id, but start a new one with an id only
+ * they choose, which PI Lab cannot read without hooks; they start fresh instead.
  */
 export function launchesWithConversationId(agentId: string): boolean {
-  return agentId === "claude-code"
+  return agentId === "claude-code" || agentId === "opencode"
+}
+
+/**
+ * A new conversation id for an agent that takes one at launch: OpenCode
+ * accepts only ids that start with `ses` (checked with OpenCode 2.5.1), Claude
+ * Code takes a UUID.
+ */
+export function newConversationId(agentId: string): string {
+  const uuid = globalThis.crypto.randomUUID()
+  return agentId === "opencode" ? `ses_${uuid.replaceAll("-", "")}` : uuid
 }
 
 /**
@@ -73,6 +94,14 @@ export function buildLaunchArgv(agent: TerminalAgent, options: LaunchOptions = {
 /** The provider's model and effort flags, shared by interactive and one-shot launches. */
 function launchDefaultsArgv(agent: TerminalAgent, options: LaunchOptions): string[] {
   const defaults: string[] = []
+  if (agent.id === "codex" && options.authMethod === "other-provider") {
+    defaults.push(
+      ...codexProviderArgs({
+        ...(options.provider !== undefined ? { provider: options.provider } : {}),
+        ...(options.providerUrl !== undefined ? { providerUrl: options.providerUrl } : {}),
+      }),
+    )
+  }
   if (agent.id === "codex" || agent.id === "claude-code" || agent.id === "gemini") {
     if (options.model) defaults.push("--model", options.model)
     if (options.effort) {
@@ -85,7 +114,8 @@ function launchDefaultsArgv(agent: TerminalAgent, options: LaunchOptions): strin
   }
   if (options.conversation && launchesWithConversationId(agent.id)) {
     const { id, resume } = options.conversation
-    defaults.push(resume ? "--resume" : "--session-id", id)
+    if (agent.id === "opencode") defaults.push("--session", id)
+    else defaults.push(resume ? "--resume" : "--session-id", id)
   }
   if (agent.id === "gemini") {
     // Session-only agy settings (`--settings`), so the user's settings.json is
@@ -107,6 +137,14 @@ function launchDefaultsArgv(agent: TerminalAgent, options: LaunchOptions): strin
   return defaults
 }
 
+/** Agents whose one-shot runs PI Lab knows how to start (see {@link buildNonInteractiveLaunchArgv}). */
+const ONE_SHOT_AGENTS = new Set(["claude-code", "codex", "opencode"])
+
+/** True when the agent can run a one-shot workflow or planning run. */
+export function supportsOneShot(agent: TerminalAgent): boolean {
+  return ONE_SHOT_AGENTS.has(agent.id) || Boolean(agent.oneShotArgs)
+}
+
 /**
  * Build the argv for a one-shot workflow run. The prompt is always one argv
  * element and callers spawn the returned command without a shell.
@@ -125,6 +163,10 @@ export function buildNonInteractiveLaunchArgv(
   if (agent.id === "claude-code") {
     // `--dangerously-skip-permissions` rides `defaultArgs` (valid before `-p`).
     return [agent.command, ...(agent.defaultArgs ?? []), ...defaults, "-p", prompt]
+  }
+  if (agent.id === "opencode") {
+    // `run` takes the same private-server and auto-approve flags as the TUI.
+    return [agent.command, "run", ...(agent.defaultArgs ?? []), ...defaults, prompt]
   }
   if (agent.id === "codex") {
     return [

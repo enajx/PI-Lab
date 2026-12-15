@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import {
   type AgentSessionOrigin,
@@ -16,6 +15,7 @@ import {
   DEFAULT_AGENT_ID,
   getAgent,
   launchesWithConversationId,
+  newConversationId,
 } from "@pi-lab/shared"
 import { writeTextFile } from "@pi-lab/workspace-fs"
 import { TRPCError } from "@trpc/server"
@@ -249,7 +249,7 @@ export async function startAgentSession(
   const promptArgs = input.prompt?.trim() ? [input.prompt] : []
   const { agentSettings, command, auth } = await agentLaunchSetup(ctx, agent)
   // The agent's own conversation id, known from the start so it can be resumed.
-  const conversationId = launchesWithConversationId(agent.id) ? randomUUID() : null
+  const conversationId = launchesWithConversationId(agent.id) ? newConversationId(agent.id) : null
 
   return withAgentLaunchGuard({
     projectId: project.id,

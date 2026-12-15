@@ -22,7 +22,7 @@ import {
   PROJECT_CARD_BUTTONS,
   REVIEW_APPROVERS,
 } from "@pi-lab/local-db/editor-settings"
-import { AGENT_EFFORT_LEVELS } from "@pi-lab/shared"
+import { AGENT_EFFORT_LEVELS, getProviderPreset } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
@@ -176,7 +176,12 @@ const generalPatch = z.object({
 const launchDefault = z.object({
   model: z.string().trim().max(256).optional(),
   effort: z.string().optional(),
-  authMethod: z.enum(["subscription", "api-key", "shell-key"]).optional(),
+  authMethod: z.enum(["subscription", "api-key", "shell-key", "other-provider"]).optional(),
+  provider: z
+    .string()
+    .refine((id) => getProviderPreset(id) !== undefined, "Unknown provider")
+    .optional(),
+  providerUrl: z.string().trim().max(2048).optional(),
   shellKeyWarningDismissed: z.boolean().optional(),
 })
 const launchDefaults = z.record(z.string(), launchDefault).superRefine((defaults, ctx) => {

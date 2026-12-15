@@ -158,8 +158,8 @@ describe("FirstRunSetup", () => {
       "setup.zotero": () => new Promise((resolve) => (resolveZotero = resolve)),
     })
 
-    // Three agent cards (Claude Code, Codex, Gemini) + GitHub + Zotero.
-    expect((await screen.findAllByText("Checking…")).length).toBe(5)
+    // Four agent cards (Claude Code, Codex, Gemini, OpenCode) + GitHub + Zotero.
+    expect((await screen.findAllByText("Checking…")).length).toBe(6)
     expect(screen.queryByText("Not detected")).toBeNull()
     expect(screen.queryByText("Detected")).toBeNull()
     expect(screen.queryByText("Not found")).toBeNull()
@@ -366,5 +366,357 @@ describe("FirstRunSetup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
     await waitFor(() => expect(completed).toEqual([{ sound: "success" }]))
     await waitFor(() => expect(setup.onClose).toHaveBeenCalledOnce())
+  })
+})
+
+describe("OpenCode in the setup wizard", () => {
+  const withOpencode = (state: "missing" | "unauthenticated") => ({
+    "setup.harnesses": () => ({
+      harnesses: [
+        ...ENVIRONMENT.harnesses,
+        { id: "opencode", label: "OpenCode", executable: "opencode", state },
+      ],
+      apiConfigured: { ...ENVIRONMENT.apiConfigured, opencode: false },
+    }),
+  })
+
+  test("shows how to install OpenCode when it is missing", async () => {
+    renderSetup(withOpencode("missing"))
+    const help = await screen.findByTestId("setup-install-opencode")
+    expect(help.textContent).toContain("npm install -g @opencode/cli")
+    expect(help.textContent).toContain("brew install anomalyco/tap/opencode-v2")
+  })
+
+  test("Provider: pick a provider, save its key, then pick a model from the provider's list", async () => {
+    let launchDefaults: Record<string, Record<string, unknown>> = {}
+    const updateAgents = vi.fn((input: unknown) => {
+      const patch = input as { launchDefaults?: Record<string, Record<string, unknown>> }
+      for (const [id, values] of Object.entries(patch.launchDefaults ?? {})) {
+        launchDefaults = { ...launchDefaults, [id]: { ...launchDefaults[id], ...values } }
+      }
+      return input
+    })
+    const saveKey = vi.fn((_input: unknown) => ({ configured: true }))
+    let keySaved = false
+    renderSetup({
+      ...withOpencode("unauthenticated"),
+      "settings.get": () => ({ agents: { setupCompleted: false, launchDefaults } }),
+      "settings.updateAgents": updateAgents,
+      "providers.keys": () => ({ openrouter: keySaved }),
+      "providers.saveKey": (input) => {
+        keySaved = true
+        return saveKey(input)
+      },
+      "providers.models": () => ["alpha/coder", "recursive/flint-v1.1:free"],
+    })
+    fireEvent.click(await screen.findByTestId("setup-auth-opencode-api-key"))
+    await waitFor(() =>
+      expect(updateAgents).toHaveBeenCalledWith({
+        // A model saved for another choice would not fit this one: it is cleared.
+        launchDefaults: { opencode: { authMethod: "api-key", model: "" } },
+      }),
+    )
+    fireEvent.change(await screen.findByLabelText("OpenCode provider"), {
+      target: { value: "openrouter" },
+    })
+    await waitFor(() =>
+      expect(updateAgents).toHaveBeenCalledWith({
+        launchDefaults: { opencode: { provider: "openrouter", model: "" } },
+      }),
+    )
+    fireEvent.change(await screen.findByLabelText("OpenRouter API key"), {
+      target: { value: "test-key" },
+    })
+    fireEvent.click(screen.getByTestId("provider-key-save-opencode"))
+    await waitFor(() =>
+      expect(saveKey).toHaveBeenCalledWith({
+        providerId: "openrouter",
+        providerUrl: "",
+        apiKey: "test-key",
+      }),
+    )
+    const model = await screen.findByLabelText<HTMLInputElement>("OpenCode model")
+    await waitFor(() => {
+      const list = document.getElementById(model.getAttribute("list") ?? "")
+      expect(
+        Array.from(list?.querySelectorAll("option") ?? []).map((option) => option.value),
+      ).toEqual(["alpha/coder", "recursive/flint-v1.1:free"])
+    })
+    fireEvent.change(model, { target: { value: "recursive/flint-v1.1:free" } })
+    fireEvent.blur(model)
+    await waitFor(() =>
+      expect(updateAgents).toHaveBeenCalledWith({
+        launchDefaults: { opencode: { model: "recursive/flint-v1.1:free" } },
+      }),
+    )
+  })
+})
+
+describe("Other provider for Claude Code and Codex in the setup wizard", () => {
+  test("a 4th sign-in choice with the presets each agent can use; a saved key can be removed; a Custom key belongs to its address", async () => {
+    let launchDefaults: Record<string, Record<string, unknown>> = {}
+    const updateAgents = vi.fn((input: unknown) => {
+      const patch = input as { launchDefaults?: Record<string, Record<string, unknown>> }
+      for (const [id, values] of Object.entries(patch.launchDefaults ?? {})) {
+        launchDefaults = { ...launchDefaults, [id]: { ...launchDefaults[id], ...values } }
+      }
+      return input
+    })
+    let keys: Record<string, boolean> = { openrouter: true, "custom:https://a.example": true }
+    const removeKey = vi.fn((input: unknown) => {
+      keys = { ...keys, openrouter: false }
+      return input
+    })
+    renderSetup({
+      "settings.get": () => ({ agents: { setupCompleted: false, launchDefaults } }),
+      "settings.updateAgents": updateAgents,
+      "providers.keys": () => keys,
+      "providers.removeKey": removeKey,
+      "providers.models": () => ["recursive/flint-v1.1:free"],
+    })
+    fireEvent.click(await screen.findByTestId("setup-auth-claude-code-other-provider"))
+    await waitFor(() =>
+      expect(updateAgents).toHaveBeenCalledWith({
+        launchDefaults: { "claude-code": { authMethod: "other-provider", model: "" } },
+      }),
+    )
+    const claudeProvider = await screen.findByLabelText<HTMLSelectElement>("Claude Code provider")
+    expect(Array.from(claudeProvider.options).map((option) => option.value)).toEqual([
+      "",
+      "openrouter",
+      "deepseek",
+      "zai",
+      "kimi",
+      "ollama",
+      "custom",
+    ])
+    fireEvent.click(await screen.findByTestId("setup-auth-codex-other-provider"))
+    const codexProvider = await screen.findByLabelText<HTMLSelectElement>("Codex provider")
+    // Z.ai's address has no Responses API, which Codex needs.
+    expect(Array.from(codexProvider.options).map((option) => option.value)).not.toContain("zai")
+
+    fireEvent.change(claudeProvider, { target: { value: "openrouter" } })
+    fireEvent.click(await screen.findByTestId("provider-key-remove-claude-code"))
+    await waitFor(() =>
+      expect(removeKey).toHaveBeenCalledWith({ providerId: "openrouter", providerUrl: "" }),
+    )
+    expect(await screen.findByLabelText("OpenRouter API key")).toBeTruthy()
+
+    fireEvent.change(claudeProvider, { target: { value: "custom" } })
+    const address = await screen.findByLabelText("Claude Code provider address")
+    fireEvent.change(address, { target: { value: "https://a.example" } })
+    fireEvent.blur(address)
+    expect(await screen.findByTestId("provider-key-remove-claude-code")).toBeTruthy()
+    // Another address does not have the first address's key.
+    fireEvent.change(address, { target: { value: "https://b.example" } })
+    fireEvent.blur(address)
+    expect(await screen.findByLabelText("Custom API key")).toBeTruthy()
+    expect(screen.queryByTestId("provider-key-remove-claude-code")).toBeNull()
+  })
+
+  test("a Custom key is saved for the address in the field, even when Save is clicked right after editing it", async () => {
+    const saveKey = vi.fn((input: unknown) => input)
+    renderSetup({
+      "settings.get": () => ({
+        agents: {
+          setupCompleted: false,
+          launchDefaults: {
+            "claude-code": {
+              authMethod: "other-provider",
+              provider: "custom",
+              providerUrl: "https://a.example",
+            },
+          },
+        },
+      }),
+      "providers.keys": () => ({}),
+      "providers.saveKey": saveKey,
+      "providers.models": () => [],
+    })
+    fireEvent.change(await screen.findByLabelText("Custom API key"), {
+      target: { value: "key-for-b" },
+    })
+    fireEvent.change(screen.getByLabelText("Claude Code provider address"), {
+      target: { value: "https://b.example" },
+    })
+    fireEvent.click(screen.getByTestId("provider-key-save-claude-code"))
+    await waitFor(() =>
+      expect(saveKey).toHaveBeenCalledWith({
+        providerId: "custom",
+        providerUrl: "https://b.example",
+        apiKey: "key-for-b",
+      }),
+    )
+  })
+})
+
+// Mocked: the terminal pane is a button that ends the run, so these tests check
+// the wizard's buttons and the result after the run; the PTY itself is covered
+// by the router tests and the end-to-end test (agent-signin.spec.ts).
+vi.mock("../Terminal/Terminal", () => ({
+  Terminal: (props: { sessionId: string; onExit?: (code: number | null) => void }) => (
+    <button type="button" onClick={() => props.onExit?.(0)}>
+      {`end run ${props.sessionId}`}
+    </button>
+  ),
+}))
+
+describe("Sign in and Install in the setup wizard", () => {
+  const harnesses = (states: Record<string, string>) => ({
+    "setup.harnesses": () => ({
+      harnesses: [
+        { id: "claude-code", label: "Claude Code", executable: "claude", state: states.claude },
+        { id: "codex", label: "Codex", executable: "codex", state: states.codex },
+      ],
+      apiConfigured: { "claude-code": false, codex: false },
+    }),
+  })
+
+  test("an agent that needs a sign-in shows Sign in, which runs its login and shows the result", async () => {
+    const runs: unknown[] = []
+    const checks: unknown[] = []
+    renderSetup({
+      ...harnesses({ claude: "unauthenticated", codex: "authenticated" }),
+      "setup.startAgentRun": (input) => {
+        runs.push(input)
+        return { sessionId: "run-1", command: "/usr/local/bin/claude auth login" }
+      },
+      "setup.checkAgent": (input) => {
+        checks.push(input)
+        return {
+          id: "claude-code",
+          label: "Claude Code",
+          executable: "claude",
+          state: "authenticated",
+        }
+      },
+      "terminal.kill": () => ({ ok: true }),
+    })
+    const card = await screen.findByTestId("setup-sign-in-claude-code")
+    expect(screen.getAllByText("Sign in needed").length).toBeGreaterThan(0)
+    expect(screen.queryByTestId("setup-sign-in-codex")).toBeNull()
+    fireEvent.click(card)
+    const dialog = await screen.findByTestId("agent-run-dialog")
+    expect(runs).toEqual([{ agentId: "claude-code", kind: "sign-in" }])
+    await waitFor(() => expect(dialog.textContent).toContain("/usr/local/bin/claude auth login"))
+    fireEvent.click(await screen.findByRole("button", { name: "end run run-1" }))
+    await waitFor(() =>
+      expect(screen.getByTestId("agent-run-result").textContent).toContain(
+        "Signed in to Claude Code.",
+      ),
+    )
+    expect(checks).toEqual([{ agentId: "claude-code", kind: "sign-in" }])
+    fireEvent.click(screen.getByTestId("agent-run-done"))
+    await waitFor(() => expect(screen.queryByTestId("agent-run-dialog")).toBeNull())
+  })
+
+  test("a missing agent explains what it is, shows the official command and offers Install, then Sign in", async () => {
+    const runs: unknown[] = []
+    renderSetup({
+      ...harnesses({ claude: "authenticated", codex: "missing" }),
+      "setup.startAgentRun": (input) => {
+        runs.push(input)
+        return { sessionId: `run-${runs.length}`, command: "install codex" }
+      },
+      "setup.checkAgent": () => ({
+        id: "codex",
+        label: "Codex",
+        executable: "/home/u/.local/bin/codex",
+        state: "unauthenticated",
+      }),
+      "terminal.kill": () => ({ ok: true }),
+    })
+    const help = await screen.findByTestId("setup-install-codex")
+    expect(help.textContent).toContain("Codex is OpenAI's coding agent for the terminal.")
+    expect(help.textContent).toContain("curl -fsSL https://chatgpt.com/codex/install.sh | sh")
+    fireEvent.click(screen.getByTestId("setup-install-run-codex"))
+    await screen.findByTestId("agent-run-dialog")
+    fireEvent.click(await screen.findByRole("button", { name: "end run run-1" }))
+    const signIn = await screen.findByTestId("agent-run-sign-in")
+    expect(screen.getByTestId("agent-run-result").textContent).toContain(
+      "Codex is installed. Sign in next.",
+    )
+    fireEvent.click(signIn)
+    await waitFor(() =>
+      expect(runs).toEqual([
+        { agentId: "codex", kind: "install" },
+        { agentId: "codex", kind: "sign-in" },
+      ]),
+    )
+  })
+
+  test("a failed start shows its message in the window", async () => {
+    renderSetup({
+      ...harnesses({ claude: "unauthenticated", codex: "authenticated" }),
+      "setup.startAgentRun": () => {
+        throw new Error("Claude Code is not installed (PI Lab cannot find claude)")
+      },
+    })
+    fireEvent.click(await screen.findByTestId("setup-sign-in-claude-code"))
+    expect((await screen.findByRole("alert")).textContent).toContain("Claude Code is not installed")
+  })
+})
+
+describe("Sign in and Install window: closing and checking again", () => {
+  test("closing while the command starts ends that command once it has started", async () => {
+    let release: (value: unknown) => void = () => {}
+    const kills: unknown[] = []
+    renderSetup({
+      "setup.harnesses": () => ({
+        harnesses: [
+          {
+            id: "claude-code",
+            label: "Claude Code",
+            executable: "claude",
+            state: "unauthenticated",
+          },
+        ],
+        apiConfigured: { "claude-code": false },
+      }),
+      "setup.startAgentRun": () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+      "terminal.kill": (input) => {
+        kills.push(input)
+        return { ok: true }
+      },
+    })
+    fireEvent.click(await screen.findByTestId("setup-sign-in-claude-code"))
+    fireEvent.click(await screen.findByTestId("agent-run-close"))
+    await waitFor(() => expect(screen.queryByTestId("agent-run-dialog")).toBeNull())
+    release({ sessionId: "late-run", command: "claude auth login" })
+    await waitFor(() => expect(kills).toEqual([{ sessionId: "late-run" }]))
+  })
+
+  test("after an install that PI Lab cannot find yet, Recheck checks again without installing again", async () => {
+    const runs: unknown[] = []
+    let checks = 0
+    renderSetup({
+      "setup.harnesses": () => ({
+        harnesses: [{ id: "codex", label: "Codex", executable: "codex", state: "missing" }],
+        apiConfigured: { codex: false },
+      }),
+      "setup.startAgentRun": (input) => {
+        runs.push(input)
+        return { sessionId: "run-1", command: "install codex" }
+      },
+      "setup.checkAgent": () => {
+        checks += 1
+        return {
+          id: "codex",
+          label: "Codex",
+          executable: "codex",
+          state: checks === 1 ? "missing" : "unauthenticated",
+        }
+      },
+      "terminal.kill": () => ({ ok: true }),
+    })
+    fireEvent.click(await screen.findByTestId("setup-install-run-codex"))
+    fireEvent.click(await screen.findByRole("button", { name: "end run run-1" }))
+    fireEvent.click(await screen.findByTestId("agent-run-recheck"))
+    await screen.findByTestId("agent-run-sign-in")
+    expect(runs).toEqual([{ agentId: "codex", kind: "install" }])
+    expect(checks).toBe(2)
   })
 })

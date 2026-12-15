@@ -14,12 +14,22 @@ import {
   type ProjectCardButton,
   type PythonRunDestination,
 } from "@pi-lab/local-db/editor-settings"
-import { AGENT_EFFORT_LEVELS, type AgentAuthMethod } from "@pi-lab/shared"
+import {
+  AGENT_EFFORT_LEVELS,
+  type AgentAuthMethod,
+  getAgent,
+  OTHER_PROVIDER_AGENT_IDS,
+} from "@pi-lab/shared"
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useState } from "react"
 import { type CaffeineMode, type CaffeineScope, useCaffeine } from "../../../../caffeine"
+import { type SetupAgentId, useAgentRun } from "../../../../components/AgentRun/AgentRun"
 import { ProjectMarkdownChoice } from "../../../../components/ProjectMarkdownChoice"
+import {
+  ProviderFields,
+  type ProviderFieldValues,
+} from "../../../../components/ProviderFields/ProviderFields"
 import { ShellKeyWarning } from "../../../../components/ShellKeyWarning/ShellKeyWarning"
 import { allEditorThemes, defaultEditorThemeId } from "../../../../Editor/components/editorThemes"
 import {
@@ -967,6 +977,7 @@ export function EditorSection() {
 
 /** Agents & worktrees — default agent + the session/quit policies (DB-backed). */
 export function AgentsSection() {
+  const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const agentsQuery = useQuery(trpc.agents.list.queryOptions(undefined, { staleTime: 0 }))
@@ -996,6 +1007,10 @@ export function AgentsSection() {
         void queryClient.invalidateQueries({ queryKey: trpc.setup.apiKeys.queryKey() }),
     }),
   )
+
+  // Each CLI's login state, for Sign in on its row.
+  const loginQuery = useQuery(trpc.setup.harnesses.queryOptions(undefined, { staleTime: 0 }))
+  const agentRun = useAgentRun()
 
   const agents = agentsQuery.data ?? []
   const worktreePerAgent = settingsQuery.data?.worktreePerAgent ?? false
@@ -1033,7 +1048,12 @@ export function AgentsSection() {
             apiKeySaved={apiKeysQuery.data?.[agent.id] ?? false}
             savingKey={saveApiKey.isPending}
             onSave={(value) => updateAgents.mutate({ launchDefaults: { [agent.id]: value } })}
-            onSaveKey={(apiKey) => saveApiKey.mutateAsync({ agentId: agent.id, apiKey })}
+            onSaveKey={(apiKey) =>
+              // OpenCode's keys are per provider (ProviderFields), not per agent.
+              agent.id === "opencode"
+                ? Promise.resolve()
+                : saveApiKey.mutateAsync({ agentId: agent.id, apiKey })
+            }
           />
         ))}
       <SecretProtectionField />
@@ -1058,11 +1078,23 @@ export function AgentsSection() {
           updateAgents.mutate({ projectConfigStorage: value as ProjectConfigStorage })
         }
       />
+      {agentRun.dialog}
+      {loginQuery.error ? (
+        <p role="alert" className="px-4 text-destructive text-xs">
+          {t("Could not check agent sign-in:")} {loginQuery.error.message}
+        </p>
+      ) : null}
       <div className="divide-y divide-border">
         {agents.map((agent) => (
           <AgentExecutableField
             key={`${agent.id}:${agentSettings.executableOverrides[agent.id] ?? ""}`}
             agent={agent}
+            needsSignIn={
+              loginQuery.data?.harnesses.find((status) => status.id === agent.id)?.state ===
+              "unauthenticated"
+            }
+            onSignIn={() => agentRun.start(agent.id as SetupAgentId, agent.label, "sign-in")}
+            onInstall={() => agentRun.start(agent.id as SetupAgentId, agent.label, "install")}
             configured={agentSettings.executableOverrides[agent.id] ?? ""}
             onSave={(value) => {
               const next = { ...agentSettings.executableOverrides }
@@ -1129,7 +1161,7 @@ function SecretProtectionField() {
 }
 
 /** Agents with launch defaults and a Subscription / API key choice in Settings. */
-const API_KEY_AGENT_IDS = ["claude-code", "codex", "gemini"] as const
+const API_KEY_AGENT_IDS = ["claude-code", "codex", "gemini", "opencode"] as const
 type ApiKeyAgentId = (typeof API_KEY_AGENT_IDS)[number]
 
 /** Per-provider launch choices; empty values leave the CLI's own defaults intact. */
@@ -1146,10 +1178,12 @@ function AgentLaunchDefaultsField({
     model?: string
     effort?: string
     authMethod?: AgentAuthMethod
-  }
+  } & ProviderFieldValues
   apiKeySaved: boolean
   savingKey: boolean
-  onSave: (value: { model?: string; effort?: string; authMethod?: AgentAuthMethod }) => void
+  onSave: (
+    value: { model?: string; effort?: string; authMethod?: AgentAuthMethod } & ProviderFieldValues,
+  ) => void
   onSaveKey: (apiKey: string) => Promise<unknown>
 }) {
   const t = useTranslate()
@@ -1158,36 +1192,85 @@ function AgentLaunchDefaultsField({
   const [apiKey, setApiKey] = useState("")
   const [keyOpen, setKeyOpen] = useState(false)
   const authMethod = configured.authMethod ?? "subscription"
-  const showKeyInput = authMethod === "api-key" && (!apiKeySaved || keyOpen)
+  // OpenCode runs on a model provider: with "api-key" it takes a provider, key and model.
+  const providerAgent = agent.id === "opencode"
+  // Claude Code and Codex take a provider, key and model with "other-provider".
+  const otherProvider = OTHER_PROVIDER_AGENT_IDS.includes(agent.id)
+  const showProviderFields =
+    (providerAgent && authMethod === "api-key") || authMethod === "other-provider"
+  const showKeyInput = authMethod === "api-key" && !providerAgent && (!apiKeySaved || keyOpen)
+  const effortLevels = AGENT_EFFORT_LEVELS[agent.id] ?? []
   return (
     <div>
-      <SelectField
-        testId={`settings-agent-auth-${agent.id}`}
-        label={`${agent.label} ${t("sign-in")}`}
-        description={
-          authMethod === "api-key"
-            ? apiKeySaved
-              ? "New agents use the API key saved in PI Lab."
-              : "Save an API key below; agents cannot start until one is saved."
-            : authMethod === "shell-key"
-              ? "New agents use the key and routing variables your login shell sets; PI Lab stores nothing."
-              : "New agents use the CLI's own login (your subscription)."
-        }
-        value={authMethod}
-        options={[
-          { value: "subscription", label: "Subscription" },
-          { value: "api-key", label: "API key" },
-          { value: "shell-key", label: "Use my shell's settings" },
-        ]}
-        onChange={(value) => onSave({ authMethod: value as AgentAuthMethod })}
-      />
+      {providerAgent ? (
+        <SelectField
+          testId={`settings-agent-auth-${agent.id}`}
+          label={`${agent.label} ${t("sign-in")}`}
+          description={
+            authMethod === "api-key"
+              ? "New OpenCode agents use the provider, key and model below."
+              : authMethod === "shell-key"
+                ? "New OpenCode agents use the provider variables your login shell sets and OpenCode's own config; PI Lab stores nothing."
+                : "New OpenCode agents use the providers you connected with opencode auth login."
+          }
+          value={authMethod}
+          options={[
+            { value: "api-key", label: "Provider and key saved in PI Lab" },
+            { value: "subscription", label: "OpenCode's own login" },
+            { value: "shell-key", label: "Use my shell's settings" },
+          ]}
+          // The model means a provider's model with "Provider" and provider/model
+          // otherwise, so a change of choice clears it.
+          onChange={(value) => onSave({ authMethod: value as AgentAuthMethod, model: "" })}
+        />
+      ) : (
+        <SelectField
+          testId={`settings-agent-auth-${agent.id}`}
+          label={`${agent.label} ${t("sign-in")}`}
+          description={
+            authMethod === "api-key"
+              ? apiKeySaved
+                ? "New agents use the API key saved in PI Lab."
+                : "Save an API key below; agents cannot start until one is saved."
+              : authMethod === "shell-key"
+                ? "New agents use the key and routing variables your login shell sets; PI Lab stores nothing."
+                : authMethod === "other-provider"
+                  ? "New agents use another provider's model, with the provider, key and model below."
+                  : "New agents use the CLI's own login (your subscription)."
+          }
+          value={authMethod}
+          options={[
+            { value: "subscription", label: "Subscription" },
+            { value: "api-key", label: "API key" },
+            { value: "shell-key", label: "Use my shell's settings" },
+            ...(otherProvider ? [{ value: "other-provider", label: "Other provider" }] : []),
+          ]}
+          // Other provider's model is the provider's, so a change to or from it clears the model.
+          onChange={(value) =>
+            onSave(
+              value === "other-provider" || authMethod === "other-provider"
+                ? { authMethod: value as AgentAuthMethod, model: "" }
+                : { authMethod: value as AgentAuthMethod },
+            )
+          }
+        />
+      )}
+      {showProviderFields ? (
+        <ProviderFields
+          agentId={agent.id}
+          agentLabel={agent.label}
+          configured={configured}
+          compact={false}
+          onSave={onSave}
+        />
+      ) : null}
       <ShellKeyWarning
         className="mx-4 my-2"
         testId={`settings-shell-key-warning-${agent.id}`}
         agentId={agent.id}
         agentLabel={agent.label}
       />
-      {authMethod === "api-key" && apiKeySaved && !keyOpen ? (
+      {authMethod === "api-key" && apiKeySaved && !keyOpen && !providerAgent ? (
         <div className="flex justify-end px-4 pb-2">
           <button
             type="button"
@@ -1228,32 +1311,40 @@ function AgentLaunchDefaultsField({
           </Button>
         </div>
       ) : null}
-      <label className="flex items-center justify-between gap-4 px-4 py-3">
-        <span className="text-sm">
-          {agent.label} {t("model")}
-        </span>
-        <input
-          data-testid={`settings-agent-model-${agent.id}`}
-          aria-label={`${agent.label} ${t("model")}`}
-          data-feature-help="The model new agents use. Leave empty to use the CLI default."
-          placeholder={t("CLI default")}
-          value={model}
-          onChange={(event) => setModel(event.target.value)}
-          onBlur={() => onSave({ model: model.trim() })}
-          className="w-64 rounded border border-border bg-background px-2 py-1.5 text-xs"
+      {showProviderFields ? null : (
+        <label className="flex items-center justify-between gap-4 px-4 py-3">
+          <span className="text-sm">
+            {agent.label} {t("model")}
+          </span>
+          <input
+            data-testid={`settings-agent-model-${agent.id}`}
+            aria-label={`${agent.label} ${t("model")}`}
+            data-feature-help={
+              providerAgent
+                ? "The model new agents use, as provider/model. Leave empty to use OpenCode's default."
+                : "The model new agents use. Leave empty to use the CLI default."
+            }
+            placeholder={t("CLI default")}
+            value={model}
+            onChange={(event) => setModel(event.target.value)}
+            onBlur={() => onSave({ model: model.trim() })}
+            className="w-64 rounded border border-border bg-background px-2 py-1.5 text-xs"
+          />
+        </label>
+      )}
+      {effortLevels.length > 0 ? (
+        <SelectField
+          testId={`settings-agent-effort-${agent.id}`}
+          label={`${agent.label} ${t("effort")}`}
+          description="Applies when opening a new agent. Available effort levels depend on the model and installed CLI."
+          value={configured.effort ?? ""}
+          options={[
+            { value: "", label: "CLI default" },
+            ...effortLevels.map((value) => ({ value, label: value })),
+          ]}
+          onChange={(effort) => onSave({ effort })}
         />
-      </label>
-      <SelectField
-        testId={`settings-agent-effort-${agent.id}`}
-        label={`${agent.label} ${t("effort")}`}
-        description="Applies when opening a new agent. Available effort levels depend on the model and installed CLI."
-        value={configured.effort ?? ""}
-        options={[
-          { value: "", label: "CLI default" },
-          ...(AGENT_EFFORT_LEVELS[agent.id] ?? []).map((value) => ({ value, label: value })),
-        ]}
-        onChange={(effort) => onSave({ effort })}
-      />
+      ) : null}
     </div>
   )
 }
@@ -1263,21 +1354,32 @@ const DEFAULT_EXECUTABLES: Readonly<Record<string, string>> = {
   "claude-code": "claude",
   codex: "codex",
   gemini: "agy",
+  opencode: "opencode",
 }
 
 function AgentExecutableField({
   agent,
+  needsSignIn,
+  onSignIn,
+  onInstall,
   configured,
   onSave,
 }: {
   agent: { id: string; label: string; available: boolean; executable: string }
+  /** The CLI is installed but not signed in (its own login). */
+  needsSignIn: boolean
+  /** Runs the agent's own login in a terminal window. */
+  onSignIn: () => void
+  /** Runs the agent's official install command in a terminal window. */
+  onInstall: () => void
   configured: string
   onSave: (value: string) => void
 }) {
   const t = useTranslate()
   const [value, setValue] = useState(configured)
+  const catalog = getAgent(agent.id)
   return (
-    <label className="flex items-center justify-between gap-4 px-4 py-3">
+    <div className="flex items-center justify-between gap-4 px-4 py-3">
       <span className="min-w-0">
         <span className="block text-sm">
           {agent.label} {t("executable")}
@@ -1287,6 +1389,44 @@ function AgentExecutableField({
             ? `${t("Detected:")} ${agent.executable}`
             : `${t("Not found:")} ${agent.executable}`}
         </span>
+        {agent.available && needsSignIn ? (
+          <span className="mt-1 flex items-center gap-2 text-xs">
+            <span className="text-amber-600 dark:text-amber-400">{t("Sign in needed")}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid={`settings-agent-sign-in-${agent.id}`}
+              onClick={onSignIn}
+            >
+              {t("Sign in")}
+            </Button>
+          </span>
+        ) : null}
+        {!agent.available && catalog?.installCommands ? (
+          <span
+            data-testid={`settings-agent-install-${agent.id}`}
+            className="mt-1 block text-muted-foreground text-xs"
+          >
+            {catalog.about ? <span className="block">{t(catalog.about)}</span> : null}
+            {t("Official install commands (Install runs the first):")}
+            {catalog.installCommands.map((command) => (
+              <code key={command} className="block select-text break-all font-mono" dir="ltr">
+                {command}
+              </code>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-1"
+              data-testid={`settings-agent-install-run-${agent.id}`}
+              onClick={onInstall}
+            >
+              {t("Install")}
+            </Button>
+          </span>
+        ) : null}
       </span>
       <input
         data-testid={`settings-agent-executable-${agent.id}`}
@@ -1300,9 +1440,9 @@ function AgentExecutableField({
         placeholder={DEFAULT_EXECUTABLES[agent.id] ?? ""}
         onChange={(event) => setValue(event.target.value)}
         onBlur={() => onSave(value.trim())}
-        className="w-64 rounded border border-border bg-background px-2 py-1.5 text-xs"
+        className="w-64 shrink-0 rounded border border-border bg-background px-2 py-1.5 text-xs"
       />
-    </label>
+    </div>
   )
 }
 

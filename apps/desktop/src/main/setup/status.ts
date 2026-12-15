@@ -5,7 +5,7 @@ import type { SetupProbe, SetupProbeOutput } from "./probe"
 export type SetupConnectionState = "missing" | "authenticated" | "unauthenticated" | "error"
 
 /** Agents the setup wizard checks; other catalog entries stay out of setup. */
-export type SetupHarnessId = "claude-code" | "codex" | "gemini"
+export type SetupHarnessId = "claude-code" | "codex" | "gemini" | "opencode"
 
 export interface HarnessSetupStatus {
   id: SetupHarnessId
@@ -32,13 +32,31 @@ export interface SetupStatusDependencies {
   environment: Record<string, string>
 }
 
-const SUPPORTED_HARNESS_IDS = new Set<string>(["claude-code", "codex", "gemini"])
+const SUPPORTED_HARNESS_IDS = new Set<string>(["claude-code", "codex", "gemini", "opencode"])
 
-/** Status command per agent. `agy` (Gemini) has no auth command; `agy models` needs a sign-in. */
+/**
+ * Status command per agent. `agy` (Gemini) has no auth command; `agy models`
+ * needs a sign-in. OpenCode lists its logins with a private server
+ * (`--standalone`), so the check never starts its shared background server.
+ */
 const STATUS_ARGS: Readonly<Record<SetupHarnessId, string[]>> = {
   "claude-code": ["auth", "status", "--json"],
   codex: ["login", "status"],
   gemini: ["models"],
+  opencode: ["auth", "list", "--standalone", "--format", "json"],
+}
+
+/**
+ * Each agent's own login command (checked with each CLI's help, 2026-12-15).
+ * PI Lab runs it in a PTY so the user sees the CLI; the CLI keeps the login,
+ * PI Lab never reads it. OpenCode's runs with a private server, like its
+ * status check, so it never starts OpenCode's shared background server.
+ */
+export const LOGIN_ARGS: Readonly<Record<SetupHarnessId, string[]>> = {
+  "claude-code": ["auth", "login"],
+  codex: ["login"],
+  gemini: ["login"],
+  opencode: ["auth", "login", "--standalone"],
 }
 
 /** Detect the production harnesses; test/future catalog entries stay out of setup. */
@@ -67,6 +85,11 @@ async function detectHarness(
     return { id: agent.id, label: agent.label, executable: candidate, state: "missing" }
   }
 
+  if (agent.id === "opencode") {
+    const tooOld = await opencodeTooOld(executable, dependencies)
+    if (tooOld)
+      return { id: agent.id, label: agent.label, executable, state: "error", message: tooOld }
+  }
   const output = await dependencies.probe({
     command: executable,
     args: STATUS_ARGS[agent.id],
@@ -74,6 +97,7 @@ async function detectHarness(
   })
   if (agent.id === "claude-code") return parseClaudeStatus(agent.label, executable, output)
   if (agent.id === "codex") return parseCodexStatus(agent.label, executable, output)
+  if (agent.id === "opencode") return parseOpencodeStatus(agent.label, executable, output)
   return parseGeminiStatus(agent.label, executable, output)
 }
 
@@ -148,6 +172,58 @@ function parseGeminiStatus(
   const normalized = `${output.stdout}\n${output.stderr}`.toLowerCase()
   if (normalized.includes("sign in")) return { ...base, state: "unauthenticated" }
   return { ...base, state: "error", message: "Gemini returned an unknown status" }
+}
+
+/**
+ * PI Lab launches OpenCode with flags and config of OpenCode 2 (`--standalone`,
+ * `--auto`, `providers`, `plugins`), which OpenCode 1 does not know. A message
+ * when `opencode --version` names a major version below 2, else null (also when
+ * the version cannot be read: the status check then reports what it finds).
+ */
+async function opencodeTooOld(
+  executable: string,
+  dependencies: SetupStatusDependencies,
+): Promise<string | null> {
+  const output = await dependencies.probe({
+    command: executable,
+    args: ["--version"],
+    env: dependencies.environment,
+  })
+  const version = /(\d+)\.(\d+)\.(\d+)/.exec(output.stdout)
+  if (!version || Number(version[1]) >= 2) return null
+  return `PI Lab needs OpenCode 2 or later; this is ${version[0]}. Update it with npm install -g @opencode/cli or brew install anomalyco/tap/opencode-v2.`
+}
+
+/**
+ * `opencode auth list --format json` prints the providers OpenCode can use
+ * (saved logins and provider variables in the environment) as
+ * `[{ id, name, connections }]`; an empty list means none. The account shown
+ * is the providers' names.
+ */
+function parseOpencodeStatus(
+  label: string,
+  executable: string,
+  output: SetupProbeOutput,
+): HarnessSetupStatus {
+  const base = { id: "opencode" as const, label, executable }
+  if (output.timedOut) return { ...base, state: "error", message: "Status check timed out" }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(output.stdout)
+  } catch {
+    parsed = null
+  }
+  if (output.code !== 0 || !Array.isArray(parsed)) {
+    return { ...base, state: "error", message: "OpenCode returned an unknown status" }
+  }
+  if (parsed.length === 0) return { ...base, state: "unauthenticated" }
+  const names = parsed
+    .map((entry) =>
+      isRecord(entry) && typeof entry.name === "string" ? printable(entry.name) : "",
+    )
+    .filter((name) => name.length > 0)
+  const account = names.join(", ").slice(0, 160)
+  return { ...base, state: "authenticated", ...(account ? { account } : {}) }
 }
 
 /** Detect `gh` independently; it is optional and never blocks setup completion. */

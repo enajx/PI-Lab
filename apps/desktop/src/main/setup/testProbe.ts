@@ -1,4 +1,5 @@
-import type { SetupProbe } from "./probe"
+import { join } from "node:path"
+import { liveSetupProbe, type SetupProbe } from "./probe"
 
 /** Credential-free deterministic status output for built Electron E2E runs. */
 export const testSetupProbe: SetupProbe = async ({ command }) => {
@@ -22,6 +23,9 @@ export const testSetupProbe: SetupProbe = async ({ command }) => {
       timedOut: false,
     }
   }
+  if (command.includes("opencode")) {
+    return { code: 0, stdout: "[]\n", stderr: "", timedOut: false }
+  }
   if (command.includes("agy")) {
     return {
       code: 0,
@@ -40,4 +44,16 @@ export const testSetupProbe: SetupProbe = async ({ command }) => {
     stderr: "",
     timedOut: false,
   }
+}
+
+/**
+ * The test-mode setup probe: executables in `standInDir` (a test's stand-in
+ * CLIs) run for real, so a test can sign one in or out; every other command
+ * gets {@link testSetupProbe}'s canned answer, so no real CLI's status runs.
+ */
+export function createTestSetupProbe(standInDir: string | null): SetupProbe {
+  if (standInDir === null) return testSetupProbe
+  const prefix = join(standInDir, "/")
+  return (input) =>
+    input.command.startsWith(prefix) ? liveSetupProbe(input) : testSetupProbe(input)
 }

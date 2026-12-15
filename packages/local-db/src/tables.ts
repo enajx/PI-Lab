@@ -233,7 +233,15 @@ export interface AgentSettings {
     {
       model?: string
       effort?: string
-      authMethod?: "subscription" | "api-key" | "shell-key"
+      authMethod?: "subscription" | "api-key" | "shell-key" | "other-provider"
+      /**
+       * With "api-key" for OpenCode, or "other-provider" for Claude Code and Codex: the
+       * provider preset id (`PROVIDER_PRESETS` in `@pi-lab/shared`). Its key is
+       * in `service_credentials` as `provider:<id>`.
+       */
+      provider?: string
+      /** The address entered for the "custom" provider. */
+      providerUrl?: string
       /** The user chose "Don't show again" on the warning about key variables in the shell. */
       shellKeyWarningDismissed?: boolean
     }

@@ -1,9 +1,11 @@
-import { agentCredentials, type PiLabDatabase } from "@pi-lab/local-db"
+import { agentCredentials, getAgentSettingsOrDefaults, type PiLabDatabase } from "@pi-lab/local-db"
 import type { AgentAuthMethod } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import type { AppContext } from "../trpc/context"
 import type { CredentialCipher } from "./credentials"
+import { opencodeLaunchVariables } from "./opencodeLaunch"
+import { otherProviderLaunchVariables } from "./otherProviderLaunch"
 
 /** Environment variables each provider CLI reads its API key from. */
 const API_KEY_VARIABLES: Readonly<Record<string, readonly string[]>> = {
@@ -109,7 +111,10 @@ export function applyAuthEnvironment(
  * or nothing picked, the provider's key and token variables are
  * removed, so keys exported in the user's shell cannot take over the billing.
  * With "shell-key" the shell's variables pass through, and the launch fails if
- * the login shell, read again, sets none of the provider's key or routing variables. Picking "api-key" without a saved key fails
+ * the login shell, read again, sets none of the provider's key or routing variables.
+ * With "other-provider" (Claude Code, Codex) the provider's address, key and
+ * model are set and the shell's other key and routing variables are removed.
+ * Picking "api-key" without a saved key fails
  * the launch instead of silently using the subscription.
  */
 export async function apiKeyLaunchEnvironment(
@@ -117,8 +122,34 @@ export async function apiKeyLaunchEnvironment(
   cipher: CredentialCipher,
   agent: { id: string; label: string },
   authMethod: AgentAuthMethod | undefined,
-  shell: Pick<AppContext, "getAgentLaunchEnvironment" | "refreshAgentLaunchEnvironment">,
+  shell: Pick<
+    AppContext,
+    "getAgentLaunchEnvironment" | "refreshAgentLaunchEnvironment" | "userDataDir"
+  >,
 ): Promise<AuthEnvironment> {
+  if (agent.id === "opencode") {
+    // OpenCode reads many providers' variables and its own config files, so
+    // no sign-in choice removes or requires shell variables; the provider,
+    // model and key PI Lab saved go in its own variables.
+    const settings = getAgentSettingsOrDefaults(db).launchDefaults[agent.id]
+    return {
+      set: opencodeLaunchVariables(db, cipher, settings, shell.userDataDir),
+      unset: [...AGENT_SESSION_MARKERS],
+    }
+  }
+  if (authMethod === "other-provider") {
+    // The provider's variables replace the shell's key and routing ones, so
+    // the same names are set, not removed.
+    const settings = getAgentSettingsOrDefaults(db).launchDefaults[agent.id]
+    const set = otherProviderLaunchVariables(db, cipher, agent, settings)
+    return {
+      set,
+      unset: [
+        ...(CREDENTIAL_VARIABLES[agent.id] ?? []).filter((name) => !(name in set)),
+        ...AGENT_SESSION_MARKERS,
+      ],
+    }
+  }
   if (authMethod === "shell-key") {
     // The cached login shell may be older than the user's last edit of their
     // startup file, so it is read again before failing.

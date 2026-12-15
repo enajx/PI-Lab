@@ -1,9 +1,21 @@
 import type { NotificationSound } from "@pi-lab/local-db"
-import type { AgentAuthMethod } from "@pi-lab/shared"
+import {
+  type AgentAuthMethod,
+  getAgent,
+  getProviderPreset,
+  OTHER_PROVIDER_AGENT_IDS,
+  providerChoiceReady,
+  providerKeyId,
+} from "@pi-lab/shared"
 import { Button, cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CheckCircle2, CircleAlert, CircleHelp, Loader2, Plus, RefreshCw } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { useAgentRun } from "../components/AgentRun/AgentRun"
+import {
+  ProviderFields,
+  type ProviderFieldValues,
+} from "../components/ProviderFields/ProviderFields"
 import { ShellKeyWarning } from "../components/ShellKeyWarning/ShellKeyWarning"
 import {
   type InterfaceLanguage,
@@ -30,9 +42,10 @@ const PLACEHOLDER_HARNESSES: HarnessStatus[] = [
   { id: "claude-code", label: "Claude Code", executable: "claude", state: "missing" },
   { id: "codex", label: "Codex", executable: "codex", state: "missing" },
   { id: "gemini", label: "Gemini", executable: "agy", state: "missing" },
+  { id: "opencode", label: "OpenCode", executable: "opencode", state: "missing" },
 ]
 
-type HarnessId = "claude-code" | "codex" | "gemini"
+type HarnessId = "claude-code" | "codex" | "gemini" | "opencode"
 type AuthMethod = AgentAuthMethod
 
 /** The command a user can run to see what the status check sees. */
@@ -40,6 +53,14 @@ const STATUS_COMMAND: Readonly<Record<HarnessId, string>> = {
   "claude-code": "auth status",
   codex: "login status",
   gemini: "models",
+  opencode: "auth list",
+}
+
+/** OpenCode's sign-in choices: a provider and key saved in PI Lab, its own login, or the shell. */
+const OPENCODE_AUTH_LABELS: Readonly<Record<"subscription" | "api-key" | "shell-key", string>> = {
+  subscription: "OpenCode login",
+  "api-key": "Provider",
+  "shell-key": "Shell settings",
 }
 
 type HarnessStatus = {
@@ -117,6 +138,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
   const { mode, setMode } = useTheme()
   const [language, setLanguage] = useInterfaceLanguage()
   const t = useTranslate()
+  const agentRun = useAgentRun()
 
   useEffect(() => {
     if (!settings.data || loadedCompletionSound.current) return
@@ -147,8 +169,39 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
   )
   const authMethodFor = (agentId: HarnessId): AuthMethod =>
     settings.data?.agents.launchDefaults?.[agentId]?.authMethod ?? "subscription"
-  const setAuthMethod = (agentId: HarnessId, authMethod: AuthMethod) =>
-    updateAgents.mutateAsync({ launchDefaults: { [agentId]: { authMethod } } })
+  /** The provider choice of an agent that runs on a model provider (OpenCode, or Other provider); null for others. */
+  const providerChoiceFor = (agentId: HarnessId): ProviderFieldValues | null =>
+    agentId === "opencode" || OTHER_PROVIDER_AGENT_IDS.includes(agentId)
+      ? (settings.data?.agents.launchDefaults?.[agentId] ?? {})
+      : null
+  const providerKeys = useQuery(trpc.providers.keys.queryOptions())
+  /** True when the agent's provider choice is one a launch can use. */
+  const providerReadyFor = (agentId: HarnessId): boolean => {
+    const choice = providerChoiceFor(agentId)
+    if (!choice) return false
+    const keyId = choice.provider ? providerKeyId(choice.provider, choice.providerUrl) : null
+    return providerChoiceReady(
+      agentId,
+      choice,
+      keyId !== null && (providerKeys.data?.[keyId] ?? false),
+    )
+  }
+  /** A saved key, or for OpenCode a provider choice a launch can use. */
+  const apiConfiguredFor = (agentId: HarnessId): boolean =>
+    agentId === "opencode"
+      ? providerReadyFor(agentId)
+      : (harnessCheck.data?.apiConfigured[agentId] ?? false)
+  const setAuthMethod = (agentId: HarnessId, authMethod: AuthMethod) => {
+    const previous = authMethodFor(agentId)
+    // OpenCode's model means a provider's model with "Provider" and
+    // provider/model otherwise, and Other provider's model is the provider's,
+    // so a change to or from a provider clears it.
+    const clearsModel =
+      agentId === "opencode" || authMethod === "other-provider" || previous === "other-provider"
+    return updateAgents.mutateAsync({
+      launchDefaults: { [agentId]: clearsModel ? { authMethod, model: "" } : { authMethod } },
+    })
+  }
 
   const saveApiKey = useMutation(
     trpc.setup.saveApiKey.mutationOptions({
@@ -259,6 +312,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
       aria-labelledby="first-run-setup-title"
       className="fixed inset-0 z-[100] flex flex-col overflow-hidden bg-background text-foreground"
     >
+      {agentRun.dialog}
       <header
         ref={headerRef}
         className="app-drag flex h-12 shrink-0 items-center border-border border-b pr-6 pl-24"
@@ -385,7 +439,14 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                   harness={harness}
                   checking={checkingHarnesses}
                   selected={selectedAgent === harness.id}
-                  apiConfigured={harnessCheck.data?.apiConfigured[harness.id] ?? false}
+                  apiConfigured={apiConfiguredFor(harness.id)}
+                  providerChoice={providerChoiceFor(harness.id)}
+                  providerReady={providerReadyFor(harness.id)}
+                  onSaveProvider={(patch) =>
+                    void updateAgents
+                      .mutateAsync({ launchDefaults: { [harness.id]: patch } })
+                      .catch(() => undefined)
+                  }
                   authMethod={authMethodFor(harness.id)}
                   apiOpen={apiOpenFor === harness.id}
                   apiKey={apiOpenFor === harness.id ? apiKey : ""}
@@ -393,7 +454,8 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                   onSelect={() => chooseAgent(harness.id)}
                   onChooseAuth={(method) => {
                     const keySaved = harnessCheck.data?.apiConfigured[harness.id] ?? false
-                    if (method === "api-key" && !keySaved) {
+                    // OpenCode's provider, key and model are chosen in its card.
+                    if (method === "api-key" && !keySaved && harness.id !== "opencode") {
                       setApiOpenFor(harness.id)
                       setApiKey("")
                       return
@@ -406,8 +468,14 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                     setApiKey("")
                   }}
                   onApiKeyChange={setApiKey}
-                  onSaveApi={() => saveApiKey.mutate({ agentId: harness.id, apiKey })}
+                  onSaveApi={() => {
+                    // OpenCode's keys are per provider, saved in its ProviderFields.
+                    if (harness.id !== "opencode")
+                      saveApiKey.mutate({ agentId: harness.id, apiKey })
+                  }}
                   onRetry={() => void harnessCheck.refetch()}
+                  onSignIn={() => agentRun.start(harness.id, harness.label, "sign-in")}
+                  onInstall={() => agentRun.start(harness.id, harness.label, "install")}
                 />
               ))}
               <button
@@ -422,9 +490,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                   {t("Add another agent")}
                 </span>
                 {moreAgentsOpen ? (
-                  <span className="text-[11px]">
-                    {t("Coming soon: other agents and providers, such as OpenCode or OpenRouter.")}
-                  </span>
+                  <span className="text-[11px]">{t("Coming soon: more agents.")}</span>
                 ) : null}
               </button>
             </div>
@@ -649,6 +715,9 @@ function HarnessCard({
   checking,
   selected,
   apiConfigured,
+  providerChoice,
+  providerReady,
+  onSaveProvider,
   authMethod,
   apiOpen,
   apiKey,
@@ -659,11 +728,18 @@ function HarnessCard({
   onApiKeyChange,
   onSaveApi,
   onRetry,
+  onSignIn,
+  onInstall,
 }: {
   harness: HarnessStatus
   checking: boolean
   selected: boolean
   apiConfigured: boolean
+  /** The saved provider choice of OpenCode, Claude Code or Codex; null for agents with no provider choice. */
+  providerChoice: ProviderFieldValues | null
+  /** True when that provider choice is one a launch can use. */
+  providerReady: boolean
+  onSaveProvider: (patch: ProviderFieldValues) => void
   authMethod: AuthMethod
   apiOpen: boolean
   apiKey: string
@@ -674,12 +750,32 @@ function HarnessCard({
   onApiKeyChange: (value: string) => void
   onSaveApi: () => void
   onRetry: () => void
+  /** Runs the agent's own login in a terminal window. */
+  onSignIn: () => void
+  /** Runs the agent's official install command in a terminal window. */
+  onInstall: () => void
 }) {
   const signedIn = !checking && harness.state === "authenticated"
-  const usesApiKey = authMethod === "api-key" && apiConfigured
+  const opencode = harness.id === "opencode"
+  // OpenCode's "api-key" is its provider choice; Claude Code and Codex have "other-provider".
+  const otherProvider = OTHER_PROVIDER_AGENT_IDS.includes(harness.id)
+  const methods: readonly AuthMethod[] = otherProvider
+    ? ["subscription", "api-key", "shell-key", "other-provider"]
+    : ["subscription", "api-key", "shell-key"]
+  const usesProvider =
+    providerReady && (opencode ? authMethod === "api-key" : authMethod === "other-provider")
+  const usesApiKey = authMethod === "api-key" && apiConfigured && !opencode
   const usesShellKey = authMethod === "shell-key"
   // Usable as the default when the picked sign-in method is ready.
-  const detected = usesApiKey || usesShellKey || (authMethod === "subscription" && signedIn)
+  const detected =
+    usesProvider || usesApiKey || usesShellKey || (authMethod === "subscription" && signedIn)
+  // The CLI's own login is what the card shows: offer to sign in.
+  const needsSignIn =
+    !checking &&
+    !usesProvider &&
+    !usesApiKey &&
+    !usesShellKey &&
+    harness.state === "unauthenticated"
   const t = useTranslate()
   return (
     <div
@@ -690,12 +786,12 @@ function HarnessCard({
         selected ? "border-primary bg-primary/5" : "border-border",
       )}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
         <button
           type="button"
           data-card-select
           data-no-hover
-          className="min-w-0 flex-1 text-start"
+          className="min-w-36 flex-1 text-start"
           onClick={detected ? onSelect : undefined}
           disabled={!detected}
         >
@@ -711,15 +807,19 @@ function HarnessCard({
                   detected ? "text-emerald-600" : "text-muted-foreground",
                 )}
               >
-                {usesApiKey
-                  ? t("API key")
-                  : usesShellKey
-                    ? t("Use my shell's settings")
-                    : signedIn
-                      ? t("Detected")
-                      : harness.state === "missing"
-                        ? t("Not detected")
-                        : (harness.message ?? t("Not detected"))}
+                {usesProvider
+                  ? t(getProviderPreset(providerChoice?.provider ?? "")?.label ?? "Provider")
+                  : usesApiKey
+                    ? t("API key")
+                    : usesShellKey
+                      ? t("Use my shell's settings")
+                      : signedIn
+                        ? t("Detected")
+                        : harness.state === "missing"
+                          ? t("Not detected")
+                          : harness.state === "unauthenticated"
+                            ? t("Sign in needed")
+                            : (harness.message ?? t("Not detected"))}
               </span>
             )}
           </span>
@@ -733,7 +833,7 @@ function HarnessCard({
           aria-label={`${harness.label} ${t("sign-in method")}`}
           className="m-0 flex min-w-0 shrink-0 overflow-hidden p-0 rounded-md border border-border text-[11px]"
         >
-          {(["subscription", "api-key", "shell-key"] as const).map((method) => (
+          {methods.map((method) => (
             <button
               key={method}
               type="button"
@@ -748,11 +848,15 @@ function HarnessCard({
                   : "text-muted-foreground hover:bg-muted",
               )}
             >
-              {method === "subscription"
-                ? t("Subscription")
-                : method === "api-key"
-                  ? t("API key")
-                  : t("Shell settings")}
+              {opencode && method !== "other-provider"
+                ? t(OPENCODE_AUTH_LABELS[method])
+                : method === "subscription"
+                  ? t("Subscription")
+                  : method === "api-key"
+                    ? t("API key")
+                    : method === "shell-key"
+                      ? t("Shell settings")
+                      : t("Other provider")}
             </button>
           ))}
         </fieldset>
@@ -763,7 +867,64 @@ function HarnessCard({
         agentId={harness.id}
         agentLabel={harness.label}
       />
-      {authMethod === "api-key" && apiConfigured && !apiOpen ? (
+      {needsSignIn ? (
+        <div className="mt-2 flex items-center gap-2 rounded-md bg-muted/60 p-2 text-[11px] text-muted-foreground">
+          <p className="min-w-0 flex-1">
+            {t("Sign in with the CLI's own login. PI Lab never reads or stores it.")}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid={`setup-sign-in-${harness.id}`}
+            onClick={onSignIn}
+          >
+            {t("Sign in")}
+          </Button>
+        </div>
+      ) : null}
+      {!checking && harness.state === "missing" && getAgent(harness.id)?.installCommands ? (
+        <div
+          data-testid={`setup-install-${harness.id}`}
+          className="mt-2 rounded-md bg-muted/60 p-2 text-[11px] text-muted-foreground"
+        >
+          <p>{t(getAgent(harness.id)?.about ?? "")}</p>
+          <div className="mt-1 flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              {t("Official install commands (Install runs the first):")}
+              {(getAgent(harness.id)?.installCommands ?? []).map((command) => (
+                <code
+                  key={command}
+                  className="mt-1 block cursor-text select-text break-all font-mono text-foreground"
+                  dir="ltr"
+                >
+                  {command}
+                </code>
+              ))}
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid={`setup-install-run-${harness.id}`}
+              title={(getAgent(harness.id)?.installCommands ?? [])[0]}
+              onClick={onInstall}
+            >
+              {t("Install")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {providerChoice && authMethod === (opencode ? "api-key" : "other-provider") ? (
+        <ProviderFields
+          agentId={harness.id}
+          agentLabel={harness.label}
+          configured={providerChoice}
+          compact
+          onSave={onSaveProvider}
+        />
+      ) : null}
+      {authMethod === "api-key" && apiConfigured && !apiOpen && !opencode ? (
         <button
           type="button"
           className="mt-1 text-[11px] text-muted-foreground underline underline-offset-4"

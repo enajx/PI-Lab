@@ -9,8 +9,11 @@ import {
   SETTINGS_ROW_ID,
   settings,
 } from "@pi-lab/local-db"
+import { providerChoiceReady, type TerminalAgent } from "@pi-lab/shared"
+import { TRPCError } from "@trpc/server"
 import { z } from "zod"
 import { agyHomeDir, agyHooksFile, agyHooksInstalled, installAgyHooks } from "../../chat/agyHooks"
+import { readChoiceKeySaved } from "../../providers/providers"
 import { shellCredentialVariables } from "../../setup/apiKeyEnvironment"
 import type { CredentialCipher } from "../../setup/credentials"
 import {
@@ -18,6 +21,7 @@ import {
   detectHarnesses,
   type GitHubSetupStatus,
   type HarnessSetupStatus,
+  LOGIN_ARGS,
   type SetupHarnessId,
 } from "../../setup/status"
 import { detectLocalZotero, type LocalZoteroState, liveSetupPathExists } from "../../setup/zotero"
@@ -47,8 +51,13 @@ async function probeDependencies(ctx: AppContext) {
   }
 }
 
-/** Which agents have a saved API key (presence only, never the key). */
+/**
+ * Which agents have a saved API key (presence only, never the key). For
+ * OpenCode: whether its provider choice is ready (provider, address, model,
+ * and a key when the provider needs one).
+ */
 function apiConfigured(ctx: AppContext): Record<SetupHarnessId, boolean> {
+  const opencode = getAgentSettingsOrDefaults(ctx.db).launchDefaults.opencode ?? {}
   const credentials = ctx.db
     .select({ agentId: agentCredentials.agentId })
     .from(agentCredentials)
@@ -58,6 +67,7 @@ function apiConfigured(ctx: AppContext): Record<SetupHarnessId, boolean> {
     "claude-code": configured.has("claude-code"),
     codex: configured.has("codex"),
     gemini: configured.has("gemini"),
+    opencode: providerChoiceReady("opencode", opencode, readChoiceKeySaved(ctx.db, opencode)),
   }
 }
 
@@ -139,6 +149,51 @@ export function persistSetupCompletion(db: PiLabDatabase, sound: NotificationSou
   })
 }
 
+const agentRunInput = z.object({
+  agentId: z.enum(["claude-code", "codex", "gemini", "opencode"]),
+  kind: z.enum(["sign-in", "install"]),
+})
+
+/** The catalog entry of a setup agent, or a NOT_FOUND error. */
+function setupAgent(ctx: AppContext, agentId: SetupHarnessId): TerminalAgent {
+  const agent = ctx.agentCatalog.find((entry) => entry.id === agentId)
+  if (!agent) throw new TRPCError({ code: "NOT_FOUND", message: `Unknown agent ${agentId}` })
+  return agent
+}
+
+/**
+ * The program a Sign in or Install run starts: the agent's own login command
+ * (its executable as the status check resolves it), or the catalog's first
+ * install command in `/bin/sh -c`. `display` is the command line shown to the user.
+ */
+async function agentRunCommand(
+  ctx: AppContext,
+  agent: TerminalAgent & { id: SetupHarnessId },
+  kind: "sign-in" | "install",
+): Promise<{ command: string; args: string[]; display: string }> {
+  if (kind === "install") {
+    const install = agent.installCommands?.[0]
+    if (!install) {
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: `PI Lab has no install command for ${agent.label}`,
+      })
+    }
+    return { command: "/bin/sh", args: ["-c", install], display: install }
+  }
+  const override = getAgentSettingsOrDefaults(ctx.db).executableOverrides[agent.id]
+  const candidate = override?.trim() || agent.command
+  const executable = await ctx.resolveAgentExecutable(candidate)
+  if (!executable) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: `${agent.label} is not installed (PI Lab cannot find ${candidate})`,
+    })
+  }
+  const args = LOGIN_ARGS[agent.id]
+  return { command: executable, args, display: [executable, ...args].join(" ") }
+}
+
 export const setupRouter = router({
   /** Local-only, bounded status probes; raw command output never crosses this boundary. */
   environment: publicProcedure.query(async ({ ctx }): Promise<SetupEnvironmentStatus> => {
@@ -190,6 +245,47 @@ export const setupRouter = router({
     await installAgyHooks(file)
     return { installed: true as const, file }
   }),
+  /**
+   * Start a Sign in or Install run for one agent in a PTY of the terminal
+   * daemon, with the login-shell environment. The renderer shows it in a small
+   * terminal window, so the user sees the CLI, its browser link and can paste a
+   * code. PI Lab never reads the PTY's output for a token: the CLI keeps its login.
+   */
+  startAgentRun: publicProcedure.input(agentRunInput).mutation(async ({ ctx, input }) => {
+    const agent = setupAgent(ctx, input.agentId) as TerminalAgent & { id: SetupHarnessId }
+    const run = await agentRunCommand(ctx, agent, input.kind)
+    const environment = await ctx.getAgentLaunchEnvironment()
+    const client = await ctx.getDaemonClient()
+    const session = await client.spawn({
+      command: run.command,
+      args: run.args,
+      cwd: environment.HOME || homedir(),
+      env: environment,
+      cols: 80,
+      rows: 24,
+    })
+    return { sessionId: session.id, command: run.display }
+  }),
+
+  /**
+   * Check one agent again after a run ended. After an install the login shell
+   * is read again first, since an installer may add its folder to PATH.
+   */
+  checkAgent: publicProcedure
+    .input(agentRunInput)
+    .mutation(async ({ ctx, input }): Promise<HarnessSetupStatus> => {
+      const agent = setupAgent(ctx, input.agentId)
+      if (input.kind === "install") await ctx.refreshAgentLaunchEnvironment()
+      const settings = getAgentSettingsOrDefaults(ctx.db)
+      const [status] = await detectHarnesses(
+        [agent],
+        settings.executableOverrides,
+        await probeDependencies(ctx),
+      )
+      if (!status) throw new TRPCError({ code: "NOT_FOUND", message: `Unknown agent ${agent.id}` })
+      return status
+    }),
+
   /** Saved-key presence per agent, without running the CLI checks. */
   apiKeys: publicProcedure.query(({ ctx }) => apiConfigured(ctx)),
 
