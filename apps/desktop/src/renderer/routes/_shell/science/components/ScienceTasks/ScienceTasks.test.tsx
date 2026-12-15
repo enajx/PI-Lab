@@ -58,6 +58,7 @@ function task(projectId: string, projectName: string, title: string): TaskRecord
     rq: null,
     heading: { key: "heading:0", label: "TODO", path: ["TODO"] },
     boardHeadingKey: "heading:0",
+    parentKey: null,
     source: { start: 0, end: 10, line: 2 },
   }
 }

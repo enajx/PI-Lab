@@ -1532,6 +1532,8 @@
   "Choose the attachments folder and the priority format for tasks.": "Elige la carpeta de adjuntos y el formato de prioridad de las tareas.",
   "Choose where files attached to a task go and how task priorities are written.": "Elige dónde van los archivos adjuntos a una tarea y cómo se escriben las prioridades.",
   "Attachments folder": "Carpeta de adjuntos",
+  "Confirm before deleting a task with sub-tasks": "Confirmar antes de eliminar una tarea con subtareas",
+  "Ask before deleting a task together with its sub-tasks.": "Pregunta antes de eliminar una tarea junto con sus subtareas.",
   "Files added to a task in the TODO view are copied to this folder inside the project and linked in the task.": "Los archivos añadidos a una tarea en la vista TODO se copian a esta carpeta dentro del proyecto y se enlazan en la tarea.",
   "Priority format": "Formato de prioridad",
   "PI Lab shows four priority levels. A #priority/ value is read as a level when it matches the written value or one of the other values, ignoring case. Other values are shown as plain text.": "PI Lab muestra cuatro niveles de prioridad. Un valor #priority/ se lee como un nivel cuando coincide con el valor escrito o con uno de los otros valores, sin distinguir mayúsculas. Los demás valores se muestran como texto.",

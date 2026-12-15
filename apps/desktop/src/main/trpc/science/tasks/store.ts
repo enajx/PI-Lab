@@ -30,6 +30,7 @@ import {
   type ParsedTask,
   type ParsedTaskDocument,
   parseTaskDocument,
+  reindentBlock,
   renderNewTask,
   renderUpdatedTask,
   selectTask,
@@ -270,20 +271,36 @@ export interface DeleteTaskInput extends MutationFile {
   selector: TaskSelector
 }
 
-/** Delete one task block, leaving the rest of the human-authored file untouched. */
+/**
+ * Delete one task block with its sub-tasks, leaving the rest of the
+ * human-authored file untouched.
+ */
 export async function deleteTask(input: DeleteTaskInput): Promise<{ revision: string }> {
   const { document, task, path } = await loadMutationTarget(input)
-  const next = replaceRange(document.content, task.source.start, task.source.end, "")
+  const next = replaceRange(document.content, task.source.start, task.subtreeEnd, "")
   await atomicWrite(path, next, input.expectedRevision)
   return { revision: taskRevision(next) }
 }
 
+/**
+ * Where a moved task goes: a status, the end of a heading's own tasks (as a
+ * top-level task), or next to another task: `before`/`after` it at its level,
+ * or as its last sub-task (`child`).
+ */
+export type TaskDestination =
+  | { mode: "status"; status: TaskStatus }
+  | { mode: "heading"; headingKey: string }
+  | { mode: "place"; anchor: TaskSelector; position: "before" | "after" | "child" }
+
 export type MoveTaskInput = MutationFile & {
   selector: TaskSelector
-  destination: { mode: "status"; status: TaskStatus } | { mode: "heading"; headingKey: string }
+  destination: TaskDestination
 }
 
-/** Move a task by status metadata or by relocating its complete Markdown block. */
+/**
+ * Move a task by status metadata or by relocating its complete Markdown block,
+ * sub-tasks included. Moves that would make a third level are refused.
+ */
 export async function moveTask(input: MoveTaskInput): Promise<{
   task: ScienceTask
   revision: string
@@ -300,21 +317,79 @@ export async function moveTask(input: MoveTaskInput): Promise<{
     return readBackTask(next, input.project, input.relPath, rendered.id)
   }
 
-  const headingKey = input.destination.headingKey
+  const target =
+    input.destination.mode === "heading"
+      ? headingTarget(document, input.destination.headingKey)
+      : placeTarget(document, task, input.destination)
+  const rendered = renderUpdatedTask(task, mergeFields(task, {}), document.newline)
+  const subtree = rendered.block + document.content.slice(task.source.end, task.subtreeEnd)
+  const moved = reindentBlock(subtree, task.indent, target.indent)
+  const without = replaceRange(document.content, task.source.start, task.subtreeEnd, "")
+  const insertion =
+    target.offset > task.source.start
+      ? target.offset - (task.subtreeEnd - task.source.start)
+      : target.offset
+  const next = insertBlock(without, insertion, moved, document.newline)
+  await atomicWrite(path, next, input.expectedRevision)
+  return readBackTask(next, input.project, input.relPath, rendered.id)
+}
+
+/** A moved task goes to `offset` in the original content, with `indent` before its checkbox. */
+interface MoveTarget {
+  offset: number
+  indent: string
+}
+
+/** The end of a heading's own tasks, as a top-level task. */
+function headingTarget(document: ParsedTaskDocument, headingKey: string): MoveTarget {
   const heading = document.headings.find((candidate) => candidate.key === headingKey)
   if (!heading) {
     throw new TRPCError({ code: "NOT_FOUND", message: "Target heading no longer exists" })
   }
-  const rendered = renderUpdatedTask(task, mergeFields(task, {}), document.newline)
-  const without = replaceRange(document.content, task.source.start, task.source.end, "")
-  const originalInsertion = heading.directContentEnd
-  const adjustedInsertion =
-    task.source.start < originalInsertion
-      ? originalInsertion - (task.source.end - task.source.start)
-      : originalInsertion
-  const next = insertBlock(without, adjustedInsertion, rendered.block, document.newline)
-  await atomicWrite(path, next, input.expectedRevision)
-  return readBackTask(next, input.project, input.relPath, rendered.id)
+  return { offset: heading.directContentEnd, indent: "" }
+}
+
+const TWO_LEVELS = "Tasks have two levels (task and sub-task):"
+
+/** Next to, or under, another task; refuses moves that would make a third level. */
+function placeTarget(
+  document: ParsedTaskDocument,
+  task: ParsedTask,
+  destination: Extract<TaskDestination, { mode: "place" }>,
+): MoveTarget {
+  const anchor = selectTask(document, destination.anchor)
+  if (!anchor) throw new TRPCError({ code: "NOT_FOUND", message: "Target task no longer exists" })
+  if (anchor.key === task.key || anchor.parentKey === task.key) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "A task can't be moved onto itself or its own sub-tasks",
+    })
+  }
+  const hasSubTasks = document.tasks.some((candidate) => candidate.parentKey === task.key)
+  const becomesSubTask = destination.position === "child" || anchor.parentKey !== null
+  if (becomesSubTask && hasSubTasks) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: `${TWO_LEVELS} "${task.title}" has sub-tasks, so it can't become a sub-task.`,
+    })
+  }
+  if (destination.position === "child") {
+    if (anchor.parentKey !== null) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: `${TWO_LEVELS} "${anchor.title}" is a sub-task and can't have sub-tasks.`,
+      })
+    }
+    const firstSubTask = document.tasks.find((candidate) => candidate.parentKey === anchor.key)
+    const indent =
+      firstSubTask?.indent ??
+      anchor.indent + " ".repeat(anchor.marker.length + anchor.spacing.length)
+    return { offset: anchor.subtreeEnd, indent }
+  }
+  return {
+    offset: destination.position === "before" ? anchor.source.start : anchor.subtreeEnd,
+    indent: anchor.indent,
+  }
 }
 
 function resolveInsertion(document: ParsedTaskDocument, headingKey?: string): number {
@@ -407,6 +482,7 @@ function toPublicTask(task: ParsedTask): ScienceTask {
     rq: task.rq,
     heading: task.heading,
     boardHeadingKey: task.boardHeadingKey,
+    parentKey: task.parentKey,
     source: task.source,
   }
 }

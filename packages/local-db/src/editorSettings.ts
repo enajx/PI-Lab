@@ -137,6 +137,8 @@ export interface EditorSettings {
   taskAttachmentsFolder: string
   /** How `#priority/` values in TODO Markdown map to the four priority levels. */
   taskPriorityFormat: TaskPriorityFormat
+  /** Ask before deleting a task that has sub-tasks, which are deleted with it (default on). */
+  confirmSubtaskDelete: boolean
   /**
    * Where Add Overleaf project clones a paper for an existing project: "ask"
    * each time (default), "project" for `<project>/paper`, or "folder" for
@@ -187,6 +189,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   notesFolder: "~/Notes",
   taskAttachmentsFolder: "md/attachments",
   taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
+  confirmSubtaskDelete: true,
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",

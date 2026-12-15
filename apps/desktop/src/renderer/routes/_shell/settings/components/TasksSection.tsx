@@ -11,7 +11,7 @@ import { useState } from "react"
 import { useTranslate } from "../../../../i18n/language"
 import { useTRPC } from "../../../../trpc/react"
 import { PRIORITY_COLOR, PRIORITY_LABEL } from "../../science/components/ScienceTasks/taskMeta"
-import { SettingsSection } from "./SettingsControls"
+import { SettingsSection, ToggleField } from "./SettingsControls"
 
 /** The priority format as typed: one written value and a comma-separated list per level. */
 type PriorityDraft = Record<TaskPriorityLevel, { write: string; read: string }>
@@ -42,7 +42,8 @@ function fromDraft(draft: PriorityDraft): TaskPriorityFormat {
 /**
  * Tasks settings: the folder, inside each project, where the TODO view copies
  * attached files, and the priority format (which `#priority/` values are read
- * as each of the four levels, and which value PI Lab writes for each).
+ * as each of the four levels, and which value PI Lab writes for each), and
+ * whether deleting a task with sub-tasks asks first.
  */
 export function TasksSection() {
   const t = useTranslate()
@@ -129,6 +130,14 @@ export function TasksSection() {
           </Button>
         </div>
       </div>
+      <ToggleField
+        testId="settings-task-confirm-subtask-delete"
+        label="Confirm before deleting a task with sub-tasks"
+        description="Ask before deleting a task together with its sub-tasks."
+        checked={editor.confirmSubtaskDelete}
+        disabled={update.isPending}
+        onChange={(value) => update.mutate({ confirmSubtaskDelete: value })}
+      />
       {update.error ? (
         <p role="alert" className="cursor-text select-text px-4 py-3 text-destructive text-sm">
           {update.error.message}

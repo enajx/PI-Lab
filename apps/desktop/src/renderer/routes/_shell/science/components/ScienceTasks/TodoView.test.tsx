@@ -52,6 +52,7 @@ function task(overrides: Partial<TaskRecord>): TaskRecord {
     rq: null,
     heading: { key: "heading:7", label: "Implementation", path: ["TODO", "Implementation"] },
     boardHeadingKey: "heading:7",
+    parentKey: null,
     source: { start: 20, end: 60, line: 3 },
     ...overrides,
   }

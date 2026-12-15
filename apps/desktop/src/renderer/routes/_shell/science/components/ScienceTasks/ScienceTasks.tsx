@@ -1,4 +1,7 @@
-import { DEFAULT_TASK_PRIORITY_FORMAT } from "@pi-lab/local-db/editor-settings"
+import {
+  DEFAULT_EDITOR_SETTINGS,
+  DEFAULT_TASK_PRIORITY_FORMAT,
+} from "@pi-lab/local-db/editor-settings"
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
@@ -31,7 +34,13 @@ import {
 } from "../ScienceSessionPanel"
 import { PANEL_DRAWN_MIN_WIDTH, TASKS_BOARD_MIN_WIDTH } from "../ScienceSessionPanel/panelFit"
 import { ScienceTabShell } from "../ScienceTabShell"
-import { type TaskDraft, type TaskRecord, type TaskStatus, TasksWorkspace } from "./TasksWorkspace"
+import { DeleteTaskDialog } from "./DeleteTaskDialog"
+import {
+  type TaskDraft,
+  type TaskMoveTarget,
+  type TaskRecord,
+  TasksWorkspace,
+} from "./TasksWorkspace"
 import { type BuildPlace, type TaskPatch, TodoView } from "./TodoView"
 import { taskPrompt } from "./taskMeta"
 
@@ -139,6 +148,8 @@ export function ScienceTasks({
   const agents = useQuery(trpc.agents.list.queryOptions(undefined, { staleTime: 0 }))
   const settings = useQuery(trpc.settings.get.queryOptions())
   const priorityFormat = settings.data?.editor.taskPriorityFormat ?? DEFAULT_TASK_PRIORITY_FORMAT
+  const confirmSubtaskDelete =
+    settings.data?.editor.confirmSubtaskDelete ?? DEFAULT_EDITOR_SETTINGS.confirmSubtaskDelete
   const homeDir = useQuery(trpc.system.homeDir.queryOptions())
   const userName = homeDir.data?.split(/[\\/]/).filter(Boolean).at(-1) ?? null
   const client = useTRPCClient()
@@ -168,6 +179,13 @@ export function ScienceTasks({
   const createTask = useMutation(trpc.science.tasks.create.mutationOptions(mutationOptions))
   const updateTask = useMutation(trpc.science.tasks.update.mutationOptions(followOptions))
   const deleteTask = useMutation(trpc.science.tasks.delete.mutationOptions(mutationOptions))
+  const updateEditor = useMutation(
+    trpc.settings.updateEditor.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
+    }),
+  )
+  // A task with sub-tasks waiting for the delete confirmation.
+  const [pendingDelete, setPendingDelete] = useState<TaskRecord | null>(null)
   const moveTask = useMutation(trpc.science.tasks.move.mutationOptions(followOptions))
   const attachFile = useMutation(trpc.science.tasks.attachFile.mutationOptions(followOptions))
   const startSession = useMutation(withLaunchId(trpc.sessions.start.mutationOptions()))
@@ -214,6 +232,7 @@ export function ScienceTasks({
       createTask.error?.message ??
       updateTask.error?.message ??
       deleteTask.error?.message ??
+      updateEditor.error?.message ??
       moveTask.error?.message ??
       attachFile.error?.message ??
       startSession.error?.message ??
@@ -224,6 +243,7 @@ export function ScienceTasks({
       createTask.error,
       updateTask.error,
       deleteTask.error,
+      updateEditor.error,
       moveTask.error,
       attachFile.error,
       startSession.error,
@@ -265,10 +285,16 @@ export function ScienceTasks({
     })
   }
 
-  const move = async (
-    task: TaskRecord,
-    target: { kind: "status"; status: TaskStatus } | { kind: "heading"; headingKey: string },
-  ) => {
+  /** Delete the task (its sub-tasks go with it) and close its TODO view. */
+  const removeAndClose = async (task: TaskRecord) => {
+    await remove(task)
+    openTodo(null)
+  }
+
+  const subTaskCount = (task: TaskRecord): number =>
+    tasks.filter((candidate) => candidate.parentKey === task.key).length
+
+  const move = async (task: TaskRecord, target: TaskMoveTarget) => {
     await moveTask.mutateAsync({
       projectId: task.projectId,
       relPath: task.relPath,
@@ -277,7 +303,9 @@ export function ScienceTasks({
       destination:
         target.kind === "status"
           ? { mode: "status", status: target.status }
-          : { mode: "heading", headingKey: target.headingKey },
+          : target.kind === "heading"
+            ? { mode: "heading", headingKey: target.headingKey }
+            : { mode: "place", anchor: selectorFor(target.anchor), position: target.position },
     })
   }
 
@@ -517,8 +545,8 @@ export function ScienceTasks({
               onUpdate={updateFields}
               onMoveToHeading={moveToHeading}
               onDelete={async (task) => {
-                await remove(task)
-                openTodo(null)
+                if (confirmSubtaskDelete && subTaskCount(task) > 0) setPendingDelete(task)
+                else await removeAndClose(task)
               }}
               onAttachFile={attach}
               onBuild={build}
@@ -595,6 +623,20 @@ export function ScienceTasks({
           onSessionOpened={clearSessionRequest}
         />
       </div>
+      {pendingDelete ? (
+        <DeleteTaskDialog
+          title={pendingDelete.title}
+          subTaskCount={subTaskCount(pendingDelete)}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={(remember) => {
+            setPendingDelete(null)
+            if (remember) updateEditor.mutate({ confirmSubtaskDelete: false })
+            void removeAndClose(pendingDelete).catch((cause: unknown) =>
+              console.warn("Task delete failed:", cause),
+            )
+          }}
+        />
+      ) : null}
     </ScienceTabShell>
   )
 }

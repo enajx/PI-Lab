@@ -1532,6 +1532,8 @@
   "Choose the attachments folder and the priority format for tasks.": "Velg vedleggsmappen og prioritetsformatet for oppgaver.",
   "Choose where files attached to a task go and how task priorities are written.": "Velg hvor filer som legges ved en oppgave havner, og hvordan oppgaveprioriteter skrives.",
   "Attachments folder": "Vedleggsmappe",
+  "Confirm before deleting a task with sub-tasks": "Bekreft før du sletter en oppgave med deloppgaver",
+  "Ask before deleting a task together with its sub-tasks.": "Spør før en oppgave slettes sammen med deloppgavene sine.",
   "Files added to a task in the TODO view are copied to this folder inside the project and linked in the task.": "Filer som legges til en oppgave i TODO-visningen, kopieres til denne mappen i prosjektet og lenkes i oppgaven.",
   "Priority format": "Prioritetsformat",
   "PI Lab shows four priority levels. A #priority/ value is read as a level when it matches the written value or one of the other values, ignoring case. Other values are shown as plain text.": "PI Lab viser fire prioritetsnivåer. En #priority/-verdi leses som et nivå når den er lik verdien som skrives eller en av de andre verdiene, uten å skille mellom store og små bokstaver. Andre verdier vises som vanlig tekst.",

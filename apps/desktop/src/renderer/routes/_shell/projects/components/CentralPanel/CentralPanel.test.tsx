@@ -112,6 +112,7 @@ const DEFAULT_SETTINGS: EditorSettings = {
   notesFolder: "~/Notes",
   taskAttachmentsFolder: "md/attachments",
   taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
+  confirmSubtaskDelete: true,
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",

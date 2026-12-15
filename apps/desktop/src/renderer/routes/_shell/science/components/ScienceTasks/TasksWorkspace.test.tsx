@@ -63,6 +63,7 @@ function task(overrides: Partial<TaskRecord> & Pick<TaskRecord, "key" | "title">
     rq: null,
     heading: { key: "heading:10", label: "Implementation", path: ["TODO", "Implementation"] },
     boardHeadingKey: "heading:10",
+    parentKey: null,
     source: { start: 20, end: 50, line: 4 },
     ...overrides,
   }
@@ -440,6 +441,93 @@ describe("TasksWorkspace", () => {
     expect(screen.queryByRole("group", { name: "TODO / One" })).toBeNull()
     expect(screen.getByRole("group", { name: "TODO / Two" })).toBeTruthy()
     expect(screen.getByText("Stable task")).toBeTruthy()
+  })
+
+  test("list shows sub-tasks under their parent and drops nest, reorder, or leave", () => {
+    const onMove = vi.fn(async () => {})
+    const parent = task({ key: "parent", title: "Parent task" })
+    const child = task({ key: "child", title: "Child task", parentKey: "parent" })
+    const other = task({ key: "other", title: "Other task" })
+    const hiddenParent = task({ key: "done-parent", title: "Finished parent", status: "done" })
+    const orphan = task({ key: "orphan", title: "Open child", parentKey: "done-parent" })
+    renderWorkspace({ tasks: [parent, child, other, hiddenParent, orphan], onMove })
+    fireEvent.click(screen.getByRole("button", { name: "List view" }))
+
+    const rows = screen.getAllByTestId("task-row")
+    expect(rows.map((row) => row.dataset.subTask)).toEqual(["false", "true", "false", "false"])
+    expect(within(rows[1] as HTMLElement).getByTestId("task-tree-line")).toBeTruthy()
+    // A sub-task whose parent is not shown names its parent.
+    expect(within(rows[3] as HTMLElement).getByTestId("task-parent-label").textContent).toBe(
+      "Finished parent",
+    )
+
+    // The middle of a row nests the dragged task under it.
+    fireEvent.dragStart(rows[2] as HTMLElement)
+    fireEvent.dragOver(rows[0] as HTMLElement)
+    fireEvent.drop(rows[0] as HTMLElement)
+    expect(onMove).toHaveBeenLastCalledWith(other, {
+      kind: "place",
+      anchor: parent,
+      position: "child",
+    })
+
+    // The end of the list makes a sub-task a task of its own. The end drop place
+    // appears once the drag moves, not at drag start: rows must not shift under the
+    // pointer while the drag starts.
+    fireEvent.dragStart(rows[1] as HTMLElement)
+    expect(screen.queryByTestId("task-list-end")).toBeNull()
+    fireEvent.dragOver(rows[2] as HTMLElement)
+    const end = screen.getByTestId("task-list-end")
+    fireEvent.dragOver(end)
+    fireEvent.drop(end)
+    expect(onMove).toHaveBeenLastCalledWith(child, {
+      kind: "place",
+      anchor: other,
+      position: "after",
+    })
+  })
+
+  test("Kanban places sub-task cards under their parent and nests a card dropped on a card", () => {
+    const onMove = vi.fn(async () => {})
+    const parent = task({ key: "parent", title: "Parent task" })
+    const child = task({ key: "child", title: "Child task", parentKey: "parent" })
+    const active = task({
+      key: "active",
+      title: "Active child",
+      status: "wip",
+      parentKey: "parent",
+    })
+    const other = task({ key: "other", title: "Other task" })
+    renderWorkspace({ tasks: [parent, child, active, other], onMove })
+    fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
+
+    const todoLane = screen.getByRole("group", { name: "Todo" })
+    const cards = within(todoLane).getAllByTestId("task-card")
+    expect(cards.map((card) => card.dataset.subTask)).toEqual(["false", "true", "false"])
+    expect(within(todoLane).getByTestId("task-tree-line")).toBeTruthy()
+    // In another column than its parent, a sub-task names its parent.
+    const progressLane = screen.getByRole("group", { name: "In Progress" })
+    expect(within(progressLane).getByTestId("task-parent-label").textContent).toBe("Parent task")
+
+    fireEvent.dragStart(cards[2] as HTMLElement)
+    fireEvent.dragOver(cards[0] as HTMLElement)
+    fireEvent.drop(cards[0] as HTMLElement)
+    expect(onMove).toHaveBeenLastCalledWith(other, {
+      kind: "place",
+      anchor: parent,
+      position: "child",
+    })
+
+    // Dragged onto the empty part of its own column, a sub-task leaves its parent.
+    fireEvent.dragStart(cards[1] as HTMLElement)
+    fireEvent.dragOver(todoLane)
+    fireEvent.drop(todoLane)
+    expect(onMove).toHaveBeenLastCalledWith(child, {
+      kind: "place",
+      anchor: parent,
+      position: "after",
+    })
+    expect(onMove).toHaveBeenCalledTimes(2)
   })
 
   test("creates a normal task in a missing project's canonical TODO.md", async () => {
