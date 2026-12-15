@@ -500,16 +500,23 @@ export function ScienceTasks({
 
   /**
    * Mark a sub-task listed in the open task's view done, or planned again. It runs
-   * after the view's other writes; the list is read again before it resolves, so
-   * the next write starts from the task as listed.
+   * after the view's other writes, from the sub-task as the list is read then (an
+   * earlier write may have changed the file); the list is read again before it
+   * resolves, so the next write starts from the task as listed.
    */
   const toggleSubTask = async (subTask: TaskRecord) => {
     const run = viewWrites.current.then(async () => {
+      const listed = await queryClient.fetchQuery({
+        ...trpc.science.tasks.list.queryOptions(),
+        staleTime: 0,
+      })
+      const current = findTask(listed.tasks as TaskRecord[], locatorOf(subTask))
+      if (!current) throw new Error(`"${subTask.title}" is no longer in the TODO file`)
       await updateTask.mutateAsync({
-        projectId: subTask.projectId,
-        relPath: subTask.relPath,
-        expectedRevision: subTask.revision,
-        selector: selectorFor(subTask),
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
         status: subTask.status === "done" ? "planned" : "done",
       })
       lastViewWrite.current = null

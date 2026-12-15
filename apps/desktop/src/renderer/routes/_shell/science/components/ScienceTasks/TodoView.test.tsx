@@ -377,6 +377,37 @@ test("Add sub-task writes a new sub-task under the task, and a sub-task's status
   })
 })
 
+test("a sub-task toggled right after a description edit starts from the file as that edit left it", async () => {
+  let revision = "sha256:one"
+  const update = vi.fn((input: unknown) => {
+    const patch = input as { details?: string }
+    revision = patch.details === undefined ? "sha256:three" : "sha256:two"
+    return { task: task({ details: patch.details ?? "", revision }), revision }
+  })
+  renderTasks(task({}), {
+    "science.tasks.list": () => ({
+      tasks: [task({ revision }), { ...CHILD, revision }],
+      sources: [{ ...SOURCE, revision }],
+    }),
+    "science.tasks.update": update,
+  })
+  const view = await openTask()
+  const description = within(view).getByLabelText("Description")
+  fireEvent.change(description, { target: { value: "Use a log scale." } })
+  // Clicking the checkbox first takes focus from the description, which saves it.
+  fireEvent.blur(description)
+  fireEvent.click(
+    within(within(view).getByTestId("todo-subtasks")).getByRole("button", { name: "Mark planned" }),
+  )
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+  expect(update.mock.calls[0]?.[0]).toMatchObject({ expectedRevision: "sha256:one" })
+  expect(update.mock.calls[1]?.[0]).toMatchObject({
+    expectedRevision: "sha256:two",
+    selector: { sourceStart: 70 },
+    status: "planned",
+  })
+})
+
 test("Activity lists what happened to the task, newest first", async () => {
   const activity = vi.fn(() => ({
     state: "ready",

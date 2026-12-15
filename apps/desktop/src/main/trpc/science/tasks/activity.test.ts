@@ -187,3 +187,88 @@ test("a task tagged after it was created is followed back to its untagged commit
     { author: "Ada", changes: [{ kind: "created" }] },
   ])
 })
+
+test("a task tagged only in the working tree is followed through its untagged commits", async () => {
+  const root = await tempDir()
+  await execFileAsync("git", ["init", "-q", "-b", "main", root])
+  await commit(root, ["- [ ] Sweep"], "Ada", "2026-01-01T10:00:00Z")
+  await commit(root, ["- [x] Sweep"], "Bob", "2026-01-02T10:00:00Z")
+  await writeFile(join(root, "TODO.md"), "- [x] Sweep #id/sw #status/done\n")
+
+  const activity = await readTaskActivity(projectAt(root), "TODO.md", "sw")
+
+  expect(activity.entries.map(({ author, changes }) => ({ author, changes }))).toEqual([
+    { author: "Bob", changes: [{ kind: "status", from: "planned", to: "done" }] },
+    { author: "Ada", changes: [{ kind: "created" }] },
+  ])
+})
+
+test("renaming a heading or the parent is not a move, and an older task with the same title is not this one", async () => {
+  const root = await tempDir()
+  await execFileAsync("git", ["init", "-q", "-b", "main", root])
+  await commit(root, ["## A", "- [ ] Write tests"], "Old", "2026-01-01T10:00:00Z")
+  await commit(root, ["## A"], "Old", "2026-01-02T10:00:00Z")
+  await commit(
+    root,
+    ["## A", "- [ ] Parent #id/pa #status/planned", "  - [ ] Write tests #id/wt #status/planned"],
+    "Ada",
+    "2026-01-03T10:00:00Z",
+  )
+  await commit(
+    root,
+    [
+      "## B",
+      "- [ ] Parent renamed #id/pa #status/planned",
+      "  - [ ] Write tests #id/wt #status/planned",
+    ],
+    "Bob",
+    "2026-01-04T10:00:00Z",
+  )
+
+  const activity = await readTaskActivity(projectAt(root), "TODO.md", "wt")
+
+  expect(activity.entries.map(({ author, changes }) => ({ author, changes }))).toEqual([
+    { author: "Ada", changes: [{ kind: "created" }] },
+  ])
+})
+
+test("a merge does not repeat the change its branch made", async () => {
+  const root = await tempDir()
+  await execFileAsync("git", ["init", "-q", "-b", "main", root])
+  await commit(
+    root,
+    ["- [ ] Sweep #id/sw #status/planned", "", "end"],
+    "Ada",
+    "2026-01-01T10:00:00Z",
+  )
+  await execFileAsync("git", ["-C", root, "checkout", "-q", "-b", "side"])
+  await commit(root, ["- [x] Sweep #id/sw #status/done", "", "end"], "Bob", "2026-01-02T10:00:00Z")
+  await execFileAsync("git", ["-C", root, "checkout", "-q", "main"])
+  await commit(
+    root,
+    ["- [ ] Sweep #id/sw #status/planned", "", "end", "- [ ] Other #id/ot #status/planned"],
+    "Ada",
+    "2026-01-03T10:00:00Z",
+  )
+  await execFileAsync("git", [
+    "-C",
+    root,
+    "-c",
+    "user.email=t@pi-lab.local",
+    "-c",
+    "user.name=Ada",
+    "-c",
+    "commit.gpgsign=false",
+    "merge",
+    "-q",
+    "--no-edit",
+    "side",
+  ])
+
+  const activity = await readTaskActivity(projectAt(root), "TODO.md", "sw")
+
+  expect(activity.entries.map(({ author, changes }) => ({ author, changes }))).toEqual([
+    { author: "Bob", changes: [{ kind: "status", from: "planned", to: "done" }] },
+    { author: "Ada", changes: [{ kind: "created" }] },
+  ])
+})
