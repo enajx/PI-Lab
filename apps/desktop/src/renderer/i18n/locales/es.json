@@ -1678,5 +1678,10 @@
   "Install it with:": "Instálalo con:",
   "Other provider": "Otro proveedor",
   "Remove key": "Quitar clave",
-  "New agents use another provider's model, with the provider, key and model below.": "Los nuevos agentes usan el modelo de otro proveedor, con el proveedor, la clave y el modelo de abajo."
+  "New agents use another provider's model, with the provider, key and model below.": "Los nuevos agentes usan el modelo de otro proveedor, con el proveedor, la clave y el modelo de abajo.",
+  "Sign in needed": "Hay que iniciar sesión",
+  "Sign in": "Iniciar sesión",
+  "Install": "Instalar",
+  "Official install commands (Install runs the first):": "Comandos de instalación oficiales (Instalar ejecuta el primero):",
+  "Could not check agent sign-in:": "No se pudo comprobar el inicio de sesión del agente:"
 }

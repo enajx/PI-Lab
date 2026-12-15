@@ -1678,5 +1678,10 @@
   "Install it with:": "インストール方法:",
   "Other provider": "他のプロバイダー",
   "Remove key": "キーを削除",
-  "New agents use another provider's model, with the provider, key and model below.": "新しいエージェントは、下のプロバイダー、キー、モデルで他のプロバイダーのモデルを使います。"
+  "New agents use another provider's model, with the provider, key and model below.": "新しいエージェントは、下のプロバイダー、キー、モデルで他のプロバイダーのモデルを使います。",
+  "Sign in needed": "サインインが必要です",
+  "Sign in": "サインイン",
+  "Install": "インストール",
+  "Official install commands (Install runs the first):": "公式のインストールコマンド（インストールは最初のものを実行します）:",
+  "Could not check agent sign-in:": "エージェントのサインインを確認できませんでした:"
 }

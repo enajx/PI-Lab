@@ -87,6 +87,23 @@ function readTestFontFamilies(): string[] | undefined {
   }
 }
 
+/**
+ * Test-only: the command every built-in agent's Install button runs, in place
+ * of the real installers, so an end-to-end test never installs a real CLI.
+ */
+export const testInstallCommand = isTestMode
+  ? process.env.PI_LAB_TEST_INSTALL_COMMAND?.trim() || null
+  : null
+
+/**
+ * Test-only: a folder of stand-in agent CLIs. The setup checks run the real
+ * status commands for executables in it; other commands keep the canned test
+ * answers, so no real CLI's status command runs.
+ */
+export const testStandInDir = isTestMode
+  ? process.env.PI_LAB_TEST_STAND_IN_DIR?.trim() || null
+  : null
+
 /** Test-only system-font result, keeping Electron UI tests independent of host fonts. */
 export const testFontFamilies = readTestFontFamilies()
 

@@ -108,6 +108,8 @@ interface TerminalProps {
    * Without it only the focused pane resizes the PTY.
    */
   takesPaneSize?: boolean
+  /** Called once when the session's program ends (the agent Sign in and Install windows). */
+  onExit?: (exitCode: number | null) => void
 }
 
 /**
@@ -143,6 +145,7 @@ export function Terminal({
   args,
   visible,
   takesPaneSize,
+  onExit,
 }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const t = useTranslate()
@@ -181,8 +184,8 @@ export function Terminal({
   // re-spawns/re-attaches (and never tears down a live agent session) mid-flight.
   // A terminal of a remote machine's project uses that machine's client and sockets.
   const machine = useMachineScope()
-  const optionsRef = useRef({ client, inputKind, sessionId, cwd, command, args, machine })
-  optionsRef.current = { client, inputKind, sessionId, cwd, command, args, machine }
+  const optionsRef = useRef({ client, inputKind, sessionId, cwd, command, args, machine, onExit })
+  optionsRef.current = { client, inputKind, sessionId, cwd, command, args, machine, onExit }
   const takesPaneSizeRef = useRef(takesPaneSize === true)
   takesPaneSizeRef.current = takesPaneSize === true
   const takeSizeRef = useRef<(() => void) | null>(null)
@@ -446,6 +449,7 @@ export function Terminal({
         },
         onExit: (exitCode) => {
           showNotice("exit", "Session exited", `code ${exitCode ?? "?"}`)
+          optionsRef.current.onExit?.(exitCode)
         },
         onError: (message) => {
           showNotice("connection", "Terminal connection failed", message)

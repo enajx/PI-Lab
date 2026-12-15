@@ -287,17 +287,23 @@ export const TEST_EXIT_LATER_AGENT: TerminalAgent = {
  * deterministic {@link TEST_AGENT} is appended so the E2E has an assertable agent
  * to launch; in normal use it's just the built-ins.
  */
-export function buildAgentCatalog(testMode: boolean): readonly TerminalAgent[] {
-  return testMode
-    ? [
-        ...BUILTIN_AGENTS,
-        TEST_AGENT,
-        TEST_ACTIVITY_AGENT,
-        TEST_WAITING_AGENT,
-        TEST_PLAN_AGENT,
-        TEST_MERGE_AGENT,
-        TEST_ROUTINE_AGENT,
-        TEST_EXIT_LATER_AGENT,
-      ]
+export function buildAgentCatalog(
+  testMode: boolean,
+  testInstallCommand: string | null,
+): readonly TerminalAgent[] {
+  if (!testMode) return BUILTIN_AGENTS
+  // A test's install command replaces the real installers (`PI_LAB_TEST_INSTALL_COMMAND`).
+  const builtins = testInstallCommand
+    ? BUILTIN_AGENTS.map((agent) => ({ ...agent, installCommands: [testInstallCommand] }))
     : BUILTIN_AGENTS
+  return [
+    ...builtins,
+    TEST_AGENT,
+    TEST_ACTIVITY_AGENT,
+    TEST_WAITING_AGENT,
+    TEST_PLAN_AGENT,
+    TEST_MERGE_AGENT,
+    TEST_ROUTINE_AGENT,
+    TEST_EXIT_LATER_AGENT,
+  ]
 }

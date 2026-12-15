@@ -42,6 +42,12 @@ beforeEach(() => {
   document.documentElement.classList.remove("dark")
 })
 
+// Mocked: the agent Sign in window's terminal pane (the PTY is covered by the
+// router tests and the end-to-end test agent-signin.spec.ts).
+vi.mock("../../../../Terminal/Terminal", () => ({
+  Terminal: (props: { sessionId: string }) => <span>{`run ${props.sessionId}`}</span>,
+}))
+
 describe("Settings sections", () => {
   test("Dashboard shows the default card buttons and saves a changed list", async () => {
     const saved: unknown[] = []
@@ -525,6 +531,49 @@ describe("Settings sections", () => {
       })
     })
     expect(screen.getByText("Not found: codex")).toBeTruthy()
+  })
+
+  test("Agents rows offer Sign in when the CLI needs one, and Install with help when it is missing", async () => {
+    const runs: unknown[] = []
+    renderSection(<AgentsSection />, {
+      "agents.list": () => [
+        { id: "claude-code", label: "Claude Code", available: true, executable: "/bin/claude" },
+        { id: "codex", label: "Codex", available: true, executable: "/bin/codex" },
+        { id: "gemini", label: "Gemini", available: false, executable: "agy" },
+      ],
+      "setup.harnesses": () => ({
+        harnesses: [
+          {
+            id: "claude-code",
+            label: "Claude Code",
+            executable: "/bin/claude",
+            state: "unauthenticated",
+          },
+          { id: "codex", label: "Codex", executable: "/bin/codex", state: "authenticated" },
+          { id: "gemini", label: "Gemini", executable: "agy", state: "missing" },
+        ],
+        apiConfigured: {},
+      }),
+      "settings.get": () => ({
+        worktreePerAgent: false,
+        agents: { projectConfigStorage: "app", executableOverrides: {} },
+      }),
+      "setup.startAgentRun": (input) => {
+        runs.push(input)
+        return { sessionId: `run-${runs.length}`, command: "run" }
+      },
+    })
+    const signIn = await screen.findByTestId("settings-agent-sign-in-claude-code")
+    expect(screen.getByText("Sign in needed")).toBeTruthy()
+    expect(screen.queryByTestId("settings-agent-sign-in-codex")).toBeNull()
+    const help = screen.getByTestId("settings-agent-install-gemini")
+    expect(help.textContent).toContain("agy is the command-line agent of Google Antigravity.")
+    expect(help.textContent).toContain(
+      "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+    )
+    fireEvent.click(signIn)
+    await screen.findByTestId("agent-run-dialog")
+    expect(runs).toEqual([{ agentId: "claude-code", kind: "sign-in" }])
   })
 
   test("Agents settings saves model and effort per provider and can restore CLI defaults", async () => {

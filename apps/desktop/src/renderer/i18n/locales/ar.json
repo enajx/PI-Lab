@@ -1678,5 +1678,10 @@
   "Install it with:": "ثبّته باستخدام:",
   "Other provider": "مزوّد آخر",
   "Remove key": "إزالة المفتاح",
-  "New agents use another provider's model, with the provider, key and model below.": "تستخدم الوكلاء الجدد نموذج مزوّد آخر، مع المزوّد والمفتاح والنموذج أدناه."
+  "New agents use another provider's model, with the provider, key and model below.": "تستخدم الوكلاء الجدد نموذج مزوّد آخر، مع المزوّد والمفتاح والنموذج أدناه.",
+  "Sign in needed": "يلزم تسجيل الدخول",
+  "Sign in": "تسجيل الدخول",
+  "Install": "تثبيت",
+  "Official install commands (Install runs the first):": "أوامر التثبيت الرسمية (يشغّل زر تثبيت الأول):",
+  "Could not check agent sign-in:": "تعذّر التحقق من تسجيل دخول الوكيل:"
 }
