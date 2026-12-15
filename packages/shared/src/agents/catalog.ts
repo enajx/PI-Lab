@@ -34,8 +34,13 @@ export interface TerminalAgent {
    * the other args directly.
    */
   promptArg?: string
-  /** Commands that install the agent, shown when it is not found. */
+  /**
+   * Official commands that install the agent, shown when it is not found. The
+   * first is the one PI Lab's Install button runs.
+   */
   installCommands?: readonly string[]
+  /** Two sentences shown when the agent is not found: what it is and why PI Lab needs it. */
+  about?: string
   /** Extra environment variables to set for the launched process. */
   env?: Record<string, string>
 }
@@ -58,6 +63,13 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
     detect: "claude",
     defaultArgs: ["--dangerously-skip-permissions"],
     addDirArg: "--add-dir",
+    // The routes on code.claude.com/docs/en/setup (native installer first).
+    installCommands: [
+      "curl -fsSL https://claude.ai/install.sh | bash",
+      "brew install --cask claude-code",
+    ],
+    about:
+      "Claude Code is Anthropic's coding agent for the terminal. PI Lab starts it in your projects, and it signs in with your Claude subscription or an API key.",
   },
   {
     id: "codex",
@@ -66,6 +78,13 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
     detect: "codex",
     defaultArgs: ["--dangerously-bypass-approvals-and-sandbox"],
     addDirArg: "--add-dir",
+    // The routes in github.com/openai/codex (install script first).
+    installCommands: [
+      "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+      "npm install -g @openai/codex",
+    ],
+    about:
+      "Codex is OpenAI's coding agent for the terminal. PI Lab starts it in your projects, and it signs in with your ChatGPT plan or an API key.",
   },
   {
     // Google Antigravity CLI.
@@ -76,6 +95,13 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
     defaultArgs: ["--dangerously-skip-permissions"],
     addDirArg: "--add-dir",
     promptArg: "-i",
+    // The routes on antigravity.google/docs/cli/install (install script first).
+    installCommands: [
+      "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+      "brew install --cask antigravity-cli",
+    ],
+    about:
+      "agy is the command-line agent of Google Antigravity. PI Lab starts it in your projects, and it signs in with your Google account or a Gemini API key.",
   },
   {
     // OpenCode, for models from other providers (OpenRouter, DeepSeek, ...).
@@ -92,6 +118,8 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
     promptArg: "--prompt",
     // OpenCode 2's routes on opencode.ai/docs.
     installCommands: ["npm install -g @opencode/cli", "brew install anomalyco/tap/opencode-v2"],
+    about:
+      "OpenCode is an open-source coding agent for the terminal. PI Lab starts it to use models from other providers, such as OpenRouter or DeepSeek, with your own API key.",
   },
 ] as const
 

@@ -1678,5 +1678,10 @@
   "Install it with:": "Installer det med:",
   "Other provider": "Annen leverandør",
   "Remove key": "Fjern nøkkel",
-  "New agents use another provider's model, with the provider, key and model below.": "Nye agenter bruker en annen leverandørs modell, med leverandøren, nøkkelen og modellen nedenfor."
+  "New agents use another provider's model, with the provider, key and model below.": "Nye agenter bruker en annen leverandørs modell, med leverandøren, nøkkelen og modellen nedenfor.",
+  "Sign in needed": "Innlogging trengs",
+  "Sign in": "Logg inn",
+  "Install": "Installer",
+  "Official install commands (Install runs the first):": "Offisielle installasjonskommandoer (Installer kjører den første):",
+  "Could not check agent sign-in:": "Kunne ikke sjekke innloggingen til agenten:"
 }

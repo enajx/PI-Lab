@@ -1678,5 +1678,10 @@
   "Install it with:": "安装方式：",
   "Other provider": "其他提供商",
   "Remove key": "删除密钥",
-  "New agents use another provider's model, with the provider, key and model below.": "新代理使用其他提供商的模型，使用下方的提供商、密钥和模型。"
+  "New agents use another provider's model, with the provider, key and model below.": "新代理使用其他提供商的模型，使用下方的提供商、密钥和模型。",
+  "Sign in needed": "需要登录",
+  "Sign in": "登录",
+  "Install": "安装",
+  "Official install commands (Install runs the first):": "官方安装命令（“安装”运行第一条）：",
+  "Could not check agent sign-in:": "无法检查智能体的登录状态："
 }

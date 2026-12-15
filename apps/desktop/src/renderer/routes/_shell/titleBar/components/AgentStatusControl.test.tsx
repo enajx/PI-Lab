@@ -1,10 +1,16 @@
 import { QueryClient } from "@tanstack/react-query"
-import { describe, expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 import { AppProviders } from "../../../../providers/AppProviders"
 import { createFakeTrpcClient } from "../../../../test/fakeTrpcClient"
 import { fireEvent, render, screen, waitFor } from "../../../../test/render"
 import { ProjectActivityProvider } from "../../-ProjectActivity"
 import { AgentStatusControl } from "./AgentStatusControl"
+
+// Mocked: the Sign in window's terminal pane (the PTY is covered by the router
+// tests and the end-to-end test agent-signin.spec.ts).
+vi.mock("../../../../Terminal/Terminal", () => ({
+  Terminal: (props: { sessionId: string }) => <span>{`run ${props.sessionId}`}</span>,
+}))
 
 describe("AgentStatusControl", () => {
   test("shows agent authentication and current sessions when opened", async () => {
@@ -64,5 +70,39 @@ describe("AgentStatusControl", () => {
     const session = screen.getByText("Photon Drift").closest("li")
     expect(session?.querySelector("strong")?.textContent).toBe("Photon Drift")
     expect(session?.querySelector("small")?.textContent).toBe("Codex")
+  })
+
+  test("an agent that needs a sign-in has Sign in, which opens its login window", async () => {
+    const runs: unknown[] = []
+    const client = createFakeTrpcClient({
+      "setup.environment": () => ({
+        harnesses: [
+          { id: "claude-code", label: "Claude Code", executable: "claude", state: "authenticated" },
+          { id: "gemini", label: "Gemini", executable: "agy", state: "unauthenticated" },
+        ],
+        github: { executable: "gh", state: "missing", connectivity: "unchecked" },
+        zotero: "not-running",
+        apiConfigured: {},
+      }),
+      "sessions.onStatus": () => [],
+      "setup.startAgentRun": (input) => {
+        runs.push(input)
+        return { sessionId: "run-1", command: "/bin/agy login" }
+      },
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <AppProviders client={client} queryClient={queryClient}>
+        <ProjectActivityProvider>
+          <AgentStatusControl />
+        </ProjectActivityProvider>
+      </AppProviders>,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Agents status" }))
+    const signIn = await screen.findByTestId("agent-status-sign-in-gemini")
+    expect(screen.queryByTestId("agent-status-sign-in-claude-code")).toBeNull()
+    fireEvent.click(signIn)
+    await screen.findByTestId("agent-run-dialog")
+    expect(runs).toEqual([{ agentId: "gemini", kind: "sign-in" }])
   })
 })

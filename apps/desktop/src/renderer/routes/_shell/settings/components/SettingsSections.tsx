@@ -24,6 +24,7 @@ import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useState } from "react"
 import { type CaffeineMode, type CaffeineScope, useCaffeine } from "../../../../caffeine"
+import { type SetupAgentId, useAgentRun } from "../../../../components/AgentRun/AgentRun"
 import { ProjectMarkdownChoice } from "../../../../components/ProjectMarkdownChoice"
 import {
   ProviderFields,
@@ -976,6 +977,7 @@ export function EditorSection() {
 
 /** Agents & worktrees — default agent + the session/quit policies (DB-backed). */
 export function AgentsSection() {
+  const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const agentsQuery = useQuery(trpc.agents.list.queryOptions(undefined, { staleTime: 0 }))
@@ -1005,6 +1007,10 @@ export function AgentsSection() {
         void queryClient.invalidateQueries({ queryKey: trpc.setup.apiKeys.queryKey() }),
     }),
   )
+
+  // Each CLI's login state, for Sign in on its row.
+  const loginQuery = useQuery(trpc.setup.harnesses.queryOptions(undefined, { staleTime: 0 }))
+  const agentRun = useAgentRun()
 
   const agents = agentsQuery.data ?? []
   const worktreePerAgent = settingsQuery.data?.worktreePerAgent ?? false
@@ -1072,11 +1078,23 @@ export function AgentsSection() {
           updateAgents.mutate({ projectConfigStorage: value as ProjectConfigStorage })
         }
       />
+      {agentRun.dialog}
+      {loginQuery.error ? (
+        <p role="alert" className="px-4 text-destructive text-xs">
+          {t("Could not check agent sign-in:")} {loginQuery.error.message}
+        </p>
+      ) : null}
       <div className="divide-y divide-border">
         {agents.map((agent) => (
           <AgentExecutableField
             key={`${agent.id}:${agentSettings.executableOverrides[agent.id] ?? ""}`}
             agent={agent}
+            needsSignIn={
+              loginQuery.data?.harnesses.find((status) => status.id === agent.id)?.state ===
+              "unauthenticated"
+            }
+            onSignIn={() => agentRun.start(agent.id as SetupAgentId, agent.label, "sign-in")}
+            onInstall={() => agentRun.start(agent.id as SetupAgentId, agent.label, "install")}
             configured={agentSettings.executableOverrides[agent.id] ?? ""}
             onSave={(value) => {
               const next = { ...agentSettings.executableOverrides }
@@ -1341,17 +1359,27 @@ const DEFAULT_EXECUTABLES: Readonly<Record<string, string>> = {
 
 function AgentExecutableField({
   agent,
+  needsSignIn,
+  onSignIn,
+  onInstall,
   configured,
   onSave,
 }: {
   agent: { id: string; label: string; available: boolean; executable: string }
+  /** The CLI is installed but not signed in (its own login). */
+  needsSignIn: boolean
+  /** Runs the agent's own login in a terminal window. */
+  onSignIn: () => void
+  /** Runs the agent's official install command in a terminal window. */
+  onInstall: () => void
   configured: string
   onSave: (value: string) => void
 }) {
   const t = useTranslate()
   const [value, setValue] = useState(configured)
+  const catalog = getAgent(agent.id)
   return (
-    <label className="flex items-center justify-between gap-4 px-4 py-3">
+    <div className="flex items-center justify-between gap-4 px-4 py-3">
       <span className="min-w-0">
         <span className="block text-sm">
           {agent.label} {t("executable")}
@@ -1361,17 +1389,42 @@ function AgentExecutableField({
             ? `${t("Detected:")} ${agent.executable}`
             : `${t("Not found:")} ${agent.executable}`}
         </span>
-        {!agent.available && getAgent(agent.id)?.installCommands ? (
+        {agent.available && needsSignIn ? (
+          <span className="mt-1 flex items-center gap-2 text-xs">
+            <span className="text-amber-600 dark:text-amber-400">{t("Sign in needed")}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid={`settings-agent-sign-in-${agent.id}`}
+              onClick={onSignIn}
+            >
+              {t("Sign in")}
+            </Button>
+          </span>
+        ) : null}
+        {!agent.available && catalog?.installCommands ? (
           <span
             data-testid={`settings-agent-install-${agent.id}`}
-            className="block text-muted-foreground text-xs"
+            className="mt-1 block text-muted-foreground text-xs"
           >
-            {t("Install it with:")}
-            {(getAgent(agent.id)?.installCommands ?? []).map((command) => (
-              <code key={command} className="block select-text font-mono" dir="ltr">
+            {catalog.about ? <span className="block">{t(catalog.about)}</span> : null}
+            {t("Official install commands (Install runs the first):")}
+            {catalog.installCommands.map((command) => (
+              <code key={command} className="block select-text break-all font-mono" dir="ltr">
                 {command}
               </code>
             ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-1"
+              data-testid={`settings-agent-install-run-${agent.id}`}
+              onClick={onInstall}
+            >
+              {t("Install")}
+            </Button>
           </span>
         ) : null}
       </span>
@@ -1387,9 +1440,9 @@ function AgentExecutableField({
         placeholder={DEFAULT_EXECUTABLES[agent.id] ?? ""}
         onChange={(event) => setValue(event.target.value)}
         onBlur={() => onSave(value.trim())}
-        className="w-64 rounded border border-border bg-background px-2 py-1.5 text-xs"
+        className="w-64 shrink-0 rounded border border-border bg-background px-2 py-1.5 text-xs"
       />
-    </label>
+    </div>
   )
 }
 

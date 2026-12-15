@@ -132,3 +132,147 @@ describe("setup router", () => {
     expect(getSettingsOrDefaults(harness.db).notifications.agentTurnCompletion.sound).toBe("chime")
   })
 })
+
+/**
+ * Sign in and Install run the agent's own command in a PTY of the in-process
+ * daemon. The agent and the installer are stand-in shell scripts in the temp
+ * folder; no real CLI, login or installer runs.
+ */
+describe("setup sign-in and install runs", () => {
+  async function waitForExit(h: Harness, sessionId: string): Promise<void> {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const session = (await h.caller.terminal.list()).find((entry) => entry.id === sessionId)
+      if (session && !session.alive) return
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    throw new Error(`session ${sessionId} did not exit`)
+  }
+
+  test("Sign in runs the agent's login command in a PTY, then the check shows the new status", async () => {
+    const { mkdtemp, writeFile, chmod, readFile } = await import("node:fs/promises")
+    const { join } = await import("node:path")
+    const { tmpdir } = await import("node:os")
+    const dir = await mkdtemp(join(tmpdir(), "pl-si-unit-"))
+    const argvLog = join(dir, "argv")
+    const signedIn = join(dir, "signed-in")
+    const standIn = join(dir, "codex")
+    // Fake codex: `login` records its argv and signs in; `login status` reports it.
+    await writeFile(
+      standIn,
+      `#!/bin/sh
+if [ "$1 $2" = "login status" ]; then
+  if [ -f '${signedIn}' ]; then echo "Logged in using ChatGPT"; exit 0; fi
+  echo "Not logged in"; exit 1
+fi
+echo "$@" > '${argvLog}'
+touch '${signedIn}'
+`,
+    )
+    await chmod(standIn, 0o755)
+    const h = await createHarness(
+      [{ id: "codex", label: "Codex", command: standIn, detect: "codex" }],
+      { setupProbe: (await import("../../setup/probe")).liveSetupProbe },
+    )
+    try {
+      expect(await h.caller.setup.checkAgent({ agentId: "codex", kind: "sign-in" })).toMatchObject({
+        id: "codex",
+        state: "unauthenticated",
+      })
+      const run = await h.caller.setup.startAgentRun({ agentId: "codex", kind: "sign-in" })
+      expect(run.command).toBe(`${standIn} login`)
+      await waitForExit(h, run.sessionId)
+      expect((await readFile(argvLog, "utf8")).trim()).toBe("login")
+      expect(await h.caller.setup.checkAgent({ agentId: "codex", kind: "sign-in" })).toMatchObject({
+        id: "codex",
+        state: "authenticated",
+        method: "ChatGPT",
+      })
+    } finally {
+      await h.dispose()
+    }
+  })
+
+  test("Sign in for an agent that is not installed fails with a message", async () => {
+    const h = await createHarness(
+      [{ id: "claude-code", label: "Claude Code", command: "/missing/pi-lab-agent", detect: "x" }],
+      {},
+    )
+    try {
+      await expect(
+        h.caller.setup.startAgentRun({ agentId: "claude-code", kind: "sign-in" }),
+      ).rejects.toThrow("Claude Code is not installed")
+    } finally {
+      await h.dispose()
+    }
+  })
+
+  test("each agent's login command is its CLI's own", async () => {
+    const { LOGIN_ARGS } = await import("../../setup/status")
+    expect(LOGIN_ARGS).toEqual({
+      "claude-code": ["auth", "login"],
+      codex: ["login"],
+      gemini: ["login"],
+      opencode: ["auth", "login", "--standalone"],
+    })
+  })
+
+  test("Install runs the catalog's first install command in a shell, then reads the login shell again", async () => {
+    const { mkdtemp, access } = await import("node:fs/promises")
+    const { join } = await import("node:path")
+    const { tmpdir } = await import("node:os")
+    const dir = await mkdtemp(join(tmpdir(), "pl-si-unit-"))
+    const installed = join(dir, "bin", "agy")
+    let refreshes = 0
+    let present = false
+    const h = await createHarness(
+      [
+        {
+          id: "gemini",
+          label: "Gemini",
+          command: "agy",
+          detect: "agy",
+          installCommands: [
+            `mkdir -p '${join(dir, "bin")}' && printf '#!/bin/sh\\nexit 0\\n' > '${installed}' && chmod +x '${installed}'`,
+          ],
+        },
+      ],
+      {
+        resolveAgentExecutable: async () => (present ? installed : null),
+        refreshAgentLaunchEnvironment: async () => {
+          refreshes += 1
+          present = await access(installed).then(
+            () => true,
+            () => false,
+          )
+          return { ...process.env } as Record<string, string>
+        },
+        setupProbe: async () => ({ code: 0, stdout: "model\n", stderr: "", timedOut: false }),
+      },
+    )
+    try {
+      const run = await h.caller.setup.startAgentRun({ agentId: "gemini", kind: "install" })
+      expect(run.command).toContain("mkdir -p")
+      await waitForExit(h, run.sessionId)
+      expect(await h.caller.setup.checkAgent({ agentId: "gemini", kind: "install" })).toMatchObject(
+        { id: "gemini", state: "authenticated", executable: installed },
+      )
+      expect(refreshes).toBe(1)
+    } finally {
+      await h.dispose()
+    }
+  })
+
+  test("Install fails with a message for an agent with no install command", async () => {
+    const h = await createHarness(
+      [{ id: "codex", label: "Codex", command: "codex", detect: "codex" }],
+      {},
+    )
+    try {
+      await expect(
+        h.caller.setup.startAgentRun({ agentId: "codex", kind: "install" }),
+      ).rejects.toThrow("PI Lab has no install command for Codex")
+    } finally {
+      await h.dispose()
+    }
+  })
+})

@@ -549,3 +549,174 @@ describe("Other provider for Claude Code and Codex in the setup wizard", () => {
     )
   })
 })
+
+// Mocked: the terminal pane is a button that ends the run, so these tests check
+// the wizard's buttons and the result after the run; the PTY itself is covered
+// by the router tests and the end-to-end test (agent-signin.spec.ts).
+vi.mock("../Terminal/Terminal", () => ({
+  Terminal: (props: { sessionId: string; onExit?: (code: number | null) => void }) => (
+    <button type="button" onClick={() => props.onExit?.(0)}>
+      {`end run ${props.sessionId}`}
+    </button>
+  ),
+}))
+
+describe("Sign in and Install in the setup wizard", () => {
+  const harnesses = (states: Record<string, string>) => ({
+    "setup.harnesses": () => ({
+      harnesses: [
+        { id: "claude-code", label: "Claude Code", executable: "claude", state: states.claude },
+        { id: "codex", label: "Codex", executable: "codex", state: states.codex },
+      ],
+      apiConfigured: { "claude-code": false, codex: false },
+    }),
+  })
+
+  test("an agent that needs a sign-in shows Sign in, which runs its login and shows the result", async () => {
+    const runs: unknown[] = []
+    const checks: unknown[] = []
+    renderSetup({
+      ...harnesses({ claude: "unauthenticated", codex: "authenticated" }),
+      "setup.startAgentRun": (input) => {
+        runs.push(input)
+        return { sessionId: "run-1", command: "/usr/local/bin/claude auth login" }
+      },
+      "setup.checkAgent": (input) => {
+        checks.push(input)
+        return {
+          id: "claude-code",
+          label: "Claude Code",
+          executable: "claude",
+          state: "authenticated",
+        }
+      },
+      "terminal.kill": () => ({ ok: true }),
+    })
+    const card = await screen.findByTestId("setup-sign-in-claude-code")
+    expect(screen.getAllByText("Sign in needed").length).toBeGreaterThan(0)
+    expect(screen.queryByTestId("setup-sign-in-codex")).toBeNull()
+    fireEvent.click(card)
+    const dialog = await screen.findByTestId("agent-run-dialog")
+    expect(runs).toEqual([{ agentId: "claude-code", kind: "sign-in" }])
+    await waitFor(() => expect(dialog.textContent).toContain("/usr/local/bin/claude auth login"))
+    fireEvent.click(await screen.findByRole("button", { name: "end run run-1" }))
+    await waitFor(() =>
+      expect(screen.getByTestId("agent-run-result").textContent).toContain(
+        "Signed in to Claude Code.",
+      ),
+    )
+    expect(checks).toEqual([{ agentId: "claude-code", kind: "sign-in" }])
+    fireEvent.click(screen.getByTestId("agent-run-done"))
+    await waitFor(() => expect(screen.queryByTestId("agent-run-dialog")).toBeNull())
+  })
+
+  test("a missing agent explains what it is, shows the official command and offers Install, then Sign in", async () => {
+    const runs: unknown[] = []
+    renderSetup({
+      ...harnesses({ claude: "authenticated", codex: "missing" }),
+      "setup.startAgentRun": (input) => {
+        runs.push(input)
+        return { sessionId: `run-${runs.length}`, command: "install codex" }
+      },
+      "setup.checkAgent": () => ({
+        id: "codex",
+        label: "Codex",
+        executable: "/home/u/.local/bin/codex",
+        state: "unauthenticated",
+      }),
+      "terminal.kill": () => ({ ok: true }),
+    })
+    const help = await screen.findByTestId("setup-install-codex")
+    expect(help.textContent).toContain("Codex is OpenAI's coding agent for the terminal.")
+    expect(help.textContent).toContain("curl -fsSL https://chatgpt.com/codex/install.sh | sh")
+    fireEvent.click(screen.getByTestId("setup-install-run-codex"))
+    await screen.findByTestId("agent-run-dialog")
+    fireEvent.click(await screen.findByRole("button", { name: "end run run-1" }))
+    const signIn = await screen.findByTestId("agent-run-sign-in")
+    expect(screen.getByTestId("agent-run-result").textContent).toContain(
+      "Codex is installed. Sign in next.",
+    )
+    fireEvent.click(signIn)
+    await waitFor(() =>
+      expect(runs).toEqual([
+        { agentId: "codex", kind: "install" },
+        { agentId: "codex", kind: "sign-in" },
+      ]),
+    )
+  })
+
+  test("a failed start shows its message in the window", async () => {
+    renderSetup({
+      ...harnesses({ claude: "unauthenticated", codex: "authenticated" }),
+      "setup.startAgentRun": () => {
+        throw new Error("Claude Code is not installed (PI Lab cannot find claude)")
+      },
+    })
+    fireEvent.click(await screen.findByTestId("setup-sign-in-claude-code"))
+    expect((await screen.findByRole("alert")).textContent).toContain("Claude Code is not installed")
+  })
+})
+
+describe("Sign in and Install window: closing and checking again", () => {
+  test("closing while the command starts ends that command once it has started", async () => {
+    let release: (value: unknown) => void = () => {}
+    const kills: unknown[] = []
+    renderSetup({
+      "setup.harnesses": () => ({
+        harnesses: [
+          {
+            id: "claude-code",
+            label: "Claude Code",
+            executable: "claude",
+            state: "unauthenticated",
+          },
+        ],
+        apiConfigured: { "claude-code": false },
+      }),
+      "setup.startAgentRun": () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+      "terminal.kill": (input) => {
+        kills.push(input)
+        return { ok: true }
+      },
+    })
+    fireEvent.click(await screen.findByTestId("setup-sign-in-claude-code"))
+    fireEvent.click(await screen.findByTestId("agent-run-close"))
+    await waitFor(() => expect(screen.queryByTestId("agent-run-dialog")).toBeNull())
+    release({ sessionId: "late-run", command: "claude auth login" })
+    await waitFor(() => expect(kills).toEqual([{ sessionId: "late-run" }]))
+  })
+
+  test("after an install that PI Lab cannot find yet, Recheck checks again without installing again", async () => {
+    const runs: unknown[] = []
+    let checks = 0
+    renderSetup({
+      "setup.harnesses": () => ({
+        harnesses: [{ id: "codex", label: "Codex", executable: "codex", state: "missing" }],
+        apiConfigured: { codex: false },
+      }),
+      "setup.startAgentRun": (input) => {
+        runs.push(input)
+        return { sessionId: "run-1", command: "install codex" }
+      },
+      "setup.checkAgent": () => {
+        checks += 1
+        return {
+          id: "codex",
+          label: "Codex",
+          executable: "codex",
+          state: checks === 1 ? "missing" : "unauthenticated",
+        }
+      },
+      "terminal.kill": () => ({ ok: true }),
+    })
+    fireEvent.click(await screen.findByTestId("setup-install-run-codex"))
+    fireEvent.click(await screen.findByRole("button", { name: "end run run-1" }))
+    fireEvent.click(await screen.findByTestId("agent-run-recheck"))
+    await screen.findByTestId("agent-run-sign-in")
+    expect(runs).toEqual([{ agentId: "codex", kind: "install" }])
+    expect(checks).toBe(2)
+  })
+})

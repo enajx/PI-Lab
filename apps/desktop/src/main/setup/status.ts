@@ -46,6 +46,19 @@ const STATUS_ARGS: Readonly<Record<SetupHarnessId, string[]>> = {
   opencode: ["auth", "list", "--standalone", "--format", "json"],
 }
 
+/**
+ * Each agent's own login command (checked with each CLI's help, 2026-12-15).
+ * PI Lab runs it in a PTY so the user sees the CLI; the CLI keeps the login,
+ * PI Lab never reads it. OpenCode's runs with a private server, like its
+ * status check, so it never starts OpenCode's shared background server.
+ */
+export const LOGIN_ARGS: Readonly<Record<SetupHarnessId, string[]>> = {
+  "claude-code": ["auth", "login"],
+  codex: ["login"],
+  gemini: ["login"],
+  opencode: ["auth", "login", "--standalone"],
+}
+
 /** Detect the production harnesses; test/future catalog entries stay out of setup. */
 export async function detectHarnesses(
   catalog: readonly TerminalAgent[],

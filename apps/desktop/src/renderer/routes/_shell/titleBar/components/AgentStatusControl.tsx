@@ -1,6 +1,8 @@
+import { Button } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { Bot } from "lucide-react"
 import { useRef, useState } from "react"
+import { useAgentRun } from "../../../../components/AgentRun/AgentRun"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../i18n/language"
 import { useTRPC } from "../../../../trpc/react"
@@ -30,6 +32,7 @@ export function AgentStatusControl() {
     trpc.setup.environment.queryOptions(undefined, { staleTime: 30_000, refetchInterval: 60_000 }),
   )
   const sessions = useAgentStatus()
+  const agentRun = useAgentRun()
   const label = t("Agents status")
   const attention = Boolean(
     environment.isError ||
@@ -75,17 +78,31 @@ export function AgentStatusControl() {
           ) : (
             <ul className="mt-2 space-y-2">
               {environment.data.harnesses.map((agent) => (
-                <li key={agent.id} className="flex items-start justify-between gap-2 text-xs">
+                <li key={agent.id} className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-medium">{agent.label}</span>
-                  <span
-                    className={
-                      agent.state === "authenticated"
-                        ? "text-muted-foreground"
-                        : "text-amber-600 dark:text-amber-400"
-                    }
-                  >
-                    {AUTH_LABELS[agent.state]}
-                    {agent.method && agent.state === "authenticated" ? ` · ${agent.method}` : ""}
+                  <span className="flex items-center gap-2">
+                    <span
+                      className={
+                        agent.state === "authenticated"
+                          ? "text-muted-foreground"
+                          : "text-amber-600 dark:text-amber-400"
+                      }
+                    >
+                      {AUTH_LABELS[agent.state]}
+                      {agent.method && agent.state === "authenticated" ? ` · ${agent.method}` : ""}
+                    </span>
+                    {agent.state === "unauthenticated" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-6 px-2 text-xs"
+                        data-testid={`agent-status-sign-in-${agent.id}`}
+                        onClick={() => agentRun.start(agent.id, agent.label, "sign-in")}
+                      >
+                        {t("Sign in")}
+                      </Button>
+                    ) : null}
                   </span>
                 </li>
               ))}
@@ -130,6 +147,7 @@ export function AgentStatusControl() {
           )}
         </div>
       ) : null}
+      {agentRun.dialog}
     </div>
   )
 }

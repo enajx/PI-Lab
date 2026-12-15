@@ -11,6 +11,7 @@ import { Button, cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CheckCircle2, CircleAlert, CircleHelp, Loader2, Plus, RefreshCw } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { useAgentRun } from "../components/AgentRun/AgentRun"
 import {
   ProviderFields,
   type ProviderFieldValues,
@@ -137,6 +138,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
   const { mode, setMode } = useTheme()
   const [language, setLanguage] = useInterfaceLanguage()
   const t = useTranslate()
+  const agentRun = useAgentRun()
 
   useEffect(() => {
     if (!settings.data || loadedCompletionSound.current) return
@@ -310,6 +312,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
       aria-labelledby="first-run-setup-title"
       className="fixed inset-0 z-[100] flex flex-col overflow-hidden bg-background text-foreground"
     >
+      {agentRun.dialog}
       <header
         ref={headerRef}
         className="app-drag flex h-12 shrink-0 items-center border-border border-b pr-6 pl-24"
@@ -471,6 +474,8 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                       saveApiKey.mutate({ agentId: harness.id, apiKey })
                   }}
                   onRetry={() => void harnessCheck.refetch()}
+                  onSignIn={() => agentRun.start(harness.id, harness.label, "sign-in")}
+                  onInstall={() => agentRun.start(harness.id, harness.label, "install")}
                 />
               ))}
               <button
@@ -723,6 +728,8 @@ function HarnessCard({
   onApiKeyChange,
   onSaveApi,
   onRetry,
+  onSignIn,
+  onInstall,
 }: {
   harness: HarnessStatus
   checking: boolean
@@ -743,6 +750,10 @@ function HarnessCard({
   onApiKeyChange: (value: string) => void
   onSaveApi: () => void
   onRetry: () => void
+  /** Runs the agent's own login in a terminal window. */
+  onSignIn: () => void
+  /** Runs the agent's official install command in a terminal window. */
+  onInstall: () => void
 }) {
   const signedIn = !checking && harness.state === "authenticated"
   const opencode = harness.id === "opencode"
@@ -758,6 +769,13 @@ function HarnessCard({
   // Usable as the default when the picked sign-in method is ready.
   const detected =
     usesProvider || usesApiKey || usesShellKey || (authMethod === "subscription" && signedIn)
+  // The CLI's own login is what the card shows: offer to sign in.
+  const needsSignIn =
+    !checking &&
+    !usesProvider &&
+    !usesApiKey &&
+    !usesShellKey &&
+    harness.state === "unauthenticated"
   const t = useTranslate()
   return (
     <div
@@ -768,12 +786,12 @@ function HarnessCard({
         selected ? "border-primary bg-primary/5" : "border-border",
       )}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
         <button
           type="button"
           data-card-select
           data-no-hover
-          className="min-w-0 flex-1 text-start"
+          className="min-w-36 flex-1 text-start"
           onClick={detected ? onSelect : undefined}
           disabled={!detected}
         >
@@ -799,7 +817,9 @@ function HarnessCard({
                         ? t("Detected")
                         : harness.state === "missing"
                           ? t("Not detected")
-                          : (harness.message ?? t("Not detected"))}
+                          : harness.state === "unauthenticated"
+                            ? t("Sign in needed")
+                            : (harness.message ?? t("Not detected"))}
               </span>
             )}
           </span>
@@ -847,21 +867,52 @@ function HarnessCard({
         agentId={harness.id}
         agentLabel={harness.label}
       />
+      {needsSignIn ? (
+        <div className="mt-2 flex items-center gap-2 rounded-md bg-muted/60 p-2 text-[11px] text-muted-foreground">
+          <p className="min-w-0 flex-1">
+            {t("Sign in with the CLI's own login. PI Lab never reads or stores it.")}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid={`setup-sign-in-${harness.id}`}
+            onClick={onSignIn}
+          >
+            {t("Sign in")}
+          </Button>
+        </div>
+      ) : null}
       {!checking && harness.state === "missing" && getAgent(harness.id)?.installCommands ? (
         <div
           data-testid={`setup-install-${harness.id}`}
           className="mt-2 rounded-md bg-muted/60 p-2 text-[11px] text-muted-foreground"
         >
-          {t("Install it in a terminal, then Recheck:")}
-          {(getAgent(harness.id)?.installCommands ?? []).map((command) => (
-            <code
-              key={command}
-              className="mt-1 block cursor-text select-text font-mono text-foreground"
-              dir="ltr"
+          <p>{t(getAgent(harness.id)?.about ?? "")}</p>
+          <div className="mt-1 flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              {t("Official install commands (Install runs the first):")}
+              {(getAgent(harness.id)?.installCommands ?? []).map((command) => (
+                <code
+                  key={command}
+                  className="mt-1 block cursor-text select-text break-all font-mono text-foreground"
+                  dir="ltr"
+                >
+                  {command}
+                </code>
+              ))}
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid={`setup-install-run-${harness.id}`}
+              title={(getAgent(harness.id)?.installCommands ?? [])[0]}
+              onClick={onInstall}
             >
-              {command}
-            </code>
-          ))}
+              {t("Install")}
+            </Button>
+          </div>
         </div>
       ) : null}
       {providerChoice && authMethod === (opencode ? "api-key" : "other-provider") ? (
