@@ -195,6 +195,53 @@ export async function updateTask(input: UpdateTaskInput): Promise<{
   return readBackTask(next, input.project, input.relPath, rendered.id)
 }
 
+export interface AddSubTaskInput extends MutationFile {
+  /** The task the new sub-task goes under. */
+  selector: TaskSelector
+  title: string
+}
+
+/**
+ * Add a planned sub-task as the last indented checkbox under a task. The task's
+ * own bytes are not changed. A sub-task can't have sub-tasks (two levels).
+ */
+export async function addSubTask(input: AddSubTaskInput): Promise<{
+  task: ScienceTask
+  subTask: ScienceTask
+  revision: string
+}> {
+  const { document, task, path } = await loadMutationTarget(input)
+  if (task.parentKey !== null) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: `${TWO_LEVELS} "${task.title}" is a sub-task and can't have sub-tasks.`,
+    })
+  }
+  const rendered = renderNewTask(
+    {
+      title: input.title,
+      details: "",
+      status: "planned",
+      priority: null,
+      labels: [],
+      owner: null,
+      rq: null,
+    },
+    document.newline,
+  )
+  const firstSubTask = document.tasks.find((candidate) => candidate.parentKey === task.key)
+  const indent =
+    firstSubTask?.indent ?? task.indent + " ".repeat(task.marker.length + task.spacing.length)
+  const block = reindentBlock(rendered.block, "", indent)
+  const next = insertBlock(document.content, task.subtreeEnd, block, document.newline)
+  await atomicWrite(path, next, input.expectedRevision)
+  const parsed = parseTaskDocument(next, input.project, input.relPath)
+  const parent = selectTask(parsed, input.selector)
+  const subTask = parsed.tasks.find((candidate) => candidate.id === rendered.id)
+  if (!parent || !subTask) throw new Error("Added sub-task could not be read back")
+  return { task: toPublicTask(parent), subTask: toPublicTask(subTask), revision: parsed.revision }
+}
+
 export interface AttachFileInput extends MutationFile {
   selector: TaskSelector
   /** Full path of the file to copy into the project. */

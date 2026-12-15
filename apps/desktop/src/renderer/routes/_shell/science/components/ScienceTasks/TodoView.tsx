@@ -29,6 +29,7 @@ import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language
 import { KEEPS_ESCAPE, OPEN_OVERLAY } from "../../../../../shortcuts/keyGuards"
 import { useTRPC } from "../../../../../trpc/react"
 import type { AgentChoice, TaskDraft, TaskRecord, TaskSource, TaskStatus } from "./TasksWorkspace"
+import { Activity, SubTasks } from "./TodoSections"
 import {
   findArtifacts,
   PRIORITY_COLOR,
@@ -80,11 +81,22 @@ interface TodoViewProps {
   /** Pick a file, copy it into the attachments folder and link it in the details. */
   onAttachFile: (task: TaskRecord) => Promise<void>
   onBuild: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
+  /** The task's sub-tasks, in file order (none for a sub-task). */
+  subTasks: TaskRecord[]
+  /** The parent of a sub-task, or null. */
+  parent: TaskRecord | null
+  /** Show another task (a sub-task or the parent) in this view. */
+  onOpenTask: (task: TaskRecord) => void
+  /** Add a planned sub-task with this title under the task. */
+  onAddSubTask: (task: TaskRecord, title: string) => Promise<void>
+  /** Mark a sub-task done, or planned again when it is done. */
+  onToggleSubTask: (subTask: TaskRecord) => Promise<void>
 }
 
 /**
  * One TODO, after Linear's issue view: the title, the details and their
- * artifacts, and the task's properties. It is shown in the Tasks right panel or
+ * artifacts, its sub-tasks (or a link to its parent), its activity, and the
+ * task's properties. It is shown in the Tasks right panel or
  * in a pop-up ({@link TodoPopup}); wide enough, the properties take a column on
  * the right, else they follow the details. Every edit is written to the TODO
  * Markdown right away.
@@ -106,6 +118,11 @@ export function TodoView({
   onDelete,
   onAttachFile,
   onBuild,
+  subTasks,
+  parent,
+  onOpenTask,
+  onAddSubTask,
+  onToggleSubTask,
 }: TodoViewProps) {
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
@@ -190,6 +207,17 @@ export function TodoView({
               }
               onAttachFile={() => onAttachFile(task)}
             />
+            <SubTasks
+              task={task}
+              subTasks={subTasks}
+              parent={parent}
+              busy={busy}
+              report={report}
+              onOpen={onOpenTask}
+              onAdd={(title) => onAddSubTask(task, title)}
+              onToggle={onToggleSubTask}
+            />
+            <Activity task={task} />
           </main>
           <aside
             aria-label={t("Properties")}

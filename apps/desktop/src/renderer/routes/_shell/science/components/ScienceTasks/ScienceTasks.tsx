@@ -195,6 +195,7 @@ export function ScienceTasks({
   const [pendingDelete, setPendingDelete] = useState<TaskRecord | null>(null)
   const moveTask = useMutation(trpc.science.tasks.move.mutationOptions(followOptions))
   const attachFile = useMutation(trpc.science.tasks.attachFile.mutationOptions(followOptions))
+  const addSubTask = useMutation(trpc.science.tasks.addSubTask.mutationOptions(followOptions))
   const startSession = useMutation(withLaunchId(trpc.sessions.start.mutationOptions()))
   // A skill session a top bar button started, until the session panel opens it.
   const [sessionRequest, setSessionRequest] = useState<ScienceSessionRequest | null>(null)
@@ -232,6 +233,7 @@ export function ScienceTasks({
     deleteTask.isPending ||
     moveTask.isPending ||
     attachFile.isPending ||
+    addSubTask.isPending ||
     startSession.isPending
   const error = useMemo(
     () =>
@@ -242,6 +244,7 @@ export function ScienceTasks({
       updateEditor.error?.message ??
       moveTask.error?.message ??
       attachFile.error?.message ??
+      addSubTask.error?.message ??
       startSession.error?.message ??
       shortcutError ??
       null,
@@ -253,6 +256,7 @@ export function ScienceTasks({
       updateEditor.error,
       moveTask.error,
       attachFile.error,
+      addSubTask.error,
       startSession.error,
       shortcutError,
     ],
@@ -481,7 +485,47 @@ export function ScienceTasks({
     )
   }
 
+  /** Add a planned sub-task under the open task. */
+  const addSubTaskTo = async (task: TaskRecord, title: string) => {
+    await writeFromView(task, (current) =>
+      addSubTask.mutateAsync({
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
+        title,
+      }),
+    )
+  }
+
+  /**
+   * Mark a sub-task listed in the open task's view done, or planned again. It runs
+   * after the view's other writes; the list is read again before it resolves, so
+   * the next write starts from the task as listed.
+   */
+  const toggleSubTask = async (subTask: TaskRecord) => {
+    const run = viewWrites.current.then(async () => {
+      await updateTask.mutateAsync({
+        projectId: subTask.projectId,
+        relPath: subTask.relPath,
+        expectedRevision: subTask.revision,
+        selector: selectorFor(subTask),
+        status: subTask.status === "done" ? "planned" : "done",
+      })
+      lastViewWrite.current = null
+    })
+    viewWrites.current = run.catch(() => undefined)
+    await run
+  }
+
   const shownTask = openTask ? findTask(tasks, openTask) : null
+  const shownSubTasks = shownTask
+    ? tasks.filter((candidate) => candidate.parentKey === shownTask.key)
+    : []
+  const shownParent =
+    shownTask?.parentKey != null
+      ? (tasks.find((candidate) => candidate.key === shownTask.parentKey) ?? null)
+      : null
   const switchViewMode = () => {
     // The panel goes back to Sessions when the task leaves it for the pop-up.
     if (viewMode === "panel" && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SESSIONS_TAB_ID)
@@ -514,6 +558,11 @@ export function ScienceTasks({
       }}
       onAttachFile={attach}
       onBuild={build}
+      subTasks={shownSubTasks}
+      parent={shownParent}
+      onOpenTask={(task) => openTodo(locatorOf(task))}
+      onAddSubTask={addSubTaskTo}
+      onToggleSubTask={toggleSubTask}
     />
   ) : (
     <div

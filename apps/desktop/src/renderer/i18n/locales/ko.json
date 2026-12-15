@@ -1529,7 +1529,7 @@
   "Choose the default notes folder for Notes mode.": "노트 모드의 기본 노트 폴더를 선택합니다.",
   "Choose where Notes mode keeps your notes.": "노트 모드에서 노트를 보관할 위치를 선택합니다.",
   "Default notes folder": "기본 노트 폴더",
-  "Choose the attachments folder and the priority format for tasks.": "작업의 첨부 폴더와 우선순위 형식을 선택합니다.",
+  "Choose where tasks open, the attachments folder, the priority format, and whether deleting a task with sub-tasks asks first.": "작업을 여는 위치, 첨부 폴더, 우선순위 형식, 하위 작업이 있는 작업을 삭제하기 전에 물어볼지를 선택합니다.",
   "Choose where tasks open, where files attached to a task go and how task priorities are written.": "작업을 여는 위치, 작업에 첨부한 파일을 둘 위치, 작업 우선순위를 쓰는 방식을 선택합니다.",
   "Open tasks in": "작업 여는 위치",
   "Where a task opens when you click it in the list or board. The button in the task view switches it too.": "목록이나 보드에서 작업을 클릭할 때 열리는 위치입니다. 작업 보기의 버튼으로도 바꿀 수 있습니다.",

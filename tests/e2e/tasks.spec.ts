@@ -389,6 +389,56 @@ for (const mode of ["panel", "popup"] as const) {
 }
 
 for (const mode of ["panel", "popup"] as const) {
+  test(`The TODO view (${mode}) adds and opens sub-tasks and shows the task's git activity`, async () => {
+    const window = await app.firstWindow()
+    await openBenchmarkTodo(window, mode)
+    const view = window.getByTestId("todo-view")
+    const activity = view.getByTestId("todo-activity")
+    // The task has no #id/ yet, so no activity.
+    await expect(activity).toContainText("No activity yet")
+
+    // Add sub-task writes an indented checkbox under the task.
+    await view.getByLabel("Add sub-task").fill("Plot loss curves")
+    await view.getByLabel("Add sub-task").press("Enter")
+    await expect
+      .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
+      .toMatch(
+        /- \[~\] Run benchmark #priority\/high #label\/ml #owner\/alex #rq\/RQ1\.1\n {2}- \[ \] Plot loss curves #id\/\w+ #status\/planned\n/,
+      )
+    const subTasks = view.getByTestId("todo-subtasks")
+    await expect(subTasks.getByRole("button", { name: "Plot loss curves" })).toBeVisible()
+    await expect(view.getByLabel("Add sub-task")).toHaveValue("")
+
+    // Its status toggles from the list.
+    await subTasks.getByRole("button", { name: "Mark done" }).click()
+    await expect
+      .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
+      .toMatch(/ {2}- \[x\] Plot loss curves #id\/\w+ #status\/done\n/)
+
+    // A sub-task opens in the same place and links back to its parent.
+    await subTasks.getByRole("button", { name: "Plot loss curves" }).click()
+    await expect(view.getByLabel("Title")).toHaveValue("Plot loss curves")
+    await expect(view.getByLabel("Add sub-task")).toHaveCount(0)
+    await view.getByTestId("todo-parent").getByRole("button", { name: "Run benchmark" }).click()
+    await expect(view.getByLabel("Title")).toHaveValue("Run benchmark")
+
+    // A committed change shows in the activity, newest first.
+    await view.getByRole("combobox", { name: "Priority" }).selectOption("urgent")
+    await expect
+      .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
+      .toContain("#priority/urgent")
+    await execFileAsync("git", ["-C", repoDir, "commit", "-qam", "Urgent benchmark"])
+    await view.getByRole("button", { name: "Close task" }).click()
+    await window.getByTestId("task-card").filter({ hasText: "Run benchmark" }).click()
+    const items = window.getByTestId("todo-activity").getByRole("listitem")
+    await expect(items).toHaveCount(2)
+    await expect(items.nth(0)).toContainText("PI Lab Test")
+    await expect(items.nth(0)).toContainText("Priority: high → urgent")
+    await expect(items.nth(1)).toContainText("Created")
+  })
+}
+
+for (const mode of ["panel", "popup"] as const) {
   test(`Build (${mode}) starts the chosen agent in a new worktree and marks the task WIP for that agent`, async () => {
     const window = await app.firstWindow()
     await openBenchmarkTodo(window, mode)

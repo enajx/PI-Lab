@@ -1529,7 +1529,7 @@
   "Choose the default notes folder for Notes mode.": "ノートモードの既定のノートフォルダを選びます。",
   "Choose where Notes mode keeps your notes.": "ノートモードでノートを保存する場所を選びます。",
   "Default notes folder": "既定のノートフォルダ",
-  "Choose the attachments folder and the priority format for tasks.": "タスクの添付フォルダーと優先度の形式を選びます。",
+  "Choose where tasks open, the attachments folder, the priority format, and whether deleting a task with sub-tasks asks first.": "タスクを開く場所、添付フォルダー、優先度の形式、サブタスクのあるタスクを削除する前に確認するかを選びます。",
   "Choose where tasks open, where files attached to a task go and how task priorities are written.": "タスクを開く場所、タスクに添付したファイルの保存先、タスクの優先度の書き方を選びます。",
   "Open tasks in": "タスクを開く場所",
   "Where a task opens when you click it in the list or board. The button in the task view switches it too.": "リストやボードでタスクをクリックしたときに開く場所です。タスク表示のボタンでも切り替えられます。",

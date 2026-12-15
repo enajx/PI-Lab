@@ -83,6 +83,7 @@ function renderTasks(record: TaskRecord | (() => TaskRecord), handlers: FakeHand
       sources: [SOURCE],
     }),
     "science.tasks.researchQuestions": () => RESEARCH,
+    "science.tasks.activity": () => ({ state: "ready", entries: [] }),
     "agents.list": () => [
       { id: "claude-code", label: "Claude Code" },
       { id: "codex", label: "Codex" },
@@ -300,6 +301,127 @@ test("Escape leaves the pop-up open while the Build menu or the delete dialog is
   fireEvent.keyDown(remove, { key: "Escape" })
   expect(screen.queryByTestId("delete-task-dialog")).toBeNull()
   expect(screen.getByTestId("todo-popup")).toBeTruthy()
+})
+
+/** "Sweep learning rates" with one done sub-task, "Plot loss curves". */
+const CHILD = task({
+  key: "p1:TODO.md:source:70",
+  title: "Plot loss curves",
+  status: "done",
+  parentKey: "p1:TODO.md:source:20",
+  source: { start: 70, end: 100, line: 5 },
+})
+
+test("the view lists the task's sub-tasks; one opens in the same place and links back to its parent", async () => {
+  renderTasks(task({}), {
+    "science.tasks.list": () => ({ tasks: [task({}), CHILD], sources: [SOURCE] }),
+  })
+  const view = await openTask()
+  const subTasks = within(view).getByTestId("todo-subtasks")
+  expect(within(subTasks).getByRole("button", { name: "Mark planned" })).toBeTruthy()
+  fireEvent.click(within(subTasks).getByRole("button", { name: "Plot loss curves" }))
+  await waitFor(() =>
+    expect((within(view).getByLabelText("Title") as HTMLInputElement).value).toBe(
+      "Plot loss curves",
+    ),
+  )
+  expect(screen.getAllByTestId("todo-view")).toHaveLength(1)
+  // Two levels: a sub-task has no sub-tasks of its own.
+  expect(within(view).queryByTestId("todo-subtasks")).toBeNull()
+  expect(within(view).queryByLabelText("Add sub-task")).toBeNull()
+  fireEvent.click(within(within(view).getByTestId("todo-parent")).getByRole("button"))
+  await waitFor(() =>
+    expect((within(view).getByLabelText("Title") as HTMLInputElement).value).toBe(
+      "Sweep learning rates",
+    ),
+  )
+})
+
+test("Add sub-task writes a new sub-task under the task, and a sub-task's status toggles from the list", async () => {
+  const added = vi.fn(() => ({
+    task: task({}),
+    subTask: task({ key: "p1:TODO.md:id:new", id: "new", title: "Label axes" }),
+    revision: "sha256:two",
+  }))
+  const update = vi.fn((_input: unknown) => ({
+    task: { ...CHILD, status: "planned" },
+    revision: "sha256:two",
+  }))
+  renderTasks(task({}), {
+    "science.tasks.list": () => ({ tasks: [task({}), CHILD], sources: [SOURCE] }),
+    "science.tasks.addSubTask": added,
+    "science.tasks.update": update,
+  })
+  const view = await openTask()
+  const input = within(view).getByLabelText("Add sub-task")
+  fireEvent.change(input, { target: { value: "Label axes" } })
+  fireEvent.keyDown(input, { key: "Enter" })
+  await waitFor(() =>
+    expect(added).toHaveBeenCalledWith({
+      projectId: "p1",
+      relPath: "TODO.md",
+      expectedRevision: "sha256:one",
+      selector: { sourceStart: 20 },
+      title: "Label axes",
+    }),
+  )
+  await waitFor(() => expect((input as HTMLInputElement).value).toBe(""))
+
+  fireEvent.click(
+    within(within(view).getByTestId("todo-subtasks")).getByRole("button", { name: "Mark planned" }),
+  )
+  await waitFor(() => expect(update).toHaveBeenCalled())
+  expect(update.mock.calls[0]?.[0]).toMatchObject({
+    selector: { sourceStart: 70 },
+    status: "planned",
+  })
+})
+
+test("Activity lists what happened to the task, newest first", async () => {
+  const activity = vi.fn(() => ({
+    state: "ready",
+    entries: [
+      {
+        commit: "b",
+        date: "2026-01-02T10:00:00Z",
+        author: "Bob",
+        changes: [
+          { kind: "status", from: "planned", to: "wip" },
+          { kind: "owner", from: null, to: "test-echo" },
+        ],
+      },
+      { commit: "a", date: "2026-01-01T10:00:00Z", author: "Ada", changes: [{ kind: "created" }] },
+    ],
+  }))
+  renderTasks(task({ id: "sw", key: "p1:TODO.md:id:sw" }), { "science.tasks.activity": activity })
+  const view = await openTask()
+  const items = await within(within(view).getByTestId("todo-activity")).findAllByRole("listitem")
+  expect(activity).toHaveBeenCalledWith({ projectId: "p1", relPath: "TODO.md", id: "sw" })
+  expect(items).toHaveLength(2)
+  expect(items[0]?.textContent).toContain("Bob")
+  expect(items[0]?.textContent).toContain("Status: Planned → WIP")
+  expect(items[0]?.textContent).toContain("Assignee: none → test-echo")
+  expect(items[1]?.textContent).toContain("Ada")
+  expect(items[1]?.textContent).toContain("Created")
+})
+
+test("Activity: a task with no id has none yet, and a project that is not a git repo says so", async () => {
+  const activity = vi.fn(() => ({ state: "not-git", entries: [] }))
+  renderTasks(task({}), { "science.tasks.activity": activity })
+  const view = await openTask()
+  expect(
+    within(within(view).getByTestId("todo-activity")).getByText("No activity yet"),
+  ).toBeTruthy()
+  expect(activity).not.toHaveBeenCalled()
+  cleanup()
+
+  renderTasks(task({ id: "sw", key: "p1:TODO.md:id:sw" }), { "science.tasks.activity": activity })
+  const tagged = await openTask()
+  expect(
+    await within(within(tagged).getByTestId("todo-activity")).findByText(
+      "This project is not a git repository, so there is no activity to show.",
+    ),
+  ).toBeTruthy()
 })
 
 test("editing the title writes only the title to the TODO Markdown", async () => {

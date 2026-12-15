@@ -1529,7 +1529,7 @@
   "Choose the default notes folder for Notes mode.": "اختر مجلد الملاحظات الافتراضي لوضع الملاحظات.",
   "Choose where Notes mode keeps your notes.": "اختر أين يحفظ وضع الملاحظات ملاحظاتك.",
   "Default notes folder": "مجلد الملاحظات الافتراضي",
-  "Choose the attachments folder and the priority format for tasks.": "اختر مجلد المرفقات وصيغة أولوية المهام.",
+  "Choose where tasks open, the attachments folder, the priority format, and whether deleting a task with sub-tasks asks first.": "اختر مكان فتح المهام، ومجلد المرفقات، وصيغة الأولوية، وما إذا كان يُطلب التأكيد قبل حذف مهمة لها مهام فرعية.",
   "Choose where tasks open, where files attached to a task go and how task priorities are written.": "اختر أين تُفتح المهام، وأين تذهب الملفات المرفقة بمهمة، وكيف تُكتب أولويات المهام.",
   "Open tasks in": "فتح المهام في",
   "Where a task opens when you click it in the list or board. The button in the task view switches it too.": "مكان فتح المهمة عند النقر عليها في القائمة أو اللوحة. الزر في عرض المهمة يغيّره أيضًا.",

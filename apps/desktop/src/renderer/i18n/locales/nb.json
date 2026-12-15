@@ -1529,7 +1529,7 @@
   "Choose the default notes folder for Notes mode.": "Velg standard notatmappe for Notater-modus.",
   "Choose where Notes mode keeps your notes.": "Velg hvor Notater-modus lagrer notatene dine.",
   "Default notes folder": "Standard notatmappe",
-  "Choose the attachments folder and the priority format for tasks.": "Velg vedleggsmappen og prioritetsformatet for oppgaver.",
+  "Choose where tasks open, the attachments folder, the priority format, and whether deleting a task with sub-tasks asks first.": "Velg hvor oppgaver åpnes, vedleggsmappen, prioritetsformatet og om du blir spurt før du sletter en oppgave med deloppgaver.",
   "Choose where tasks open, where files attached to a task go and how task priorities are written.": "Velg hvor oppgaver åpnes, hvor filer som legges ved en oppgave havner, og hvordan oppgaveprioriteter skrives.",
   "Open tasks in": "Åpne oppgaver i",
   "Where a task opens when you click it in the list or board. The button in the task view switches it too.": "Hvor en oppgave åpnes når du klikker på den i listen eller tavlen. Knappen i oppgavevisningen bytter også.",
