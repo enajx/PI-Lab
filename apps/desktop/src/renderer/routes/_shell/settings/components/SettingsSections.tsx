@@ -14,7 +14,12 @@ import {
   type ProjectCardButton,
   type PythonRunDestination,
 } from "@pi-lab/local-db/editor-settings"
-import { AGENT_EFFORT_LEVELS, type AgentAuthMethod, getAgent } from "@pi-lab/shared"
+import {
+  AGENT_EFFORT_LEVELS,
+  type AgentAuthMethod,
+  getAgent,
+  OTHER_PROVIDER_AGENT_IDS,
+} from "@pi-lab/shared"
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useState } from "react"
@@ -1171,6 +1176,10 @@ function AgentLaunchDefaultsField({
   const authMethod = configured.authMethod ?? "subscription"
   // OpenCode runs on a model provider: with "api-key" it takes a provider, key and model.
   const providerAgent = agent.id === "opencode"
+  // Claude Code and Codex take a provider, key and model with "other-provider".
+  const otherProvider = OTHER_PROVIDER_AGENT_IDS.includes(agent.id)
+  const showProviderFields =
+    (providerAgent && authMethod === "api-key") || authMethod === "other-provider"
   const showKeyInput = authMethod === "api-key" && !providerAgent && (!apiKeySaved || keyOpen)
   const effortLevels = AGENT_EFFORT_LEVELS[agent.id] ?? []
   return (
@@ -1207,18 +1216,28 @@ function AgentLaunchDefaultsField({
                 : "Save an API key below; agents cannot start until one is saved."
               : authMethod === "shell-key"
                 ? "New agents use the key and routing variables your login shell sets; PI Lab stores nothing."
-                : "New agents use the CLI's own login (your subscription)."
+                : authMethod === "other-provider"
+                  ? "New agents use another provider's model, with the provider, key and model below."
+                  : "New agents use the CLI's own login (your subscription)."
           }
           value={authMethod}
           options={[
             { value: "subscription", label: "Subscription" },
             { value: "api-key", label: "API key" },
             { value: "shell-key", label: "Use my shell's settings" },
+            ...(otherProvider ? [{ value: "other-provider", label: "Other provider" }] : []),
           ]}
-          onChange={(value) => onSave({ authMethod: value as AgentAuthMethod })}
+          // Other provider's model is the provider's, so a change to or from it clears the model.
+          onChange={(value) =>
+            onSave(
+              value === "other-provider" || authMethod === "other-provider"
+                ? { authMethod: value as AgentAuthMethod, model: "" }
+                : { authMethod: value as AgentAuthMethod },
+            )
+          }
         />
       )}
-      {providerAgent && authMethod === "api-key" ? (
+      {showProviderFields ? (
         <ProviderFields
           agentId={agent.id}
           agentLabel={agent.label}
@@ -1274,7 +1293,7 @@ function AgentLaunchDefaultsField({
           </Button>
         </div>
       ) : null}
-      {providerAgent && authMethod === "api-key" ? null : (
+      {showProviderFields ? null : (
         <label className="flex items-center justify-between gap-4 px-4 py-3">
           <span className="text-sm">
             {agent.label} {t("model")}

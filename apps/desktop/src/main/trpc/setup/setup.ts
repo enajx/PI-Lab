@@ -12,7 +12,7 @@ import {
 import { providerChoiceReady } from "@pi-lab/shared"
 import { z } from "zod"
 import { agyHomeDir, agyHooksFile, agyHooksInstalled, installAgyHooks } from "../../chat/agyHooks"
-import { savedProviderKeys } from "../../providers/providers"
+import { readChoiceKeySaved } from "../../providers/providers"
 import { shellCredentialVariables } from "../../setup/apiKeyEnvironment"
 import type { CredentialCipher } from "../../setup/credentials"
 import {
@@ -65,10 +65,7 @@ function apiConfigured(ctx: AppContext): Record<SetupHarnessId, boolean> {
     "claude-code": configured.has("claude-code"),
     codex: configured.has("codex"),
     gemini: configured.has("gemini"),
-    opencode: providerChoiceReady(
-      opencode,
-      opencode.provider ? (savedProviderKeys(ctx.db)[opencode.provider] ?? false) : false,
-    ),
+    opencode: providerChoiceReady("opencode", opencode, readChoiceKeySaved(ctx.db, opencode)),
   }
 }
 

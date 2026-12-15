@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { AgentSettings, PiLabDatabase } from "@pi-lab/local-db"
-import { getProviderPreset, providerBaseUrl } from "@pi-lab/shared"
+import { getProviderPreset, PROVIDER_KEY_VARIABLE, providerBaseUrl } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { OPENCODE_PLUGIN_SOURCE } from "../chat/opencodePlugin"
-import { readProviderKey } from "../providers/providers"
+import { readChoiceKey } from "../providers/providers"
 import type { CredentialCipher } from "./credentials"
 
 /**
@@ -23,9 +23,6 @@ import type { CredentialCipher } from "./credentials"
  * - "subscription" (OpenCode's own login) and "shell-key": no key from PI Lab,
  *   and the model only when one is set (as `provider/model`).
  */
-
-/** The variable that holds the provider key. Its name, never its value, is in the config. */
-export const PROVIDER_KEY_VARIABLE = "PI_LAB_PROVIDER_API_KEY"
 
 /** OpenCode's provider id for each preset. */
 const OPENCODE_PROVIDER_IDS: Readonly<Record<string, string>> = {
@@ -82,7 +79,7 @@ export function opencodeLaunchVariables(
       `OpenCode is set to use ${preset.label}, but no model is set. Pick a model in Settings → Agents & worktrees.`,
     )
   }
-  const key = readProviderKey(db, cipher, preset.id)
+  const key = readChoiceKey(db, cipher, settings)
   if (key === null && preset.needsKey) {
     fail(
       `OpenCode is set to use ${preset.label}, but no key is saved for ${preset.label}. Add one in Settings → Agents & worktrees.`,

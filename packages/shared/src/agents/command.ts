@@ -1,3 +1,4 @@
+import { codexProviderArgs } from "../providers/catalog"
 import type { TerminalAgent } from "./catalog"
 
 /** Provider CLI effort names; the selected model may support only a subset. */
@@ -9,8 +10,12 @@ export const AGENT_EFFORT_LEVELS: Readonly<Record<string, readonly string[]>> = 
   opencode: [],
 }
 
-/** How a launched agent signs in: the CLI's own login, the API key saved in PI Lab, or the key in the user's shell. */
-export type AgentAuthMethod = "subscription" | "api-key" | "shell-key"
+/**
+ * How a launched agent signs in: the CLI's own login, the API key saved in PI
+ * Lab, the key in the user's shell, or (Claude Code and Codex) another
+ * provider's model with a key saved in PI Lab.
+ */
+export type AgentAuthMethod = "subscription" | "api-key" | "shell-key" | "other-provider"
 
 export interface LaunchOptions {
   /** Extra arguments appended after the agent's default args. */
@@ -21,6 +26,9 @@ export interface LaunchOptions {
   extraDirs?: string[]
   /** "api-key" makes the agent use the saved key; the key itself goes in the environment. */
   authMethod?: AgentAuthMethod
+  /** With "other-provider": the provider preset id, and for "custom" its address. */
+  provider?: string
+  providerUrl?: string
   /** Folder the agent runs in; agy is told to trust it so it does not stop on a trust prompt. */
   workingDir?: string
   /**
@@ -86,6 +94,14 @@ export function buildLaunchArgv(agent: TerminalAgent, options: LaunchOptions = {
 /** The provider's model and effort flags, shared by interactive and one-shot launches. */
 function launchDefaultsArgv(agent: TerminalAgent, options: LaunchOptions): string[] {
   const defaults: string[] = []
+  if (agent.id === "codex" && options.authMethod === "other-provider") {
+    defaults.push(
+      ...codexProviderArgs({
+        ...(options.provider !== undefined ? { provider: options.provider } : {}),
+        ...(options.providerUrl !== undefined ? { providerUrl: options.providerUrl } : {}),
+      }),
+    )
+  }
   if (agent.id === "codex" || agent.id === "claude-code" || agent.id === "gemini") {
     if (options.model) defaults.push("--model", options.model)
     if (options.effort) {

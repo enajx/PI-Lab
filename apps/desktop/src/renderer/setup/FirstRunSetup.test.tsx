@@ -429,7 +429,11 @@ describe("OpenCode in the setup wizard", () => {
     })
     fireEvent.click(screen.getByTestId("provider-key-save-opencode"))
     await waitFor(() =>
-      expect(saveKey).toHaveBeenCalledWith({ providerId: "openrouter", apiKey: "test-key" }),
+      expect(saveKey).toHaveBeenCalledWith({
+        providerId: "openrouter",
+        providerUrl: "",
+        apiKey: "test-key",
+      }),
     )
     const model = await screen.findByLabelText<HTMLInputElement>("OpenCode model")
     await waitFor(() => {
@@ -443,6 +447,104 @@ describe("OpenCode in the setup wizard", () => {
     await waitFor(() =>
       expect(updateAgents).toHaveBeenCalledWith({
         launchDefaults: { opencode: { model: "recursive/flint-v1.1:free" } },
+      }),
+    )
+  })
+})
+
+describe("Other provider for Claude Code and Codex in the setup wizard", () => {
+  test("a 4th sign-in choice with the presets each agent can use; a saved key can be removed; a Custom key belongs to its address", async () => {
+    let launchDefaults: Record<string, Record<string, unknown>> = {}
+    const updateAgents = vi.fn((input: unknown) => {
+      const patch = input as { launchDefaults?: Record<string, Record<string, unknown>> }
+      for (const [id, values] of Object.entries(patch.launchDefaults ?? {})) {
+        launchDefaults = { ...launchDefaults, [id]: { ...launchDefaults[id], ...values } }
+      }
+      return input
+    })
+    let keys: Record<string, boolean> = { openrouter: true, "custom:https://a.example": true }
+    const removeKey = vi.fn((input: unknown) => {
+      keys = { ...keys, openrouter: false }
+      return input
+    })
+    renderSetup({
+      "settings.get": () => ({ agents: { setupCompleted: false, launchDefaults } }),
+      "settings.updateAgents": updateAgents,
+      "providers.keys": () => keys,
+      "providers.removeKey": removeKey,
+      "providers.models": () => ["recursive/flint-v1.1:free"],
+    })
+    fireEvent.click(await screen.findByTestId("setup-auth-claude-code-other-provider"))
+    await waitFor(() =>
+      expect(updateAgents).toHaveBeenCalledWith({
+        launchDefaults: { "claude-code": { authMethod: "other-provider", model: "" } },
+      }),
+    )
+    const claudeProvider = await screen.findByLabelText<HTMLSelectElement>("Claude Code provider")
+    expect(Array.from(claudeProvider.options).map((option) => option.value)).toEqual([
+      "",
+      "openrouter",
+      "deepseek",
+      "zai",
+      "kimi",
+      "ollama",
+      "custom",
+    ])
+    fireEvent.click(await screen.findByTestId("setup-auth-codex-other-provider"))
+    const codexProvider = await screen.findByLabelText<HTMLSelectElement>("Codex provider")
+    // Z.ai's address has no Responses API, which Codex needs.
+    expect(Array.from(codexProvider.options).map((option) => option.value)).not.toContain("zai")
+
+    fireEvent.change(claudeProvider, { target: { value: "openrouter" } })
+    fireEvent.click(await screen.findByTestId("provider-key-remove-claude-code"))
+    await waitFor(() =>
+      expect(removeKey).toHaveBeenCalledWith({ providerId: "openrouter", providerUrl: "" }),
+    )
+    expect(await screen.findByLabelText("OpenRouter API key")).toBeTruthy()
+
+    fireEvent.change(claudeProvider, { target: { value: "custom" } })
+    const address = await screen.findByLabelText("Claude Code provider address")
+    fireEvent.change(address, { target: { value: "https://a.example" } })
+    fireEvent.blur(address)
+    expect(await screen.findByTestId("provider-key-remove-claude-code")).toBeTruthy()
+    // Another address does not have the first address's key.
+    fireEvent.change(address, { target: { value: "https://b.example" } })
+    fireEvent.blur(address)
+    expect(await screen.findByLabelText("Custom API key")).toBeTruthy()
+    expect(screen.queryByTestId("provider-key-remove-claude-code")).toBeNull()
+  })
+
+  test("a Custom key is saved for the address in the field, even when Save is clicked right after editing it", async () => {
+    const saveKey = vi.fn((input: unknown) => input)
+    renderSetup({
+      "settings.get": () => ({
+        agents: {
+          setupCompleted: false,
+          launchDefaults: {
+            "claude-code": {
+              authMethod: "other-provider",
+              provider: "custom",
+              providerUrl: "https://a.example",
+            },
+          },
+        },
+      }),
+      "providers.keys": () => ({}),
+      "providers.saveKey": saveKey,
+      "providers.models": () => [],
+    })
+    fireEvent.change(await screen.findByLabelText("Custom API key"), {
+      target: { value: "key-for-b" },
+    })
+    fireEvent.change(screen.getByLabelText("Claude Code provider address"), {
+      target: { value: "https://b.example" },
+    })
+    fireEvent.click(screen.getByTestId("provider-key-save-claude-code"))
+    await waitFor(() =>
+      expect(saveKey).toHaveBeenCalledWith({
+        providerId: "custom",
+        providerUrl: "https://b.example",
+        apiKey: "key-for-b",
       }),
     )
   })

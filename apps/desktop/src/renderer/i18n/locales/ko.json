@@ -1675,5 +1675,8 @@
   "Install it in a terminal, then Recheck:": "터미널에서 설치한 뒤 다시 확인을 누르세요:",
   "OpenCode login": "OpenCode 로그인",
   "Coming soon: more agents.": "곧 제공: 더 많은 에이전트.",
-  "Install it with:": "설치 방법:"
+  "Install it with:": "설치 방법:",
+  "Other provider": "다른 제공자",
+  "Remove key": "키 삭제",
+  "New agents use another provider's model, with the provider, key and model below.": "새 에이전트는 아래의 제공자, 키, 모델로 다른 제공자의 모델을 사용합니다."
 }

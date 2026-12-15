@@ -37,6 +37,35 @@ test("one-shot launches place saved defaults before the prompt and after Codex e
   ])
 })
 
+test("one-shot Codex on Other provider gets the provider in -c flags after exec, and no key", () => {
+  const codex = getAgent("codex")
+  if (!codex) throw new Error("Missing built-in agent")
+  const argv = buildNonInteractiveLaunchArgv(codex, "prompt", {
+    authMethod: "other-provider",
+    provider: "custom",
+    providerUrl: "http://127.0.0.1:8080/v1/",
+    model: "coder-1",
+  })
+  expect(argv).toEqual([
+    "codex",
+    "exec",
+    "--skip-git-repo-check",
+    "--dangerously-bypass-approvals-and-sandbox",
+    "-c",
+    'model_providers.pi-lab={ name = "Custom (PI Lab)", base_url = "http://127.0.0.1:8080/v1", env_key = "PI_LAB_PROVIDER_API_KEY" }',
+    "-c",
+    'model_provider="pi-lab"',
+    "--model",
+    "coder-1",
+    "prompt",
+  ])
+  // Not for other sign-in choices, nor for a provider Codex cannot use.
+  expect(buildNonInteractiveLaunchArgv(codex, "p", { provider: "openrouter" })).not.toContain("-c")
+  expect(
+    buildNonInteractiveLaunchArgv(codex, "p", { authMethod: "other-provider", provider: "zai" }),
+  ).not.toContain("-c")
+})
+
 describe("buildLaunchArgv", () => {
   test("adds each extra folder with the agent's extra-folder flag, and -- so the prompt is never read as a folder", () => {
     for (const id of ["claude-code", "codex"]) {
