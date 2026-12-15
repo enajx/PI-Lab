@@ -123,6 +123,7 @@ const editorPatch = z.object({
       read: priorityLevels(z.array(priorityValue).max(50)),
     })
     .optional(),
+  confirmSubtaskDelete: z.boolean().optional(),
   overleafCloneLocation: z.enum(["ask", "project", "folder"]).optional(),
   overleafCloneFolder: z.string().trim().max(1024).optional(),
   researchDiaryFormat: z.enum(["md", "qmd", "myst"]).optional(),

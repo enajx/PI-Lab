@@ -471,8 +471,12 @@ describe("TasksWorkspace", () => {
       position: "child",
     })
 
-    // The end of the list makes a sub-task a task of its own.
+    // The end of the list makes a sub-task a task of its own. The end drop place
+    // appears once the drag moves, not at drag start: rows must not shift under the
+    // pointer while the drag starts.
     fireEvent.dragStart(rows[1] as HTMLElement)
+    expect(screen.queryByTestId("task-list-end")).toBeNull()
+    fireEvent.dragOver(rows[2] as HTMLElement)
     const end = screen.getByTestId("task-list-end")
     fireEvent.dragOver(end)
     fireEvent.drop(end)

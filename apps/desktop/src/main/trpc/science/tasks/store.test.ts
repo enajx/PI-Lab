@@ -592,6 +592,37 @@ describe("sub-tasks and drag moves", () => {
     )
   })
 
+  test("deleting a task deletes its details and sub-tasks with it", async () => {
+    const { root, project } = await fixture("Alpha")
+    const path = join(root, "TODO.md")
+    await writeFile(
+      path,
+      [
+        "- [ ] Before #id/before #status/planned",
+        "- [ ] Parent #id/parent #status/planned",
+        "  Parent detail.",
+        "  - [ ] Child #id/child #status/planned",
+        "    Child detail.",
+        "- [ ] After #id/after #status/planned",
+        "",
+      ].join("\n"),
+    )
+    const listing = await listProjectTasks([project])
+    const revision = listing.sources[0]?.revision
+    if (!revision) throw new Error("fixture revision missing")
+    await deleteTask({
+      project,
+      relPath: "TODO.md",
+      expectedRevision: revision,
+      selector: { id: "parent" },
+    })
+    expect(await readFile(path, "utf8")).toBe(
+      ["- [ ] Before #id/before #status/planned", "- [ ] After #id/after #status/planned", ""].join(
+        "\n",
+      ),
+    )
+  })
+
   test("refuses moves that would make a third level and leaves the file unchanged", async () => {
     const parentUnderTask = await moveIn(
       { id: "one" },

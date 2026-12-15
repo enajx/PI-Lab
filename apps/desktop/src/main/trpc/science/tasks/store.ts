@@ -271,10 +271,13 @@ export interface DeleteTaskInput extends MutationFile {
   selector: TaskSelector
 }
 
-/** Delete one task block, leaving the rest of the human-authored file untouched. */
+/**
+ * Delete one task block with its sub-tasks, leaving the rest of the
+ * human-authored file untouched.
+ */
 export async function deleteTask(input: DeleteTaskInput): Promise<{ revision: string }> {
   const { document, task, path } = await loadMutationTarget(input)
-  const next = replaceRange(document.content, task.source.start, task.source.end, "")
+  const next = replaceRange(document.content, task.source.start, task.subtreeEnd, "")
   await atomicWrite(path, next, input.expectedRevision)
   return { revision: taskRevision(next) }
 }

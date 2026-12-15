@@ -132,6 +132,12 @@ const TaskIndexContext = createContext<Map<string, TaskRecord>>(new Map())
 /** The task being dragged, the drop place shown, and the move to run on drop. */
 interface DragState {
   dragged: TaskRecord | null
+  /**
+   * True once the drag has moved over the view. Drop places that change the
+   * layout (the list end zones) show only then: rows that shift under the
+   * pointer at drag start end the drag.
+   */
+  moved: boolean
   start: (task: TaskRecord) => void
   end: () => void
   /** The row or card a drop would land on (`end:<id>` for a list's end zone). */
@@ -255,6 +261,7 @@ export function TasksWorkspace({
   const [running, setRunning] = useState<TaskRecord | null>(null)
   const [draggedKey, setDraggedKey] = useState<string | null>(null)
   const [dropHint, setDropHint] = useState<{ key: string; position: DropPosition } | null>(null)
+  const [dragMoved, setDragMoved] = useState(false)
   const [headingSelections, setHeadingSelections] = useState<Record<string, string[]>>({})
 
   const shownSources = sources.filter((source) => !projectId || source.projectId === projectId)
@@ -278,9 +285,11 @@ export function TasksWorkspace({
   const endDrag = () => {
     setDraggedKey(null)
     setDropHint(null)
+    setDragMoved(false)
   }
   const drag: DragState = {
     dragged,
+    moved: dragMoved,
     start: (task) => setDraggedKey(task.key),
     end: endDrag,
     hint: dropHint,
@@ -312,7 +321,14 @@ export function TasksWorkspace({
     <PriorityFormatContext.Provider value={priorityFormat}>
       <TaskIndexContext.Provider value={taskIndex}>
         <DragContext.Provider value={drag}>
-          <div className="flex min-h-0 flex-1 flex-col" data-testid="tasks-workspace">
+          <section
+            aria-label={t("Tasks")}
+            className="flex min-h-0 flex-1 flex-col"
+            data-testid="tasks-workspace"
+            onDragOver={() => {
+              if (dragged && !dragMoved) setDragMoved(true)
+            }}
+          >
             <div className="flex flex-wrap items-center gap-2 border-border border-b px-4 py-2">
               <div className="relative min-w-44 flex-1 sm:max-w-xs">
                 <Search
@@ -545,7 +561,7 @@ export function TasksWorkspace({
                 }}
               />
             ) : null}
-          </div>
+          </section>
         </DragContext.Provider>
       </TaskIndexContext.Provider>
     </PriorityFormatContext.Provider>
@@ -851,7 +867,7 @@ function ListEndZone({
   const t = useTranslate()
   const drag = useDrag()
   const dragged = drag.dragged
-  if (!dragged) return null
+  if (!dragged || !drag.moved) return null
   const anchor = tasks.findLast(
     (task) => task.parentKey === null && task.key !== dragged.key && sameFile(task, dragged),
   )
