@@ -45,6 +45,15 @@ import { createWorkspace, workspaceWorkingDir } from "../workspaces"
 import { launches, launchIdSchema } from "./launchIds"
 import { agentLaunchSetup, paperExtraDirs } from "./launchSetup"
 import { agentRestarts, type RestoredSession } from "./restart"
+import {
+  listTaskSessions,
+  recordSessionTask,
+  type SessionTask,
+  sessionTaskSchema,
+  type TaskSession,
+  taskBaseCommit,
+  taskSessionSchema,
+} from "./taskSessions"
 
 /**
  * Sessions router — the "start agent session" flow.
@@ -87,6 +96,8 @@ const startInput = z.object({
   rows: z.number().int().positive().default(24),
   /** Client-made ID of this start; a retry with the same ID returns the first result. */
   launchId: launchIdSchema.optional(),
+  /** The TODO item the agent is started for, recorded with the session. */
+  task: sessionTaskSchema.optional(),
 })
 
 /** Project-level start buttons: the project and the launch ID (see {@link launches}). */
@@ -191,6 +202,8 @@ export interface StartAgentSessionInput {
    * the session is never spawned, so a failed seed can't orphan a live agent.
    */
   onWorkspaceReady?: (workingDir: string, workspace: Workspace) => Promise<void>
+  /** The TODO item the agent is started for, recorded with the session. */
+  task?: SessionTask
 }
 
 /**
@@ -270,6 +283,9 @@ export async function startAgentSession(
       // here aborts the start before any PTY is spawned, so it can't orphan a session.
       if (input.onWorkspaceReady) await input.onWorkspaceReady(dir, workspace)
 
+      // A task session remembers where its checkout was, the base of its review diff.
+      const baseCommit = input.task ? await taskBaseCommit(dir, gitAvailable) : null
+
       // The paper folder can only be compared once the working folder is known.
       const extraDirs = await paperExtraDirs(project, input.origin, dir)
       const [, ...args] = buildLaunchArgv(agent, {
@@ -321,6 +337,7 @@ export async function startAgentSession(
         bootId: ctx.bootId,
         daemonInstance: ctx.daemonInstanceOf(spawned.id),
       })
+      if (input.task) recordSessionTask(ctx.db, spawned.id, input.task, baseCommit)
       const session = spawned
 
       // Mark the workspace active so "recent" ordering reflects the launch.
@@ -628,6 +645,10 @@ export const sessionsRouter = router({
     .input(z.object({ projectId: z.string().min(1) }))
     .output(z.array(projectAgentRowSchema))
     .query(({ ctx, input }): ProjectAgentRow[] => listProjectAgents(ctx, input.projectId)),
+  /** The newest agent session of each TODO item that had one (see {@link listTaskSessions}). */
+  taskSessions: publicProcedure
+    .output(z.array(taskSessionSchema))
+    .query(({ ctx }): TaskSession[] => listTaskSessions(ctx.db)),
   /** One compact stream shared by shell indicators and the title bar. */
   onStatus: publicProcedure.subscription(({ ctx }) =>
     observable<LiveAgentStatus[]>((emit) =>

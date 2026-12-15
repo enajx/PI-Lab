@@ -322,6 +322,24 @@ describe("restart at server start", { timeout: 30_000 }, () => {
     expect(await launched(restored.sessionId)).toEqual({ args: [], cwd: first.cwd })
   })
 
+  test("an agent started for a task keeps its task after it is started again", async () => {
+    const started = await h.caller.sessions.start({
+      projectId,
+      agentId: NO_ID_AGENT.id,
+      origin: "project",
+      task: { relPath: "TODO.md", id: "t1" },
+    })
+    const base = row(started.sessionId)?.taskBaseCommit ?? null
+    await restartServer([started.sessionId])
+    const restored = await h.caller.sessions.restored({ sessionId: started.sessionId })
+    if (restored.outcome !== "fresh") throw new Error(`Not fresh: ${JSON.stringify(restored)}`)
+    expect(row(restored.sessionId)).toMatchObject({
+      taskRelPath: "TODO.md",
+      taskId: "t1",
+      taskBaseCommit: base,
+    })
+  })
+
   test("a signal exit near a system shutdown notice resumes after the reboot; one without a notice is killed", async () => {
     const before = await startClaude()
     const after = await startClaude()

@@ -158,12 +158,33 @@ describe("parseTaskDocument", () => {
         labels: [],
         owner: null,
         rq: null,
+        review: null,
       },
       "\n",
     )
     expect(rewritten.block).toContain(`#id/${rewritten.id}`)
     expect(rewritten.block).toContain("#status/wip")
     expect(rewritten.block).toContain("  detail")
+  })
+
+  test("reads the review status and the review outcome tag, and writes them back", () => {
+    const content = [
+      "- [~] Waiting #id/a1 #status/review",
+      "- [x] Approved work #id/a2 #status/done #review/approved",
+      "- [~] Sent back #id/a3 #status/wip #review/changes",
+      "",
+    ].join("\n")
+    const [waiting, approved, sentBack] = parseTaskDocument(content, project, "TODO.md").tasks
+    expect(waiting).toMatchObject({ title: "Waiting", status: "review", review: null })
+    expect(approved).toMatchObject({ title: "Approved work", status: "done", review: "approved" })
+    expect(sentBack).toMatchObject({ title: "Sent back", status: "wip", review: "changes" })
+    if (!waiting) throw new Error("fixture task missing")
+    const rewritten = renderUpdatedTask(
+      waiting,
+      { ...waiting, status: "review", review: "changes" },
+      "\n",
+    )
+    expect(rewritten.block).toBe("- [~] Waiting #id/a1 #status/review #review/changes\n")
   })
 
   test("reads the research question tag and keeps it out of the title", () => {
@@ -193,6 +214,7 @@ describe("parseTaskDocument", () => {
         labels: [],
         owner: null,
         rq: "RQ2",
+        review: null,
       },
       "\n",
     )

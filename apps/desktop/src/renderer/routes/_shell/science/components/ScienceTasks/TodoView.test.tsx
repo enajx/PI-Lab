@@ -50,6 +50,7 @@ function task(overrides: Partial<TaskRecord>): TaskRecord {
     labels: [],
     owner: null,
     rq: null,
+    review: null,
     heading: { key: "heading:7", label: "Implementation", path: ["TODO", "Implementation"] },
     boardHeadingKey: "heading:7",
     parentKey: null,
@@ -103,6 +104,7 @@ function renderTasks(record: TaskRecord | (() => TaskRecord), handlers: FakeHand
     "workspaces.ensureMain": () => ({ id: "ws-1" }),
     "terminal.list": () => [],
     "files.tree": () => [],
+    "sessions.taskSessions": () => [],
     ...handlers,
   })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -617,6 +619,59 @@ test("Build starts the chosen agent in a new worktree, marks the task WIP and as
     }),
   )
   await waitFor(() => expect(mocks.navigate).toHaveBeenCalled())
+})
+
+test("Agent starts the chosen agent on the task, records the task with the session and shows it in Tasks", async () => {
+  let current = task({})
+  const update = vi.fn(() => {
+    current = task({ id: "abc123", status: "wip", owner: "codex", revision: "sha256:two" })
+    return { task: current, revision: "sha256:two" }
+  })
+  const start = vi.fn(() => ({
+    sessionId: "s-1",
+    workspaceId: "ws-1",
+    kind: "branch",
+    warning: null,
+    shellKeyWarning: null,
+  }))
+  renderTasks(() => current, { "science.tasks.update": update, "sessions.start": start })
+  const view = await openTask()
+  fireEvent.click(within(view).getByRole("button", { name: "Agent" }))
+  fireEvent.change(screen.getByLabelText("Agent to start"), { target: { value: "codex" } })
+  fireEvent.click(screen.getByRole("button", { name: "Start" }))
+
+  const central = await screen.findByTestId("tasks-agent-session")
+  expect(update).toHaveBeenCalledWith(expect.objectContaining({ status: "wip", owner: "codex" }))
+  expect(start).toHaveBeenCalledWith(
+    expect.objectContaining({
+      agentId: "codex",
+      workspaceMode: "main",
+      task: { relPath: "TODO.md", id: "abc123" },
+    }),
+  )
+  // It stays in Tasks: the session in the central area, the task in the right panel.
+  expect(mocks.navigate).not.toHaveBeenCalled()
+  expect(within(central).getByTestId("terminal")).toBeTruthy()
+  expect(screen.getByTestId("panel-todo").contains(screen.getByTestId("todo-view"))).toBe(true)
+  expect(screen.getByTestId("tasks-board").hidden).toBe(true)
+
+  // "Open in project view" goes to the session's tab there; ✕ goes back to the board.
+  fireEvent.click(within(central).getByRole("button", { name: "Open in project view" }))
+  expect(mocks.navigate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      to: "/projects/$projectId",
+      params: { projectId: "p1" },
+      search: expect.objectContaining({
+        notificationKind: "agent",
+        notificationSessionId: "s-1",
+        notificationWorkspaceId: "ws-1",
+        notificationAgentId: "codex",
+      }),
+    }),
+  )
+  fireEvent.click(within(central).getByRole("button", { name: "Back to tasks" }))
+  expect(screen.queryByTestId("tasks-agent-session")).toBeNull()
+  expect(screen.getByTestId("tasks-board").hidden).toBe(false)
 })
 
 test("Build offers the main checkout and a new git worktree, and the prompt asks for no new branch", async () => {

@@ -1163,6 +1163,12 @@ export const agentSessions = sqliteTable(
     restoredSessionId: text("restored_session_id"),
     /** Why the restart failed: the agent's own output or the error. */
     restoreOutput: text("restore_output"),
+    /** The TODO file (project-relative) of the task the session was started for, or null. */
+    taskRelPath: text("task_rel_path"),
+    /** The `#id/` of the task the session was started for, or null. */
+    taskId: text("task_id"),
+    /** HEAD of the session's checkout when a task session started: the base of its review diff. */
+    taskBaseCommit: text("task_base_commit"),
     createdAt: createdNow(),
     updatedAt: integer("updated_at")
       .notNull()

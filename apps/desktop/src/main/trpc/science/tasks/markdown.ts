@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto"
 import type { ScienceTask, TaskHeading, TaskSelector, TaskStatus } from "./model"
 
-const RECOGNIZED_TAG = /(?:^|[ \t])#(id|status|priority|label|owner|rq)\/([^\s#]+)/gi
-const VALID_STATUS = new Set<TaskStatus>(["backlog", "planned", "wip", "done"])
+const RECOGNIZED_TAG = /(?:^|[ \t])#(id|status|priority|label|owner|rq|review)\/([^\s#]+)/gi
+const VALID_STATUS = new Set<TaskStatus>(["backlog", "planned", "wip", "review", "done"])
 
 interface SourceLine {
   start: number
@@ -39,6 +39,7 @@ export interface ParsedTask extends ScienceTask {
     labels: string[]
     owner: string | null
     rq: string | null
+    review: string | null
   }
 }
 
@@ -154,6 +155,7 @@ export function parseTaskDocument(
       labels: parsedMetadata.labels,
       owner: parsedMetadata.owner,
       rq: parsedMetadata.rq,
+      review: parsedMetadata.review,
       heading: start.heading
         ? { key: start.heading.key, label: start.heading.label, path: start.heading.path }
         : null,
@@ -228,6 +230,7 @@ export interface TaskFields {
   labels: string[]
   owner: string | null
   rq: string | null
+  review: string | null
 }
 
 /**
@@ -263,6 +266,7 @@ function renderTail(fields: TaskFields, id: string): string {
   for (const label of fields.labels) tags.push(`#label/${label}`)
   if (fields.owner) tags.push(`#owner/${fields.owner}`)
   if (fields.rq) tags.push(`#rq/${fields.rq}`)
+  if (fields.review) tags.push(`#review/${fields.review}`)
   return `${fields.title.trim()} ${tags.join(" ")}`.trim()
 }
 
@@ -333,6 +337,7 @@ function parseMetadata(tail: string): ParsedTask["metadata"] {
   const labels: string[] = []
   let owner: string | null = null
   let rq: string | null = null
+  let review: string | null = null
 
   for (const match of tail.matchAll(RECOGNIZED_TAG)) {
     const kind = capture(match, 1).toLowerCase()
@@ -344,8 +349,9 @@ function parseMetadata(tail: string): ParsedTask["metadata"] {
     else if (kind === "label") labels.push(value)
     else if (kind === "owner" && owner === null) owner = value
     else if (kind === "rq" && rq === null) rq = value
+    else if (kind === "review" && review === null) review = value
   }
-  return { id, status, priority, labels, owner, rq }
+  return { id, status, priority, labels, owner, rq, review }
 }
 
 function removeRecognizedTags(tail: string): string {
@@ -360,7 +366,7 @@ function statusFromCheckbox(checkbox: ParsedTask["checkbox"]): TaskStatus {
 
 function checkboxForStatus(status: TaskStatus): string {
   if (status === "done") return "x"
-  if (status === "wip") return "~"
+  if (status === "wip" || status === "review") return "~"
   return " "
 }
 

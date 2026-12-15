@@ -78,6 +78,8 @@ describe("settings.get", () => {
       taskAttachmentsFolder: "md/attachments",
       taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
       confirmSubtaskDelete: true,
+      reviewApprover: "user",
+      reviewParts: { summary: true, code: true, artefacts: true },
       taskViewMode: "panel",
       overleafCloneLocation: "ask",
       overleafCloneFolder: "",
@@ -87,6 +89,37 @@ describe("settings.get", () => {
       planResearchSkill: "",
       autoResearchSkill: "",
     })
+  })
+})
+
+describe("settings review approver", () => {
+  it.each([
+    [true, "user"],
+    [false, "none"],
+  ] as const)("maps an old saved reviewRequired %s to the approver %s", async (saved, approver) => {
+    const oldEditor = { ...DEFAULT_EDITOR_SETTINGS, reviewRequired: saved } as Record<
+      string,
+      unknown
+    >
+    delete oldEditor.reviewApprover
+    harness.db
+      .insert(settings)
+      .values({ id: 1, editor: oldEditor as unknown as EditorSettings, updatedAt: 1 })
+      .onConflictDoUpdate({
+        target: settings.id,
+        set: { editor: oldEditor as unknown as EditorSettings, updatedAt: 1 },
+      })
+      .run()
+
+    const editor = (await harness.caller.settings.get()).editor
+    expect(editor.reviewApprover).toBe(approver)
+    expect(editor).not.toHaveProperty("reviewRequired")
+  })
+
+  it("saves who approves agent work", async () => {
+    const updated = await harness.caller.settings.updateEditor({ reviewApprover: "none" })
+    expect(updated.reviewApprover).toBe("none")
+    expect((await harness.caller.settings.get()).editor.reviewApprover).toBe("none")
   })
 })
 
@@ -221,6 +254,8 @@ describe("settings.updateEditor", () => {
       taskAttachmentsFolder: "md/attachments",
       taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
       confirmSubtaskDelete: true,
+      reviewApprover: "user",
+      reviewParts: { summary: true, code: true, artefacts: true },
       taskViewMode: "panel",
       overleafCloneLocation: "ask",
       overleafCloneFolder: "",
@@ -273,6 +308,8 @@ describe("settings.updateEditor", () => {
       taskAttachmentsFolder: "md/attachments",
       taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
       confirmSubtaskDelete: true,
+      reviewApprover: "user",
+      reviewParts: { summary: true, code: true, artefacts: true },
       taskViewMode: "panel",
       overleafCloneLocation: "ask",
       overleafCloneFolder: "",

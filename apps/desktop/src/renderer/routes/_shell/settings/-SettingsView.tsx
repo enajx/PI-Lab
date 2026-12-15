@@ -15,6 +15,7 @@ import { MachinesSection } from "./components/MachinesSection"
 import { NotesSection } from "./components/NotesSection"
 import { ProjectTemplateSection } from "./components/ProjectTemplateSection"
 import { QuickEditorSection } from "./components/QuickEditorSection"
+import { ReviewSection } from "./components/ReviewSection"
 import {
   AgentsSection,
   AppearanceSection,
@@ -97,6 +98,13 @@ const SECTIONS = [
     description:
       "Choose where tasks open, the attachments folder, the priority format, and whether deleting a task with sub-tasks asks first.",
     render: () => <TasksSection />,
+  },
+  {
+    id: "review",
+    label: "Review",
+    description:
+      "Choose who approves agent work on a task before the task is done, and what a review shows by default.",
+    render: () => <ReviewSection />,
   },
   {
     id: "quick-editor",

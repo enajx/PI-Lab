@@ -145,6 +145,15 @@ export interface EditorSettings {
    */
   taskViewMode: TaskViewMode
   /**
+   * Who approves agent work on a task before it is done (Settings > Review,
+   * default "user"). Unless it is "none", when an agent session started for a
+   * task ends its turn as Done, the task gets `#status/review`. Rows saved with
+   * the older boolean `reviewRequired` are read as "user" (true) or "none" (false).
+   */
+  reviewApprover: ReviewApprover
+  /** The parts a review shows open; the others can be opened in the review. */
+  reviewParts: ReviewParts
+  /**
    * Where Add Overleaf project clones a paper for an existing project: "ask"
    * each time (default), "project" for `<project>/paper`, or "folder" for
    * `<overleafCloneFolder>/<Overleaf project id>`.
@@ -176,6 +185,27 @@ export interface EditorSettings {
 /** Where Tasks opens a clicked task's TODO view: the right panel or a pop-up. */
 export type TaskViewMode = "panel" | "popup"
 
+/**
+ * Who approves agent work on a task: the user, or nobody (the task does not wait
+ * for review). Planned later: "agent" (the agent that did the work) and
+ * "other-agent" (another agent, later a digital twin); adding one means adding
+ * it here, to the Settings > Review choices and to the review watch.
+ */
+export const REVIEW_APPROVERS = ["user", "none"] as const
+
+/** One of {@link REVIEW_APPROVERS}. */
+export type ReviewApprover = (typeof REVIEW_APPROVERS)[number]
+
+/** Which parts of a review show open by default. */
+export interface ReviewParts {
+  /** The agent's last summary message. */
+  summary: boolean
+  /** The files changed, with the full diff. */
+  code: boolean
+  /** New or changed images, PDFs, HTML and reports. */
+  artefacts: boolean
+}
+
 /** Spec defaults for {@link EditorSettings}. */
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   autosave: false,
@@ -199,6 +229,8 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
   taskViewMode: "panel",
   confirmSubtaskDelete: true,
+  reviewApprover: "user",
+  reviewParts: { summary: true, code: true, artefacts: true },
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",

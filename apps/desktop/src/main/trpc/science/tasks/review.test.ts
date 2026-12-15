@@ -1,0 +1,169 @@
+// Review of an agent's work on a TODO item: createCaller over a temp SQLite DB
+// with real migrations, a real temp git repo and an in-process pty-daemon with
+// a fake long-lived agent. The agent's turn ending is given to the activity
+// registry as the Stop hook would give it; no real agent CLI starts.
+import { readFile, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+import { afterEach, beforeEach, describe, expect, test } from "vitest"
+import { runGit } from "../../../git"
+import { createHarness, type Harness, LONG_FAKE_AGENT } from "../../testHarness"
+import { watchTaskReviews } from "./review"
+
+let h: Harness
+let projectId: string
+let stopWatch: () => void
+
+const TODO = ["# TODO", "", "- [~] Sweep learning rates #id/t1 #status/wip #owner/x", ""].join("\n")
+
+beforeEach(async () => {
+  h = await createHarness([LONG_FAKE_AGENT], {})
+  await writeFile(join(h.repoDir, "TODO.md"), TODO)
+  await writeFile(join(h.repoDir, "train.py"), "print('v1')\n")
+  await runGit(h.repoDir, ["add", "."])
+  await runGit(h.repoDir, [
+    "-c",
+    "user.name=PI Lab Test",
+    "-c",
+    "user.email=test@pi-lab.local",
+    "commit",
+    "-qm",
+    "fixture",
+  ])
+  const project = await h.caller.projects.open({ path: h.repoDir })
+  projectId = project.id
+  stopWatch = watchTaskReviews({
+    registry: h.activityRegistry,
+    db: h.db,
+    logger: { warn: (message) => console.warn(message) },
+  })
+})
+
+afterEach(async () => {
+  stopWatch()
+  await h.dispose()
+})
+
+async function startOnTask(): Promise<string> {
+  const started = await h.caller.sessions.start({
+    projectId,
+    agentId: LONG_FAKE_AGENT.id,
+    origin: "project",
+    workspaceMode: "main",
+    prompt: "Work on the task",
+    task: { relPath: "TODO.md", id: "t1" },
+  })
+  return started.sessionId
+}
+
+/** The agent's turn ends as Done, as its Stop hook reports it. */
+function endTurn(sessionId: string): void {
+  h.activityRegistry.observeHook(sessionId, { state: "working" })
+  h.activityRegistry.observeHook(sessionId, { state: "done" })
+}
+
+async function poll(read: () => Promise<string>, expected: RegExp): Promise<void> {
+  const deadline = Date.now() + 4000
+  while (Date.now() < deadline) {
+    if (expected.test(await read())) return
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  throw new Error(`Never matched ${expected}: ${await read()}`)
+}
+
+const todoText = () => readFile(join(h.repoDir, "TODO.md"), "utf8")
+
+describe("waiting for review", () => {
+  test("a task session that ends its turn as Done puts the task in review", async () => {
+    const sessionId = await startOnTask()
+    endTurn(sessionId)
+    await poll(todoText, /- \[~\] Sweep learning rates #id\/t1 #status\/review #owner\/x\n/)
+  })
+
+  test("a server start does not put a task back in review for a turn that ended before it", async () => {
+    const sessionId = await startOnTask()
+    endTurn(sessionId)
+    await poll(todoText, /#status\/review/)
+    // The user sends the work back without a note to the agent, then the server restarts.
+    await writeFile(join(h.repoDir, "TODO.md"), TODO)
+    stopWatch()
+    stopWatch = watchTaskReviews({
+      registry: h.activityRegistry,
+      db: h.db,
+      logger: { warn: (message) => console.warn(message) },
+    })
+    h.activityRegistry.observeHook(sessionId, { state: "done" })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(await todoText()).toBe(TODO)
+  })
+
+  test("only the task's newest agent session puts it in review", async () => {
+    const older = await startOnTask()
+    await startOnTask()
+    endTurn(older)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(await todoText()).toBe(TODO)
+  })
+
+  test("with no approver in Settings the task stays as it is", async () => {
+    await h.caller.settings.updateEditor({ reviewApprover: "none" })
+    const sessionId = await startOnTask()
+    endTurn(sessionId)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(await todoText()).toBe(TODO)
+  })
+
+  test("a task already done stays done", async () => {
+    const done = TODO.replace("[~]", "[x]").replace("#status/wip", "#status/done")
+    await writeFile(join(h.repoDir, "TODO.md"), done)
+    const sessionId = await startOnTask()
+    endTurn(sessionId)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(await todoText()).toBe(done)
+  })
+})
+
+describe("science.tasks.reviewChanges", () => {
+  test("lists the files changed since the session started, its artefacts and the full diff", async () => {
+    const sessionId = await startOnTask()
+    // The agent's work: a commit, an uncommitted change and new files.
+    await writeFile(join(h.repoDir, "train.py"), "print('v2')\n")
+    await runGit(h.repoDir, [
+      "-c",
+      "user.name=Agent",
+      "-c",
+      "user.email=agent@pi-lab.local",
+      "commit",
+      "-qam",
+      "v2",
+    ])
+    await writeFile(join(h.repoDir, "train.py"), "print('v3')\n")
+    await writeFile(join(h.repoDir, "loss.png"), "png")
+    await writeFile(join(h.repoDir, "report.html"), "<p>report</p>")
+
+    const review = await h.caller.science.tasks.reviewChanges({ sessionId })
+    expect(review.files).toEqual(
+      expect.arrayContaining([
+        { path: "train.py", change: "modified" },
+        { path: "loss.png", change: "added" },
+        { path: "report.html", change: "added" },
+      ]),
+    )
+    expect(review.files).toHaveLength(3)
+    expect(review.artefacts).toEqual(["loss.png", "report.html"])
+    expect(review.diff).toContain("-print('v1')")
+    expect(review.diff).toContain("+print('v3')")
+    expect(review.checkout).toBe(h.repoDir)
+  })
+
+  test("a session started without a task is an error", async () => {
+    const started = await h.caller.sessions.start({
+      projectId,
+      agentId: LONG_FAKE_AGENT.id,
+      origin: "project",
+      workspaceMode: "main",
+    })
+    await expect(
+      h.caller.science.tasks.reviewChanges({ sessionId: started.sessionId }),
+    ).rejects.toThrow("not started for a task")
+  })
+})

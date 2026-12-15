@@ -85,6 +85,7 @@ import {
 import { AnalysisInteractiveController } from "../main/trpc/science/analysis/interactiveController"
 import { analysisMedia } from "../main/trpc/science/analysis/mediaGrants"
 import { WorkerAnalysisPreview } from "../main/trpc/science/analysis/previewWorker"
+import { watchTaskReviews } from "../main/trpc/science/tasks/review"
 import { agentRestarts } from "../main/trpc/sessions/restart"
 import { seedWritableTemplate } from "../main/trpc/template"
 import { hasRunningProjectWorkflow, restoreProjectWorkflow } from "../main/trpc/workflows/workflows"
@@ -170,6 +171,8 @@ export class ServerRuntime {
   private automationScheduler: AutomationScheduler | null = null
   private dictation: DictationService | null = null
   private chat: ChatService | null = null
+  /** Stops putting tasks in review when their agent ends a turn (see `watchTaskReviews`). */
+  private stopTaskReviews: (() => void) | null = null
   private readonly appSettingsListeners = new Set<() => void>()
 
   constructor(readonly config: ServerConfig) {
@@ -227,6 +230,11 @@ export class ServerRuntime {
       logger: { warn: (message) => console.warn(message) },
     })
     this.notifications.watch(this.activityRegistry)
+    this.stopTaskReviews = watchTaskReviews({
+      registry: this.activityRegistry,
+      db: getDb(),
+      logger: { warn: (message) => console.warn(message) },
+    })
     this.chat = new ChatService({
       db: getDb(),
       registry: this.activityRegistry,
@@ -600,6 +608,7 @@ export class ServerRuntime {
     this.caffeineController?.dispose()
     this.dictation?.dispose()
     this.chat?.dispose()
+    this.stopTaskReviews?.()
     this.activityMonitor?.dispose()
     this.notifications.dispose()
     this.activityRegistry.dispose()

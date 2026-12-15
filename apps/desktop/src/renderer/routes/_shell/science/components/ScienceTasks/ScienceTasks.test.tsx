@@ -56,6 +56,7 @@ function task(projectId: string, projectName: string, title: string): TaskRecord
     labels: [],
     owner: null,
     rq: null,
+    review: null,
     heading: { key: "heading:0", label: "TODO", path: ["TODO"] },
     boardHeadingKey: "heading:0",
     parentKey: null,

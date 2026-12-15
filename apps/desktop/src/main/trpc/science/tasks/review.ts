@@ -1,0 +1,225 @@
+import { execFile } from "node:child_process"
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
+import { promisify } from "node:util"
+import {
+  agentSessions,
+  getSettingsOrDefaults,
+  type PiLabDatabase,
+  projects,
+  workspaces,
+} from "@pi-lab/local-db"
+import { TRPCError } from "@trpc/server"
+import { eq } from "drizzle-orm"
+import type { ActivityRegistry } from "../../../activity"
+import { runGit } from "../../../git"
+import { listTaskSessions } from "../../sessions/taskSessions"
+import { workspaceWorkingDir } from "../../workspaces"
+import { parseTaskDocument, taskRevision } from "./markdown"
+import { updateTask } from "./store"
+
+const execFileAsync = promisify(execFile)
+
+/**
+ * Put a task in review when the newest agent session started for it ends its
+ * turn as Done (each new turn-complete wait the activity registry reports
+ * while this watch runs), while Settings > Review says agent work needs
+ * approval. A wait the session was already in when the watch first saw it (at
+ * a server start) is not a new end of turn. A task that is already done or in
+ * review is left as it is. Failures are logged. Returns the function that
+ * stops watching.
+ */
+export function watchTaskReviews(options: {
+  registry: ActivityRegistry
+  db: PiLabDatabase
+  logger: Pick<Console, "warn">
+}): () => void {
+  // The last turn-complete wait handled per session.
+  const handled = new Map<string, number>()
+  return options.registry.subscribe(({ snapshot }) => {
+    for (const record of snapshot.sessions) {
+      if (record.state === "exited") {
+        handled.delete(record.sessionId)
+        continue
+      }
+      const firstSeen = !handled.has(record.sessionId)
+      if (firstSeen) handled.set(record.sessionId, -1)
+      if (record.state !== "waiting" || record.waitingReason !== "turn-complete") continue
+      if (handled.get(record.sessionId) === record.waitingEpisode) continue
+      handled.set(record.sessionId, record.waitingEpisode)
+      // Already waiting when first seen: the turn ended before this watch ran.
+      if (firstSeen) continue
+      void markForReview(options.db, record.sessionId).catch((error: unknown) => {
+        options.logger.warn(
+          `[pi-lab] task of agent session ${record.sessionId} not put in review: ${String(error)}`,
+        )
+      })
+    }
+  })
+}
+
+/** Attempts at writing `#status/review` when another write changed the TODO file meanwhile. */
+const REVIEW_WRITE_ATTEMPTS = 3
+
+async function markForReview(db: PiLabDatabase, sessionId: string): Promise<void> {
+  const row = db.select().from(agentSessions).where(eq(agentSessions.sessionId, sessionId)).get()
+  if (!row?.taskId || !row.taskRelPath) return
+  if (getSettingsOrDefaults(db).editor.reviewApprover === "none") return
+  // An older session of the task (a newer one was started since) leaves it alone.
+  const newest = listTaskSessions(db).find(
+    (entry) =>
+      entry.projectId === row.projectId &&
+      entry.taskRelPath === row.taskRelPath &&
+      entry.taskId === row.taskId,
+  )
+  if (newest?.sessionId !== sessionId) return
+  const project = db.select().from(projects).where(eq(projects.id, row.projectId)).get()
+  if (!project) return
+  const relPath = row.taskRelPath
+  const taskId = row.taskId
+  for (let attempt = 1; ; attempt += 1) {
+    const content = await readFile(join(project.repoPath, relPath), "utf8")
+    const task = parseTaskDocument(content, project, relPath).tasks.find(
+      (candidate) => candidate.id === taskId,
+    )
+    if (!task) throw new Error(`Task #id/${taskId} is no longer in ${relPath}`)
+    if (task.status === "done" || task.status === "review") return
+    try {
+      await updateTask({
+        project,
+        relPath,
+        expectedRevision: taskRevision(content),
+        selector: { id: taskId },
+        patch: { status: "review" },
+      })
+      return
+    } catch (error) {
+      if (attempt >= REVIEW_WRITE_ATTEMPTS) throw error
+    }
+  }
+}
+
+/** A file the agent's work changed. */
+export interface ReviewFile {
+  path: string
+  change: "added" | "modified" | "deleted" | "renamed"
+}
+
+/** What a review shows of a task session's work in its checkout. */
+export interface ReviewChanges {
+  /** The session's checkout (main checkout or worktree). */
+  checkout: string
+  /** The commit the session started from. */
+  base: string
+  files: ReviewFile[]
+  /** New or changed images, PDFs, HTML and reports among {@link files}. */
+  artefacts: string[]
+  /** `git diff` of the checkout against the base (tracked files), cut at {@link DIFF_LIMIT}. */
+  diff: string
+  diffTruncated: boolean
+  /** The pull request of the checkout's branch, or null with the reason in `prNote`. */
+  pr: { number: number; url: string } | null
+  prNote: string | null
+}
+
+/** Longest full diff sent to the review, in characters. */
+const DIFF_LIMIT = 400_000
+
+/** Files a review lists as artefacts: images, PDFs, HTML, and Markdown reports. */
+const ARTEFACT = /\.(png|jpe?g|gif|svg|webp|pdf|html?)$/i
+const REPORT = /(^|\/)[^/]*report[^/]*\.(md|qmd|ipynb)$/i
+
+/** Whether a changed file is an artefact: an image, a PDF, an HTML page or a report. */
+export function isArtefact(path: string): boolean {
+  return ARTEFACT.test(path) || REPORT.test(path)
+}
+
+const CHANGE_OF_STATUS: Record<string, ReviewFile["change"]> = {
+  A: "added",
+  M: "modified",
+  D: "deleted",
+  R: "renamed",
+  T: "modified",
+  C: "added",
+}
+
+/**
+ * The files an agent session started for a task changed in its checkout (the
+ * main checkout or its worktree) since it started: committed and uncommitted
+ * changes of tracked files against the recorded base commit, plus new
+ * untracked files. Also the full diff and the branch's pull request (`gh`).
+ */
+export async function reviewChanges(db: PiLabDatabase, sessionId: string): Promise<ReviewChanges> {
+  const row = db.select().from(agentSessions).where(eq(agentSessions.sessionId, sessionId)).get()
+  if (!row) throw new TRPCError({ code: "NOT_FOUND", message: `No agent session ${sessionId}` })
+  if (!row.taskId) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "This agent session was not started for a task.",
+    })
+  }
+  if (!row.taskBaseCommit) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "No start commit was recorded for this session (no Git, or no commit yet).",
+    })
+  }
+  const workspace = row.workspaceId
+    ? db.select().from(workspaces).where(eq(workspaces.id, row.workspaceId)).get()
+    : undefined
+  if (!workspace) {
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: "The session's checkout is gone (its worktree was removed).",
+    })
+  }
+  const checkout = workspaceWorkingDir(db, workspace)
+  const base = row.taskBaseCommit
+  const nameStatus = (await runGit(checkout, ["diff", "--name-status", "-M", base])).stdout
+  const files: ReviewFile[] = nameStatus
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [status = "", ...paths] = line.split("\t")
+      return {
+        path: paths.at(-1) ?? "",
+        change: CHANGE_OF_STATUS[status.charAt(0)] ?? "modified",
+      }
+    })
+  const untracked = (await runGit(checkout, ["ls-files", "--others", "--exclude-standard"])).stdout
+  for (const path of untracked.split("\n").filter(Boolean)) files.push({ path, change: "added" })
+  const fullDiff = (await runGit(checkout, ["diff", "-M", base])).stdout
+  const pr = await pullRequest(checkout)
+  return {
+    checkout,
+    base,
+    files,
+    artefacts: files
+      .filter((file) => file.change !== "deleted" && isArtefact(file.path))
+      .map((file) => file.path),
+    diff: fullDiff.slice(0, DIFF_LIMIT),
+    diffTruncated: fullDiff.length > DIFF_LIMIT,
+    pr: pr.pr,
+    prNote: pr.note,
+  }
+}
+
+/** The pull request of the checkout's branch from `gh pr view`, or why there is none. */
+async function pullRequest(
+  checkout: string,
+): Promise<{ pr: { number: number; url: string } | null; note: string | null }> {
+  try {
+    const { stdout } = await execFileAsync("gh", ["pr", "view", "--json", "number,url"], {
+      cwd: checkout,
+      timeout: 10_000,
+      windowsHide: true,
+    })
+    const parsed = JSON.parse(stdout) as { number: number; url: string }
+    return { pr: { number: parsed.number, url: parsed.url }, note: null }
+  } catch (error) {
+    const failure = error as { code?: string; stderr?: string; message?: string }
+    if (failure.code === "ENOENT") return { pr: null, note: "GitHub CLI (gh) not found" }
+    const reason = (failure.stderr || failure.message || "").trim().split("\n")[0] ?? ""
+    return { pr: null, note: reason || "No pull request" }
+  }
+}
