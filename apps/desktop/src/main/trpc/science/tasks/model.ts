@@ -40,6 +40,8 @@ export interface ScienceTask {
   heading: TaskHeading | null
   /** Selected board column containing this task, or null when outside that depth. */
   boardHeadingKey: string | null
+  /** Key of the task this one is a sub-task of, or null for a top-level task. */
+  parentKey: string | null
   source: TaskSourceRange
 }
 

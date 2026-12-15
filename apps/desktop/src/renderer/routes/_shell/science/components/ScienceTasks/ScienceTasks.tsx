@@ -31,7 +31,12 @@ import {
 } from "../ScienceSessionPanel"
 import { PANEL_DRAWN_MIN_WIDTH, TASKS_BOARD_MIN_WIDTH } from "../ScienceSessionPanel/panelFit"
 import { ScienceTabShell } from "../ScienceTabShell"
-import { type TaskDraft, type TaskRecord, type TaskStatus, TasksWorkspace } from "./TasksWorkspace"
+import {
+  type TaskDraft,
+  type TaskMoveTarget,
+  type TaskRecord,
+  TasksWorkspace,
+} from "./TasksWorkspace"
 import { type BuildPlace, type TaskPatch, TodoView } from "./TodoView"
 import { taskPrompt } from "./taskMeta"
 
@@ -265,10 +270,7 @@ export function ScienceTasks({
     })
   }
 
-  const move = async (
-    task: TaskRecord,
-    target: { kind: "status"; status: TaskStatus } | { kind: "heading"; headingKey: string },
-  ) => {
+  const move = async (task: TaskRecord, target: TaskMoveTarget) => {
     await moveTask.mutateAsync({
       projectId: task.projectId,
       relPath: task.relPath,
@@ -277,7 +279,9 @@ export function ScienceTasks({
       destination:
         target.kind === "status"
           ? { mode: "status", status: target.status }
-          : { mode: "heading", headingKey: target.headingKey },
+          : target.kind === "heading"
+            ? { mode: "heading", headingKey: target.headingKey }
+            : { mode: "place", anchor: selectorFor(target.anchor), position: target.position },
     })
   }
 

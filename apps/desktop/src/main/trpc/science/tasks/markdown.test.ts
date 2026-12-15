@@ -44,6 +44,41 @@ describe("parseTaskDocument", () => {
     expect(parsed.tasks[2]?.status).toBe("done")
   })
 
+  test("a checkbox under a task is its sub-task; deeper checkboxes stay its description", () => {
+    const content = [
+      "# Work",
+      "- [ ] Parent",
+      "  Parent detail.",
+      "  - [ ] Child one",
+      "    Child detail.",
+      "    - [ ] Deep step",
+      "  - [x] Child two",
+      "- Plain group",
+      "  - [ ] Under a plain bullet",
+      "- [ ] Next",
+      "",
+    ].join("\n")
+    const parsed = parseTaskDocument(content, project, "TODO.md")
+
+    expect(parsed.tasks.map((task) => task.title)).toEqual([
+      "Parent",
+      "Child one",
+      "Child two",
+      "Under a plain bullet",
+      "Next",
+    ])
+    const [parent, one, two, plain, next] = parsed.tasks
+    expect(parent).toMatchObject({ parentKey: null, details: "Parent detail." })
+    expect(one).toMatchObject({
+      parentKey: parent?.key,
+      status: "planned",
+      details: "Child detail.\n- [ ] Deep step",
+    })
+    expect(two).toMatchObject({ parentKey: parent?.key, status: "done" })
+    expect(plain?.parentKey).toBeNull()
+    expect(next?.parentKey).toBeNull()
+  })
+
   test("selects one deterministic board depth and maps nested tasks to its section", () => {
     const content = [
       "# Root",
