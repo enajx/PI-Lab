@@ -1536,6 +1536,8 @@
   "Side panel": "사이드 패널",
   "Pop-up": "팝업",
   "Attachments folder": "첨부 폴더",
+  "Confirm before deleting a task with sub-tasks": "하위 작업이 있는 작업을 삭제하기 전에 확인",
+  "Ask before deleting a task together with its sub-tasks.": "작업을 하위 작업과 함께 삭제하기 전에 묻습니다.",
   "Files added to a task in the TODO view are copied to this folder inside the project and linked in the task.": "TODO 보기에서 작업에 추가한 파일은 프로젝트 안의 이 폴더로 복사되고 작업에 링크됩니다.",
   "Priority format": "우선순위 형식",
   "PI Lab shows four priority levels. A #priority/ value is read as a level when it matches the written value or one of the other values, ignoring case. Other values are shown as plain text.": "PI Lab은 네 가지 우선순위 수준을 보여 줍니다. #priority/ 값이 쓰는 값이나 다른 값 중 하나와 일치하면(대소문자 무시) 그 수준으로 읽습니다. 다른 값은 일반 텍스트로 표시됩니다.",

@@ -137,6 +137,8 @@ export interface EditorSettings {
   taskAttachmentsFolder: string
   /** How `#priority/` values in TODO Markdown map to the four priority levels. */
   taskPriorityFormat: TaskPriorityFormat
+  /** Ask before deleting a task that has sub-tasks, which are deleted with it (default on). */
+  confirmSubtaskDelete: boolean
   /**
    * Where a clicked task opens its TODO view in Tasks: a tab in the right panel
    * ("panel", default) or a pop-up over the board ("popup").
@@ -196,6 +198,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   taskAttachmentsFolder: "md/attachments",
   taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
   taskViewMode: "panel",
+  confirmSubtaskDelete: true,
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",

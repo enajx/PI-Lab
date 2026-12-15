@@ -1536,6 +1536,8 @@
   "Side panel": "侧边面板",
   "Pop-up": "弹出窗口",
   "Attachments folder": "附件文件夹",
+  "Confirm before deleting a task with sub-tasks": "删除含子任务的任务前确认",
+  "Ask before deleting a task together with its sub-tasks.": "删除任务及其子任务前先询问。",
   "Files added to a task in the TODO view are copied to this folder inside the project and linked in the task.": "在 TODO 视图中添加到任务的文件会复制到项目内的这个文件夹，并在任务中链接。",
   "Priority format": "优先级格式",
   "PI Lab shows four priority levels. A #priority/ value is read as a level when it matches the written value or one of the other values, ignoring case. Other values are shown as plain text.": "PI Lab 显示四个优先级。#priority/ 的值与写入值或其他值之一匹配时（不区分大小写），会被读作该级别。其他值按普通文本显示。",

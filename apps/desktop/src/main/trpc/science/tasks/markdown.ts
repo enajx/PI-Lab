@@ -24,6 +24,8 @@ interface HeadingRecord extends TaskHeading {
 /** Parser-only fields used to perform precise source edits. */
 export interface ParsedTask extends ScienceTask {
   block: string
+  /** End of the task with its sub-tasks and any deeper indented lines (UTF-16 offset). */
+  subtreeEnd: number
   firstLineEnd: number
   checkbox: " " | "x" | "X" | "~"
   indent: string
@@ -67,13 +69,21 @@ export function parseTaskDocument(
     lineIndex: number
     match: RegExpMatchArray
     heading: HeadingRecord | null
+    /** Index in `starts` of the parent task, or null for a top-level task. */
+    parentIndex: number | null
   }> = []
+  // Open tasks that later, more indented lines belong to: a task, then maybe a sub-task.
+  const taskStack: Array<{ indent: number; startIndex: number }> = []
   const headingStack: HeadingRecord[] = []
   let fenced = false
   let fenceMarker = ""
   let headingIndex = 0
 
   for (const [lineIndex, line] of lines.entries()) {
+    if (line.text.trim() !== "") {
+      const width = visualIndent(line.text.match(/^[ \t]*/)?.[0] ?? "")
+      while ((taskStack.at(-1)?.indent ?? -1) >= width) taskStack.pop()
+    }
     const fence = line.text.match(/^ {0,3}(`{3,}|~{3,})/)
     if (fence) {
       const marker = capture(fence, 1).charAt(0)
@@ -98,8 +108,11 @@ export function parseTaskDocument(
 
     const match = line.text.match(/^([ \t]*)([-+*]|\d+[.)])([ \t]+)\[([ xX~])\]([ \t]*)(.*)$/)
     if (!match) continue
+    // Two levels: a checkbox under a sub-task stays part of the sub-task's details.
+    if (taskStack.length >= 2) continue
     const heading = [...headingStack].reverse().find(Boolean) ?? null
-    starts.push({ lineIndex, match, heading })
+    starts.push({ lineIndex, match, heading, parentIndex: taskStack.at(-1)?.startIndex ?? null })
+    taskStack.push({ indent: visualIndent(capture(match, 1)), startIndex: starts.length - 1 })
   }
 
   const revision = taskRevision(content)
@@ -108,28 +121,13 @@ export function parseTaskDocument(
     if (!line) throw new Error("Task source line is missing")
     const nextTaskLineIndex = starts[index + 1]?.lineIndex ?? lines.length
     const indentWidth = visualIndent(capture(start.match, 1))
-    let endLineIndex = start.lineIndex
-
-    for (let i = start.lineIndex + 1; i < nextTaskLineIndex; i += 1) {
-      const candidate = lines[i]
-      if (!candidate) break
-      if (isHeading(candidate.text)) break
-      if (candidate.text.trim() === "") {
-        endLineIndex = i
-        continue
-      }
-      const candidateIndent = visualIndent(candidate.text.match(/^[ \t]*/)?.[0] ?? "")
-      if (candidateIndent <= indentWidth) break
-      endLineIndex = i
-    }
-
-    while (endLineIndex > start.lineIndex && lines[endLineIndex]?.text.trim() === "") {
-      endLineIndex -= 1
-    }
-
+    const endLineIndex = blockEndLineIndex(lines, start.lineIndex, nextTaskLineIndex, indentWidth)
     const endLine = lines[endLineIndex]
     if (!endLine) throw new Error("Task block end line is missing")
     const blockEnd = endLine.end
+    const subtreeEndLine =
+      lines[blockEndLineIndex(lines, start.lineIndex, lines.length, indentWidth)]
+    if (!subtreeEndLine) throw new Error("Task subtree end line is missing")
     const rawTail = capture(start.match, 6)
     const parsedMetadata = parseMetadata(rawTail)
     const title = removeRecognizedTags(rawTail).trim()
@@ -163,8 +161,10 @@ export function parseTaskDocument(
         selectedBoardHeadings.find(
           (heading) => sourceStart > heading.start && sourceStart < heading.sectionEnd,
         )?.key ?? null,
+      parentKey: null as string | null,
       source: { start: sourceStart, end: blockEnd, line: line.number },
       block: content.slice(sourceStart, blockEnd),
+      subtreeEnd: subtreeEndLine.end,
       firstLineEnd: line.end,
       checkbox,
       indent: capture(start.match, 1),
@@ -182,6 +182,11 @@ export function parseTaskDocument(
     if (task.id && (idCounts.get(task.id) ?? 0) > 1) {
       task.key = `${task.key}:source:${task.source.start}`
     }
+  }
+  for (const [index, start] of starts.entries()) {
+    const task = tasks[index]
+    const parent = start.parentIndex === null ? null : tasks[start.parentIndex]
+    if (task && parent) task.parentKey = parent.key
   }
 
   return {
@@ -274,6 +279,51 @@ function renderDetails(
     .map((line) => `${indent}  ${line}`)
     .join(newline)
   return rendered + (terminate ? newline : "")
+}
+
+/**
+ * Last line index of the indented block that starts at `startIndex`: following
+ * lines up to `limit` that are blank or indented deeper than `indentWidth`,
+ * stopping at a heading, without trailing blank lines.
+ */
+function blockEndLineIndex(
+  lines: SourceLine[],
+  startIndex: number,
+  limit: number,
+  indentWidth: number,
+): number {
+  let endLineIndex = startIndex
+  for (let i = startIndex + 1; i < limit; i += 1) {
+    const candidate = lines[i]
+    if (!candidate) break
+    if (isHeading(candidate.text)) break
+    if (candidate.text.trim() === "") {
+      endLineIndex = i
+      continue
+    }
+    const candidateIndent = visualIndent(candidate.text.match(/^[ \t]*/)?.[0] ?? "")
+    if (candidateIndent <= indentWidth) break
+    endLineIndex = i
+  }
+  while (endLineIndex > startIndex && lines[endLineIndex]?.text.trim() === "") {
+    endLineIndex -= 1
+  }
+  return endLineIndex
+}
+
+/**
+ * Move a block to another list depth: each non-blank line loses `fromIndent`
+ * (the visual width of the block's first line indent) and gains `toIndent`.
+ */
+export function reindentBlock(block: string, fromIndent: string, toIndent: string): string {
+  const width = visualIndent(fromIndent)
+  return splitLines(block)
+    .map((line) =>
+      line.text.trim() === ""
+        ? line.text + line.eol
+        : toIndent + removeVisualIndent(line.text, width) + line.eol,
+    )
+    .join("")
 }
 
 function parseMetadata(tail: string): ParsedTask["metadata"] {

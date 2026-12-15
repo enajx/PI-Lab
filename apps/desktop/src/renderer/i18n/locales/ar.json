@@ -1536,6 +1536,8 @@
   "Side panel": "اللوحة الجانبية",
   "Pop-up": "نافذة منبثقة",
   "Attachments folder": "مجلد المرفقات",
+  "Confirm before deleting a task with sub-tasks": "التأكيد قبل حذف مهمة لها مهام فرعية",
+  "Ask before deleting a task together with its sub-tasks.": "اسأل قبل حذف مهمة مع مهامها الفرعية.",
   "Files added to a task in the TODO view are copied to this folder inside the project and linked in the task.": "تُنسخ الملفات المضافة إلى مهمة في عرض TODO إلى هذا المجلد داخل المشروع ويُضاف رابط لها في المهمة.",
   "Priority format": "صيغة الأولوية",
   "PI Lab shows four priority levels. A #priority/ value is read as a level when it matches the written value or one of the other values, ignoring case. Other values are shown as plain text.": "يعرض PI Lab أربعة مستويات للأولوية. تُقرأ قيمة #priority/ كمستوى عندما تطابق القيمة المكتوبة أو إحدى القيم الأخرى، دون اعتبار حالة الأحرف. تُعرض القيم الأخرى كنص عادي.",

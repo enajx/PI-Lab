@@ -52,6 +52,7 @@ function task(overrides: Partial<TaskRecord>): TaskRecord {
     rq: null,
     heading: { key: "heading:7", label: "Implementation", path: ["TODO", "Implementation"] },
     boardHeadingKey: "heading:7",
+    parentKey: null,
     source: { start: 20, end: 60, line: 3 },
     ...overrides,
   }
@@ -145,7 +146,8 @@ test("clicking a task opens the TODO view in the right panel next to the board, 
 
 test("the view's button saves the pop-up choice, and with it set the task opens in a pop-up that Escape closes", async () => {
   let mode: "panel" | "popup" = "panel"
-  const updateEditor = vi.fn((patch: { taskViewMode?: "panel" | "popup" }) => {
+  const updateEditor = vi.fn((input: unknown) => {
+    const patch = input as { taskViewMode?: "panel" | "popup" }
     if (patch.taskViewMode) mode = patch.taskViewMode
     return {}
   })

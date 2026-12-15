@@ -431,3 +431,191 @@ test("When Build fails to start, the task's status and owner are put back and th
     .toMatch(/- \[ \] Parse human Markdown #id\/\w+ #status\/planned\n/)
   expect(await readFile(join(repoDir, "TODO.md"), "utf8")).not.toContain("#owner/test-echo")
 })
+
+test("Dragging tasks nests and un-nests them in the list and Kanban and writes the Markdown", async () => {
+  const todo = join(repoDir, "TODO.md")
+  await writeFile(
+    todo,
+    [
+      "# TODO",
+      "",
+      "## Implementation",
+      "",
+      "- [ ] Parent task #id/parent #status/planned",
+      "- [ ] Loose task #id/loose #status/planned",
+      "- [ ] Last task #id/last #status/planned",
+      "",
+    ].join("\n"),
+  )
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  await expect(window.getByTestId("tasks-heading-board")).toBeVisible({ timeout: 30_000 })
+  await window.getByRole("button", { name: "List view" }).click()
+  const row = (title: string) => window.getByTestId("task-row").filter({ hasText: title })
+  await expect(row("Loose task")).toHaveAttribute("data-sub-task", "false")
+
+  // List: dropping a row onto the middle of another nests it as a sub-task.
+  const parentBox = await row("Parent task").boundingBox()
+  if (!parentBox) throw new Error("Parent row has no box")
+  await row("Loose task").dragTo(row("Parent task"), {
+    targetPosition: { x: 40, y: parentBox.height / 2 },
+  })
+  await expect
+    .poll(async () => readFile(todo, "utf8"))
+    .toContain(
+      "- [ ] Parent task #id/parent #status/planned\n  - [ ] Loose task #id/loose #status/planned\n- [ ] Last task",
+    )
+  await expect(row("Loose task")).toHaveAttribute("data-sub-task", "true")
+  await expect(row("Loose task").getByTestId("task-tree-line")).toHaveCount(1)
+
+  // List: dropping the sub-task on the top edge of a top-level row un-nests it there.
+  await row("Loose task").dragTo(row("Last task"), { targetPosition: { x: 40, y: 2 } })
+  await expect
+    .poll(async () => readFile(todo, "utf8"))
+    .toContain(
+      "- [ ] Parent task #id/parent #status/planned\n- [ ] Loose task #id/loose #status/planned\n- [ ] Last task",
+    )
+  await expect(row("Loose task")).toHaveAttribute("data-sub-task", "false")
+
+  // Kanban: dropping a card onto a card nests it.
+  await window.getByRole("button", { name: "Kanban view" }).click()
+  const card = (title: string) => window.getByTestId("task-card").filter({ hasText: title })
+  await card("Last task").dragTo(card("Parent task"))
+  await expect
+    .poll(async () => readFile(todo, "utf8"))
+    .toContain(
+      "- [ ] Parent task #id/parent #status/planned\n  - [ ] Last task #id/last #status/planned\n- [ ] Loose task",
+    )
+  await expect(card("Last task")).toHaveAttribute("data-sub-task", "true")
+
+  // A task with sub-tasks can't become a sub-task: the move is refused with a message.
+  const before = await readFile(todo, "utf8")
+  await card("Parent task").dragTo(card("Loose task"))
+  await expect(
+    window.getByText("Tasks have two levels (task and sub-task)", { exact: false }),
+  ).toBeVisible()
+  expect(await readFile(todo, "utf8")).toBe(before)
+})
+
+test("Group by headings: dragging a row next to a task under another heading moves it there", async () => {
+  const todo = join(repoDir, "TODO.md")
+  await writeFile(
+    todo,
+    [
+      "# TODO",
+      "",
+      "## Implementation",
+      "",
+      "- [ ] Parent task #id/parent #status/planned",
+      "  - [ ] Child task #id/child #status/planned",
+      "",
+      "## Experiments",
+      "",
+      "- [ ] Run sweep #id/sweep #status/planned",
+      "",
+    ].join("\n"),
+  )
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  await expect(window.getByTestId("tasks-heading-board")).toBeVisible({ timeout: 30_000 })
+  await window.getByRole("button", { name: "List view" }).click()
+  await window.getByRole("button", { name: "Group by headings" }).click()
+  const row = (title: string) => window.getByTestId("task-row").filter({ hasText: title })
+
+  // A row under the second heading, dragged with the mouse onto the top edge of a row above.
+  await row("Run sweep").dragTo(row("Parent task"), { targetPosition: { x: 40, y: 2 } })
+  await expect
+    .poll(async () => readFile(todo, "utf8"))
+    .toBe(
+      [
+        "# TODO",
+        "",
+        "## Implementation",
+        "",
+        "- [ ] Run sweep #id/sweep #status/planned",
+        "- [ ] Parent task #id/parent #status/planned",
+        "  - [ ] Child task #id/child #status/planned",
+        "",
+        "## Experiments",
+        "",
+        "",
+      ].join("\n"),
+    )
+})
+
+test("Deleting a task with sub-tasks asks first, deletes them too, and can remember the choice", async () => {
+  const todo = join(repoDir, "TODO.md")
+  const initial = [
+    "# TODO",
+    "",
+    "## Implementation",
+    "",
+    "- [ ] First parent #id/p1 #status/planned",
+    "  - [ ] Sub one #id/s1 #status/planned",
+    "  - [ ] Sub two #id/s2 #status/planned",
+    "- [ ] Second parent #id/p2 #status/planned",
+    "  - [ ] Sub three #id/s3 #status/planned",
+    "- [ ] Lone task #id/lone #status/planned",
+    "",
+  ].join("\n")
+  await writeFile(todo, initial)
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  await expect(window.getByTestId("tasks-heading-board")).toBeVisible({ timeout: 30_000 })
+  const card = (title: string) =>
+    window.locator(`[data-testid="task-card"][data-feature-label="${title}"]`)
+  const view = window.getByTestId("todo-view")
+  const dialog = window.getByRole("alertdialog")
+
+  // A task with sub-tasks asks first and says how many go with it; Cancel changes nothing.
+  await card("First parent").click()
+  await view.getByRole("button", { name: "Delete" }).click()
+  await expect(dialog).toContainText("Its 2 sub-tasks will also be deleted.")
+  await dialog.getByRole("button", { name: "Cancel" }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(await readFile(todo, "utf8")).toBe(initial)
+
+  // Confirming deletes the task with its sub-tasks; Remember my choice stops the question.
+  await view.getByRole("button", { name: "Delete" }).click()
+  await dialog.getByLabel("Remember my choice").check()
+  await dialog.getByRole("button", { name: "Delete" }).click()
+  await expect
+    .poll(async () => readFile(todo, "utf8"))
+    .toBe(
+      [
+        "# TODO",
+        "",
+        "## Implementation",
+        "",
+        "- [ ] Second parent #id/p2 #status/planned",
+        "  - [ ] Sub three #id/s3 #status/planned",
+        "- [ ] Lone task #id/lone #status/planned",
+        "",
+      ].join("\n"),
+    )
+
+  await card("Second parent").click()
+  await view.getByRole("button", { name: "Delete" }).click()
+  await expect
+    .poll(async () => readFile(todo, "utf8"))
+    .toBe(
+      ["# TODO", "", "## Implementation", "", "- [ ] Lone task #id/lone #status/planned", ""].join(
+        "\n",
+      ),
+    )
+  await expect(dialog).toHaveCount(0)
+
+  // Settings > Tasks shows the question switched off, and it can be turned back on.
+  await window.getByRole("link", { name: "Settings", exact: true }).click()
+  await window.getByTestId("settings-nav-tasks").click()
+  const toggle = window.getByTestId("settings-task-confirm-subtask-delete")
+  await expect(toggle).toHaveAttribute("data-checked", "false")
+  await toggle.click()
+  await expect(toggle).toHaveAttribute("data-checked", "true")
+})

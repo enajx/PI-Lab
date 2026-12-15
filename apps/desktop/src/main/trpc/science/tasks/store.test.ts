@@ -442,3 +442,208 @@ describe("surgical task mutations", () => {
     expect(await readFile(path, "utf8")).not.toContain("Second")
   })
 })
+
+describe("sub-tasks and drag moves", () => {
+  const initial = [
+    "## A",
+    "- [ ] One #id/one #status/planned",
+    "  - [ ] One child #id/onec #status/planned",
+    "- [ ] Two #id/two #status/planned",
+    "  Two detail.",
+    "",
+    "## B",
+    "- [ ] Three #id/three #status/planned",
+    "",
+  ]
+
+  /** Write the fixture file and run one move from its revision. */
+  async function moveIn(
+    selector: { id: string },
+    destination: Parameters<typeof moveTask>[0]["destination"],
+  ): Promise<{ path: string; result: Promise<unknown> }> {
+    const { root, project } = await fixture("Alpha")
+    const path = join(root, "TODO.md")
+    await writeFile(path, initial.join("\n"))
+    const listing = await listProjectTasks([project])
+    const revision = listing.sources[0]?.revision
+    if (!revision) throw new Error("fixture revision missing")
+    const result = moveTask({
+      project,
+      relPath: "TODO.md",
+      expectedRevision: revision,
+      selector,
+      destination,
+    })
+    return { path, result }
+  }
+
+  test("reorders a task after another, carrying its sub-tasks", async () => {
+    const { path, result } = await moveIn(
+      { id: "one" },
+      { mode: "place", anchor: { id: "two" }, position: "after" },
+    )
+    await result
+    expect(await readFile(path, "utf8")).toBe(
+      [
+        "## A",
+        "- [ ] Two #id/two #status/planned",
+        "  Two detail.",
+        "- [ ] One #id/one #status/planned",
+        "  - [ ] One child #id/onec #status/planned",
+        "",
+        "## B",
+        "- [ ] Three #id/three #status/planned",
+        "",
+      ].join("\n"),
+    )
+  })
+
+  test("nests a task under another as its last sub-task", async () => {
+    const { path, result } = await moveIn(
+      { id: "two" },
+      { mode: "place", anchor: { id: "one" }, position: "child" },
+    )
+    const moved = (await result) as { task: { parentKey: string | null } }
+    expect(await readFile(path, "utf8")).toBe(
+      [
+        "## A",
+        "- [ ] One #id/one #status/planned",
+        "  - [ ] One child #id/onec #status/planned",
+        "  - [ ] Two #id/two #status/planned",
+        "    Two detail.",
+        "",
+        "## B",
+        "- [ ] Three #id/three #status/planned",
+        "",
+      ].join("\n"),
+    )
+    expect(moved.task.parentKey).toContain(":id:one")
+  })
+
+  test("un-nests a sub-task by placing it after a top-level task", async () => {
+    const { path, result } = await moveIn(
+      { id: "onec" },
+      { mode: "place", anchor: { id: "one" }, position: "after" },
+    )
+    await result
+    expect(await readFile(path, "utf8")).toBe(
+      [
+        "## A",
+        "- [ ] One #id/one #status/planned",
+        "- [ ] One child #id/onec #status/planned",
+        "- [ ] Two #id/two #status/planned",
+        "  Two detail.",
+        "",
+        "## B",
+        "- [ ] Three #id/three #status/planned",
+        "",
+      ].join("\n"),
+    )
+  })
+
+  test("moves a task across headings by placing it before a task there", async () => {
+    const { path, result } = await moveIn(
+      { id: "three" },
+      { mode: "place", anchor: { id: "one" }, position: "before" },
+    )
+    await result
+    expect(await readFile(path, "utf8")).toBe(
+      [
+        "## A",
+        "- [ ] Three #id/three #status/planned",
+        "- [ ] One #id/one #status/planned",
+        "  - [ ] One child #id/onec #status/planned",
+        "- [ ] Two #id/two #status/planned",
+        "  Two detail.",
+        "",
+        "## B",
+        "",
+      ].join("\n"),
+    )
+  })
+
+  test("moving a sub-task to a heading makes it a top-level task there", async () => {
+    const { root, project } = await fixture("Alpha")
+    const path = join(root, "TODO.md")
+    await writeFile(path, initial.join("\n"))
+    const listing = await listProjectTasks([project])
+    const source = listing.sources[0]
+    const headingB = source?.headings.find((heading) => heading.label === "B")
+    if (!source?.revision || !headingB) throw new Error("fixture listing missing")
+    await moveTask({
+      project,
+      relPath: "TODO.md",
+      expectedRevision: source.revision,
+      selector: { id: "onec" },
+      destination: { mode: "heading", headingKey: headingB.key },
+    })
+    expect(await readFile(path, "utf8")).toBe(
+      [
+        "## A",
+        "- [ ] One #id/one #status/planned",
+        "- [ ] Two #id/two #status/planned",
+        "  Two detail.",
+        "",
+        "## B",
+        "- [ ] Three #id/three #status/planned",
+        "- [ ] One child #id/onec #status/planned",
+        "",
+      ].join("\n"),
+    )
+  })
+
+  test("deleting a task deletes its details and sub-tasks with it", async () => {
+    const { root, project } = await fixture("Alpha")
+    const path = join(root, "TODO.md")
+    await writeFile(
+      path,
+      [
+        "- [ ] Before #id/before #status/planned",
+        "- [ ] Parent #id/parent #status/planned",
+        "  Parent detail.",
+        "  - [ ] Child #id/child #status/planned",
+        "    Child detail.",
+        "- [ ] After #id/after #status/planned",
+        "",
+      ].join("\n"),
+    )
+    const listing = await listProjectTasks([project])
+    const revision = listing.sources[0]?.revision
+    if (!revision) throw new Error("fixture revision missing")
+    await deleteTask({
+      project,
+      relPath: "TODO.md",
+      expectedRevision: revision,
+      selector: { id: "parent" },
+    })
+    expect(await readFile(path, "utf8")).toBe(
+      ["- [ ] Before #id/before #status/planned", "- [ ] After #id/after #status/planned", ""].join(
+        "\n",
+      ),
+    )
+  })
+
+  test("refuses moves that would make a third level and leaves the file unchanged", async () => {
+    const parentUnderTask = await moveIn(
+      { id: "one" },
+      { mode: "place", anchor: { id: "two" }, position: "child" },
+    )
+    await expect(parentUnderTask.result).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: expect.stringContaining("two levels"),
+    })
+    expect(await readFile(parentUnderTask.path, "utf8")).toBe(initial.join("\n"))
+
+    const underSubTask = await moveIn(
+      { id: "two" },
+      { mode: "place", anchor: { id: "onec" }, position: "child" },
+    )
+    await expect(underSubTask.result).rejects.toMatchObject({ code: "BAD_REQUEST" })
+
+    const parentBesideSubTask = await moveIn(
+      { id: "one" },
+      { mode: "place", anchor: { id: "onec" }, position: "after" },
+    )
+    await expect(parentBesideSubTask.result).rejects.toMatchObject({ code: "BAD_REQUEST" })
+  })
+})

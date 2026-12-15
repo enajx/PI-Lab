@@ -1536,6 +1536,8 @@
   "Side panel": "サイドパネル",
   "Pop-up": "ポップアップ",
   "Attachments folder": "添付フォルダー",
+  "Confirm before deleting a task with sub-tasks": "サブタスクのあるタスクを削除する前に確認",
+  "Ask before deleting a task together with its sub-tasks.": "タスクをそのサブタスクと一緒に削除する前に確認します。",
   "Files added to a task in the TODO view are copied to this folder inside the project and linked in the task.": "TODO ビューでタスクに追加したファイルは、プロジェクト内のこのフォルダーにコピーされ、タスクにリンクされます。",
   "Priority format": "優先度の形式",
   "PI Lab shows four priority levels. A #priority/ value is read as a level when it matches the written value or one of the other values, ignoring case. Other values are shown as plain text.": "PI Lab は 4 つの優先度レベルを表示します。#priority/ の値は、書き込む値またはその他の値と一致するとき（大文字と小文字は区別しません）、そのレベルとして読まれます。それ以外の値はそのままテキストで表示されます。",
