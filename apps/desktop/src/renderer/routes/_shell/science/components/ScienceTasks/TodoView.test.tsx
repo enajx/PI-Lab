@@ -204,6 +204,17 @@ function viewModeHandlers(initial: "panel" | "popup") {
   }
 }
 
+test("coming back to Tasks after the panel showed a task, the panel shows Sessions", async () => {
+  // The panel's last tab is kept for the app session; the task tab is not.
+  window.sessionStorage.setItem("pi-lab.sciencePanel.tab.tasks", "todo")
+  renderTasks(task({}), {})
+  await screen.findByRole("button", { name: /Sweep learning rates/ })
+  await waitFor(() =>
+    expect(screen.getByTestId("panel-tab-sessions").getAttribute("aria-selected")).toBe("true"),
+  )
+  window.sessionStorage.clear()
+})
+
 test("a list row opens the task as the panel's tab, and another task shows in the same tab", async () => {
   renderTasks(task({}), {
     "science.tasks.list": () => ({ tasks: [task({}), OTHER], sources: [SOURCE] }),

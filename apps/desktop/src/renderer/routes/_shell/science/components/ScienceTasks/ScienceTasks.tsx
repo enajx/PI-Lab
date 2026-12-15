@@ -331,6 +331,11 @@ export function ScienceTasks({
     setPanelCollapsed(false)
     setDocumentsTab(TODO_TAB_ID)
   }, [openTask, viewMode, setPanelCollapsed, setDocumentsTab])
+  // The panel's last tab is kept for the app session, the open task is not: with no
+  // task open (back in Tasks from another view), the panel shows Sessions.
+  useEffect(() => {
+    if (!openTask && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SESSIONS_TAB_ID)
+  }, [openTask, panel.documentsTab, setDocumentsTab])
   const closeTodo = () => {
     if (panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SESSIONS_TAB_ID)
     openTodo(null)
