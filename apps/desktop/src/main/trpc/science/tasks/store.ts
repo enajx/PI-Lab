@@ -226,6 +226,7 @@ export async function addSubTask(input: AddSubTaskInput): Promise<{
       labels: [],
       owner: null,
       rq: null,
+      review: null,
     },
     document.newline,
   )
@@ -469,6 +470,7 @@ function mergeFields(task: ParsedTask, patch: Partial<TaskFields>): TaskFields {
     labels: patch.labels ?? task.labels,
     owner: patch.owner === undefined ? task.owner : patch.owner,
     rq: patch.rq === undefined ? task.rq : patch.rq,
+    review: patch.review === undefined ? task.review : patch.review,
   }
 }
 
@@ -527,6 +529,7 @@ function toPublicTask(task: ParsedTask): ScienceTask {
     labels: task.labels,
     owner: task.owner,
     rq: task.rq,
+    review: task.review,
     heading: task.heading,
     boardHeadingKey: task.boardHeadingKey,
     parentKey: task.parentKey,

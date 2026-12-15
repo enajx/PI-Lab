@@ -1,5 +1,8 @@
-/** The four task stages presented by PI Lab. */
-export type TaskStatus = "backlog" | "planned" | "wip" | "done"
+/**
+ * The task stages presented by PI Lab. `review`: an agent's work waits for the
+ * user's review (`#status/review`, checkbox `[~]`).
+ */
+export type TaskStatus = "backlog" | "planned" | "wip" | "review" | "done"
 
 /** A Markdown heading that owns a task in the source document. */
 export interface TaskHeading {
@@ -37,6 +40,8 @@ export interface ScienceTask {
   owner: string | null
   /** Research question or subquestion id from `#rq/`, e.g. `RQ1` or `RQ1.2`. */
   rq: string | null
+  /** Outcome of the last review from `#review/`: `approved`, `changes` (sent back), or another value. */
+  review: string | null
   heading: TaskHeading | null
   /** Selected board column containing this task, or null when outside that depth. */
   boardHeadingKey: string | null

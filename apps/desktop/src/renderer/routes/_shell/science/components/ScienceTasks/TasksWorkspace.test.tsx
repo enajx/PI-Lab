@@ -66,6 +66,7 @@ function task(overrides: Partial<TaskRecord> & Pick<TaskRecord, "key" | "title">
     labels: [],
     owner: null,
     rq: null,
+    review: null,
     heading: { key: "heading:10", label: "Implementation", path: ["TODO", "Implementation"] },
     boardHeadingKey: "heading:10",
     parentKey: null,
@@ -107,6 +108,7 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     taskSessions: [],
     onAgent: vi.fn(async () => {}),
     onShowSession: vi.fn(),
+    onReview: vi.fn(),
     toolbarEnd: null,
     ...overrides,
   }

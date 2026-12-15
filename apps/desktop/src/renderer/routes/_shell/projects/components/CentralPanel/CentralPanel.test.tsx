@@ -114,6 +114,8 @@ const DEFAULT_SETTINGS: EditorSettings = {
   taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
   taskViewMode: "panel",
   confirmSubtaskDelete: true,
+  reviewRequired: true,
+  reviewParts: { summary: true, code: true, artefacts: true },
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",

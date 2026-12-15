@@ -21,6 +21,7 @@ import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
 import { workspaceWorkingDir } from "../workspaces"
 import { agentLaunchSetup, paperExtraDirs } from "./launchSetup"
+import { recordSessionTask } from "./taskSessions"
 
 export type RestoredSession = z.infer<typeof restoredSessionSchema>
 
@@ -229,6 +230,15 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
         bootId: ctx.bootId,
         daemonInstance: ctx.daemonInstanceOf(session.id),
       })
+      // The new session works on the same task, from the same start commit.
+      if (row.taskId && row.taskRelPath) {
+        recordSessionTask(
+          ctx.db,
+          session.id,
+          { relPath: row.taskRelPath, id: row.taskId },
+          row.taskBaseCommit,
+        )
+      }
       return { client, sessionId: session.id }
     },
   })

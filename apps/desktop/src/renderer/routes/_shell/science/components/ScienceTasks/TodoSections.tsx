@@ -11,6 +11,7 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
   backlog: "Backlog",
   planned: "Planned",
   wip: "WIP",
+  review: "Waiting for review",
   done: "Done",
 }
 
@@ -86,13 +87,15 @@ export function SubTasks({
                   "flex size-4 shrink-0 items-center justify-center rounded border",
                   subTask.status === "done"
                     ? "border-primary bg-primary text-primary-foreground"
-                    : subTask.status === "wip"
+                    : subTask.status === "wip" || subTask.status === "review"
                       ? "border-amber-500 bg-amber-500/15 text-amber-600"
                       : "border-muted-foreground/50",
                 )}
               >
                 {subTask.status === "done" ? <Check className="size-3" /> : null}
-                {subTask.status === "wip" ? <span className="text-[10px]">~</span> : null}
+                {subTask.status === "wip" || subTask.status === "review" ? (
+                  <span className="text-[10px]">~</span>
+                ) : null}
               </button>
               <button
                 type="button"

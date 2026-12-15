@@ -145,6 +145,14 @@ export interface EditorSettings {
    */
   taskViewMode: TaskViewMode
   /**
+   * Agent work needs approval before a task is done (Settings > Review, default
+   * on): when an agent session started for a task ends its turn as Done, the
+   * task gets `#status/review`.
+   */
+  reviewRequired: boolean
+  /** The parts a review shows open; the others can be opened in the review. */
+  reviewParts: ReviewParts
+  /**
    * Where Add Overleaf project clones a paper for an existing project: "ask"
    * each time (default), "project" for `<project>/paper`, or "folder" for
    * `<overleafCloneFolder>/<Overleaf project id>`.
@@ -176,6 +184,16 @@ export interface EditorSettings {
 /** Where Tasks opens a clicked task's TODO view: the right panel or a pop-up. */
 export type TaskViewMode = "panel" | "popup"
 
+/** Which parts of a review show open by default. */
+export interface ReviewParts {
+  /** The agent's last summary message. */
+  summary: boolean
+  /** The files changed, with the full diff. */
+  code: boolean
+  /** New or changed images, PDFs, HTML and reports. */
+  artefacts: boolean
+}
+
 /** Spec defaults for {@link EditorSettings}. */
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   autosave: false,
@@ -199,6 +217,8 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
   taskViewMode: "panel",
   confirmSubtaskDelete: true,
+  reviewRequired: true,
+  reviewParts: { summary: true, code: true, artefacts: true },
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",

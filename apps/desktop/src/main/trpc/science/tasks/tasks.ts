@@ -5,7 +5,9 @@ import { z } from "zod"
 import { publicProcedure, router } from "../../trpc"
 import { readTaskActivity } from "./activity"
 import { readProjectImage } from "./image"
+import type { TaskFields } from "./markdown"
 import { readResearchQuestionIndex } from "./researchQuestions"
+import { type ReviewChanges, reviewChanges } from "./review"
 import {
   addSubTask,
   attachFile,
@@ -16,7 +18,7 @@ import {
   updateTask,
 } from "./store"
 
-const taskStatus = z.enum(["backlog", "planned", "wip", "done"])
+const taskStatus = z.enum(["backlog", "planned", "wip", "review", "done"])
 const tagValue = z
   .string()
   .min(1)
@@ -108,6 +110,7 @@ export const tasksRouter = router({
         labels: taskFields.shape.labels.optional(),
         owner: nullableTag.optional(),
         rq: nullableTag.optional(),
+        review: nullableTag.optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -120,6 +123,7 @@ export const tasksRouter = router({
         ...(input.labels === undefined ? {} : { labels: input.labels }),
         ...(input.owner === undefined ? {} : { owner: input.owner }),
         ...(input.rq === undefined ? {} : { rq: input.rq }),
+        ...(input.review === undefined ? {} : { review: input.review }),
       }
       return updateTask({
         project,
@@ -129,6 +133,11 @@ export const tasksRouter = router({
         patch,
       })
     }),
+
+  /** What a review shows of a task session's work (see {@link reviewChanges}). */
+  reviewChanges: publicProcedure
+    .input(z.object({ sessionId: z.string().min(1) }))
+    .query(({ ctx, input }): Promise<ReviewChanges> => reviewChanges(ctx.db, input.sessionId)),
 
   /** Add a planned sub-task as the last indented checkbox under a task. */
   addSubTask: publicProcedure
@@ -227,8 +236,10 @@ export const tasksRouter = router({
     }),
 })
 
-function pickFields(input: z.infer<typeof taskFields>): z.infer<typeof taskFields> {
+/** A new task's fields: the input's, with no review outcome yet. */
+function pickFields(input: z.infer<typeof taskFields>): TaskFields {
   return {
+    review: null,
     title: input.title,
     details: input.details,
     status: input.status,

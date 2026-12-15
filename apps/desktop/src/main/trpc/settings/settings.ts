@@ -125,6 +125,10 @@ const editorPatch = z.object({
     .optional(),
   taskViewMode: z.enum(["panel", "popup"]).optional(),
   confirmSubtaskDelete: z.boolean().optional(),
+  reviewRequired: z.boolean().optional(),
+  reviewParts: z
+    .strictObject({ summary: z.boolean(), code: z.boolean(), artefacts: z.boolean() })
+    .optional(),
   overleafCloneLocation: z.enum(["ask", "project", "folder"]).optional(),
   overleafCloneFolder: z.string().trim().max(1024).optional(),
   researchDiaryFormat: z.enum(["md", "qmd", "myst"]).optional(),

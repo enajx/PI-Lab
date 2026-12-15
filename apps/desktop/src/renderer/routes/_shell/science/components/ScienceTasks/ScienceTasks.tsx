@@ -37,8 +37,10 @@ import {
 import { PANEL_DRAWN_MIN_WIDTH, TASKS_BOARD_MIN_WIDTH } from "../ScienceSessionPanel/panelFit"
 import { ScienceTabShell } from "../ScienceTabShell"
 import { DeleteTaskDialog } from "./DeleteTaskDialog"
+import { ReviewView } from "./ReviewView"
 import { TaskSessionCard } from "./TaskSessionCard"
 import {
+  sessionOfTask,
   type TaskDraft,
   type TaskMoveTarget,
   type TaskRecord,
@@ -53,6 +55,12 @@ const TODO_TAB_ID = "todo"
 
 function selectorFor(task: TaskRecord): { id: string } | { sourceStart: number } {
   return task.id ? { id: task.id } : { sourceStart: task.source.start }
+}
+
+/** The day of `date` in the local time zone, as YYYY-MM-DD. */
+function localDate(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 /** An agent session shown in the Tasks central area, with the task it works on. */
@@ -184,6 +192,8 @@ export function ScienceTasks({
     refetchInterval: 2_000,
   })
   const taskSessions: TaskSessionInfo[] = taskSessionsQuery.data ?? []
+  // The task whose review is open, or null.
+  const [reviewing, setReviewing] = useState<TaskLocator | null>(null)
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: trpc.science.tasks.list.queryKey() })
@@ -580,6 +590,52 @@ export function ScienceTasks({
     showSession(task, session)
   })
 
+  /** Approve the reviewed task: done, with `#review/approved`; the review closes. */
+  const approve = async (task: TaskRecord) => {
+    await updateFields(task, { status: "done", review: "approved" })
+    setReviewing(null)
+  }
+
+  /**
+   * Send the reviewed task back: WIP with `#review/changes` and the note added to
+   * its details as "Review (date): note"; with `toAgent`, the note is also typed
+   * into the agent session. The review closes once both are done.
+   */
+  const sendBack = async (
+    task: TaskRecord,
+    session: TaskSessionInfo | null,
+    note: string,
+    toAgent: boolean,
+  ) => {
+    const line = `Review (${localDate(new Date())}): ${note}`
+    await updateFields(task, (current) => ({
+      status: "wip",
+      review: "changes",
+      details: current.details.trim() ? `${current.details.replace(/\n+$/, "")}\n${line}` : line,
+    }))
+    // The task is sent back now: the review closes, so a second click cannot add the note twice.
+    setReviewing(null)
+    if (toAgent && session) {
+      const status = await client.chat.send
+        .mutate({
+          sessionId: session.sessionId,
+          messageId: `review-${session.sessionId}-${Date.now()}`,
+          text: note,
+        })
+        .then(
+          (sent) => sent.status as string,
+          (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
+        )
+      if (status !== "sent" && status !== "duplicate") {
+        setShortcutError(
+          t(
+            "The task was sent back, but the note was not sent to the agent ({status}). Type it in the session.",
+          ).replace("{status}", status),
+        )
+      }
+    }
+  }
+
   /** Pick a file and attach it to the task (copied into the attachments folder and linked). */
   const attach = async (task: TaskRecord) => {
     const sourcePath = await client.system.pickFile.mutate()
@@ -636,6 +692,7 @@ export function ScienceTasks({
   }
 
   const shownTask = openTask ? findTask(tasks, openTask) : null
+  const reviewedTask = reviewing ? findTask(tasks, reviewing) : null
   const shownSubTasks = shownTask
     ? tasks.filter((candidate) => candidate.parentKey === shownTask.key)
     : []
@@ -676,6 +733,11 @@ export function ScienceTasks({
       onAttachFile={attach}
       onBuild={build}
       onAgent={agentHere}
+      onReview={
+        shownTask.status === "review" || sessionOfTask(taskSessions, shownTask)
+          ? (task) => setReviewing(locatorOf(task))
+          : null
+      }
       subTasks={shownSubTasks}
       parent={shownParent}
       onOpenTask={(task) => openTodo(locatorOf(task))}
@@ -830,6 +892,7 @@ export function ScienceTasks({
                 taskSessions={taskSessions}
                 onAgent={agentHere}
                 onShowSession={showSession}
+                onReview={(task) => setReviewing(locatorOf(task))}
                 toolbarEnd={null}
               />
             </>
@@ -864,6 +927,21 @@ export function ScienceTasks({
         <TodoPopup label={shownTask?.title ?? openTask.title} onClose={closeTodo}>
           {todoContent}
         </TodoPopup>
+      ) : null}
+      {reviewedTask ? (
+        <ReviewView
+          key={reviewedTask.key}
+          task={reviewedTask}
+          session={sessionOfTask(taskSessions, reviewedTask)}
+          parts={settings.data?.editor.reviewParts ?? DEFAULT_EDITOR_SETTINGS.reviewParts}
+          busy={busy}
+          error={updateTask.error?.message ?? null}
+          onApprove={() => approve(reviewedTask)}
+          onSendBack={(note, toAgent) =>
+            sendBack(reviewedTask, sessionOfTask(taskSessions, reviewedTask), note, toAgent)
+          }
+          onClose={() => setReviewing(null)}
+        />
       ) : null}
       {pendingDelete ? (
         <DeleteTaskDialog

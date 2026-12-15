@@ -1,5 +1,5 @@
 import { agentSessions, type PiLabDatabase } from "@pi-lab/local-db"
-import { desc, eq, isNotNull } from "drizzle-orm"
+import { desc, eq, isNotNull, sql } from "drizzle-orm"
 import { z } from "zod"
 import { runGit } from "../../git"
 
@@ -65,7 +65,8 @@ export function listTaskSessions(db: PiLabDatabase): TaskSession[] {
     .select()
     .from(agentSessions)
     .where(isNotNull(agentSessions.taskId))
-    .orderBy(desc(agentSessions.createdAt), desc(agentSessions.id))
+    // Same millisecond: the row inserted last is the newer one.
+    .orderBy(desc(agentSessions.createdAt), sql`rowid desc`)
     .all()
   const seen = new Set<string>()
   const latest: TaskSession[] = []

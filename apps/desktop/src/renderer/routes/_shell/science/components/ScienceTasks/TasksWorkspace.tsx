@@ -36,7 +36,8 @@ import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language
 import { AgentMenu, type BuildPlace } from "./AgentMenu"
 import { PRIORITY_COLOR, PRIORITY_LABEL, taskPriorityLevel, taskPrompt } from "./taskMeta"
 
-export type TaskStatus = "backlog" | "planned" | "wip" | "done"
+/** `review`: an agent's work waits for the user's review (`#status/review`). */
+export type TaskStatus = "backlog" | "planned" | "wip" | "review" | "done"
 
 export interface TaskHeading {
   key: string
@@ -58,6 +59,8 @@ export interface TaskRecord {
   labels: string[]
   owner: string | null
   rq: string | null
+  /** Outcome of the last review (`#review/`): `approved`, `changes` (sent back), or another value. */
+  review: string | null
   heading: TaskHeading | null
   boardHeadingKey: string | null
   /** Key of the task this one is a sub-task of, or null for a top-level task. */
@@ -157,6 +160,8 @@ interface TasksWorkspaceProps {
   onAgent: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
   /** Show a task's running agent session in Tasks. */
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
+  /** Open the review of the agent's work on a task waiting for review. */
+  onReview: (task: TaskRecord) => void
   /** Shown at the right end of the toolbar row (the collapsed right panel's expand button). */
   toolbarEnd: ReactNode
 }
@@ -194,6 +199,7 @@ interface CardAgentState {
   taskSessions: TaskSessionInfo[]
   onAgent: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
+  onReview: (task: TaskRecord) => void
 }
 
 const CardAgentContext = createContext<CardAgentState | null>(null)
@@ -213,11 +219,12 @@ type ViewMode = "list" | "board"
 type ListMode = "plain" | "headings"
 type BoardMode = "headings" | "status"
 
-const STATUS_ORDER: TaskStatus[] = ["backlog", "planned", "wip", "done"]
+const STATUS_ORDER: TaskStatus[] = ["backlog", "planned", "wip", "review", "done"]
 const STATUS_LABEL: Record<TaskStatus, string> = {
   backlog: "Backlog",
   planned: "Planned",
   wip: "WIP",
+  review: "Waiting for review",
   done: "Done",
 }
 
@@ -238,7 +245,7 @@ const KANBAN_LANES: KanbanLane[] = [
   {
     key: "in-progress",
     title: "In Progress",
-    statuses: ["wip"],
+    statuses: ["wip", "review"],
     destination: "wip",
   },
   {
@@ -297,6 +304,7 @@ export function TasksWorkspace({
   taskSessions,
   onAgent,
   onShowSession,
+  onReview,
   toolbarEnd,
 }: TasksWorkspaceProps) {
   const t = useTranslate()
@@ -375,7 +383,7 @@ export function TasksWorkspace({
       <TaskIndexContext.Provider value={taskIndex}>
         <DragContext.Provider value={drag}>
           <CardAgentContext.Provider
-            value={{ agents, defaultAgentId, busy, taskSessions, onAgent, onShowSession }}
+            value={{ agents, defaultAgentId, busy, taskSessions, onAgent, onShowSession, onReview }}
           >
             <section
               aria-label={t("Tasks")}
@@ -810,13 +818,15 @@ function TaskRows({
             "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border",
             task.status === "done"
               ? "border-primary bg-primary text-primary-foreground"
-              : task.status === "wip"
+              : task.status === "wip" || task.status === "review"
                 ? "border-amber-500 bg-amber-500/15 text-amber-600"
                 : "border-muted-foreground/50",
           )}
         >
           {task.status === "done" ? <Check className="size-3" /> : null}
-          {task.status === "wip" ? <span className="text-[10px]">~</span> : null}
+          {task.status === "wip" || task.status === "review" ? (
+            <span className="text-[10px]">~</span>
+          ) : null}
         </button>
         <button
           type="button"
@@ -961,6 +971,7 @@ function alreadyInStatusLane(
 ): boolean {
   if (target.kind !== "status") return false
   if (target.status === "planned") return sourceStatus === "planned" || sourceStatus === "backlog"
+  if (target.status === "wip") return sourceStatus === "wip" || sourceStatus === "review"
   return sourceStatus === target.status
 }
 
@@ -1325,7 +1336,10 @@ function BoardCards({
             drag.move({ kind: "place", anchor: task, position: "child" })
           }}
           onClick={() => onEdit(task)}
-          className="w-full min-w-0 rounded-md border border-border bg-background p-2 pr-14 text-left shadow-sm data-[dragging=true]:opacity-50 data-[drop=child]:ring-2 data-[drop=child]:ring-primary"
+          className={cn(
+            "w-full min-w-0 rounded-md border border-border bg-background p-2 text-left shadow-sm data-[dragging=true]:opacity-50 data-[drop=child]:ring-2 data-[drop=child]:ring-primary",
+            task.status === "review" ? "pr-28" : "pr-14",
+          )}
         >
           {task.parentKey !== null && !attached ? <ParentLabel task={task} /> : null}
           <span className="line-clamp-2 break-words font-medium text-xs">{task.title}</span>
@@ -1353,6 +1367,18 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
   const running = session?.live ? session : null
   return (
     <div className="absolute top-1.5 right-1.5 flex items-center gap-0.5">
+      {task.status === "review" ? (
+        <button
+          type="button"
+          data-feature-help={t(
+            "Review the agent's work on this task, then approve it or send it back",
+          )}
+          onClick={() => state.onReview(task)}
+          className="flex h-6 items-center rounded border border-amber-500/50 px-1.5 font-medium text-[10px] text-amber-700 hover:bg-amber-500/10 dark:text-amber-400"
+        >
+          {t("Review")}
+        </button>
+      ) : null}
       {running ? (
         <button
           type="button"
@@ -1400,7 +1426,33 @@ function TaskBadges({ task }: { task: TaskRecord }) {
   const level = taskPriorityLevel(task.priority, format)
   return (
     <>
-      <Badge>{t(STATUS_LABEL[task.status])}</Badge>
+      {task.status === "review" ? (
+        <span
+          data-testid="task-review-badge"
+          className="shrink-0 whitespace-nowrap rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-[10px] text-amber-700 dark:text-amber-400"
+        >
+          {t("Waiting for review")}
+        </span>
+      ) : (
+        <Badge>{t(STATUS_LABEL[task.status])}</Badge>
+      )}
+      {task.status !== "review" && task.review ? (
+        <span
+          data-testid="task-review-badge"
+          className={cn(
+            "shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-medium text-[10px]",
+            task.review === "approved"
+              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+              : "bg-muted text-muted-foreground",
+          )}
+        >
+          {task.review === "approved"
+            ? t("Approved")
+            : task.review === "changes"
+              ? t("Sent back")
+              : `${t("Review")}: ${task.review}`}
+        </span>
+      ) : null}
       {level ? (
         <Flag
           role="img"

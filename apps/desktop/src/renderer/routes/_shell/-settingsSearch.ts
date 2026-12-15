@@ -10,6 +10,7 @@ const SETTINGS_SECTION_IDS = [
   "document-tools",
   "notes",
   "tasks",
+  "review",
   "quick-editor",
   "agents",
   "terminal",

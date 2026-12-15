@@ -8,6 +8,7 @@ import { Button, cn, Input } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import {
   Bot,
+  ClipboardCheck,
   CornerDownRight,
   File,
   FileText,
@@ -46,6 +47,7 @@ const STATUS_CHOICES: Array<{ value: TaskStatus; label: string }> = [
   { value: "backlog", label: "Backlog" },
   { value: "planned", label: "Planned" },
   { value: "wip", label: "WIP" },
+  { value: "review", label: "Waiting for review" },
   { value: "done", label: "Done" },
 ]
 
@@ -53,7 +55,10 @@ const STATUS_CHOICES: Array<{ value: TaskStatus; label: string }> = [
  * Fields to write, or a function that computes them from the task as the
  * previous write left it (for edits that build on the current value).
  */
-export type TaskPatch = Partial<TaskDraft> | ((current: TaskRecord) => Partial<TaskDraft>)
+export type TaskPatch = Partial<TaskWrite> | ((current: TaskRecord) => Partial<TaskWrite>)
+
+/** The fields a TODO view write can change: a draft's, and the review outcome (`#review/`). */
+export type TaskWrite = TaskDraft & { review: string | null }
 
 /** Select value of the "Other…" assignee choice. */
 const OTHER_ASSIGNEE = "__other__"
@@ -83,6 +88,8 @@ interface TodoViewProps {
   /** Pick a file, copy it into the attachments folder and link it in the details. */
   onAttachFile: (task: TaskRecord) => Promise<void>
   onBuild: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
+  /** Open the review of the agent's work, or null when there is nothing to review. */
+  onReview: ((task: TaskRecord) => void) | null
   /** Start an agent on the task and show its session in the Tasks view. */
   onAgent: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
   /** The task's sub-tasks, in file order (none for a sub-task). */
@@ -123,6 +130,7 @@ export function TodoView({
   onAttachFile,
   onBuild,
   onAgent,
+  onReview,
   subTasks,
   parent,
   onOpenTask,
@@ -150,7 +158,21 @@ export function TodoView({
             {task.heading ? ` › ${task.heading.path.join(" / ")}` : ""}
           </span>
           {/* Narrow, Build and Delete go to a second line so the icons stay in view. */}
-          <div className="order-3 flex basis-full items-center gap-1 @2xl:order-2 @2xl:basis-auto">
+          <div className="order-3 flex basis-full flex-wrap items-center gap-1 @2xl:order-2 @2xl:basis-auto">
+            {onReview ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5"
+                data-feature-help={t(
+                  "Review the agent's work on this task: its summary, the files it changed, artefacts and the research question. Approve it or send it back.",
+                )}
+                onClick={() => onReview(task)}
+              >
+                <ClipboardCheck className="size-4" />
+                {t("Review")}
+              </Button>
+            ) : null}
             <AgentMenu
               label={t("Agent")}
               selectLabel={t("Agent to start")}
@@ -935,7 +957,8 @@ function ResearchProperty({
   )
 }
 
-function BranchLines({
+/** A research question branch: RQ, subquestion, then the task's title. */
+export function BranchLines({
   branch,
   index,
   title,
