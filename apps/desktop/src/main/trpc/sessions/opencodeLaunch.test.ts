@@ -125,7 +125,11 @@ test("Local (Ollama): no key, OpenCode's ollama provider at the local address", 
 })
 
 test("Custom: an OpenAI-compatible provider at the address entered", async () => {
-  await h.caller.providers.saveKey({ providerId: "custom", apiKey: "test-custom-key" })
+  await h.caller.providers.saveKey({
+    providerId: "custom",
+    providerUrl: "https://llm.example/v1",
+    apiKey: "test-custom-key",
+  })
   await h.caller.settings.updateAgents({
     launchDefaults: {
       opencode: {

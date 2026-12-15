@@ -1675,5 +1675,8 @@
   "Install it in a terminal, then Recheck:": "ターミナルでインストールしてから再確認してください:",
   "OpenCode login": "OpenCode ログイン",
   "Coming soon: more agents.": "近日対応: その他のエージェント。",
-  "Install it with:": "インストール方法:"
+  "Install it with:": "インストール方法:",
+  "Other provider": "他のプロバイダー",
+  "Remove key": "キーを削除",
+  "New agents use another provider's model, with the provider, key and model below.": "新しいエージェントは、下のプロバイダー、キー、モデルで他のプロバイダーのモデルを使います。"
 }

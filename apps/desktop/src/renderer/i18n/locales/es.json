@@ -1675,5 +1675,8 @@
   "Install it in a terminal, then Recheck:": "Instálalo en una terminal y luego pulsa Volver a comprobar:",
   "OpenCode login": "Login de OpenCode",
   "Coming soon: more agents.": "Próximamente: más agentes.",
-  "Install it with:": "Instálalo con:"
+  "Install it with:": "Instálalo con:",
+  "Other provider": "Otro proveedor",
+  "Remove key": "Quitar clave",
+  "New agents use another provider's model, with the provider, key and model below.": "Los nuevos agentes usan el modelo de otro proveedor, con el proveedor, la clave y el modelo de abajo."
 }

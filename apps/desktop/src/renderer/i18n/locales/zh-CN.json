@@ -1675,5 +1675,8 @@
   "Install it in a terminal, then Recheck:": "在终端中安装，然后点击重新检查：",
   "OpenCode login": "OpenCode 登录",
   "Coming soon: more agents.": "即将推出：更多代理。",
-  "Install it with:": "安装方式："
+  "Install it with:": "安装方式：",
+  "Other provider": "其他提供商",
+  "Remove key": "删除密钥",
+  "New agents use another provider's model, with the provider, key and model below.": "新代理使用其他提供商的模型，使用下方的提供商、密钥和模型。"
 }

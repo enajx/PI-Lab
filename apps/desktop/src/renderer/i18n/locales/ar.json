@@ -1675,5 +1675,8 @@
   "Install it in a terminal, then Recheck:": "ثبّته في الطرفية، ثم أعد الفحص:",
   "OpenCode login": "دخول OpenCode",
   "Coming soon: more agents.": "قريبًا: المزيد من الوكلاء.",
-  "Install it with:": "ثبّته باستخدام:"
+  "Install it with:": "ثبّته باستخدام:",
+  "Other provider": "مزوّد آخر",
+  "Remove key": "إزالة المفتاح",
+  "New agents use another provider's model, with the provider, key and model below.": "تستخدم الوكلاء الجدد نموذج مزوّد آخر، مع المزوّد والمفتاح والنموذج أدناه."
 }

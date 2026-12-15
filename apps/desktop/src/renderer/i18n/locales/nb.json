@@ -1675,5 +1675,8 @@
   "Install it in a terminal, then Recheck:": "Installer det i en terminal, og velg deretter Sjekk på nytt:",
   "OpenCode login": "OpenCode-pålogging",
   "Coming soon: more agents.": "Kommer snart: flere agenter.",
-  "Install it with:": "Installer det med:"
+  "Install it with:": "Installer det med:",
+  "Other provider": "Annen leverandør",
+  "Remove key": "Fjern nøkkel",
+  "New agents use another provider's model, with the provider, key and model below.": "Nye agenter bruker en annen leverandørs modell, med leverandøren, nøkkelen og modellen nedenfor."
 }

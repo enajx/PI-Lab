@@ -1,4 +1,9 @@
-import { getProviderPreset, PROVIDER_PRESETS, providerBaseUrl } from "@pi-lab/shared"
+import {
+  getProviderPreset,
+  providerAgentBaseUrl,
+  providerKeyId,
+  providerPresetsFor,
+} from "@pi-lab/shared"
 import { Button, cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
@@ -14,10 +19,12 @@ export interface ProviderFieldValues {
 
 /**
  * Provider, address, key and model for an agent that runs on a model
- * provider's API (OpenCode first), in the setup wizard and in Settings. Keys
- * are sent to the PI Lab server once and never come back; the model list is
- * read by the server from the provider (`providers.models`), and any model can
- * also be typed.
+ * provider's API (OpenCode, and Claude Code and Codex with "Other provider"),
+ * in the setup wizard and in Settings. Only the presets the agent can use are
+ * listed. Keys are sent to the PI Lab server once and never come back; a
+ * Custom key belongs to the address it was saved for. A saved key can be
+ * replaced or removed. The model list is read by the server from the provider
+ * (`providers.models`), and any model can also be typed.
  */
 export function ProviderFields({
   agentId,
@@ -38,30 +45,32 @@ export function ProviderFields({
   const queryClient = useQueryClient()
   const preset = configured.provider ? getProviderPreset(configured.provider) : undefined
   const keys = useQuery(trpc.providers.keys.queryOptions())
-  const keySaved = preset ? (keys.data?.[preset.id] ?? false) : false
+  // Null for Custom with no address yet: its key is saved for an address.
+  const keyId = preset ? providerKeyId(preset.id, configured.providerUrl) : null
+  const keySaved = keyId !== null && (keys.data?.[keyId] ?? false)
   const [url, setUrl] = useState(configured.providerUrl ?? "")
   useEffect(() => setUrl(configured.providerUrl ?? ""), [configured.providerUrl])
   const [model, setModel] = useState(configured.model ?? "")
   useEffect(() => setModel(configured.model ?? ""), [configured.model])
   const [apiKey, setApiKey] = useState("")
   const [replacingKey, setReplacingKey] = useState(false)
-  const saveKey = useMutation(
-    trpc.providers.saveKey.mutationOptions({
-      onSuccess: async () => {
-        setApiKey("")
-        setReplacingKey(false)
-        await queryClient.invalidateQueries({ queryKey: trpc.providers.keys.queryKey() })
-        await queryClient.invalidateQueries({ queryKey: trpc.providers.models.queryKey() })
-        await queryClient.invalidateQueries({ queryKey: trpc.setup.harnesses.queryKey() })
-      },
-    }),
-  )
-  const baseUrl = preset ? providerBaseUrl(preset.id, configured.providerUrl) : null
-  // Custom providers may or may not take a key; the key field is offered for them too.
-  const takesKey = preset !== undefined && (preset.needsKey || preset.id === "custom")
+  const keyChanged = async () => {
+    setApiKey("")
+    setReplacingKey(false)
+    await queryClient.invalidateQueries({ queryKey: trpc.providers.keys.queryKey() })
+    await queryClient.invalidateQueries({ queryKey: trpc.providers.models.queryKey() })
+    await queryClient.invalidateQueries({ queryKey: trpc.setup.harnesses.queryKey() })
+  }
+  const saveKey = useMutation(trpc.providers.saveKey.mutationOptions({ onSuccess: keyChanged }))
+  const removeKey = useMutation(trpc.providers.removeKey.mutationOptions({ onSuccess: keyChanged }))
+  const baseUrl = preset ? providerAgentBaseUrl(agentId, preset.id, configured.providerUrl) : null
+  // Custom providers may or may not take a key; the key field is offered for them
+  // too, once the address it belongs to is entered.
+  const takesKey =
+    keyId !== null && preset !== undefined && (preset.needsKey || preset.id === "custom")
   const models = useQuery(
     trpc.providers.models.queryOptions(
-      { providerId: preset?.id ?? "custom", providerUrl: configured.providerUrl ?? "" },
+      { agentId, providerId: preset?.id ?? "custom", providerUrl: configured.providerUrl ?? "" },
       {
         enabled: preset !== undefined && baseUrl !== null && (keySaved || !preset.needsKey),
         retry: false,
@@ -83,7 +92,12 @@ export function ProviderFields({
         <span className="shrink-0">{t("Provider")}</span>
         <select
           aria-label={`${agentLabel} ${t("provider")}`}
-          value={preset?.id ?? ""}
+          // A provider this agent cannot use shows as not chosen.
+          value={
+            preset && providerPresetsFor(agentId).some((option) => option.id === preset.id)
+              ? preset.id
+              : ""
+          }
           // A model of the previous provider would not fit the new one.
           onChange={(event) => onSave({ provider: event.target.value, model: "" })}
           className={field}
@@ -91,7 +105,7 @@ export function ProviderFields({
           <option value="" disabled>
             {t("Choose a provider")}
           </option>
-          {PROVIDER_PRESETS.map((option) => (
+          {providerPresetsFor(agentId).map((option) => (
             <option key={option.id} value={option.id}>
               {t(option.label)}
             </option>
@@ -103,7 +117,8 @@ export function ProviderFields({
           <span className="shrink-0">{t("Address")}</span>
           <input
             aria-label={`${agentLabel} ${t("provider address")}`}
-            placeholder="https://…/v1"
+            // Claude Code needs an Anthropic-style address, the others an OpenAI-style one.
+            placeholder={agentId === "claude-code" ? "https://…/anthropic" : "https://…/v1"}
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             onBlur={() => {
@@ -113,7 +128,7 @@ export function ProviderFields({
           />
         </label>
       ) : null}
-      {takesKey && keySaved && !replacingKey ? (
+      {takesKey && keySaved && !replacingKey && preset ? (
         <div className={cn(row, "justify-end")}>
           <button
             type="button"
@@ -121,6 +136,20 @@ export function ProviderFields({
             onClick={() => setReplacingKey(true)}
           >
             {t("API key saved · replace")}
+          </button>
+          <button
+            type="button"
+            data-testid={`provider-key-remove-${agentId}`}
+            className="text-muted-foreground text-xs underline underline-offset-4"
+            disabled={removeKey.isPending}
+            onClick={() =>
+              removeKey.mutate({
+                providerId: preset.id,
+                providerUrl: configured.providerUrl ?? "",
+              })
+            }
+          >
+            {t("Remove key")}
           </button>
         </div>
       ) : null}
@@ -140,7 +169,15 @@ export function ProviderFields({
             size="sm"
             data-testid={`provider-key-save-${agentId}`}
             disabled={saveKey.isPending || apiKey.trim().length === 0}
-            onClick={() => saveKey.mutate({ providerId: preset.id, apiKey })}
+            onClick={() => {
+              // A Custom key belongs to the address in the field, which may
+              // not be saved yet (Save clicked right after editing it).
+              const address = preset.id === "custom" ? url.trim() : ""
+              if (preset.id === "custom" && address !== (configured.providerUrl ?? "")) {
+                onSave({ providerUrl: address })
+              }
+              saveKey.mutate({ providerId: preset.id, providerUrl: address, apiKey })
+            }}
           >
             {t("Save")}
           </Button>
@@ -172,13 +209,14 @@ export function ProviderFields({
           {t("Loading the model list…")}
         </p>
       ) : null}
-      {models.error || saveKey.error ? (
+      {models.error || saveKey.error || removeKey.error ? (
         <p
           role="alert"
           data-testid={`provider-error-${agentId}`}
           className={cn("text-destructive text-xs", compact ? "mt-1" : "px-4")}
         >
           {saveKey.error?.message ??
+            removeKey.error?.message ??
             `${models.error?.message ?? ""} ${t("You can type the model name.")}`}
         </p>
       ) : null}

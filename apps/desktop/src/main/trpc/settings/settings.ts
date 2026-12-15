@@ -168,7 +168,7 @@ const generalPatch = z.object({
 const launchDefault = z.object({
   model: z.string().trim().max(256).optional(),
   effort: z.string().optional(),
-  authMethod: z.enum(["subscription", "api-key", "shell-key"]).optional(),
+  authMethod: z.enum(["subscription", "api-key", "shell-key", "other-provider"]).optional(),
   provider: z
     .string()
     .refine((id) => getProviderPreset(id) !== undefined, "Unknown provider")

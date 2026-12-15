@@ -48,8 +48,13 @@ test("a saved key is kept encrypted and only its presence is returned", async ()
 })
 
 test("the model list is read from the provider's address with the saved key, sorted", async () => {
-  await h.caller.providers.saveKey({ providerId: "custom", apiKey: "test-custom-key" })
+  await h.caller.providers.saveKey({
+    providerId: "custom",
+    providerUrl: `${baseUrl}/v1`,
+    apiKey: "test-custom-key",
+  })
   const models = await h.caller.providers.models({
+    agentId: "opencode",
     providerId: "custom",
     providerUrl: `${baseUrl}/v1/`,
   })
@@ -59,10 +64,14 @@ test("the model list is read from the provider's address with the saved key, sor
 
 test("a provider that does not give a list fails with the reason", async () => {
   await expect(
-    h.caller.providers.models({ providerId: "custom", providerUrl: `${baseUrl}/other` }),
+    h.caller.providers.models({
+      agentId: "opencode",
+      providerId: "custom",
+      providerUrl: `${baseUrl}/other`,
+    }),
   ).rejects.toThrow(/answered 401/)
   await expect(
-    h.caller.providers.models({ providerId: "custom", providerUrl: "" }),
+    h.caller.providers.models({ agentId: "opencode", providerId: "custom", providerUrl: "" }),
   ).rejects.toThrow(/address/)
 })
 
@@ -73,9 +82,55 @@ test("Local (Ollama): the list comes from the local address, with no key", async
     httpFetch: (input, init) =>
       fetch(String(input).replace("http://localhost:11434", baseUrl), init),
   })
-  expect(await h.caller.providers.models({ providerId: "ollama" })).toEqual([
+  expect(await h.caller.providers.models({ agentId: "opencode", providerId: "ollama" })).toEqual([
     "alpha:free",
     "zeta-coder",
   ])
   expect(seen).toEqual([{ url: "/v1/models", authorization: undefined }])
+})
+
+test("a Custom key is tied to its address: another address gets no key", async () => {
+  await h.caller.providers.saveKey({
+    providerId: "custom",
+    providerUrl: "https://old-host.example/v1",
+    apiKey: "test-custom-key",
+  })
+  expect(await h.caller.providers.keys()).toMatchObject({
+    custom: false,
+    "custom:https://old-host.example/v1": true,
+  })
+  await h.caller.providers.models({
+    agentId: "opencode",
+    providerId: "custom",
+    providerUrl: `${baseUrl}/v1`,
+  })
+  expect(seen).toEqual([{ url: "/v1/models", authorization: undefined }])
+  await expect(
+    h.caller.providers.saveKey({ providerId: "custom", providerUrl: " ", apiKey: "k" }),
+  ).rejects.toThrow(/address/)
+})
+
+test("Claude Code's Custom address is Anthropic-style: the list is read from <address>/v1/models", async () => {
+  expect(
+    await h.caller.providers.models({
+      agentId: "claude-code",
+      providerId: "custom",
+      providerUrl: baseUrl,
+    }),
+  ).toEqual(["alpha:free", "zeta-coder"])
+  expect(seen).toEqual([{ url: "/v1/models", authorization: undefined }])
+})
+
+test("a saved key can be removed", async () => {
+  await h.caller.providers.saveKey({ providerId: "openrouter", apiKey: "test-key-123" })
+  await h.caller.providers.saveKey({
+    providerId: "custom",
+    providerUrl: "https://host.example",
+    apiKey: "test-custom-key",
+  })
+  await h.caller.providers.removeKey({ providerId: "openrouter" })
+  await h.caller.providers.removeKey({ providerId: "custom", providerUrl: "https://host.example/" })
+  expect(await h.caller.providers.keys()).toMatchObject({ openrouter: false })
+  expect(JSON.stringify(await h.caller.providers.keys())).not.toContain("host.example")
+  expect(h.db.$client.prepare("select service from service_credentials").all()).toEqual([])
 })
