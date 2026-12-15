@@ -69,6 +69,7 @@ function renderSidebar(
         gitAvailable={props.gitAvailable}
         pinnedPanels={props.pinnedPanels}
         filesPanelOpen={props.filesPanelOpen ?? false}
+        leadingTabs={[]}
         tabVisibility={null}
         activeId={props.activeId}
       />
@@ -100,6 +101,7 @@ function CollapsibleHarness({ onOpenFile = vi.fn() }: { onOpenFile?: () => void 
       onOpenFile={onOpenFile}
       onCollapse={() => setCollapsed(true)}
       filesPanelOpen={false}
+      leadingTabs={[]}
       tabVisibility={null}
     />
   )
@@ -414,6 +416,7 @@ describe("RightSidebar", () => {
           onOpenFile={() => {}}
           onCollapse={() => {}}
           filesPanelOpen={false}
+          leadingTabs={[]}
           tabVisibility={null}
         />
       </AppProviders>
@@ -468,12 +471,15 @@ describe("RightSidebar", () => {
           tabVisibility={null}
           activeId={activeId}
           onActiveIdChange={setActiveId}
-          leadingTab={{
-            id: "sessions",
-            label: "Sessions",
-            description: "Agent and terminal sessions.",
-            content: <div data-testid="leading-content" />,
-          }}
+          leadingTabs={[
+            {
+              id: "sessions",
+              label: "Sessions",
+              description: "Agent and terminal sessions.",
+              content: <div data-testid="leading-content" />,
+              onClose: null,
+            },
+          ]}
         />
       )
     }
@@ -503,6 +509,53 @@ describe("RightSidebar", () => {
     fireEvent.click(screen.getByTestId("panel-tab-sessions"))
     expect(screen.getByTestId("leading-content")).toBe(content)
     expect(content.closest("[hidden]")).toBeNull()
+  })
+
+  test("a closable leading tab follows the others, shows when selected and closes from its button", () => {
+    const onClose = vi.fn()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const client = createFakeTrpcClient({
+      "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
+      "files.read": () => ({ status: "text", exists: true, content: "# Research\n" }),
+      "files.tree": () => [],
+    })
+    render(
+      <AppProviders client={client} queryClient={queryClient}>
+        <RightSidebar
+          projectId="p1"
+          workspaceId="ws-1"
+          onOpenFile={vi.fn()}
+          onCollapse={null}
+          filesPanelOpen={false}
+          tabVisibility={null}
+          activeId="todo"
+          leadingTabs={[
+            {
+              id: "sessions",
+              label: "Sessions",
+              description: "Agent and terminal sessions.",
+              content: <div data-testid="sessions-content" />,
+              onClose: null,
+            },
+            {
+              id: "todo",
+              label: "Run benchmark",
+              description: "The open task.",
+              content: <div data-testid="todo-content" />,
+              onClose,
+            },
+          ]}
+        />
+      </AppProviders>,
+    )
+    expect(tabOrder().slice(0, 2)).toEqual(["sessions", "todo"])
+    expect(screen.getByTestId("panel-tab-todo").getAttribute("aria-selected")).toBe("true")
+    expect(screen.getByTestId("todo-content").closest("[hidden]")).toBeNull()
+    expect(screen.getByTestId("sessions-content").closest("[hidden]")).not.toBeNull()
+    expect(screen.queryByTestId("panel-tab-close-sessions")).toBeNull()
+
+    fireEvent.click(screen.getByTestId("panel-tab-close-todo"))
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   test("collapsing hides the sidebar and the expand affordance brings it back", () => {
@@ -578,6 +631,7 @@ function PinnedHarness({
       }
       onUnpinFile={(relPath) => setPinned((prev) => prev.filter((path) => path !== relPath))}
       filesPanelOpen={false}
+      leadingTabs={[]}
       tabVisibility={tabVisibility}
     />
   )

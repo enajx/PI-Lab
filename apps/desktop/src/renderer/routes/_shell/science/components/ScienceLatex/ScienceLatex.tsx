@@ -371,7 +371,7 @@ function LatexDocumentsColumn({
         onActiveIdChange={panel.setDocumentsTab}
         onCollapse={() => panel.setCollapsed(true)}
         onOpenFile={onOpenFile}
-        leadingTab={null}
+        leadingTabs={[]}
         tabVisibility={null}
         settingsMenu={null}
       />

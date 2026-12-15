@@ -83,6 +83,7 @@ function renderTasks(record: TaskRecord | (() => TaskRecord), handlers: FakeHand
       sources: [SOURCE],
     }),
     "science.tasks.researchQuestions": () => RESEARCH,
+    "science.tasks.activity": () => ({ state: "ready", entries: [] }),
     "agents.list": () => [
       { id: "claude-code", label: "Claude Code" },
       { id: "codex", label: "Codex" },
@@ -125,7 +126,7 @@ beforeEach(() => {
 })
 afterEach(() => cleanup())
 
-test("clicking a task opens the TODO view, and Back returns to the board", async () => {
+test("clicking a task opens the TODO view in the right panel next to the board, and Close closes it", async () => {
   renderTasks(task({ details: "Use a log scale." }), {})
   const view = await openTask()
   expect((within(view).getByLabelText("Title") as HTMLInputElement).value).toBe(
@@ -134,9 +135,324 @@ test("clicking a task opens the TODO view, and Back returns to the board", async
   expect((within(view).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(
     "Use a log scale.",
   )
-  fireEvent.click(within(view).getByRole("button", { name: "Back to tasks" }))
-  expect(screen.queryByTestId("todo-view")).toBeNull()
+  // The view is the panel's task tab; the board stays.
+  expect(screen.getByTestId("panel-todo").contains(view)).toBe(true)
+  expect(screen.getByTestId("panel-tab-todo").getAttribute("aria-selected")).toBe("true")
   expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
+  fireEvent.click(within(view).getByRole("button", { name: "Close task" }))
+  expect(screen.queryByTestId("todo-view")).toBeNull()
+  expect(screen.queryByTestId("panel-tab-todo")).toBeNull()
+  expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
+})
+
+test("the view's button saves the pop-up choice, and with it set the task opens in a pop-up that Escape closes", async () => {
+  let mode: "panel" | "popup" = "panel"
+  const updateEditor = vi.fn((input: unknown) => {
+    const patch = input as { taskViewMode?: "panel" | "popup" }
+    if (patch.taskViewMode) mode = patch.taskViewMode
+    return {}
+  })
+  renderTasks(task({}), {
+    "settings.get": () => ({
+      editor: { ...DEFAULT_EDITOR_SETTINGS, taskViewMode: mode },
+      agents: { defaultAgentId: "claude-code" },
+    }),
+    "settings.updateEditor": updateEditor,
+  })
+  const view = await openTask()
+  fireEvent.click(within(view).getByRole("button", { name: "Open as pop-up" }))
+  await waitFor(() => expect(updateEditor).toHaveBeenCalled())
+  expect(updateEditor.mock.calls[0]?.[0]).toEqual({ taskViewMode: "popup" })
+  const popup = await screen.findByTestId("todo-popup")
+  expect(within(popup).getByTestId("todo-view")).toBeTruthy()
+  expect(screen.queryByTestId("panel-tab-todo")).toBeNull()
+  // The panel shows Sessions again.
+  expect(screen.getByTestId("panel-tab-sessions").getAttribute("aria-selected")).toBe("true")
+  expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
+
+  // Escape in the title field is the field's own (it puts the saved title back).
+  fireEvent.keyDown(within(popup).getByLabelText("Title"), { key: "Escape" })
+  expect(screen.getByTestId("todo-popup")).toBeTruthy()
+  fireEvent.keyDown(popup, { key: "Escape" })
+  expect(screen.queryByTestId("todo-popup")).toBeNull()
+  expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
+})
+
+/** A second task in the same file, after "Sweep learning rates". */
+const OTHER = task({
+  key: "p1:TODO.md:source:70",
+  title: "Plot loss curves",
+  source: { start: 70, end: 100, line: 5 },
+})
+
+/** settings.get and settings.updateEditor handlers around a saved `taskViewMode`. */
+function viewModeHandlers(initial: "panel" | "popup") {
+  let mode = initial
+  const updateEditor = vi.fn((input: unknown) => {
+    const patch = input as { taskViewMode?: "panel" | "popup" }
+    if (patch.taskViewMode) mode = patch.taskViewMode
+    return {}
+  })
+  return {
+    updateEditor,
+    handlers: {
+      "settings.get": () => ({
+        editor: { ...DEFAULT_EDITOR_SETTINGS, taskViewMode: mode },
+        agents: { defaultAgentId: "claude-code" },
+      }),
+      "settings.updateEditor": updateEditor,
+    },
+  }
+}
+
+test("coming back to Tasks after the panel showed a task, the panel shows Sessions", async () => {
+  // The panel's last tab is kept for the app session; the task tab is not.
+  window.sessionStorage.setItem("pi-lab.sciencePanel.tab.tasks", "todo")
+  renderTasks(task({}), {})
+  await screen.findByRole("button", { name: /Sweep learning rates/ })
+  await waitFor(() =>
+    expect(screen.getByTestId("panel-tab-sessions").getAttribute("aria-selected")).toBe("true"),
+  )
+  window.sessionStorage.clear()
+})
+
+test("a list row opens the task as the panel's tab, and another task shows in the same tab", async () => {
+  renderTasks(task({}), {
+    "science.tasks.list": () => ({ tasks: [task({}), OTHER], sources: [SOURCE] }),
+  })
+  fireEvent.click(await screen.findByRole("button", { name: "List view" }))
+  const rowButton = (title: string) =>
+    within(
+      screen
+        .getAllByTestId("task-row")
+        .find((row) => row.textContent?.includes(title)) as HTMLElement,
+    ).getByRole("button", { name: new RegExp(`^${title}`) })
+  fireEvent.click(rowButton("Sweep learning rates"))
+  const panelTodo = await screen.findByTestId("panel-todo")
+  expect((within(panelTodo).getByLabelText("Title") as HTMLInputElement).value).toBe(
+    "Sweep learning rates",
+  )
+  expect(screen.getAllByTestId("task-row")).toHaveLength(2)
+
+  fireEvent.click(rowButton("Plot loss curves"))
+  await waitFor(() =>
+    expect(
+      (within(screen.getByTestId("panel-todo")).getByLabelText("Title") as HTMLInputElement).value,
+    ).toBe("Plot loss curves"),
+  )
+  expect(screen.getAllByTestId("todo-view")).toHaveLength(1)
+  expect(screen.getAllByTestId("panel-tab-todo")).toHaveLength(1)
+  expect(screen.getByTestId("panel-tab-todo").textContent).toBe("Plot loss curves")
+})
+
+test("the pop-up closes on ✕ and on a click outside, the choice is kept, and its button moves the task back to the panel", async () => {
+  const { updateEditor, handlers } = viewModeHandlers("popup")
+  renderTasks(task({}), handlers)
+  await openTask()
+  const popup = await screen.findByTestId("todo-popup")
+  expect(screen.queryByTestId("panel-todo")).toBeNull()
+
+  // A click outside the pop-up closes it.
+  fireEvent.mouseDown(popup.parentElement as HTMLElement)
+  expect(screen.queryByTestId("todo-popup")).toBeNull()
+  expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
+
+  // ✕ closes it too; the next task opens in a pop-up again.
+  await openTask()
+  fireEvent.click(
+    within(screen.getByTestId("todo-popup")).getByRole("button", { name: "Close task" }),
+  )
+  expect(screen.queryByTestId("todo-popup")).toBeNull()
+
+  // The pop-up's button moves the task to the panel and saves the choice.
+  await openTask()
+  fireEvent.click(
+    within(screen.getByTestId("todo-popup")).getByRole("button", { name: "Open in side panel" }),
+  )
+  await waitFor(() => expect(updateEditor).toHaveBeenCalledWith({ taskViewMode: "panel" }))
+  const panelTodo = await screen.findByTestId("panel-todo")
+  expect(within(panelTodo).getByTestId("todo-view")).toBeTruthy()
+  expect(screen.queryByTestId("todo-popup")).toBeNull()
+})
+
+test("Escape leaves the pop-up open while the Build menu or the delete dialog is open", async () => {
+  const child = task({
+    key: "p1:TODO.md:source:70",
+    title: "Plot loss curves",
+    parentKey: "p1:TODO.md:source:20",
+    source: { start: 70, end: 100, line: 5 },
+  })
+  const { handlers } = viewModeHandlers("popup")
+  renderTasks(task({}), {
+    ...handlers,
+    "science.tasks.list": () => ({ tasks: [task({}), child], sources: [SOURCE] }),
+  })
+  await openTask()
+  const popup = await screen.findByTestId("todo-popup")
+
+  const build = within(popup).getByRole("button", { name: "Build" })
+  fireEvent.click(build)
+  fireEvent.keyDown(build, { key: "Escape" })
+  expect(screen.getByTestId("todo-popup")).toBeTruthy()
+
+  const remove = within(popup).getByRole("button", { name: "Delete" })
+  fireEvent.click(remove)
+  await screen.findByTestId("delete-task-dialog")
+  fireEvent.keyDown(remove, { key: "Escape" })
+  expect(screen.queryByTestId("delete-task-dialog")).toBeNull()
+  expect(screen.getByTestId("todo-popup")).toBeTruthy()
+})
+
+/** "Sweep learning rates" with one done sub-task, "Plot loss curves". */
+const CHILD = task({
+  key: "p1:TODO.md:source:70",
+  title: "Plot loss curves",
+  status: "done",
+  parentKey: "p1:TODO.md:source:20",
+  source: { start: 70, end: 100, line: 5 },
+})
+
+test("the view lists the task's sub-tasks; one opens in the same place and links back to its parent", async () => {
+  renderTasks(task({}), {
+    "science.tasks.list": () => ({ tasks: [task({}), CHILD], sources: [SOURCE] }),
+  })
+  const view = await openTask()
+  const subTasks = within(view).getByTestId("todo-subtasks")
+  expect(within(subTasks).getByRole("button", { name: "Mark planned" })).toBeTruthy()
+  fireEvent.click(within(subTasks).getByRole("button", { name: "Plot loss curves" }))
+  await waitFor(() =>
+    expect((within(view).getByLabelText("Title") as HTMLInputElement).value).toBe(
+      "Plot loss curves",
+    ),
+  )
+  expect(screen.getAllByTestId("todo-view")).toHaveLength(1)
+  // Two levels: a sub-task has no sub-tasks of its own.
+  expect(within(view).queryByTestId("todo-subtasks")).toBeNull()
+  expect(within(view).queryByLabelText("Add sub-task")).toBeNull()
+  fireEvent.click(within(within(view).getByTestId("todo-parent")).getByRole("button"))
+  await waitFor(() =>
+    expect((within(view).getByLabelText("Title") as HTMLInputElement).value).toBe(
+      "Sweep learning rates",
+    ),
+  )
+})
+
+test("Add sub-task writes a new sub-task under the task, and a sub-task's status toggles from the list", async () => {
+  const added = vi.fn(() => ({
+    task: task({}),
+    subTask: task({ key: "p1:TODO.md:id:new", id: "new", title: "Label axes" }),
+    revision: "sha256:two",
+  }))
+  const update = vi.fn((_input: unknown) => ({
+    task: { ...CHILD, status: "planned" },
+    revision: "sha256:two",
+  }))
+  renderTasks(task({}), {
+    "science.tasks.list": () => ({ tasks: [task({}), CHILD], sources: [SOURCE] }),
+    "science.tasks.addSubTask": added,
+    "science.tasks.update": update,
+  })
+  const view = await openTask()
+  const input = within(view).getByLabelText("Add sub-task")
+  fireEvent.change(input, { target: { value: "Label axes" } })
+  fireEvent.keyDown(input, { key: "Enter" })
+  await waitFor(() =>
+    expect(added).toHaveBeenCalledWith({
+      projectId: "p1",
+      relPath: "TODO.md",
+      expectedRevision: "sha256:one",
+      selector: { sourceStart: 20 },
+      title: "Label axes",
+    }),
+  )
+  await waitFor(() => expect((input as HTMLInputElement).value).toBe(""))
+
+  fireEvent.click(
+    within(within(view).getByTestId("todo-subtasks")).getByRole("button", { name: "Mark planned" }),
+  )
+  await waitFor(() => expect(update).toHaveBeenCalled())
+  expect(update.mock.calls[0]?.[0]).toMatchObject({
+    selector: { sourceStart: 70 },
+    status: "planned",
+  })
+})
+
+test("a sub-task toggled right after a description edit starts from the file as that edit left it", async () => {
+  let revision = "sha256:one"
+  const update = vi.fn((input: unknown) => {
+    const patch = input as { details?: string }
+    revision = patch.details === undefined ? "sha256:three" : "sha256:two"
+    return { task: task({ details: patch.details ?? "", revision }), revision }
+  })
+  renderTasks(task({}), {
+    "science.tasks.list": () => ({
+      tasks: [task({ revision }), { ...CHILD, revision }],
+      sources: [{ ...SOURCE, revision }],
+    }),
+    "science.tasks.update": update,
+  })
+  const view = await openTask()
+  const description = within(view).getByLabelText("Description")
+  fireEvent.change(description, { target: { value: "Use a log scale." } })
+  // Clicking the checkbox first takes focus from the description, which saves it.
+  fireEvent.blur(description)
+  fireEvent.click(
+    within(within(view).getByTestId("todo-subtasks")).getByRole("button", { name: "Mark planned" }),
+  )
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+  expect(update.mock.calls[0]?.[0]).toMatchObject({ expectedRevision: "sha256:one" })
+  expect(update.mock.calls[1]?.[0]).toMatchObject({
+    expectedRevision: "sha256:two",
+    selector: { sourceStart: 70 },
+    status: "planned",
+  })
+})
+
+test("Activity lists what happened to the task, newest first", async () => {
+  const activity = vi.fn(() => ({
+    state: "ready",
+    entries: [
+      {
+        commit: "b",
+        date: "2026-01-02T10:00:00Z",
+        author: "Bob",
+        changes: [
+          { kind: "status", from: "planned", to: "wip" },
+          { kind: "owner", from: null, to: "test-echo" },
+        ],
+      },
+      { commit: "a", date: "2026-01-01T10:00:00Z", author: "Ada", changes: [{ kind: "created" }] },
+    ],
+  }))
+  renderTasks(task({ id: "sw", key: "p1:TODO.md:id:sw" }), { "science.tasks.activity": activity })
+  const view = await openTask()
+  const items = await within(within(view).getByTestId("todo-activity")).findAllByRole("listitem")
+  expect(activity).toHaveBeenCalledWith({ projectId: "p1", relPath: "TODO.md", id: "sw" })
+  expect(items).toHaveLength(2)
+  expect(items[0]?.textContent).toContain("Bob")
+  expect(items[0]?.textContent).toContain("Status: Planned → WIP")
+  expect(items[0]?.textContent).toContain("Assignee: none → test-echo")
+  expect(items[1]?.textContent).toContain("Ada")
+  expect(items[1]?.textContent).toContain("Created")
+})
+
+test("Activity: a task with no id has none yet, and a project that is not a git repo says so", async () => {
+  const activity = vi.fn(() => ({ state: "not-git", entries: [] }))
+  renderTasks(task({}), { "science.tasks.activity": activity })
+  const view = await openTask()
+  expect(
+    within(within(view).getByTestId("todo-activity")).getByText("No activity yet"),
+  ).toBeTruthy()
+  expect(activity).not.toHaveBeenCalled()
+  cleanup()
+
+  renderTasks(task({ id: "sw", key: "p1:TODO.md:id:sw" }), { "science.tasks.activity": activity })
+  const tagged = await openTask()
+  expect(
+    await within(within(tagged).getByTestId("todo-activity")).findByText(
+      "This project is not a git repository, so there is no activity to show.",
+    ),
+  ).toBeTruthy()
 })
 
 test("editing the title writes only the title to the TODO Markdown", async () => {
@@ -353,7 +669,7 @@ test("when Build fails to start, the task's status and owner are put back and th
   fireEvent.click(within(view).getByRole("button", { name: "Build" }))
   fireEvent.click(screen.getByLabelText("New git worktree"))
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
-  await screen.findByText("Could not create the worktree")
+  await within(view).findByText("Could not create the worktree")
   await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
   expect(update.mock.calls[0]?.[0]).toMatchObject({ status: "wip", owner: "claude-code" })
   expect(update.mock.calls[1]?.[0]).toMatchObject({
@@ -377,7 +693,7 @@ test("a refused title save keeps the typed text in the field and shows the error
   fireEvent.change(title, { target: { value: "Sweep rates" } })
   fireEvent.blur(title)
   await waitFor(() => expect(update).toHaveBeenCalled())
-  await screen.findByText("TODO Markdown changed since it was loaded")
+  await within(view).findByText("TODO Markdown changed since it was loaded")
   expect((within(view).getByLabelText("Title") as HTMLInputElement).value).toBe("Sweep rates")
   warn.mockRestore()
 })
@@ -393,7 +709,7 @@ test("a refused description save keeps the typed text", async () => {
   fireEvent.change(description, { target: { value: "New text." } })
   fireEvent.blur(description)
   await waitFor(() => expect(update).toHaveBeenCalled())
-  await screen.findByText("TODO Markdown changed since it was loaded")
+  await within(view).findByText("TODO Markdown changed since it was loaded")
   expect((within(view).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(
     "New text.",
   )
@@ -461,7 +777,7 @@ test("a description changed in the file during an edit is not overwritten withou
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
   fireEvent.blur(description)
-  await screen.findByText(/changed in the TODO file while you were editing/)
+  await within(view).findByText(/changed in the TODO file while you were editing/)
   expect(update).not.toHaveBeenCalled()
   expect((within(view).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(
     "Old. Mine.",
@@ -507,5 +823,5 @@ test("a failed file pick shows its error in the view", async () => {
   const view = await openTask()
   fireEvent.click(within(view).getByRole("button", { name: "Add link or file" }))
   fireEvent.click(screen.getByRole("button", { name: "Choose file…" }))
-  await screen.findByText("The file picker could not open")
+  await within(view).findByText("The file picker could not open")
 })

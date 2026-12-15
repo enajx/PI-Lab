@@ -2,11 +2,11 @@ import {
   TASK_PRIORITY_LEVELS,
   type TaskPriorityFormat,
   type TaskPriorityLevel,
+  type TaskViewMode,
 } from "@pi-lab/local-db/editor-settings"
 import { Button, cn, Input } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import {
-  ArrowLeft,
   ChevronDown,
   CornerDownRight,
   File,
@@ -15,16 +15,21 @@ import {
   Hammer,
   ImageIcon,
   Link2,
+  PanelRight,
   Paperclip,
+  PictureInPicture2,
   Trash2,
   X,
 } from "lucide-react"
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
+import { KEEPS_ESCAPE, OPEN_OVERLAY } from "../../../../../shortcuts/keyGuards"
 import { useTRPC } from "../../../../../trpc/react"
 import type { AgentChoice, TaskDraft, TaskRecord, TaskSource, TaskStatus } from "./TasksWorkspace"
+import { Activity, SubTasks } from "./TodoSections"
 import {
   findArtifacts,
   PRIORITY_COLOR,
@@ -64,7 +69,11 @@ interface TodoViewProps {
   priorityFormat: TaskPriorityFormat
   busy: boolean
   error: string | null
-  onBack: () => void
+  /** Where the view is shown: a tab in the Tasks right panel, or a pop-up. */
+  mode: TaskViewMode
+  /** Show the view in the other place (pop-up ↔ right panel). */
+  onSwitchMode: () => void
+  onClose: () => void
   /** Write only the given fields of the task. */
   onUpdate: (task: TaskRecord, patch: TaskPatch) => Promise<void>
   onMoveToHeading: (task: TaskRecord, headingKey: string) => Promise<void>
@@ -72,12 +81,25 @@ interface TodoViewProps {
   /** Pick a file, copy it into the attachments folder and link it in the details. */
   onAttachFile: (task: TaskRecord) => Promise<void>
   onBuild: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
+  /** The task's sub-tasks, in file order (none for a sub-task). */
+  subTasks: TaskRecord[]
+  /** The parent of a sub-task, or null. */
+  parent: TaskRecord | null
+  /** Show another task (a sub-task or the parent) in this view. */
+  onOpenTask: (task: TaskRecord) => void
+  /** Add a planned sub-task with this title under the task. */
+  onAddSubTask: (task: TaskRecord, title: string) => Promise<void>
+  /** Mark a sub-task done, or planned again when it is done. */
+  onToggleSubTask: (subTask: TaskRecord) => Promise<void>
 }
 
 /**
- * One TODO as a full page, after Linear's issue view: the title, the details
- * and their artifacts in the main column, and the task's properties in the
- * right panel. Every edit is written to the TODO Markdown right away.
+ * One TODO, after Linear's issue view: the title, the details and their
+ * artifacts, its sub-tasks (or a link to its parent), its activity, and the
+ * task's properties. It is shown in the Tasks right panel or
+ * in a pop-up ({@link TodoPopup}); wide enough, the properties take a column on
+ * the right, else they follow the details. Every edit is written to the TODO
+ * Markdown right away.
  */
 export function TodoView({
   task,
@@ -88,12 +110,19 @@ export function TodoView({
   priorityFormat,
   busy,
   error,
-  onBack,
+  mode,
+  onSwitchMode,
+  onClose,
   onUpdate,
   onMoveToHeading,
   onDelete,
   onAttachFile,
   onBuild,
+  subTasks,
+  parent,
+  onOpenTask,
+  onAddSubTask,
+  onToggleSubTask,
 }: TodoViewProps) {
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
@@ -109,24 +138,14 @@ export function TodoView({
   const shownError = error ?? failure
   return (
     <ReportFailure.Provider value={report}>
-      <div data-testid="todo-view" className="flex min-h-0 flex-1 flex-col">
-        <header className="flex items-center gap-2 border-border border-b px-4 py-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 gap-1.5"
-            aria-label={t("Back to tasks")}
-            data-feature-help={t("Go back to the task list or board")}
-            onClick={onBack}
-          >
-            <ArrowLeft className="size-4" />
-            {t("Tasks")}
-          </Button>
-          <span className="min-w-0 truncate text-muted-foreground text-xs">
+      <div data-testid="todo-view" className="@container flex min-h-0 flex-1 flex-col">
+        <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-border border-b px-3 py-2">
+          <span className="order-1 min-w-0 flex-1 truncate text-muted-foreground text-xs">
             {task.projectName}
             {task.heading ? ` › ${task.heading.path.join(" / ")}` : ""}
           </span>
-          <div className="ml-auto flex items-center gap-1.5">
+          {/* Narrow, Build and Delete go to a second line so the icons stay in view. */}
+          <div className="order-3 flex basis-full items-center gap-1 @2xl:order-2 @2xl:basis-auto">
             <BuildMenu
               agents={agents}
               defaultAgentId={defaultAgentId}
@@ -145,14 +164,36 @@ export function TodoView({
               {t("Delete")}
             </Button>
           </div>
+          <div className="order-2 flex items-center @2xl:order-3">
+            <IconButton
+              label={mode === "panel" ? t("Open as pop-up") : t("Open in side panel")}
+              help={t(
+                "Show tasks in a pop-up or in the right panel. Settings > Tasks has the same choice.",
+              )}
+              onClick={onSwitchMode}
+            >
+              {mode === "panel" ? (
+                <PictureInPicture2 className="size-4" aria-hidden />
+              ) : (
+                <PanelRight className="size-4" aria-hidden />
+              )}
+            </IconButton>
+            <IconButton
+              label={t("Close task")}
+              help={t("Close this task and go back to the list or board")}
+              onClick={onClose}
+            >
+              <X className="size-4" aria-hidden />
+            </IconButton>
+          </div>
         </header>
         {shownError ? (
           <div className="border-destructive/30 border-b bg-destructive/10 px-4 py-2 text-destructive text-xs">
             {translateKnownError(language, shownError)}
           </div>
         ) : null}
-        <div className="flex min-h-0 flex-1">
-          <main className="min-w-0 flex-1 overflow-auto px-8 py-6">
+        <div className="min-h-0 flex-1 overflow-auto @2xl:flex @2xl:overflow-hidden">
+          <main className="min-w-0 px-5 py-4 @2xl:flex-1 @2xl:overflow-auto @2xl:px-8 @2xl:py-6">
             <TitleField task={task} onSave={(title) => onUpdate(task, { title })} />
             <DescriptionField task={task} onSave={(details) => onUpdate(task, { details })} />
             <Artifacts
@@ -166,10 +207,21 @@ export function TodoView({
               }
               onAttachFile={() => onAttachFile(task)}
             />
+            <SubTasks
+              task={task}
+              subTasks={subTasks}
+              parent={parent}
+              busy={busy}
+              report={report}
+              onOpen={onOpenTask}
+              onAdd={(title) => onAddSubTask(task, title)}
+              onToggle={onToggleSubTask}
+            />
+            <Activity task={task} />
           </main>
           <aside
             aria-label={t("Properties")}
-            className="flex w-72 shrink-0 flex-col gap-4 overflow-auto border-border border-l px-4 py-5"
+            className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-4 border-border border-t px-5 py-4 @2xl:flex @2xl:w-72 @2xl:shrink-0 @2xl:flex-col @2xl:overflow-auto @2xl:border-t-0 @2xl:border-l @2xl:px-4 @2xl:py-5"
           >
             <Property label={t("Status")}>
               <select
@@ -228,6 +280,92 @@ export function TodoView({
 }
 
 const SELECT = "h-8 w-full rounded-md border border-border bg-background px-2 text-sm"
+
+/** A small icon-only button of the view's header. */
+function IconButton({
+  label,
+  help,
+  onClick,
+  children,
+}: {
+  label: string
+  help: string
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      data-feature-help={help}
+      onClick={onClick}
+      className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+    >
+      {children}
+    </button>
+  )
+}
+
+/**
+ * The pop-up that holds a {@link TodoView} over the Tasks board. Escape closes it
+ * unless focus is in a text field, one of its menus is open or a dialog is open
+ * over it (those use Escape themselves); so does a click outside it.
+ */
+export function TodoPopup({
+  label,
+  onClose,
+  children,
+}: {
+  label: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  const dialogRef = useRef<HTMLElement | null>(null)
+  const backdropRef = useRef<HTMLDivElement | null>(null)
+  const latestClose = useRef(onClose)
+  latestClose.current = onClose
+  useEffect(() => {
+    dialogRef.current?.focus()
+    // A press on the dimmed backdrop (not on the pop-up or a menu over it) closes it.
+    const onPress = (event: MouseEvent) => {
+      if (event.target === backdropRef.current) latestClose.current()
+    }
+    window.addEventListener("mousedown", onPress)
+    return () => window.removeEventListener("mousedown", onPress)
+  }, [])
+  return (
+    <div
+      ref={backdropRef}
+      role="presentation"
+      className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-6"
+    >
+      <section
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        data-testid="todo-popup"
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.defaultPrevented) return
+          const target = event.target as Element
+          if (target.closest(KEEPS_ESCAPE)) return
+          const popup = event.currentTarget
+          if (popup.querySelector('[aria-expanded="true"]')) return
+          // A dialog over the pop-up (the delete question) takes Escape itself.
+          const overlays = Array.from(document.querySelectorAll(OPEN_OVERLAY))
+          if (overlays.some((overlay) => !popup.contains(overlay))) return
+          event.preventDefault()
+          onClose()
+        }}
+        className="flex h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl outline-none"
+      >
+        {children}
+      </section>
+    </div>
+  )
+}
 
 /** Shows a failed action's message in the view's error banner. */
 const ReportFailure = createContext<(cause: unknown) => void>((cause) => {
@@ -869,7 +1007,18 @@ function BuildMenu({
   const [chosenAgentId, setAgentId] = useState<string | null>(null)
   const [place, setPlace] = useState<BuildPlace>("main")
   const rootRef = useRef<HTMLDivElement | null>(null)
-  usePopupDismiss(open, [rootRef], () => setOpen(false))
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  usePopupDismiss(open, [rootRef, menuRef], () => setOpen(false))
+  // The menu is drawn over everything at the button's place (a narrow panel would
+  // cut it off), right-aligned to the button and kept inside the window.
+  const [menuPlace, setMenuPlace] = useState<{ top: number; left: number } | null>(null)
+  const toggle = () => {
+    const rect = rootRef.current?.getBoundingClientRect()
+    if (!open && rect) {
+      setMenuPlace({ top: rect.bottom + 4, left: Math.max(8, rect.right - BUILD_MENU_WIDTH) })
+    }
+    setOpen((current) => !current)
+  }
   const agentId =
     chosenAgentId ??
     (agents.some((agent) => agent.id === defaultAgentId) ? defaultAgentId : (agents[0]?.id ?? ""))
@@ -888,57 +1037,67 @@ function BuildMenu({
         )}
         aria-expanded={open}
         disabled={busy || agents.length === 0}
-        onClick={() => setOpen((current) => !current)}
+        onClick={toggle}
       >
         <Hammer className="size-4" />
         {t("Build")}
         <ChevronDown className="size-3.5" />
       </Button>
-      {open ? (
-        <div className="absolute top-full right-0 z-30 mt-1 flex w-72 flex-col gap-3 rounded-md border border-border bg-popover p-3 shadow-lg">
-          <label className="flex flex-col gap-1.5 text-xs">
-            <span className="font-medium">{t("Agent")}</span>
-            <select
-              aria-label={t("Build agent")}
-              value={agentId}
-              onChange={(event) => setAgentId(event.target.value)}
-              className={SELECT}
+      {open && menuPlace
+        ? createPortal(
+            <div
+              ref={menuRef}
+              style={{ top: menuPlace.top, left: menuPlace.left, width: BUILD_MENU_WIDTH }}
+              className="fixed z-[60] flex flex-col gap-3 rounded-md border border-border bg-popover p-3 shadow-lg"
             >
-              {agents.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <fieldset className="flex flex-col gap-1.5 text-xs">
-            <legend className="mb-1.5 font-medium">{t("Where the agent works")}</legend>
-            {places.map((choice) => (
-              <label key={choice.value} className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="todo-build-place"
-                  aria-label={choice.label}
-                  checked={place === choice.value}
-                  onChange={() => setPlace(choice.value)}
-                />
-                {choice.label}
+              <label className="flex flex-col gap-1.5 text-xs">
+                <span className="font-medium">{t("Agent")}</span>
+                <select
+                  aria-label={t("Build agent")}
+                  value={agentId}
+                  onChange={(event) => setAgentId(event.target.value)}
+                  className={SELECT}
+                >
+                  {agents.map((agent) => (
+                    <option key={agent.id} value={agent.id}>
+                      {agent.label}
+                    </option>
+                  ))}
+                </select>
               </label>
-            ))}
-          </fieldset>
-          <Button
-            size="sm"
-            disabled={busy || !agentId}
-            onClick={() =>
-              void onBuild(agentId, place)
-                .then(() => setOpen(false))
-                .catch(report)
-            }
-          >
-            {t("Start")}
-          </Button>
-        </div>
-      ) : null}
+              <fieldset className="flex flex-col gap-1.5 text-xs">
+                <legend className="mb-1.5 font-medium">{t("Where the agent works")}</legend>
+                {places.map((choice) => (
+                  <label key={choice.value} className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="todo-build-place"
+                      aria-label={choice.label}
+                      checked={place === choice.value}
+                      onChange={() => setPlace(choice.value)}
+                    />
+                    {choice.label}
+                  </label>
+                ))}
+              </fieldset>
+              <Button
+                size="sm"
+                disabled={busy || !agentId}
+                onClick={() =>
+                  void onBuild(agentId, place)
+                    .then(() => setOpen(false))
+                    .catch(report)
+                }
+              >
+                {t("Start")}
+              </Button>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   )
 }
+
+/** Width of the Build menu in px (w-72). */
+const BUILD_MENU_WIDTH = 288

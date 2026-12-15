@@ -11,7 +11,7 @@ import { useState } from "react"
 import { useTranslate } from "../../../../i18n/language"
 import { useTRPC } from "../../../../trpc/react"
 import { PRIORITY_COLOR, PRIORITY_LABEL } from "../../science/components/ScienceTasks/taskMeta"
-import { SettingsSection, ToggleField } from "./SettingsControls"
+import { SelectField, SettingsSection, ToggleField } from "./SettingsControls"
 
 /** The priority format as typed: one written value and a comma-separated list per level. */
 type PriorityDraft = Record<TaskPriorityLevel, { write: string; read: string }>
@@ -40,10 +40,11 @@ function fromDraft(draft: PriorityDraft): TaskPriorityFormat {
 }
 
 /**
- * Tasks settings: the folder, inside each project, where the TODO view copies
- * attached files, and the priority format (which `#priority/` values are read
- * as each of the four levels, and which value PI Lab writes for each), and
- * whether deleting a task with sub-tasks asks first.
+ * Tasks settings: where a clicked task opens (the right panel or a pop-up), the
+ * folder, inside each project, where the TODO view copies attached files, the
+ * priority format (which `#priority/` values are read as each of the four
+ * levels, and which value PI Lab writes for each), and whether deleting a task
+ * with sub-tasks asks first.
  */
 export function TasksSection() {
   const t = useTranslate()
@@ -68,8 +69,19 @@ export function TasksSection() {
     <SettingsSection
       testId="settings-section-tasks"
       title="Tasks"
-      description="Choose where files attached to a task go and how task priorities are written."
+      description="Choose where tasks open, where files attached to a task go and how task priorities are written."
     >
+      <SelectField
+        testId="settings-task-view-mode"
+        label="Open tasks in"
+        description="Where a task opens when you click it in the list or board. The button in the task view switches it too."
+        value={editor.taskViewMode}
+        options={[
+          { value: "panel", label: "Side panel" },
+          { value: "popup", label: "Pop-up" },
+        ]}
+        onChange={(next) => update.mutate({ taskViewMode: next === "popup" ? "popup" : "panel" })}
+      />
       <div className="flex flex-col gap-2 px-4 py-3 text-sm">
         <span>{t("Attachments folder")}</span>
         <p className="text-muted-foreground text-xs">

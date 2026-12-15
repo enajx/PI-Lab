@@ -713,6 +713,7 @@ export function ProjectWorkspace({
                 onUnpinFile={unpinPanel}
                 gitAvailable={gitAvailable}
                 filesPanelOpen={filesPanelOpen}
+                leadingTabs={[]}
                 tabVisibility={null}
               />
             </div>

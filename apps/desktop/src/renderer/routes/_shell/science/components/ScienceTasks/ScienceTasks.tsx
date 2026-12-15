@@ -1,6 +1,7 @@
 import {
   DEFAULT_EDITOR_SETTINGS,
   DEFAULT_TASK_PRIORITY_FORMAT,
+  type TaskViewMode,
 } from "@pi-lab/local-db/editor-settings"
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -28,6 +29,7 @@ import {
   SciencePanelDiaryButton,
   ScienceSessionPanel,
   type ScienceSessionRequest,
+  SESSIONS_TAB_ID,
   useFocusSessionRequest,
   useSciencePanel,
   useSciencePanelRow,
@@ -41,8 +43,11 @@ import {
   type TaskRecord,
   TasksWorkspace,
 } from "./TasksWorkspace"
-import { type BuildPlace, type TaskPatch, TodoView } from "./TodoView"
+import { type BuildPlace, type TaskPatch, TodoPopup, TodoView } from "./TodoView"
 import { taskPrompt } from "./taskMeta"
+
+/** Id of the open task's tab in the Tasks right panel. */
+const TODO_TAB_ID = "todo"
 
 function selectorFor(task: TaskRecord): { id: string } | { sourceStart: number } {
   return task.id ? { id: task.id } : { sourceStart: task.source.start }
@@ -148,6 +153,8 @@ export function ScienceTasks({
   const agents = useQuery(trpc.agents.list.queryOptions(undefined, { staleTime: 0 }))
   const settings = useQuery(trpc.settings.get.queryOptions())
   const priorityFormat = settings.data?.editor.taskPriorityFormat ?? DEFAULT_TASK_PRIORITY_FORMAT
+  // Where a clicked task opens (Settings > Tasks, or the TODO view's own button).
+  const viewMode: TaskViewMode = settings.data?.editor.taskViewMode ?? "panel"
   const confirmSubtaskDelete =
     settings.data?.editor.confirmSubtaskDelete ?? DEFAULT_EDITOR_SETTINGS.confirmSubtaskDelete
   const homeDir = useQuery(trpc.system.homeDir.queryOptions())
@@ -188,6 +195,7 @@ export function ScienceTasks({
   const [pendingDelete, setPendingDelete] = useState<TaskRecord | null>(null)
   const moveTask = useMutation(trpc.science.tasks.move.mutationOptions(followOptions))
   const attachFile = useMutation(trpc.science.tasks.attachFile.mutationOptions(followOptions))
+  const addSubTask = useMutation(trpc.science.tasks.addSubTask.mutationOptions(followOptions))
   const startSession = useMutation(withLaunchId(trpc.sessions.start.mutationOptions()))
   // A skill session a top bar button started, until the session panel opens it.
   const [sessionRequest, setSessionRequest] = useState<ScienceSessionRequest | null>(null)
@@ -225,6 +233,7 @@ export function ScienceTasks({
     deleteTask.isPending ||
     moveTask.isPending ||
     attachFile.isPending ||
+    addSubTask.isPending ||
     startSession.isPending
   const error = useMemo(
     () =>
@@ -235,6 +244,7 @@ export function ScienceTasks({
       updateEditor.error?.message ??
       moveTask.error?.message ??
       attachFile.error?.message ??
+      addSubTask.error?.message ??
       startSession.error?.message ??
       shortcutError ??
       null,
@@ -246,6 +256,7 @@ export function ScienceTasks({
       updateEditor.error,
       moveTask.error,
       attachFile.error,
+      addSubTask.error,
       startSession.error,
       shortcutError,
     ],
@@ -288,7 +299,7 @@ export function ScienceTasks({
   /** Delete the task (its sub-tasks go with it) and close its TODO view. */
   const removeAndClose = async (task: TaskRecord) => {
     await remove(task)
-    openTodo(null)
+    closeTodo()
   }
 
   const subTaskCount = (task: TaskRecord): number =>
@@ -316,6 +327,22 @@ export function ScienceTasks({
   const openTodo = (locator: TaskLocator | null) => {
     lastViewWrite.current = null
     setOpenTask(locator)
+  }
+  // In the right panel, an opened task shows its tab and opens the panel.
+  const { setCollapsed: setPanelCollapsed, setDocumentsTab } = panel
+  useEffect(() => {
+    if (!openTask || viewMode !== "panel") return
+    setPanelCollapsed(false)
+    setDocumentsTab(TODO_TAB_ID)
+  }, [openTask, viewMode, setPanelCollapsed, setDocumentsTab])
+  // The panel's last tab is kept for the app session, the open task is not: with no
+  // task open (back in Tasks from another view), the panel shows Sessions.
+  useEffect(() => {
+    if (!openTask && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SESSIONS_TAB_ID)
+  }, [openTask, panel.documentsTab, setDocumentsTab])
+  const closeTodo = () => {
+    if (panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SESSIONS_TAB_ID)
+    openTodo(null)
   }
 
   /**
@@ -458,7 +485,105 @@ export function ScienceTasks({
     )
   }
 
+  /** Add a planned sub-task under the open task. */
+  const addSubTaskTo = async (task: TaskRecord, title: string) => {
+    await writeFromView(task, (current) =>
+      addSubTask.mutateAsync({
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
+        title,
+      }),
+    )
+  }
+
+  /**
+   * Mark a sub-task listed in the open task's view done, or planned again. It runs
+   * after the view's other writes, from the sub-task as the list is read then (an
+   * earlier write may have changed the file); the list is read again before it
+   * resolves, so the next write starts from the task as listed.
+   */
+  const toggleSubTask = async (subTask: TaskRecord) => {
+    const run = viewWrites.current.then(async () => {
+      const listed = await queryClient.fetchQuery({
+        ...trpc.science.tasks.list.queryOptions(),
+        staleTime: 0,
+      })
+      const current = findTask(listed.tasks as TaskRecord[], locatorOf(subTask))
+      if (!current) throw new Error(`"${subTask.title}" is no longer in the TODO file`)
+      await updateTask.mutateAsync({
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
+        status: subTask.status === "done" ? "planned" : "done",
+      })
+      lastViewWrite.current = null
+    })
+    viewWrites.current = run.catch(() => undefined)
+    await run
+  }
+
   const shownTask = openTask ? findTask(tasks, openTask) : null
+  const shownSubTasks = shownTask
+    ? tasks.filter((candidate) => candidate.parentKey === shownTask.key)
+    : []
+  const shownParent =
+    shownTask?.parentKey != null
+      ? (tasks.find((candidate) => candidate.key === shownTask.parentKey) ?? null)
+      : null
+  const switchViewMode = () => {
+    // The panel goes back to Sessions when the task leaves it for the pop-up.
+    if (viewMode === "panel" && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SESSIONS_TAB_ID)
+    updateEditor.mutate({ taskViewMode: viewMode === "panel" ? "popup" : "panel" })
+  }
+  // The open task's view, or a notice when the task left the TODO file.
+  const todoContent = shownTask ? (
+    <TodoView
+      task={shownTask}
+      source={
+        sources.find(
+          (source) =>
+            source.projectId === shownTask.projectId && source.relPath === shownTask.relPath,
+        ) ?? null
+      }
+      agents={agents.data ?? []}
+      defaultAgentId={readDefaultAgentId()}
+      userName={userName}
+      priorityFormat={priorityFormat}
+      busy={busy}
+      error={error}
+      mode={viewMode}
+      onSwitchMode={switchViewMode}
+      onClose={closeTodo}
+      onUpdate={updateFields}
+      onMoveToHeading={moveToHeading}
+      onDelete={async (task) => {
+        if (confirmSubtaskDelete && subTaskCount(task) > 0) setPendingDelete(task)
+        else await removeAndClose(task)
+      }}
+      onAttachFile={attach}
+      onBuild={build}
+      subTasks={shownSubTasks}
+      parent={shownParent}
+      onOpenTask={(task) => openTodo(locatorOf(task))}
+      onAddSubTask={addSubTaskTo}
+      onToggleSubTask={toggleSubTask}
+    />
+  ) : (
+    <div
+      data-testid="todo-view-missing"
+      className="grid min-h-0 flex-1 place-items-center p-8 text-center text-sm"
+    >
+      <div className="flex flex-col items-center gap-3">
+        <p>{t("This task is no longer in the TODO file.")}</p>
+        <Button variant="outline" size="sm" onClick={closeTodo}>
+          {t("Close")}
+        </Button>
+      </div>
+    </div>
+  )
 
   return (
     <ScienceTabShell
@@ -525,44 +650,6 @@ export function ScienceTasks({
             <div className="grid min-h-0 flex-1 place-items-center text-muted-foreground text-sm">
               {t("Loading tasks…")}
             </div>
-          ) : openTask && shownTask ? (
-            <TodoView
-              task={shownTask}
-              source={
-                sources.find(
-                  (source) =>
-                    source.projectId === shownTask.projectId &&
-                    source.relPath === shownTask.relPath,
-                ) ?? null
-              }
-              agents={agents.data ?? []}
-              defaultAgentId={readDefaultAgentId()}
-              userName={userName}
-              priorityFormat={priorityFormat}
-              busy={busy}
-              error={error}
-              onBack={() => openTodo(null)}
-              onUpdate={updateFields}
-              onMoveToHeading={moveToHeading}
-              onDelete={async (task) => {
-                if (confirmSubtaskDelete && subTaskCount(task) > 0) setPendingDelete(task)
-                else await removeAndClose(task)
-              }}
-              onAttachFile={attach}
-              onBuild={build}
-            />
-          ) : openTask ? (
-            <div
-              data-testid="todo-view-missing"
-              className="grid min-h-0 flex-1 place-items-center p-8 text-center text-sm"
-            >
-              <div className="flex flex-col items-center gap-3">
-                <p>{t("This task is no longer in the TODO file.")}</p>
-                <Button variant="outline" size="sm" onClick={() => openTodo(null)}>
-                  {t("Back to tasks")}
-                </Button>
-              </div>
-            </div>
           ) : (
             <>
               {sources
@@ -621,8 +708,24 @@ export function ScienceTasks({
           }
           openSession={sessionRequest}
           onSessionOpened={clearSessionRequest}
+          taskTab={
+            openTask && viewMode === "panel"
+              ? {
+                  id: TODO_TAB_ID,
+                  label: shownTask?.title ?? openTask.title,
+                  description: t("The task opened from the list or board."),
+                  content: todoContent,
+                  onClose: closeTodo,
+                }
+              : null
+          }
         />
       </div>
+      {openTask && viewMode === "popup" ? (
+        <TodoPopup label={shownTask?.title ?? openTask.title} onClose={closeTodo}>
+          {todoContent}
+        </TodoPopup>
+      ) : null}
       {pendingDelete ? (
         <DeleteTaskDialog
           title={pendingDelete.title}

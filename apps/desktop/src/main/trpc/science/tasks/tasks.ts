@@ -3,9 +3,18 @@ import { TRPCError } from "@trpc/server"
 import { and, eq, isNull } from "drizzle-orm"
 import { z } from "zod"
 import { publicProcedure, router } from "../../trpc"
+import { readTaskActivity } from "./activity"
 import { readProjectImage } from "./image"
 import { readResearchQuestionIndex } from "./researchQuestions"
-import { attachFile, createTask, deleteTask, listProjectTasks, moveTask, updateTask } from "./store"
+import {
+  addSubTask,
+  attachFile,
+  createTask,
+  deleteTask,
+  listProjectTasks,
+  moveTask,
+  updateTask,
+} from "./store"
 
 const taskStatus = z.enum(["backlog", "planned", "wip", "done"])
 const tagValue = z
@@ -121,6 +130,20 @@ export const tasksRouter = router({
       })
     }),
 
+  /** Add a planned sub-task as the last indented checkbox under a task. */
+  addSubTask: publicProcedure
+    .input(mutationFile.extend({ selector, title: taskFields.shape.title }))
+    .mutation(async ({ ctx, input }) => {
+      const project = requireProject(ctx.db, input.projectId)
+      return addSubTask({
+        project,
+        relPath: input.relPath,
+        expectedRevision: input.expectedRevision,
+        selector: input.selector,
+        title: input.title,
+      })
+    }),
+
   delete: publicProcedure
     .input(mutationFile.extend({ selector }))
     .mutation(async ({ ctx, input }) => {
@@ -150,6 +173,18 @@ export const tasksRouter = router({
         folder: getSettingsOrDefaults(ctx.db).editor.taskAttachmentsFolder,
       })
     }),
+
+  /**
+   * What happened to a task (by its `#id/`), from the git history of the TODO
+   * file in the project's main checkout, newest first.
+   */
+  activity: publicProcedure
+    .input(
+      z.object({ projectId: z.string().min(1), relPath: z.string().min(1), id: z.string().min(1) }),
+    )
+    .query(async ({ ctx, input }) =>
+      readTaskActivity(requireProject(ctx.db, input.projectId), input.relPath, input.id),
+    ),
 
   /** The project's research questions (RESEARCH.md) and subquestions (EXPERIMENTS.md). */
   researchQuestions: publicProcedure

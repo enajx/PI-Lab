@@ -15,6 +15,7 @@ import type { Project } from "@pi-lab/local-db"
 import { afterEach, describe, expect, test } from "vitest"
 import { taskRevision } from "./markdown"
 import {
+  addSubTask,
   createTask,
   deleteTask,
   discoverTaskFile,
@@ -645,5 +646,62 @@ describe("sub-tasks and drag moves", () => {
       { mode: "place", anchor: { id: "onec" }, position: "after" },
     )
     await expect(parentBesideSubTask.result).rejects.toMatchObject({ code: "BAD_REQUEST" })
+  })
+
+  /** Write the fixture file and add one sub-task from its revision. */
+  async function addIn(
+    selector: { id: string } | { sourceStart: number },
+    title: string,
+    expectedRevision: string | null,
+  ): Promise<{ path: string; result: Promise<unknown> }> {
+    const { root, project } = await fixture("Alpha")
+    const path = join(root, "TODO.md")
+    await writeFile(path, initial.join("\n"))
+    const listing = await listProjectTasks([project])
+    const revision = listing.sources[0]?.revision
+    if (!revision) throw new Error("fixture revision missing")
+    const result = addSubTask({
+      project,
+      relPath: "TODO.md",
+      expectedRevision: expectedRevision ?? revision,
+      selector,
+      title,
+    })
+    return { path, result }
+  }
+
+  test("adds a sub-task as the last indented checkbox under its task", async () => {
+    const { path, result } = await addIn({ id: "one" }, "Second child", null)
+    const added = (await result) as {
+      task: { id: string | null }
+      subTask: { title: string; parentKey: string | null; status: string; id: string | null }
+    }
+    const content = await readFile(path, "utf8")
+    expect(content).toMatch(
+      /- \[ \] One #id\/one #status\/planned\n {2}- \[ \] One child #id\/onec #status\/planned\n {2}- \[ \] Second child #id\/\w+ #status\/planned\n- \[ \] Two/,
+    )
+    expect(added.task.id).toBe("one")
+    expect(added.subTask).toMatchObject({ title: "Second child", status: "planned" })
+    expect(added.subTask.parentKey).toContain(":id:one")
+
+    // A task with details and no sub-tasks gets its first one after the details.
+    const second = await addIn({ id: "two" }, "First of two", null)
+    await second.result
+    expect(await readFile(second.path, "utf8")).toMatch(
+      /- \[ \] Two #id\/two #status\/planned\n {2}Two detail\.\n {2}- \[ \] First of two #id\/\w+ #status\/planned\n\n## B/,
+    )
+  })
+
+  test("refuses a sub-task under a sub-task or from an old revision, leaving the file unchanged", async () => {
+    const underSubTask = await addIn({ id: "onec" }, "Too deep", null)
+    await expect(underSubTask.result).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: expect.stringContaining("two levels"),
+    })
+    expect(await readFile(underSubTask.path, "utf8")).toBe(initial.join("\n"))
+
+    const stale = await addIn({ id: "one" }, "Late", taskRevision("older content"))
+    await expect(stale.result).rejects.toMatchObject({ code: "CONFLICT" })
+    expect(await readFile(stale.path, "utf8")).toBe(initial.join("\n"))
   })
 })

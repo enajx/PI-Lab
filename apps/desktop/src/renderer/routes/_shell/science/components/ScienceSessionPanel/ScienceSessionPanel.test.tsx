@@ -100,6 +100,7 @@ function Harness({
         width={row.width}
         openSession={null}
         onSessionOpened={() => undefined}
+        taskTab={null}
       />
     </>
   )

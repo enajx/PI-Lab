@@ -94,7 +94,8 @@ const SECTIONS = [
   {
     id: "tasks",
     label: "Tasks",
-    description: "Choose the attachments folder and the priority format for tasks.",
+    description:
+      "Choose where tasks open, the attachments folder, the priority format, and whether deleting a task with sub-tasks asks first.",
     render: () => <TasksSection />,
   },
   {
