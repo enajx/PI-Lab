@@ -6,7 +6,8 @@
 // (`$CLAUDE_CONFIG_DIR/projects/<folder>/<id>.jsonl`), stays alive, exits by
 // itself on "quit", exits 143 on "term" (as Claude does on SIGTERM), and fails a
 // resume of the conversation "missing-conversation" with Claude's own message.
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { agentSessions } from "@pi-lab/local-db"
@@ -65,10 +66,32 @@ const NO_ID_AGENT: TerminalAgent = {
 let h: Harness
 let projectId: string
 let claudeConfigDir: string
+/** The stand-in's OpenCode database (a synthetic one with OpenCode's `session_v2` table). */
+let opencodeDb: string
+
+/**
+ * A stand-in for OpenCode (never the real `opencode`): a script that answers
+ * `debug paths db` with {@link opencodeDb} and otherwise prints its argv as
+ * the other stand-ins do.
+ */
+async function opencodeStandIn(dir: string): Promise<TerminalAgent> {
+  const script = join(dir, "opencode-stand-in")
+  await writeFile(
+    script,
+    `#!/bin/sh
+if [ "$1 $2 $3" = "debug paths db" ]; then echo '${opencodeDb}'; exit 0; fi
+exec '${process.execPath}' -e "process.stdout.write('ARGV:'+JSON.stringify(process.argv.slice(1))+':END CWD:'+process.cwd()+':CWD');process.stdin.resume()" -- "$@"
+`,
+  )
+  await chmod(script, 0o755)
+  return { id: "opencode", label: "OpenCode", command: script, detect: "opencode-stand-in" }
+}
 
 beforeEach(async () => {
   claudeConfigDir = await realpath(await mkdtemp(join(tmpdir(), "pi-lab-claude-config-")))
-  h = await createHarness([CLAUDE_STAND_IN, NO_ID_AGENT], {
+  opencodeDb = join(claudeConfigDir, "opencode.db")
+  const OPENCODE_STAND_IN = await opencodeStandIn(claudeConfigDir)
+  h = await createHarness([CLAUDE_STAND_IN, NO_ID_AGENT, OPENCODE_STAND_IN], {
     getAgentLaunchEnvironment: async () =>
       ({ ...process.env, CLAUDE_CONFIG_DIR: claudeConfigDir }) as Record<string, string>,
   })
@@ -252,6 +275,37 @@ describe("restart at server start", { timeout: 30_000 }, () => {
     const restored = await h.caller.sessions.restored({ sessionId: started.sessionId })
     if (restored.outcome !== "fresh") throw new Error(`Not fresh: ${JSON.stringify(restored)}`)
     expect((await launched(restored.sessionId)).args).toEqual(["--session-id", conversationId])
+  })
+
+  test("OpenCode resumes its session (--session) when OpenCode saved it, else starts fresh with the same id", async () => {
+    const Database = createRequire(import.meta.url)(
+      "better-sqlite3",
+    ) as typeof import("better-sqlite3")
+    const db = new Database(opencodeDb)
+    db.exec("CREATE TABLE session_v2 (id text PRIMARY KEY)")
+    const saved = await h.caller.sessions.start({
+      projectId,
+      agentId: "opencode",
+      origin: "project",
+    })
+    const fresh = await h.caller.sessions.start({
+      projectId,
+      agentId: "opencode",
+      origin: "project",
+    })
+    const savedId = (await launched(saved.sessionId)).args[1]
+    const freshId = (await launched(fresh.sessionId)).args[1]
+    expect(savedId).toMatch(/^ses_/)
+    db.prepare("insert into session_v2 values (?)").run(savedId)
+    db.close()
+    await restartServer([saved.sessionId, fresh.sessionId])
+
+    const resumed = await h.caller.sessions.restored({ sessionId: saved.sessionId })
+    if (resumed.outcome !== "resumed") throw new Error(`Not resumed: ${JSON.stringify(resumed)}`)
+    expect((await launched(resumed.sessionId)).args).toEqual(["--session", savedId])
+    const started = await h.caller.sessions.restored({ sessionId: fresh.sessionId })
+    if (started.outcome !== "fresh") throw new Error(`Not fresh: ${JSON.stringify(started)}`)
+    expect((await launched(started.sessionId)).args).toEqual(["--session", freshId])
   })
 
   test("an agent without a conversation id is started fresh in the same folder", async () => {

@@ -34,12 +34,14 @@ export interface TerminalAgent {
    * the other args directly.
    */
   promptArg?: string
+  /** Commands that install the agent, shown when it is not found. */
+  installCommands?: readonly string[]
   /** Extra environment variables to set for the launched process. */
   env?: Record<string, string>
 }
 
 /**
- * Agents shipped by default. Others (Amp, opencode, …) are added here.
+ * Agents shipped by default. Others (Amp, pi, …) are added here.
  *
  * `defaultArgs` carry the permission/approval-bypass flags each agent needs to run
  * unattended inside PI Lab: without them the CLIs block on a first-run "trust this
@@ -74,6 +76,22 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
     defaultArgs: ["--dangerously-skip-permissions"],
     addDirArg: "--add-dir",
     promptArg: "-i",
+  },
+  {
+    // OpenCode, for models from other providers (OpenRouter, DeepSeek, ...).
+    // `--standalone` runs a private OpenCode server for this session, so the
+    // provider key and config PI Lab puts in the environment reach it (the
+    // shared background server would not see them). `--auto` approves the
+    // permissions the user's config does not deny. The model and provider go
+    // in `OPENCODE_CONFIG_CONTENT`, not argv (see `main/setup/opencodeLaunch.ts`).
+    id: "opencode",
+    label: "OpenCode",
+    command: "opencode",
+    detect: "opencode",
+    defaultArgs: ["--standalone", "--auto"],
+    promptArg: "--prompt",
+    // OpenCode 2's routes on opencode.ai/docs.
+    installCommands: ["npm install -g @opencode/cli", "brew install anomalyco/tap/opencode-v2"],
   },
 ] as const
 

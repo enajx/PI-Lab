@@ -17,6 +17,7 @@ import { notificationsRouter } from "./notifications"
 import { paperRouter } from "./paper/paper"
 import { pdfRouter } from "./pdf/pdf"
 import { projectsRouter } from "./projects"
+import { providersRouter } from "./providers"
 import { pythonRouter } from "./python"
 import { scienceRouter } from "./science"
 import { sessionsRouter } from "./sessions"
@@ -58,6 +59,7 @@ export const serverProcedures = {
   documents: documentsRouter,
   notebooks: notebooksRouter,
   agents: agentsRouter,
+  providers: providersRouter,
   automations: automationsRouter,
   settings: settingsRouter,
   setup: setupRouter,

@@ -22,6 +22,9 @@ export const testSetupProbe: SetupProbe = async ({ command }) => {
       timedOut: false,
     }
   }
+  if (command.includes("opencode")) {
+    return { code: 0, stdout: "[]\n", stderr: "", timedOut: false }
+  }
   if (command.includes("agy")) {
     return {
       code: 0,

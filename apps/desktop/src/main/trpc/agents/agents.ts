@@ -1,4 +1,5 @@
 import { getAgentSettingsOrDefaults, projects } from "@pi-lab/local-db"
+import { supportsOneShot } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
@@ -35,7 +36,7 @@ export const agentsRouter = router({
           label: agent.label,
           available: resolved !== null,
           executable: resolved ?? candidate,
-          oneShot: agent.id === "codex" || agent.id === "claude-code" || Boolean(agent.oneShotArgs),
+          oneShot: supportsOneShot(agent),
         }
       }),
     )

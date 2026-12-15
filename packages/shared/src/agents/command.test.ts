@@ -1,7 +1,13 @@
 import fc from "fast-check"
 import { describe, expect, test } from "vitest"
 import { BUILTIN_AGENTS, getAgent, type TerminalAgent } from "./catalog"
-import { buildLaunchArgv, buildNonInteractiveLaunchArgv } from "./command"
+import {
+  buildLaunchArgv,
+  buildNonInteractiveLaunchArgv,
+  launchesWithConversationId,
+  newConversationId,
+  supportsOneShot,
+} from "./command"
 
 test("one-shot launches place saved defaults before the prompt and after Codex exec", () => {
   const codex = getAgent("codex")
@@ -257,4 +263,68 @@ describe("Gemini (agy) launches", () => {
       "does not support non-interactive",
     )
   })
+})
+
+describe("OpenCode launches", () => {
+  const opencode = getAgent("opencode")
+  if (!opencode) throw new Error("Missing built-in agent opencode")
+  test("interactive launch runs a private OpenCode server, auto-approves, and takes the prompt with --prompt", () => {
+    expect(
+      buildLaunchArgv(opencode, {
+        model: "ignored-in-argv",
+        extraDirs: ["/papers/p"],
+        args: ["hello there"],
+        conversation: { id: "ses_abc", resume: false },
+      }),
+    ).toEqual([
+      "opencode",
+      "--standalone",
+      "--auto",
+      "--session",
+      "ses_abc",
+      "--prompt",
+      "hello there",
+    ])
+  })
+  test("a resumed conversation uses the same --session flag", () => {
+    expect(buildLaunchArgv(opencode, { conversation: { id: "ses_abc", resume: true } })).toEqual([
+      "opencode",
+      "--standalone",
+      "--auto",
+      "--session",
+      "ses_abc",
+    ])
+  })
+  test("one-shot runs use opencode run with a private server", () => {
+    expect(buildNonInteractiveLaunchArgv(opencode, "do it", { model: "x/y" })).toEqual([
+      "opencode",
+      "run",
+      "--standalone",
+      "--auto",
+      "do it",
+    ])
+  })
+  test("OpenCode starts with a conversation id it accepts (ses_ prefix)", () => {
+    expect(launchesWithConversationId("opencode")).toBe(true)
+    expect(newConversationId("opencode")).toMatch(/^ses_[0-9a-f]{32}$/)
+    expect(newConversationId("claude-code")).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    )
+  })
+})
+
+test("agents with a one-shot run: exactly those buildNonInteractiveLaunchArgv supports", () => {
+  for (const agent of BUILTIN_AGENTS) {
+    const supported = (() => {
+      try {
+        buildNonInteractiveLaunchArgv(agent, "p")
+        return true
+      } catch {
+        return false
+      }
+    })()
+    expect(supportsOneShot(agent)).toBe(supported)
+  }
+  expect(supportsOneShot(getAgent("opencode") as TerminalAgent)).toBe(true)
+  expect(supportsOneShot(getAgent("gemini") as TerminalAgent)).toBe(false)
 })
