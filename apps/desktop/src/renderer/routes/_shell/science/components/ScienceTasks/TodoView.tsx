@@ -26,7 +26,7 @@ import { createPortal } from "react-dom"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
-import { KEEPS_ESCAPE } from "../../../../../shortcuts/keyGuards"
+import { KEEPS_ESCAPE, OPEN_OVERLAY } from "../../../../../shortcuts/keyGuards"
 import { useTRPC } from "../../../../../trpc/react"
 import type { AgentChoice, TaskDraft, TaskRecord, TaskSource, TaskStatus } from "./TasksWorkspace"
 import {
@@ -281,8 +281,8 @@ function IconButton({
 
 /**
  * The pop-up that holds a {@link TodoView} over the Tasks board. Escape closes it
- * unless focus is in a text field or one of its menus is open (those use Escape
- * themselves); so does a click outside it.
+ * unless focus is in a text field, one of its menus is open or a dialog is open
+ * over it (those use Escape themselves); so does a click outside it.
  */
 export function TodoPopup({
   label,
@@ -323,7 +323,11 @@ export function TodoPopup({
           if (event.key !== "Escape" || event.defaultPrevented) return
           const target = event.target as Element
           if (target.closest(KEEPS_ESCAPE)) return
-          if (event.currentTarget.querySelector('[aria-expanded="true"]')) return
+          const popup = event.currentTarget
+          if (popup.querySelector('[aria-expanded="true"]')) return
+          // A dialog over the pop-up (the delete question) takes Escape itself.
+          const overlays = Array.from(document.querySelectorAll(OPEN_OVERLAY))
+          if (overlays.some((overlay) => !popup.contains(overlay))) return
           event.preventDefault()
           onClose()
         }}

@@ -477,8 +477,11 @@ export function ScienceTasks({
   }
 
   const shownTask = openTask ? findTask(tasks, openTask) : null
-  const switchViewMode = () =>
+  const switchViewMode = () => {
+    // The panel goes back to Sessions when the task leaves it for the pop-up.
+    if (viewMode === "panel" && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SESSIONS_TAB_ID)
     updateEditor.mutate({ taskViewMode: viewMode === "panel" ? "popup" : "panel" })
+  }
   // The open task's view, or a notice when the task left the TODO file.
   const todoContent = shownTask ? (
     <TodoView

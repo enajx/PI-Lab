@@ -1,0 +1,36 @@
+import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
+import { QueryClient } from "@tanstack/react-query"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, expect, test, vi } from "vitest"
+import { AppProviders } from "../../../../providers/AppProviders"
+import { createFakeTrpcClient } from "../../../../test/fakeTrpcClient"
+import { TasksSection } from "./TasksSection"
+
+/** Settings > Tasks with a fake tRPC server (mocked); tests/e2e/tasks.spec.ts covers the real app. */
+afterEach(() => cleanup())
+
+test("Open tasks in shows the saved choice and saves a new one", async () => {
+  let mode: "panel" | "popup" = "popup"
+  const update = vi.fn((input: unknown) => {
+    const patch = input as { taskViewMode?: "panel" | "popup" }
+    if (patch.taskViewMode) mode = patch.taskViewMode
+    return { ...DEFAULT_EDITOR_SETTINGS, taskViewMode: mode }
+  })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <AppProviders
+      client={createFakeTrpcClient({
+        "settings.get": () => ({ editor: { ...DEFAULT_EDITOR_SETTINGS, taskViewMode: mode } }),
+        "settings.updateEditor": update,
+      })}
+      queryClient={queryClient}
+    >
+      <TasksSection />
+    </AppProviders>,
+  )
+  const select = (await screen.findByLabelText("Open tasks in")) as HTMLSelectElement
+  await waitFor(() => expect(select.value).toBe("popup"))
+  fireEvent.change(select, { target: { value: "panel" } })
+  await waitFor(() => expect(update).toHaveBeenCalledWith({ taskViewMode: "panel" }))
+  await waitFor(() => expect(select.value).toBe("panel"))
+})

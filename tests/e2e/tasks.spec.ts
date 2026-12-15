@@ -281,6 +281,20 @@ test("A clicked task opens in the right panel, and its view switches to a pop-up
   await popup.getByRole("button", { name: "Close task" }).click()
   await expect(popup).toHaveCount(0)
 
+  // (a, e) In the list, a row opens the pop-up too; a click outside closes it and
+  // the list stays as it was.
+  await window.getByRole("button", { name: "List view" }).click()
+  await window
+    .getByTestId("task-row")
+    .filter({ hasText: "Parse human Markdown" })
+    .getByRole("button", { name: /^Parse human Markdown/ })
+    .click()
+  await expect(popup.getByLabel("Title")).toHaveValue("Parse human Markdown")
+  await window.mouse.click(8, 8)
+  await expect(popup).toHaveCount(0)
+  await expect(window.getByTestId("task-row")).toHaveCount(2)
+  await window.getByRole("button", { name: "Kanban view" }).click()
+
   // (d) Settings > Tasks shows the same choice, and changing it there is used next.
   await window.getByTestId("nav-settings").click()
   await window.getByTestId("settings-nav-tasks").click()

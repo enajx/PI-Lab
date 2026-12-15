@@ -165,6 +165,8 @@ test("the view's button saves the pop-up choice, and with it set the task opens 
   const popup = await screen.findByTestId("todo-popup")
   expect(within(popup).getByTestId("todo-view")).toBeTruthy()
   expect(screen.queryByTestId("panel-tab-todo")).toBeNull()
+  // The panel shows Sessions again.
+  expect(screen.getByTestId("panel-tab-sessions").getAttribute("aria-selected")).toBe("true")
   expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
 
   // Escape in the title field is the field's own (it puts the saved title back).
@@ -173,6 +175,120 @@ test("the view's button saves the pop-up choice, and with it set the task opens 
   fireEvent.keyDown(popup, { key: "Escape" })
   expect(screen.queryByTestId("todo-popup")).toBeNull()
   expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
+})
+
+/** A second task in the same file, after "Sweep learning rates". */
+const OTHER = task({
+  key: "p1:TODO.md:source:70",
+  title: "Plot loss curves",
+  source: { start: 70, end: 100, line: 5 },
+})
+
+/** settings.get and settings.updateEditor handlers around a saved `taskViewMode`. */
+function viewModeHandlers(initial: "panel" | "popup") {
+  let mode = initial
+  const updateEditor = vi.fn((input: unknown) => {
+    const patch = input as { taskViewMode?: "panel" | "popup" }
+    if (patch.taskViewMode) mode = patch.taskViewMode
+    return {}
+  })
+  return {
+    updateEditor,
+    handlers: {
+      "settings.get": () => ({
+        editor: { ...DEFAULT_EDITOR_SETTINGS, taskViewMode: mode },
+        agents: { defaultAgentId: "claude-code" },
+      }),
+      "settings.updateEditor": updateEditor,
+    },
+  }
+}
+
+test("a list row opens the task as the panel's tab, and another task shows in the same tab", async () => {
+  renderTasks(task({}), {
+    "science.tasks.list": () => ({ tasks: [task({}), OTHER], sources: [SOURCE] }),
+  })
+  fireEvent.click(await screen.findByRole("button", { name: "List view" }))
+  const rowButton = (title: string) =>
+    within(
+      screen
+        .getAllByTestId("task-row")
+        .find((row) => row.textContent?.includes(title)) as HTMLElement,
+    ).getByRole("button", { name: new RegExp(`^${title}`) })
+  fireEvent.click(rowButton("Sweep learning rates"))
+  const panelTodo = await screen.findByTestId("panel-todo")
+  expect((within(panelTodo).getByLabelText("Title") as HTMLInputElement).value).toBe(
+    "Sweep learning rates",
+  )
+  expect(screen.getAllByTestId("task-row")).toHaveLength(2)
+
+  fireEvent.click(rowButton("Plot loss curves"))
+  await waitFor(() =>
+    expect(
+      (within(screen.getByTestId("panel-todo")).getByLabelText("Title") as HTMLInputElement).value,
+    ).toBe("Plot loss curves"),
+  )
+  expect(screen.getAllByTestId("todo-view")).toHaveLength(1)
+  expect(screen.getAllByTestId("panel-tab-todo")).toHaveLength(1)
+  expect(screen.getByTestId("panel-tab-todo").textContent).toBe("Plot loss curves")
+})
+
+test("the pop-up closes on ✕ and on a click outside, the choice is kept, and its button moves the task back to the panel", async () => {
+  const { updateEditor, handlers } = viewModeHandlers("popup")
+  renderTasks(task({}), handlers)
+  await openTask()
+  const popup = await screen.findByTestId("todo-popup")
+  expect(screen.queryByTestId("panel-todo")).toBeNull()
+
+  // A click outside the pop-up closes it.
+  fireEvent.mouseDown(popup.parentElement as HTMLElement)
+  expect(screen.queryByTestId("todo-popup")).toBeNull()
+  expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
+
+  // ✕ closes it too; the next task opens in a pop-up again.
+  await openTask()
+  fireEvent.click(
+    within(screen.getByTestId("todo-popup")).getByRole("button", { name: "Close task" }),
+  )
+  expect(screen.queryByTestId("todo-popup")).toBeNull()
+
+  // The pop-up's button moves the task to the panel and saves the choice.
+  await openTask()
+  fireEvent.click(
+    within(screen.getByTestId("todo-popup")).getByRole("button", { name: "Open in side panel" }),
+  )
+  await waitFor(() => expect(updateEditor).toHaveBeenCalledWith({ taskViewMode: "panel" }))
+  const panelTodo = await screen.findByTestId("panel-todo")
+  expect(within(panelTodo).getByTestId("todo-view")).toBeTruthy()
+  expect(screen.queryByTestId("todo-popup")).toBeNull()
+})
+
+test("Escape leaves the pop-up open while the Build menu or the delete dialog is open", async () => {
+  const child = task({
+    key: "p1:TODO.md:source:70",
+    title: "Plot loss curves",
+    parentKey: "p1:TODO.md:source:20",
+    source: { start: 70, end: 100, line: 5 },
+  })
+  const { handlers } = viewModeHandlers("popup")
+  renderTasks(task({}), {
+    ...handlers,
+    "science.tasks.list": () => ({ tasks: [task({}), child], sources: [SOURCE] }),
+  })
+  await openTask()
+  const popup = await screen.findByTestId("todo-popup")
+
+  const build = within(popup).getByRole("button", { name: "Build" })
+  fireEvent.click(build)
+  fireEvent.keyDown(build, { key: "Escape" })
+  expect(screen.getByTestId("todo-popup")).toBeTruthy()
+
+  const remove = within(popup).getByRole("button", { name: "Delete" })
+  fireEvent.click(remove)
+  await screen.findByTestId("delete-task-dialog")
+  fireEvent.keyDown(remove, { key: "Escape" })
+  expect(screen.queryByTestId("delete-task-dialog")).toBeNull()
+  expect(screen.getByTestId("todo-popup")).toBeTruthy()
 })
 
 test("editing the title writes only the title to the TODO Markdown", async () => {
