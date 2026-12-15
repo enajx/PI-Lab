@@ -472,6 +472,66 @@ for (const mode of ["panel", "popup"] as const) {
   })
 }
 
+test("Agent on a card shows the session in Tasks with the task in the right panel, and switches to the project view and back", async () => {
+  test.setTimeout(120_000)
+  const window = await app.firstWindow()
+  await openTasks(window)
+  const frame = window
+    .locator('[data-testid^="task-card-frame-"]')
+    .filter({ hasText: "Parse human Markdown" })
+  await frame.hover()
+  await frame.getByRole("button", { name: "Agent" }).click()
+  // The test-mode agent that keeps printing, so no real agent CLI starts.
+  await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
+  await window.getByLabel("Main checkout").check()
+  await window.getByRole("button", { name: "Start" }).click()
+
+  // The session fills the central area; the task's view is in the right panel.
+  const central = window.getByTestId("tasks-agent-session")
+  await expect(central).toBeVisible({ timeout: 30_000 })
+  await expect(central).toContainText("Parse human Markdown")
+  await expect(central.getByTestId("terminal")).toContainText("AGENT-ACTIVE", { timeout: 30_000 })
+  await expect(window.getByTestId("tasks-board")).toBeHidden()
+  await expect(window.getByTestId("panel-todo").getByTestId("todo-view")).toBeVisible()
+  await expect(window.getByTestId("todo-view").getByLabel("Title")).toHaveValue(
+    "Parse human Markdown",
+  )
+  await expect
+    .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
+    .toMatch(/- \[~\] Parse human Markdown #id\/\w+ #status\/wip #owner\/test-activity\n/)
+
+  // To the project view: the same session in its tab, which leads back to Tasks.
+  await central.getByRole("button", { name: "Open in project view" }).click()
+  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
+  await expect(
+    window.getByTestId("central-tab-select").filter({ hasText: "Parse human Markdown" }),
+  ).toBeVisible({ timeout: 30_000 })
+  const projectSession = window.locator('[data-testid="central-session"]:visible')
+  await expect(projectSession.getByTestId("terminal")).toContainText("AGENT-ACTIVE")
+  await projectSession.getByTestId("session-show-in-tasks").click()
+  await expect(window.getByTestId("tasks-agent-session")).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("tasks-agent-session")).toContainText("Parse human Markdown")
+  await expect(window.getByTestId("panel-todo").getByTestId("todo-view")).toBeVisible()
+
+  // Back to the board: the card shows the running agent; its mark opens the session again.
+  await window.getByRole("button", { name: "Back to tasks" }).click()
+  await expect(window.getByTestId("tasks-heading-board")).toBeVisible()
+  const running = window
+    .locator('[data-testid^="task-card-frame-"]')
+    .filter({ hasText: "Parse human Markdown" })
+    .getByTestId("task-agent-running")
+  await expect(running).toBeVisible({ timeout: 30_000 })
+  await expect(running).toHaveAttribute("data-state", "working")
+  await expect(
+    window
+      .locator('[data-testid^="task-card-frame-"]')
+      .filter({ hasText: "Run benchmark" })
+      .getByTestId("task-agent-running"),
+  ).toHaveCount(0)
+  await running.click()
+  await expect(window.getByTestId("tasks-agent-session")).toBeVisible()
+})
+
 test("When Build fails to start, the task's status and owner are put back and the error shows", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })

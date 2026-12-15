@@ -25,6 +25,7 @@ function TasksRoute() {
         key={search.machineId ?? "local"}
         initialProjectId={search.projectId}
         focusSession={focusSessionFromSearch(search)}
+        initialTaskSessionId={search.taskSessionId}
       />
     </MachineScope>
   )

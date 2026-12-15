@@ -27,6 +27,8 @@ export interface SessionViewSearch {
   sessionId?: string
   agentId?: string
   agentLabel?: string
+  /** Tasks: a task's agent session to show in the central area. */
+  taskSessionId?: string
 }
 
 /** Read a Tasks or Analysis address's search values, dropping empty and non-string ones. */
@@ -38,6 +40,7 @@ export function validateSessionViewSearch(search: Record<string, unknown>): Sess
     sessionId: searchText(search.sessionId),
     agentId: searchText(search.agentId),
     agentLabel: searchText(search.agentLabel),
+    taskSessionId: searchText(search.taskSessionId),
   }
 }
 

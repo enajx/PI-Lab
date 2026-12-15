@@ -3,7 +3,12 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import type { ComponentProps } from "react"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { setInterfaceLanguage } from "../../../../../i18n/language"
-import { type TaskRecord, type TaskSource, TasksWorkspace } from "./TasksWorkspace"
+import {
+  type TaskRecord,
+  type TaskSessionInfo,
+  type TaskSource,
+  TasksWorkspace,
+} from "./TasksWorkspace"
 
 const sources: TaskSource[] = [
   {
@@ -99,6 +104,9 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     priorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
     onMove: vi.fn(async () => {}),
     onRun: vi.fn(async () => {}),
+    taskSessions: [],
+    onAgent: vi.fn(async () => {}),
+    onShowSession: vi.fn(),
     toolbarEnd: null,
     ...overrides,
   }
@@ -106,8 +114,68 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
   return { props, ...rendered }
 }
 
+/** A session started for a task, as `sessions.taskSessions` lists it. */
+function taskSession(overrides: Partial<TaskSessionInfo>): TaskSessionInfo {
+  return {
+    sessionId: "s1",
+    projectId: "p1",
+    workspaceId: "w1",
+    agentId: "codex",
+    taskRelPath: "TODO.md",
+    taskId: "t1",
+    baseCommit: null,
+    live: true,
+    state: "working",
+    waitingReason: null,
+    createdAt: 1,
+    ...overrides,
+  }
+}
+
 describe("TasksWorkspace", () => {
   afterEach(() => setInterfaceLanguage("en"))
+
+  test("a card's Agent button starts the chosen agent on that task, in the chosen place", async () => {
+    const onAgent = vi.fn(async () => {})
+    renderWorkspace({ onAgent })
+    const card = screen.getByTestId("task-card-frame-one")
+    fireEvent.click(within(card).getByRole("button", { name: "Agent" }))
+    fireEvent.change(screen.getByLabelText("Agent to start"), { target: { value: "claude-code" } })
+    fireEvent.click(screen.getByLabelText("New git worktree"))
+    fireEvent.click(screen.getByRole("button", { name: "Start" }))
+    await waitFor(() => expect(onAgent).toHaveBeenCalledTimes(1))
+    expect(onAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "one" }),
+      "claude-code",
+      "worktree",
+    )
+  })
+
+  test("a card with a running agent session shows a quiet animation that opens the session", () => {
+    const onShowSession = vi.fn()
+    const working = taskSession({ taskId: "t1" })
+    renderWorkspace({
+      tasks: [
+        task({ key: "one", id: "t1", title: "Build parser" }),
+        task({ key: "gone", id: "t2", title: "Old work", source: { start: 60, end: 90, line: 8 } }),
+      ],
+      taskSessions: [
+        working,
+        taskSession({ sessionId: "s2", taskId: "t2", live: false, state: "exited" }),
+      ],
+      onShowSession,
+    })
+    const running = within(screen.getByTestId("task-card-frame-one")).getByTestId(
+      "task-agent-running",
+    )
+    expect(running.getAttribute("data-state")).toBe("working")
+    expect(running.querySelector(".animate-pulse")).toBeTruthy()
+    expect(
+      within(screen.getByTestId("task-card-frame-gone")).queryByTestId("task-agent-running"),
+    ).toBeNull()
+    fireEvent.click(running)
+    expect(onShowSession).toHaveBeenCalledWith(expect.objectContaining({ key: "one" }), working)
+  })
 
   test("shows task controls in the selected interface language", () => {
     setInterfaceLanguage("es")

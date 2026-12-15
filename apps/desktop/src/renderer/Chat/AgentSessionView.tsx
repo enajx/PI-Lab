@@ -1,6 +1,6 @@
 import { cn } from "@pi-lab/ui"
 import { MessageSquare, TerminalSquare } from "lucide-react"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 import { useTranslate } from "../i18n/language"
 import { readSessionView, writeSessionView } from "../preferences/preferences"
 import { Terminal } from "../Terminal"
@@ -12,6 +12,8 @@ interface AgentSessionViewProps {
   client: PiLabTrpcClient
   sessionId: string
   visible: boolean
+  /** Buttons at the left of the bar above the session (e.g. Show in Tasks), or null. */
+  actions: ReactNode
 }
 
 /**
@@ -19,7 +21,7 @@ interface AgentSessionViewProps {
  * view of the same session. The terminal stays mounted while the chat shows
  * (it only stops receiving output), so switching back shows the live session.
  */
-export function AgentSessionView({ client, sessionId, visible }: AgentSessionViewProps) {
+export function AgentSessionView({ client, sessionId, visible, actions }: AgentSessionViewProps) {
   const t = useTranslate()
   const chatAvailable = useServerCapability("chat-view")
   const [view, setView] = useState(() => readSessionView(sessionId))
@@ -30,22 +32,27 @@ export function AgentSessionView({ client, sessionId, visible }: AgentSessionVie
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {chatAvailable ? (
+      {chatAvailable || actions ? (
         <div className="flex h-7 shrink-0 items-center justify-end gap-0.5 border-border border-b px-2">
-          <ViewButton
-            testId="session-view-terminal"
-            active={shown === "terminal"}
-            onClick={() => choose("terminal")}
-            label={t("Terminal")}
-            icon={<TerminalSquare className="size-3.5" />}
-          />
-          <ViewButton
-            testId="session-view-chat"
-            active={shown === "chat"}
-            onClick={() => choose("chat")}
-            label={t("Chat")}
-            icon={<MessageSquare className="size-3.5" />}
-          />
+          <div className="flex min-w-0 flex-1 items-center">{actions}</div>
+          {chatAvailable ? (
+            <>
+              <ViewButton
+                testId="session-view-terminal"
+                active={shown === "terminal"}
+                onClick={() => choose("terminal")}
+                label={t("Terminal")}
+                icon={<TerminalSquare className="size-3.5" />}
+              />
+              <ViewButton
+                testId="session-view-chat"
+                active={shown === "chat"}
+                onClick={() => choose("chat")}
+                label={t("Chat")}
+                icon={<MessageSquare className="size-3.5" />}
+              />
+            </>
+          ) : null}
         </div>
       ) : null}
       {/* The terminal stays laid out under the chat (unseen), so the PTY keeps the pane's size. */}

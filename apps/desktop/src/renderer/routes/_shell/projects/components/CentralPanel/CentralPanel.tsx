@@ -19,6 +19,7 @@ import {
 } from "lucide-react"
 import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AgentSessionView } from "../../../../../Chat/AgentSessionView"
+import { ShowInTasksButton } from "../../../../../Chat/ShowInTasksButton"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
 import { ShellKeyStartNotice } from "../../../../../components/ShellKeyWarning/ShellKeyWarning"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
@@ -421,6 +422,7 @@ export function CentralPanel({
                 client={client}
                 sessionId={session.sessionId}
                 visible={visible}
+                actions={<ShowInTasksButton sessionId={session.sessionId} />}
               />
             ) : (
               <Terminal

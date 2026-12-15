@@ -7,7 +7,7 @@ import {
 import { Button, cn, Input } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import {
-  ChevronDown,
+  Bot,
   CornerDownRight,
   File,
   FileText,
@@ -22,12 +22,12 @@ import {
   X,
 } from "lucide-react"
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react"
-import { createPortal } from "react-dom"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { KEEPS_ESCAPE, OPEN_OVERLAY } from "../../../../../shortcuts/keyGuards"
 import { useTRPC } from "../../../../../trpc/react"
+import { AgentMenu, type BuildPlace } from "./AgentMenu"
 import type { AgentChoice, TaskDraft, TaskRecord, TaskSource, TaskStatus } from "./TasksWorkspace"
 import { Activity, SubTasks } from "./TodoSections"
 import {
@@ -40,8 +40,7 @@ import {
   taskPriorityLevel,
 } from "./taskMeta"
 
-/** Where a Build agent works: the main checkout or a new git worktree. */
-export type BuildPlace = "main" | "worktree"
+export type { BuildPlace }
 
 const STATUS_CHOICES: Array<{ value: TaskStatus; label: string }> = [
   { value: "backlog", label: "Backlog" },
@@ -71,8 +70,11 @@ interface TodoViewProps {
   error: string | null
   /** Where the view is shown: a tab in the Tasks right panel, or a pop-up. */
   mode: TaskViewMode
-  /** Show the view in the other place (pop-up ↔ right panel). */
-  onSwitchMode: () => void
+  /**
+   * Show the view in the other place (pop-up ↔ right panel), or null when it must
+   * stay where it is (next to an agent session in the central area).
+   */
+  onSwitchMode: (() => void) | null
   onClose: () => void
   /** Write only the given fields of the task. */
   onUpdate: (task: TaskRecord, patch: TaskPatch) => Promise<void>
@@ -81,6 +83,8 @@ interface TodoViewProps {
   /** Pick a file, copy it into the attachments folder and link it in the details. */
   onAttachFile: (task: TaskRecord) => Promise<void>
   onBuild: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
+  /** Start an agent on the task and show its session in the Tasks view. */
+  onAgent: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
   /** The task's sub-tasks, in file order (none for a sub-task). */
   subTasks: TaskRecord[]
   /** The parent of a sub-task, or null. */
@@ -118,6 +122,7 @@ export function TodoView({
   onDelete,
   onAttachFile,
   onBuild,
+  onAgent,
   subTasks,
   parent,
   onOpenTask,
@@ -146,11 +151,33 @@ export function TodoView({
           </span>
           {/* Narrow, Build and Delete go to a second line so the icons stay in view. */}
           <div className="order-3 flex basis-full items-center gap-1 @2xl:order-2 @2xl:basis-auto">
-            <BuildMenu
+            <AgentMenu
+              label={t("Agent")}
+              selectLabel={t("Agent to start")}
+              icon={<Bot className="size-4" />}
+              help={t(
+                "Start an agent on this task and follow its session here in Tasks, with this task in the right panel. The task is marked WIP and assigned to the agent.",
+              )}
+              trigger="button"
               agents={agents}
               defaultAgentId={defaultAgentId}
               busy={busy}
-              onBuild={(agentId, place) => onBuild(task, agentId, place)}
+              onStart={(agentId, place) => onAgent(task, agentId, place)}
+              onError={report}
+            />
+            <AgentMenu
+              label={t("Build")}
+              selectLabel={t("Build agent")}
+              icon={<Hammer className="size-4" />}
+              help={t(
+                "Start an agent on this task in the main checkout or a new git worktree. The task is marked WIP and assigned to the agent.",
+              )}
+              trigger="button"
+              agents={agents}
+              defaultAgentId={defaultAgentId}
+              busy={busy}
+              onStart={(agentId, place) => onBuild(task, agentId, place)}
+              onError={report}
             />
             <Button
               variant="ghost"
@@ -165,19 +192,21 @@ export function TodoView({
             </Button>
           </div>
           <div className="order-2 flex items-center @2xl:order-3">
-            <IconButton
-              label={mode === "panel" ? t("Open as pop-up") : t("Open in side panel")}
-              help={t(
-                "Show tasks in a pop-up or in the right panel. Settings > Tasks has the same choice.",
-              )}
-              onClick={onSwitchMode}
-            >
-              {mode === "panel" ? (
-                <PictureInPicture2 className="size-4" aria-hidden />
-              ) : (
-                <PanelRight className="size-4" aria-hidden />
-              )}
-            </IconButton>
+            {onSwitchMode ? (
+              <IconButton
+                label={mode === "panel" ? t("Open as pop-up") : t("Open in side panel")}
+                help={t(
+                  "Show tasks in a pop-up or in the right panel. Settings > Tasks has the same choice.",
+                )}
+                onClick={onSwitchMode}
+              >
+                {mode === "panel" ? (
+                  <PictureInPicture2 className="size-4" aria-hidden />
+                ) : (
+                  <PanelRight className="size-4" aria-hidden />
+                )}
+              </IconButton>
+            ) : null}
             <IconButton
               label={t("Close task")}
               help={t("Close this task and go back to the list or board")}
@@ -988,116 +1017,3 @@ function BranchLine({
 function MissingNote({ text }: { text: string }) {
   return <span className="text-amber-600 dark:text-amber-400">{text}</span>
 }
-
-/** The Build button: choose an agent and where it works, then start it on this task. */
-function BuildMenu({
-  agents,
-  defaultAgentId,
-  busy,
-  onBuild,
-}: {
-  agents: AgentChoice[]
-  defaultAgentId: string
-  busy: boolean
-  onBuild: (agentId: string, place: BuildPlace) => Promise<void>
-}) {
-  const t = useTranslate()
-  const report = useContext(ReportFailure)
-  const [open, setOpen] = useState(false)
-  const [chosenAgentId, setAgentId] = useState<string | null>(null)
-  const [place, setPlace] = useState<BuildPlace>("main")
-  const rootRef = useRef<HTMLDivElement | null>(null)
-  const menuRef = useRef<HTMLDivElement | null>(null)
-  usePopupDismiss(open, [rootRef, menuRef], () => setOpen(false))
-  // The menu is drawn over everything at the button's place (a narrow panel would
-  // cut it off), right-aligned to the button and kept inside the window.
-  const [menuPlace, setMenuPlace] = useState<{ top: number; left: number } | null>(null)
-  const toggle = () => {
-    const rect = rootRef.current?.getBoundingClientRect()
-    if (!open && rect) {
-      setMenuPlace({ top: rect.bottom + 4, left: Math.max(8, rect.right - BUILD_MENU_WIDTH) })
-    }
-    setOpen((current) => !current)
-  }
-  const agentId =
-    chosenAgentId ??
-    (agents.some((agent) => agent.id === defaultAgentId) ? defaultAgentId : (agents[0]?.id ?? ""))
-  const places: Array<{ value: BuildPlace; label: string }> = [
-    { value: "main", label: t("Main checkout") },
-    { value: "worktree", label: t("New git worktree") },
-  ]
-  return (
-    <div ref={rootRef} className="relative">
-      <Button
-        size="sm"
-        className="h-8 gap-1.5"
-        aria-label={t("Build")}
-        data-feature-help={t(
-          "Start an agent on this task in the main checkout or a new git worktree. The task is marked WIP and assigned to the agent.",
-        )}
-        aria-expanded={open}
-        disabled={busy || agents.length === 0}
-        onClick={toggle}
-      >
-        <Hammer className="size-4" />
-        {t("Build")}
-        <ChevronDown className="size-3.5" />
-      </Button>
-      {open && menuPlace
-        ? createPortal(
-            <div
-              ref={menuRef}
-              style={{ top: menuPlace.top, left: menuPlace.left, width: BUILD_MENU_WIDTH }}
-              className="fixed z-[60] flex flex-col gap-3 rounded-md border border-border bg-popover p-3 shadow-lg"
-            >
-              <label className="flex flex-col gap-1.5 text-xs">
-                <span className="font-medium">{t("Agent")}</span>
-                <select
-                  aria-label={t("Build agent")}
-                  value={agentId}
-                  onChange={(event) => setAgentId(event.target.value)}
-                  className={SELECT}
-                >
-                  {agents.map((agent) => (
-                    <option key={agent.id} value={agent.id}>
-                      {agent.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <fieldset className="flex flex-col gap-1.5 text-xs">
-                <legend className="mb-1.5 font-medium">{t("Where the agent works")}</legend>
-                {places.map((choice) => (
-                  <label key={choice.value} className="flex items-center gap-2">
-                    <input
-                      type="radio"
-                      name="todo-build-place"
-                      aria-label={choice.label}
-                      checked={place === choice.value}
-                      onChange={() => setPlace(choice.value)}
-                    />
-                    {choice.label}
-                  </label>
-                ))}
-              </fieldset>
-              <Button
-                size="sm"
-                disabled={busy || !agentId}
-                onClick={() =>
-                  void onBuild(agentId, place)
-                    .then(() => setOpen(false))
-                    .catch(report)
-                }
-              >
-                {t("Start")}
-              </Button>
-            </div>,
-            document.body,
-          )
-        : null}
-    </div>
-  )
-}
-
-/** Width of the Build menu in px (w-72). */
-const BUILD_MENU_WIDTH = 288

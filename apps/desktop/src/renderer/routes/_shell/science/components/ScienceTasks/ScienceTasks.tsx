@@ -37,10 +37,12 @@ import {
 import { PANEL_DRAWN_MIN_WIDTH, TASKS_BOARD_MIN_WIDTH } from "../ScienceSessionPanel/panelFit"
 import { ScienceTabShell } from "../ScienceTabShell"
 import { DeleteTaskDialog } from "./DeleteTaskDialog"
+import { TaskSessionCard } from "./TaskSessionCard"
 import {
   type TaskDraft,
   type TaskMoveTarget,
   type TaskRecord,
+  type TaskSessionInfo,
   TasksWorkspace,
 } from "./TasksWorkspace"
 import { type BuildPlace, type TaskPatch, TodoPopup, TodoView } from "./TodoView"
@@ -51,6 +53,16 @@ const TODO_TAB_ID = "todo"
 
 function selectorFor(task: TaskRecord): { id: string } | { sourceStart: number } {
   return task.id ? { id: task.id } : { sourceStart: task.source.start }
+}
+
+/** An agent session shown in the Tasks central area, with the task it works on. */
+interface CentralSession {
+  projectId: string
+  sessionId: string
+  agentId: string
+  workspaceId: string | null
+  /** The task the session works on (its TODO view shows in the right panel). */
+  task: TaskLocator
 }
 
 /** How the open TODO view finds its task again after the list is read anew. */
@@ -118,10 +130,13 @@ function selectsLocated(
 export function ScienceTasks({
   initialProjectId,
   focusSession,
+  initialTaskSessionId,
 }: {
   initialProjectId?: string
   /** An agent session of the initial project to open and focus in the session panel, or null. */
   focusSession: FocusSessionRequest | null
+  /** A task's agent session to show in the central area (from the project view), or undefined. */
+  initialTaskSessionId?: string
 }) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -154,7 +169,7 @@ export function ScienceTasks({
   const settings = useQuery(trpc.settings.get.queryOptions())
   const priorityFormat = settings.data?.editor.taskPriorityFormat ?? DEFAULT_TASK_PRIORITY_FORMAT
   // Where a clicked task opens (Settings > Tasks, or the TODO view's own button).
-  const viewMode: TaskViewMode = settings.data?.editor.taskViewMode ?? "panel"
+  const savedViewMode: TaskViewMode = settings.data?.editor.taskViewMode ?? "panel"
   const confirmSubtaskDelete =
     settings.data?.editor.confirmSubtaskDelete ?? DEFAULT_EDITOR_SETTINGS.confirmSubtaskDelete
   const homeDir = useQuery(trpc.system.homeDir.queryOptions())
@@ -162,6 +177,13 @@ export function ScienceTasks({
   const client = useTRPCClient()
   // The task shown in the TODO view, or null for the list or board.
   const [openTask, setOpenTask] = useState<TaskLocator | null>(null)
+  // The agent session shown in the central area instead of the board, or null.
+  const [centralSession, setCentralSession] = useState<CentralSession | null>(null)
+  const taskSessionsQuery = useQuery({
+    ...trpc.sessions.taskSessions.queryOptions(undefined, { staleTime: 0 }),
+    refetchInterval: 2_000,
+  })
+  const taskSessions: TaskSessionInfo[] = taskSessionsQuery.data ?? []
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: trpc.science.tasks.list.queryKey() })
@@ -215,6 +237,8 @@ export function ScienceTasks({
   const panel = row.panel
   const [shortcutError, setShortcutError] = useState<string | null>(null)
 
+  // While an agent session fills the central area, the task's view is in the right panel.
+  const viewMode: TaskViewMode = centralSession ? "panel" : savedViewMode
   const tasks = (listing.data?.tasks ?? []) as TaskRecord[]
   const sources = listing.data?.sources ?? []
   const wanted = initialProjectId ?? savedProjectId
@@ -400,8 +424,8 @@ export function ScienceTasks({
     )
   }
 
-  /** Start an agent on a task and open its session in the project workspace. */
-  const launch = async (
+  /** Start an agent on a task; a task with an id is recorded with the session. */
+  const startOn = async (
     task: TaskRecord,
     agentId: string,
     prompt: string,
@@ -414,7 +438,19 @@ export function ScienceTasks({
       agentId,
       prompt,
       workspaceMode,
+      ...(task.id ? { task: { relPath: task.relPath, id: task.id } } : {}),
     })
+    await queryClient.invalidateQueries({ queryKey: trpc.sessions.taskSessions.queryKey() })
+    return result
+  }
+
+  /** Open a started task session as a new tab in the project workspace. */
+  const openInProject = async (
+    task: TaskRecord,
+    agentId: string,
+    workspaceMode: "main" | "worktree",
+    result: { sessionId: string; kind: "branch" | "worktree" },
+  ) => {
     setPendingTaskSession(task.projectId, {
       kind: "agent",
       sessionId: result.sessionId,
@@ -427,16 +463,18 @@ export function ScienceTasks({
 
   const run = async (task: TaskRecord, agentId: string, prompt: string) => {
     if (!task.id) await updateFields(task, {})
-    await launch(task, agentId, prompt, "main")
+    const result = await startOn(task, agentId, prompt, "main")
+    await openInProject(task, agentId, "main", result)
   }
 
   /**
-   * Build from the TODO view: mark the task WIP and assign it to the agent, then
-   * start the agent with the task prompt. In a new worktree the prompt gives the
-   * full path of the main checkout's TODO file. When the agent fails to start,
-   * the task's status and owner are put back and the start error is thrown.
+   * Mark the task WIP and assign it to the agent, then start the agent with the
+   * task prompt; the session records the task. In a new worktree the prompt
+   * gives the full path of the main checkout's TODO file. When the agent fails
+   * to start, the task's status and owner are put back and the start error is
+   * thrown.
    */
-  const build = async (task: TaskRecord, agentId: string, place: BuildPlace) => {
+  const markAndStart = async (task: TaskRecord, agentId: string, place: BuildPlace) => {
     const todoPath = sourceFor(task.projectId, task.relPath)?.path ?? null
     if (place !== "main" && !todoPath) throw new Error(`No TODO file path for ${task.projectName}`)
     const marked = await writeFromView(task, (current) =>
@@ -451,24 +489,96 @@ export function ScienceTasks({
     )
     const built = marked.task as TaskRecord
     const prompt = taskPrompt(built, place === "main" ? null : todoPath)
-    await launch(built, agentId, prompt, place).catch(async (startError: unknown) => {
-      const message = startError instanceof Error ? startError.message : String(startError)
-      await writeFromView(built, (current) =>
-        updateTask.mutateAsync({
-          projectId: current.projectId,
-          relPath: current.relPath,
-          expectedRevision: current.revision,
-          selector: selectorFor(current),
-          status: task.status,
-          owner: task.owner,
-        }),
-      ).catch((undoError: unknown) => {
-        const undo = undoError instanceof Error ? undoError.message : String(undoError)
-        throw new Error(`${message} The task stays marked WIP for ${agentId}: ${undo}`)
-      })
-      throw startError
+    const result = await startOn(built, agentId, prompt, place).catch(
+      async (startError: unknown) => {
+        const message = startError instanceof Error ? startError.message : String(startError)
+        await writeFromView(built, (current) =>
+          updateTask.mutateAsync({
+            projectId: current.projectId,
+            relPath: current.relPath,
+            expectedRevision: current.revision,
+            selector: selectorFor(current),
+            status: task.status,
+            owner: task.owner,
+          }),
+        ).catch((undoError: unknown) => {
+          const undo = undoError instanceof Error ? undoError.message : String(undoError)
+          throw new Error(`${message} The task stays marked WIP for ${agentId}: ${undo}`)
+        })
+        throw startError
+      },
+    )
+    return { built, result }
+  }
+
+  /** Build from the TODO view: start an agent on the task and open its session in the project workspace. */
+  const build = async (task: TaskRecord, agentId: string, place: BuildPlace) => {
+    const { built, result } = await markAndStart(task, agentId, place)
+    await openInProject(built, agentId, place, result)
+  }
+
+  /**
+   * Agent (TODO view or card): start an agent on the task like Build, then show
+   * its session in the central area and the task's view in the right panel.
+   */
+  const agentHere = async (task: TaskRecord, agentId: string, place: BuildPlace) => {
+    const { built, result } = await markAndStart(task, agentId, place)
+    showSession(built, {
+      projectId: built.projectId,
+      sessionId: result.sessionId,
+      agentId,
+      workspaceId: result.workspaceId,
     })
   }
+
+  /** Show a task's agent session in the central area and the task in the right panel. */
+  const showSession = (
+    task: TaskRecord,
+    session: Pick<TaskSessionInfo, "projectId" | "sessionId" | "agentId" | "workspaceId">,
+  ) => {
+    const locator = locatorOf(task)
+    setCentralSession({ ...session, task: locator })
+    openTodo(locator)
+  }
+
+  /** Open the central session's tab in the project view (the same session). */
+  const showInProject = (session: CentralSession, label: string) => {
+    if (!session.workspaceId) {
+      setShortcutError(t("This agent session has no workspace to open in the project view."))
+      return
+    }
+    void navigate({
+      ...projectRoute(machineId, session.projectId),
+      search: {
+        notificationId: `task-session-${Date.now()}`,
+        notificationKind: "agent",
+        notificationSessionId: session.sessionId,
+        notificationWorkspaceId: session.workspaceId,
+        notificationAgentId: session.agentId,
+        notificationLabel: label,
+      },
+    })
+  }
+
+  // A task session asked for in the address (from the project view's "Show in Tasks").
+  const handledTaskSession = useRef<string | null>(null)
+  useEffect(() => {
+    if (!initialTaskSessionId || handledTaskSession.current === initialTaskSessionId) return
+    const session = taskSessions.find((entry) => entry.sessionId === initialTaskSessionId)
+    if (!session || listing.data === undefined) return
+    handledTaskSession.current = initialTaskSessionId
+    const task = (listing.data.tasks as TaskRecord[]).find(
+      (entry) =>
+        entry.projectId === session.projectId &&
+        entry.relPath === session.taskRelPath &&
+        entry.id === session.taskId,
+    )
+    if (!task) {
+      setShortcutError(t("The task of this agent session is no longer in the TODO file."))
+      return
+    }
+    showSession(task, session)
+  })
 
   /** Pick a file and attach it to the task (copied into the attachments folder and linked). */
   const attach = async (task: TaskRecord) => {
@@ -555,7 +665,7 @@ export function ScienceTasks({
       busy={busy}
       error={error}
       mode={viewMode}
-      onSwitchMode={switchViewMode}
+      onSwitchMode={centralSession ? null : switchViewMode}
       onClose={closeTodo}
       onUpdate={updateFields}
       onMoveToHeading={moveToHeading}
@@ -565,6 +675,7 @@ export function ScienceTasks({
       }}
       onAttachFile={attach}
       onBuild={build}
+      onAgent={agentHere}
       subTasks={shownSubTasks}
       parent={shownParent}
       onOpenTask={(task) => openTodo(locatorOf(task))}
@@ -642,9 +753,34 @@ export function ScienceTasks({
     >
       {/* The board and the right panel are separate rounded cards, 12px apart. */}
       <div ref={row.rowRef} className="flex min-h-0 flex-1 gap-3 overflow-hidden">
+        {centralSession ? (
+          <TaskSessionCard
+            key={centralSession.sessionId}
+            sessionId={centralSession.sessionId}
+            title={
+              (findTask(tasks, centralSession.task) ?? null)?.title ?? centralSession.task.title
+            }
+            agentLabel={
+              agents.data?.find((agent) => agent.id === centralSession.agentId)?.label ??
+              centralSession.agentId
+            }
+            onShowInProject={() =>
+              showInProject(
+                centralSession,
+                findTask(tasks, centralSession.task)?.title ?? centralSession.task.title,
+              )
+            }
+            onClose={() => setCentralSession(null)}
+          />
+        ) : null}
         <div
           data-testid="tasks-board"
-          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
+          hidden={centralSession !== null}
+          className={
+            centralSession
+              ? "hidden"
+              : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
+          }
         >
           {listing.isLoading ? (
             <div className="grid min-h-0 flex-1 place-items-center text-muted-foreground text-sm">
@@ -691,6 +827,9 @@ export function ScienceTasks({
                 onOpen={(task) => openTodo(locatorOf(task))}
                 onMove={move}
                 onRun={run}
+                taskSessions={taskSessions}
+                onAgent={agentHere}
+                onShowSession={showSession}
                 toolbarEnd={null}
               />
             </>
