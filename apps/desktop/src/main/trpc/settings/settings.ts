@@ -17,7 +17,11 @@ import {
   type Settings,
   settings,
 } from "@pi-lab/local-db"
-import { ANALYSIS_FORMATS, PROJECT_CARD_BUTTONS } from "@pi-lab/local-db/editor-settings"
+import {
+  ANALYSIS_FORMATS,
+  PROJECT_CARD_BUTTONS,
+  REVIEW_APPROVERS,
+} from "@pi-lab/local-db/editor-settings"
 import { AGENT_EFFORT_LEVELS } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
@@ -125,7 +129,7 @@ const editorPatch = z.object({
     .optional(),
   taskViewMode: z.enum(["panel", "popup"]).optional(),
   confirmSubtaskDelete: z.boolean().optional(),
-  reviewRequired: z.boolean().optional(),
+  reviewApprover: z.enum(REVIEW_APPROVERS).optional(),
   reviewParts: z
     .strictObject({ summary: z.boolean(), code: z.boolean(), artefacts: z.boolean() })
     .optional(),

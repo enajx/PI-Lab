@@ -64,7 +64,7 @@ const REVIEW_WRITE_ATTEMPTS = 3
 async function markForReview(db: PiLabDatabase, sessionId: string): Promise<void> {
   const row = db.select().from(agentSessions).where(eq(agentSessions.sessionId, sessionId)).get()
   if (!row?.taskId || !row.taskRelPath) return
-  if (!getSettingsOrDefaults(db).editor.reviewRequired) return
+  if (getSettingsOrDefaults(db).editor.reviewApprover === "none") return
   // An older session of the task (a newer one was started since) leaves it alone.
   const newest = listTaskSessions(db).find(
     (entry) =>

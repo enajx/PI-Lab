@@ -85,7 +85,14 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     })
     pinned.close()
 
-    // Settings > Review: approval is on by default.
+    // Settings > Review: you approve agent work by default; no one is the other choice.
+    await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
+    await window.getByTestId("nav-settings").click()
+    await window.getByTestId("settings-nav-review").click()
+    const approver = window.getByLabel("Who approves agent work")
+    await expect(approver).toHaveValue("user")
+    await expect(approver.locator("option")).toHaveText(["You", "No one (no review)"])
+    await window.getByTestId("settings-back").click()
     await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
     await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
     await expect(window.getByTestId("tasks-heading-board")).toBeVisible({ timeout: 30_000 })

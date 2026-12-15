@@ -1,7 +1,17 @@
-import { DEFAULT_EDITOR_SETTINGS, type ReviewParts } from "@pi-lab/local-db/editor-settings"
+import {
+  DEFAULT_EDITOR_SETTINGS,
+  type ReviewApprover,
+  type ReviewParts,
+} from "@pi-lab/local-db/editor-settings"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useTRPC } from "../../../../trpc/react"
-import { SettingsSection, ToggleField } from "./SettingsControls"
+import { SelectField, SettingsSection, ToggleField } from "./SettingsControls"
+
+/** The choices of who approves agent work, in the order Settings lists them. */
+const APPROVER_OPTIONS: { value: ReviewApprover; label: string }[] = [
+  { value: "user", label: "You" },
+  { value: "none", label: "No one (no review)" },
+]
 
 /** The review parts, in the order a review shows them. */
 const PART_ROWS: { id: keyof ReviewParts; label: string; description: string }[] = [
@@ -23,9 +33,9 @@ const PART_ROWS: { id: keyof ReviewParts; label: string; description: string }[]
 ]
 
 /**
- * Review settings: whether agent work on a task needs approval before the task
- * is done (a task whose agent session ends its turn as Done then waits for
- * review), and which parts a review shows open.
+ * Review settings: who approves agent work on a task before the task is done
+ * (unless no one does, a task whose agent session ends its turn as Done then
+ * waits for review), and which parts a review shows open.
  */
 export function ReviewSection() {
   const trpc = useTRPC()
@@ -43,15 +53,15 @@ export function ReviewSection() {
     <SettingsSection
       testId="settings-section-review"
       title="Review"
-      description="Choose whether an agent's work on a task needs your approval before the task is done, and what a review shows."
+      description="Choose who approves an agent's work on a task before the task is done, and what a review shows."
     >
-      <ToggleField
-        testId="settings-review-required"
-        label="Agent work needs approval before an item is done"
-        description="When an agent started on a task ends its turn as Done, the task waits for your review instead."
-        checked={editor.reviewRequired}
-        disabled={update.isPending}
-        onChange={(value) => update.mutate({ reviewRequired: value })}
+      <SelectField
+        testId="settings-review-approver"
+        label="Who approves agent work"
+        description="When an agent started on a task ends its turn as Done, the task waits for this review. With no one, the task stays as it is."
+        value={editor.reviewApprover}
+        options={APPROVER_OPTIONS}
+        onChange={(value) => update.mutate({ reviewApprover: value as ReviewApprover })}
       />
       {PART_ROWS.map((row) => (
         <ToggleField

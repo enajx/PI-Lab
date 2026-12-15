@@ -103,7 +103,7 @@ const SECTIONS = [
     id: "review",
     label: "Review",
     description:
-      "Choose whether agent work on a task needs approval before the task is done, and what a review shows by default.",
+      "Choose who approves agent work on a task before the task is done, and what a review shows by default.",
     render: () => <ReviewSection />,
   },
   {

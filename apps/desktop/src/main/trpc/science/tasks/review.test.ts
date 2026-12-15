@@ -104,8 +104,8 @@ describe("waiting for review", () => {
     expect(await todoText()).toBe(TODO)
   })
 
-  test("with approval turned off in Settings the task stays as it is", async () => {
-    await h.caller.settings.updateEditor({ reviewRequired: false })
+  test("with no approver in Settings the task stays as it is", async () => {
+    await h.caller.settings.updateEditor({ reviewApprover: "none" })
     const sessionId = await startOnTask()
     endTurn(sessionId)
     await new Promise((resolve) => setTimeout(resolve, 300))

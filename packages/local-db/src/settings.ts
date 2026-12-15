@@ -101,11 +101,18 @@ function notificationSettingsWithDefaults(
  * preference was introduced need the same read-time defaulting as notifications.
  */
 function editorSettingsWithDefaults(
-  stored: Partial<EditorSettings> | null | undefined,
+  stored: (Partial<EditorSettings> & { reviewRequired?: boolean }) | null | undefined,
 ): EditorSettings {
+  // The older boolean `reviewRequired` became the choice `reviewApprover`.
+  const { reviewRequired, ...rest } = stored ?? {}
+  const approver =
+    reviewRequired === undefined
+      ? {}
+      : ({ reviewApprover: reviewRequired ? "user" : "none" } as const)
   return {
     ...DEFAULT_EDITOR_SETTINGS,
-    ...stored,
+    ...approver,
+    ...rest,
   }
 }
 
