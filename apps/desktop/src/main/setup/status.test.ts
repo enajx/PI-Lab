@@ -316,3 +316,101 @@ describe("GitHub status", () => {
     expect(probe).not.toHaveBeenCalled()
   })
 })
+
+const STATUS_LIST_ARGS = ["auth", "list", "--standalone", "--format", "json"]
+
+describe("OpenCode status", () => {
+  const OPENCODE: TerminalAgent[] = [
+    { id: "opencode", label: "OpenCode", command: "opencode", detect: "opencode" },
+  ]
+
+  async function opencodeStatus(output: Awaited<ReturnType<SetupProbe>>) {
+    const probe = vi.fn<SetupProbe>(async () => output)
+    const [status] = await detectHarnesses(
+      OPENCODE,
+      {},
+      { resolveExecutable: async (value) => `/bin/${value}`, probe, environment: {} },
+    )
+    return { status, probe }
+  }
+
+  test("signed in when OpenCode lists a login (with a private server, never its shared background one)", async () => {
+    const { status, probe } = await opencodeStatus({
+      code: 0,
+      stdout: JSON.stringify([
+        {
+          id: "openrouter",
+          name: "OpenRouter",
+          connections: [{ type: "env", name: "OPENROUTER_API_KEY" }],
+        },
+      ]),
+      stderr: "",
+      timedOut: false,
+    })
+    expect(probe).toHaveBeenCalledWith({
+      command: "/bin/opencode",
+      args: ["auth", "list", "--standalone", "--format", "json"],
+      env: {},
+    })
+    expect(status).toEqual({
+      id: "opencode",
+      label: "OpenCode",
+      executable: "/bin/opencode",
+      state: "authenticated",
+      account: "OpenRouter",
+    })
+  })
+
+  test("not signed in when OpenCode has no login", async () => {
+    const { status } = await opencodeStatus({
+      code: 0,
+      stdout: "[]\n",
+      stderr: "",
+      timedOut: false,
+    })
+    expect(status?.state).toBe("unauthenticated")
+  })
+
+  test("error on output it cannot read", async () => {
+    const { status } = await opencodeStatus({
+      code: 1,
+      stdout: "",
+      stderr: "boom",
+      timedOut: false,
+    })
+    expect(status).toMatchObject({ state: "error", message: "OpenCode returned an unknown status" })
+  })
+
+  test("OpenCode 1 is reported as too old, with how to update", async () => {
+    const probe = vi.fn<SetupProbe>(async ({ args }) =>
+      args[0] === "--version"
+        ? { code: 0, stdout: "1.14.2\n", stderr: "", timedOut: false }
+        : { code: 0, stdout: "[]", stderr: "", timedOut: false },
+    )
+    const [status] = await detectHarnesses(
+      OPENCODE,
+      {},
+      { resolveExecutable: async (value) => `/bin/${value}`, probe, environment: {} },
+    )
+    expect(status).toMatchObject({ state: "error" })
+    expect(status?.message).toContain("OpenCode 2")
+    expect(status?.message).toContain("1.14.2")
+    expect(probe).not.toHaveBeenCalledWith(expect.objectContaining({ args: STATUS_LIST_ARGS }))
+  })
+
+  test("missing when opencode is not found", async () => {
+    const probe = vi.fn<SetupProbe>()
+    const [status] = await detectHarnesses(
+      OPENCODE,
+      {},
+      { resolveExecutable: async () => null, probe, environment: {} },
+    )
+    expect(status).toEqual({
+      id: "opencode",
+      label: "OpenCode",
+      executable: "opencode",
+      state: "missing",
+    })
+    expect(probe).not.toHaveBeenCalled()
+  })
+})

@@ -15,8 +15,12 @@ import type { TranscriptParser } from "./events"
 import { readHookEvent } from "./hookEvents"
 import { HOOK_DIR_VARIABLE, hookLaunchArgs } from "./hookLaunch"
 import { type HookPayload, HookSpool } from "./hookSpool"
+import { createOpencodeTranscriptParser, OpencodeTranscript } from "./opencodeTranscript"
 import { chatPrompt, chatState } from "./prompt"
 import { TranscriptTail } from "./transcriptTail"
+
+/** Where a chat's events come from: a transcript file, or OpenCode's database. */
+type TranscriptSource = Pick<TranscriptTail, "path" | "read">
 
 /** How often a shown chat view reads the transcript and the screen. */
 const REFRESH_MS = 250
@@ -41,14 +45,16 @@ const PARSERS: Record<string, () => TranscriptParser> = {
   "claude-code": createClaudeTranscriptParser,
   codex: createCodexTranscriptParser,
   gemini: createAgyTranscriptParser,
+  opencode: createOpencodeTranscriptParser,
 }
 
 /**
- * Agents whose hooks are installed once in their user-level configuration
- * (agy, from the setup wizard) instead of passed at launch: their launches get
- * only the hook folder variable.
+ * Agents whose hooks do not go in argv: agy's are installed once in its
+ * user-level configuration (from the setup wizard); OpenCode's plugin is in
+ * its inline config (`setup/opencodeLaunch.ts`). Their launches get only the
+ * hook folder variable.
  */
-const INSTALLED_HOOK_AGENTS = new Set(["gemini"])
+const HOOKS_OUTSIDE_ARGV = new Set(["gemini", "opencode"])
 
 /** True for agents whose sessions can be shown as a chat. */
 export function chatSupported(agentId: string): boolean {
@@ -65,6 +71,8 @@ export interface ChatServiceOptions {
   claudeConfigDir: () => Promise<string>
   /** agy's home (`GEMINI_HOME`, else `~/.gemini`). */
   agyHomeDir: () => Promise<string>
+  /** OpenCode's database file (`opencode debug paths db`), where its sessions are. */
+  opencodeDatabase: () => Promise<string>
   logger: Pick<Console, "warn">
 }
 
@@ -72,13 +80,15 @@ interface ChatSession {
   agentId: string
   builder: ChatBuilder
   parser: TranscriptParser
-  tail: TranscriptTail | null
+  tail: TranscriptSource | null
   /** The tool of the last hook event while the agent waits on it. */
   hookTool: { name: string; input: unknown } | null
   listeners: Set<(view: ChatView) => void>
   timer: NodeJS.Timeout | null
   refreshing: boolean
   lastSent: string | null
+  /** OpenCode only: why its database could not be found (logged once; no retry for this view). */
+  transcriptError: string | null
 }
 
 /**
@@ -106,6 +116,8 @@ export class ChatService {
   readonly #sending = new Map<string, Promise<unknown>>()
   /** Times each session waited for the user (left out of "Worked for"). */
   readonly #waits = new Map<string, Wait[]>()
+  /** OpenCode's database file, once asked (see `#opencodeDatabase`). */
+  #opencodeDatabasePath: Promise<string> | null = null
 
   constructor(options: ChatServiceOptions) {
     this.#options = options
@@ -151,7 +163,7 @@ export class ChatService {
     agentId: string,
   ): { key: string; args: string[]; env: Record<string, string> } | null {
     const args = hookLaunchArgs(agentId)
-    if (args.length === 0 && !INSTALLED_HOOK_AGENTS.has(agentId)) return null
+    if (args.length === 0 && !HOOKS_OUTSIDE_ARGV.has(agentId)) return null
     const { key, dir } = this.#spool.prepare()
     return { key, args, env: { [HOOK_DIR_VARIABLE]: dir } }
   }
@@ -162,24 +174,7 @@ export class ChatService {
 
   /** Follow what the user types in the terminal, to know when it holds an unsent draft. */
   userInput(sessionId: string, data: string): void {
-    let count = this.#drafts.get(sessionId) ?? 0
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: escape sequences (arrows, paste marks) are not typed text.
-    const text = data.replace(/\u001b\[[0-9;~?]*[A-Za-z~]|\u001bO[A-Za-z]/g, "")
-    for (const character of text) {
-      if (
-        character === "\r" ||
-        character === "\u0003" ||
-        character === "\u0015" ||
-        character === "\u001b"
-      ) {
-        count = 0
-      } else if (character === "\u007f" || character === "\b") {
-        count = Math.max(0, count - 1)
-      } else if (character >= " " || character === "\n") {
-        count += 1
-      }
-    }
-    this.#drafts.set(sessionId, count)
+    this.#drafts.set(sessionId, typedCount(this.#drafts.get(sessionId) ?? 0, data))
   }
 
   /** Watch one session's chat view; the listener gets every change. */
@@ -309,6 +304,7 @@ export class ChatService {
       timer: null,
       refreshing: false,
       lastSent: null,
+      transcriptError: null,
     }
     const remembered = this.#spool.recall(sessionId, "transcript")
     if (remembered) session.tail = new TranscriptTail(remembered)
@@ -328,9 +324,12 @@ export class ChatService {
   }
 
   #onHook(sessionId: string, payload: HookPayload): void {
-    this.#hooked.add(sessionId)
     const agentId = this.#agentOf(sessionId)
     const facts = readHookEvent(agentId, payload)
+    // OpenCode's plugin sees every session of its server, also the child
+    // sessions of subagents: only the launched conversation counts.
+    if (agentId === "opencode" && facts.conversationId !== this.#conversationOf(sessionId)) return
+    this.#hooked.add(sessionId)
     if (facts.turnStarted) this.#turnStartedAt.set(sessionId, Date.now())
     if (facts.state) {
       this.#options.registry.observeHook(sessionId, facts.state)
@@ -379,18 +378,37 @@ export class ChatService {
     this.#waits.set(sessionId, waits)
   }
 
-  /** The Claude Code transcript of the session's conversation id, when there is one. */
-  async #claudeTranscript(sessionId: string): Promise<string | null> {
+  /** OpenCode's database file, found once (`opencode debug paths db` runs a process). */
+  #opencodeDatabase(): Promise<string> {
+    if (this.#opencodeDatabasePath === null) {
+      const found = this.#options.opencodeDatabase()
+      this.#opencodeDatabasePath = found
+      // A failure is not kept: the next chat view asks again.
+      found.catch(() => {
+        if (this.#opencodeDatabasePath === found) this.#opencodeDatabasePath = null
+      })
+    }
+    return this.#opencodeDatabasePath
+  }
+
+  /** The agent's own conversation id saved with the session, or null. */
+  #conversationOf(sessionId: string): string | null {
     const row = this.#options.db
       .select({ conversationId: agentSessions.conversationId })
       .from(agentSessions)
       .where(eq(agentSessions.sessionId, sessionId))
       .get()
-    if (!row?.conversationId) return null
+    return row?.conversationId ?? null
+  }
+
+  /** The Claude Code transcript of the session's conversation id, when there is one. */
+  async #claudeTranscript(sessionId: string): Promise<string | null> {
+    const conversationId = this.#conversationOf(sessionId)
+    if (!conversationId) return null
     const projects = join(await this.#options.claudeConfigDir(), "projects")
     if (!existsSync(projects)) return null
     for (const entry of readdirSync(projects, { withFileTypes: true })) {
-      const path = join(projects, entry.name, `${row.conversationId}.jsonl`)
+      const path = join(projects, entry.name, `${conversationId}.jsonl`)
       if (entry.isDirectory() && existsSync(path)) return path
     }
     return null
@@ -404,6 +422,19 @@ export class ChatService {
       if (session.tail === null && session.agentId === "claude-code") {
         const path = await this.#claudeTranscript(sessionId)
         if (path) session.tail = new TranscriptTail(path)
+      }
+      if (session.tail === null && session.agentId === "opencode" && !session.transcriptError) {
+        const conversationId = this.#conversationOf(sessionId)
+        if (conversationId) {
+          const database = await this.#opencodeDatabase().catch((error: unknown) => {
+            session.transcriptError = String(error)
+            this.#options.logger.warn(
+              `[pi-lab] chat view of ${sessionId}: OpenCode's database was not found: ${session.transcriptError}`,
+            )
+            return null
+          })
+          if (database) session.tail = new OpencodeTranscript(database, conversationId)
+        }
       }
       if (session.tail) {
         const { lines, reset } = session.tail.read()
@@ -450,6 +481,39 @@ export class ChatService {
       session.refreshing = false
     }
   }
+}
+
+/**
+ * Escape sequences in terminal input that are not typed text: keys (arrows,
+ * paste marks), and the terminal's answers to an agent's queries, which reach
+ * the PTY the same way (CSI such as cursor position or mode reports, OSC colors,
+ * DCS capabilities; OpenCode asks for these at start).
+ */
+const NOT_TYPED =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: escape sequences.
+  /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001bP[^\u001b]*\u001b\\|\u001bO[A-Za-z]/g
+
+/**
+ * The count of characters typed since the last Enter, after `data`: Enter,
+ * Ctrl+C, Ctrl+U and Escape clear it, Backspace removes one.
+ */
+export function typedCount(count: number, data: string): number {
+  let typed = count
+  for (const character of data.replace(NOT_TYPED, "")) {
+    if (
+      character === "\r" ||
+      character === "\u0003" ||
+      character === "\u0015" ||
+      character === "\u001b"
+    ) {
+      typed = 0
+    } else if (character === "\u007f" || character === "\b") {
+      typed = Math.max(0, typed - 1)
+    } else if (character >= " " || character === "\n") {
+      typed += 1
+    }
+  }
+  return typed
 }
 
 /** What `send` did: sent, or nothing sent (`draft`, `prompt`), or not sent after Enter (`not-sent`). */
@@ -504,6 +568,8 @@ const INPUT_LINE = /^\s*[❯›>](?:\s|$)/
  */
 export function inputLineText(screen: string): string | null {
   const lines = screen.split("\n").map((line) => line.trimEnd())
+  const opencode = opencodeInputText(lines)
+  if (opencode !== null) return opencode
   let start = -1
   for (let index = lines.length - 1; index >= Math.max(0, lines.length - 15); index -= 1) {
     if (INPUT_LINE.test(lines[index] ?? "") && !/^\s*[❯›]\s*\d+\.\s/.test(lines[index] ?? "")) {
@@ -519,6 +585,39 @@ export function inputLineText(screen: string): string | null {
     parts.push(line.trim())
   }
   return parts.join("\n").trim()
+}
+
+/** OpenCode's input box border under its last line (`╹▀▀▀…`, OpenCode 2.5.1). */
+const OPENCODE_BOX_BOTTOM = /^\s*╹▀{4,}/
+const OPENCODE_BOX_LINE = /^\s*┃/
+
+/**
+ * The text in OpenCode's input box: the `┃` lines above its bottom border,
+ * without the last one (OpenCode's status line: agent, model, provider).
+ * Null when no such box shows near the bottom.
+ */
+function opencodeInputText(lines: readonly string[]): string | null {
+  let bottom = -1
+  for (let index = lines.length - 1; index >= Math.max(0, lines.length - 8); index -= 1) {
+    if (OPENCODE_BOX_BOTTOM.test(lines[index] ?? "")) {
+      bottom = index
+      break
+    }
+  }
+  if (bottom < 1) return null
+  const box: string[] = []
+  for (
+    let index = bottom - 1;
+    index >= 0 && OPENCODE_BOX_LINE.test(lines[index] ?? "");
+    index -= 1
+  ) {
+    box.unshift((lines[index] ?? "").replace(OPENCODE_BOX_LINE, "").trim())
+  }
+  if (box.length === 0) return null
+  return box
+    .slice(0, -1)
+    .filter((line) => line.length > 0)
+    .join("\n")
 }
 
 function lastAssistantText(items: readonly ChatItem[]): string | null {

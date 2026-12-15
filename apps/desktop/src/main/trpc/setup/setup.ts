@@ -9,8 +9,10 @@ import {
   SETTINGS_ROW_ID,
   settings,
 } from "@pi-lab/local-db"
+import { providerChoiceReady } from "@pi-lab/shared"
 import { z } from "zod"
 import { agyHomeDir, agyHooksFile, agyHooksInstalled, installAgyHooks } from "../../chat/agyHooks"
+import { savedProviderKeys } from "../../providers/providers"
 import { shellCredentialVariables } from "../../setup/apiKeyEnvironment"
 import type { CredentialCipher } from "../../setup/credentials"
 import {
@@ -47,8 +49,13 @@ async function probeDependencies(ctx: AppContext) {
   }
 }
 
-/** Which agents have a saved API key (presence only, never the key). */
+/**
+ * Which agents have a saved API key (presence only, never the key). For
+ * OpenCode: whether its provider choice is ready (provider, address, model,
+ * and a key when the provider needs one).
+ */
 function apiConfigured(ctx: AppContext): Record<SetupHarnessId, boolean> {
+  const opencode = getAgentSettingsOrDefaults(ctx.db).launchDefaults.opencode ?? {}
   const credentials = ctx.db
     .select({ agentId: agentCredentials.agentId })
     .from(agentCredentials)
@@ -58,6 +65,10 @@ function apiConfigured(ctx: AppContext): Record<SetupHarnessId, boolean> {
     "claude-code": configured.has("claude-code"),
     codex: configured.has("codex"),
     gemini: configured.has("gemini"),
+    opencode: providerChoiceReady(
+      opencode,
+      opencode.provider ? (savedProviderKeys(ctx.db)[opencode.provider] ?? false) : false,
+    ),
   }
 }
 

@@ -86,7 +86,12 @@ describe("setup router", () => {
       connectivity: "available",
     })
     expect(environment.zotero).toBe("running")
-    expect(environment.apiConfigured).toEqual({ "claude-code": false, codex: false, gemini: false })
+    expect(environment.apiConfigured).toEqual({
+      "claude-code": false,
+      codex: false,
+      gemini: false,
+      opencode: false,
+    })
     expect(JSON.stringify(environment)).not.toContain("must-not-cross")
   })
 

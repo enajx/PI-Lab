@@ -1,9 +1,10 @@
-import { agentCredentials, type PiLabDatabase } from "@pi-lab/local-db"
+import { agentCredentials, getAgentSettingsOrDefaults, type PiLabDatabase } from "@pi-lab/local-db"
 import type { AgentAuthMethod } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import type { AppContext } from "../trpc/context"
 import type { CredentialCipher } from "./credentials"
+import { opencodeLaunchVariables } from "./opencodeLaunch"
 
 /** Environment variables each provider CLI reads its API key from. */
 const API_KEY_VARIABLES: Readonly<Record<string, readonly string[]>> = {
@@ -117,8 +118,21 @@ export async function apiKeyLaunchEnvironment(
   cipher: CredentialCipher,
   agent: { id: string; label: string },
   authMethod: AgentAuthMethod | undefined,
-  shell: Pick<AppContext, "getAgentLaunchEnvironment" | "refreshAgentLaunchEnvironment">,
+  shell: Pick<
+    AppContext,
+    "getAgentLaunchEnvironment" | "refreshAgentLaunchEnvironment" | "userDataDir"
+  >,
 ): Promise<AuthEnvironment> {
+  if (agent.id === "opencode") {
+    // OpenCode reads many providers' variables and its own config files, so
+    // no sign-in choice removes or requires shell variables; the provider,
+    // model and key PI Lab saved go in its own variables.
+    const settings = getAgentSettingsOrDefaults(db).launchDefaults[agent.id]
+    return {
+      set: opencodeLaunchVariables(db, cipher, settings, shell.userDataDir),
+      unset: [...AGENT_SESSION_MARKERS],
+    }
+  }
   if (authMethod === "shell-key") {
     // The cached login shell may be older than the user's last edit of their
     // startup file, so it is read again before failing.

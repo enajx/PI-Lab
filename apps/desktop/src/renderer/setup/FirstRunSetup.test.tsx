@@ -158,8 +158,8 @@ describe("FirstRunSetup", () => {
       "setup.zotero": () => new Promise((resolve) => (resolveZotero = resolve)),
     })
 
-    // Three agent cards (Claude Code, Codex, Gemini) + GitHub + Zotero.
-    expect((await screen.findAllByText("Checking…")).length).toBe(5)
+    // Four agent cards (Claude Code, Codex, Gemini, OpenCode) + GitHub + Zotero.
+    expect((await screen.findAllByText("Checking…")).length).toBe(6)
     expect(screen.queryByText("Not detected")).toBeNull()
     expect(screen.queryByText("Detected")).toBeNull()
     expect(screen.queryByText("Not found")).toBeNull()
@@ -366,5 +366,84 @@ describe("FirstRunSetup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
     await waitFor(() => expect(completed).toEqual([{ sound: "success" }]))
     await waitFor(() => expect(setup.onClose).toHaveBeenCalledOnce())
+  })
+})
+
+describe("OpenCode in the setup wizard", () => {
+  const withOpencode = (state: "missing" | "unauthenticated") => ({
+    "setup.harnesses": () => ({
+      harnesses: [
+        ...ENVIRONMENT.harnesses,
+        { id: "opencode", label: "OpenCode", executable: "opencode", state },
+      ],
+      apiConfigured: { ...ENVIRONMENT.apiConfigured, opencode: false },
+    }),
+  })
+
+  test("shows how to install OpenCode when it is missing", async () => {
+    renderSetup(withOpencode("missing"))
+    const help = await screen.findByTestId("setup-install-opencode")
+    expect(help.textContent).toContain("npm install -g @opencode/cli")
+    expect(help.textContent).toContain("brew install anomalyco/tap/opencode-v2")
+  })
+
+  test("Provider: pick a provider, save its key, then pick a model from the provider's list", async () => {
+    let launchDefaults: Record<string, Record<string, unknown>> = {}
+    const updateAgents = vi.fn((input: unknown) => {
+      const patch = input as { launchDefaults?: Record<string, Record<string, unknown>> }
+      for (const [id, values] of Object.entries(patch.launchDefaults ?? {})) {
+        launchDefaults = { ...launchDefaults, [id]: { ...launchDefaults[id], ...values } }
+      }
+      return input
+    })
+    const saveKey = vi.fn((_input: unknown) => ({ configured: true }))
+    let keySaved = false
+    renderSetup({
+      ...withOpencode("unauthenticated"),
+      "settings.get": () => ({ agents: { setupCompleted: false, launchDefaults } }),
+      "settings.updateAgents": updateAgents,
+      "providers.keys": () => ({ openrouter: keySaved }),
+      "providers.saveKey": (input) => {
+        keySaved = true
+        return saveKey(input)
+      },
+      "providers.models": () => ["alpha/coder", "recursive/flint-v1.1:free"],
+    })
+    fireEvent.click(await screen.findByTestId("setup-auth-opencode-api-key"))
+    await waitFor(() =>
+      expect(updateAgents).toHaveBeenCalledWith({
+        // A model saved for another choice would not fit this one: it is cleared.
+        launchDefaults: { opencode: { authMethod: "api-key", model: "" } },
+      }),
+    )
+    fireEvent.change(await screen.findByLabelText("OpenCode provider"), {
+      target: { value: "openrouter" },
+    })
+    await waitFor(() =>
+      expect(updateAgents).toHaveBeenCalledWith({
+        launchDefaults: { opencode: { provider: "openrouter", model: "" } },
+      }),
+    )
+    fireEvent.change(await screen.findByLabelText("OpenRouter API key"), {
+      target: { value: "test-key" },
+    })
+    fireEvent.click(screen.getByTestId("provider-key-save-opencode"))
+    await waitFor(() =>
+      expect(saveKey).toHaveBeenCalledWith({ providerId: "openrouter", apiKey: "test-key" }),
+    )
+    const model = await screen.findByLabelText<HTMLInputElement>("OpenCode model")
+    await waitFor(() => {
+      const list = document.getElementById(model.getAttribute("list") ?? "")
+      expect(
+        Array.from(list?.querySelectorAll("option") ?? []).map((option) => option.value),
+      ).toEqual(["alpha/coder", "recursive/flint-v1.1:free"])
+    })
+    fireEvent.change(model, { target: { value: "recursive/flint-v1.1:free" } })
+    fireEvent.blur(model)
+    await waitFor(() =>
+      expect(updateAgents).toHaveBeenCalledWith({
+        launchDefaults: { opencode: { model: "recursive/flint-v1.1:free" } },
+      }),
+    )
   })
 })

@@ -27,6 +27,9 @@ const QUESTION_TOOLS = new Set(["AskUserQuestion", "request_user_input"])
  *   PreToolUse of a question tool (it shows a menu at once);
  * - done: Stop, and Codex's Interrupt (a turn stopped with Esc).
  * agy sends camelCase fields; its PreInvocation (a model call starts) is working.
+ * OpenCode's plugin sends OpenCode's event types: an execution started is a
+ * turn (working), a permission asked or a form created is waiting, a reply is
+ * working again, an execution that succeeded, failed or was interrupted is done.
  */
 export function readHookEvent(agentId: string, payload: HookPayload): HookFacts {
   // agy sends camelCase fields (hookEventName, conversationId, transcriptPath).
@@ -57,13 +60,30 @@ export function readHookEvent(agentId: string, payload: HookPayload): HookFacts 
       case "StopFailure":
       case "Interrupt":
         return { state: "done" }
+      // OpenCode (its event types, saved by PI Lab's plugin, `opencodePlugin.ts`).
+      case "session.execution.started":
+      case "permission.replied":
+      case "form.replied":
+      case "form.cancelled":
+        return { state: "working" }
+      case "permission.asked":
+        return { state: "waiting", reason: "permission" }
+      case "form.created":
+        return { state: "waiting", reason: "question" }
+      case "session.execution.succeeded":
+      case "session.execution.failed":
+      case "session.execution.interrupted":
+        return { state: "done" }
       default:
         return null
     }
   })()
   return {
     state,
-    turnStarted: event === "UserPromptSubmit" || event === "PreInvocation",
+    turnStarted:
+      event === "UserPromptSubmit" ||
+      event === "PreInvocation" ||
+      event === "session.execution.started",
     conversationId: asString(payload.session_id) ?? asString(payload.conversationId),
     transcriptPath: asString(payload.transcript_path) ?? asString(payload.transcriptPath),
     tool,

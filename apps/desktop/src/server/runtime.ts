@@ -6,6 +6,7 @@ import {
   agentSessions,
   automationRuns,
   automations,
+  getAgentSettingsOrDefaults,
   getSettingsOrDefaults,
   projects,
   projectWorkflowRuns,
@@ -36,6 +37,7 @@ import { trayProjectSnapshot } from "../main/background/projectSnapshot"
 import { CaffeineController } from "../main/caffeine"
 import { agyHomeDir } from "../main/chat/agyHooks"
 import { ChatService } from "../main/chat/chatService"
+import { opencodeDatabasePath } from "../main/chat/opencodeTranscript"
 import { getDb, initDatabase } from "../main/db/db"
 import { DICTATION_MODELS, type DictationModel, withTestPins } from "../main/dictation/catalog"
 import { resolveWhisperServer, WhisperServerEngine } from "../main/dictation/engine"
@@ -227,6 +229,13 @@ export class ServerRuntime {
       claudeConfigDir: async () =>
         (await DEFAULT_AGENT_LAUNCH_ENVIRONMENT()).CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
       agyHomeDir: async () => agyHomeDir(await DEFAULT_AGENT_LAUNCH_ENVIRONMENT()),
+      opencodeDatabase: async () => {
+        const configured = getAgentSettingsOrDefaults(getDb()).executableOverrides.opencode?.trim()
+        const candidate = configured || "opencode"
+        const executable = await DEFAULT_AGENT_EXECUTABLE_RESOLVER(candidate)
+        if (!executable) throw new Error(`OpenCode is not available at ${candidate}`)
+        return opencodeDatabasePath(executable, await DEFAULT_AGENT_LAUNCH_ENVIRONMENT())
+      },
       logger: { warn: (message) => console.warn(message) },
     })
     this.chat.start()
