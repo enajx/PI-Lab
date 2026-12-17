@@ -20,6 +20,7 @@ import {
 import { withLaunchId } from "../../../../../trpc/launch"
 import { useTRPC, useTRPCClient } from "../../../../../trpc/react"
 import { useReportViewProject } from "../../../components/StatusBar/viewProjectStore"
+import { setPendingOpenFile } from "../../../projects/-pendingOpenFile"
 import { setPendingTaskSession } from "../../../projects/-pendingTaskSession"
 import { DIARY_TAB_ID } from "../../../projects/components/RightSidebar"
 import { ProjectPicker } from "../ProjectPicker"
@@ -956,6 +957,11 @@ export function ScienceTasks({
           onSendBack={(note, toAgent) =>
             sendBack(reviewedTask, sessionOfTask(taskSessions, reviewedTask), note, toAgent)
           }
+          onOpenFile={(relPath) => {
+            setReviewing(null)
+            setPendingOpenFile(reviewedTask.projectId, relPath)
+            void navigate(projectRoute(machineId, reviewedTask.projectId))
+          }}
           onClose={() => setReviewing(null)}
         />
       ) : null}

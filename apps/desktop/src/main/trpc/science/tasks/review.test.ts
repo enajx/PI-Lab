@@ -186,6 +186,19 @@ describe("science.tasks.reviewChanges", () => {
     expect(review.diff).toContain("-print('v1')")
     expect(review.diff).toContain("+print('v3')")
     expect(review.checkout).toBe(h.repoDir)
+    // The main checkout: artefact paths are the same inside the project.
+    expect(review.checkoutInProject).toBe("")
+  })
+
+  test("returns an image artefact of the session's checkout as a data URL", async () => {
+    const sessionId = await startOnTask()
+    await writeFile(join(h.repoDir, "loss.png"), Buffer.from([1, 2, 3]))
+    expect(await h.caller.science.tasks.reviewImage({ sessionId, path: "loss.png" })).toBe(
+      "data:image/png;base64,AQID",
+    )
+    await expect(
+      h.caller.science.tasks.reviewImage({ sessionId, path: "../outside.png" }),
+    ).rejects.toThrow()
   })
 
   test("a session started without a task is an error", async () => {

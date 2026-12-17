@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { readFile } from "node:fs/promises"
-import { join } from "node:path"
+import { isAbsolute, join, relative, sep } from "node:path"
 import { promisify } from "node:util"
 import {
   agentSessions,
@@ -15,6 +15,7 @@ import type { ActivityRegistry } from "../../../activity"
 import { runGit } from "../../../git"
 import { listTaskSessions } from "../../sessions/taskSessions"
 import { workspaceWorkingDir } from "../../workspaces"
+import { readProjectImage } from "./image"
 import { parseTaskDocument, taskRevision } from "./markdown"
 import { updateTask } from "./store"
 
@@ -132,6 +133,11 @@ export interface ReviewFile {
 export interface ReviewChanges {
   /** The session's checkout (main checkout or worktree). */
   checkout: string
+  /**
+   * The checkout's folder inside the project's main checkout ("" for the main
+   * checkout itself), or null when it is outside it (a worktree elsewhere).
+   */
+  checkoutInProject: string | null
   /** The commit the session started from. */
   base: string
   files: ReviewFile[]
@@ -173,30 +179,17 @@ const CHANGE_OF_STATUS: Record<string, ReviewFile["change"]> = {
  * untracked files. Also the full diff and the branch's pull request (`gh`).
  */
 export async function reviewChanges(db: PiLabDatabase, sessionId: string): Promise<ReviewChanges> {
-  const row = db.select().from(agentSessions).where(eq(agentSessions.sessionId, sessionId)).get()
-  if (!row) throw new TRPCError({ code: "NOT_FOUND", message: `No agent session ${sessionId}` })
-  if (!row.taskId) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "This agent session was not started for a task.",
-    })
-  }
+  const { row, checkout } = sessionCheckout(db, sessionId)
   if (!row.taskBaseCommit) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
       message: "No start commit was recorded for this session (no Git, or no commit yet).",
     })
   }
-  const workspace = row.workspaceId
-    ? db.select().from(workspaces).where(eq(workspaces.id, row.workspaceId)).get()
-    : undefined
-  if (!workspace) {
-    throw new TRPCError({
-      code: "NOT_FOUND",
-      message: "The session's checkout is gone (its worktree was removed).",
-    })
-  }
-  const checkout = workspaceWorkingDir(db, workspace)
+  const project = db.select().from(projects).where(eq(projects.id, row.projectId)).get()
+  const inProject = project ? relative(project.repoPath, checkout) : ".."
+  const checkoutInProject =
+    inProject.startsWith("..") || isAbsolute(inProject) ? null : inProject.split(sep).join("/")
   const base = row.taskBaseCommit
   const nameStatus = (await runGit(checkout, ["diff", "--name-status", "-M", base])).stdout
   const files: ReviewFile[] = nameStatus
@@ -215,6 +208,7 @@ export async function reviewChanges(db: PiLabDatabase, sessionId: string): Promi
   const pr = await pullRequest(checkout)
   return {
     checkout,
+    checkoutInProject,
     base,
     files,
     artefacts: files
@@ -225,6 +219,40 @@ export async function reviewChanges(db: PiLabDatabase, sessionId: string): Promi
     pr: pr.pr,
     prNote: pr.note,
   }
+}
+
+/** The image `path` (relative to the checkout) of a task session's checkout, as a data URL. */
+export async function reviewImage(
+  db: PiLabDatabase,
+  sessionId: string,
+  path: string,
+): Promise<string | null> {
+  return readProjectImage(sessionCheckout(db, sessionId).checkout, path)
+}
+
+/** A task session's database row and its checkout (main checkout or worktree). */
+function sessionCheckout(
+  db: PiLabDatabase,
+  sessionId: string,
+): { row: typeof agentSessions.$inferSelect; checkout: string } {
+  const row = db.select().from(agentSessions).where(eq(agentSessions.sessionId, sessionId)).get()
+  if (!row) throw new TRPCError({ code: "NOT_FOUND", message: `No agent session ${sessionId}` })
+  if (!row.taskId) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "This agent session was not started for a task.",
+    })
+  }
+  const workspace = row.workspaceId
+    ? db.select().from(workspaces).where(eq(workspaces.id, row.workspaceId)).get()
+    : undefined
+  if (!workspace) {
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: "The session's checkout is gone (its worktree was removed).",
+    })
+  }
+  return { row, checkout: workspaceWorkingDir(db, workspace) }
 }
 
 /** The pull request of the checkout's branch from `gh pr view`, or why there is none. */

@@ -7,7 +7,7 @@ import { readTaskActivity } from "./activity"
 import { readProjectImage } from "./image"
 import type { TaskFields } from "./markdown"
 import { readResearchQuestionIndex } from "./researchQuestions"
-import { type ReviewChanges, reviewChanges } from "./review"
+import { type ReviewChanges, reviewChanges, reviewImage } from "./review"
 import {
   addSubTask,
   attachFile,
@@ -138,6 +138,11 @@ export const tasksRouter = router({
   reviewChanges: publicProcedure
     .input(z.object({ sessionId: z.string().min(1) }))
     .query(({ ctx, input }): Promise<ReviewChanges> => reviewChanges(ctx.db, input.sessionId)),
+
+  /** An image of a task session's checkout (a review artefact) as a data URL, or null when missing. */
+  reviewImage: publicProcedure
+    .input(z.object({ sessionId: z.string().min(1), path: z.string().min(1) }))
+    .query(({ ctx, input }) => reviewImage(ctx.db, input.sessionId, input.path)),
 
   /** Add a planned sub-task as the last indented checkbox under a task. */
   addSubTask: publicProcedure
