@@ -572,6 +572,19 @@ test("A task whose agent works on a branch with a pull request links to it on it
   const viewLink = window.getByTestId("todo-view").getByTestId("todo-pull-request")
   await expect(viewLink).toHaveText("#54")
   await expect(viewLink).toHaveAttribute("href", "https://github.com/example/repo/pull/54")
+
+  // Agent started from a card, staying in Tasks (no window focus change): its link shows too.
+  const other = window
+    .locator('[data-testid^="task-card-frame-"]')
+    .filter({ hasText: "Parse human Markdown" })
+  await other.hover()
+  await other.getByRole("button", { name: "Agent" }).click()
+  await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
+  await window.getByLabel("New git worktree").check()
+  await window.getByRole("button", { name: "Start" }).click()
+  await expect(window.getByTestId("tasks-agent-session")).toBeVisible({ timeout: 30_000 })
+  await window.getByRole("button", { name: "Back to tasks" }).click()
+  await expect(other.getByTestId("task-pull-request")).toHaveText("#54", { timeout: 30_000 })
 })
 
 test("Run agent links its session to the task, and Agent clears the task's review mark", async () => {

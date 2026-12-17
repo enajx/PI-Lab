@@ -196,13 +196,26 @@ export function ScienceTasks({
     refetchInterval: 2_000,
   })
   const taskSessions: TaskSessionInfo[] = taskSessionsQuery.data ?? []
-  // Pull requests of the task sessions' branches: gh runs when Tasks opens and when the window
-  // gets focus, not on every render or on a timer.
+  // Pull requests of the task sessions' branches: gh runs when Tasks opens, when the window
+  // gets focus, and when a task session starts or changes state (an agent's turn may have
+  // opened a PR), not on every render or on a timer.
   const pullRequestsQuery = useQuery({
     ...trpc.science.tasks.pullRequests.queryOptions(undefined, { staleTime: 0 }),
     refetchOnWindowFocus: "always",
   })
   const pullRequests: TaskPullRequest[] = pullRequestsQuery.data ?? []
+  const sessionStates = taskSessions
+    .map((session) => `${session.sessionId}:${session.state}`)
+    .join()
+  const { refetch: refetchPullRequests } = pullRequestsQuery
+  const seenSessionStates = useRef<string | null>(null)
+  useEffect(() => {
+    if (taskSessionsQuery.data === undefined) return
+    if (seenSessionStates.current !== null && seenSessionStates.current !== sessionStates) {
+      void refetchPullRequests()
+    }
+    seenSessionStates.current = sessionStates
+  }, [sessionStates, taskSessionsQuery.data, refetchPullRequests])
   // The task whose review is open, or null.
   const [reviewing, setReviewing] = useState<TaskLocator | null>(null)
 
