@@ -2,7 +2,7 @@
 // with real migrations, a real temp git repo and an in-process pty-daemon with
 // a fake long-lived agent. The agent's turn ending is given to the activity
 // registry as the Stop hook would give it; no real agent CLI starts.
-import { readFile, writeFile } from "node:fs/promises"
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { runGit } from "../../../git"
@@ -211,5 +211,69 @@ describe("science.tasks.reviewChanges", () => {
     await expect(
       h.caller.science.tasks.reviewChanges({ sessionId: started.sessionId }),
     ).rejects.toThrow("not started for a task")
+  })
+})
+
+describe("science.tasks.pullRequests", () => {
+  let savedPath: string | undefined
+  let ghCalls: string
+
+  /** A stand-in `gh` on PATH: `gh pr view <branch>` answers PR #54 and logs each call. */
+  async function standInGh(): Promise<void> {
+    const dir = join(h.dataDir, "gh-bin")
+    ghCalls = join(dir, "calls.log")
+    await mkdir(dir, { recursive: true })
+    await writeFile(
+      join(dir, "gh"),
+      `#!/bin/sh\necho "$*" >> '${ghCalls}'\necho '{"number":54,"url":"https://github.com/example/repo/pull/54"}'\n`,
+    )
+    await chmod(join(dir, "gh"), 0o755)
+    savedPath = process.env.PATH
+    process.env.PATH = `${dir}:${process.env.PATH}`
+  }
+
+  afterEach(() => {
+    if (savedPath !== undefined) process.env.PATH = savedPath
+    savedPath = undefined
+  })
+
+  test("lists the pull request of each task session's branch, not of the default branch", async () => {
+    await standInGh()
+    const inMain = await startOnTask()
+    const inWorktree = await h.caller.sessions.start({
+      projectId,
+      agentId: LONG_FAKE_AGENT.id,
+      origin: "project",
+      workspaceMode: "worktree",
+      prompt: "Work on the task",
+      task: { relPath: "TODO.md", id: "t2" },
+    })
+
+    const prs = await h.caller.science.tasks.pullRequests()
+    expect(prs).toEqual([
+      {
+        sessionId: inWorktree.sessionId,
+        number: 54,
+        url: "https://github.com/example/repo/pull/54",
+      },
+    ])
+    expect(prs.some((pr) => pr.sessionId === inMain)).toBe(false)
+    // One gh call, for the worktree's branch.
+    const calls = (await readFile(ghCalls, "utf8")).trim().split("\n")
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatch(/^pr view \S+ --json number,url$/)
+  })
+
+  test("without gh there are no pull requests and no error", async () => {
+    await h.caller.sessions.start({
+      projectId,
+      agentId: LONG_FAKE_AGENT.id,
+      origin: "project",
+      workspaceMode: "worktree",
+      task: { relPath: "TODO.md", id: "t2" },
+    })
+    savedPath = process.env.PATH
+    process.env.PATH = join(h.dataDir, "empty-bin")
+    expect(await h.caller.science.tasks.pullRequests()).toEqual([])
   })
 })

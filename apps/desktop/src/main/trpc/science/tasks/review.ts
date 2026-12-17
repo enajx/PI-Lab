@@ -274,3 +274,71 @@ async function pullRequest(
     return { pr: null, note: reason || "No pull request" }
   }
 }
+
+/** The pull request of a task's newest agent session. */
+export interface TaskPullRequest {
+  sessionId: string
+  number: number
+  url: string
+}
+
+/**
+ * The pull requests of the task sessions' branches (the newest session of
+ * each task), from `gh pr view <branch>` in the project's main checkout. A
+ * session on the project's default branch, or whose workspace is gone, has
+ * none. Without `gh` the list is empty; a branch with no pull request is left
+ * out; another gh failure is logged and that branch left out. One gh call per
+ * project and branch.
+ */
+export async function taskPullRequests(
+  db: PiLabDatabase,
+  logger: Pick<Console, "warn">,
+): Promise<TaskPullRequest[]> {
+  const lookups = new Map<string, Promise<{ number: number; url: string } | null | "no-gh">>()
+  const found = await Promise.all(
+    listTaskSessions(db).map(async (session) => {
+      const workspace = session.workspaceId
+        ? db.select().from(workspaces).where(eq(workspaces.id, session.workspaceId)).get()
+        : undefined
+      const project = db.select().from(projects).where(eq(projects.id, session.projectId)).get()
+      if (!workspace || !project || workspace.branch === project.defaultBranch) return null
+      const key = JSON.stringify([project.repoPath, workspace.branch])
+      let lookup = lookups.get(key)
+      if (!lookup) {
+        lookup = branchPullRequest(project.repoPath, workspace.branch, logger)
+        lookups.set(key, lookup)
+      }
+      const pr = await lookup
+      return pr === null || pr === "no-gh" ? null : { sessionId: session.sessionId, ...pr }
+    }),
+  )
+  return found.filter((entry): entry is TaskPullRequest => entry !== null)
+}
+
+async function branchPullRequest(
+  repoPath: string,
+  branch: string,
+  logger: Pick<Console, "warn">,
+): Promise<{ number: number; url: string } | null | "no-gh"> {
+  const result = await execFileAsync("gh", ["pr", "view", branch, "--json", "number,url"], {
+    cwd: repoPath,
+    timeout: 10_000,
+    windowsHide: true,
+  }).then(
+    ({ stdout }) => ({ ok: true as const, stdout }),
+    (error: { code?: string; stderr?: string; message?: string }) => ({
+      ok: false as const,
+      error,
+    }),
+  )
+  if (result.ok) {
+    const parsed = JSON.parse(result.stdout) as { number: number; url: string }
+    return { number: parsed.number, url: parsed.url }
+  }
+  if (result.error.code === "ENOENT") return "no-gh"
+  const reason = (result.error.stderr || result.error.message || "").trim()
+  if (!/no pull requests? found/i.test(reason)) {
+    logger.warn(`[pi-lab] pull request of ${branch} in ${repoPath} not read: ${reason}`)
+  }
+  return null
+}

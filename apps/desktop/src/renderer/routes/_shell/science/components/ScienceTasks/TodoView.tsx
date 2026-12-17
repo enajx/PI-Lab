@@ -87,6 +87,8 @@ interface TodoViewProps {
   onDelete: (task: TaskRecord) => Promise<void>
   /** Pick a file, copy it into the attachments folder and link it in the details. */
   onAttachFile: (task: TaskRecord) => Promise<void>
+  /** The pull request of the task's work (its agent session's branch), or null. */
+  pullRequest: { number: number; url: string } | null
   onBuild: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
   /** Open the review of the agent's work, or null when there is nothing to review. */
   onReview: ((task: TaskRecord) => void) | null
@@ -128,6 +130,7 @@ export function TodoView({
   onMoveToHeading,
   onDelete,
   onAttachFile,
+  pullRequest,
   onBuild,
   onAgent,
   onReview,
@@ -323,6 +326,20 @@ export function TodoView({
               </select>
             </Property>
             <ResearchProperty task={task} onChange={(rq) => onUpdate(task, { rq })} />
+            {pullRequest ? (
+              <Property label={t("Pull request")}>
+                <a
+                  data-testid="todo-pull-request"
+                  href={pullRequest.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={`${t("Open the pull request on GitHub")}: ${pullRequest.url}`}
+                  className="text-sm underline"
+                >
+                  #{pullRequest.number}
+                </a>
+              </Property>
+            ) : null}
           </aside>
         </div>
       </div>

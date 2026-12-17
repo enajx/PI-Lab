@@ -41,9 +41,11 @@ import { DeleteTaskDialog } from "./DeleteTaskDialog"
 import { ReviewView } from "./ReviewView"
 import { TaskSessionCard } from "./TaskSessionCard"
 import {
+  pullRequestOf,
   sessionOfTask,
   type TaskDraft,
   type TaskMoveTarget,
+  type TaskPullRequest,
   type TaskRecord,
   type TaskSessionInfo,
   TasksWorkspace,
@@ -193,6 +195,13 @@ export function ScienceTasks({
     refetchInterval: 2_000,
   })
   const taskSessions: TaskSessionInfo[] = taskSessionsQuery.data ?? []
+  // Pull requests of the task sessions' branches: gh runs when Tasks opens and when the window
+  // gets focus, not on every render or on a timer.
+  const pullRequestsQuery = useQuery({
+    ...trpc.science.tasks.pullRequests.queryOptions(undefined, { staleTime: 0 }),
+    refetchOnWindowFocus: "always",
+  })
+  const pullRequests: TaskPullRequest[] = pullRequestsQuery.data ?? []
   // The task whose review is open, or null.
   const [reviewing, setReviewing] = useState<TaskLocator | null>(null)
 
@@ -748,6 +757,7 @@ export function ScienceTasks({
         else await removeAndClose(task)
       }}
       onAttachFile={attach}
+      pullRequest={pullRequestOf(pullRequests, taskSessions, shownTask)}
       onBuild={build}
       onAgent={agentHere}
       onReview={
@@ -907,6 +917,7 @@ export function ScienceTasks({
                 onMove={move}
                 onRun={run}
                 taskSessions={taskSessions}
+                pullRequests={pullRequests}
                 onAgent={agentHere}
                 onShowSession={showSession}
                 onReview={(task) => setReviewing(locatorOf(task))}
