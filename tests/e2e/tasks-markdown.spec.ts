@@ -32,9 +32,7 @@ let app: ElectronApplication
 let dataDir: string
 let todo: string
 
-const INITIAL = ["# TODO", "", "## Implementation", "", "- [ ] Parse human Markdown", ""].join(
-  "\n",
-)
+const INITIAL = ["# TODO", "", "## Implementation", "", "- [ ] Parse human Markdown", ""].join("\n")
 
 test.beforeEach(async () => {
   dataDir = await realpath(await mkdtemp(join(tmpdir(), "pl-tm-")))
