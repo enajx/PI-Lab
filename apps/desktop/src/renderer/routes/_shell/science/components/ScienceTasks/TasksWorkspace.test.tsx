@@ -191,6 +191,7 @@ describe("TasksWorkspace", () => {
     expect(onAutonomous).toHaveBeenCalledWith(
       expect.objectContaining({ key: "one" }),
       "claude-code",
+      { model: null, effort: null },
     )
     expect(onAgent).not.toHaveBeenCalled()
   })

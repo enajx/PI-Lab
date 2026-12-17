@@ -193,6 +193,8 @@ describe("autonomous start", () => {
       relPath: "TODO.md",
       selector: { id: "t1" },
       agentId: AGENT.id,
+      model: null,
+      effort: null,
     })
     expect(result).toMatchObject({
       started: false,
@@ -209,6 +211,8 @@ describe("autonomous start", () => {
       relPath: "TODO.md",
       selector: { id: "t1" },
       agentId: AGENT.id,
+      model: null,
+      effort: null,
     })
     expect(result.started).toBe(true)
     expect(await readFile(join(harness.repoDir, "TODO.md"), "utf8")).toBe(
@@ -234,10 +238,84 @@ describe("autonomous start with the default agent", () => {
       relPath: "TODO.md",
       selector: { id: "t1" },
       agentId: null,
+      model: null,
+      effort: null,
     })
     expect(result.started).toBe(true)
     const [session] = await harness.caller.sessions.taskSessions()
     expect(session?.agentId).toBe(AGENT.id)
+  })
+})
+
+describe("autonomous start with a model and effort", () => {
+  /** Claude Code's id, so PI Lab passes model and effort flags; prints its own argv. */
+  const ARGV_CLAUDE: TerminalAgent = {
+    ...LONG_FAKE_AGENT,
+    id: "claude-code",
+    label: "Claude",
+    oneShotArgs: ["-e", ""],
+    defaultArgs: [
+      "-e",
+      "process.stdout.write('ARGV:'+JSON.stringify(process.argv.slice(1))+':END');setInterval(()=>{},1000)",
+      "--",
+    ],
+  }
+
+  async function launchedArgs(harness: Harness, sessionId: string): Promise<string[]> {
+    const chunks: string[] = []
+    const stream = await harness.caller.terminal.onData({ sessionId })
+    const sub = stream.subscribe({
+      next: (event) => {
+        if (event.type === "data") chunks.push(event.chunk)
+      },
+    })
+    const deadline = Date.now() + 10_000
+    while (!chunks.join("").includes(":END") && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    sub.unsubscribe()
+    const match = /ARGV:(.*):END/s.exec(chunks.join("").replace(/\r?\n/g, ""))
+    if (!match?.[1]) throw new Error(`No argv in output: ${chunks.join("")}`)
+    return JSON.parse(match[1]) as string[]
+  }
+
+  test("the agent that does the work gets the chosen model and effort; the spec check does not", async () => {
+    const calls: NonInteractiveProcessInput[] = []
+    h = await createHarness([ARGV_CLAUDE], {
+      runNonInteractiveProcess: async (input) => {
+        calls.push(input)
+        return { completion: Promise.resolve(READY) }
+      },
+    })
+    await h.caller.settings.updateAgents({
+      launchDefaults: { "claude-code": { model: "settings-model", effort: "low" } },
+    })
+    await writeFile(join(h.repoDir, "TODO.md"), TODO)
+    await runGit(h.repoDir, ["add", "."])
+    await runGit(h.repoDir, [
+      "-c",
+      "user.name=PI Lab Test",
+      "-c",
+      "user.email=test@pi-lab.local",
+      "commit",
+      "-qm",
+      "fixture",
+    ])
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    const result = await h.caller.science.tasks.startAutonomous({
+      projectId: project.id,
+      relPath: "TODO.md",
+      selector: { id: "t1" },
+      agentId: "claude-code",
+      model: "launch-model",
+      effort: "high",
+    })
+    if (!result.started) throw new Error("The agent did not start")
+    const args = await launchedArgs(h, result.sessionId)
+    expect(args).toEqual(expect.arrayContaining(["--model", "launch-model", "--effort", "high"]))
+    expect(args).not.toContain("settings-model")
+    // The spec check ran on its own, with no launch model or effort.
+    expect(calls[0]?.args).not.toContain("launch-model")
   })
 })
 

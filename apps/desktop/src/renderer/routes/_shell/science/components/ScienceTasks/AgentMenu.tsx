@@ -65,7 +65,7 @@ interface AgentMenuProps {
    * Start the agent autonomously (spec check first, then a new git worktree in
    * the background), offered next to Supervised; null for a menu without it.
    */
-  onAutonomous: ((agentId: string) => Promise<void>) | null
+  onAutonomous: ((agentId: string, choice: LaunchChoice) => Promise<void>) | null
   /** Shows a failed start's message. */
   onError: (cause: unknown) => void
 }
@@ -76,8 +76,8 @@ interface AgentMenuProps {
  * the last choice per agent is remembered on this computer), and where it works
  * (the main checkout or a new git worktree), then Start. With `onAutonomous`,
  * the menu also offers Supervised (the session shows) or Autonomous (the agent
- * works in a new git worktree in the background, with its Settings model and
- * effort, so the model and effort choices are hidden). Used by Build and Agent in
+ * works in a new git worktree in the background); both take the model and
+ * effort chosen here. Used by Build and Agent in
  * the TODO view and by the Agent button on a card. The menu is drawn over
  * everything at the button's place (a narrow panel would cut it off),
  * right-aligned to the button and kept inside the window.
@@ -203,7 +203,7 @@ export function AgentMenu({
                   </label>
                 </fieldset>
               ) : null}
-              {!autonomous && takesModelAndEffort(agentId) ? (
+              {takesModelAndEffort(agentId) ? (
                 <>
                   <label className="flex flex-col gap-1.5 text-xs">
                     <span className="font-medium">{t("Model")}</span>
@@ -260,14 +260,12 @@ export function AgentMenu({
                 size="sm"
                 disabled={busy || !agentId}
                 onClick={() => {
-                  if (autonomous && onAutonomous) {
-                    void onAutonomous(agentId)
-                      .then(() => setOpen(false))
-                      .catch(onError)
-                    return
-                  }
                   const launch = takesModelAndEffort(agentId) ? choice : NO_CHOICE
-                  void onStart(agentId, place, launch)
+                  const started =
+                    autonomous && onAutonomous
+                      ? onAutonomous(agentId, launch)
+                      : onStart(agentId, place, launch)
+                  void started
                     .then(() => {
                       if (takesModelAndEffort(agentId)) rememberLaunchChoice(agentId, launch)
                       setOpen(false)
