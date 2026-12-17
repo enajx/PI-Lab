@@ -1,0 +1,215 @@
+import { execFile } from "node:child_process"
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
+import { tmpdir } from "node:os"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
+import {
+  type ElectronApplication,
+  _electron as electron,
+  expect,
+  type Page,
+  test,
+} from "./fixtures/playwright"
+
+// GitHub issues sync of TODO items in the real Electron build, with a synthetic repository
+// and the stand-in GitHub CLI (tests/support/gh-standin.cjs) first on PATH: a fake
+// repository's issues in a JSON file. The real gh, its login and GitHub are never used.
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const DESKTOP_DIR = join(HERE, "..", "..", "apps", "desktop")
+const MAIN_ENTRY = join(DESKTOP_DIR, "out", "main", "index.js")
+const ELECTRON_PATH = createRequire(join(DESKTOP_DIR, "package.json"))("electron") as string
+const STANDIN = join(HERE, "..", "support", "gh-standin.cjs")
+const execFileAsync = promisify(execFile)
+
+const TODO = [
+  "# TODO",
+  "",
+  "## Work",
+  "",
+  "- [ ] Fix loader crash #id/t1",
+  "- [ ] Plot loss #id/t2 #label/ml",
+  "  Use a log scale.",
+  "",
+].join("\n")
+
+interface StandinIssue {
+  title: string
+  body: string
+  state: "OPEN" | "CLOSED"
+  labels: string[]
+  assignees: string[]
+  comments: Array<{ author: string; body: string; createdAt: string }>
+}
+
+let app: ElectronApplication
+let dataDir: string
+let repoDir: string
+let ghDir: string
+
+const todo = () => readFile(join(repoDir, "TODO.md"), "utf8")
+const ghState = async () =>
+  JSON.parse(await readFile(join(ghDir, "gh-state.json"), "utf8")) as {
+    issues: Record<string, StandinIssue>
+    labels: string[]
+  }
+async function editIssue(number: number, change: Partial<StandinIssue>): Promise<void> {
+  const state = await ghState()
+  const issue = state.issues[String(number)]
+  if (!issue) throw new Error(`No issue ${number}`)
+  state.issues[String(number)] = { ...issue, ...change }
+  await writeFile(join(ghDir, "gh-state.json"), JSON.stringify(state))
+}
+
+test.beforeEach(async () => {
+  dataDir = await mkdtemp(join(tmpdir(), "pi-gh-e2e-"))
+  repoDir = join(dataDir, "repo")
+  await mkdir(repoDir)
+  await execFileAsync("git", ["init", "-b", "main", repoDir])
+  const git = (args: string[]) => execFileAsync("git", ["-C", repoDir, ...args])
+  await git(["config", "user.email", "test@pi-lab.local"])
+  await git(["config", "user.name", "PI Lab Test"])
+  await writeFile(join(repoDir, "TODO.md"), TODO)
+  await git(["add", "."])
+  await git(["commit", "-m", "initial"])
+  ghDir = join(dataDir, "gh-bin")
+  await mkdir(ghDir)
+  await copyFile(STANDIN, join(ghDir, "gh"))
+  await chmod(join(ghDir, "gh"), 0o755)
+  const issue = (title: string, body: string, extra: Partial<StandinIssue> = {}) => ({
+    title,
+    body,
+    state: "OPEN",
+    labels: [],
+    assignees: [],
+    comments: [],
+    ...extra,
+  })
+  await writeFile(
+    join(ghDir, "gh-state.json"),
+    JSON.stringify({
+      issues: {
+        "7": issue("Fix the loader", "Crash on empty files.", {
+          comments: [
+            { author: "bob", body: "Seen on main too.", createdAt: "2026-12-01T10:00:00Z" },
+          ],
+        }),
+        "8": issue("Add CSV export", "## Steps\n- [ ] write", { labels: ["bug"] }),
+      },
+      labels: ["bug"],
+    }),
+  )
+  app = await electron.launch({
+    executablePath: ELECTRON_PATH,
+    args: [MAIN_ENTRY],
+    env: {
+      ...process.env,
+      PI_LAB_TEST_MODE: "1",
+      PI_LAB_DATA_DIR: dataDir,
+      PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
+      PI_LAB_TEST_OPEN_PROJECT: repoDir,
+      PATH: `${ghDir}:${process.env.PATH}`,
+    },
+  })
+})
+
+test.afterEach(async () => {
+  await app?.close()
+  if (dataDir) await rm(dataDir, { recursive: true, force: true })
+})
+
+async function openTasks(window: Page): Promise<void> {
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  await expect(window.getByTestId("tasks-heading-board")).toBeVisible({ timeout: 30_000 })
+}
+
+const card = (window: Page, title: string) =>
+  window.getByTestId("task-card").filter({ hasText: title })
+
+test("link an issue, settle the conflict, push an edit and pull a closed issue", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
+  await openTasks(window)
+
+  // Link: search the repository's issues from the TODO view and pick one.
+  await card(window, "Fix loader crash").click()
+  const view = window.getByTestId("todo-view")
+  await view.getByRole("button", { name: "Link issue" }).click()
+  await view.getByLabel("Search issues").fill("loader")
+  await view.getByTestId("issue-search-result").filter({ hasText: "Fix the loader" }).click()
+  await expect.poll(todo).toContain("- [ ] Fix loader crash #id/t1 #status/planned #issue/7\n")
+
+  // The task and the issue differ: PI Lab asks which to keep, and changes nothing until then.
+  const conflict = view.getByTestId("issue-conflict")
+  await expect(conflict).toContainText("Fix loader crash")
+  await expect(conflict).toContainText("Fix the loader")
+  await expect(card(window, "Fix loader crash").getByTestId("task-issue-pill")).toHaveAttribute(
+    "data-state",
+    "conflict",
+  )
+  // The issue comments show read-only.
+  await expect(view.getByTestId("issue-comment")).toContainText("Seen on main too.")
+  await conflict.scrollIntoViewIfNeeded()
+  await window.screenshot({ path: resolve(".cache", "screens", "tasks-issues-conflict.png") })
+  expect((await ghState()).issues["7"]?.title).toBe("Fix the loader")
+  await conflict.getByRole("button", { name: "Keep GitHub" }).click()
+  await expect
+    .poll(todo)
+    .toContain("- [ ] Fix the loader #id/t1 #status/planned #issue/7\n  Crash on empty files.\n")
+  await expect(view.getByTestId("issue-conflict")).toHaveCount(0)
+  await expect(card(window, "Fix the loader").getByTestId("task-issue-pill")).toHaveText("7")
+  await expect(view.getByTestId("todo-git-issue").getByRole("link")).toHaveAttribute(
+    "href",
+    "https://github.com/example/repo/issues/7",
+  )
+
+  // Push: a title edit in the TODO view goes to the issue right away.
+  await view.getByLabel("Title").fill("Fix the loader on empty files")
+  await view.getByLabel("Title").press("Enter")
+  await expect
+    .poll(async () => (await ghState()).issues["7"]?.title)
+    .toBe("Fix the loader on empty files")
+
+  // Pull: the issue is closed on GitHub; opening Tasks again marks the task done.
+  await editIssue(7, { state: "CLOSED" })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="library"]').click()
+  await openTasks(window)
+  await expect
+    .poll(todo, { timeout: 20_000 })
+    .toContain("- [x] Fix the loader on empty files #id/t1 #status/done #issue/7\n")
+})
+
+test("create an issue from a task and import the open issues", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
+  await openTasks(window)
+
+  // Create: the task's title and details become a new issue, which is linked.
+  await card(window, "Plot loss").click()
+  const view = window.getByTestId("todo-view")
+  await view.getByRole("button", { name: "Create issue" }).click()
+  await expect.poll(todo).toContain("- [ ] Plot loss #id/t2 #status/planned #label/ml #issue/9\n")
+  await expect
+    .poll(async () => (await ghState()).issues["9"])
+    .toMatchObject({ title: "Plot loss", body: "Use a log scale.", labels: ["ml"] })
+  await expect(card(window, "Plot loss").getByTestId("task-issue-pill")).toHaveText("9")
+
+  // Import (one project chosen): open issues that no task links become tasks; a body heading
+  // and checkbox are escaped.
+  await expect(window.getByRole("button", { name: "Import issues" })).toHaveCount(0)
+  await window.getByTestId("tasks-project-select").click()
+  await window.getByRole("option", { name: "repo", exact: true }).click()
+  await window.getByRole("button", { name: "Import issues" }).click()
+  await expect(window.getByTestId("import-issues-result")).toHaveText("2 issues imported")
+  const content = await todo()
+  expect(content).toMatch(/- \[ \] Fix the loader #id\/\w+ #status\/planned #issue\/7\n/)
+  expect(content).toMatch(
+    /- \[ \] Add CSV export #id\/\w+ #status\/planned #label\/bug #issue\/8\n {2}\\## Steps\n {2}- \\\[ \] write\n/,
+  )
+  await expect(card(window, "Add CSV export").getByTestId("task-issue-pill")).toHaveText("8")
+  await window.screenshot({ path: resolve(".cache", "screens", "tasks-issues-board.png") })
+})

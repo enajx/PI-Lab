@@ -169,6 +169,7 @@ describe("parseTaskDocument", () => {
         blockedBy: [],
         related: [],
         resourceTags: [],
+        issue: null,
       },
       "\n",
     )
@@ -229,6 +230,7 @@ describe("parseTaskDocument", () => {
         blockedBy: [],
         related: [],
         resourceTags: [],
+        issue: null,
       },
       "\n",
     )

@@ -220,6 +220,7 @@ describe("surgical task mutations", () => {
         blockedBy: [],
         related: [],
         resourceTags: [],
+        issue: null,
       },
     })
     expect(created.task.heading?.label).toBe("Planned")
@@ -348,6 +349,7 @@ describe("surgical task mutations", () => {
         blockedBy: [],
         related: [],
         resourceTags: [],
+        issue: null,
       },
     })
     const afterCreate = await readFile(path, "utf8")
@@ -376,6 +378,7 @@ describe("surgical task mutations", () => {
         blockedBy: [],
         related: [],
         resourceTags: [],
+        issue: null,
       },
     })
     expect(created.task.status).toBe("backlog")
@@ -409,6 +412,7 @@ describe("surgical task mutations", () => {
           blockedBy: [],
           related: [],
           resourceTags: [],
+          issue: null,
         },
       }),
     ).rejects.toMatchObject({ code: "CONFLICT" })
@@ -485,6 +489,7 @@ describe("surgical task mutations", () => {
           blockedBy: [],
           related: [],
           resourceTags: [],
+          issue: null,
         },
       })
     const first = create("First", "TODO.md")

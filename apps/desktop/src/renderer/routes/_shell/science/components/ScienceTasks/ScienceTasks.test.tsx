@@ -71,6 +71,7 @@ function task(projectId: string, projectName: string, title: string): TaskRecord
 /** Mount the Tasks tab with two projects, one task each. */
 function renderTasks(initialProjectId: string | undefined, focusSession?: FocusSessionRequest) {
   const client = createFakeTrpcClient({
+    "science.tasks.syncIssues": () => undefined,
     "science.tasks.list": () => ({
       tasks: [task("p1", "Alpha", "Build parser"), task("p2", "Beta", "Run benchmark")],
       sources: [source("p1", "Alpha"), source("p2", "Beta")],

@@ -74,6 +74,7 @@ const SESSION: TaskSessionInfo = {
 
 function renderTasks(record: TaskRecord, handlers: FakeHandlers) {
   const client = createFakeTrpcClient({
+    "science.tasks.syncIssues": () => undefined,
     "science.tasks.list": () => ({ tasks: [record], sources: [SOURCE] }),
     "science.tasks.researchQuestions": () => ({
       research: {
