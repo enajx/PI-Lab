@@ -1,7 +1,7 @@
 import type { ReviewParts } from "@pi-lab/local-db/editor-settings"
 import { Button } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
-import { Check, ChevronDown, ChevronRight, CornerUpLeft, File, X } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, CornerUpLeft, File, ImageIcon, X } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
@@ -21,6 +21,8 @@ interface ReviewViewProps {
   onApprove: () => Promise<void>
   /** Send the work back with `note`; `toAgent`: also type the note into the agent session. */
   onSendBack: (note: string, toAgent: boolean) => Promise<void>
+  /** Open a file of the project's main checkout in a project view tab. */
+  onOpenFile: (relPath: string) => void
   onClose: () => void
 }
 
@@ -40,6 +42,7 @@ export function ReviewView({
   error,
   onApprove,
   onSendBack,
+  onOpenFile,
   onClose,
 }: ReviewViewProps) {
   const t = useTranslate()
@@ -111,14 +114,13 @@ export function ReviewView({
                   changes.data.artefacts.length > 0 ? (
                     <ul data-testid="review-artefacts" className="flex flex-wrap gap-2">
                       {changes.data.artefacts.map((path) => (
-                        <li
+                        <Artefact
                           key={path}
-                          title={path}
-                          className="flex h-8 items-center gap-1.5 rounded-md border border-border bg-muted/30 px-2 text-xs"
-                        >
-                          <File className="size-3.5 text-muted-foreground" aria-hidden />
-                          {path}
-                        </li>
+                          sessionId={session.sessionId}
+                          path={path}
+                          checkoutInProject={changes.data.checkoutInProject}
+                          onOpenFile={onOpenFile}
+                        />
                       ))}
                     </ul>
                   ) : (
@@ -184,6 +186,100 @@ export function ReviewView({
         </footer>
       </div>
     </TodoPopup>
+  )
+}
+
+const IMAGE = /\.(png|jpe?g|gif|svg|webp)$/i
+const OPENS_IN_TAB = /\.(pdf|html?)$/i
+
+/**
+ * One artefact of the agent's work: an image with its thumbnail; a PDF or an
+ * HTML page as a button that opens it in a project view tab (only when the
+ * session's checkout is inside the project's main checkout); other files by
+ * their path.
+ */
+function Artefact({
+  sessionId,
+  path,
+  checkoutInProject,
+  onOpenFile,
+}: {
+  sessionId: string
+  path: string
+  checkoutInProject: string | null
+  onOpenFile: (relPath: string) => void
+}) {
+  const t = useTranslate()
+  const chip =
+    "flex h-8 items-center gap-1.5 rounded-md border border-border bg-muted/30 px-2 text-xs"
+  if (IMAGE.test(path)) {
+    return (
+      <li title={path} className={chip}>
+        <ArtefactThumbnail sessionId={sessionId} path={path} />
+        {path}
+      </li>
+    )
+  }
+  if (OPENS_IN_TAB.test(path)) {
+    const relPath = checkoutInProject === null ? null : posixJoin(checkoutInProject, path)
+    return (
+      <li>
+        <button
+          type="button"
+          aria-label={`${t("Open")} ${path}`}
+          title={
+            relPath === null
+              ? t("This file is in a worktree outside the project; open it from there.")
+              : path
+          }
+          disabled={relPath === null}
+          onClick={() => {
+            if (relPath !== null) onOpenFile(relPath)
+          }}
+          className={`${chip} hover:bg-accent disabled:opacity-60`}
+        >
+          <File className="size-3.5 text-muted-foreground" aria-hidden />
+          {path}
+        </button>
+      </li>
+    )
+  }
+  return (
+    <li title={path} className={chip}>
+      <File className="size-3.5 text-muted-foreground" aria-hidden />
+      {path}
+    </li>
+  )
+}
+
+function posixJoin(dir: string, path: string): string {
+  return dir === "" ? path : `${dir}/${path}`
+}
+
+/** An image of the session's checkout as a small thumbnail. */
+function ArtefactThumbnail({ sessionId, path }: { sessionId: string; path: string }) {
+  const trpc = useTRPC()
+  const t = useTranslate()
+  const image = useQuery(trpc.science.tasks.reviewImage.queryOptions({ sessionId, path }))
+  // The file is there but the browser cannot show it.
+  const [broken, setBroken] = useState(false)
+  if (image.data && !broken) {
+    return (
+      <img
+        src={image.data}
+        alt={path}
+        onError={() => setBroken(true)}
+        className="size-7 shrink-0 rounded object-cover"
+      />
+    )
+  }
+  return (
+    <ImageIcon
+      aria-label={
+        image.isError ? image.error.message : image.data === null ? t("File not found") : undefined
+      }
+      className={`size-4 shrink-0 ${image.isError || image.data === null ? "text-destructive" : "text-muted-foreground"}`}
+    />
   )
 }
 

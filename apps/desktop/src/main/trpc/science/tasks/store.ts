@@ -280,7 +280,11 @@ export async function attachFile(input: AttachFileInput): Promise<{
   const details = task.details.trim() ? `${task.details.replace(/\n+$/, "")}\n${link}` : link
   const rendered = renderUpdatedTask(task, mergeFields(task, { details }), document.newline)
   const next = replaceRange(document.content, task.source.start, task.source.end, rendered.block)
-  await atomicWrite(path, next, input.expectedRevision)
+  // A refused write (a conflict) removes the copy, so a retry gets the same name.
+  await atomicWrite(path, next, input.expectedRevision).catch(async (error: unknown) => {
+    await unlink(target)
+    throw error
+  })
   const result = await readBackTask(next, input.project, input.relPath, rendered.id)
   return { ...result, attachedRelPath }
 }

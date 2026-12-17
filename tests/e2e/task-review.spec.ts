@@ -18,6 +18,9 @@ const here = dirname(fileURLToPath(import.meta.url))
 const desktop = join(here, "..", "..", "apps", "desktop")
 const electronPath = createRequire(join(desktop, "package.json"))("electron") as string
 const standInScript = join(here, "fixtures", "chatStandIn.cjs")
+/** A valid 1x1 PNG, the agent's figure. */
+const ONE_PIXEL_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
 /**
  * Review of an agent's work on a TODO item. Real built app (hidden windows,
@@ -104,17 +107,56 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     await frame.hover()
     await frame.getByRole("button", { name: "Agent" }).click()
     await window.getByLabel("Agent to start").selectOption({ label: "Claude Code" })
+    // Model and effort for this launch, from the agent's effort list in Settings.
+    await window.getByLabel("Model", { exact: true }).fill("test-model")
+    const effort = window.getByLabel("Reasoning effort")
+    await expect(effort.locator("option")).toHaveText([
+      "Settings default",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultracode",
+    ])
+    await effort.selectOption("high")
     await window.getByLabel("Main checkout").check()
     await window.getByRole("button", { name: "Start" }).click()
     const central = window.getByTestId("tasks-agent-session")
     await expect(central.getByTestId("terminal")).toContainText("Claude Code stand-in", {
       timeout: 30_000,
     })
+    // The stand-in was started with them.
+    const processes = (await execFileAsync("ps", ["-ax", "-o", "command"])).stdout
+    const launched = processes.split("\n").find((line) => line.includes(standInScript)) ?? ""
+    expect(launched).toContain("--model test-model")
+    expect(launched).toContain("--effort high")
+    // The choices are remembered for Claude Code: the TODO view's Agent menu shows them.
+    const viewAgent = window.getByTestId("todo-view").getByRole("button", { name: "Agent" })
+    await viewAgent.click()
+    await window.getByLabel("Agent to start").selectOption({ label: "Claude Code" })
+    await expect(window.getByLabel("Model", { exact: true })).toHaveValue("test-model")
+    await expect(window.getByLabel("Reasoning effort")).toHaveValue("high")
+    await viewAgent.click()
+    await expect(window.getByLabel("Reasoning effort")).toBeHidden()
 
-    // The agent's work: a figure, then a turn that ends with its Stop hook.
-    await writeFile(join(repoDir, "loss.png"), "png")
+    // A turn that ends with the agent asking a question is not finished work.
     await central.getByTestId("session-view-chat").click()
     const input = central.getByTestId("chat-input")
+    await input.fill("Should I use a log scale?")
+    await input.press("Enter")
+    await expect(central.getByTestId("chat-assistant").last()).toHaveText(
+      "Echo: Should I use a log scale?",
+      { timeout: 30_000 },
+    )
+    await new Promise((resolve) => setTimeout(resolve, 2_000))
+    expect(await readFile(todo, "utf8")).toMatch(
+      /- \[~\] Plot the loss curves #id\/\w+ #status\/wip #owner\/claude-code #rq\/RQ1\n/,
+    )
+
+    // The agent's work: a figure, then a turn that ends with its Stop hook.
+    await writeFile(join(repoDir, "loss.png"), Buffer.from(ONE_PIXEL_PNG, "base64"))
+    await writeFile(join(repoDir, "loss.html"), "<h1>Loss curves page</h1>")
     await input.fill("hello")
     await input.press("Enter")
     await expect(central.getByTestId("chat-assistant").last()).toHaveText(
@@ -142,6 +184,17 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     await expect(review.getByTestId("review-research")).toContainText(
       "Does a longer warmup help small models?",
     )
+    // Artefacts: an image shows as a thumbnail; an HTML page opens in a project view tab.
+    await expect(
+      review.getByTestId("review-artefacts").getByRole("img", { name: "loss.png" }),
+    ).toBeVisible({ timeout: 30_000 })
+    await review.getByRole("button", { name: "Open loss.html" }).click()
+    await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
+    await expect(
+      window.getByTestId("central-tab-select").filter({ hasText: "loss.html" }),
+    ).toBeVisible({ timeout: 30_000 })
+    await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+    await frame.getByRole("button", { name: "Review", exact: true }).click()
 
     // Send back with a note: WIP, sent back, the note in the details and sent to the agent.
     await review.getByLabel("Review note").fill("Add a log scale")

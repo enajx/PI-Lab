@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -71,6 +71,14 @@ test.beforeEach(async () => {
   await initRepo(repoDir)
   // The file the native file picker returns in test mode ("Add link or file").
   await writeFile(join(dataDir, "figure.png"), Buffer.from(ONE_PIXEL_PNG, "base64"))
+  // A stand-in GitHub CLI on PATH: every branch has pull request #54. No real gh runs.
+  const ghDir = join(dataDir, "gh-bin")
+  await mkdir(ghDir)
+  await writeFile(
+    join(ghDir, "gh"),
+    `#!/bin/sh\nif [ "$1 $2" = "pr view" ]; then echo '{"number":54,"url":"https://github.com/example/repo/pull/54"}'; exit 0; fi\necho "stand-in gh: $*" >&2\nexit 1\n`,
+  )
+  await chmod(join(ghDir, "gh"), 0o755)
   app = await electron.launch({
     executablePath: ELECTRON_PATH,
     args: [MAIN_ENTRY],
@@ -81,6 +89,7 @@ test.beforeEach(async () => {
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: repoDir,
       PI_LAB_TEST_PICK_FILE: join(dataDir, "figure.png"),
+      PATH: `${ghDir}:${process.env.PATH}`,
     },
   })
 })
@@ -530,6 +539,96 @@ test("Agent on a card shows the session in Tasks with the task in the right pane
   ).toHaveCount(0)
   await running.click()
   await expect(window.getByTestId("tasks-agent-session")).toBeVisible()
+})
+
+test("A task whose agent works on a branch with a pull request links to it on its card and in its TODO view", async () => {
+  test.setTimeout(120_000)
+  const window = await app.firstWindow()
+  await openBenchmarkTodo(window, "panel")
+  await window.getByTestId("todo-view").getByRole("button", { name: "Build" }).click()
+  await window.getByLabel("Build agent").selectOption({ label: "Test Echo" })
+  await window.getByLabel("New git worktree").check()
+  await window.getByRole("button", { name: "Start" }).click()
+  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
+
+  // Back in Tasks: the card links to the pull request of the worktree's branch.
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  const frame = window
+    .locator('[data-testid^="task-card-frame-"]')
+    .filter({ hasText: "Run benchmark" })
+  const link = frame.getByTestId("task-pull-request")
+  await expect(link).toHaveText("#54", { timeout: 30_000 })
+  await expect(link).toHaveAttribute("href", "https://github.com/example/repo/pull/54")
+  // A task with no agent session has no link.
+  await expect(
+    window
+      .locator('[data-testid^="task-card-frame-"]')
+      .filter({ hasText: "Parse human Markdown" })
+      .getByTestId("task-pull-request"),
+  ).toHaveCount(0)
+
+  // The TODO view shows it too.
+  await window.getByTestId("task-card").filter({ hasText: "Run benchmark" }).click()
+  const viewLink = window.getByTestId("todo-view").getByTestId("todo-pull-request")
+  await expect(viewLink).toHaveText("#54")
+  await expect(viewLink).toHaveAttribute("href", "https://github.com/example/repo/pull/54")
+
+  // Agent started from a card, staying in Tasks (no window focus change): its link shows too.
+  const other = window
+    .locator('[data-testid^="task-card-frame-"]')
+    .filter({ hasText: "Parse human Markdown" })
+  await other.hover()
+  await other.getByRole("button", { name: "Agent" }).click()
+  await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
+  await window.getByLabel("New git worktree").check()
+  await window.getByRole("button", { name: "Start" }).click()
+  await expect(window.getByTestId("tasks-agent-session")).toBeVisible({ timeout: 30_000 })
+  await window.getByRole("button", { name: "Back to tasks" }).click()
+  await expect(other.getByTestId("task-pull-request")).toHaveText("#54", { timeout: 30_000 })
+})
+
+test("Run agent links its session to the task, and Agent clears the task's review mark", async () => {
+  test.setTimeout(120_000)
+  const window = await app.firstWindow()
+  await openTasks(window)
+  const todo = join(repoDir, "TODO.md")
+
+  // Run agent from a list row (a task with no id yet): its session is the task's.
+  await window.getByRole("button", { name: "List view" }).click()
+  await window.getByRole("button", { name: "Run agent for Parse human Markdown" }).click()
+  // The test-mode agent that keeps printing, so no real agent CLI starts.
+  await window.getByLabel("Agent", { exact: true }).selectOption({ label: "Test Activity" })
+  await window.getByRole("button", { name: "Run agent", exact: true }).click()
+  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  await window.getByRole("button", { name: "Kanban view" }).click()
+  await expect(
+    window
+      .locator('[data-testid^="task-card-frame-"]')
+      .filter({ hasText: "Parse human Markdown" })
+      .getByTestId("task-agent-running"),
+  ).toBeVisible({ timeout: 30_000 })
+
+  // A task sent back after a review: starting Agent on it again removes its #review/ tag.
+  const sentBack = (await readFile(todo, "utf8")).replace(
+    "#rq/RQ1.1\n",
+    "#rq/RQ1.1 #review/changes\n",
+  )
+  await writeFile(todo, sentBack)
+  const frame = window
+    .locator('[data-testid^="task-card-frame-"]')
+    .filter({ hasText: "Run benchmark" })
+  await expect(frame.getByTestId("task-review-badge")).toHaveText("Sent back", { timeout: 30_000 })
+  await frame.hover()
+  await frame.getByRole("button", { name: "Agent" }).click()
+  await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
+  await window.getByLabel("Main checkout").check()
+  await window.getByRole("button", { name: "Start" }).click()
+  await expect
+    .poll(async () => readFile(todo, "utf8"), { timeout: 30_000 })
+    .toMatch(
+      /- \[~\] Run benchmark #id\/\w+ #status\/wip #priority\/high #label\/ml #owner\/test-activity #rq\/RQ1\.1\n/,
+    )
 })
 
 test("When Build fails to start, the task's status and owner are put back and the error shows", async () => {

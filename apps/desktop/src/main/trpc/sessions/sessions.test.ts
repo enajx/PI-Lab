@@ -1208,3 +1208,50 @@ describe("sessions.projectAgents", () => {
     ])
   })
 })
+
+describe("sessions.start — model and effort for one launch", () => {
+  /** An argv-printing stand-in under Claude Code's id, so PI Lab passes model and effort flags. */
+  const CLAUDE_ARGV_AGENT: TerminalAgent = { ...ARGV_AGENT, id: "claude-code", label: "Claude" }
+
+  test("a launch's model and effort win over Settings, and an unknown effort is refused", async () => {
+    await h.dispose()
+    h = await createHarness([CLAUDE_ARGV_AGENT], {})
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    await h.caller.settings.updateAgents({
+      launchDefaults: { "claude-code": { model: "settings-model", effort: "low" } },
+    })
+
+    const chosen = await h.caller.sessions.start({
+      projectId: project.id,
+      agentId: "claude-code",
+      origin: "project",
+      workspaceMode: "main",
+      model: "launch-model",
+      effort: "high",
+    })
+    const args = await launchedArgs(chosen.sessionId)
+    expect(args).toEqual(expect.arrayContaining(["--model", "launch-model", "--effort", "high"]))
+    expect(args).not.toContain("settings-model")
+
+    // Without them, Settings applies.
+    const defaults = await h.caller.sessions.start({
+      projectId: project.id,
+      agentId: "claude-code",
+      origin: "project",
+      workspaceMode: "main",
+    })
+    expect(await launchedArgs(defaults.sessionId)).toEqual(
+      expect.arrayContaining(["--model", "settings-model", "--effort", "low"]),
+    )
+
+    await expect(
+      h.caller.sessions.start({
+        projectId: project.id,
+        agentId: "claude-code",
+        origin: "project",
+        workspaceMode: "main",
+        effort: "turbo",
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" })
+  })
+})

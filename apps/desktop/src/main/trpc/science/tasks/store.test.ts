@@ -16,6 +16,7 @@ import { afterEach, describe, expect, test } from "vitest"
 import { taskRevision } from "./markdown"
 import {
   addSubTask,
+  attachFile,
   createTask,
   deleteTask,
   discoverTaskFile,
@@ -398,6 +399,36 @@ describe("surgical task mutations", () => {
     await expect(readFile(path, "utf8")).resolves.toBe(external)
     const names = await readdir(root)
     expect(names.some((name) => name.includes(".pi-lab-") && name.endsWith(".tmp"))).toBe(false)
+  })
+
+  test("removes the copied file when an attach's TODO write is refused, so a retry keeps the name", async () => {
+    const { root, project } = await fixture("Attach")
+    const path = join(root, "TODO.md")
+    await writeFile(path, "- [ ] Write report\n")
+    const source = join(root, "outside-plot.png")
+    await writeFile(source, "png-bytes")
+    setBeforeTaskRevisionCheckForTest(async (target) => {
+      await writeFile(target, "- [ ] Write report\n- [ ] Added by an agent\n")
+    })
+    const attach = (expectedRevision: string) =>
+      attachFile({
+        project,
+        relPath: "TODO.md",
+        expectedRevision,
+        selector: { sourceStart: 0 },
+        sourcePath: source,
+        folder: "md/attachments",
+      })
+
+    await expect(attach(taskRevision("- [ ] Write report\n"))).rejects.toMatchObject({
+      code: "CONFLICT",
+    })
+    expect(await readdir(join(root, "md", "attachments"))).toEqual([])
+
+    setBeforeTaskRevisionCheckForTest(null)
+    const retried = await attach(taskRevision(await readFile(path, "utf8")))
+    expect(retried.attachedRelPath).toBe("md/attachments/outside-plot.png")
+    expect(await readdir(join(root, "md", "attachments"))).toEqual(["outside-plot.png"])
   })
 
   test("rejects a concurrent stale mutation without losing the first task", async () => {

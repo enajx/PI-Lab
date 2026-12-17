@@ -230,11 +230,6 @@ export class ServerRuntime {
       logger: { warn: (message) => console.warn(message) },
     })
     this.notifications.watch(this.activityRegistry)
-    this.stopTaskReviews = watchTaskReviews({
-      registry: this.activityRegistry,
-      db: getDb(),
-      logger: { warn: (message) => console.warn(message) },
-    })
     this.chat = new ChatService({
       db: getDb(),
       registry: this.activityRegistry,
@@ -253,6 +248,13 @@ export class ServerRuntime {
       logger: { warn: (message) => console.warn(message) },
     })
     this.chat.start()
+    const chat = this.chat
+    this.stopTaskReviews = watchTaskReviews({
+      registry: this.activityRegistry,
+      db: getDb(),
+      lastMessage: (sessionId) => chat.lastMessage(sessionId),
+      logger: { warn: (message) => console.warn(message) },
+    })
     this.caffeineController = new CaffeineController({
       power: caffeinateAdapter,
       clock: systemActivityClock,

@@ -33,7 +33,7 @@ import {
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
-import { AgentMenu, type BuildPlace } from "./AgentMenu"
+import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
 import { PRIORITY_COLOR, PRIORITY_LABEL, taskPriorityLevel, taskPrompt } from "./taskMeta"
 
 /** `review`: an agent's work waits for the user's review (`#status/review`). */
@@ -137,6 +137,24 @@ export function sessionOfTask(
   )
 }
 
+/** The pull request of a task session's branch (`science.tasks.pullRequests`). */
+export interface TaskPullRequest {
+  sessionId: string
+  number: number
+  url: string
+}
+
+/** The pull request of the latest agent session started for `task`, or null. */
+export function pullRequestOf(
+  pullRequests: TaskPullRequest[],
+  sessions: TaskSessionInfo[],
+  task: Pick<TaskRecord, "projectId" | "relPath" | "id">,
+): TaskPullRequest | null {
+  const session = sessionOfTask(sessions, task)
+  if (!session) return null
+  return pullRequests.find((pr) => pr.sessionId === session.sessionId) ?? null
+}
+
 interface TasksWorkspaceProps {
   tasks: TaskRecord[]
   sources: TaskSource[]
@@ -156,8 +174,15 @@ interface TasksWorkspaceProps {
   onRun: (task: TaskRecord, agentId: string, prompt: string) => Promise<void>
   /** The latest agent session of each task that had one. */
   taskSessions: TaskSessionInfo[]
+  /** The pull requests of those sessions' branches. */
+  pullRequests: TaskPullRequest[]
   /** A card's Agent button: start an agent on the task and show its session in Tasks. */
-  onAgent: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
+  onAgent: (
+    task: TaskRecord,
+    agentId: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => Promise<void>
   /** Show a task's running agent session in Tasks. */
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
   /** Open the review of the agent's work on a task waiting for review. */
@@ -197,7 +222,13 @@ interface CardAgentState {
   defaultAgentId: string
   busy: boolean
   taskSessions: TaskSessionInfo[]
-  onAgent: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
+  pullRequests: TaskPullRequest[]
+  onAgent: (
+    task: TaskRecord,
+    agentId: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => Promise<void>
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
   onReview: (task: TaskRecord) => void
 }
@@ -302,6 +333,7 @@ export function TasksWorkspace({
   onMove,
   onRun,
   taskSessions,
+  pullRequests,
   onAgent,
   onShowSession,
   onReview,
@@ -383,7 +415,16 @@ export function TasksWorkspace({
       <TaskIndexContext.Provider value={taskIndex}>
         <DragContext.Provider value={drag}>
           <CardAgentContext.Provider
-            value={{ agents, defaultAgentId, busy, taskSessions, onAgent, onShowSession, onReview }}
+            value={{
+              agents,
+              defaultAgentId,
+              busy,
+              taskSessions,
+              pullRequests,
+              onAgent,
+              onShowSession,
+              onReview,
+            }}
           >
             <section
               aria-label={t("Tasks")}
@@ -1349,6 +1390,7 @@ function BoardCards({
           </span>
         </button>
         <CardAgentControls task={task} />
+        <CardPullRequest task={task} />
       </div>
     )
   })
@@ -1411,11 +1453,32 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
           agents={state.agents}
           defaultAgentId={state.defaultAgentId}
           busy={state.busy}
-          onStart={(agentId, place) => state.onAgent(task, agentId, place)}
+          onStart={(agentId, place, choice) => state.onAgent(task, agentId, place, choice)}
           onError={reportTaskActionFailure}
         />
       </div>
     </div>
+  )
+}
+
+/** The bottom right of a card: a link to the pull request of the task's work, when it has one. */
+function CardPullRequest({ task }: { task: TaskRecord }) {
+  const t = useTranslate()
+  const state = useContext(CardAgentContext)
+  if (!state) throw new Error("CardPullRequest needs the card agent state")
+  const pr = pullRequestOf(state.pullRequests, state.taskSessions, task)
+  if (!pr) return null
+  return (
+    <a
+      data-testid="task-pull-request"
+      href={pr.url}
+      target="_blank"
+      rel="noreferrer"
+      title={`${t("Open the pull request on GitHub")}: ${pr.url}`}
+      className="absolute right-1.5 bottom-1.5 rounded px-1 font-medium text-[10px] text-muted-foreground underline hover:bg-accent hover:text-foreground"
+    >
+      #{pr.number}
+    </a>
   )
 }
 

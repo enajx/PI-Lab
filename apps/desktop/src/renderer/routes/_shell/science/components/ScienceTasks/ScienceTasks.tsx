@@ -20,6 +20,7 @@ import {
 import { withLaunchId } from "../../../../../trpc/launch"
 import { useTRPC, useTRPCClient } from "../../../../../trpc/react"
 import { useReportViewProject } from "../../../components/StatusBar/viewProjectStore"
+import { setPendingOpenFile } from "../../../projects/-pendingOpenFile"
 import { setPendingTaskSession } from "../../../projects/-pendingTaskSession"
 import { DIARY_TAB_ID } from "../../../projects/components/RightSidebar"
 import { ProjectPicker } from "../ProjectPicker"
@@ -36,13 +37,16 @@ import {
 } from "../ScienceSessionPanel"
 import { PANEL_DRAWN_MIN_WIDTH, TASKS_BOARD_MIN_WIDTH } from "../ScienceSessionPanel/panelFit"
 import { ScienceTabShell } from "../ScienceTabShell"
+import type { LaunchChoice } from "./AgentMenu"
 import { DeleteTaskDialog } from "./DeleteTaskDialog"
 import { ReviewView } from "./ReviewView"
 import { TaskSessionCard } from "./TaskSessionCard"
 import {
+  pullRequestOf,
   sessionOfTask,
   type TaskDraft,
   type TaskMoveTarget,
+  type TaskPullRequest,
   type TaskRecord,
   type TaskSessionInfo,
   TasksWorkspace,
@@ -192,6 +196,26 @@ export function ScienceTasks({
     refetchInterval: 2_000,
   })
   const taskSessions: TaskSessionInfo[] = taskSessionsQuery.data ?? []
+  // Pull requests of the task sessions' branches: gh runs when Tasks opens, when the window
+  // gets focus, and when a task session starts or changes state (an agent's turn may have
+  // opened a PR), not on every render or on a timer.
+  const pullRequestsQuery = useQuery({
+    ...trpc.science.tasks.pullRequests.queryOptions(undefined, { staleTime: 0 }),
+    refetchOnWindowFocus: "always",
+  })
+  const pullRequests: TaskPullRequest[] = pullRequestsQuery.data ?? []
+  const sessionStates = taskSessions
+    .map((session) => `${session.sessionId}:${session.state}`)
+    .join()
+  const { refetch: refetchPullRequests } = pullRequestsQuery
+  const seenSessionStates = useRef<string | null>(null)
+  useEffect(() => {
+    if (taskSessionsQuery.data === undefined) return
+    if (seenSessionStates.current !== null && seenSessionStates.current !== sessionStates) {
+      void refetchPullRequests()
+    }
+    seenSessionStates.current = sessionStates
+  }, [sessionStates, taskSessionsQuery.data, refetchPullRequests])
   // The task whose review is open, or null.
   const [reviewing, setReviewing] = useState<TaskLocator | null>(null)
 
@@ -440,6 +464,7 @@ export function ScienceTasks({
     agentId: string,
     prompt: string,
     workspaceMode: "main" | "worktree",
+    choice: LaunchChoice,
   ) => {
     const result = await startSession.mutateAsync({
       projectId: task.projectId,
@@ -448,6 +473,8 @@ export function ScienceTasks({
       agentId,
       prompt,
       workspaceMode,
+      ...(choice.model ? { model: choice.model } : {}),
+      ...(choice.effort ? { effort: choice.effort } : {}),
       ...(task.id ? { task: { relPath: task.relPath, id: task.id } } : {}),
     })
     await queryClient.invalidateQueries({ queryKey: trpc.sessions.taskSessions.queryKey() })
@@ -471,20 +498,41 @@ export function ScienceTasks({
     await navigate(projectRoute(machineId, task.projectId))
   }
 
+  /** Run agent (row dialog): start the agent with the prompt; the session records the task. */
   const run = async (task: TaskRecord, agentId: string, prompt: string) => {
-    if (!task.id) await updateFields(task, {})
-    const result = await startOn(task, agentId, prompt, "main")
-    await openInProject(task, agentId, "main", result)
+    // A task without an id gets one first, so the session can record it.
+    const tagged = task.id
+      ? task
+      : ((
+          await writeFromView(task, (current) =>
+            updateTask.mutateAsync({
+              projectId: current.projectId,
+              relPath: current.relPath,
+              expectedRevision: current.revision,
+              selector: selectorFor(current),
+            }),
+          )
+        ).task as TaskRecord)
+    const result = await startOn(tagged, agentId, prompt, "main", {
+      model: null,
+      effort: null,
+    })
+    await openInProject(tagged, agentId, "main", result)
   }
 
   /**
-   * Mark the task WIP and assign it to the agent, then start the agent with the
+   * Mark the task WIP, assign it to the agent and remove its `#review/` tag, then start the agent with the
    * task prompt; the session records the task. In a new worktree the prompt
    * gives the full path of the main checkout's TODO file. When the agent fails
    * to start, the task's status and owner are put back and the start error is
    * thrown.
    */
-  const markAndStart = async (task: TaskRecord, agentId: string, place: BuildPlace) => {
+  const markAndStart = async (
+    task: TaskRecord,
+    agentId: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => {
     const todoPath = sourceFor(task.projectId, task.relPath)?.path ?? null
     if (place !== "main" && !todoPath) throw new Error(`No TODO file path for ${task.projectName}`)
     const marked = await writeFromView(task, (current) =>
@@ -495,11 +543,13 @@ export function ScienceTasks({
         selector: selectorFor(current),
         status: "wip",
         owner: agentId,
+        // A new start ends the last review's outcome (#review/).
+        review: null,
       }),
     )
     const built = marked.task as TaskRecord
     const prompt = taskPrompt(built, place === "main" ? null : todoPath)
-    const result = await startOn(built, agentId, prompt, place).catch(
+    const result = await startOn(built, agentId, prompt, place, choice).catch(
       async (startError: unknown) => {
         const message = startError instanceof Error ? startError.message : String(startError)
         await writeFromView(built, (current) =>
@@ -510,6 +560,7 @@ export function ScienceTasks({
             selector: selectorFor(current),
             status: task.status,
             owner: task.owner,
+            review: task.review,
           }),
         ).catch((undoError: unknown) => {
           const undo = undoError instanceof Error ? undoError.message : String(undoError)
@@ -522,8 +573,13 @@ export function ScienceTasks({
   }
 
   /** Build from the TODO view: start an agent on the task and open its session in the project workspace. */
-  const build = async (task: TaskRecord, agentId: string, place: BuildPlace) => {
-    const { built, result } = await markAndStart(task, agentId, place)
+  const build = async (
+    task: TaskRecord,
+    agentId: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => {
+    const { built, result } = await markAndStart(task, agentId, place, choice)
     await openInProject(built, agentId, place, result)
   }
 
@@ -531,8 +587,13 @@ export function ScienceTasks({
    * Agent (TODO view or card): start an agent on the task like Build, then show
    * its session in the central area and the task's view in the right panel.
    */
-  const agentHere = async (task: TaskRecord, agentId: string, place: BuildPlace) => {
-    const { built, result } = await markAndStart(task, agentId, place)
+  const agentHere = async (
+    task: TaskRecord,
+    agentId: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => {
+    const { built, result } = await markAndStart(task, agentId, place, choice)
     showSession(built, {
       projectId: built.projectId,
       sessionId: result.sessionId,
@@ -731,6 +792,7 @@ export function ScienceTasks({
         else await removeAndClose(task)
       }}
       onAttachFile={attach}
+      pullRequest={pullRequestOf(pullRequests, taskSessions, shownTask)}
       onBuild={build}
       onAgent={agentHere}
       onReview={
@@ -890,6 +952,7 @@ export function ScienceTasks({
                 onMove={move}
                 onRun={run}
                 taskSessions={taskSessions}
+                pullRequests={pullRequests}
                 onAgent={agentHere}
                 onShowSession={showSession}
                 onReview={(task) => setReviewing(locatorOf(task))}
@@ -940,6 +1003,11 @@ export function ScienceTasks({
           onSendBack={(note, toAgent) =>
             sendBack(reviewedTask, sessionOfTask(taskSessions, reviewedTask), note, toAgent)
           }
+          onOpenFile={(relPath) => {
+            setReviewing(null)
+            setPendingOpenFile(reviewedTask.projectId, relPath)
+            void navigate(projectRoute(machineId, reviewedTask.projectId))
+          }}
           onClose={() => setReviewing(null)}
         />
       ) : null}

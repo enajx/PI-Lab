@@ -106,6 +106,7 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     onMove: vi.fn(async () => {}),
     onRun: vi.fn(async () => {}),
     taskSessions: [],
+    pullRequests: [],
     onAgent: vi.fn(async () => {}),
     onShowSession: vi.fn(),
     onReview: vi.fn(),
@@ -150,6 +151,7 @@ describe("TasksWorkspace", () => {
       expect.objectContaining({ key: "one" }),
       "claude-code",
       "worktree",
+      { model: null, effort: null },
     )
   })
 

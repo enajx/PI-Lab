@@ -2,7 +2,7 @@
 // with real migrations, a real temp git repo and an in-process pty-daemon with
 // a fake long-lived agent. The agent's turn ending is given to the activity
 // registry as the Stop hook would give it; no real agent CLI starts.
-import { readFile, writeFile } from "node:fs/promises"
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { runGit } from "../../../git"
@@ -31,12 +31,21 @@ beforeEach(async () => {
   ])
   const project = await h.caller.projects.open({ path: h.repoDir })
   projectId = project.id
-  stopWatch = watchTaskReviews({
+  lastMessage = "Plotted the loss curves in loss.png."
+  stopWatch = watch()
+})
+
+/** The agent's last text message, as the chat view reads it from its transcript. */
+let lastMessage: string | null
+
+function watch(): () => void {
+  return watchTaskReviews({
     registry: h.activityRegistry,
     db: h.db,
+    lastMessage: async () => lastMessage,
     logger: { warn: (message) => console.warn(message) },
   })
-})
+}
 
 afterEach(async () => {
   stopWatch()
@@ -86,12 +95,36 @@ describe("waiting for review", () => {
     // The user sends the work back without a note to the agent, then the server restarts.
     await writeFile(join(h.repoDir, "TODO.md"), TODO)
     stopWatch()
-    stopWatch = watchTaskReviews({
-      registry: h.activityRegistry,
-      db: h.db,
-      logger: { warn: (message) => console.warn(message) },
-    })
+    stopWatch = watch()
     h.activityRegistry.observeHook(sessionId, { state: "done" })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(await todoText()).toBe(TODO)
+  })
+
+  test("a turn that ends with the agent asking a question leaves the task as it is", async () => {
+    lastMessage = "I found two datasets.\n\nShould I use the **larger one**?"
+    const sessionId = await startOnTask()
+    endTurn(sessionId)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(await todoText()).toBe(TODO)
+
+    lastMessage = "Blocked.\n\n> 🟡 NEED FROM YOU — the cluster account name."
+    endTurn(sessionId)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(await todoText()).toBe(TODO)
+
+    // The next turn ends with a plain summary: now the task waits for review.
+    lastMessage = "Used the larger dataset; the plot is in loss.png."
+    endTurn(sessionId)
+    await poll(todoText, /#status\/review/)
+  })
+
+  test("an agent waiting for permission or an answer leaves the task as it is", async () => {
+    const sessionId = await startOnTask()
+    h.activityRegistry.observeHook(sessionId, { state: "working" })
+    h.activityRegistry.observeHook(sessionId, { state: "waiting", reason: "permission" })
+    h.activityRegistry.observeHook(sessionId, { state: "working" })
+    h.activityRegistry.observeHook(sessionId, { state: "waiting", reason: "question" })
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(await todoText()).toBe(TODO)
   })
@@ -153,6 +186,19 @@ describe("science.tasks.reviewChanges", () => {
     expect(review.diff).toContain("-print('v1')")
     expect(review.diff).toContain("+print('v3')")
     expect(review.checkout).toBe(h.repoDir)
+    // The main checkout: artefact paths are the same inside the project.
+    expect(review.checkoutInProject).toBe("")
+  })
+
+  test("returns an image artefact of the session's checkout as a data URL", async () => {
+    const sessionId = await startOnTask()
+    await writeFile(join(h.repoDir, "loss.png"), Buffer.from([1, 2, 3]))
+    expect(await h.caller.science.tasks.reviewImage({ sessionId, path: "loss.png" })).toBe(
+      "data:image/png;base64,AQID",
+    )
+    await expect(
+      h.caller.science.tasks.reviewImage({ sessionId, path: "../outside.png" }),
+    ).rejects.toThrow()
   })
 
   test("a session started without a task is an error", async () => {
@@ -165,5 +211,69 @@ describe("science.tasks.reviewChanges", () => {
     await expect(
       h.caller.science.tasks.reviewChanges({ sessionId: started.sessionId }),
     ).rejects.toThrow("not started for a task")
+  })
+})
+
+describe("science.tasks.pullRequests", () => {
+  let savedPath: string | undefined
+  let ghCalls: string
+
+  /** A stand-in `gh` on PATH: `gh pr view <branch>` answers PR #54 and logs each call. */
+  async function standInGh(): Promise<void> {
+    const dir = join(h.dataDir, "gh-bin")
+    ghCalls = join(dir, "calls.log")
+    await mkdir(dir, { recursive: true })
+    await writeFile(
+      join(dir, "gh"),
+      `#!/bin/sh\necho "$*" >> '${ghCalls}'\necho '{"number":54,"url":"https://github.com/example/repo/pull/54"}'\n`,
+    )
+    await chmod(join(dir, "gh"), 0o755)
+    savedPath = process.env.PATH
+    process.env.PATH = `${dir}:${process.env.PATH}`
+  }
+
+  afterEach(() => {
+    if (savedPath !== undefined) process.env.PATH = savedPath
+    savedPath = undefined
+  })
+
+  test("lists the pull request of each task session's branch, not of the default branch", async () => {
+    await standInGh()
+    const inMain = await startOnTask()
+    const inWorktree = await h.caller.sessions.start({
+      projectId,
+      agentId: LONG_FAKE_AGENT.id,
+      origin: "project",
+      workspaceMode: "worktree",
+      prompt: "Work on the task",
+      task: { relPath: "TODO.md", id: "t2" },
+    })
+
+    const prs = await h.caller.science.tasks.pullRequests()
+    expect(prs).toEqual([
+      {
+        sessionId: inWorktree.sessionId,
+        number: 54,
+        url: "https://github.com/example/repo/pull/54",
+      },
+    ])
+    expect(prs.some((pr) => pr.sessionId === inMain)).toBe(false)
+    // One gh call, for the worktree's branch.
+    const calls = (await readFile(ghCalls, "utf8")).trim().split("\n")
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatch(/^pr view \S+ --json number,url$/)
+  })
+
+  test("without gh there are no pull requests and no error", async () => {
+    await h.caller.sessions.start({
+      projectId,
+      agentId: LONG_FAKE_AGENT.id,
+      origin: "project",
+      workspaceMode: "worktree",
+      task: { relPath: "TODO.md", id: "t2" },
+    })
+    savedPath = process.env.PATH
+    process.env.PATH = join(h.dataDir, "empty-bin")
+    expect(await h.caller.science.tasks.pullRequests()).toEqual([])
   })
 })

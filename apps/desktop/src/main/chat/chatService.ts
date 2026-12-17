@@ -414,36 +414,56 @@ export class ChatService {
     return null
   }
 
+  /**
+   * The agent's last text message, read from its transcript now (also for a
+   * session no chat view watches), or null when it has none yet.
+   */
+  async lastMessage(sessionId: string): Promise<string | null> {
+    // Let the hook being handled finish first (it can name the transcript).
+    await Promise.resolve()
+    const session = this.#session(sessionId)
+    await this.#readTranscript(sessionId, session)
+    return lastAssistantText(session.builder.items(this.#waits.get(sessionId) ?? []))
+  }
+
+  /** Find the session's transcript if it is not known yet, and add its new lines to the chat. */
+  async #readTranscript(sessionId: string, session: ChatSession): Promise<void> {
+    if (session.tail === null && session.agentId === "claude-code") {
+      const path = await this.#claudeTranscript(sessionId)
+      // Another read may have found it meanwhile.
+      if (path && session.tail === null) session.tail = new TranscriptTail(path)
+    }
+    if (session.tail === null && session.agentId === "opencode" && !session.transcriptError) {
+      const conversationId = this.#conversationOf(sessionId)
+      if (conversationId) {
+        const database = await this.#opencodeDatabase().catch((error: unknown) => {
+          session.transcriptError = String(error)
+          this.#options.logger.warn(
+            `[pi-lab] chat view of ${sessionId}: OpenCode's database was not found: ${session.transcriptError}`,
+          )
+          return null
+        })
+        if (database && session.tail === null) {
+          session.tail = new OpencodeTranscript(database, conversationId)
+        }
+      }
+    }
+    if (session.tail) {
+      const { lines, reset } = session.tail.read()
+      if (reset) {
+        session.builder = new ChatBuilder()
+        session.parser = (PARSERS[session.agentId] ?? createClaudeTranscriptParser)()
+      }
+      for (const line of lines) session.builder.add(session.parser.parseLine(line))
+    }
+  }
+
   async #refresh(sessionId: string): Promise<void> {
     const session = this.#sessions.get(sessionId)
     if (!session || session.refreshing || session.listeners.size === 0) return
     session.refreshing = true
     try {
-      if (session.tail === null && session.agentId === "claude-code") {
-        const path = await this.#claudeTranscript(sessionId)
-        if (path) session.tail = new TranscriptTail(path)
-      }
-      if (session.tail === null && session.agentId === "opencode" && !session.transcriptError) {
-        const conversationId = this.#conversationOf(sessionId)
-        if (conversationId) {
-          const database = await this.#opencodeDatabase().catch((error: unknown) => {
-            session.transcriptError = String(error)
-            this.#options.logger.warn(
-              `[pi-lab] chat view of ${sessionId}: OpenCode's database was not found: ${session.transcriptError}`,
-            )
-            return null
-          })
-          if (database) session.tail = new OpencodeTranscript(database, conversationId)
-        }
-      }
-      if (session.tail) {
-        const { lines, reset } = session.tail.read()
-        if (reset) {
-          session.builder = new ChatBuilder()
-          session.parser = (PARSERS[session.agentId] ?? createClaudeTranscriptParser)()
-        }
-        for (const line of lines) session.builder.add(session.parser.parseLine(line))
-      }
+      await this.#readTranscript(sessionId, session)
       const record = this.#options.registry.get(sessionId)
       let menu: TerminalMenu | null = null
       if (record && record.state !== "exited") {
