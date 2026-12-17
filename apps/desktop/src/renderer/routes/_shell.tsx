@@ -32,6 +32,7 @@ import { StatusBar } from "./_shell/components/StatusBar/StatusBar"
 import { WorkspaceRecoveryController } from "./_shell/components/WorkspaceRecoveryController"
 import { QuickAddTodo } from "./_shell/science/components/ScienceTasks/QuickAddTodo"
 import { useTitleBarTrafficLights } from "./_shell/titleBar"
+import { isTasksWindow } from "./_shell/utils/tasksWindow"
 
 /** Load setting-choice dependencies only when the command palette is opened. */
 const CommandPalette = lazy(() =>
@@ -178,7 +179,8 @@ function ShellLayout() {
       <AddProjectControllerProvider>
         <NewFileControllerProvider>
           <WorkspaceRecoveryController />
-          <NotificationBridge />
+          {/* Notification clicks open their target in the main window only. */}
+          {isTasksWindow() ? null : <NotificationBridge />}
           <DictationController />
           <AgentShortcuts pathname={location.pathname} search={location.search} />
           {redirectToSetup || awaitingSetupDecision ? (

@@ -28,6 +28,8 @@ export interface DesktopRouterDependencies {
   forwards: () => PortForwards
   /** The user's ssh config (`~/.ssh/config`; tests: a temp file), whose Host names Add machine offers. */
   sshConfigPath: string
+  /** Open the Tasks window on a project (null: all projects), or show it when it is open. */
+  openTasksWindow: (input: { projectId: string | null; machineId: string | null }) => void
 }
 
 /**
@@ -56,6 +58,15 @@ export function createDesktopRouter(deps: DesktopRouterDependencies) {
     desktop: router({
       /** Where the renderer's server WebSocket connects; waits while the server starts. */
       serverEndpoint: publicProcedure.query(() => deps.rendererEndpoint()),
+      /** The Tasks tab's "Open in new window": a separate window that reopens where it was. */
+      openTasksWindow: publicProcedure
+        .input(
+          z.object({
+            projectId: z.string().min(1).nullable(),
+            machineId: z.string().min(1).nullable(),
+          }),
+        )
+        .mutation(({ input }) => deps.openTasksWindow(input)),
       machines: router({
         /** Stored machines with their connection state (no tokens). */
         list: publicProcedure.query(() => deps.machines().list()),

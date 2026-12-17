@@ -743,6 +743,8 @@
   "Loading tasks…": "Cargando tareas…",
   "Project filter": "Filtro de proyecto",
   "Filter tasks by project": "Filtrar tareas por proyecto",
+  "Open in new window": "Abrir en una ventana nueva",
+  "Open Tasks in its own window, which reopens where you left it": "Abre Tareas en su propia ventana, que vuelve a abrirse donde la dejaste",
   "Search tasks": "Buscar tareas",
   "Search task titles, details, projects, headings, owners, and labels": "Buscar títulos, detalles, proyectos, encabezados, responsables y etiquetas",
   "All statuses": "Todos los estados",

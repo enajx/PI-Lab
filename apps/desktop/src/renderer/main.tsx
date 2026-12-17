@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client"
 import { initializeInterfaceLanguage } from "./i18n/language"
 import { AppProviders } from "./providers/AppProviders"
 import { createAppRouter } from "./router"
+import { isTasksWindow } from "./routes/_shell/utils/tasksWindow"
 import { installCloseTabResponder } from "./shortcuts/closeTab"
 
 const rootElement = document.getElementById("root")
@@ -12,11 +13,14 @@ if (!rootElement) {
   throw new Error("Renderer root element #root not found")
 }
 
-/** Route OS and terminal file-open requests into the already-running window. */
+/**
+ * Route OS and terminal file-open requests into the already-running window. The
+ * Tasks window takes none: opened files and pending routes go to the main window.
+ */
 function QuickEditOpenController({ router }: { router: ReturnType<typeof createAppRouter> }) {
   useEffect(() => {
     const bridge = window.piLab?.quickEdit
-    if (!bridge) return
+    if (!bridge || isTasksWindow()) return
     const open = (target: { id: string }): void => {
       if (window.location.hash.startsWith("#/quick-edit")) return
       void bridge

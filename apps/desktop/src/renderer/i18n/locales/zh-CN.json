@@ -743,6 +743,8 @@
   "Loading tasks…": "正在加载任务…",
   "Project filter": "项目筛选",
   "Filter tasks by project": "按项目筛选任务",
+  "Open in new window": "在新窗口中打开",
+  "Open Tasks in its own window, which reopens where you left it": "在单独的窗口中打开任务，下次在上次的位置重新打开",
   "Search tasks": "搜索任务",
   "Search task titles, details, projects, headings, owners, and labels": "搜索任务标题、详情、项目、标题、负责人和标签",
   "All statuses": "所有状态",

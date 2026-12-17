@@ -42,6 +42,7 @@ import { PANEL_DRAWN_MIN_WIDTH, TASKS_BOARD_MIN_WIDTH } from "../ScienceSessionP
 import { ScienceTabShell } from "../ScienceTabShell"
 import type { LaunchChoice } from "./AgentMenu"
 import { DeleteTaskDialog } from "./DeleteTaskDialog"
+import { OpenTasksWindowButton } from "./OpenTasksWindowButton"
 import { ReviewView } from "./ReviewView"
 import { type SpecAnswer, withAnswers } from "./SpecCheck"
 import { TaskSessionCard } from "./TaskSessionCard"
@@ -1112,6 +1113,11 @@ export function ScienceTasks({
                   })
                 : undefined
             }
+          />
+          <OpenTasksWindowButton
+            projectId={selectedProjectId || null}
+            machineId={machineId}
+            onError={setShortcutError}
           />
         </>
       }

@@ -58,12 +58,15 @@ import {
 import { SSH_PATH } from "./server/tunnel"
 import { MEDIA_SCHEME, REPORT_SCHEME } from "./trpc/science/analysis/mediaGrants"
 import { publicReleaseFromPackage } from "./updates/release"
+import { isTasksWindow } from "./window/mainWindow"
 import type { QuitWork, RememberedQuitChoice } from "./window/userQuit"
 
 interface DesktopRuntimeHost {
   getAppIconPath: () => string | null
   ensureMainWindow: () => BrowserWindow
   initialWindow: () => BrowserWindow | null
+  /** Open or show the Tasks window (see window/tasksWindow.ts). */
+  openTasksWindow: (input: { projectId: string | null; machineId: string | null }) => void
   channel: PiLabChannel
 }
 
@@ -191,10 +194,21 @@ export class DesktopRuntime {
           isTestMode && process.env.PI_LAB_TEST_SSH_CONFIG
             ? process.env.PI_LAB_TEST_SSH_CONFIG
             : join(homedir(), ".ssh", "config"),
+        openTasksWindow: (input) => this.host.openTasksWindow(input),
       }),
       windows: [window],
       createContext: async () => desktopContext(this.brokers),
     })
+  }
+
+  /**
+   * Serve the desktop calls to a second window (the Tasks window). Unlike
+   * {@link boot}, closing it does not stop the notebook servers, which belong
+   * to the main window's page. The main window has always booted first.
+   */
+  attachWindow(window: BrowserWindow): void {
+    if (!this.ipcHandler) throw new Error("The main window has not started")
+    this.ipcHandler.attachWindow(window)
   }
 
   /** Start or adopt the server, connect, and set up this device's side. */
@@ -339,7 +353,8 @@ export class DesktopRuntime {
   private alert(request: NotificationRequest, sound: NotificationSoundId): void {
     const focus = createAppFocusAdapter({
       hasFocusedWindow: () => BrowserWindow.getFocusedWindow() !== null,
-      getWindows: () => BrowserWindow.getAllWindows(),
+      // A notification click opens its target in the main window, not the Tasks window.
+      getWindows: () => BrowserWindow.getAllWindows().filter((window) => !isTasksWindow(window)),
       createWindow: this.host.ensureMainWindow,
       focusApp: () => app.focus({ steal: true }),
     })

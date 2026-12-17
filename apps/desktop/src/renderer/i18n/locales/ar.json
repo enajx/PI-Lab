@@ -743,6 +743,8 @@
   "Loading tasks…": "جارٍ تحميل المهام…",
   "Project filter": "تصفية المشروع",
   "Filter tasks by project": "تصفية المهام حسب المشروع",
+  "Open in new window": "فتح في نافذة جديدة",
+  "Open Tasks in its own window, which reopens where you left it": "افتح المهام في نافذة خاصة بها، تُفتح مجددًا حيث تركتها",
   "Search tasks": "البحث عن المهام",
   "Search task titles, details, projects, headings, owners, and labels": "ابحث في عناوين المهام وتفاصيلها ومشاريعها وعناوينها الفرعية ومسؤوليها ووسومها",
   "All statuses": "كل الحالات",

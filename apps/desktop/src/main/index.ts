@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, statSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
 import { resolveDataDir } from "@pi-lab/local-db/paths"
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, powerMonitor } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, powerMonitor, screen } from "electron"
 import {
   APP_ICON_GET_CHANNEL,
   APP_ICON_IDENTITY_CHANNEL,
@@ -85,6 +85,11 @@ import {
 import { installCloseTabAction } from "./window/closeTabAction"
 import { createMainWindow, loadWindowPage } from "./window/mainWindow"
 import { installShutdownGuard } from "./window/shutdownGuard"
+import {
+  readTasksWindowBounds,
+  saveTasksWindowBounds,
+  visibleTasksWindowBounds,
+} from "./window/tasksWindowBounds"
 import {
   createStopServerAction,
   createUserQuitAction,
@@ -678,7 +683,7 @@ ipcMain.handle(APP_ICON_SET_CHANNEL, (_event, value: unknown) => {
 function ensureMainWindow(): BrowserWindow {
   const existing = userWindow
   if (existing) return existing
-  return attachUserWindow(createMainWindow(appIconPath, "full", undefined))
+  return attachUserWindow(createMainWindow(appIconPath, "full", undefined, "main", null))
 }
 
 function createQuickWindow(id: string): BrowserWindow {
@@ -686,8 +691,58 @@ function createQuickWindow(id: string): BrowserWindow {
     appIconPath,
     "quick",
     `/quick-edit?target=${encodeURIComponent(id)}`,
+    "main",
+    null,
   )
   return attachUserWindow(window)
+}
+
+let tasksWindow: BrowserWindow | null = null
+
+/**
+ * The Tasks tab's "Open in new window". There is one Tasks window: when it is
+ * open it is shown as it is. A new one opens at the place and size it had when
+ * last closed, when that place is on a connected screen (a Sidecar iPad, say),
+ * else at the default size in the middle of the main screen.
+ */
+function openTasksWindow(input: { projectId: string | null; machineId: string | null }): void {
+  const existing = tasksWindow
+  if (existing && !existing.isDestroyed()) {
+    if (existing.isMinimized()) existing.restore()
+    if (isTestMode) existing.showInactive()
+    else {
+      existing.show()
+      existing.focus()
+    }
+    return
+  }
+  const runtime = fullRuntime
+  if (!runtime) throw new Error("PI Lab has not started")
+  const profileDir = app.getPath("userData")
+  const saved = readTasksWindowBounds(profileDir)
+  const bounds = saved
+    ? visibleTasksWindowBounds(
+        saved,
+        screen.getAllDisplays().map((display) => display.workArea),
+      )
+    : null
+  const search = new URLSearchParams()
+  if (input.projectId) search.set("projectId", input.projectId)
+  if (input.machineId) search.set("machineId", input.machineId)
+  const query = search.toString()
+  const window = createMainWindow(
+    appIconPath,
+    "full",
+    `/science/tasks${query ? `?${query}` : ""}`,
+    "tasks",
+    bounds,
+  )
+  tasksWindow = window
+  window.on("close", () => saveTasksWindowBounds(profileDir, window.getNormalBounds()))
+  window.on("closed", () => {
+    if (tasksWindow === window) tasksWindow = null
+  })
+  runtime.attachWindow(window)
 }
 
 let publicUpdatesStarted: Promise<void> | null = null
@@ -700,6 +755,7 @@ function startFullBoot(): Promise<void> {
         channel,
         getAppIconPath: () => appIconPath,
         ensureMainWindow,
+        openTasksWindow,
         initialWindow: () => {
           const existing = userWindow
           if (existing) return existing
