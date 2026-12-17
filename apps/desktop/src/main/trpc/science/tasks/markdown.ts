@@ -1,7 +1,14 @@
 import { createHash, randomUUID } from "node:crypto"
-import type { ScienceTask, TaskHeading, TaskSelector, TaskStatus } from "./model"
+import type { ScienceTask, TaskHeading, TaskResource, TaskSelector, TaskStatus } from "./model"
 
-const RECOGNIZED_TAG = /(?:^|[ \t])#(id|status|priority|label|owner|rq|review)\/([^\s#]+)/gi
+const RECOGNIZED_TAG =
+  /(?:^|[ \t])#(id|status|priority|label|owner|rq|review|blocks|blocked-by|related)\/([^\s#]+)/gi
+/** `#resource/<url-or-path>`: the value runs to the next space, so a URL may hold `#`. */
+const RESOURCE_TAG = /(?:^|[ \t])#resource\/(\S+)/gi
+/** The line that starts a task's "Resources:" list (also in bold). */
+const RESOURCES_LINE = /^(?:\*\*|__)?Resources(?:\*\*|__)?:(?:\*\*|__)?[ \t]*$/i
+const LIST_ITEM = /^[ \t]{0,3}[-*+][ \t]+(.+)$/
+const LINK_ITEM = /^(!?)\[((?:\\.|[^\]\\])*)\]\((<[^>]*>|[^)\s]*)(?:[ \t]+"[^"]*")?\)[ \t]*$/
 const VALID_STATUS = new Set<TaskStatus>(["backlog", "planned", "wip", "review", "done"])
 
 interface SourceLine {
@@ -32,6 +39,8 @@ export interface ParsedTask extends ScienceTask {
   marker: string
   spacing: string
   eol: string
+  /** Targets of the task's `#resource/` tags (its resources come from these and its details). */
+  resourceTags: string[]
   metadata: {
     id: string | null
     status: TaskStatus | null
@@ -40,6 +49,11 @@ export interface ParsedTask extends ScienceTask {
     owner: string | null
     rq: string | null
     review: string | null
+    blocks: string[]
+    blockedBy: string[]
+    related: string[]
+    /** Targets of the `#resource/` tags. */
+    resourceTags: string[]
   }
 }
 
@@ -140,6 +154,7 @@ export function parseTaskDocument(
       ? `${project.id}:${relPath}:id:${id}`
       : `${project.id}:${relPath}:source:${sourceStart}`
     const detailLines = lines.slice(start.lineIndex + 1, endLineIndex + 1)
+    const details = extractDetails(detailLines, indentWidth)
 
     return {
       key,
@@ -149,13 +164,22 @@ export function parseTaskDocument(
       relPath,
       revision,
       title,
-      details: extractDetails(detailLines, indentWidth),
+      details,
       status,
       priority: parsedMetadata.priority,
       labels: parsedMetadata.labels,
       owner: parsedMetadata.owner,
       rq: parsedMetadata.rq,
       review: parsedMetadata.review,
+      blocks: parsedMetadata.blocks,
+      blockedBy: parsedMetadata.blockedBy,
+      related: parsedMetadata.related,
+      resources: [
+        ...parsedMetadata.resourceTags.map(
+          (target): TaskResource => ({ target, label: target, style: "tag" }),
+        ),
+        ...listResources(details),
+      ],
       heading: start.heading
         ? { key: start.heading.key, label: start.heading.label, path: start.heading.path }
         : null,
@@ -173,6 +197,7 @@ export function parseTaskDocument(
       marker: capture(start.match, 2),
       spacing: capture(start.match, 3),
       eol: line.eol,
+      resourceTags: parsedMetadata.resourceTags,
       metadata: parsedMetadata,
     }
   })
@@ -231,6 +256,11 @@ export interface TaskFields {
   owner: string | null
   rq: string | null
   review: string | null
+  blocks: string[]
+  blockedBy: string[]
+  related: string[]
+  /** Targets written as `#resource/` tags (resources in a "Resources:" list are in `details`). */
+  resourceTags: string[]
 }
 
 /**
@@ -267,6 +297,12 @@ function renderTail(fields: TaskFields, id: string): string {
   if (fields.owner) tags.push(`#owner/${fields.owner}`)
   if (fields.rq) tags.push(`#rq/${fields.rq}`)
   if (fields.review) tags.push(`#review/${fields.review}`)
+  for (const id of fields.blocks) tags.push(`#blocks/${id}`)
+  for (const id of fields.blockedBy) tags.push(`#blocked-by/${id}`)
+  for (const id of fields.related) tags.push(`#related/${id}`)
+  for (const target of fields.resourceTags) {
+    tags.push(`#resource/${target.replaceAll(" ", "%20")}`)
+  }
   return `${fields.title.trim()} ${tags.join(" ")}`.trim()
 }
 
@@ -338,8 +374,17 @@ function parseMetadata(tail: string): ParsedTask["metadata"] {
   let owner: string | null = null
   let rq: string | null = null
   let review: string | null = null
+  const blocks: string[] = []
+  const blockedBy: string[] = []
+  const related: string[] = []
+  const resourceTags: string[] = []
 
-  for (const match of tail.matchAll(RECOGNIZED_TAG)) {
+  for (const match of tail.matchAll(RESOURCE_TAG)) {
+    const value = capture(match, 1)
+    // A path can't hold a space in a tag, so it is written as %20.
+    resourceTags.push(/^[a-z][a-z0-9+.-]*:/i.test(value) ? value : value.replaceAll("%20", " "))
+  }
+  for (const match of withoutResourceTags(tail).matchAll(RECOGNIZED_TAG)) {
     const kind = capture(match, 1).toLowerCase()
     const value = capture(match, 2)
     if (kind === "id" && id === null) id = value
@@ -350,12 +395,97 @@ function parseMetadata(tail: string): ParsedTask["metadata"] {
     else if (kind === "owner" && owner === null) owner = value
     else if (kind === "rq" && rq === null) rq = value
     else if (kind === "review" && review === null) review = value
+    else if (kind === "blocks") blocks.push(value)
+    else if (kind === "blocked-by") blockedBy.push(value)
+    else if (kind === "related") related.push(value)
   }
-  return { id, status, priority, labels, owner, rq, review }
+  return {
+    id,
+    status,
+    priority,
+    labels,
+    owner,
+    rq,
+    review,
+    blocks,
+    blockedBy,
+    related,
+    resourceTags,
+  }
 }
 
 function removeRecognizedTags(tail: string): string {
-  return tail.replace(RECOGNIZED_TAG, (match) => (match.startsWith("#") ? "" : match.charAt(0)))
+  return withoutResourceTags(tail).replace(RECOGNIZED_TAG, (match) =>
+    match.startsWith("#") ? "" : match.charAt(0),
+  )
+}
+
+function withoutResourceTags(tail: string): string {
+  return tail.replace(RESOURCE_TAG, (match) => (match.startsWith("#") ? "" : match.charAt(0)))
+}
+
+/**
+ * The items of each "Resources:" list in a task's details: a Markdown link or
+ * image (its text is the label), or a URL or path written alone. The list ends
+ * at the first line that is not a list item.
+ */
+export function listResources(details: string): TaskResource[] {
+  const resources: TaskResource[] = []
+  let inList = false
+  let started = false
+  for (const line of details.split("\n")) {
+    if (RESOURCES_LINE.test(line.trim())) {
+      inList = true
+      started = false
+      continue
+    }
+    if (!inList) continue
+    const item = line.match(LIST_ITEM)
+    if (!item) {
+      // Blank lines may come between "Resources:" and its first item.
+      if (line.trim() === "" && !started) continue
+      inList = false
+      continue
+    }
+    started = true
+    const text = capture(item, 1).trim()
+    const link = text.match(LINK_ITEM)
+    if (link) {
+      const target = capture(link, 3).replace(/^<|>$/g, "")
+      const label = capture(link, 2).replace(/\\(.)/g, "$1")
+      if (target) resources.push({ target, label: label || target, style: "list" })
+      continue
+    }
+    const target = text.replace(/^`(.*)`$/, "$1").replace(/^<(.*)>$/, "$1")
+    resources.push({ target, label: target, style: "list" })
+  }
+  return resources
+}
+
+/**
+ * Details with one more item in the task's "Resources:" list: after the last
+ * item of the last such list, or in a new list at the end of the details. An
+ * image is embedded (`![label](target)`).
+ */
+export function addListResource(
+  details: string,
+  resource: { target: string; label: string; embed: boolean },
+): string {
+  // A destination with a space or a parenthesis (e.g. a DOI) is written as `<target>`.
+  const destination = /[\s()]/.test(resource.target) ? `<${resource.target}>` : resource.target
+  const label = resource.label.replace(/[\\[\]]/g, "\\$&")
+  const item = `- ${resource.embed ? "!" : ""}[${label}](${destination})`
+  const lines = details.replace(/\n+$/, "").split("\n")
+  const listStart = lines.findLastIndex((line) => RESOURCES_LINE.test(line.trim()))
+  if (listStart === -1) {
+    return details.trim() ? [...lines, "Resources:", item].join("\n") : `Resources:\n${item}`
+  }
+  let end = listStart + 1
+  while (end < lines.length && (lines[end] ?? "").trim() === "") end += 1
+  if (end === lines.length || !LIST_ITEM.test(lines[end] ?? "")) end = listStart + 1
+  while (end < lines.length && LIST_ITEM.test(lines[end] ?? "")) end += 1
+  lines.splice(end, 0, item)
+  return lines.join("\n")
 }
 
 function statusFromCheckbox(checkbox: ParsedTask["checkbox"]): TaskStatus {

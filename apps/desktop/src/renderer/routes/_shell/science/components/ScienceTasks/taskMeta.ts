@@ -3,7 +3,7 @@ import {
   type TaskPriorityFormat,
   type TaskPriorityLevel,
 } from "@pi-lab/local-db/editor-settings"
-import type { TaskRecord } from "./TasksWorkspace"
+import type { TaskRecord, TaskResource } from "./TasksWorkspace"
 
 /** English names of the priority levels (translated where shown). */
 export const PRIORITY_LABEL: Record<TaskPriorityLevel, string> = {
@@ -214,4 +214,123 @@ function projectRelative(todoRelPath: string, target: string): string | null {
     } else parts.push(part)
   }
   return parts.join("/")
+}
+
+/** A task named by a link tag: found in the same TODO file, or null when no task has the id. */
+export interface LinkedTask {
+  id: string
+  task: TaskRecord | null
+}
+
+/** A task's links to other tasks of its TODO file, from its own tags and theirs. */
+export interface TaskLinks {
+  blocks: LinkedTask[]
+  blockedBy: LinkedTask[]
+  related: LinkedTask[]
+}
+
+/**
+ * The links of `task` among `tasks`. Links are read in both directions: a task
+ * with `#blocks/<id>` blocks that task, which is then blocked by it even without
+ * its own `#blocked-by/` tag; `#related/` links both ways. Ids are looked up in
+ * the task's own TODO file.
+ */
+export function taskLinks(task: TaskRecord, tasks: TaskRecord[]): TaskLinks {
+  const sameFile = tasks.filter(
+    (other) => other.projectId === task.projectId && other.relPath === task.relPath,
+  )
+  const byId = (id: string) => sameFile.find((other) => other.id === id) ?? null
+  const pointingHere = (tags: (other: TaskRecord) => string[]) =>
+    task.id === null
+      ? []
+      : sameFile.filter((other) => other.key !== task.key && tags(other).includes(task.id ?? ""))
+  const collect = (own: string[], inverse: TaskRecord[]): LinkedTask[] => {
+    const links: LinkedTask[] = []
+    for (const id of own) {
+      if (!links.some((link) => link.id === id)) links.push({ id, task: byId(id) })
+    }
+    for (const other of inverse) {
+      const id = other.id ?? other.key
+      if (!links.some((link) => link.id === id)) links.push({ id, task: other })
+    }
+    return links
+  }
+  return {
+    blocks: collect(
+      task.blocks,
+      pointingHere((other) => other.blockedBy),
+    ),
+    blockedBy: collect(
+      task.blockedBy,
+      pointingHere((other) => other.blocks),
+    ),
+    related: collect(
+      task.related,
+      pointingHere((other) => other.related),
+    ),
+  }
+}
+
+/**
+ * Keys of the tasks that are blocked: not done, with a blocker in the same TODO
+ * file that is not done. An id that no task has does not block.
+ */
+export function blockedTaskKeys(tasks: TaskRecord[]): Set<string> {
+  const files = new Map<string, TaskRecord[]>()
+  for (const task of tasks) {
+    const file = `${task.projectId}\u0000${task.relPath}`
+    files.set(file, [...(files.get(file) ?? []), task])
+  }
+  const blocked = new Set<string>()
+  for (const fileTasks of files.values()) {
+    const byId = new Map<string, TaskRecord>()
+    for (const task of fileTasks) if (task.id && !byId.has(task.id)) byId.set(task.id, task)
+    const open = (id: string) => {
+      const blocker = byId.get(id)
+      return blocker !== undefined && blocker.status !== "done"
+    }
+    for (const task of fileTasks) {
+      if (task.blockedBy.some(open)) blocked.add(task.key)
+      if (task.status !== "done") {
+        for (const id of task.blocks) {
+          const target = byId.get(id)
+          if (target && target.status !== "done") blocked.add(target.key)
+        }
+      }
+    }
+    for (const task of fileTasks) if (task.status === "done") blocked.delete(task.key)
+  }
+  return blocked
+}
+
+/** A task resource as a chip: a Zotero item without a label is named by its item key. */
+export function resourceArtifact(resource: TaskResource, todoRelPath: string): TaskArtifact {
+  const zotero = resource.target.match(/^zotero:\/\/select\/.*\/items\/([A-Za-z0-9]+)$/)
+  const label =
+    zotero && resource.label === resource.target ? `Zotero item ${zotero[1]}` : resource.label
+  return artifact(resource.target, label, false, todoRelPath)
+}
+
+/** The connected library, as `science.library.getStatus` returns it. */
+export interface LibraryStatusInfo {
+  connected: boolean
+  kind?: "zotero" | "folder"
+  libraryType?: "user" | "group"
+  libraryId?: string
+  folderPath?: string
+}
+
+/**
+ * What a task links for a library item: a `zotero://select/...` link that opens
+ * the item in Zotero, or the full path of a folder library's file.
+ */
+export function libraryItemTarget(status: LibraryStatusInfo, itemId: string): string {
+  if (status.kind === "folder") {
+    if (!status.folderPath) throw new Error("The folder library has no folder path")
+    return `${status.folderPath.replace(/\/+$/, "")}/${itemId}`
+  }
+  if (status.libraryType === "group") {
+    return `zotero://select/groups/${status.libraryId}/items/${itemId}`
+  }
+  return `zotero://select/library/items/${itemId}`
 }

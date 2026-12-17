@@ -40,8 +40,9 @@ function fromDraft(draft: PriorityDraft): TaskPriorityFormat {
 }
 
 /**
- * Tasks settings: where a clicked task opens (the right panel or a pop-up), the
- * folder, inside each project, where the TODO view copies attached files, the
+ * Tasks settings: where a clicked task opens (the right panel or a pop-up), how
+ * resources added to a task are written (a "Resources:" list or `#resource/`
+ * tags), the folder, inside each project, where the TODO view copies attached files, the
  * priority format (which `#priority/` values are read as each of the four
  * levels, and which value PI Lab writes for each), and whether deleting a task
  * with sub-tasks asks first.
@@ -81,6 +82,17 @@ export function TasksSection() {
           { value: "popup", label: "Pop-up" },
         ]}
         onChange={(next) => update.mutate({ taskViewMode: next === "popup" ? "popup" : "panel" })}
+      />
+      <SelectField
+        testId="settings-task-resource-style"
+        label="Resources are written as"
+        description="How a document, link or file added to a task is written in the TODO Markdown. PI Lab reads both."
+        value={editor.taskResourceStyle}
+        options={[
+          { value: "list", label: "A Resources: list in the details" },
+          { value: "tag", label: "#resource/ tags on the task line" },
+        ]}
+        onChange={(next) => update.mutate({ taskResourceStyle: next === "tag" ? "tag" : "list" })}
       />
       <div className="flex flex-col gap-2 px-4 py-3 text-sm">
         <span>{t("Attachments folder")}</span>

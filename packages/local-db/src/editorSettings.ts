@@ -135,6 +135,12 @@ export interface EditorSettings {
    * view are copied (default `md/attachments`).
    */
   taskAttachmentsFolder: string
+  /**
+   * How resources added to a task in the TODO view are written: "list", an item
+   * of a "Resources:" list of Markdown links in the task's details (default), or
+   * "tag", a `#resource/<url-or-path>` tag on the task line. Both are read.
+   */
+  taskResourceStyle: TaskResourceStyle
   /** How `#priority/` values in TODO Markdown map to the four priority levels. */
   taskPriorityFormat: TaskPriorityFormat
   /** Ask before deleting a task that has sub-tasks, which are deleted with it (default on). */
@@ -182,6 +188,9 @@ export interface EditorSettings {
   projectCardButtons?: ProjectCardButton[]
 }
 
+/** How a task's resources are written in the TODO Markdown (see `taskResourceStyle`). */
+export type TaskResourceStyle = "list" | "tag"
+
 /** Where Tasks opens a clicked task's TODO view: the right panel or a pop-up. */
 export type TaskViewMode = "panel" | "popup"
 
@@ -226,6 +235,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   askPapersFolder: true,
   notesFolder: "~/Notes",
   taskAttachmentsFolder: "md/attachments",
+  taskResourceStyle: "list",
   taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
   taskViewMode: "panel",
   confirmSubtaskDelete: true,

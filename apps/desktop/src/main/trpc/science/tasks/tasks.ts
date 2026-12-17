@@ -15,6 +15,7 @@ import {
   taskPullRequests,
 } from "./review"
 import {
+  addResource,
   addSubTask,
   attachFile,
   createTask,
@@ -197,6 +198,42 @@ export const tasksRouter = router({
         selector: input.selector,
         sourcePath: input.sourcePath,
         folder: getSettingsOrDefaults(ctx.db).editor.taskAttachmentsFolder,
+        style: getSettingsOrDefaults(ctx.db).editor.taskResourceStyle,
+      })
+    }),
+
+  /**
+   * Add a web link, document or file path (relative to the TODO file's folder,
+   * or absolute) to a task's resources, in the style of the editor setting
+   * `taskResourceStyle`.
+   */
+  addResource: publicProcedure
+    .input(
+      mutationFile.extend({
+        selector,
+        target: z
+          .string()
+          .trim()
+          .min(1)
+          .max(4_000)
+          .regex(/^[^\r\n]+$/),
+        label: z
+          .string()
+          .trim()
+          .min(1)
+          .max(1_000)
+          .regex(/^[^\r\n]+$/),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const project = requireProject(ctx.db, input.projectId)
+      return addResource({
+        project,
+        relPath: input.relPath,
+        expectedRevision: input.expectedRevision,
+        selector: input.selector,
+        resource: { target: input.target, label: input.label },
+        style: getSettingsOrDefaults(ctx.db).editor.taskResourceStyle,
       })
     }),
 
@@ -264,5 +301,9 @@ function pickFields(input: z.infer<typeof taskFields>): TaskFields {
     labels: input.labels,
     owner: input.owner,
     rq: input.rq,
+    blocks: [],
+    blockedBy: [],
+    related: [],
+    resourceTags: [],
   }
 }

@@ -59,8 +59,16 @@ import {
  */
 
 const ZOTERO_API = "https://api.zotero.org"
-/** Local desktop API (Zotero) — same v3 read API served from the on-disk DB, no key. */
-const ZOTERO_LOCAL_API = "http://localhost:23119/api"
+/**
+ * Local desktop API (Zotero) — same v3 read API served from the on-disk DB, no key.
+ * In test mode `PI_LAB_TEST_ZOTERO_LOCAL_API` points it at a stand-in Zotero, so
+ * end-to-end tests never read the real library.
+ */
+function zoteroLocalApi(): string {
+  const standIn =
+    process.env.PI_LAB_TEST_MODE === "1" ? process.env.PI_LAB_TEST_ZOTERO_LOCAL_API?.trim() : ""
+  return standIn || "http://localhost:23119/api"
+}
 const FETCH_TIMEOUT_MS = 12_000
 /** The local-detection probe is on the UI's critical path, so it fails fast. */
 const DETECT_TIMEOUT_MS = 2_500
@@ -177,6 +185,8 @@ const listItemsInput = z
     start: z.number().int().min(0).optional(),
     /** When set, list the top-level items of this collection instead of the whole library. */
     collectionKey: z.string().min(1).optional(),
+    /** Zotero only: the items Zotero's quick search finds for this text (title, creator, year). */
+    query: z.string().trim().min(1).max(200).optional(),
   })
   .optional()
 
@@ -267,7 +277,7 @@ function zoteroReadTarget(source: ZoteroSource): {
   headers: Record<string, string>
 } {
   if (source.mode === "local") {
-    return { base: ZOTERO_LOCAL_API, headers: { "Zotero-API-Version": "3" } }
+    return { base: zoteroLocalApi(), headers: { "Zotero-API-Version": "3" } }
   }
   return {
     base: ZOTERO_API,
@@ -373,7 +383,7 @@ export const libraryRouter = router({
     const timer = setTimeout(() => controller.abort(), DETECT_TIMEOUT_MS)
     try {
       const res = await ctx.httpFetch(
-        `${ZOTERO_LOCAL_API}/users/${LOCAL_LIBRARY_ID}/items?limit=1`,
+        `${zoteroLocalApi()}/users/${LOCAL_LIBRARY_ID}/items?limit=1`,
         {
           headers: { "Zotero-API-Version": "3" },
           signal: controller.signal,
@@ -472,7 +482,8 @@ export const libraryRouter = router({
       const itemsBase = input?.collectionKey
         ? `${libraryBase(source)}/collections/${input.collectionKey}/items/top`
         : `${libraryBase(source)}/items/top`
-      const path = `${itemsBase}?limit=${limit}&start=${start}&sort=dateModified`
+      const search = input?.query ? `&q=${encodeURIComponent(input.query)}` : ""
+      const path = `${itemsBase}?limit=${limit}&start=${start}&sort=dateModified${search}`
       const res = await zoteroGet(ctx.httpFetch, source, path)
       if (!res.ok) return { ok: false, reason: "error", message: res.message }
       return { ok: true, items: parseZoteroItems(res.data) }

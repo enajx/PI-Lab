@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest"
-import { parseTaskDocument, renderUpdatedTask, taskRevision } from "./markdown"
+import {
+  addListResource,
+  listResources,
+  parseTaskDocument,
+  renderUpdatedTask,
+  taskRevision,
+} from "./markdown"
 
 const project = { id: "p1", name: "Alpha" }
 
@@ -159,6 +165,10 @@ describe("parseTaskDocument", () => {
         owner: null,
         rq: null,
         review: null,
+        blocks: [],
+        blockedBy: [],
+        related: [],
+        resourceTags: [],
       },
       "\n",
     )
@@ -215,11 +225,88 @@ describe("parseTaskDocument", () => {
         owner: null,
         rq: "RQ2",
         review: null,
+        blocks: [],
+        blockedBy: [],
+        related: [],
+        resourceTags: [],
       },
       "\n",
     )
     expect(rewritten.block).toBe(
       `- [ ] Sweep learning rates #id/${rewritten.id} #status/planned #rq/RQ2\n`,
     )
+  })
+
+  test("reads link and resource tags, keeps them out of the title and writes them back", () => {
+    const content =
+      "- [ ] Train model #paper #id/t1 #blocks/t2 #blocked-by/t0 #related/t3 #related/t4 " +
+      "#resource/https://example.org/paper#sec-2 #resource/docs/run%20notes.md\n"
+    const task = parseTaskDocument(content, project, "TODO.md").tasks[0]
+    if (!task) throw new Error("fixture task missing")
+    expect(task).toMatchObject({
+      title: "Train model #paper",
+      blocks: ["t2"],
+      blockedBy: ["t0"],
+      related: ["t3", "t4"],
+      resources: [
+        {
+          target: "https://example.org/paper#sec-2",
+          label: "https://example.org/paper#sec-2",
+          style: "tag",
+        },
+        { target: "docs/run notes.md", label: "docs/run notes.md", style: "tag" },
+      ],
+    })
+    const rewritten = renderUpdatedTask(task, { ...task, status: "wip" }, "\n")
+    expect(rewritten.block).toBe(
+      "- [~] Train model #paper #id/t1 #status/wip #blocks/t2 #blocked-by/t0 #related/t3 " +
+        "#related/t4 #resource/https://example.org/paper#sec-2 #resource/docs/run%20notes.md\n",
+    )
+  })
+
+  test("reads a Resources: list of Markdown links and paths in the details", () => {
+    const content = [
+      "- [ ] Write report #id/r1",
+      "  Context first.",
+      "  Resources:",
+      "  - [Attention \\[2017\\]](zotero://select/library/items/ABCD1234)",
+      "  - ![plot](md/attachments/plot.png)",
+      "  - /Users/someone/data/raw file.csv",
+      "  After the list.",
+      "  - [Not a resource](https://example.org/later)",
+      "",
+    ].join("\n")
+    const task = parseTaskDocument(content, project, "TODO.md").tasks[0]
+    expect(task?.resources).toEqual([
+      {
+        target: "zotero://select/library/items/ABCD1234",
+        label: "Attention [2017]",
+        style: "list",
+      },
+      { target: "md/attachments/plot.png", label: "plot", style: "list" },
+      {
+        target: "/Users/someone/data/raw file.csv",
+        label: "/Users/someone/data/raw file.csv",
+        style: "list",
+      },
+    ])
+    expect(task?.blocks).toEqual([])
+  })
+
+  test("a plain checkbox has no links and no resources", () => {
+    const task = parseTaskDocument("- [ ] plain\n", project, "TODO.md").tasks[0]
+    expect(task).toMatchObject({ blocks: [], blockedBy: [], related: [], resources: [] })
+  })
+
+  test("reads a Resources: list after a blank line and autolinks, and writes targets with parentheses safely", () => {
+    const details = "Resources:\n\n- <https://x.org/a>\n- [b](b.pdf)"
+    expect(listResources(details)).toEqual([
+      { target: "https://x.org/a", label: "https://x.org/a", style: "list" },
+      { target: "b.pdf", label: "b", style: "list" },
+    ])
+    const doi = "https://doi.org/10.1016/S0140-6736(20)30183-5"
+    const written = addListResource(details, { target: doi, label: "Paper", embed: false })
+    expect(written).toBe(`Resources:\n\n- <https://x.org/a>\n- [b](b.pdf)\n- [Paper](<${doi}>)`)
+    expect(listResources(written).at(-1)).toEqual({ target: doi, label: "Paper", style: "list" })
   })
 })

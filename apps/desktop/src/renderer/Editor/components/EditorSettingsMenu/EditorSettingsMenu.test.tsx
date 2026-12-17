@@ -38,6 +38,7 @@ const SETTINGS: EditorSettings = {
   askPapersFolder: true,
   notesFolder: "~/Notes",
   taskAttachmentsFolder: "md/attachments",
+  taskResourceStyle: "list",
   taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
   taskViewMode: "panel",
   confirmSubtaskDelete: true,
