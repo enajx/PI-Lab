@@ -1,7 +1,7 @@
 import { cn } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { Bell, Circle, CircleCheck, Eye, LoaderCircle, MessageCircleQuestion } from "lucide-react"
-import type { ReactNode } from "react"
+import { type ReactNode, useEffect, useState } from "react"
 import { formatRelativeTime } from "../../../../../../../components/ProjectWorkflow/relativeTime"
 import { translateKnownError } from "../../../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
@@ -57,6 +57,12 @@ export function GroupedTodos({
   })
   const workspaces = useQuery(trpc.workspaces.list.queryOptions({ projectId }))
   const agents = useQuery(trpc.agents.list.queryOptions())
+  // Re-render every 30 seconds so the relative times stay right on a quiet list.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const failed = sessions.error ?? workspaces.error ?? agents.error
   if (failed)
     return (
@@ -78,7 +84,7 @@ export function GroupedTodos({
       key={row.task.key}
       row={row}
       meta={row.session ? `${branchOf(row.session)} · ${agentLabel(row.session.agentId)}` : null}
-      time={row.session ? formatRelativeTime(row.session.createdAt, language, undefined) : null}
+      time={row.session ? formatRelativeTime(row.session.createdAt, language, now) : null}
     />
   )
 
