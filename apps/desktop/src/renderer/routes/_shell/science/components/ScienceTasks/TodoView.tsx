@@ -28,7 +28,7 @@ import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { KEEPS_ESCAPE, OPEN_OVERLAY } from "../../../../../shortcuts/keyGuards"
 import { useTRPC } from "../../../../../trpc/react"
-import { AgentMenu, type BuildPlace } from "./AgentMenu"
+import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
 import type { AgentChoice, TaskDraft, TaskRecord, TaskSource, TaskStatus } from "./TasksWorkspace"
 import { Activity, SubTasks } from "./TodoSections"
 import {
@@ -89,11 +89,21 @@ interface TodoViewProps {
   onAttachFile: (task: TaskRecord) => Promise<void>
   /** The pull request of the task's work (its agent session's branch), or null. */
   pullRequest: { number: number; url: string } | null
-  onBuild: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
+  onBuild: (
+    task: TaskRecord,
+    agentId: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => Promise<void>
   /** Open the review of the agent's work, or null when there is nothing to review. */
   onReview: ((task: TaskRecord) => void) | null
   /** Start an agent on the task and show its session in the Tasks view. */
-  onAgent: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
+  onAgent: (
+    task: TaskRecord,
+    agentId: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => Promise<void>
   /** The task's sub-tasks, in file order (none for a sub-task). */
   subTasks: TaskRecord[]
   /** The parent of a sub-task, or null. */
@@ -187,7 +197,7 @@ export function TodoView({
               agents={agents}
               defaultAgentId={defaultAgentId}
               busy={busy}
-              onStart={(agentId, place) => onAgent(task, agentId, place)}
+              onStart={(agentId, place, choice) => onAgent(task, agentId, place, choice)}
               onError={report}
             />
             <AgentMenu
@@ -201,7 +211,7 @@ export function TodoView({
               agents={agents}
               defaultAgentId={defaultAgentId}
               busy={busy}
-              onStart={(agentId, place) => onBuild(task, agentId, place)}
+              onStart={(agentId, place, choice) => onBuild(task, agentId, place, choice)}
               onError={report}
             />
             <Button

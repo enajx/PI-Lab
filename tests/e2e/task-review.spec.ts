@@ -107,12 +107,38 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     await frame.hover()
     await frame.getByRole("button", { name: "Agent" }).click()
     await window.getByLabel("Agent to start").selectOption({ label: "Claude Code" })
+    // Model and effort for this launch, from the agent's effort list in Settings.
+    await window.getByLabel("Model", { exact: true }).fill("test-model")
+    const effort = window.getByLabel("Reasoning effort")
+    await expect(effort.locator("option")).toHaveText([
+      "Settings default",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultracode",
+    ])
+    await effort.selectOption("high")
     await window.getByLabel("Main checkout").check()
     await window.getByRole("button", { name: "Start" }).click()
     const central = window.getByTestId("tasks-agent-session")
     await expect(central.getByTestId("terminal")).toContainText("Claude Code stand-in", {
       timeout: 30_000,
     })
+    // The stand-in was started with them.
+    const processes = (await execFileAsync("ps", ["-ax", "-o", "command"])).stdout
+    const launched = processes.split("\n").find((line) => line.includes(standInScript)) ?? ""
+    expect(launched).toContain("--model test-model")
+    expect(launched).toContain("--effort high")
+    // The choices are remembered for Claude Code: the TODO view's Agent menu shows them.
+    const viewAgent = window.getByTestId("todo-view").getByRole("button", { name: "Agent" })
+    await viewAgent.click()
+    await window.getByLabel("Agent to start").selectOption({ label: "Claude Code" })
+    await expect(window.getByLabel("Model", { exact: true })).toHaveValue("test-model")
+    await expect(window.getByLabel("Reasoning effort")).toHaveValue("high")
+    await viewAgent.click()
+    await expect(window.getByLabel("Reasoning effort")).toBeHidden()
 
     // A turn that ends with the agent asking a question is not finished work.
     await central.getByTestId("session-view-chat").click()

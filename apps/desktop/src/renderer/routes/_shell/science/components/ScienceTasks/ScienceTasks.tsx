@@ -37,6 +37,7 @@ import {
 } from "../ScienceSessionPanel"
 import { PANEL_DRAWN_MIN_WIDTH, TASKS_BOARD_MIN_WIDTH } from "../ScienceSessionPanel/panelFit"
 import { ScienceTabShell } from "../ScienceTabShell"
+import type { LaunchChoice } from "./AgentMenu"
 import { DeleteTaskDialog } from "./DeleteTaskDialog"
 import { ReviewView } from "./ReviewView"
 import { TaskSessionCard } from "./TaskSessionCard"
@@ -450,6 +451,7 @@ export function ScienceTasks({
     agentId: string,
     prompt: string,
     workspaceMode: "main" | "worktree",
+    choice: LaunchChoice,
   ) => {
     const result = await startSession.mutateAsync({
       projectId: task.projectId,
@@ -458,6 +460,8 @@ export function ScienceTasks({
       agentId,
       prompt,
       workspaceMode,
+      ...(choice.model ? { model: choice.model } : {}),
+      ...(choice.effort ? { effort: choice.effort } : {}),
       ...(task.id ? { task: { relPath: task.relPath, id: task.id } } : {}),
     })
     await queryClient.invalidateQueries({ queryKey: trpc.sessions.taskSessions.queryKey() })
@@ -496,7 +500,10 @@ export function ScienceTasks({
             }),
           )
         ).task as TaskRecord)
-    const result = await startOn(tagged, agentId, prompt, "main")
+    const result = await startOn(tagged, agentId, prompt, "main", {
+      model: null,
+      effort: null,
+    })
     await openInProject(tagged, agentId, "main", result)
   }
 
@@ -507,7 +514,12 @@ export function ScienceTasks({
    * to start, the task's status and owner are put back and the start error is
    * thrown.
    */
-  const markAndStart = async (task: TaskRecord, agentId: string, place: BuildPlace) => {
+  const markAndStart = async (
+    task: TaskRecord,
+    agentId: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => {
     const todoPath = sourceFor(task.projectId, task.relPath)?.path ?? null
     if (place !== "main" && !todoPath) throw new Error(`No TODO file path for ${task.projectName}`)
     const marked = await writeFromView(task, (current) =>
@@ -524,7 +536,7 @@ export function ScienceTasks({
     )
     const built = marked.task as TaskRecord
     const prompt = taskPrompt(built, place === "main" ? null : todoPath)
-    const result = await startOn(built, agentId, prompt, place).catch(
+    const result = await startOn(built, agentId, prompt, place, choice).catch(
       async (startError: unknown) => {
         const message = startError instanceof Error ? startError.message : String(startError)
         await writeFromView(built, (current) =>
@@ -548,8 +560,13 @@ export function ScienceTasks({
   }
 
   /** Build from the TODO view: start an agent on the task and open its session in the project workspace. */
-  const build = async (task: TaskRecord, agentId: string, place: BuildPlace) => {
-    const { built, result } = await markAndStart(task, agentId, place)
+  const build = async (
+    task: TaskRecord,
+    agentId: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => {
+    const { built, result } = await markAndStart(task, agentId, place, choice)
     await openInProject(built, agentId, place, result)
   }
 
@@ -557,8 +574,13 @@ export function ScienceTasks({
    * Agent (TODO view or card): start an agent on the task like Build, then show
    * its session in the central area and the task's view in the right panel.
    */
-  const agentHere = async (task: TaskRecord, agentId: string, place: BuildPlace) => {
-    const { built, result } = await markAndStart(task, agentId, place)
+  const agentHere = async (
+    task: TaskRecord,
+    agentId: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => {
+    const { built, result } = await markAndStart(task, agentId, place, choice)
     showSession(built, {
       projectId: built.projectId,
       sessionId: result.sessionId,

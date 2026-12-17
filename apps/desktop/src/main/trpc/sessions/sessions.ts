@@ -11,6 +11,7 @@ import {
   workspaces,
 } from "@pi-lab/local-db"
 import {
+  AGENT_EFFORT_LEVELS,
   buildLaunchArgv,
   DEFAULT_AGENT_ID,
   getAgent,
@@ -98,6 +99,10 @@ const startInput = z.object({
   launchId: launchIdSchema.optional(),
   /** The TODO item the agent is started for, recorded with the session. */
   task: sessionTaskSchema.optional(),
+  /** Model for this launch only, instead of the agent's Settings model. */
+  model: z.string().regex(/^\S+$/).max(200).optional(),
+  /** Effort for this launch only (one of the agent's `AGENT_EFFORT_LEVELS`), instead of Settings'. */
+  effort: z.string().min(1).optional(),
 })
 
 /** Project-level start buttons: the project and the launch ID (see {@link launches}). */
@@ -204,6 +209,10 @@ export interface StartAgentSessionInput {
   onWorkspaceReady?: (workingDir: string, workspace: Workspace) => Promise<void>
   /** The TODO item the agent is started for, recorded with the session. */
   task?: SessionTask
+  /** Model for this launch only, instead of the agent's Settings model. */
+  model?: string
+  /** Effort for this launch only, instead of the agent's Settings effort. */
+  effort?: string
 }
 
 /**
@@ -246,6 +255,12 @@ export async function startAgentSession(
     throw new TRPCError({ code: "NOT_FOUND", message: `No agent ${input.agentId}` })
   }
 
+  if (input.effort && !(AGENT_EFFORT_LEVELS[agent.id] ?? []).includes(input.effort)) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: `${agent.label} has no effort level "${input.effort}"`,
+    })
+  }
   const promptArgs = input.prompt?.trim() ? [input.prompt] : []
   const { agentSettings, command, auth } = await agentLaunchSetup(ctx, agent)
   // The agent's own conversation id, known from the start so it can be resumed.
@@ -290,6 +305,8 @@ export async function startAgentSession(
       const extraDirs = await paperExtraDirs(project, input.origin, dir)
       const [, ...args] = buildLaunchArgv(agent, {
         ...agentSettings.launchDefaults[agent.id],
+        ...(input.model ? { model: input.model } : {}),
+        ...(input.effort ? { effort: input.effort } : {}),
         workingDir: dir,
         extraDirs,
         args: promptArgs,

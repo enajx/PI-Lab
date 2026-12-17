@@ -33,7 +33,7 @@ import {
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
-import { AgentMenu, type BuildPlace } from "./AgentMenu"
+import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
 import { PRIORITY_COLOR, PRIORITY_LABEL, taskPriorityLevel, taskPrompt } from "./taskMeta"
 
 /** `review`: an agent's work waits for the user's review (`#status/review`). */
@@ -177,7 +177,12 @@ interface TasksWorkspaceProps {
   /** The pull requests of those sessions' branches. */
   pullRequests: TaskPullRequest[]
   /** A card's Agent button: start an agent on the task and show its session in Tasks. */
-  onAgent: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
+  onAgent: (
+    task: TaskRecord,
+    agentId: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => Promise<void>
   /** Show a task's running agent session in Tasks. */
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
   /** Open the review of the agent's work on a task waiting for review. */
@@ -218,7 +223,12 @@ interface CardAgentState {
   busy: boolean
   taskSessions: TaskSessionInfo[]
   pullRequests: TaskPullRequest[]
-  onAgent: (task: TaskRecord, agentId: string, place: BuildPlace) => Promise<void>
+  onAgent: (
+    task: TaskRecord,
+    agentId: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => Promise<void>
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
   onReview: (task: TaskRecord) => void
 }
@@ -1443,7 +1453,7 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
           agents={state.agents}
           defaultAgentId={state.defaultAgentId}
           busy={state.busy}
-          onStart={(agentId, place) => state.onAgent(task, agentId, place)}
+          onStart={(agentId, place, choice) => state.onAgent(task, agentId, place, choice)}
           onError={reportTaskActionFailure}
         />
       </div>

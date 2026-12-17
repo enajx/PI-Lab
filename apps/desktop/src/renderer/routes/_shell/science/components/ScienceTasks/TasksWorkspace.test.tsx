@@ -151,6 +151,7 @@ describe("TasksWorkspace", () => {
       expect.objectContaining({ key: "one" }),
       "claude-code",
       "worktree",
+      { model: null, effort: null },
     )
   })
 
