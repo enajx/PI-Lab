@@ -352,11 +352,11 @@ export function ImportIssuesButton({
   const t = useTranslate()
   const trpc = useTRPC()
   const refresh = useRefreshTasks()
-  const [imported, setImported] = useState<number | null>(null)
+  const [imported, setImported] = useState<{ imported: number; limited: boolean } | null>(null)
   const run = useMutation(
     trpc.science.tasks.importIssues.mutationOptions({
       onSuccess: async (result) => {
-        setImported(result.imported)
+        setImported(result)
         await refresh()
       },
       onError: (error) => onError(error.message),
@@ -366,9 +366,10 @@ export function ImportIssuesButton({
     <span className="flex items-center gap-1.5">
       {imported !== null ? (
         <span data-testid="import-issues-result" className="text-muted-foreground text-xs">
-          {imported === 1
+          {imported.imported === 1
             ? t("1 issue imported")
-            : t("{count} issues imported").replace("{count}", String(imported))}
+            : t("{count} issues imported").replace("{count}", String(imported.imported))}
+          {imported.limited ? ` ${t("(only the 200 newest open issues were read)")}` : ""}
         </span>
       ) : null}
       <Button

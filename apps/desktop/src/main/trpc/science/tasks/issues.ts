@@ -149,15 +149,23 @@ const HEADING_LINE = /^([ \t]*)(#{1,6}(?:[ \t]|$))/
 const ESCAPED_HEADING_LINE = /^([ \t]*)\\(#{1,6}(?:[ \t]|$))/
 const CHECKBOX_LINE = /^([ \t]*(?:[-+*]|\d+[.)])[ \t]+)\[([ xX~])\]/
 const ESCAPED_CHECKBOX_LINE = /^([ \t]*(?:[-+*]|\d+[.)])[ \t]+)\\\[([ xX~])\]/
+const FENCE_LINE = /^([ \t]*)(`{3,}|~{3,})/
+const ESCAPED_FENCE_LINE = /^([ \t]*)\\(`{3,}|~{3,})/
 
 /**
- * An issue body as task details. Headings and checkboxes are escaped (`\#`,
- * `- \[ ]`), so they do not end the task's block or become sub-tasks.
+ * An issue body as task details. Headings, checkboxes and code fences are
+ * escaped (`\#`, `- \[ ]`, `` \``` ``), so they do not end the task's block,
+ * become sub-tasks, or hide the tasks after it.
  */
 export function bodyToDetails(body: string): string {
   return normalizeBody(body)
     .split("\n")
-    .map((line) => line.replace(HEADING_LINE, "$1\\$2").replace(CHECKBOX_LINE, "$1\\[$2]"))
+    .map((line) =>
+      line
+        .replace(HEADING_LINE, "$1\\$2")
+        .replace(CHECKBOX_LINE, "$1\\[$2]")
+        .replace(FENCE_LINE, "$1\\$2"),
+    )
     .join("\n")
 }
 
@@ -166,7 +174,10 @@ export function detailsToBody(details: string): string {
   return normalizeBody(details)
     .split("\n")
     .map((line) =>
-      line.replace(ESCAPED_HEADING_LINE, "$1$2").replace(ESCAPED_CHECKBOX_LINE, "$1[$2]"),
+      line
+        .replace(ESCAPED_HEADING_LINE, "$1$2")
+        .replace(ESCAPED_CHECKBOX_LINE, "$1[$2]")
+        .replace(ESCAPED_FENCE_LINE, "$1$2"),
     )
     .join("\n")
 }
@@ -252,13 +263,17 @@ function pick(fields: IssueFields, names: IssueField[]): Partial<IssueFields> {
   return Object.fromEntries(names.map((name) => [name, fields[name]])) as Partial<IssueFields>
 }
 
-/** Send the changed fields to the issue; labels the repository lacks are created first. */
+/**
+ * Send the changed fields to the issue; labels the repository lacks are
+ * created first. The assignee goes in a call of its own, so an owner GitHub
+ * refuses does not stop the other fields; its failure is returned.
+ */
 async function pushIssue(
   repoPath: string,
   issue: number,
   push: Partial<IssueFields>,
   remote: IssueFields,
-): Promise<void> {
+): Promise<{ assigneeError: string | null }> {
   const args = ["issue", "edit", String(issue)]
   if (push.title !== undefined) args.push("--title", push.title)
   if (push.body !== undefined) args.push("--body", push.body)
@@ -269,14 +284,22 @@ async function pushIssue(
     for (const name of add) args.push("--add-label", name)
     for (const name of remove) args.push("--remove-label", name)
   }
-  if (push.assignee !== undefined) {
-    if (remote.assignee) args.push("--remove-assignee", remote.assignee)
-    if (push.assignee) args.push("--add-assignee", push.assignee)
-  }
   if (args.length > 3) await gh(repoPath, args)
   if (push.closed !== undefined) {
     await gh(repoPath, ["issue", push.closed ? "close" : "reopen", String(issue)])
   }
+  if (push.assignee === undefined) return { assigneeError: null }
+  const assignee = ["issue", "edit", String(issue)]
+  if (remote.assignee) assignee.push("--remove-assignee", remote.assignee)
+  if (push.assignee) assignee.push("--add-assignee", push.assignee)
+  return gh(repoPath, assignee).then(
+    () => ({ assigneeError: null }),
+    (error: unknown) => ({
+      assigneeError: `Assignee ${push.assignee ?? "(none)"} not sent: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    }),
+  )
 }
 
 async function ensureLabels(repoPath: string, names: string[]): Promise<void> {
@@ -290,7 +313,7 @@ async function ensureLabels(repoPath: string, names: string[]): Promise<void> {
     ).map((label) => label.name.toLowerCase()),
   )
   for (const name of names) {
-    if (!existing.has(name.toLowerCase())) await gh(repoPath, ["label", "create", name])
+    if (!existing.has(name.toLowerCase())) await gh(repoPath, ["label", "create", "--", name])
   }
 }
 
@@ -369,9 +392,6 @@ export interface IssueSyncContext {
   agentCatalog: readonly { id: string }[]
 }
 
-/** Revisions of the TODO files that a sync wrote itself (they need no new sync). */
-const ownRevisions = new Set<string>()
-
 /** Read and parse a project's task file, or null when it does not exist. */
 async function readDocument(project: Project, relPath: string) {
   const content = await readFile(join(project.repoPath, relPath), "utf8").catch(
@@ -393,9 +413,13 @@ async function syncIssueFile(
   context: IssueSyncContext,
   project: Project,
   relPath: string,
+  mode: SyncMode,
 ): Promise<void> {
   const document = await readDocument(project, relPath)
   if (!document) return
+  const path = join(project.repoPath, relPath)
+  if (mode === "if-changed" && syncedRevisions.get(path) === document.revision) return
+  syncedRevisions.set(path, document.revision)
   const numbers = document.tasks.flatMap((task) => (task.issue === null ? [] : [task.issue]))
   if (numbers.length === 0) return
   const agentIds = new Set(context.agentCatalog.map((agent) => agent.id))
@@ -434,12 +458,14 @@ async function syncIssue(
   const document = await readDocument(project, relPath)
   const task = document?.tasks.find((candidate) => candidate.issue === issue)
   if (!document || !task) return record
+  syncedRevisions.set(join(project.repoPath, relPath), document.revision)
   const remote = remoteFields(ghIssue)
   const local = localFields(task, agentIds, record.base, remote)
   const merged = mergeIssue(record.base, local, remote)
-  if (Object.keys(merged.push).length > 0) {
-    await pushIssue(project.repoPath, issue, merged.push, remote)
-  }
+  const { assigneeError } =
+    Object.keys(merged.push).length > 0
+      ? await pushIssue(project.repoPath, issue, merged.push, remote)
+      : { assigneeError: null }
   if (Object.keys(merged.pull).length > 0) {
     const written = await updateTask({
       project,
@@ -448,11 +474,14 @@ async function syncIssue(
       selector: { sourceStart: task.source.start },
       patch: pullPatch(task, merged.pull),
     })
-    if (ownRevisions.size > 1_000) ownRevisions.clear()
-    ownRevisions.add(written.revision)
+    syncedRevisions.set(join(project.repoPath, relPath), written.revision)
   }
+  // A refused assignee keeps its last synced value, so it is tried again and the error stays.
+  const base = assigneeError
+    ? { ...merged.base, assignee: record.base.assignee ?? remote.assignee }
+    : merged.base
   return {
-    base: merged.base,
+    base,
     url: ghIssue.url,
     conflict:
       merged.conflict.length > 0
@@ -462,36 +491,57 @@ async function syncIssue(
             github: pick(remote, merged.conflict),
           }
         : null,
-    error: null,
+    error: assigneeError,
     syncedAt: Date.now(),
   }
 }
 
-/** The run scheduled but not started yet, and the last run, per TODO file. */
+/**
+ * `always`: a full sync (pulls too). `if-changed`: after a TODO write, only
+ * when the file is not as the last sync read or wrote it (a sync's own writes
+ * start no second sync).
+ */
+type SyncMode = "always" | "if-changed"
+
+/** The revision of each TODO file as the last sync read or wrote it. */
+const syncedRevisions = new Map<string, string>()
+
+/** The run scheduled but not started yet (per file and mode), and the last queued work per file. */
 const waiting = new Map<string, Promise<void>>()
 const tails = new Map<string, Promise<void>>()
 
+/** Run `work` after the work queued so far for this TODO file (syncs and conflict choices). */
+function enqueue<T>(path: string, work: () => Promise<T>): Promise<T> {
+  const run = (tails.get(path) ?? Promise.resolve()).then(work)
+  tails.set(
+    path,
+    run.then(
+      () => undefined,
+      () => undefined,
+    ),
+  )
+  return run
+}
+
 /**
- * Sync a TODO file's linked issues after any sync of it that runs now. Calls
- * made while a sync waits to start share that sync.
+ * Sync a TODO file's linked issues after the work queued for it. Calls made
+ * while a sync of the same mode waits to start share that sync.
  */
 export function syncIssues(
   context: IssueSyncContext,
   project: Project,
   relPath: string,
+  mode: SyncMode,
 ): Promise<void> {
-  const key = join(project.repoPath, relPath)
+  const path = join(project.repoPath, relPath)
+  const key = `${path}\n${mode}`
   const pending = waiting.get(key)
   if (pending) return pending
-  const run = (tails.get(key) ?? Promise.resolve()).then(() => {
+  const run = enqueue(path, () => {
     waiting.delete(key)
-    return syncIssueFile(context, project, relPath)
+    return syncIssueFile(context, project, relPath, mode)
   })
   waiting.set(key, run)
-  tails.set(
-    key,
-    run.catch(() => undefined),
-  )
   return run
 }
 
@@ -512,7 +562,7 @@ export async function syncAllIssues(context: IssueSyncContext): Promise<void> {
     listing.sources.flatMap((source) => {
       const project = projectRows.find((row) => row.id === source.projectId)
       return project && source.state === "ready" && source.relPath
-        ? [syncIssues(context, project, source.relPath)]
+        ? [syncIssues(context, project, source.relPath, "always")]
         : []
     }),
   )
@@ -529,8 +579,7 @@ export function watchIssueSync(options: {
 }): () => void {
   const warn = (error: unknown) =>
     options.logger.warn(`[pi-lab] GitHub issue sync failed: ${String(error)}`)
-  const stopListening = onTaskFileWritten((path, revision) => {
-    if (ownRevisions.delete(revision)) return
+  const stopListening = onTaskFileWritten((path) => {
     const context = options.context()
     const project = context.db
       .select()
@@ -539,7 +588,7 @@ export function watchIssueSync(options: {
       .filter((row) => path.startsWith(row.repoPath + sep))
       .sort((a, b) => b.repoPath.length - a.repoPath.length)[0]
     if (!project) return
-    void syncIssues(context, project, relative(project.repoPath, path)).catch(warn)
+    void syncIssues(context, project, relative(project.repoPath, path), "if-changed").catch(warn)
   })
   let busy = false
   const timer = setInterval(() => {
@@ -620,7 +669,7 @@ export async function linkIssue(
   await viewIssue(target.project.repoPath, target.issue)
   records().delete(recordKey(target.project.id, target.relPath, target.issue))
   const linked = await updateTask({ ...target, patch: { issue: target.issue } })
-  await syncIssues(context, target.project, target.relPath)
+  await syncIssues(context, target.project, target.relPath, "always")
   return linked
 }
 
@@ -680,15 +729,20 @@ export async function createIssueFromTask(
       }`,
     })
   })
-  await syncIssues(context, target.project, target.relPath)
+  await syncIssues(context, target.project, target.relPath, "always")
   return linked
 }
+
+/** The most open issues one import reads (the newest). */
+const IMPORT_LIMIT = 200
 
 /**
  * Add the repository's open issues that no task links yet as planned tasks at
  * the end of the project's TODO file, each linked to its issue.
  */
-export async function importIssues(project: Project): Promise<{ imported: number }> {
+export async function importIssues(
+  project: Project,
+): Promise<{ imported: number; limited: boolean }> {
   const relPath = await projectTaskFile(project)
   const issues = JSON.parse(
     await gh(project.repoPath, [
@@ -699,7 +753,7 @@ export async function importIssues(project: Project): Promise<{ imported: number
       "--json",
       ISSUE_JSON,
       "--limit",
-      "200",
+      String(IMPORT_LIMIT),
     ]),
   ) as GhIssue[]
   const document = await readDocument(project, relPath)
@@ -739,7 +793,8 @@ export async function importIssues(project: Project): Promise<{ imported: number
     imported += 1
   }
   await saveRecords()
-  return { imported }
+  // gh lists at most IMPORT_LIMIT issues; the user is told when there may be more.
+  return { imported, limited: issues.length >= IMPORT_LIMIT }
 }
 
 /**
@@ -751,16 +806,19 @@ export async function resolveIssueConflict(
   input: { project: Project; relPath: string; issue: number; keep: "todo" | "github" },
 ): Promise<void> {
   const key = recordKey(input.project.id, input.relPath, input.issue)
-  const record = records().get(key)
-  if (!record?.conflict) {
-    throw new TRPCError({ code: "NOT_FOUND", message: `Issue #${input.issue} has no conflict` })
-  }
-  // The side not kept becomes the last synced value, so the kept side counts as the change.
-  const base = {
-    ...record.base,
-    ...(input.keep === "todo" ? record.conflict.github : record.conflict.todo),
-  }
-  records().set(key, { ...record, base, conflict: null })
-  await saveRecords()
-  await syncIssues(context, input.project, input.relPath)
+  // Queued with the syncs of the file, so a sync that runs now can't put the conflict back.
+  await enqueue(join(input.project.repoPath, input.relPath), async () => {
+    const record = records().get(key)
+    if (!record?.conflict) {
+      throw new TRPCError({ code: "NOT_FOUND", message: `Issue #${input.issue} has no conflict` })
+    }
+    // The side not kept becomes the last synced value, so the kept side counts as the change.
+    const base = {
+      ...record.base,
+      ...(input.keep === "todo" ? record.conflict.github : record.conflict.todo),
+    }
+    records().set(key, { ...record, base, conflict: null })
+    await saveRecords()
+  })
+  await syncIssues(context, input.project, input.relPath, "always")
 }

@@ -103,8 +103,9 @@ if (group === "issue" && command === "view") {
 } else if (group === "label" && command === "list") {
   process.stdout.write(JSON.stringify(state.labels.map((name) => ({ name }))))
 } else if (group === "label" && command === "create") {
-  if (state.labels.includes(args[2])) fail(`label with name "${args[2]}" already exists`)
-  state.labels.push(args[2])
+  const name = args[args.length - 1]
+  if (state.labels.includes(name)) fail(`label with name "${name}" already exists`)
+  state.labels.push(name)
   save()
 } else {
   fail(`stand-in gh: unsupported call: ${args.join(" ")}`)

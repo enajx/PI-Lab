@@ -267,6 +267,7 @@ describe("GitHub issues sync", () => {
     const project = await openProject("# Work\n\n- [ ] Linked #id/a #issue/1\n")
     expect(await h.caller.science.tasks.importIssues({ projectId: project.id })).toEqual({
       imported: 1,
+      limited: false,
     })
     const content = await todo()
     expect(content).toMatch(
@@ -299,6 +300,57 @@ describe("GitHub issues sync", () => {
     await issueSyncsIdle()
     expect((await ghState()).issues["5"]?.assignees).toEqual(["alice"])
     expect((await taskTitled("Run")).issueSync?.error).toBeNull()
+  })
+
+  test("a code fence in an issue body does not hide the tasks after it", async () => {
+    await setGhState({
+      issues: { "2": issue({ title: "Logs", body: "Logs:\n```\nerror here" }) },
+      labels: [],
+    })
+    const project = await openProject("# Work\n\n- [ ] First #id/a\n")
+    await h.caller.science.tasks.importIssues({ projectId: project.id })
+    await writeFile(join(h.repoDir, "TODO.md"), `${await todo()}\n## Later\n\n- [ ] After #id/b\n`)
+    expect((await h.caller.science.tasks.list()).tasks.map((task) => task.title)).toEqual([
+      "First",
+      "Logs",
+      "After",
+    ])
+    // The escaped fence reads back as the same body: nothing is sent back.
+    const before = (await ghCalls()).length
+    await h.caller.science.tasks.syncIssues()
+    expect((await ghCalls()).slice(before).filter((call) => call[1] === "edit")).toEqual([])
+  })
+
+  test("an owner GitHub refuses as assignee does not stop the other fields", async () => {
+    await setGhState({ issues: { "5": issue({ title: "Run" }) }, labels: [], users: [] })
+    const project = await openProject("# Work\n\n- [ ] Run #id/t5 #issue/5\n")
+    await h.caller.science.tasks.syncIssues()
+    const task = await taskTitled("Run")
+    await h.caller.science.tasks.update({
+      projectId: project.id,
+      relPath: "TODO.md",
+      expectedRevision: task.revision,
+      selector: { id: "t5" },
+      title: "Run it",
+      owner: "nobody",
+    })
+    await issueSyncsIdle()
+    expect((await ghState()).issues["5"]?.title).toBe("Run it")
+    expect((await taskTitled("Run it")).issueSync?.error).toMatch(/nobody/)
+  })
+
+  test("a pull written to the TODO file does not start a second sync", async () => {
+    await setGhState({ issues: { "3": issue({ title: "Train" }) }, labels: [] })
+    await openProject("# Work\n\n- [ ] Train #id/t3 #issue/3\n")
+    await h.caller.science.tasks.syncIssues()
+    const state = await ghState()
+    if (state.issues["3"]) state.issues["3"].title = "Train more"
+    await setGhState(state)
+    const before = (await ghCalls()).length
+    await h.caller.science.tasks.syncIssues()
+    await issueSyncsIdle()
+    expect(await todo()).toContain("- [ ] Train more #id/t3")
+    expect((await ghCalls()).slice(before).filter((call) => call[1] === "view")).toHaveLength(1)
   })
 
   test("shows the issue comments read-only", async () => {
