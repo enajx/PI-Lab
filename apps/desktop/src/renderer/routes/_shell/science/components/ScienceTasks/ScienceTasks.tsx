@@ -45,6 +45,7 @@ import { DeleteTaskDialog } from "./DeleteTaskDialog"
 import { ReviewView } from "./ReviewView"
 import { type SpecAnswer, withAnswers } from "./SpecCheck"
 import { TaskSessionCard } from "./TaskSessionCard"
+import { TasksMarkdown, type TasksMarkdownHandle, TasksMarkdownSwitch } from "./TasksMarkdown"
 import {
   pullRequestOf,
   sessionOfTask,
@@ -336,6 +337,25 @@ export function ScienceTasks({
     if (listing.data === undefined || agentStatus === undefined) return
     setAutoLinks(updateAutoLinks(listing.data.tasks as TaskRecord[], runningAgents).links)
   }, [listing.data, agentStatus, runningAgents])
+  // The Markdown editor on the selected project's TODO file, in place of the task view.
+  const [markdownView, setMarkdownView] = useState(false)
+  const markdownRef = useRef<TasksMarkdownHandle>(null)
+  const markdownFile =
+    selectedSource?.state === "ready" && selectedSource.relPath
+      ? { projectId: selectedSource.projectId, relPath: selectedSource.relPath }
+      : null
+  const showMarkdown = markdownView && markdownFile !== null
+  /** Switch views; leaving the Markdown saves its edits first and stays when that is refused. */
+  const switchMarkdown = async (markdown: boolean): Promise<void> => {
+    setCentralSession(null)
+    if (markdown) {
+      setMarkdownView(true)
+      return
+    }
+    if (markdownRef.current && !(await markdownRef.current.save())) return
+    setMarkdownView(false)
+    await refresh()
+  }
   const busy =
     createTask.isPending ||
     updateTask.isPending ||
@@ -1041,52 +1061,59 @@ export function ScienceTasks({
       title={t("Tasks")}
       subtitle={t("Project tasks")}
       actions={
-        <HeaderShortcuts
-          view="tasks"
-          projectId={selectedSource?.projectId ?? null}
-          picker={
-            <ProjectPicker
-              testId="tasks-project-select"
-              label={t("Project filter")}
-              help={t("Filter tasks by project")}
-              value={selectedProjectId}
-              projects={sources.map((source) => ({
-                id: source.projectId,
-                name: source.projectName,
-              }))}
-              allLabel={t("All projects")}
-              onChange={chooseProject}
-            />
-          }
-          builtins={[
-            {
-              id: "research-diary",
-              label: t("Research diary"),
-              node: (
-                <SciencePanelDiaryButton
-                  testId="tasks-research-diary"
-                  panel={panel}
-                  disabled={!selectedSource}
-                />
-              ),
-            },
-          ]}
-          onError={setShortcutError}
-          onSkillSessionStarted={(session) =>
-            selectedSource
-              ? setSessionRequest({
-                  projectId: selectedSource.projectId,
-                  pane: {
-                    kind: "agent",
-                    sessionId: session.sessionId,
-                    label: session.label,
-                    wsKind: session.kind,
-                    launch: { type: "agent", agentId: session.agentId, workspaceMode: "policy" },
-                  },
-                })
-              : undefined
-          }
-        />
+        <>
+          <TasksMarkdownSwitch
+            markdown={showMarkdown}
+            disabled={markdownFile === null}
+            onChange={(markdown) => void switchMarkdown(markdown)}
+          />
+          <HeaderShortcuts
+            view="tasks"
+            projectId={selectedSource?.projectId ?? null}
+            picker={
+              <ProjectPicker
+                testId="tasks-project-select"
+                label={t("Project filter")}
+                help={t("Filter tasks by project")}
+                value={selectedProjectId}
+                projects={sources.map((source) => ({
+                  id: source.projectId,
+                  name: source.projectName,
+                }))}
+                allLabel={t("All projects")}
+                onChange={chooseProject}
+              />
+            }
+            builtins={[
+              {
+                id: "research-diary",
+                label: t("Research diary"),
+                node: (
+                  <SciencePanelDiaryButton
+                    testId="tasks-research-diary"
+                    panel={panel}
+                    disabled={!selectedSource}
+                  />
+                ),
+              },
+            ]}
+            onError={setShortcutError}
+            onSkillSessionStarted={(session) =>
+              selectedSource
+                ? setSessionRequest({
+                    projectId: selectedSource.projectId,
+                    pane: {
+                      kind: "agent",
+                      sessionId: session.sessionId,
+                      label: session.label,
+                      wsKind: session.kind,
+                      launch: { type: "agent", agentId: session.agentId, workspaceMode: "policy" },
+                    },
+                  })
+                : undefined
+            }
+          />
+        </>
       }
     >
       {/* The board and the right panel are separate rounded cards, 12px apart. */}
@@ -1111,11 +1138,19 @@ export function ScienceTasks({
             onClose={() => setCentralSession(null)}
           />
         ) : null}
+        {showMarkdown && markdownFile && !centralSession ? (
+          <TasksMarkdown
+            key={`${markdownFile.projectId}:${markdownFile.relPath}`}
+            ref={markdownRef}
+            projectId={markdownFile.projectId}
+            relPath={markdownFile.relPath}
+          />
+        ) : null}
         <div
           data-testid="tasks-board"
-          hidden={centralSession !== null}
+          hidden={centralSession !== null || showMarkdown}
           className={
-            centralSession
+            centralSession || showMarkdown
               ? "hidden"
               : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
           }

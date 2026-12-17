@@ -123,6 +123,87 @@ describe("science.tasks router", () => {
     await expect(readFile(path, "utf8")).resolves.toBe("- [ ] Edited by an agent\n")
   })
 
+  test("reads and writes the whole TODO Markdown with the same revision check as task edits", async () => {
+    const path = join(h.repoDir, "TODO.md")
+    await writeFile(path, "# Work\n- [ ] Initial\n")
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    const listed = await h.caller.science.tasks.list()
+    const source = listed.sources.find((candidate) => candidate.projectId === project.id)
+    const task = listed.tasks.find((candidate) => candidate.projectId === project.id)
+    if (!source?.revision || !task) throw new Error("fixture listing missing")
+
+    const read = await h.caller.science.tasks.readMarkdown({
+      projectId: project.id,
+      relPath: "TODO.md",
+    })
+    expect(read).toEqual({ content: "# Work\n- [ ] Initial\n", revision: source.revision })
+
+    const written = await h.caller.science.tasks.writeMarkdown({
+      projectId: project.id,
+      relPath: "TODO.md",
+      expectedRevision: read.revision,
+      content: "# Work\n- [ ] Initial\n- [ ] Typed in Markdown\n",
+    })
+    expect(await readFile(path, "utf8")).toBe("# Work\n- [ ] Initial\n- [ ] Typed in Markdown\n")
+    const relisted = await h.caller.science.tasks.list()
+    expect(relisted.sources.find((candidate) => candidate.projectId === project.id)?.revision).toBe(
+      written.revision,
+    )
+    expect(relisted.tasks.map((candidate) => candidate.title)).toEqual([
+      "Initial",
+      "Typed in Markdown",
+    ])
+
+    // The task side still holds the revision from before the Markdown write: refused.
+    await expect(
+      h.caller.science.tasks.update({
+        projectId: project.id,
+        relPath: "TODO.md",
+        expectedRevision: source.revision,
+        selector: { sourceStart: task.source.start },
+        title: "Stale task edit",
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" })
+  })
+
+  test("refuses a Markdown write made from a revision the file no longer has", async () => {
+    const path = join(h.repoDir, "TODO.md")
+    await writeFile(path, "- [ ] Initial\n")
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    const read = await h.caller.science.tasks.readMarkdown({
+      projectId: project.id,
+      relPath: "TODO.md",
+    })
+
+    await writeFile(path, "- [ ] Edited by an agent\n")
+    await expect(
+      h.caller.science.tasks.writeMarkdown({
+        projectId: project.id,
+        relPath: "TODO.md",
+        expectedRevision: read.revision,
+        content: "- [ ] Unsaved Markdown edit\n",
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" })
+    await expect(readFile(path, "utf8")).resolves.toBe("- [ ] Edited by an agent\n")
+  })
+
+  test("writes Markdown only to the project's task file", async () => {
+    await writeFile(join(h.repoDir, "TODO.md"), "- [ ] Initial\n")
+    await writeFile(join(h.repoDir, "README.md"), "# Readme\n")
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    await h.caller.science.tasks.list()
+
+    await expect(
+      h.caller.science.tasks.writeMarkdown({
+        projectId: project.id,
+        relPath: "README.md",
+        expectedRevision: "x",
+        content: "# Changed\n",
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" })
+    await expect(readFile(join(h.repoDir, "README.md"), "utf8")).resolves.toBe("# Readme\n")
+  })
+
   test("gives the full path of the TODO file and writes the research question tag", async () => {
     await writeFile(join(h.repoDir, "TODO.md"), "# Work\n- [ ] Sweep\n")
     const project = await h.caller.projects.open({ path: h.repoDir })

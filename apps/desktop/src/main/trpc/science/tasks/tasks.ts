@@ -26,7 +26,9 @@ import {
   deleteTask,
   listProjectTasks,
   moveTask,
+  readTaskMarkdown,
   updateTask,
+  writeTaskMarkdown,
 } from "./store"
 import { taskUpdatedTimes } from "./updated"
 
@@ -119,6 +121,28 @@ export const tasksRouter = router({
       })),
     }
   }),
+
+  /** The project's whole TODO Markdown and its revision (Tasks' Markdown view). */
+  readMarkdown: publicProcedure
+    .input(z.object({ projectId: z.string().min(1), relPath: z.string().min(1) }))
+    .query(({ ctx, input }) =>
+      readTaskMarkdown(requireProject(ctx.db, input.projectId), input.relPath),
+    ),
+
+  /**
+   * Replace the project's whole TODO Markdown (Tasks' Markdown view). A stale
+   * `expectedRevision` is refused as a conflict, as for every task edit.
+   */
+  writeMarkdown: publicProcedure
+    .input(mutationFile.extend({ content: z.string().max(10_000_000) }))
+    .mutation(({ ctx, input }) =>
+      writeTaskMarkdown({
+        project: requireProject(ctx.db, input.projectId),
+        relPath: input.relPath,
+        expectedRevision: input.expectedRevision,
+        content: input.content,
+      }),
+    ),
 
   /**
    * Check whether a TODO item's text is specified well enough to hand to an
