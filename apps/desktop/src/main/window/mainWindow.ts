@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url"
 import { BrowserWindow, shell } from "electron"
 import { isTestMode, rendererDevServerUrl, testFirstRun } from "../runtime/env"
 import { browserUrlForNewWindow, isTrustedNavigation } from "./mainWindowNavigation"
+import type { WindowBounds } from "./tasksWindowBounds"
 import { buildMainWindowOptions } from "./windowOptions"
 
 /**
@@ -28,9 +29,8 @@ import { buildMainWindowOptions } from "./windowOptions"
  *     first-launch route. `PI_LAB_TEST_FIRST_RUN=1` omits that bypass so the
  *     dedicated setup spec exercises the real SQLite completion marker.
  */
-function testSeamQuery(): string {
-  if (!isTestMode) return ""
-  const params = new URLSearchParams()
+function testSeamQuery(params: URLSearchParams): string {
+  if (!isTestMode) return params.toString()
 
   const command = process.env.PI_LAB_TEST_TERMINAL_CMD?.trim()
   if (command) {
@@ -62,20 +62,26 @@ function testSeamQuery(): string {
  * (`ELECTRON_RENDERER_URL`); in a packaged build it's the built HTML that sits
  * at `out/renderer/index.html`, i.e. `../renderer/index.html` next to this
  * compiled `out/main/index.js`.
+ *
+ * `bounds` places the window (null: the default size, centered). `role` "tasks"
+ * is the Tasks window: its page gets `?window=tasks` so the renderer knows it.
  */
 export function createMainWindow(
   iconPath: string | null,
   page: "full" | "quick",
   hash: string | undefined,
+  role: "main" | "tasks",
+  bounds: WindowBounds | null,
 ): BrowserWindow {
-  const window = new BrowserWindow(
-    buildMainWindowOptions(
+  const window = new BrowserWindow({
+    ...buildMainWindowOptions(
       iconPath,
       join(__dirname, "../preload/index.js"),
       process.platform,
       isTestMode && process.env.PI_LAB_TEST_HIDE_WINDOWS === "1",
     ),
-  )
+    ...(bounds ?? {}),
+  })
 
   if (isTestMode && process.env.PI_LAB_TEST_HIDE_WINDOWS === "1") {
     window.setIgnoreMouseEvents(true)
@@ -113,9 +119,16 @@ export function createMainWindow(
     }
   })
 
-  loadWindowPage(window, page, hash)
+  void loadPage(window, page, hash, role)
 
   return window
+}
+
+/** True for the Tasks window, whose page is loaded with `?window=tasks` (see {@link createMainWindow}). */
+export function isTasksWindow(window: BrowserWindow): boolean {
+  return (
+    new URL(window.webContents.getURL() || "about:blank").searchParams.get("window") === "tasks"
+  )
 }
 
 /** Load either the small quick editor or the full app into an existing window. */
@@ -124,7 +137,16 @@ export function loadWindowPage(
   page: "full" | "quick",
   hash?: string,
 ): Promise<void> {
-  const query = testSeamQuery()
+  return loadPage(window, page, hash, "main")
+}
+
+function loadPage(
+  window: BrowserWindow,
+  page: "full" | "quick",
+  hash: string | undefined,
+  role: "main" | "tasks",
+): Promise<void> {
+  const query = testSeamQuery(new URLSearchParams(role === "tasks" ? { window: "tasks" } : {}))
   if (rendererDevServerUrl) {
     const url = new URL(page === "quick" ? "quick.html" : "index.html", rendererDevServerUrl)
     if (query) url.search = query

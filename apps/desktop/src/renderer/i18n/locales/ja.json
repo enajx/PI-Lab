@@ -743,6 +743,8 @@
   "Loading tasks…": "タスクを読み込み中…",
   "Project filter": "プロジェクトの絞り込み",
   "Filter tasks by project": "プロジェクトでタスクを絞り込む",
+  "Open in new window": "新しいウィンドウで開く",
+  "Open Tasks in its own window, which reopens where you left it": "タスクを専用のウィンドウで開きます。次回も同じ場所で開きます",
   "Search tasks": "タスクを検索",
   "Search task titles, details, projects, headings, owners, and labels": "タスク名、詳細、プロジェクト、見出し、担当者、ラベルを検索",
   "All statuses": "すべての状態",

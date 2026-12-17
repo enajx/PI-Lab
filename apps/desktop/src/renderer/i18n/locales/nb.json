@@ -743,6 +743,8 @@
   "Loading tasks…": "Laster oppgaver…",
   "Project filter": "Prosjektfilter",
   "Filter tasks by project": "Filtrer oppgaver etter prosjekt",
+  "Open in new window": "Åpne i nytt vindu",
+  "Open Tasks in its own window, which reopens where you left it": "Åpne Oppgaver i et eget vindu, som åpnes igjen der du forlot det",
   "Search tasks": "Søk i oppgaver",
   "Search task titles, details, projects, headings, owners, and labels": "Søk i oppgavetitler, detaljer, prosjekter, overskrifter, eiere og etiketter",
   "All statuses": "Alle statuser",
