@@ -1699,5 +1699,20 @@
   "Sign in": "Logg inn",
   "Install": "Installer",
   "Official install commands (Install runs the first):": "Offisielle installasjonskommandoer (Installer kjører den første):",
-  "Could not check agent sign-in:": "Kunne ikke sjekke innloggingen til agenten:"
+  "Could not check agent sign-in:": "Kunne ikke sjekke innloggingen til agenten:",
+  "The agent that did the work": "Agenten som gjorde arbeidet",
+  "Another agent": "En annen agent",
+  "When an agent started on a task ends its turn as Done, the task waits for this review. The agent that did the work is asked to check its work against the item; another agent reads the item, the diff and the summary. Either approves or sends the work back with a note, and you can always overrule it in the review. With no one, the task stays as it is.": "Når en agent som er startet på en oppgave avslutter turen som Ferdig, venter oppgaven på denne gjennomgangen. Agenten som gjorde arbeidet blir bedt om å sjekke arbeidet mot punktet; en annen agent leser punktet, diffen og sammendraget. Begge kan godkjenne eller sende arbeidet tilbake med et notat, og du kan alltid overstyre avgjørelsen i gjennomgangen. Uten noen blir oppgaven stående som den er.",
+  "Reviewer agent": "Gjennomgangsagent",
+  "The agent that reviews, in a one-shot run in the checkout of the work.": "Agenten som gjennomgår, i en engangskjøring i utsjekken til arbeidet.",
+  "Your default agent": "Standardagenten din",
+  "Spec check": "Spesifikasjonssjekk",
+  "How strictly a one-shot run of your default agent judges whether a TODO item can be handed to an autonomous agent: its goal, done check, scope and inputs.": "Hvor strengt en engangskjøring av standardagenten din vurderer om et TODO-punkt kan gis til en autonom agent: målet, ferdigsjekken, omfanget og inndataene.",
+  "Lenient": "Mild",
+  "Strict": "Streng",
+  "Your own checklist lines": "Dine egne sjekklistelinjer",
+  "Added to the spec check's checklist, one per line.": "Legges til i sjekklisten for spesifikasjonssjekken, én per linje.",
+  "Check TODO items automatically": "Sjekk TODO-punkter automatisk",
+  "Check planned TODO items of every project in the background when their text has no verdict yet. Off, an item is checked when you open it or click Check.": "Sjekk planlagte TODO-punkter i alle prosjekter i bakgrunnen når teksten deres ennå ikke har noen vurdering. Er dette av, sjekkes et punkt når du åpner det eller klikker Sjekk.",
+  "Check these projects automatically": "Sjekk disse prosjektene automatisk"
 }

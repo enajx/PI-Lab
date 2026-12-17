@@ -40,6 +40,7 @@ import { ScienceTabShell } from "../ScienceTabShell"
 import type { LaunchChoice } from "./AgentMenu"
 import { DeleteTaskDialog } from "./DeleteTaskDialog"
 import { ReviewView } from "./ReviewView"
+import { type SpecAnswer, withAnswers } from "./SpecCheck"
 import { TaskSessionCard } from "./TaskSessionCard"
 import {
   pullRequestOf,
@@ -56,6 +57,11 @@ import { taskPrompt } from "./taskMeta"
 
 /** Id of the open task's tab in the Tasks right panel. */
 const TODO_TAB_ID = "todo"
+
+/** A task's name for its running spec check and its waiting autonomous start. */
+function checkKeyOf(task: TaskRecord): string {
+  return `${task.projectId}\u0000${task.relPath}\u0000${task.title}`
+}
 
 function selectorFor(task: TaskRecord): { id: string } | { sourceStart: number } {
   return task.id ? { id: task.id } : { sourceStart: task.source.start }
@@ -701,6 +707,107 @@ export function ScienceTasks({
     }
   }
 
+  /** Tasks whose spec check runs now (see {@link checkKeyOf}). */
+  const [checkingKeys, setCheckingKeys] = useState<ReadonlySet<string>>(new Set())
+  /** Tasks whose autonomous agent waits for the check to pass: the agent to start. */
+  const [pendingAutonomous, setPendingAutonomous] = useState<ReadonlyMap<string, string>>(new Map())
+  const checkSpecMutation = useMutation(trpc.science.tasks.checkSpec.mutationOptions())
+  const startAutonomousMutation = useMutation(trpc.science.tasks.startAutonomous.mutationOptions())
+  const whileChecking = async <T,>(task: TaskRecord, run: () => Promise<T>): Promise<T> => {
+    const key = checkKeyOf(task)
+    setCheckingKeys((current) => new Set(current).add(key))
+    return run().finally(() =>
+      setCheckingKeys((current) => {
+        const next = new Set(current)
+        next.delete(key)
+        return next
+      }),
+    )
+  }
+
+  /** Run the spec check of a task's text; its verdict shows once the list is read again. */
+  const checkTask = (task: TaskRecord, details: string, force: boolean) =>
+    whileChecking(task, () =>
+      checkSpecMutation.mutateAsync({
+        projectId: task.projectId,
+        title: task.title,
+        details,
+        force,
+      }),
+    )
+      .then(refresh)
+      .catch((cause: unknown) =>
+        setShortcutError(cause instanceof Error ? cause.message : String(cause)),
+      )
+
+  /**
+   * Autonomous (Agent menu): the server checks the item's spec, then starts the
+   * agent in a new git worktree in the background. When the item needs input,
+   * its TODO view opens with the check's questions, and the agent starts once
+   * the answers pass the check.
+   */
+  const autonomous = async (task: TaskRecord, agentId: string) => {
+    const key = checkKeyOf(task)
+    const result = await whileChecking(task, () =>
+      startAutonomousMutation.mutateAsync({
+        projectId: task.projectId,
+        relPath: task.relPath,
+        selector: selectorFor(task),
+        agentId,
+      }),
+    )
+    await refresh()
+    if (result.started) {
+      await queryClient.invalidateQueries({ queryKey: trpc.sessions.taskSessions.queryKey() })
+      setPendingAutonomous((current) => {
+        const next = new Map(current)
+        next.delete(key)
+        return next
+      })
+      return
+    }
+    setPendingAutonomous((current) => new Map(current).set(key, agentId))
+    openTodo(locatorOf(task))
+  }
+
+  /**
+   * Add the answers to the check's questions to the task's details, then check
+   * again (a waiting autonomous agent then starts, see the effect below).
+   */
+  const answer = async (task: TaskRecord, answers: SpecAnswer[]) => {
+    const written = await writeFromView(task, (current) =>
+      updateTask.mutateAsync({
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
+        details: withAnswers(current.details, answers),
+      }),
+    )
+    await refresh()
+    const updated = written.task as TaskRecord
+    await checkTask(updated, updated.details, false)
+  }
+
+  // A waiting autonomous agent starts once its item's check passes, however it passed
+  // (answers, an edit and Check again, or an automatic check).
+  useEffect(() => {
+    for (const [key, agentId] of pendingAutonomous) {
+      const ready = tasks.find(
+        (candidate) => checkKeyOf(candidate) === key && candidate.check?.state === "ready",
+      )
+      if (!ready) continue
+      setPendingAutonomous((current) => {
+        const next = new Map(current)
+        next.delete(key)
+        return next
+      })
+      void autonomous(ready, agentId).catch((cause: unknown) =>
+        setShortcutError(cause instanceof Error ? cause.message : String(cause)),
+      )
+    }
+  })
+
   /** Pick a file and attach it to the task (copied into the attachments folder and added to its resources). */
   const attach = async (task: TaskRecord) => {
     const sourcePath = await client.system.pickFile.mutate()
@@ -818,6 +925,11 @@ export function ScienceTasks({
       )}
       onBuild={build}
       onAgent={agentHere}
+      onAutonomous={autonomous}
+      onCheck={(task, force) => void checkTask(task, task.details, force)}
+      checking={checkingKeys.has(checkKeyOf(shownTask))}
+      pendingAutonomous={pendingAutonomous.has(checkKeyOf(shownTask))}
+      onAnswer={answer}
       onReview={
         shownTask.status === "review" || sessionOfTask(taskSessions, shownTask)
           ? (task) => setReviewing(locatorOf(task))
@@ -977,6 +1089,7 @@ export function ScienceTasks({
                 taskSessions={taskSessions}
                 pullRequests={pullRequests}
                 onAgent={agentHere}
+                onAutonomous={autonomous}
                 onShowSession={showSession}
                 onReview={(task) => setReviewing(locatorOf(task))}
                 toolbarEnd={null}

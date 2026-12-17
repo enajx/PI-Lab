@@ -16,6 +16,7 @@ import {
   Keyboard,
   LayoutDashboard,
   Library,
+  ListPlus,
   Moon,
   NotebookPen,
   PanelLeft,
@@ -52,6 +53,7 @@ import {
   useNewFileController,
 } from "../routes/_shell/components/NewFileController"
 import { setPendingNewFile, setPendingOpenFile } from "../routes/_shell/projects/-pendingOpenFile"
+import { openQuickAddTodo } from "../routes/_shell/science/components/ScienceTasks/quickAddTodoStore"
 import { useTRPC } from "../trpc/react"
 import { requestUpdateCheck } from "../updates/UpdateFeedback"
 import { useDirectSettingsCommands } from "./settingsCommands"
@@ -355,6 +357,13 @@ export function usePaletteCommands(): PaletteCommand[] {
     },
     activeProjectId,
   )
+  const addTodoCommand: PaletteCommand = {
+    id: "add-todo",
+    label: "Add TODO",
+    group: "Projects",
+    icon: ListPlus,
+    run: () => openQuickAddTodo(activeProjectId ?? ""),
+  }
 
   return [
     ...navCommands,
@@ -364,6 +373,7 @@ export function usePaletteCommands(): PaletteCommand[] {
     ...settingsCommands,
     addProjectCommand,
     newFileCommand,
+    addTodoCommand,
     ...projectCommands,
   ].map((command) =>
     command.id.startsWith("project-") ? command : { ...command, label: t(command.label) },

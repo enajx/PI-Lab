@@ -1699,5 +1699,20 @@
   "Sign in": "تسجيل الدخول",
   "Install": "تثبيت",
   "Official install commands (Install runs the first):": "أوامر التثبيت الرسمية (يشغّل زر تثبيت الأول):",
-  "Could not check agent sign-in:": "تعذّر التحقق من تسجيل دخول الوكيل:"
+  "Could not check agent sign-in:": "تعذّر التحقق من تسجيل دخول الوكيل:",
+  "The agent that did the work": "الوكيل الذي أنجز العمل",
+  "Another agent": "وكيل آخر",
+  "When an agent started on a task ends its turn as Done, the task waits for this review. The agent that did the work is asked to check its work against the item; another agent reads the item, the diff and the summary. Either approves or sends the work back with a note, and you can always overrule it in the review. With no one, the task stays as it is.": "عندما ينهي وكيل بدأ العمل على مهمة دوره بحالة «تم»، تنتظر المهمة هذه المراجعة. يُطلب من الوكيل الذي أنجز العمل أن يتحقق من عمله مقابل البند؛ أما الوكيل الآخر فيقرأ البند والفروقات والملخص. يوافق أي منهما أو يعيد العمل مع ملاحظة، ويمكنك دائمًا تجاوز قراره في المراجعة. وإذا لم يُحدَّد أحد، تبقى المهمة كما هي.",
+  "Reviewer agent": "وكيل المراجعة",
+  "The agent that reviews, in a one-shot run in the checkout of the work.": "الوكيل الذي يراجع، في تشغيل لمرة واحدة داخل نسخة العمل.",
+  "Your default agent": "وكيلك الافتراضي",
+  "Spec check": "فحص المواصفات",
+  "How strictly a one-shot run of your default agent judges whether a TODO item can be handed to an autonomous agent: its goal, done check, scope and inputs.": "مدى صرامة تشغيل لمرة واحدة لوكيلك الافتراضي في الحكم على إمكانية تسليم بند TODO إلى وكيل مستقل: هدفه، وفحص الإنجاز، والنطاق، والمدخلات.",
+  "Lenient": "متساهل",
+  "Strict": "صارم",
+  "Your own checklist lines": "أسطر قائمة التحقق الخاصة بك",
+  "Added to the spec check's checklist, one per line.": "تُضاف إلى قائمة التحقق لفحص المواصفات، سطر لكل بند.",
+  "Check TODO items automatically": "فحص بنود TODO تلقائيًا",
+  "Check planned TODO items of every project in the background when their text has no verdict yet. Off, an item is checked when you open it or click Check.": "افحص بنود TODO المخططة في كل مشروع في الخلفية عندما لا يكون لنصها حكم بعد. عند الإيقاف، يُفحص البند عند فتحه أو عند النقر على فحص.",
+  "Check these projects automatically": "افحص هذه المشاريع تلقائيًا"
 }

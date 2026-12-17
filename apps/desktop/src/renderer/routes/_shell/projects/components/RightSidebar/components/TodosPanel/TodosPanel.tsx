@@ -1,8 +1,11 @@
+import { Button } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
+import { ListPlus } from "lucide-react"
 import { ProjectMarkdownChoice } from "../../../../../../../components/ProjectMarkdownChoice"
 import { translateKnownError } from "../../../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
 import { useTRPC } from "../../../../../../../trpc/react"
+import { openQuickAddTodo } from "../../../../../science/components/ScienceTasks/quickAddTodoStore"
 import { DocPanel } from "../DocPanel"
 
 /** Render the selected task Markdown file and offer a project file picker. */
@@ -24,8 +27,22 @@ export function TodosPanel({ projectId, workspaceId }: { projectId: string; work
   const relPath = project.data.taskRelPath ?? (source?.state === "ready" ? source.relPath : null)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-border border-b px-4 py-3">
-        <ProjectMarkdownChoice projectId={projectId} kind="tasks" currentPath={relPath} />
+      <div className="flex items-start gap-2 border-border border-b px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <ProjectMarkdownChoice projectId={projectId} kind="tasks" currentPath={relPath} />
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-7 shrink-0 gap-1"
+          data-feature-help={t(
+            "Add a TODO item to this project's TODO Markdown: add it, interview it with an agent, or add it and delegate it to an autonomous agent.",
+          )}
+          onClick={() => openQuickAddTodo(projectId)}
+        >
+          <ListPlus className="size-3.5" />
+          {t("Add TODO")}
+        </Button>
       </div>
       {relPath ? (
         <DocPanel

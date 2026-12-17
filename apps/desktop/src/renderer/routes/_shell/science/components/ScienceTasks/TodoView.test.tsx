@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fakeTrpcClient"
+import type { TaskCheck } from "./SpecCheck"
 import type { TaskRecord, TaskSource } from "./TasksWorkspace"
 
 /**
@@ -1039,4 +1040,111 @@ test("a failed file pick shows its error in the view", async () => {
   fireEvent.click(within(view).getByRole("button", { name: "Add document or link" }))
   fireEvent.click(screen.getByRole("button", { name: "Choose file…" }))
   await within(view).findByText("The file picker could not open")
+})
+
+type Check = TaskCheck
+const NEEDS_INPUT: Check = {
+  state: "needs-input",
+  questions: ["How do we know it is done?"],
+  error: null,
+  checkedAt: 1,
+}
+const READY: Check = { state: "ready", questions: [], error: null, checkedAt: 2 }
+
+test("opening an unchecked item checks its spec; answers to its questions go into the details, then it is checked again", async () => {
+  let listed: Check | null = null
+  let details = ""
+  const checks: Array<{ details: string; force: boolean }> = []
+  const update = vi.fn(async (raw: unknown) => {
+    details = (raw as { details?: string }).details ?? details
+    return { task: task({ id: "t1", details }), revision: "sha256:two" }
+  })
+  renderTasks(() => task({ id: "t1", details, check: listed }), {
+    "science.tasks.checkSpec": async (raw: unknown) => {
+      checks.push(raw as { details: string; force: boolean })
+      listed = checks.length === 1 ? NEEDS_INPUT : READY
+      return listed
+    },
+    "science.tasks.update": update,
+  })
+  const view = await openTask()
+  await waitFor(() => expect(checks).toHaveLength(1))
+  expect(checks[0]).toMatchObject({ details: "", force: false })
+  const spec = within(view).getByTestId("todo-spec-check")
+  await waitFor(() =>
+    expect(within(spec).getByTestId("todo-spec-state").textContent).toContain("Needs input"),
+  )
+  fireEvent.change(within(spec).getByLabelText("How do we know it is done?"), {
+    target: { value: "The plot file exists." },
+  })
+  fireEvent.click(within(spec).getByRole("button", { name: "Add answers and check again" }))
+  await waitFor(() => expect(checks).toHaveLength(2))
+  expect(update.mock.calls[0]?.[0]).toMatchObject({
+    details: "Question: How do we know it is done?\nAnswer: The plot file exists.",
+  })
+  expect(checks[1]).toMatchObject({
+    details: "Question: How do we know it is done?\nAnswer: The plot file exists.",
+  })
+  await waitFor(() =>
+    expect(within(spec).getByTestId("todo-spec-state").textContent).toContain("Ready to hand off"),
+  )
+})
+
+test("Autonomous in the Agent menu waits for the answers when the item needs input, then starts", async () => {
+  let details = ""
+  const starts: unknown[] = []
+  let listed: Check = READY
+  renderTasks(() => task({ id: "t1", details, check: listed }), {
+    "science.tasks.checkSpec": async () => {
+      listed = READY
+      return READY
+    },
+    "science.tasks.startAutonomous": async (input: unknown) => {
+      starts.push(input)
+      if (starts.length === 1) listed = NEEDS_INPUT
+      return starts.length === 1
+        ? { started: false, check: NEEDS_INPUT }
+        : { started: true, sessionId: "s1", workspaceId: "w1", check: READY }
+    },
+    "science.tasks.update": async (raw: unknown) => {
+      details = (raw as { details?: string }).details ?? details
+      return { task: task({ id: "t1", details }), revision: "sha256:two" }
+    },
+  })
+  const view = await openTask()
+  fireEvent.click(within(view).getByRole("button", { name: "Agent" }))
+  fireEvent.click(screen.getByLabelText("Autonomous"))
+  fireEvent.click(screen.getByRole("button", { name: "Start" }))
+  await waitFor(() => expect(starts).toHaveLength(1))
+  expect(starts[0]).toEqual({
+    projectId: "p1",
+    relPath: "TODO.md",
+    selector: { id: "t1" },
+    agentId: "claude-code",
+  })
+  const spec = within(view).getByTestId("todo-spec-check")
+  await waitFor(() =>
+    expect(spec.textContent).toContain("The autonomous agent starts once the check passes."),
+  )
+  fireEvent.change(await within(spec).findByLabelText("How do we know it is done?"), {
+    target: { value: "The plot file exists." },
+  })
+  fireEvent.click(within(spec).getByRole("button", { name: "Add answers and check again" }))
+  await waitFor(() => expect(starts).toHaveLength(2))
+})
+
+test("an opened item is checked once for its text, also while the list still shows no verdict", async () => {
+  let checks = 0
+  renderTasks(task({ id: "t1", check: null }), {
+    "science.tasks.checkSpec": async () => {
+      checks += 1
+      return { state: "failed", questions: [], error: "not signed in", checkedAt: 1 }
+    },
+  })
+  await openTask()
+  await waitFor(() => expect(checks).toBe(1))
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300))
+  })
+  expect(checks).toBe(1)
 })

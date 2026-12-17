@@ -30,6 +30,7 @@ import { NewFileControllerProvider } from "./_shell/components/NewFileController
 import { Sidebar } from "./_shell/components/Sidebar"
 import { StatusBar } from "./_shell/components/StatusBar/StatusBar"
 import { WorkspaceRecoveryController } from "./_shell/components/WorkspaceRecoveryController"
+import { QuickAddTodo } from "./_shell/science/components/ScienceTasks/QuickAddTodo"
 import { useTitleBarTrafficLights } from "./_shell/titleBar"
 
 /** Load setting-choice dependencies only when the command palette is opened. */
@@ -201,6 +202,7 @@ function ShellLayout() {
             </Suspense>
           ) : null}
           {findProjectsOpen ? <ProjectsFind onClose={() => setFindProjectsOpen(false)} /> : null}
+          <QuickAddTodo />
         </NewFileControllerProvider>
       </AddProjectControllerProvider>
     </ProjectActivityProvider>

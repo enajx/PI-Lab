@@ -112,6 +112,7 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     taskSessions: [],
     pullRequests: [],
     onAgent: vi.fn(async () => {}),
+    onAutonomous: vi.fn(async () => {}),
     onShowSession: vi.fn(),
     onReview: vi.fn(),
     toolbarEnd: null,
@@ -157,6 +158,46 @@ describe("TasksWorkspace", () => {
       "worktree",
       { model: null, effort: null },
     )
+  })
+
+  test("a card's Agent menu starts an autonomous agent with the chosen agent, with no place to choose", async () => {
+    const onAutonomous = vi.fn(async () => {})
+    const onAgent = vi.fn(async () => {})
+    renderWorkspace({ onAutonomous, onAgent })
+    const card = screen.getByTestId("task-card-frame-one")
+    fireEvent.click(within(card).getByRole("button", { name: "Agent" }))
+    expect((screen.getByLabelText("Supervised") as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(screen.getByLabelText("Autonomous"))
+    expect(screen.queryByLabelText("New git worktree")).toBeNull()
+    fireEvent.change(screen.getByLabelText("Agent to start"), { target: { value: "claude-code" } })
+    fireEvent.click(screen.getByRole("button", { name: "Start" }))
+    await waitFor(() => expect(onAutonomous).toHaveBeenCalledTimes(1))
+    expect(onAutonomous).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "one" }),
+      "claude-code",
+    )
+    expect(onAgent).not.toHaveBeenCalled()
+  })
+
+  test("cards mark items ready to hand off or needing input, and unchecked items have no mark", () => {
+    const check = (state: "ready" | "needs-input") => ({
+      state,
+      questions: [],
+      error: null,
+      checkedAt: 1,
+    })
+    renderWorkspace({
+      tasks: [
+        task({ key: "one", title: "Ready one", check: check("ready") }),
+        task({ key: "two", title: "Unclear one", check: check("needs-input") }),
+        task({ key: "four", title: "Unchecked one", check: null }),
+      ],
+    })
+    const mark = (key: string) =>
+      within(screen.getByTestId(`task-card-frame-${key}`)).queryByTestId("task-spec-mark")
+    expect(mark("one")?.getAttribute("aria-label")).toBe("Ready to hand off")
+    expect(mark("two")?.getAttribute("aria-label")).toBe("Needs input")
+    expect(mark("four")).toBeNull()
   })
 
   test("a card with a running agent session shows a quiet animation that opens the session", () => {

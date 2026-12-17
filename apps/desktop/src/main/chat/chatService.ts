@@ -196,6 +196,29 @@ export class ChatService {
   }
 
   /**
+   * The agent's last text message in the session, read from its transcript
+   * now. Rejects when the chat view does not come within 15 s.
+   */
+  lastAssistantMessage(sessionId: string): Promise<string | null> {
+    return new Promise((resolve, reject) => {
+      let settled = false
+      const timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        stop()
+        reject(new Error(`No chat view of session ${sessionId}`))
+      }, 15_000)
+      const stop = this.subscribe(sessionId, (view) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        queueMicrotask(stop)
+        resolve(lastAssistantText(view.items))
+      })
+    })
+  }
+
+  /**
    * Send a message into the agent's terminal, unless a menu shows or the terminal holds a
    * draft the user typed there and did not send (it would be sent with it).
    */

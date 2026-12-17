@@ -160,6 +160,19 @@ export interface EditorSettings {
   /** The parts a review shows open; the others can be opened in the review. */
   reviewParts: ReviewParts
   /**
+   * The agent that reviews when {@link reviewApprover} is "other-agent" (a
+   * one-shot run); empty means the user's default agent (default empty).
+   */
+  reviewerAgentId: string
+  /** How strict the spec check of a TODO item is (Settings > Tasks, default "normal"). */
+  specCheckStrictness: SpecCheckStrictness
+  /** The user's own lines added to the spec check's checklist (default none). */
+  specCheckChecklist: string[]
+  /** Check TODO items of every project automatically in the background (default off). */
+  specCheckAuto: boolean
+  /** Projects whose TODO items are checked automatically while {@link specCheckAuto} is off. */
+  specCheckAutoProjects: string[]
+  /**
    * Where Add Overleaf project clones a paper for an existing project: "ask"
    * each time (default), "project" for `<project>/paper`, or "folder" for
    * `<overleafCloneFolder>/<Overleaf project id>`.
@@ -195,15 +208,23 @@ export type TaskResourceStyle = "list" | "tag"
 export type TaskViewMode = "panel" | "popup"
 
 /**
- * Who approves agent work on a task: the user, or nobody (the task does not wait
- * for review). Planned later: "agent" (the agent that did the work) and
- * "other-agent" (another agent, later a digital twin); adding one means adding
- * it here, to the Settings > Review choices and to the review watch.
+ * Who approves agent work on a task: the user; nobody (the task does not wait
+ * for review); "agent", the agent session that did the work, asked to check its
+ * work against the item; or "other-agent", a one-shot reviewer run
+ * ({@link EditorSettings.reviewerAgentId}). Planned later: a digital twin of the
+ * user. Adding one means adding it here, to the Settings > Review choices and to
+ * the review watch.
  */
-export const REVIEW_APPROVERS = ["user", "none"] as const
+export const REVIEW_APPROVERS = ["user", "none", "agent", "other-agent"] as const
 
 /** One of {@link REVIEW_APPROVERS}. */
 export type ReviewApprover = (typeof REVIEW_APPROVERS)[number]
+
+/** How strict the spec check of a TODO item is. */
+export const SPEC_CHECK_STRICTNESS = ["lenient", "normal", "strict"] as const
+
+/** One of {@link SPEC_CHECK_STRICTNESS}. */
+export type SpecCheckStrictness = (typeof SPEC_CHECK_STRICTNESS)[number]
 
 /** Which parts of a review show open by default. */
 export interface ReviewParts {
@@ -241,6 +262,11 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   confirmSubtaskDelete: true,
   reviewApprover: "user",
   reviewParts: { summary: true, code: true, artefacts: true },
+  reviewerAgentId: "",
+  specCheckStrictness: "normal",
+  specCheckChecklist: [],
+  specCheckAuto: false,
+  specCheckAutoProjects: [],
   overleafCloneLocation: "ask",
   overleafCloneFolder: "",
   researchDiaryFormat: "md",

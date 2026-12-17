@@ -15,6 +15,8 @@
 //   permission menu on screen); Allow runs it;
 // - "make a plan": a plan to approve (Claude ExitPlanMode menu, Codex
 //   "Implement this plan?" list).
+// - "PI Lab review: …" (PI Lab asking the agent to review its own work): a
+//   reply that ends with "VERDICT: APPROVE";
 // Anything else gets "Echo: <text>".
 
 const { execSync } = require("node:child_process")
@@ -396,6 +398,11 @@ function submit(text) {
     mode = "plan"
     cursor = 0
     draw()
+  } else if (text.startsWith("PI Lab review:")) {
+    const reply = "Checked the work against the item.\nVERDICT: APPROVE"
+    assistantText(reply)
+    say(reply)
+    turnEnd()
   } else if (text === "size") {
     const size = `Size: ${process.stdout.columns}x${process.stdout.rows}`
     assistantText(size)

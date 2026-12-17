@@ -4,6 +4,7 @@ import { and, eq, isNull } from "drizzle-orm"
 import { z } from "zod"
 import { publicProcedure, router } from "../../trpc"
 import { readTaskActivity } from "./activity"
+import { type AutonomousStart, startAutonomous } from "./autonomous"
 import { readProjectImage } from "./image"
 import type { TaskFields } from "./markdown"
 import { readResearchQuestionIndex } from "./researchQuestions"
@@ -14,6 +15,7 @@ import {
   type TaskPullRequest,
   taskPullRequests,
 } from "./review"
+import { cachedCheck, checkTask, type TaskCheck } from "./specCheck"
 import {
   addResource,
   addSubTask,
@@ -68,7 +70,10 @@ function requireProject(db: PiLabDatabase, projectId: string): Project {
  * truth; the local database remembers each project's selected Markdown file.
  */
 export const tasksRouter = router({
-  /** Aggregate tasks and source health from every local project. */
+  /**
+   * Aggregate tasks and source health from every local project. Each task has
+   * its kept spec check verdict for its current text (`check`), or null.
+   */
   list: publicProcedure.query(async ({ ctx }) => {
     const projectRows = ctx.db.select().from(projects).all()
     const listing = await listProjectTasks(projectRows)
@@ -82,8 +87,61 @@ export const tasksRouter = router({
           .run()
       }
     }
-    return listing
+    return {
+      ...listing,
+      tasks: listing.tasks.map((task) => ({
+        ...task,
+        check: cachedCheck(ctx.db, task.projectId, task),
+      })),
+    }
   }),
+
+  /**
+   * Check whether a TODO item's text is specified well enough to hand to an
+   * autonomous agent (a one-shot run of the user's default agent). A kept
+   * verdict for the same text is returned unless `force`.
+   */
+  checkSpec: publicProcedure
+    .input(
+      z.object({
+        projectId: z.string().min(1),
+        title: taskFields.shape.title,
+        details: taskFields.shape.details,
+        force: z.boolean(),
+      }),
+    )
+    .mutation(
+      ({ ctx, input }): Promise<TaskCheck> =>
+        checkTask(
+          ctx,
+          requireProject(ctx.db, input.projectId),
+          { title: input.title, details: input.details },
+          input.force,
+        ),
+    ),
+
+  /**
+   * Start an agent on a task autonomously: after the spec check passes, in a
+   * new git worktree in the background (see {@link startAutonomous}).
+   */
+  startAutonomous: publicProcedure
+    .input(
+      z.object({
+        projectId: z.string().min(1),
+        relPath: z.string().min(1),
+        selector,
+        /** The agent to start; null for the user's default agent (as the spec check uses). */
+        agentId: z.string().min(1).nullable(),
+      }),
+    )
+    .mutation(
+      ({ ctx, input }): Promise<AutonomousStart> =>
+        startAutonomous(ctx, requireProject(ctx.db, input.projectId), {
+          relPath: input.relPath,
+          selector: input.selector,
+          agentId: input.agentId,
+        }),
+    ),
 
   create: publicProcedure
     .input(

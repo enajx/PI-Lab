@@ -15,6 +15,7 @@ import type { ActivityRegistry } from "../../../activity"
 import { runGit } from "../../../git"
 import { listTaskSessions } from "../../sessions/taskSessions"
 import { workspaceWorkingDir } from "../../workspaces"
+import type { AgentReviewer, ReviewTarget } from "./agentReview"
 import { readProjectImage } from "./image"
 import { parseTaskDocument, taskRevision } from "./markdown"
 import { updateTask } from "./store"
@@ -29,8 +30,11 @@ const execFileAsync = promisify(execFile)
  * {@link asksUser}) is not finished work; a wait for a permission or an answer
  * is not a turn-complete wait. A wait the session was already in when the
  * watch first saw it (at a server start) is not a new end of turn. A task that
- * is already done or in review is left as it is. Failures are logged. Returns
- * the function that stops watching.
+ * is already done or in review is left as it is. With an agent approver in
+ * Settings, the `agentReviewer` then reviews the work of a finished turn (see
+ * {@link AgentReviewer}); the end of a turn in which a session answered its own
+ * review question gives its verdict instead. Failures are logged. Returns the
+ * function that stops watching.
  */
 export function watchTaskReviews(options: {
   registry: ActivityRegistry
@@ -38,6 +42,7 @@ export function watchTaskReviews(options: {
   /** The agent's last text message (from its transcript), or null when there is none. */
   lastMessage: (sessionId: string) => Promise<string | null>
   logger: Pick<Console, "warn">
+  agentReviewer?: AgentReviewer
 }): () => void {
   // The last turn-complete wait handled per session.
   const handled = new Map<string, number>()
@@ -45,6 +50,7 @@ export function watchTaskReviews(options: {
     for (const record of snapshot.sessions) {
       if (record.state === "exited") {
         handled.delete(record.sessionId)
+        options.agentReviewer?.forget(record.sessionId)
         continue
       }
       const firstSeen = !handled.has(record.sessionId)
@@ -54,13 +60,20 @@ export function watchTaskReviews(options: {
       handled.set(record.sessionId, record.waitingEpisode)
       // Already waiting when first seen: the turn ended before this watch ran.
       if (firstSeen) continue
-      void markForReview(options.db, options.lastMessage, record.sessionId).catch(
-        (error: unknown) => {
-          options.logger.warn(
-            `[pi-lab] task of agent session ${record.sessionId} not put in review: ${String(error)}`,
-          )
-        },
-      )
+      const reviewer = options.agentReviewer
+      const reviewed =
+        reviewer?.isAsked(record.sessionId) === true
+          ? reviewer.afterSelfReview(record.sessionId)
+          : markForReview(options.db, options.lastMessage, record.sessionId).then(
+              async (target) => {
+                if (target && reviewer) await reviewer.afterReview(target)
+              },
+            )
+      void reviewed.catch((error: unknown) => {
+        options.logger.warn(
+          `[pi-lab] task of agent session ${record.sessionId} not put in review: ${String(error)}`,
+        )
+      })
     }
   })
 }
@@ -79,16 +92,20 @@ export function asksUser(message: string): boolean {
   return /\?[\s*_`'"»”)\]]*$/.test(lastLine)
 }
 
+/**
+ * Put the session's task in review; returns the task when this did it, else
+ * null. A turn that ends with a question to the user does not count as finished.
+ */
 async function markForReview(
   db: PiLabDatabase,
   lastMessage: (sessionId: string) => Promise<string | null>,
   sessionId: string,
-): Promise<void> {
+): Promise<ReviewTarget | null> {
   const row = db.select().from(agentSessions).where(eq(agentSessions.sessionId, sessionId)).get()
-  if (!row?.taskId || !row.taskRelPath) return
-  if (getSettingsOrDefaults(db).editor.reviewApprover === "none") return
+  if (!row?.taskId || !row.taskRelPath) return null
+  if (getSettingsOrDefaults(db).editor.reviewApprover === "none") return null
   const message = await lastMessage(sessionId)
-  if (message !== null && asksUser(message)) return
+  if (message !== null && asksUser(message)) return null
   // An older session of the task (a newer one was started since) leaves it alone.
   const newest = listTaskSessions(db).find(
     (entry) =>
@@ -96,9 +113,9 @@ async function markForReview(
       entry.taskRelPath === row.taskRelPath &&
       entry.taskId === row.taskId,
   )
-  if (newest?.sessionId !== sessionId) return
+  if (newest?.sessionId !== sessionId) return null
   const project = db.select().from(projects).where(eq(projects.id, row.projectId)).get()
-  if (!project) return
+  if (!project) return null
   const relPath = row.taskRelPath
   const taskId = row.taskId
   for (let attempt = 1; ; attempt += 1) {
@@ -107,7 +124,7 @@ async function markForReview(
       (candidate) => candidate.id === taskId,
     )
     if (!task) throw new Error(`Task #id/${taskId} is no longer in ${relPath}`)
-    if (task.status === "done" || task.status === "review") return
+    if (task.status === "done" || task.status === "review") return null
     try {
       await updateTask({
         project,
@@ -116,7 +133,7 @@ async function markForReview(
         selector: { id: taskId },
         patch: { status: "review" },
       })
-      return
+      return { sessionId, projectId: project.id, relPath, taskId }
     } catch (error) {
       if (attempt >= REVIEW_WRITE_ATTEMPTS) throw error
     }
