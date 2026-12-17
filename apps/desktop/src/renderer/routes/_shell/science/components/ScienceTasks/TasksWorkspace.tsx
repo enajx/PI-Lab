@@ -2135,7 +2135,8 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
   const { fields } = useDisplay()
   const running = state.runningAgents.filter((agent) => agent.projectId === task.projectId)
   return (
-    <div className="pointer-events-none absolute right-1.5 bottom-1.5 flex items-center gap-0.5 rounded-md bg-background/90 opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover/card:pointer-events-auto group-hover/card:opacity-100">
+    // An open pop-up (issue or agent link) keeps the controls shown when the pointer leaves the card.
+    <div className="pointer-events-none absolute right-1.5 bottom-1.5 flex items-center gap-0.5 rounded-md bg-background/90 opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover/card:pointer-events-auto group-hover/card:opacity-100 has-[[aria-expanded=true]]:pointer-events-auto has-[[aria-expanded=true]]:opacity-100">
       {fields.has("issue") ? (
         <LinkIssueButton
           task={task}

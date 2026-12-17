@@ -193,8 +193,8 @@ test("Tasks reads and surgically updates the project's TODO Markdown", async () 
       }),
     }
   })
-  expect(stageLayout.columnCount).toBe(3)
-  for (const lane of ["Todo", "In Progress", "Done"]) {
+  expect(stageLayout.columnCount).toBe(4)
+  for (const lane of ["Todo", "In Progress", "Review", "Done"]) {
     await expect(window.getByRole("heading", { name: lane })).toBeVisible()
   }
   await expect(window.getByRole("button", { name: "Hide Todo column" })).toHaveCount(0)
