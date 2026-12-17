@@ -54,3 +54,26 @@ test("Open tasks in shows the saved choice and saves a new one", async () => {
   await waitFor(() => expect(update).toHaveBeenCalledWith({ taskViewMode: "panel" }))
   await waitFor(() => expect(select.value).toBe("panel"))
 })
+
+test("Shown on rows and cards saves the default fields of every project", async () => {
+  const update = vi.fn(() => DEFAULT_EDITOR_SETTINGS)
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <AppProviders
+      client={createFakeTrpcClient({
+        "settings.get": () => ({
+          editor: { ...DEFAULT_EDITOR_SETTINGS, taskDisplayFields: ["id"] },
+        }),
+        "settings.updateEditor": update,
+      })}
+      queryClient={queryClient}
+    >
+      <TasksSection />
+    </AppProviders>,
+  )
+  const fields = await screen.findByTestId("settings-task-display")
+  await waitFor(() => expect(fields.querySelector('[aria-pressed="true"]')?.textContent).toBe("ID"))
+  expect(fields.textContent).not.toContain("Git issue")
+  fireEvent.click(screen.getByRole("button", { name: "Owner" }))
+  await waitFor(() => expect(update).toHaveBeenCalledWith({ taskDisplayFields: ["id", "owner"] }))
+})

@@ -1,4 +1,7 @@
-import { DEFAULT_TASK_PRIORITY_FORMAT } from "@pi-lab/local-db/editor-settings"
+import {
+  DEFAULT_TASK_DISPLAY_FIELDS,
+  DEFAULT_TASK_PRIORITY_FORMAT,
+} from "@pi-lab/local-db/editor-settings"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ComponentProps } from "react"
 import { afterEach, describe, expect, test, vi } from "vitest"
@@ -116,10 +119,23 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     onShowSession: vi.fn(),
     onReview: vi.fn(),
     toolbarEnd: null,
+    displayFields: DEFAULT_TASK_DISPLAY_FIELDS,
+    onDisplayFieldsChange: vi.fn(),
+    displaySaving: false,
+    runningAgents: [],
+    autoLinks: new Map(),
+    onLinkAgent: vi.fn(async () => {}),
     ...overrides,
   }
   const rendered = render(<TasksWorkspace {...props} />)
   return { props, ...rendered }
+}
+
+/** Open the Display panel (Group by and the shown fields), unless it is open. */
+function openDisplay() {
+  if (!screen.queryByTestId("tasks-display-panel")) {
+    fireEvent.click(screen.getByRole("button", { name: "Display" }))
+  }
 }
 
 /** A session started for a task, as `sessions.taskSessions` lists it. */
@@ -192,15 +208,16 @@ describe("TasksWorkspace", () => {
         task({ key: "two", title: "Unclear one", check: check("needs-input") }),
         task({ key: "four", title: "Unchecked one", check: null }),
       ],
+      displayFields: [...DEFAULT_TASK_DISPLAY_FIELDS, "specCheck"],
     })
     const mark = (key: string) =>
       within(screen.getByTestId(`task-card-frame-${key}`)).queryByTestId("task-spec-mark")
     expect(mark("one")?.getAttribute("aria-label")).toBe("Ready to hand off")
-    expect(mark("two")?.getAttribute("aria-label")).toBe("Needs input")
+    expect(mark("two")?.textContent).toBe("Needs input")
     expect(mark("four")).toBeNull()
   })
 
-  test("a card with a running agent session shows a quiet animation that opens the session", () => {
+  test("a card with a running agent session pulses its bar, and the agent's initials open the session", () => {
     const onShowSession = vi.fn()
     const working = taskSession({ taskId: "t1" })
     renderWorkspace({
@@ -214,14 +231,15 @@ describe("TasksWorkspace", () => {
       ],
       onShowSession,
     })
-    const running = within(screen.getByTestId("task-card-frame-one")).getByTestId(
-      "task-agent-running",
-    )
+    const frame = screen.getByTestId("task-card-frame-one")
+    const running = within(frame).getByTestId("task-agent-running")
     expect(running.getAttribute("data-state")).toBe("working")
-    expect(running.querySelector(".animate-pulse")).toBeTruthy()
-    expect(
-      within(screen.getByTestId("task-card-frame-gone")).queryByTestId("task-agent-running"),
-    ).toBeNull()
+    expect(within(frame).getByTestId("task-worked-on-bar").className).toContain(
+      "motion-safe:animate-pulse",
+    )
+    const gone = screen.getByTestId("task-card-frame-gone")
+    expect(within(gone).queryByTestId("task-agent-running")).toBeNull()
+    expect(within(gone).queryByTestId("task-worked-on-bar")).toBeNull()
     fireEvent.click(running)
     expect(onShowSession).toHaveBeenCalledWith(expect.objectContaining({ key: "one" }), working)
   })
@@ -319,6 +337,7 @@ describe("TasksWorkspace", () => {
     expect(screen.getByTestId("tasks-list")).toBeTruthy()
     expect(screen.queryByTestId("tasks-heading-list")).toBeNull()
 
+    openDisplay()
     fireEvent.click(screen.getByRole("button", { name: "Group by headings" }))
 
     expect(screen.getByTestId("tasks-heading-list")).toBeTruthy()
@@ -348,6 +367,7 @@ describe("TasksWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "List view" }))
     const toolbarControls = screen.getByTestId("tasks-toolbar-controls")
     expect(screen.queryByText("Group by")).toBeNull()
+    openDisplay()
     expect(within(toolbarControls).getByRole("group", { name: "Grouping" })).toBeTruthy()
     expect(within(toolbarControls).getByRole("button", { name: "List view" })).toBeTruthy()
     expect(within(toolbarControls).getByRole("button", { name: "Kanban view" })).toBeTruthy()
@@ -381,6 +401,7 @@ describe("TasksWorkspace", () => {
         .getByRole("button", { name: "Group by Kanban" })
         .getAttribute("title"),
     ).toBe("Organize tasks into Todo, In Progress, and Done")
+    openDisplay()
     fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
     expect(screen.getByTestId("tasks-status-board")).toBeTruthy()
     for (const heading of ["Todo", "In Progress", "Done"]) {
@@ -471,6 +492,7 @@ describe("TasksWorkspace", () => {
     renderWorkspace({ tasks: [planned, backlog, inProgress, done], onMove })
     fireEvent.click(screen.getByRole("button", { name: "Show done" }))
     fireEvent.click(screen.getByRole("button", { name: "Kanban view" }))
+    openDisplay()
     fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
 
     const todoLane = screen.getByRole("group", { name: "Todo" })
@@ -492,6 +514,7 @@ describe("TasksWorkspace", () => {
   test("renders all three Kanban lanes when there are no tasks", () => {
     renderWorkspace({ tasks: [] })
     fireEvent.click(screen.getByRole("button", { name: "Kanban view" }))
+    openDisplay()
     fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
 
     expect(screen.queryByTestId("tasks-empty")).toBeNull()
@@ -616,6 +639,7 @@ describe("TasksWorkspace", () => {
     })
     const other = task({ key: "other", title: "Other task" })
     renderWorkspace({ tasks: [parent, child, active, other], onMove })
+    openDisplay()
     fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
 
     const todoLane = screen.getByRole("group", { name: "Todo" })
@@ -624,7 +648,7 @@ describe("TasksWorkspace", () => {
     expect(within(todoLane).getByTestId("task-tree-line")).toBeTruthy()
     // In another column than its parent, a sub-task names its parent.
     const progressLane = screen.getByRole("group", { name: "In Progress" })
-    expect(within(progressLane).getByTestId("task-parent-label").textContent).toBe("Parent task")
+    expect(within(progressLane).getByTestId("task-card-parent").textContent).toBe("› Parent task")
 
     fireEvent.dragStart(cards[2] as HTMLElement)
     fireEvent.dragOver(cards[0] as HTMLElement)
@@ -662,6 +686,7 @@ describe("TasksWorkspace", () => {
         "p3",
         "TODO.md",
         expect.objectContaining({ title: "Write results", status: "planned" }),
+        null,
       ),
     )
   })

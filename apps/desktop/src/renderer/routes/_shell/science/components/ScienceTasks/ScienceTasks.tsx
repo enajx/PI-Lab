@@ -1,6 +1,8 @@
 import {
   DEFAULT_EDITOR_SETTINGS,
   DEFAULT_TASK_PRIORITY_FORMAT,
+  shownTaskDisplayFields,
+  type TaskDisplayField,
   type TaskViewMode,
 } from "@pi-lab/local-db/editor-settings"
 import { Button } from "@pi-lab/ui"
@@ -19,6 +21,7 @@ import {
 } from "../../../../../preferences/preferences"
 import { withLaunchId } from "../../../../../trpc/launch"
 import { useTRPC, useTRPCClient } from "../../../../../trpc/react"
+import { useAgentStatus } from "../../../-ProjectActivity"
 import { useReportViewProject } from "../../../components/StatusBar/viewProjectStore"
 import { setPendingOpenFile } from "../../../projects/-pendingOpenFile"
 import { setPendingTaskSession } from "../../../projects/-pendingTaskSession"
@@ -54,6 +57,7 @@ import {
 } from "./TasksWorkspace"
 import { type BuildPlace, type TaskPatch, TodoPopup, TodoView } from "./TodoView"
 import { taskPrompt } from "./taskMeta"
+import { type RunningAgent, updateAutoLinks } from "./workedOn"
 
 /** Id of the open task's tab in the Tasks right panel. */
 const TODO_TAB_ID = "todo"
@@ -248,6 +252,12 @@ export function ScienceTasks({
   const createTask = useMutation(trpc.science.tasks.create.mutationOptions(mutationOptions))
   const updateTask = useMutation(trpc.science.tasks.update.mutationOptions(followOptions))
   const deleteTask = useMutation(trpc.science.tasks.delete.mutationOptions(mutationOptions))
+  const linkTask = useMutation(
+    trpc.sessions.linkTask.mutationOptions({
+      onSuccess: () =>
+        queryClient.invalidateQueries({ queryKey: trpc.sessions.taskSessions.queryKey() }),
+    }),
+  )
   const updateEditor = useMutation(
     trpc.settings.updateEditor.mutationOptions({
       onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
@@ -292,6 +302,34 @@ export function ScienceTasks({
   useReportViewProject(selectedProjectId || null)
   // Sessions start in the selected project; "All projects" has none.
   const selectedSource = sources.find((source) => source.projectId === selectedProjectId)
+  // Fields on rows and cards: the chosen project's own, else the default of Settings > Tasks.
+  const displayFields = shownTaskDisplayFields(
+    settings.data?.editor ?? DEFAULT_EDITOR_SETTINGS,
+    selectedProjectId,
+  )
+  const changeDisplayFields = (fields: TaskDisplayField[]) =>
+    updateEditor.mutate(
+      selectedProjectId
+        ? { taskDisplayFieldsForProject: { projectId: selectedProjectId, fields } }
+        : { taskDisplayFields: fields },
+    )
+  const agentStatus = useAgentStatus().data
+  const runningAgents: RunningAgent[] = useMemo(
+    () =>
+      (agentStatus ?? []).map((agent) => ({
+        sessionId: agent.sessionId,
+        projectId: agent.projectId,
+        agentId: agent.agentId,
+        state: agent.state,
+      })),
+    [agentStatus],
+  )
+  // Tasks that turned [~] while an agent of their project ran, read from each new listing.
+  const [autoLinks, setAutoLinks] = useState<ReadonlyMap<string, string>>(() => new Map())
+  useEffect(() => {
+    if (listing.data === undefined || agentStatus === undefined) return
+    setAutoLinks(updateAutoLinks(listing.data.tasks as TaskRecord[], runningAgents).links)
+  }, [listing.data, agentStatus, runningAgents])
   const busy =
     createTask.isPending ||
     updateTask.isPending ||
@@ -300,6 +338,7 @@ export function ScienceTasks({
     attachFile.isPending ||
     addResource.isPending ||
     addSubTask.isPending ||
+    linkTask.isPending ||
     startSession.isPending
   const error = useMemo(
     () =>
@@ -312,6 +351,7 @@ export function ScienceTasks({
       attachFile.error?.message ??
       addResource.error?.message ??
       addSubTask.error?.message ??
+      linkTask.error?.message ??
       startSession.error?.message ??
       shortcutError ??
       null,
@@ -325,6 +365,7 @@ export function ScienceTasks({
       attachFile.error,
       addResource.error,
       addSubTask.error,
+      linkTask.error,
       startSession.error,
       shortcutError,
     ],
@@ -335,12 +376,18 @@ export function ScienceTasks({
       (source) => source.projectId === projectId && (source.relPath ?? "TODO.md") === relPath,
     )
 
-  const create = async (projectId: string, relPath: string, draft: TaskDraft) => {
+  const create = async (
+    projectId: string,
+    relPath: string,
+    draft: TaskDraft,
+    headingKey: string | null,
+  ) => {
     const source = sourceFor(projectId, relPath)
     await createTask.mutateAsync({
       projectId,
       relPath,
       expectedRevision: source?.revision ?? null,
+      ...(headingKey ? { headingKey } : {}),
       ...draft,
     })
   }
@@ -506,6 +553,28 @@ export function ScienceTasks({
       launch: { type: "agent", agentId, workspaceMode },
     })
     await navigate(projectRoute(machineId, task.projectId))
+  }
+
+  /** "Link to running agent": record the task (tagged with an id first) on the agent's session. */
+  const linkAgent = async (task: TaskRecord, sessionId: string) => {
+    const tagged = task.id
+      ? task
+      : ((
+          await writeFromView(task, (current) =>
+            updateTask.mutateAsync({
+              projectId: current.projectId,
+              relPath: current.relPath,
+              expectedRevision: current.revision,
+              selector: selectorFor(current),
+            }),
+          )
+        ).task as TaskRecord)
+    if (!tagged.id) throw new Error("The task got no id")
+    await linkTask.mutateAsync({
+      projectId: tagged.projectId,
+      sessionId,
+      task: { relPath: tagged.relPath, id: tagged.id },
+    })
   }
 
   /** Run agent (row dialog): start the agent with the prompt; the session records the task. */
@@ -1093,6 +1162,12 @@ export function ScienceTasks({
                 onShowSession={showSession}
                 onReview={(task) => setReviewing(locatorOf(task))}
                 toolbarEnd={null}
+                displayFields={displayFields}
+                onDisplayFieldsChange={changeDisplayFields}
+                displaySaving={updateEditor.isPending}
+                runningAgents={runningAgents}
+                autoLinks={autoLinks}
+                onLinkAgent={linkAgent}
               />
             </>
           )}

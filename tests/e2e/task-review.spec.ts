@@ -110,7 +110,7 @@ test("An agent's finished turn puts its task in review; the review shows its wor
       .locator('[data-testid^="task-card-frame-"]')
       .filter({ hasText: "Plot the loss curves" })
     await frame.hover()
-    await frame.getByRole("button", { name: "Agent" }).click()
+    await frame.getByRole("button", { name: "Agent", exact: true }).click()
     await window.getByLabel("Agent to start").selectOption({ label: "Claude Code" })
     // Model and effort for this launch, from the agent's effort list in Settings.
     await window.getByLabel("Model", { exact: true }).fill("test-model")
@@ -137,7 +137,9 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     expect(launched).toContain("--model test-model")
     expect(launched).toContain("--effort high")
     // The choices are remembered for Claude Code: the TODO view's Agent menu shows them.
-    const viewAgent = window.getByTestId("todo-view").getByRole("button", { name: "Agent" })
+    const viewAgent = window
+      .getByTestId("todo-view")
+      .getByRole("button", { name: "Agent", exact: true })
     await viewAgent.click()
     await window.getByLabel("Agent to start").selectOption({ label: "Claude Code" })
     await expect(window.getByLabel("Model", { exact: true })).toHaveValue("test-model")
