@@ -375,6 +375,32 @@ function isAlreadyExists(error: unknown): boolean {
   )
 }
 
+/** The whole TODO Markdown and its revision, for editing it as Markdown. */
+export async function readTaskMarkdown(
+  project: Project,
+  relPath: string,
+): Promise<{ content: string; revision: string }> {
+  await validateTaskRelPath(project, relPath)
+  const content = await readRequiredFile(join(project.repoPath, relPath))
+  return { content, revision: taskRevision(content) }
+}
+
+/**
+ * Replace the whole TODO Markdown with text edited as Markdown. Like every task
+ * edit, it is refused as a conflict when the file no longer has `expectedRevision`.
+ */
+export async function writeTaskMarkdown(
+  input: MutationFile & { content: string },
+): Promise<{ revision: string }> {
+  await validateTaskRelPath(input.project, input.relPath)
+  await atomicWrite(
+    join(input.project.repoPath, input.relPath),
+    input.content,
+    input.expectedRevision,
+  )
+  return { revision: taskRevision(input.content) }
+}
+
 export interface DeleteTaskInput extends MutationFile {
   selector: TaskSelector
 }
