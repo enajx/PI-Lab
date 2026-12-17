@@ -246,3 +246,32 @@ test("a file changed on disk while there are unsaved edits: the save is refused,
   expect(screen.queryByTestId("tasks-markdown-changed")).toBeNull()
   expect(screen.queryByTestId("tasks-markdown-dirty")).toBeNull()
 })
+
+test("edits whose save is refused when the view closes are kept and shown again", async () => {
+  window.localStorage.setItem("pi-lab.currentProject", "p1")
+  renderTasks(undefined)
+  await waitFor(() => expect(switchButton("Markdown").disabled).toBe(false))
+  fireEvent.click(switchButton("Markdown"))
+  const editor = (await screen.findByTestId("editor-TODO.md")) as HTMLTextAreaElement
+  fireEvent.change(editor, { target: { value: "# Work\n- [ ] My edit\n" } })
+  writeDisk("# Work\n- [ ] Changed by an agent\n")
+  await screen.findByTestId("tasks-markdown-changed", {}, { timeout: 5_000 })
+
+  // All projects closes the Markdown view; its save is refused.
+  fireEvent.click(screen.getByTestId("tasks-project-select"))
+  fireEvent.click(screen.getByRole("option", { name: "All projects" }))
+  await waitFor(() => expect(screen.queryByTestId("editor-TODO.md")).toBeNull())
+  await waitFor(() => expect(writes).toHaveLength(1))
+  expect(disk.content).toBe("# Work\n- [ ] Changed by an agent\n")
+
+  fireEvent.click(screen.getByTestId("tasks-project-select"))
+  fireEvent.click(screen.getByRole("option", { name: "Alpha" }))
+  await waitFor(() => expect(switchButton("Markdown").disabled).toBe(false))
+  fireEvent.click(switchButton("Markdown"))
+  await waitFor(() =>
+    expect((screen.getByTestId("editor-TODO.md") as HTMLTextAreaElement).value).toBe(
+      "# Work\n- [ ] My edit\n",
+    ),
+  )
+  await screen.findByTestId("tasks-markdown-changed", {}, { timeout: 5_000 })
+})

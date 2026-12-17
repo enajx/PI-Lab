@@ -1063,7 +1063,7 @@ export function ScienceTasks({
       actions={
         <>
           <TasksMarkdownSwitch
-            markdown={showMarkdown}
+            markdown={showMarkdown && !centralSession}
             disabled={markdownFile === null}
             onChange={(markdown) => void switchMarkdown(markdown)}
           />
@@ -1138,8 +1138,9 @@ export function ScienceTasks({
             onClose={() => setCentralSession(null)}
           />
         ) : null}
-        {showMarkdown && markdownFile && !centralSession ? (
+        {showMarkdown && markdownFile ? (
           <TasksMarkdown
+            hidden={centralSession !== null}
             key={`${markdownFile.projectId}:${markdownFile.relPath}`}
             ref={markdownRef}
             projectId={markdownFile.projectId}
