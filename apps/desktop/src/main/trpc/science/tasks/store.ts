@@ -27,6 +27,7 @@ import type { Project } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
 import { resolveInsideDir } from "../../files/files"
 import {
+  addListResource,
   type ParsedTask,
   type ParsedTaskDocument,
   parseTaskDocument,
@@ -37,7 +38,14 @@ import {
   type TaskFields,
   taskRevision,
 } from "./markdown"
-import type { ScienceTask, TaskListing, TaskSelector, TaskSource, TaskStatus } from "./model"
+import type {
+  ScienceTask,
+  TaskListing,
+  TaskResourceStyle,
+  TaskSelector,
+  TaskSource,
+  TaskStatus,
+} from "./model"
 
 const TODO_MARKDOWN_NAME = /todo.*\.md$/i
 const CANONICAL_NAMES = new Set(["todo.md", "todos.md"])
@@ -227,6 +235,10 @@ export async function addSubTask(input: AddSubTaskInput): Promise<{
       owner: null,
       rq: null,
       review: null,
+      blocks: [],
+      blockedBy: [],
+      related: [],
+      resourceTags: [],
     },
     document.newline,
   )
@@ -243,19 +255,64 @@ export async function addSubTask(input: AddSubTaskInput): Promise<{
   return { task: toPublicTask(parent), subTask: toPublicTask(subTask), revision: parsed.revision }
 }
 
+export interface AddResourceInput extends MutationFile {
+  selector: TaskSelector
+  /** A web link, or a file path relative to the TODO file's folder or absolute. */
+  resource: { target: string; label: string }
+  /** Settings > Tasks: a "Resources:" list item in the details, or a `#resource/` tag. */
+  style: TaskResourceStyle
+}
+
+/**
+ * Add a resource to a task, in the given style. A target the task already has
+ * (in either style) is refused.
+ */
+export async function addResource(input: AddResourceInput): Promise<{
+  task: ScienceTask
+  revision: string
+}> {
+  const { document, task, path } = await loadMutationTarget(input)
+  const fields = withResource(task, input.resource, input.style)
+  const rendered = renderUpdatedTask(task, fields, document.newline)
+  const next = replaceRange(document.content, task.source.start, task.source.end, rendered.block)
+  await atomicWrite(path, next, input.expectedRevision)
+  return readBackTask(next, input.project, input.relPath, rendered.id)
+}
+
+/** The task's fields with one more resource; an image in a list is embedded. */
+function withResource(
+  task: ParsedTask,
+  resource: { target: string; label: string },
+  style: TaskResourceStyle,
+): TaskFields {
+  if (task.resources.some((existing) => existing.target === resource.target)) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: `${resource.target} is already a resource of this task`,
+    })
+  }
+  if (style === "tag") {
+    return mergeFields(task, { resourceTags: [...task.resourceTags, resource.target] })
+  }
+  const embed = IMAGE_EXTENSION.test(resource.target.split(/[?#]/, 1)[0] ?? "")
+  return mergeFields(task, { details: addListResource(task.details, { ...resource, embed }) })
+}
+
 export interface AttachFileInput extends MutationFile {
   selector: TaskSelector
   /** Full path of the file to copy into the project. */
   sourcePath: string
   /** Attachments folder, relative to the project root. */
   folder: string
+  /** How the copied file is added to the task's resources (Settings > Tasks). */
+  style: TaskResourceStyle
 }
 
 /**
- * Copy a file into the project's attachments folder and add a Markdown link to
- * it at the end of the task's details: an image is embedded (`![name](path)`),
- * any other file is linked. A taken file name gets a number (`name-1.ext`); an
- * existing file is never replaced. The link is relative to the TODO file.
+ * Copy a file into the project's attachments folder and add it to the task's
+ * resources, as a "Resources:" list item (an image is embedded, `![name](path)`)
+ * or a `#resource/` tag. A taken file name gets a number (`name-1.ext`); an
+ * existing file is never replaced. The path is relative to the TODO file.
  */
 export async function attachFile(input: AttachFileInput): Promise<{
   task: ScienceTask
@@ -272,13 +329,12 @@ export async function attachFile(input: AttachFileInput): Promise<{
   const target = await copyToFreeName(input.sourcePath, folder)
   const attachedRelPath = relative(input.project.repoPath, target).split(sep).join("/")
   const linkPath = posix.relative(posix.dirname(input.relPath), attachedRelPath)
-  const name = basename(input.sourcePath)
-  const destination = /\s/.test(linkPath) ? `<${linkPath}>` : linkPath
-  const link = IMAGE_EXTENSION.test(name)
-    ? `![${name}](${destination})`
-    : `[${name}](${destination})`
-  const details = task.details.trim() ? `${task.details.replace(/\n+$/, "")}\n${link}` : link
-  const rendered = renderUpdatedTask(task, mergeFields(task, { details }), document.newline)
+  const fields = withResource(
+    task,
+    { target: linkPath, label: basename(input.sourcePath) },
+    input.style,
+  )
+  const rendered = renderUpdatedTask(task, fields, document.newline)
   const next = replaceRange(document.content, task.source.start, task.source.end, rendered.block)
   // A refused write (a conflict) removes the copy, so a retry gets the same name.
   await atomicWrite(path, next, input.expectedRevision).catch(async (error: unknown) => {
@@ -475,6 +531,10 @@ function mergeFields(task: ParsedTask, patch: Partial<TaskFields>): TaskFields {
     owner: patch.owner === undefined ? task.owner : patch.owner,
     rq: patch.rq === undefined ? task.rq : patch.rq,
     review: patch.review === undefined ? task.review : patch.review,
+    blocks: patch.blocks ?? task.blocks,
+    blockedBy: patch.blockedBy ?? task.blockedBy,
+    related: patch.related ?? task.related,
+    resourceTags: patch.resourceTags ?? task.resourceTags,
   }
 }
 
@@ -534,6 +594,10 @@ function toPublicTask(task: ParsedTask): ScienceTask {
     owner: task.owner,
     rq: task.rq,
     review: task.review,
+    blocks: task.blocks,
+    blockedBy: task.blockedBy,
+    related: task.related,
+    resources: task.resources,
     heading: task.heading,
     boardHeadingKey: task.boardHeadingKey,
     parentKey: task.parentKey,

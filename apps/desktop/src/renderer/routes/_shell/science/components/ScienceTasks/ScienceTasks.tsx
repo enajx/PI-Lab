@@ -251,6 +251,7 @@ export function ScienceTasks({
   const [pendingDelete, setPendingDelete] = useState<TaskRecord | null>(null)
   const moveTask = useMutation(trpc.science.tasks.move.mutationOptions(followOptions))
   const attachFile = useMutation(trpc.science.tasks.attachFile.mutationOptions(followOptions))
+  const addResource = useMutation(trpc.science.tasks.addResource.mutationOptions(followOptions))
   const addSubTask = useMutation(trpc.science.tasks.addSubTask.mutationOptions(followOptions))
   const startSession = useMutation(withLaunchId(trpc.sessions.start.mutationOptions()))
   // A skill session a top bar button started, until the session panel opens it.
@@ -291,6 +292,7 @@ export function ScienceTasks({
     deleteTask.isPending ||
     moveTask.isPending ||
     attachFile.isPending ||
+    addResource.isPending ||
     addSubTask.isPending ||
     startSession.isPending
   const error = useMemo(
@@ -302,6 +304,7 @@ export function ScienceTasks({
       updateEditor.error?.message ??
       moveTask.error?.message ??
       attachFile.error?.message ??
+      addResource.error?.message ??
       addSubTask.error?.message ??
       startSession.error?.message ??
       shortcutError ??
@@ -314,6 +317,7 @@ export function ScienceTasks({
       updateEditor.error,
       moveTask.error,
       attachFile.error,
+      addResource.error,
       addSubTask.error,
       startSession.error,
       shortcutError,
@@ -697,7 +701,7 @@ export function ScienceTasks({
     }
   }
 
-  /** Pick a file and attach it to the task (copied into the attachments folder and linked). */
+  /** Pick a file and attach it to the task (copied into the attachments folder and added to its resources). */
   const attach = async (task: TaskRecord) => {
     const sourcePath = await client.system.pickFile.mutate()
     if (!sourcePath) return
@@ -708,6 +712,20 @@ export function ScienceTasks({
         expectedRevision: current.revision,
         selector: selectorFor(current),
         sourcePath,
+      }),
+    )
+  }
+
+  /** Add a web link or a path to the task's resources (in the Settings > Tasks style). */
+  const addResourceTo = async (task: TaskRecord, target: string, label: string) => {
+    await writeFromView(task, (current) =>
+      addResource.mutateAsync({
+        projectId: current.projectId,
+        relPath: current.relPath,
+        expectedRevision: current.revision,
+        selector: selectorFor(current),
+        target,
+        label,
       }),
     )
   }
@@ -793,6 +811,11 @@ export function ScienceTasks({
       }}
       onAttachFile={attach}
       pullRequest={pullRequestOf(pullRequests, taskSessions, shownTask)}
+      onAddResource={addResourceTo}
+      fileTasks={tasks.filter(
+        (candidate) =>
+          candidate.projectId === shownTask.projectId && candidate.relPath === shownTask.relPath,
+      )}
       onBuild={build}
       onAgent={agentHere}
       onReview={

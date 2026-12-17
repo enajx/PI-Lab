@@ -34,7 +34,13 @@ import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
-import { PRIORITY_COLOR, PRIORITY_LABEL, taskPriorityLevel, taskPrompt } from "./taskMeta"
+import {
+  blockedTaskKeys,
+  PRIORITY_COLOR,
+  PRIORITY_LABEL,
+  taskPriorityLevel,
+  taskPrompt,
+} from "./taskMeta"
 
 /** `review`: an agent's work waits for the user's review (`#status/review`). */
 export type TaskStatus = "backlog" | "planned" | "wip" | "review" | "done"
@@ -61,11 +67,26 @@ export interface TaskRecord {
   rq: string | null
   /** Outcome of the last review (`#review/`): `approved`, `changes` (sent back), or another value. */
   review: string | null
+  /** Ids of the tasks this task blocks (`#blocks/<id>`). */
+  blocks: string[]
+  /** Ids of the tasks that block this task (`#blocked-by/<id>`). */
+  blockedBy: string[]
+  /** Ids of related tasks (`#related/<id>`). */
+  related: string[]
+  /** Documents, web links and files of the task: `#resource/` tags and its "Resources:" list. */
+  resources: TaskResource[]
   heading: TaskHeading | null
   boardHeadingKey: string | null
   /** Key of the task this one is a sub-task of, or null for a top-level task. */
   parentKey: string | null
   source: { start: number; end: number; line: number }
+}
+
+/** A resource of a task: a web link or a path, from a `#resource/` tag or a "Resources:" list. */
+export interface TaskResource {
+  target: string
+  label: string
+  style: "list" | "tag"
 }
 
 /** Where a drop puts a task next to another: before or after it at its level, or under it. */
@@ -196,6 +217,17 @@ const PriorityFormatContext = createContext<TaskPriorityFormat | null>(null)
 
 /** Every listed task by key, unfiltered, to find a sub-task's parent. */
 const TaskIndexContext = createContext<Map<string, TaskRecord>>(new Map())
+
+/** The blocked task keys of each task index (see {@link blockedTaskKeys}), worked out once per listing. */
+const blockedByIndex = new WeakMap<Map<string, TaskRecord>, Set<string>>()
+
+function blockedKeys(index: Map<string, TaskRecord>): Set<string> {
+  const cached = blockedByIndex.get(index)
+  if (cached) return cached
+  const keys = blockedTaskKeys([...index.values()])
+  blockedByIndex.set(index, keys)
+  return keys
+}
 
 /** The task being dragged, the drop place shown, and the move to run on drop. */
 interface DragState {
@@ -1487,8 +1519,17 @@ function TaskBadges({ task }: { task: TaskRecord }) {
   const format = useContext(PriorityFormatContext)
   if (!format) throw new Error("TaskBadges needs the priority format")
   const level = taskPriorityLevel(task.priority, format)
+  const blocked = blockedKeys(useContext(TaskIndexContext)).has(task.key)
   return (
     <>
+      {blocked ? (
+        <span
+          data-testid="task-blocked-badge"
+          className="shrink-0 whitespace-nowrap rounded bg-red-500/15 px-1.5 py-0.5 font-medium text-[10px] text-red-700 dark:text-red-400"
+        >
+          {t("Blocked")}
+        </span>
+      ) : null}
       {task.status === "review" ? (
         <span
           data-testid="task-review-badge"

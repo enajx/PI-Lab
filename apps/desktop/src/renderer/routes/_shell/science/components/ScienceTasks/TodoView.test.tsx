@@ -51,6 +51,10 @@ function task(overrides: Partial<TaskRecord>): TaskRecord {
     owner: null,
     rq: null,
     review: null,
+    blocks: [],
+    blockedBy: [],
+    related: [],
+    resources: [],
     heading: { key: "heading:7", label: "Implementation", path: ["TODO", "Implementation"] },
     boardHeadingKey: "heading:7",
     parentKey: null,
@@ -535,20 +539,176 @@ test("shows links, documents and images of the details as artifacts", async () =
   expect(image).toHaveBeenCalledWith({ projectId: "p1", relPath: "md/attachments/loss.png" })
 })
 
-test("Add link writes the link into the details", async () => {
-  const update = vi.fn(() => ({ task: task({}), revision: "sha256:two" }))
-  renderTasks(task({ details: "Notes." }), { "science.tasks.update": update })
+test("Add document or link adds a web link or a path to the task's resources", async () => {
+  const addResource = vi.fn(() => ({ task: task({}), revision: "sha256:two" }))
+  renderTasks(task({ details: "Notes." }), { "science.tasks.addResource": addResource })
   const view = await openTask()
-  fireEvent.click(within(view).getByRole("button", { name: "Add link or file" }))
-  fireEvent.change(screen.getByLabelText("Link"), {
-    target: { value: "https://example.org/data" },
+  fireEvent.click(within(view).getByRole("button", { name: "Add document or link" }))
+  fireEvent.change(screen.getByLabelText("Link or path"), {
+    target: { value: " ../data/runs.csv " },
   })
-  fireEvent.click(screen.getByRole("button", { name: "Add link" }))
+  fireEvent.click(screen.getByRole("button", { name: "Add" }))
   await waitFor(() =>
-    expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ details: "Notes.\nhttps://example.org/data" }),
+    expect(addResource).toHaveBeenCalledWith(
+      expect.objectContaining({ target: "../data/runs.csv", label: "../data/runs.csv" }),
     ),
   )
+})
+
+test("shows the resources of both styles, and links in the details that are not resources as artifacts", async () => {
+  renderTasks(
+    task({
+      details: "See https://example.org/other\nResources:\n- [Spec](docs/spec.md)",
+      resources: [
+        {
+          target: "zotero://select/library/items/P1",
+          label: "zotero://select/library/items/P1",
+          style: "tag",
+        },
+        { target: "docs/spec.md", label: "Spec", style: "list" },
+      ],
+    }),
+    {},
+  )
+  const view = await openTask()
+  const resources = within(view).getAllByTestId("todo-resource")
+  expect(resources.map((chip) => chip.textContent)).toEqual(["Zotero item P1", "Spec"])
+  const artifacts = within(view).getAllByTestId("todo-artifact")
+  expect(artifacts.map((chip) => chip.getAttribute("title"))).toEqual(["https://example.org/other"])
+})
+
+test("typing @ searches the library tree and adds the chosen Zotero item as a resource", async () => {
+  const addResource = vi.fn(() => ({ task: task({}), revision: "sha256:two" }))
+  const listItems = vi.fn((input: unknown) => ({
+    ok: true,
+    items: (input as { collectionKey?: string } | undefined)?.collectionKey
+      ? [{ id: "P3", title: "Vision transformers", authors: [] }]
+      : [
+          { id: "P1", title: "Attention is all you need", authors: ["A. Vaswani"], year: 2017 },
+          { id: "P2", title: "Deep residual learning", authors: ["K. He"], year: 2016 },
+        ],
+  }))
+  renderTasks(task({}), {
+    "science.tasks.addResource": addResource,
+    "science.library.getStatus": () => ({
+      connected: true,
+      kind: "zotero",
+      mode: "local",
+      libraryType: "user",
+      libraryId: "0",
+      canWrite: false,
+    }),
+    "science.library.listCollections": () => ({
+      ok: true,
+      collections: [{ key: "C1", name: "Transformers", itemCount: 1, subcollectionCount: 0 }],
+    }),
+    "science.library.listItems": listItems,
+  })
+  const view = await openTask()
+  fireEvent.click(within(view).getByRole("button", { name: "Add document or link" }))
+  const input = screen.getByLabelText("Link or path")
+  fireEvent.change(input, { target: { value: "@" } })
+  // The tree: its collections and the library's items.
+  const picker = await screen.findByTestId("library-picker")
+  await within(picker).findByRole("button", { name: /Transformers/ })
+  await within(picker).findByRole("button", { name: /Deep residual learning/ })
+  // Fuzzy search; "zotero" after @ only names the library.
+  fireEvent.change(input, { target: { value: "@zotero attn" } })
+  await waitFor(() =>
+    expect(listItems).toHaveBeenCalledWith(expect.objectContaining({ query: "attn" })),
+  )
+  await waitFor(() =>
+    expect(within(picker).queryByRole("button", { name: /Deep residual learning/ })).toBeNull(),
+  )
+  fireEvent.click(within(picker).getByRole("button", { name: /Attention is all you need/ }))
+  await waitFor(() =>
+    expect(addResource).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: "zotero://select/library/items/P1",
+        label: "Attention is all you need",
+      }),
+    ),
+  )
+})
+
+test("lists linked tasks with their titles in both directions and opens one on click", async () => {
+  const tasks = [
+    task({ id: "a1", key: "p1:TODO.md:id:a1", blockedBy: ["b1"], related: ["zz9"] }),
+    task({
+      id: "b1",
+      key: "p1:TODO.md:id:b1",
+      title: "Prepare data",
+      source: { start: 70, end: 90, line: 5 },
+    }),
+    task({
+      id: "c1",
+      key: "p1:TODO.md:id:c1",
+      title: "Write paper",
+      status: "done",
+      blocks: ["a1"],
+      source: { start: 100, end: 120, line: 7 },
+    }),
+  ]
+  renderTasks(task({}), {
+    "science.tasks.list": () => ({ tasks, sources: [SOURCE] }),
+  })
+  const view = await openTask()
+  const links = within(view).getByRole("region", { name: "Linked tasks" })
+  expect(within(links).getByTestId("todo-links-blocked-by").textContent).toContain("Prepare data")
+  expect(within(links).getByTestId("todo-links-blocked-by").textContent).toContain("Write paper")
+  expect(within(links).getByTestId("todo-links-related").textContent).toContain("zz9")
+  expect(within(links).getByTestId("todo-links-related").textContent).toContain("not found")
+  fireEvent.click(within(links).getByRole("button", { name: /Prepare data/ }))
+  await waitFor(() =>
+    expect(
+      (within(screen.getByTestId("todo-view")).getByLabelText("Title") as HTMLInputElement).value,
+    ).toBe("Prepare data"),
+  )
+})
+
+test("a task with an open blocker shows a Blocked mark; done blockers do not count", async () => {
+  const tasks = [
+    task({ id: "a1", key: "p1:TODO.md:id:a1", blockedBy: ["b1"] }),
+    task({
+      id: "b1",
+      key: "p1:TODO.md:id:b1",
+      title: "Prepare data",
+      blocks: ["d1"],
+      source: { start: 70, end: 90, line: 5 },
+    }),
+    task({
+      id: "c1",
+      key: "p1:TODO.md:id:c1",
+      title: "Write paper",
+      blockedBy: ["e1"],
+      source: { start: 100, end: 120, line: 7 },
+    }),
+    task({
+      id: "d1",
+      key: "p1:TODO.md:id:d1",
+      title: "Train model",
+      source: { start: 130, end: 150, line: 9 },
+    }),
+    task({
+      id: "e1",
+      key: "p1:TODO.md:id:e1",
+      title: "Old step",
+      status: "done",
+      source: { start: 160, end: 180, line: 11 },
+    }),
+  ]
+  renderTasks(task({}), {
+    "science.tasks.list": () => ({ tasks, sources: [SOURCE] }),
+  })
+  await screen.findByRole("button", { name: /Sweep learning rates/ })
+  const blocked = (title: string) =>
+    within(screen.getByRole("button", { name: new RegExp(`^${title}`) })).queryByTestId(
+      "task-blocked-badge",
+    ) !== null
+  expect(blocked("Sweep learning rates")).toBe(true)
+  expect(blocked("Train model")).toBe(true)
+  expect(blocked("Prepare data")).toBe(false)
+  expect(blocked("Write paper")).toBe(false)
 })
 
 test("the assignee picker offers the user and the agents, and free text", async () => {
@@ -876,7 +1036,7 @@ test("a failed file pick shows its error in the view", async () => {
     },
   })
   const view = await openTask()
-  fireEvent.click(within(view).getByRole("button", { name: "Add link or file" }))
+  fireEvent.click(within(view).getByRole("button", { name: "Add document or link" }))
   fireEvent.click(screen.getByRole("button", { name: "Choose file…" }))
   await within(view).findByText("The file picker could not open")
 })

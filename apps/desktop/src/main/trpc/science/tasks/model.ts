@@ -13,6 +13,20 @@ export interface TaskHeading {
   path: string[]
 }
 
+/**
+ * A resource of a task: a web link, a document or a file path (relative to the
+ * TODO file's folder, or absolute), written as a `#resource/<target>` tag on the
+ * task line (`tag`) or as an item of a "Resources:" list in its details (`list`).
+ */
+export interface TaskResource {
+  target: string
+  label: string
+  style: TaskResourceStyle
+}
+
+/** How a task's resources are written in the TODO Markdown. */
+export type TaskResourceStyle = "list" | "tag"
+
 /** Exact location of a task block in the source Markdown. */
 export interface TaskSourceRange {
   /** UTF-16 string offset, suitable for JavaScript string slicing. */
@@ -42,6 +56,14 @@ export interface ScienceTask {
   rq: string | null
   /** Outcome of the last review from `#review/`: `approved`, `changes` (sent back), or another value. */
   review: string | null
+  /** Ids of the tasks this task blocks (`#blocks/<id>`). */
+  blocks: string[]
+  /** Ids of the tasks that block this task (`#blocked-by/<id>`). */
+  blockedBy: string[]
+  /** Ids of related tasks (`#related/<id>`). */
+  related: string[]
+  /** Documents, web links and files attached to the task, in the order they are written. */
+  resources: TaskResource[]
   heading: TaskHeading | null
   /** Selected board column containing this task, or null when outside that depth. */
   boardHeadingKey: string | null

@@ -9,6 +9,26 @@ import { TasksSection } from "./TasksSection"
 /** Settings > Tasks with a fake tRPC server (mocked); tests/e2e/tasks.spec.ts covers the real app. */
 afterEach(() => cleanup())
 
+test("Resources are written as saves the task resource style", async () => {
+  const update = vi.fn(() => ({ ...DEFAULT_EDITOR_SETTINGS, taskResourceStyle: "tag" }))
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <AppProviders
+      client={createFakeTrpcClient({
+        "settings.get": () => ({ editor: DEFAULT_EDITOR_SETTINGS }),
+        "settings.updateEditor": update,
+      })}
+      queryClient={queryClient}
+    >
+      <TasksSection />
+    </AppProviders>,
+  )
+  const select = (await screen.findByLabelText("Resources are written as")) as HTMLSelectElement
+  expect(select.value).toBe("list")
+  fireEvent.change(select, { target: { value: "tag" } })
+  await waitFor(() => expect(update).toHaveBeenCalledWith({ taskResourceStyle: "tag" }))
+})
+
 test("Open tasks in shows the saved choice and saves a new one", async () => {
   let mode: "panel" | "popup" = "popup"
   const update = vi.fn((input: unknown) => {

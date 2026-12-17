@@ -10,34 +10,27 @@ import {
   Bot,
   ClipboardCheck,
   CornerDownRight,
-  File,
-  FileText,
   Flag,
   Hammer,
-  ImageIcon,
-  Link2,
   PanelRight,
-  Paperclip,
   PictureInPicture2,
   Trash2,
   X,
 } from "lucide-react"
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react"
-import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { KEEPS_ESCAPE, OPEN_OVERLAY } from "../../../../../shortcuts/keyGuards"
 import { useTRPC } from "../../../../../trpc/react"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
+import { Artifacts, LinkedTasks, Resources } from "./TaskStructure"
 import type { AgentChoice, TaskDraft, TaskRecord, TaskSource, TaskStatus } from "./TasksWorkspace"
 import { Activity, SubTasks } from "./TodoSections"
 import {
-  findArtifacts,
   PRIORITY_COLOR,
   PRIORITY_LABEL,
   type ResearchBranch,
   resolveResearchBranch,
-  type TaskArtifact,
   taskPriorityLevel,
 } from "./taskMeta"
 
@@ -85,10 +78,14 @@ interface TodoViewProps {
   onUpdate: (task: TaskRecord, patch: TaskPatch) => Promise<void>
   onMoveToHeading: (task: TaskRecord, headingKey: string) => Promise<void>
   onDelete: (task: TaskRecord) => Promise<void>
-  /** Pick a file, copy it into the attachments folder and link it in the details. */
+  /** Pick a file, copy it into the attachments folder and add it to the task's resources. */
   onAttachFile: (task: TaskRecord) => Promise<void>
   /** The pull request of the task's work (its agent session's branch), or null. */
   pullRequest: { number: number; url: string } | null
+  /** Add a web link or a path to the task's resources. */
+  onAddResource: (task: TaskRecord, target: string, label: string) => Promise<void>
+  /** The tasks of the task's TODO file, to show its linked tasks. */
+  fileTasks: TaskRecord[]
   onBuild: (
     task: TaskRecord,
     agentId: string,
@@ -117,8 +114,8 @@ interface TodoViewProps {
 }
 
 /**
- * One TODO, after Linear's issue view: the title, the details and their
- * artifacts, its sub-tasks (or a link to its parent), its activity, and the
+ * One TODO, after Linear's issue view: the title, the details, its resources
+ * and the other links of its details (artifacts), its linked tasks, its sub-tasks (or a link to its parent), its activity, and the
  * task's properties. It is shown in the Tasks right panel or
  * in a pop-up ({@link TodoPopup}); wide enough, the properties take a column on
  * the right, else they follow the details. Every edit is written to the TODO
@@ -141,6 +138,8 @@ export function TodoView({
   onDelete,
   onAttachFile,
   pullRequest,
+  onAddResource,
+  fileTasks,
   onBuild,
   onAgent,
   onReview,
@@ -260,17 +259,14 @@ export function TodoView({
           <main className="min-w-0 px-5 py-4 @2xl:flex-1 @2xl:overflow-auto @2xl:px-8 @2xl:py-6">
             <TitleField task={task} onSave={(title) => onUpdate(task, { title })} />
             <DescriptionField task={task} onSave={(details) => onUpdate(task, { details })} />
-            <Artifacts
+            <Resources
               task={task}
-              onAddLink={(link) =>
-                onUpdate(task, (current) => ({
-                  details: current.details.trim()
-                    ? `${current.details.replace(/\n+$/, "")}\n${link}`
-                    : link,
-                }))
-              }
+              report={report}
+              onAdd={(target, label) => onAddResource(task, target, label)}
               onAttachFile={() => onAttachFile(task)}
             />
+            <Artifacts task={task} />
+            <LinkedTasks task={task} tasks={fileTasks} onOpen={onOpenTask} />
             <SubTasks
               task={task}
               subTasks={subTasks}
@@ -556,179 +552,6 @@ function DescriptionField({
       }}
       className="mt-3 w-full resize-none bg-transparent text-sm leading-6 outline-none"
     />
-  )
-}
-
-function Artifacts({
-  task,
-  onAddLink,
-  onAttachFile,
-}: {
-  task: TaskRecord
-  onAddLink: (link: string) => Promise<void>
-  onAttachFile: () => Promise<void>
-}) {
-  const t = useTranslate()
-  const artifacts = findArtifacts(task.details, task.relPath)
-  return (
-    <section aria-label={t("Artifacts")} className="mt-6 flex flex-col gap-2">
-      <h2 className="font-medium text-muted-foreground text-xs">{t("Artifacts")}</h2>
-      <div className="flex flex-wrap items-center gap-2">
-        {artifacts.map((artifact) => (
-          <ArtifactChip key={artifact.target} projectId={task.projectId} artifact={artifact} />
-        ))}
-        <AddArtifact onAddLink={onAddLink} onAttachFile={onAttachFile} />
-      </div>
-    </section>
-  )
-}
-
-function ArtifactChip({ projectId, artifact }: { projectId: string; artifact: TaskArtifact }) {
-  const body = (
-    <>
-      {artifact.kind === "image" && artifact.projectPath ? (
-        <Thumbnail projectId={projectId} relPath={artifact.projectPath} />
-      ) : (
-        <ArtifactIcon kind={artifact.kind} />
-      )}
-      <span className="min-w-0 max-w-56 truncate">{artifact.label}</span>
-    </>
-  )
-  const className =
-    "flex h-9 items-center gap-2 rounded-md border border-border bg-muted/30 px-2 text-xs"
-  return /^https?:\/\//i.test(artifact.target) ? (
-    <a
-      data-testid="todo-artifact"
-      data-kind={artifact.kind}
-      href={artifact.target}
-      target="_blank"
-      rel="noreferrer"
-      title={artifact.target}
-      className={cn(className, "hover:bg-accent")}
-    >
-      {body}
-    </a>
-  ) : (
-    <span
-      data-testid="todo-artifact"
-      data-kind={artifact.kind}
-      title={artifact.target}
-      className={className}
-    >
-      {body}
-    </span>
-  )
-}
-
-function ArtifactIcon({ kind }: { kind: TaskArtifact["kind"] }) {
-  const className = "size-4 shrink-0 text-muted-foreground"
-  if (kind === "link") return <Link2 className={className} />
-  if (kind === "document") return <FileText className={className} />
-  if (kind === "image") return <ImageIcon className={className} />
-  return <File className={className} />
-}
-
-function Thumbnail({ projectId, relPath }: { projectId: string; relPath: string }) {
-  const trpc = useTRPC()
-  const t = useTranslate()
-  const image = useQuery(trpc.science.tasks.image.queryOptions({ projectId, relPath }))
-  // The file is there but the browser cannot show it.
-  const [broken, setBroken] = useState(false)
-  if (image.data && !broken) {
-    return (
-      <img
-        src={image.data}
-        alt={relPath}
-        onError={() => setBroken(true)}
-        className="size-7 shrink-0 rounded object-cover"
-      />
-    )
-  }
-  return (
-    <ImageIcon
-      aria-label={
-        image.isError ? image.error.message : image.data === null ? t("File not found") : undefined
-      }
-      className={cn(
-        "size-4 shrink-0",
-        image.isError || image.data === null ? "text-destructive" : "text-muted-foreground",
-      )}
-    />
-  )
-}
-
-function AddArtifact({
-  onAddLink,
-  onAttachFile,
-}: {
-  onAddLink: (link: string) => Promise<void>
-  onAttachFile: () => Promise<void>
-}) {
-  const t = useTranslate()
-  const report = useContext(ReportFailure)
-  const [open, setOpen] = useState(false)
-  const [link, setLink] = useState("")
-  const rootRef = useRef<HTMLDivElement | null>(null)
-  usePopupDismiss(open, [rootRef], () => setOpen(false))
-  return (
-    <div ref={rootRef} className="relative">
-      <Button
-        variant="outline"
-        size="sm"
-        className="h-9 gap-1.5"
-        data-feature-help={t(
-          "Add a link to the task's details, or copy a file into the project's attachments folder and link it",
-        )}
-        aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <Paperclip className="size-4" />
-        {t("Add link or file")}
-      </Button>
-      {open ? (
-        <div className="absolute top-full left-0 z-30 mt-1 flex w-80 flex-col gap-2 rounded-md border border-border bg-popover p-3 shadow-lg">
-          <form
-            className="flex gap-2"
-            onSubmit={(event) => {
-              event.preventDefault()
-              const value = link.trim()
-              if (!value) return
-              void onAddLink(value)
-                .then(() => {
-                  setLink("")
-                  setOpen(false)
-                })
-                .catch(report)
-            }}
-          >
-            <Input
-              aria-label={t("Link")}
-              placeholder="https://…"
-              value={link}
-              onChange={(event) => setLink(event.target.value)}
-              className="h-8"
-              autoFocus
-            />
-            <Button type="submit" size="sm" className="h-8" disabled={!link.trim()}>
-              {t("Add link")}
-            </Button>
-          </form>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 gap-1.5"
-            onClick={() =>
-              void onAttachFile()
-                .then(() => setOpen(false))
-                .catch(report)
-            }
-          >
-            <File className="size-4" />
-            {t("Choose file…")}
-          </Button>
-        </div>
-      ) : null}
-    </div>
   )
 }
 

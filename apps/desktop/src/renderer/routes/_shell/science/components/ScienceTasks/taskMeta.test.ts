@@ -5,6 +5,7 @@ import {
 import { describe, expect, test } from "vitest"
 import {
   findArtifacts,
+  libraryItemTarget,
   type ResearchQuestionIndex,
   resolveResearchBranch,
   taskPriorityLevel,
@@ -143,5 +144,22 @@ describe("findArtifacts", () => {
   test("resolves relative paths from the TODO file's folder", () => {
     expect(findArtifacts("![a](../img/a.png)", "notes/TODO.md")[0]?.projectPath).toBe("img/a.png")
     expect(findArtifacts("![a](../../a.png)", "notes/TODO.md")[0]?.projectPath).toBeNull()
+  })
+})
+
+describe("libraryItemTarget", () => {
+  test("links a Zotero item of the user or a group library, or a folder library's file", () => {
+    expect(libraryItemTarget({ connected: true, kind: "zotero", libraryType: "user" }, "K1")).toBe(
+      "zotero://select/library/items/K1",
+    )
+    expect(
+      libraryItemTarget(
+        { connected: true, kind: "zotero", libraryType: "group", libraryId: "42" },
+        "K2",
+      ),
+    ).toBe("zotero://select/groups/42/items/K2")
+    expect(
+      libraryItemTarget({ connected: true, kind: "folder", folderPath: "/papers/" }, "ml/a.pdf"),
+    ).toBe("/papers/ml/a.pdf")
   })
 })

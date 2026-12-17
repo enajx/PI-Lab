@@ -15,6 +15,7 @@ import type { Project } from "@pi-lab/local-db"
 import { afterEach, describe, expect, test } from "vitest"
 import { taskRevision } from "./markdown"
 import {
+  addResource,
   addSubTask,
   attachFile,
   createTask,
@@ -215,6 +216,10 @@ describe("surgical task mutations", () => {
         owner: null,
         rq: null,
         review: null,
+        blocks: [],
+        blockedBy: [],
+        related: [],
+        resourceTags: [],
       },
     })
     expect(created.task.heading?.label).toBe("Planned")
@@ -339,6 +344,10 @@ describe("surgical task mutations", () => {
         owner: null,
         rq: null,
         review: null,
+        blocks: [],
+        blockedBy: [],
+        related: [],
+        resourceTags: [],
       },
     })
     const afterCreate = await readFile(path, "utf8")
@@ -363,6 +372,10 @@ describe("surgical task mutations", () => {
         owner: null,
         rq: null,
         review: null,
+        blocks: [],
+        blockedBy: [],
+        related: [],
+        resourceTags: [],
       },
     })
     expect(created.task.status).toBe("backlog")
@@ -392,6 +405,10 @@ describe("surgical task mutations", () => {
           owner: null,
           rq: null,
           review: null,
+          blocks: [],
+          blockedBy: [],
+          related: [],
+          resourceTags: [],
         },
       }),
     ).rejects.toMatchObject({ code: "CONFLICT" })
@@ -418,6 +435,7 @@ describe("surgical task mutations", () => {
         selector: { sourceStart: 0 },
         sourcePath: source,
         folder: "md/attachments",
+        style: "list",
       })
 
     await expect(attach(taskRevision("- [ ] Write report\n"))).rejects.toMatchObject({
@@ -463,6 +481,10 @@ describe("surgical task mutations", () => {
           owner: null,
           rq: null,
           review: null,
+          blocks: [],
+          blockedBy: [],
+          related: [],
+          resourceTags: [],
         },
       })
     const first = create("First", "TODO.md")
@@ -739,5 +761,92 @@ describe("sub-tasks and drag moves", () => {
     const stale = await addIn({ id: "one" }, "Late", taskRevision("older content"))
     await expect(stale.result).rejects.toMatchObject({ code: "CONFLICT" })
     expect(await readFile(stale.path, "utf8")).toBe(initial.join("\n"))
+  })
+})
+
+describe("task resources", () => {
+  test("adds resources as a Resources: list or as #resource/ tags, changing only that task", async () => {
+    const { root, project } = await fixture("Alpha")
+    const path = join(root, "TODO.md")
+    await writeFile(
+      path,
+      "# Work\n\n- [ ] Write report #id/r1\n  Context first.\n  - [ ] Sub #id/s1\n- [ ] Other #id/o1\n",
+    )
+    const listed = await listProjectTasks([project])
+    const revision = listed.sources[0]?.revision
+    if (!revision) throw new Error("fixture listing missing")
+    const file = { project, relPath: "TODO.md", selector: { id: "r1" } }
+
+    const first = await addResource({
+      ...file,
+      expectedRevision: revision,
+      resource: { target: "https://example.org/a", label: "Paper A" },
+      style: "list",
+    })
+    const second = await addResource({
+      ...file,
+      expectedRevision: first.revision,
+      resource: { target: "../shared/data file.csv", label: "data file.csv" },
+      style: "list",
+    })
+    const third = await addResource({
+      ...file,
+      expectedRevision: second.revision,
+      resource: { target: "zotero://select/library/items/K1", label: "Smith [2020]" },
+      style: "tag",
+    })
+
+    expect(await readFile(path, "utf8")).toBe(
+      [
+        "# Work",
+        "",
+        "- [ ] Write report #id/r1 #status/planned #resource/zotero://select/library/items/K1",
+        "  Context first.",
+        "  Resources:",
+        "  - [Paper A](https://example.org/a)",
+        "  - [data file.csv](<../shared/data file.csv>)",
+        "  - [ ] Sub #id/s1",
+        "- [ ] Other #id/o1",
+        "",
+      ].join("\n"),
+    )
+    expect(third.task.resources).toEqual([
+      {
+        target: "zotero://select/library/items/K1",
+        label: "zotero://select/library/items/K1",
+        style: "tag",
+      },
+      { target: "https://example.org/a", label: "Paper A", style: "list" },
+      { target: "../shared/data file.csv", label: "data file.csv", style: "list" },
+    ])
+    await expect(
+      addResource({
+        ...file,
+        expectedRevision: third.revision,
+        resource: { target: "https://example.org/a", label: "Again" },
+        style: "tag",
+      }),
+    ).rejects.toThrow("already a resource")
+  })
+
+  test("keeps link tags when another field of the task is edited", async () => {
+    const { root, project } = await fixture("Alpha")
+    const path = join(root, "TODO.md")
+    await writeFile(path, "- [ ] Blocked work #id/b1 #blocked-by/a1 #related/c1\n- [ ] A #id/a1\n")
+    const listed = await listProjectTasks([project])
+    const revision = listed.sources[0]?.revision
+    if (!revision) throw new Error("fixture listing missing")
+
+    await updateTask({
+      project,
+      relPath: "TODO.md",
+      expectedRevision: revision,
+      selector: { id: "b1" },
+      patch: { status: "wip" },
+    })
+
+    expect(await readFile(path, "utf8")).toBe(
+      "- [~] Blocked work #id/b1 #status/wip #blocked-by/a1 #related/c1\n- [ ] A #id/a1\n",
+    )
   })
 })

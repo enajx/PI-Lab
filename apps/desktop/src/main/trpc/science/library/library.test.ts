@@ -222,6 +222,26 @@ describe("science.library local mode", () => {
     expect(reqs.every((r) => headerOf(r.init, "Zotero-API-Key") === undefined)).toBe(true)
   })
 
+  test("listItems with a query asks Zotero's quick search for matching items", async () => {
+    const reqs: Recorded[] = []
+    h = await createHarness([FAKE_AGENT], {
+      httpFetch: stubFetch(
+        {
+          "/items?limit=1": () => jsonResponse([]),
+          "/items/top": () => jsonResponse(ZOTERO_ITEMS),
+        },
+        reqs,
+      ),
+    })
+    await h.caller.science.library.connect({ kind: "zotero", mode: "local" })
+    await h.caller.science.library.listItems({ query: "deep nets & more" })
+    expect(
+      reqs.some(
+        (r) => r.url.includes("/items/top?") && r.url.includes("&q=deep%20nets%20%26%20more"),
+      ),
+    ).toBe(true)
+  })
+
   test("local Zotero not running: connect and browse say Zotero needs to be open", async () => {
     let zoteroOpen = true
     h = await createHarness([FAKE_AGENT], {

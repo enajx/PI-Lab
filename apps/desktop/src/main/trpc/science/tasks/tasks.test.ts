@@ -171,7 +171,7 @@ describe("science.tasks router", () => {
     })
   })
 
-  test("copies an attached file into the attachments folder and links it in the details", async () => {
+  test("copies an attached file into the attachments folder and adds it to the task's resources", async () => {
     await writeFile(join(h.repoDir, "TODO.md"), "- [ ] Write report\n  Draft first.\n")
     const outside = join(h.dataDir, "outside")
     await mkdir(outside, { recursive: true })
@@ -194,7 +194,9 @@ describe("science.tasks router", () => {
     expect(await readFile(join(h.repoDir, "md", "attachments", "plot.png"), "utf8")).toBe(
       "png-bytes",
     )
-    expect(image.task.details).toBe("Draft first.\n![plot.png](md/attachments/plot.png)")
+    expect(image.task.details).toBe(
+      "Draft first.\nResources:\n- ![plot.png](md/attachments/plot.png)",
+    )
 
     // A second file with a taken name gets a number; other files are linked, not embedded.
     await writeFile(join(h.repoDir, "md", "attachments", "notes.pdf"), "older")
@@ -208,7 +210,7 @@ describe("science.tasks router", () => {
     })
     expect(doc.attachedRelPath).toBe("md/attachments/notes-1.pdf")
     expect(doc.task.details).toBe(
-      "Draft first.\n![plot.png](md/attachments/plot.png)\n[notes.pdf](md/attachments/notes-1.pdf)",
+      "Draft first.\nResources:\n- ![plot.png](md/attachments/plot.png)\n- [notes.pdf](md/attachments/notes-1.pdf)",
     )
     expect(await readFile(join(h.repoDir, "md", "attachments", "notes.pdf"), "utf8")).toBe("older")
   })
@@ -233,8 +235,37 @@ describe("science.tasks router", () => {
       selector: { sourceStart: task.source.start },
       sourcePath: join(h.dataDir, "data.csv"),
     })
-    expect(result.task.details).toBe("[data.csv](docs/files/data.csv)")
+    expect(result.task.details).toBe("Resources:\n- [data.csv](docs/files/data.csv)")
     expect(await readFile(join(h.repoDir, "docs", "files", "data.csv"), "utf8")).toBe("a,b\n")
+  })
+
+  test("adds a resource in the style chosen in Settings > Tasks", async () => {
+    await writeFile(join(h.repoDir, "TODO.md"), "- [ ] Read papers #id/p1\n  Start here.\n")
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    const listed = await h.caller.science.tasks.list()
+    const source = listed.sources.find((candidate) => candidate.projectId === project.id)
+    if (!source?.revision) throw new Error("fixture listing missing")
+    const file = { projectId: project.id, relPath: "TODO.md", selector: { id: "p1" } }
+
+    const listItem = await h.caller.science.tasks.addResource({
+      ...file,
+      expectedRevision: source.revision,
+      target: "https://example.org/paper",
+      label: "Paper",
+    })
+    await h.caller.settings.updateEditor({ taskResourceStyle: "tag" })
+    const tag = await h.caller.science.tasks.addResource({
+      ...file,
+      expectedRevision: listItem.revision,
+      target: "/data/shared/raw data.csv",
+      label: "raw data.csv",
+    })
+
+    expect(tag.task.resources.map((resource) => resource.style)).toEqual(["tag", "list"])
+    expect(await readFile(join(h.repoDir, "TODO.md"), "utf8")).toBe(
+      "- [ ] Read papers #id/p1 #status/planned #resource//data/shared/raw%20data.csv\n" +
+        "  Start here.\n  Resources:\n  - [Paper](https://example.org/paper)\n",
+    )
   })
 
   test("returns an image inside the project as a data URL, and null for a missing one", async () => {

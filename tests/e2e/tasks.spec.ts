@@ -369,16 +369,16 @@ for (const mode of ["panel", "popup"] as const) {
         /- \[~\] Run the benchmark #id\/\w+ #status\/wip #priority\/high #label\/ml #owner\/alex #rq\/RQ1\.1/,
       )
 
-    // Attaching a file copies it into md/attachments and embeds it in the details.
-    await view.getByRole("button", { name: "Add link or file" }).click()
+    // Attaching a file copies it into md/attachments and adds it to the task's Resources: list.
+    await view.getByRole("button", { name: "Add document or link" }).click()
     await window.getByRole("button", { name: "Choose file…" }).click()
     await expect
       .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
-      .toContain("  ![figure.png](md/attachments/figure.png)")
+      .toContain("  Resources:\n  - ![figure.png](md/attachments/figure.png)")
     expect((await stat(join(repoDir, "md", "attachments", "figure.png"))).size).toBe(
       Buffer.from(ONE_PIXEL_PNG, "base64").length,
     )
-    const artifact = view.getByTestId("todo-artifact")
+    const artifact = view.getByTestId("todo-resource")
     await expect(artifact).toHaveAttribute("data-kind", "image")
     await expect(artifact.getByRole("img")).toHaveAttribute("src", /^data:image\/png;base64,/)
 
