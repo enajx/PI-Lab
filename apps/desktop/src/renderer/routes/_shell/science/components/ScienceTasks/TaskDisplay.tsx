@@ -1,4 +1,7 @@
 import {
+  isTaskBoardColumn,
+  TASK_BOARD_COLUMNS,
+  TASK_CARD_FIELDS,
   TASK_DISPLAY_FIELD_LABELS,
   TASK_DISPLAY_FIELDS,
   type TaskDisplayField,
@@ -33,7 +36,7 @@ export function DisplayFieldChips({
   const t = useTranslate()
   return (
     <div className="flex flex-wrap gap-1.5" data-testid="task-display-fields">
-      {TASK_DISPLAY_FIELDS.map((field) => {
+      {TASK_CARD_FIELDS.map((field) => {
         const on = shown.includes(field)
         return (
           <button
@@ -57,18 +60,57 @@ export function DisplayFieldChips({
 }
 
 /**
- * The Display button of the Tasks header and its panel: Group by (`groupBy`)
- * and the fields shown on rows and cards. With a project chosen the fields are
+ * A checkbox per column of the board by status. The last shown column can't be
+ * unchecked, so the board always has a column.
+ */
+function BoardColumnChecks({
+  shown,
+  disabled,
+  onChange,
+}: {
+  shown: readonly TaskDisplayField[]
+  disabled: boolean
+  onChange: (fields: TaskDisplayField[]) => void
+}) {
+  const t = useTranslate()
+  const shownColumns = shown.filter(isTaskBoardColumn)
+  return (
+    <fieldset aria-label={t("Board columns")} className="flex flex-col gap-1">
+      {TASK_BOARD_COLUMNS.map((column) => {
+        const on = shown.includes(column)
+        return (
+          <label key={column} className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={on}
+              disabled={disabled || (on && shownColumns.length === 1)}
+              onChange={() => onChange(toggleDisplayField(shown, column))}
+            />
+            {t(TASK_DISPLAY_FIELD_LABELS[column])}
+          </label>
+        )
+      })}
+    </fieldset>
+  )
+}
+
+/**
+ * The Display button of the Tasks header and its panel: Group by (`groupBy`),
+ * the board's columns (board by status only, `columns`) and the fields shown on
+ * rows and cards. With a project chosen the fields are
  * that project's own; with All projects they are the default of every project.
  */
 export function DisplayMenu({
   groupBy,
+  columns,
   shown,
   allProjects,
   saving,
   onChange,
 }: {
   groupBy: ReactNode
+  /** The board by status is shown: the panel has a checkbox per column. */
+  columns: boolean
   shown: readonly TaskDisplayField[]
   allProjects: boolean
   /** A change is being saved: the toggles wait, so two quick clicks do not overwrite each other. */
@@ -105,6 +147,12 @@ export function DisplayMenu({
             <span className="text-muted-foreground text-xs">{t("Group by")}</span>
             {groupBy}
           </div>
+          {columns ? (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-muted-foreground text-xs">{t("Board columns")}</span>
+              <BoardColumnChecks shown={shown} disabled={saving} onChange={onChange} />
+            </div>
+          ) : null}
           <div className="flex flex-col gap-2">
             <span className="text-muted-foreground text-xs">{t("Shown on rows and cards")}</span>
             <DisplayFieldChips shown={shown} disabled={saving} onChange={onChange} />

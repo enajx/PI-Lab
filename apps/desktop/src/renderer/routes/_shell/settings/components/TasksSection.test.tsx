@@ -1,6 +1,6 @@
 import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
 import { QueryClient } from "@tanstack/react-query"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, test, vi } from "vitest"
 import { AppProviders } from "../../../../providers/AppProviders"
 import { createFakeTrpcClient } from "../../../../test/fakeTrpcClient"
@@ -62,7 +62,7 @@ test("Shown on rows and cards saves the default fields of every project", async 
     <AppProviders
       client={createFakeTrpcClient({
         "settings.get": () => ({
-          editor: { ...DEFAULT_EDITOR_SETTINGS, taskDisplayFields: ["id"] },
+          editor: { ...DEFAULT_EDITOR_SETTINGS, taskDisplayFields: ["id", "columnTodo"] },
         }),
         "settings.updateEditor": update,
       })}
@@ -73,7 +73,12 @@ test("Shown on rows and cards saves the default fields of every project", async 
   )
   const fields = await screen.findByTestId("settings-task-display")
   await waitFor(() => expect(fields.querySelector('[aria-pressed="true"]')?.textContent).toBe("ID"))
-  expect(fields.textContent).not.toContain("Git issue")
+  expect(
+    within(fields).getByRole("button", { name: "Git issue" }).getAttribute("aria-pressed"),
+  ).toBe("false")
   fireEvent.click(screen.getByRole("button", { name: "Owner" }))
-  await waitFor(() => expect(update).toHaveBeenCalledWith({ taskDisplayFields: ["id", "owner"] }))
+  // The board columns saved with the list are kept.
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith({ taskDisplayFields: ["id", "owner", "columnTodo"] }),
+  )
 })

@@ -1,7 +1,8 @@
 import { Button, cn, Input } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CircleDot, Download } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../../i18n/language"
 import { useTRPC } from "../../../../../trpc/react"
 import type { TaskRecord } from "./TasksWorkspace"
@@ -349,6 +350,63 @@ export function IssuePill({ task }: { task: TaskRecord }) {
       <CircleDot className="size-3" aria-hidden />
       {issue}
     </span>
+  )
+}
+
+/**
+ * The git issue icon of an unlinked task's card or row: a pop-up with the TODO
+ * view's Link issue (search, pick) and Create issue. Once the task is linked,
+ * its issue pill shows instead.
+ */
+export function LinkIssueButton({ task, className }: { task: TaskRecord; className: string }) {
+  const t = useTranslate()
+  const [open, setOpen] = useState(false)
+  // Why the last link or create failed (gh missing or signed out, a refused link), shown in the pop-up.
+  const [error, setError] = useState<string | null>(null)
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  usePopupDismiss(open, [rootRef], () => setOpen(false))
+  if ((task.issue ?? null) !== null) return null
+  const label = t("Link a GitHub issue")
+  return (
+    // Clicks inside stay here: they do not open the task's TODO view.
+    // biome-ignore lint/a11y/noStaticElementInteractions: only stops the click from reaching the card
+    // biome-ignore lint/a11y/useKeyWithClickEvents: only stops the click from reaching the card
+    <div ref={rootRef} className="relative" onClick={(event) => event.stopPropagation()}>
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        data-feature-help={t(
+          "Link this task to an issue of the project's GitHub repository, or create one",
+        )}
+        onClick={() => {
+          setError(null)
+          setOpen((current) => !current)
+        }}
+        className={className}
+      >
+        <CircleDot className="size-3.5" />
+      </button>
+      {open ? (
+        <section
+          role="dialog"
+          aria-label={label}
+          className="absolute top-full right-0 z-30 mt-1 w-72 rounded-md border border-border bg-popover p-2 text-popover-foreground shadow-lg"
+        >
+          <IssueProperty
+            task={task}
+            report={(cause) => setError(cause instanceof Error ? cause.message : String(cause))}
+          />
+          {error ? (
+            <p data-testid="link-issue-error" className="mt-1.5 text-destructive text-xs">
+              {error}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+    </div>
   )
 }
 

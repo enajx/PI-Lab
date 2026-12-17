@@ -777,7 +777,7 @@ test("Build starts the chosen agent in a new worktree and marks the task WIP wit
   expect(update).toHaveBeenCalledWith(
     expect.objectContaining({ status: "wip", selector: { sourceStart: 20 } }),
   )
-  expect(update.mock.calls[0]?.[0]).not.toHaveProperty("owner")
+  expect((update.mock.calls[0] as unknown[] | undefined)?.[0]).not.toHaveProperty("owner")
   expect(start).toHaveBeenCalledWith(
     expect.objectContaining({
       projectId: "p1",
@@ -810,7 +810,7 @@ test("Agent starts the chosen agent on the task, records the task with the sessi
 
   const central = await screen.findByTestId("tasks-agent-session")
   expect(update).toHaveBeenCalledWith(expect.objectContaining({ status: "wip" }))
-  expect(update.mock.calls[0]?.[0]).not.toHaveProperty("owner")
+  expect((update.mock.calls[0] as unknown[] | undefined)?.[0]).not.toHaveProperty("owner")
   expect(start).toHaveBeenCalledWith(
     expect.objectContaining({
       agentId: "codex",
@@ -896,7 +896,7 @@ test("when Build fails to start, the task's status is put back, the owner is not
   await within(view).findByText("Could not create the worktree")
   await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
   expect(update.mock.calls[0]?.[0]).toMatchObject({ status: "wip" })
-  expect(update.mock.calls[0]?.[0]).not.toHaveProperty("owner")
+  expect((update.mock.calls[0] as unknown[] | undefined)?.[0]).not.toHaveProperty("owner")
   expect(update.mock.calls[1]?.[0]).toMatchObject({
     status: "planned",
     selector: { id: "abc123" },
@@ -1203,4 +1203,53 @@ test("an assignee conflict over an agent owner preselects Keep GitHub", async ()
   expect(
     within(other).getByRole("button", { name: "Keep GitHub" }).getAttribute("data-preselected"),
   ).toBe("false")
+})
+
+test("the issue icon on a card links an issue (search, pick) or creates one, as in the TODO view", async () => {
+  let current = task({})
+  const link = vi.fn(() => {
+    current = task({ issue: 7 })
+    return { task: current, revision: "sha256:two" }
+  })
+  const search = vi.fn(() => [{ number: 7, title: "Fix the loader", state: "OPEN" }])
+  renderTasks(() => current, {
+    "science.tasks.linkIssue": link,
+    "science.tasks.searchIssues": search,
+  })
+  const frame = await screen.findByTestId("task-card-frame-p1:TODO.md:source:20")
+  fireEvent.click(within(frame).getByRole("button", { name: "Link a GitHub issue" }))
+  const menu = screen.getByRole("dialog", { name: "Link a GitHub issue" })
+  fireEvent.click(within(menu).getByRole("button", { name: "Link issue" }))
+  fireEvent.change(within(menu).getByLabelText("Search issues"), { target: { value: "loader" } })
+  fireEvent.click(await within(menu).findByText("Fix the loader"))
+  await waitFor(() => expect(link).toHaveBeenCalled())
+  expect(link).toHaveBeenCalledWith(
+    expect.objectContaining({
+      projectId: "p1",
+      relPath: "TODO.md",
+      selector: { key: "p1:TODO.md:source:20" },
+      issue: 7,
+    }),
+  )
+  // Linked: the pill shows in place of the icon. The TODO view did not open.
+  await waitFor(() =>
+    expect(within(frame).queryByRole("button", { name: "Link a GitHub issue" })).toBeNull(),
+  )
+  expect(within(frame).getByTestId("task-issue-pill").textContent).toBe("7")
+  expect(screen.queryByTestId("todo-view")).toBeNull()
+  cleanup()
+
+  // Create issue, and a failure shows in the pop-up.
+  const create = vi.fn(() => {
+    throw new Error("GitHub CLI (gh) is not signed in.")
+  })
+  renderTasks(task({}), { "science.tasks.createIssue": create })
+  const other = await screen.findByTestId("task-card-frame-p1:TODO.md:source:20")
+  fireEvent.click(within(other).getByRole("button", { name: "Link a GitHub issue" }))
+  const popup = screen.getByRole("dialog", { name: "Link a GitHub issue" })
+  fireEvent.click(within(popup).getByRole("button", { name: "Create issue" }))
+  await waitFor(() => expect(create).toHaveBeenCalled())
+  expect((await within(popup).findByTestId("link-issue-error")).textContent).toContain(
+    "not signed in",
+  )
 })

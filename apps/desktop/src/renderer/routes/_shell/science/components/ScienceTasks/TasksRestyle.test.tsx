@@ -1,6 +1,7 @@
 import {
   DEFAULT_TASK_DISPLAY_FIELDS,
   DEFAULT_TASK_PRIORITY_FORMAT,
+  shownTaskDisplayFields,
   type TaskDisplayField,
 } from "@pi-lab/local-db/editor-settings"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -239,11 +240,37 @@ describe("Tasks restyle", () => {
     expect(within(panel).getByRole("button", { name: "Labels" }).getAttribute("aria-pressed")).toBe(
       "true",
     )
-    expect(within(panel).queryByRole("button", { name: "Git issue" })).toBeNull()
+    expect(
+      within(panel).getByRole("button", { name: "Git issue" }).getAttribute("aria-pressed"),
+    ).toBe("false")
     fireEvent.click(within(panel).getByRole("button", { name: "Priority" }))
     expect(onDisplayFieldsChange).toHaveBeenCalledWith(["status", "priority", "labels"])
     fireEvent.click(within(panel).getByRole("button", { name: "Labels" }))
     expect(onDisplayFieldsChange).toHaveBeenLastCalledWith(["status"])
+  })
+
+  test("the issue pill and the link-issue icon follow the Git issue field", () => {
+    const linked = task({ key: "i", id: "t30", title: "Linked work", issue: 7 })
+    const { rerender, props } = renderWorkspace({ tasks: [linked, ...TASKS] })
+    expect(within(card("Linked work")).getByTestId("task-issue-pill").textContent).toBe("7")
+    const unlinked = screen.getByTestId("task-card-frame-c")
+    expect(within(unlinked).getByRole("button", { name: "Link a GitHub issue" })).toBeTruthy()
+    showList()
+    expect(within(row("Linked work")).getByTestId("task-issue-pill")).toBeTruthy()
+    expect(
+      within(row("Write done check")).getByRole("button", { name: "Link a GitHub issue" }),
+    ).toBeTruthy()
+
+    rerender(
+      <TasksWorkspace
+        {...props}
+        displayFields={DEFAULT_TASK_DISPLAY_FIELDS.filter((field) => field !== "issue")}
+      />,
+    )
+    expect(within(row("Linked work")).queryByTestId("task-issue-pill")).toBeNull()
+    expect(
+      within(row("Write done check")).queryByRole("button", { name: "Link a GitHub issue" }),
+    ).toBeNull()
   })
 
   test("done items are greyed and moved to the bottom of each list section and board column", () => {
@@ -400,6 +427,33 @@ describe("Tasks restyle", () => {
     fireEvent.click(within(menu).getByRole("menuitem", { name: /Codex/ }))
     await waitFor(() => expect(onLinkAgent).toHaveBeenCalledTimes(1))
     expect(onLinkAgent).toHaveBeenCalledWith(expect.objectContaining({ key: "c" }), "s9")
+  })
+})
+
+describe("shownTaskDisplayFields", () => {
+  const COLUMNS = ["columnTodo", "columnInProgress", "columnReview", "columnDone"]
+
+  test("the default shows the Git issue field and the four board columns", () => {
+    const shown = shownTaskDisplayFields({}, "")
+    expect(shown).toContain("issue")
+    for (const column of COLUMNS) expect(shown).toContain(column)
+  })
+
+  test("a list saved before the board columns existed gets Git issue and every column", () => {
+    expect(shownTaskDisplayFields({ taskDisplayFields: ["id", "labels"] }, "")).toEqual([
+      "id",
+      "labels",
+      "issue",
+      ...COLUMNS,
+    ])
+    expect(
+      shownTaskDisplayFields({ taskDisplayFieldsByProject: { p1: ["status"] } }, "p1"),
+    ).toEqual(["status", "issue", ...COLUMNS])
+    // A list with a column is as the user left it.
+    expect(shownTaskDisplayFields({ taskDisplayFields: ["id", "columnDone"] }, "")).toEqual([
+      "id",
+      "columnDone",
+    ])
   })
 })
 

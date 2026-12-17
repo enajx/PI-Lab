@@ -484,13 +484,14 @@ describe("TasksWorkspace", () => {
     expect(within(project).queryByRole("menu")).toBeNull()
   })
 
-  test("always shows three Kanban lanes and maps existing statuses without rewriting them", () => {
+  test("shows four Kanban lanes by default and maps existing statuses without rewriting them", () => {
     const onMove = vi.fn(async () => {})
     const planned = task({ key: "planned-stage", title: "Plain todo", status: "planned" })
     const backlog = task({ key: "backlog-stage", title: "Legacy backlog", status: "backlog" })
     const inProgress = task({ key: "wip-stage", title: "Active work", status: "wip" })
+    const review = task({ key: "review-stage", title: "Checked work", status: "review" })
     const done = task({ key: "done-stage", title: "Finished work", status: "done" })
-    renderWorkspace({ tasks: [planned, backlog, inProgress, done], onMove })
+    renderWorkspace({ tasks: [planned, backlog, inProgress, review, done], onMove })
     fireEvent.click(screen.getByRole("button", { name: "Show done" }))
     fireEvent.click(screen.getByRole("button", { name: "Kanban view" }))
     openDisplay()
@@ -498,10 +499,13 @@ describe("TasksWorkspace", () => {
 
     const todoLane = screen.getByRole("group", { name: "Todo" })
     const progressLane = screen.getByRole("group", { name: "In Progress" })
+    const reviewLane = screen.getByRole("group", { name: "Review" })
     const doneLane = screen.getByRole("group", { name: "Done" })
     expect(within(todoLane).getByText("Plain todo")).toBeTruthy()
     expect(within(todoLane).getByText("Legacy backlog")).toBeTruthy()
     expect(within(progressLane).getByText("Active work")).toBeTruthy()
+    expect(within(progressLane).queryByText("Checked work")).toBeNull()
+    expect(within(reviewLane).getByText("Checked work")).toBeTruthy()
     expect(within(doneLane).getByText("Finished work")).toBeTruthy()
     expect(screen.queryByRole("button", { name: /stage columns/i })).toBeNull()
     expect(screen.queryByRole("button", { name: "Hide Todo column" })).toBeNull()
@@ -510,9 +514,65 @@ describe("TasksWorkspace", () => {
     fireEvent.dragOver(todoLane)
     fireEvent.drop(todoLane)
     expect(onMove).toHaveBeenCalledWith(inProgress, { kind: "status", status: "planned" })
+    // A task waiting for review dropped on In Progress goes back to WIP.
+    fireEvent.dragStart(within(reviewLane).getByTestId("task-card"))
+    fireEvent.dragOver(progressLane)
+    fireEvent.drop(progressLane)
+    expect(onMove).toHaveBeenLastCalledWith(review, { kind: "status", status: "wip" })
   })
 
-  test("renders all three Kanban lanes when there are no tasks", () => {
+  test("Display shows a checkbox per board column; a hidden column's tasks show in the column before it", () => {
+    const onDisplayFieldsChange = vi.fn()
+    const planned = task({ key: "planned-stage", title: "Plain todo", status: "planned" })
+    const inProgress = task({ key: "wip-stage", title: "Active work", status: "wip" })
+    const review = task({ key: "review-stage", title: "Checked work", status: "review" })
+    const shown = DEFAULT_TASK_DISPLAY_FIELDS.filter((field) => field !== "columnReview")
+    const { rerender, props } = renderWorkspace({
+      tasks: [planned, inProgress, review],
+      displayFields: shown,
+      onDisplayFieldsChange,
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Kanban view" }))
+    openDisplay()
+    fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
+
+    // Review hidden: its tasks show inside In Progress.
+    expect(screen.queryByRole("group", { name: "Review" })).toBeNull()
+    const progressLane = screen.getByRole("group", { name: "In Progress" })
+    expect(within(progressLane).getByText("Checked work")).toBeTruthy()
+
+    const columns = screen.getByRole("group", { name: "Board columns" })
+    const box = (name: string) =>
+      within(columns).getByRole("checkbox", { name }) as HTMLInputElement
+    expect(["Todo", "In Progress", "Review", "Done"].map((name) => box(name).checked)).toEqual([
+      true,
+      true,
+      false,
+      true,
+    ])
+    fireEvent.click(box("Review"))
+    expect(onDisplayFieldsChange).toHaveBeenLastCalledWith(DEFAULT_TASK_DISPLAY_FIELDS)
+
+    // Todo hidden too: there is no column before it, so its tasks show in the first shown one.
+    rerender(
+      <TasksWorkspace {...props} displayFields={shown.filter((field) => field !== "columnTodo")} />,
+    )
+    expect(screen.queryByRole("group", { name: "Todo" })).toBeNull()
+    expect(
+      within(screen.getByRole("group", { name: "In Progress" })).getByText("Plain todo"),
+    ).toBeTruthy()
+
+    // The last shown column can't be hidden.
+    rerender(<TasksWorkspace {...props} displayFields={["id", "columnDone"]} />)
+    expect(box("Done").checked).toBe(true)
+    expect(box("Done").disabled).toBe(true)
+    expect(box("Todo").disabled).toBe(false)
+    expect(
+      within(screen.getByRole("group", { name: "Done" })).getByText("Active work"),
+    ).toBeTruthy()
+  })
+
+  test("renders all four Kanban lanes when there are no tasks", () => {
     renderWorkspace({ tasks: [] })
     fireEvent.click(screen.getByRole("button", { name: "Kanban view" }))
     openDisplay()
@@ -520,7 +580,7 @@ describe("TasksWorkspace", () => {
 
     expect(screen.queryByTestId("tasks-empty")).toBeNull()
     expect(screen.getByTestId("tasks-status-board")).toBeTruthy()
-    for (const heading of ["Todo", "In Progress", "Done"]) {
+    for (const heading of ["Todo", "In Progress", "Review", "Done"]) {
       expect(screen.getByRole("group", { name: heading })).toBeTruthy()
     }
   })
