@@ -296,6 +296,35 @@ describe("settings.updateEditor", () => {
     ).rejects.toThrow()
   })
 
+  it("saves the Tasks fields shown on rows and cards: a default and one choice per project", async () => {
+    const before = (await harness.caller.settings.get()).editor
+    expect(before.taskDisplayFields).toBeUndefined()
+    expect(before.taskDisplayFieldsByProject).toBeUndefined()
+    await harness.caller.settings.updateEditor({ taskDisplayFields: ["id", "status"] })
+    await harness.caller.settings.updateEditor({
+      taskDisplayFieldsForProject: { projectId: "p1", fields: ["priority"] },
+    })
+    await harness.caller.settings.updateEditor({
+      taskDisplayFieldsForProject: { projectId: "p2", fields: ["labels", "owner"] },
+    })
+    let editor = (await harness.caller.settings.get()).editor
+    expect(editor.taskDisplayFields).toEqual(["id", "status"])
+    expect(editor.taskDisplayFieldsByProject).toEqual({
+      p1: ["priority"],
+      p2: ["labels", "owner"],
+    })
+    // null puts the project back on the default.
+    await harness.caller.settings.updateEditor({
+      taskDisplayFieldsForProject: { projectId: "p1", fields: null },
+    })
+    editor = (await harness.caller.settings.get()).editor
+    expect(editor.taskDisplayFieldsByProject).toEqual({ p2: ["labels", "owner"] })
+    expect(editor).not.toHaveProperty("taskDisplayFieldsForProject")
+    await expect(
+      harness.caller.settings.updateEditor({ taskDisplayFields: ["issue" as "id"] }),
+    ).rejects.toThrow()
+  })
+
   it("merges successive patches without clobbering untouched fields", async () => {
     await harness.caller.settings.updateEditor({ autosave: true })
     const merged = await harness.caller.settings.updateEditor({ formatOnSave: true })

@@ -22,6 +22,7 @@ import {
   PROJECT_CARD_BUTTONS,
   REVIEW_APPROVERS,
   SPEC_CHECK_STRICTNESS,
+  TASK_DISPLAY_FIELDS,
 } from "@pi-lab/local-db/editor-settings"
 import { AGENT_EFFORT_LEVELS, getProviderPreset } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
@@ -83,6 +84,12 @@ const priorityValue = z
   .regex(/^[^\s#]+$/, "A priority value cannot contain spaces or #.")
 const priorityLevels = <T extends z.ZodTypeAny>(value: T) =>
   z.object({ urgent: value, high: value, medium: value, low: value })
+
+/** A list of Tasks display fields, each at most once. */
+const taskDisplayFields = z
+  .array(z.enum(TASK_DISPLAY_FIELDS))
+  .max(TASK_DISPLAY_FIELDS.length)
+  .refine((fields) => new Set(fields).size === fields.length, "A field is listed twice.")
 
 const editorPatch = z.object({
   autosave: z.boolean().optional(),
@@ -181,7 +188,32 @@ const editorPatch = z.object({
     .array(z.enum(PROJECT_CARD_BUTTONS))
     .max(PROJECT_CARD_BUTTONS.length)
     .optional(),
+  /** Fields shown on Tasks rows and cards for every project (Settings > Tasks). */
+  taskDisplayFields: taskDisplayFields.optional(),
+  /**
+   * One project's shown fields (the Tasks Display panel), merged into
+   * `taskDisplayFieldsByProject`; null puts the project back on the default.
+   */
+  taskDisplayFieldsForProject: z
+    .strictObject({ projectId: z.string().min(1), fields: taskDisplayFields.nullable() })
+    .optional(),
 })
+
+/** Merge a Display panel choice for one project into the stored per-project choices. */
+function editorSettingsPatch(
+  current: EditorSettings,
+  input: z.infer<typeof editorPatch>,
+): Partial<EditorSettings> {
+  const { taskDisplayFieldsForProject: forProject, ...patch } = input
+  if (!forProject) return patch
+  const { [forProject.projectId]: _replaced, ...others } = current.taskDisplayFieldsByProject ?? {}
+  return {
+    ...patch,
+    taskDisplayFieldsByProject: forProject.fields
+      ? { ...others, [forProject.projectId]: forProject.fields }
+      : others,
+  }
+}
 
 /** Validation for a general-settings patch — all fields optional, merged onto current. */
 const generalPatch = z.object({
@@ -451,7 +483,8 @@ export const settingsRouter = router({
    */
   updateEditor: publicProcedure
     .input(editorPatch)
-    .mutation(async ({ ctx, input }): Promise<EditorSettings> => {
+    .mutation(async ({ ctx, input: request }): Promise<EditorSettings> => {
+      const input = editorSettingsPatch(getSettingsOrDefaults(ctx.db).editor, request)
       if (input.latexOutputDir === undefined) return writeEditorSettings(ctx.db, input)
       // A new default output folder is checked, then kept out of every linked
       // paper's commits that uses it (see excludeDefaultOutputs).

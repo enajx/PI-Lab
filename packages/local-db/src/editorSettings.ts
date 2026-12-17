@@ -6,8 +6,10 @@
 import type { ImportedEditorTheme } from "./editorThemeImport"
 
 export * from "./projectCardButtons"
+export * from "./taskDisplay"
 
 import type { ProjectCardButton } from "./projectCardButtons"
+import type { TaskDisplayField } from "./taskDisplay"
 
 export type {
   ImportedEditorTheme,
@@ -199,6 +201,14 @@ export interface EditorSettings {
    * default (`DEFAULT_PROJECT_CARD_BUTTONS`) applies, also to existing installs.
    */
   projectCardButtons?: ProjectCardButton[]
+  /**
+   * Fields shown on Tasks list rows and Kanban cards for every project
+   * (Settings > Tasks), saved once changed. Absent means the current default
+   * (`DEFAULT_TASK_DISPLAY_FIELDS`).
+   */
+  taskDisplayFields?: TaskDisplayField[]
+  /** A project's own shown fields, set in the Tasks Display panel; it wins over the default. */
+  taskDisplayFieldsByProject?: Record<string, TaskDisplayField[]>
 }
 
 /** How a task's resources are written in the TODO Markdown (see `taskResourceStyle`). */
