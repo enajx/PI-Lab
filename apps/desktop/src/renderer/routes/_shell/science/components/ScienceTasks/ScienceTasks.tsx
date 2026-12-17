@@ -471,14 +471,27 @@ export function ScienceTasks({
     await navigate(projectRoute(machineId, task.projectId))
   }
 
+  /** Run agent (row dialog): start the agent with the prompt; the session records the task. */
   const run = async (task: TaskRecord, agentId: string, prompt: string) => {
-    if (!task.id) await updateFields(task, {})
-    const result = await startOn(task, agentId, prompt, "main")
-    await openInProject(task, agentId, "main", result)
+    // A task without an id gets one first, so the session can record it.
+    const tagged = task.id
+      ? task
+      : ((
+          await writeFromView(task, (current) =>
+            updateTask.mutateAsync({
+              projectId: current.projectId,
+              relPath: current.relPath,
+              expectedRevision: current.revision,
+              selector: selectorFor(current),
+            }),
+          )
+        ).task as TaskRecord)
+    const result = await startOn(tagged, agentId, prompt, "main")
+    await openInProject(tagged, agentId, "main", result)
   }
 
   /**
-   * Mark the task WIP and assign it to the agent, then start the agent with the
+   * Mark the task WIP, assign it to the agent and remove its `#review/` tag, then start the agent with the
    * task prompt; the session records the task. In a new worktree the prompt
    * gives the full path of the main checkout's TODO file. When the agent fails
    * to start, the task's status and owner are put back and the start error is
@@ -495,6 +508,8 @@ export function ScienceTasks({
         selector: selectorFor(current),
         status: "wip",
         owner: agentId,
+        // A new start ends the last review's outcome (#review/).
+        review: null,
       }),
     )
     const built = marked.task as TaskRecord
@@ -510,6 +525,7 @@ export function ScienceTasks({
             selector: selectorFor(current),
             status: task.status,
             owner: task.owner,
+            review: task.review,
           }),
         ).catch((undoError: unknown) => {
           const undo = undoError instanceof Error ? undoError.message : String(undoError)

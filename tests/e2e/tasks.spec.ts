@@ -532,6 +532,50 @@ test("Agent on a card shows the session in Tasks with the task in the right pane
   await expect(window.getByTestId("tasks-agent-session")).toBeVisible()
 })
 
+test("Run agent links its session to the task, and Agent clears the task's review mark", async () => {
+  test.setTimeout(120_000)
+  const window = await app.firstWindow()
+  await openTasks(window)
+  const todo = join(repoDir, "TODO.md")
+
+  // Run agent from a list row (a task with no id yet): its session is the task's.
+  await window.getByRole("button", { name: "List view" }).click()
+  await window.getByRole("button", { name: "Run agent for Parse human Markdown" }).click()
+  // The test-mode agent that keeps printing, so no real agent CLI starts.
+  await window.getByLabel("Agent", { exact: true }).selectOption({ label: "Test Activity" })
+  await window.getByRole("button", { name: "Run agent", exact: true }).click()
+  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  await window.getByRole("button", { name: "Kanban view" }).click()
+  await expect(
+    window
+      .locator('[data-testid^="task-card-frame-"]')
+      .filter({ hasText: "Parse human Markdown" })
+      .getByTestId("task-agent-running"),
+  ).toBeVisible({ timeout: 30_000 })
+
+  // A task sent back after a review: starting Agent on it again removes its #review/ tag.
+  const sentBack = (await readFile(todo, "utf8")).replace(
+    "#rq/RQ1.1\n",
+    "#rq/RQ1.1 #review/changes\n",
+  )
+  await writeFile(todo, sentBack)
+  const frame = window
+    .locator('[data-testid^="task-card-frame-"]')
+    .filter({ hasText: "Run benchmark" })
+  await expect(frame.getByTestId("task-review-badge")).toHaveText("Sent back", { timeout: 30_000 })
+  await frame.hover()
+  await frame.getByRole("button", { name: "Agent" }).click()
+  await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
+  await window.getByLabel("Main checkout").check()
+  await window.getByRole("button", { name: "Start" }).click()
+  await expect
+    .poll(async () => readFile(todo, "utf8"), { timeout: 30_000 })
+    .toMatch(
+      /- \[~\] Run benchmark #id\/\w+ #status\/wip #priority\/high #label\/ml #owner\/test-activity #rq\/RQ1\.1\n/,
+    )
+})
+
 test("When Build fails to start, the task's status and owner are put back and the error shows", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
