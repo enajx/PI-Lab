@@ -218,7 +218,7 @@ export function TodoView({
               selectLabel={t("Agent to start")}
               icon={<Bot className="size-4" />}
               help={t(
-                "Start an agent on this task and follow its session here in Tasks, with this task in the right panel. The task is marked WIP and assigned to the agent.",
+                "Start an agent on this task and follow its session here in Tasks, with this task in the right panel. The task is marked WIP.",
               )}
               trigger="button"
               agents={agents}
@@ -233,7 +233,7 @@ export function TodoView({
               selectLabel={t("Build agent")}
               icon={<Hammer className="size-4" />}
               help={t(
-                "Start an agent on this task in the main checkout or a new git worktree. The task is marked WIP and assigned to the agent.",
+                "Start an agent on this task in the main checkout or a new git worktree. The task is marked WIP.",
               )}
               trigger="button"
               agents={agents}
@@ -346,7 +346,6 @@ export function TodoView({
             />
             <AssigneeProperty
               value={task.owner}
-              agents={agents}
               userName={userName}
               onChange={(owner) => onUpdate(task, { owner })}
             />
@@ -647,24 +646,23 @@ function PriorityProperty({
   )
 }
 
+/**
+ * The assignee (`#owner/`): a person, you or a typed name. PI Lab's agents are
+ * not offered: an agent working on the task shows through its session.
+ */
 function AssigneeProperty({
   value,
-  agents,
   userName,
   onChange,
 }: {
   value: string | null
-  agents: AgentChoice[]
   userName: string | null
   onChange: (owner: string | null) => Promise<void>
 }) {
   const t = useTranslate()
   const report = useContext(ReportFailure)
   const [other, setOther] = useState<string | null>(null)
-  const known = [
-    ...(userName ? [{ id: userName, label: `${userName} (${t("you")})` }] : []),
-    ...agents.map((agent) => ({ id: agent.id, label: agent.label })),
-  ]
+  const known = userName ? [{ id: userName, label: `${userName} (${t("you")})` }] : []
   const isKnown = value === null || known.some((choice) => choice.id === value)
   const selected = other !== null ? OTHER_ASSIGNEE : (value ?? "")
   return (

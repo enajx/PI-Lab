@@ -2108,7 +2108,7 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
         selectLabel={t("Agent to start")}
         icon={<Bot className="size-3.5" />}
         help={t(
-          "Start an agent on this task and follow its session here in Tasks, with this task in the right panel. The task is marked WIP and assigned to the agent.",
+          "Start an agent on this task and follow its session here in Tasks, with this task in the right panel. The task is marked WIP.",
         )}
         trigger="icon"
         agents={state.agents}

@@ -23,6 +23,8 @@ export interface IssueSyncInfo {
     fields: Array<keyof IssueFields>
     todo: Partial<IssueFields>
     github: Partial<IssueFields>
+    /** "github" when the TODO's owner is a PI Lab agent id: Keep GitHub is preselected. */
+    preselect?: "github"
   } | null
   error: string | null
   syncedAt: number | null
@@ -251,11 +253,20 @@ export function IssueDetails({
               </div>
             ))}
           </dl>
+          {conflict.preselect === "github" ? (
+            <p className="text-muted-foreground text-xs">
+              {t(
+                "The TODO's assignee is a PI Lab agent, which is not sent to GitHub. Keep TODO removes the issue's assignee.",
+              )}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             {(["todo", "github"] as const).map((keep) => (
               <Button
                 key={keep}
-                variant="outline"
+                // Preselected: the TODO names a PI Lab agent, which GitHub can't take as assignee.
+                data-preselected={conflict.preselect === keep}
+                variant={conflict.preselect === keep ? "default" : "outline"}
                 size="sm"
                 className="h-8"
                 disabled={resolve.isPending}

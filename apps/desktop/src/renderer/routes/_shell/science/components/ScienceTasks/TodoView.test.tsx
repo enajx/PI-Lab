@@ -724,23 +724,17 @@ test("a task with an open blocker shows a Blocked mark; done blockers do not cou
   expect(blocked("Write paper")).toBe(false)
 })
 
-test("the assignee picker offers the user and the agents, and free text", async () => {
+test("the assignee picker offers the user and free text, not PI Lab's agents", async () => {
   const update = vi.fn(() => ({ task: task({}), revision: "sha256:two" }))
   renderTasks(task({}), { "science.tasks.update": update })
   const view = await openTask()
   const assignee = within(view).getByLabelText("Assignee") as HTMLSelectElement
   await waitFor(() =>
-    expect([...assignee.options].map((option) => option.value)).toEqual([
-      "",
-      "ada",
-      "claude-code",
-      "codex",
-      "__other__",
-    ]),
+    expect([...assignee.options].map((option) => option.value)).toEqual(["", "ada", "__other__"]),
   )
-  fireEvent.change(assignee, { target: { value: "codex" } })
+  fireEvent.change(assignee, { target: { value: "ada" } })
   await waitFor(() =>
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ owner: "codex" })),
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ owner: "ada" })),
   )
   fireEvent.change(assignee, { target: { value: "__other__" } })
   const other = within(view).getByLabelText("Other assignee")
@@ -763,9 +757,9 @@ test("moving to another heading uses the move action", async () => {
   )
 })
 
-test("Build starts the chosen agent in a new worktree, marks the task WIP and assigns it", async () => {
+test("Build starts the chosen agent in a new worktree and marks the task WIP without assigning it", async () => {
   const update = vi.fn(() => ({
-    task: task({ id: "abc123", status: "wip", owner: "codex" }),
+    task: task({ id: "abc123", status: "wip" }),
     revision: "sha256:two",
   }))
   const start = vi.fn(() => ({ sessionId: "s-1", workspaceId: "ws-2", kind: "worktree" }))
@@ -781,8 +775,9 @@ test("Build starts the chosen agent in a new worktree, marks the task WIP and as
 
   await waitFor(() => expect(start).toHaveBeenCalled())
   expect(update).toHaveBeenCalledWith(
-    expect.objectContaining({ status: "wip", owner: "codex", selector: { sourceStart: 20 } }),
+    expect.objectContaining({ status: "wip", selector: { sourceStart: 20 } }),
   )
+  expect(update.mock.calls[0]?.[0]).not.toHaveProperty("owner")
   expect(start).toHaveBeenCalledWith(
     expect.objectContaining({
       projectId: "p1",
@@ -797,7 +792,7 @@ test("Build starts the chosen agent in a new worktree, marks the task WIP and as
 test("Agent starts the chosen agent on the task, records the task with the session and shows it in Tasks", async () => {
   let current = task({})
   const update = vi.fn(() => {
-    current = task({ id: "abc123", status: "wip", owner: "codex", revision: "sha256:two" })
+    current = task({ id: "abc123", status: "wip", revision: "sha256:two" })
     return { task: current, revision: "sha256:two" }
   })
   const start = vi.fn(() => ({
@@ -814,7 +809,8 @@ test("Agent starts the chosen agent on the task, records the task with the sessi
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
 
   const central = await screen.findByTestId("tasks-agent-session")
-  expect(update).toHaveBeenCalledWith(expect.objectContaining({ status: "wip", owner: "codex" }))
+  expect(update).toHaveBeenCalledWith(expect.objectContaining({ status: "wip" }))
+  expect(update.mock.calls[0]?.[0]).not.toHaveProperty("owner")
   expect(start).toHaveBeenCalledWith(
     expect.objectContaining({
       agentId: "codex",
@@ -870,18 +866,18 @@ test("Build offers the main checkout and a new git worktree, and the prompt asks
   expect(prompt).not.toContain("git switch")
 })
 
-test("when Build fails to start, the task's status and owner are put back and the error shows", async () => {
+test("when Build fails to start, the task's status is put back, the owner is not touched, and the error shows", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
   let record = task({ status: "planned", owner: "alex" })
   let count = 0
   const update = vi.fn((input: unknown) => {
-    const call = input as { status: TaskRecord["status"]; owner: string | null }
+    const call = input as { status: TaskRecord["status"] }
     count += 1
     record = task({
       id: "abc123",
       key: "p1:TODO.md:id:abc123",
       status: call.status,
-      owner: call.owner,
+      owner: "alex",
       revision: `sha256:after-${count}`,
     })
     return { task: record, revision: record.revision }
@@ -899,13 +895,14 @@ test("when Build fails to start, the task's status and owner are put back and th
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
   await within(view).findByText("Could not create the worktree")
   await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
-  expect(update.mock.calls[0]?.[0]).toMatchObject({ status: "wip", owner: "claude-code" })
+  expect(update.mock.calls[0]?.[0]).toMatchObject({ status: "wip" })
+  expect(update.mock.calls[0]?.[0]).not.toHaveProperty("owner")
   expect(update.mock.calls[1]?.[0]).toMatchObject({
     status: "planned",
-    owner: "alex",
     selector: { id: "abc123" },
     expectedRevision: "sha256:after-1",
   })
+  expect(update.mock.calls[1]?.[0]).not.toHaveProperty("owner")
   expect(mocks.navigate).not.toHaveBeenCalled()
   warn.mockRestore()
 })
@@ -1170,4 +1167,40 @@ test("an opened item is checked once for its text, also while the list still sho
     await new Promise((resolve) => setTimeout(resolve, 300))
   })
   expect(checks).toBe(1)
+})
+
+test("an assignee conflict over an agent owner preselects Keep GitHub", async () => {
+  const conflict = (preselect: "github" | undefined) =>
+    task({
+      issue: 5,
+      owner: "codex",
+      issueSync: {
+        url: "https://github.com/example/repo/issues/5",
+        conflict: {
+          fields: ["assignee"],
+          todo: { assignee: "codex" },
+          github: { assignee: "alice" },
+          ...(preselect ? { preselect } : {}),
+        },
+        error: null,
+        syncedAt: 1,
+      },
+    })
+  renderTasks(conflict("github"), { "science.tasks.issueComments": () => [] })
+  const view = await openTask()
+  const box = await within(view).findByTestId("issue-conflict")
+  expect(
+    within(box).getByRole("button", { name: "Keep GitHub" }).getAttribute("data-preselected"),
+  ).toBe("true")
+  expect(
+    within(box).getByRole("button", { name: "Keep TODO" }).getAttribute("data-preselected"),
+  ).toBe("false")
+  cleanup()
+
+  // Any other conflict preselects neither.
+  renderTasks(conflict(undefined), { "science.tasks.issueComments": () => [] })
+  const other = await within(await openTask()).findByTestId("issue-conflict")
+  expect(
+    within(other).getByRole("button", { name: "Keep GitHub" }).getAttribute("data-preselected"),
+  ).toBe("false")
 })

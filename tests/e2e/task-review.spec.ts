@@ -158,7 +158,7 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     )
     await new Promise((resolve) => setTimeout(resolve, 2_000))
     expect(await readFile(todo, "utf8")).toMatch(
-      /- \[~\] Plot the loss curves #id\/\w+ #status\/wip #owner\/claude-code #rq\/RQ1\n/,
+      /- \[~\] Plot the loss curves #id\/\w+ #status\/wip #rq\/RQ1\n/,
     )
 
     // The agent's work: a figure, then a turn that ends with its Stop hook.
@@ -172,9 +172,7 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     )
     await expect
       .poll(async () => readFile(todo, "utf8"), { timeout: 30_000 })
-      .toMatch(
-        /- \[~\] Plot the loss curves #id\/\w+ #status\/review #owner\/claude-code #rq\/RQ1\n/,
-      )
+      .toMatch(/- \[~\] Plot the loss curves #id\/\w+ #status\/review #rq\/RQ1\n/)
 
     // On the board the card waits for review; its Review button opens the review.
     await central.getByRole("button", { name: "Back to tasks" }).click()
@@ -217,7 +215,7 @@ test("An agent's finished turn puts its task in review; the review shows its wor
       .poll(async () => readFile(todo, "utf8"), { timeout: 30_000 })
       .toMatch(
         new RegExp(
-          `- \\[~\\] Plot the loss curves #id/\\w+ #status/review #owner/claude-code #rq/RQ1 #review/changes\n  Review \\(${today}\\): Add a log scale\n`,
+          `- \\[~\\] Plot the loss curves #id/\\w+ #status/review #rq/RQ1 #review/changes\n  Review \\(${today}\\): Add a log scale\n`,
         ),
       )
 
@@ -226,9 +224,7 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     await window.getByTestId("task-review").getByRole("button", { name: "Approve" }).click()
     await expect
       .poll(async () => readFile(todo, "utf8"), { timeout: 30_000 })
-      .toMatch(
-        /- \[x\] Plot the loss curves #id\/\w+ #status\/done #owner\/claude-code #rq\/RQ1 #review\/approved\n/,
-      )
+      .toMatch(/- \[x\] Plot the loss curves #id\/\w+ #status\/done #rq\/RQ1 #review\/approved\n/)
   } finally {
     await app?.close()
     await rm(dataDir, { recursive: true, force: true })
