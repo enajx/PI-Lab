@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { pinOneShotStandIn } from "./fixtures/oneShotPin"
 import {
   type ElectronApplication,
   _electron as electron,
@@ -92,6 +93,11 @@ test.beforeEach(async () => {
       PATH: `${ghDir}:${process.env.PATH}`,
     },
   })
+  // Opening a TODO view runs the spec check: a stand-in, never the real agent.
+  await expect((await app.firstWindow()).getByTestId("app-ready")).toBeVisible({
+    timeout: 30_000,
+  })
+  await pinOneShotStandIn(dataDir)
 })
 
 test.afterEach(async () => {
@@ -117,8 +123,10 @@ test("Tasks reads and surgically updates the project's TODO Markdown", async () 
   await window.getByRole("button", { name: "List view" }).click()
   await expect(window.getByTestId("task-row")).toHaveCount(2)
   await expect(window.getByText("Parse human Markdown")).toBeVisible()
-  await expect(window.getByText("#ml")).toBeVisible()
+  await expect(window.getByTestId("task-label").filter({ hasText: "ml" })).toBeVisible()
+  // Group by sits in the Display panel.
   await expect(window.getByText("Group by", { exact: true })).toHaveCount(0)
+  await openDisplay(window)
   await window.getByRole("button", { name: "No grouping" }).hover()
   await expect(window.getByTestId("sidebar-feature-help-label")).toHaveText("No grouping")
   await expect(window.getByTestId("sidebar-feature-help-description")).toHaveText(
@@ -161,7 +169,9 @@ test("Tasks reads and surgically updates the project's TODO Markdown", async () 
   // The right panel starts open (the diary is on); collapse it to give the board the width.
   await window.getByTestId("science-sessions-collapse").click()
   await window.setViewportSize({ width: 800, height: 700 })
+  await openDisplay(window)
   await window.getByRole("button", { name: "Group by Kanban" }).click()
+  await window.keyboard.press("Escape")
   const stageLayout = await window.getByTestId("tasks-status-board").evaluate((board) => {
     const columns = [...board.querySelectorAll('[data-testid="adaptive-board-grid"] > fieldset')]
     return {
@@ -227,6 +237,13 @@ test("Tasks reads and surgically updates the project's TODO Markdown", async () 
 })
 
 type Window = Awaited<ReturnType<ElectronApplication["firstWindow"]>>
+
+/** Open the Tasks Display panel (Group by and the fields on rows and cards), unless it is open. */
+async function openDisplay(window: Window) {
+  if (await window.getByTestId("tasks-display-panel").isVisible()) return
+  await window.getByRole("button", { name: "Display" }).click()
+  await expect(window.getByTestId("tasks-display-panel")).toBeVisible()
+}
 
 /** Where the TODO view opens: a tab in the Tasks right panel, or a pop-up. */
 type TodoViewMode = "panel" | "popup"
@@ -489,7 +506,7 @@ test("Agent on a card shows the session in Tasks with the task in the right pane
     .locator('[data-testid^="task-card-frame-"]')
     .filter({ hasText: "Parse human Markdown" })
   await frame.hover()
-  await frame.getByRole("button", { name: "Agent" }).click()
+  await frame.getByRole("button", { name: "Agent", exact: true }).click()
   // The test-mode agent that keeps printing, so no real agent CLI starts.
   await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
   await window.getByLabel("Main checkout").check()
@@ -567,8 +584,12 @@ test("A task whose agent works on a branch with a pull request links to it on it
       .getByTestId("task-pull-request"),
   ).toHaveCount(0)
 
-  // The TODO view shows it too.
-  await window.getByTestId("task-card").filter({ hasText: "Run benchmark" }).click()
+  // The TODO view shows it too (its title opens it; the pill in the card's middle is the PR link).
+  await window
+    .getByTestId("task-card")
+    .filter({ hasText: "Run benchmark" })
+    .getByRole("button", { name: "Run benchmark" })
+    .click()
   const viewLink = window.getByTestId("todo-view").getByTestId("todo-pull-request")
   await expect(viewLink).toHaveText("#54")
   await expect(viewLink).toHaveAttribute("href", "https://github.com/example/repo/pull/54")
@@ -578,7 +599,7 @@ test("A task whose agent works on a branch with a pull request links to it on it
     .locator('[data-testid^="task-card-frame-"]')
     .filter({ hasText: "Parse human Markdown" })
   await other.hover()
-  await other.getByRole("button", { name: "Agent" }).click()
+  await other.getByRole("button", { name: "Agent", exact: true }).click()
   await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
   await window.getByLabel("New git worktree").check()
   await window.getByRole("button", { name: "Start" }).click()
@@ -620,7 +641,7 @@ test("Run agent links its session to the task, and Agent clears the task's revie
     .filter({ hasText: "Run benchmark" })
   await expect(frame.getByTestId("task-review-badge")).toHaveText("Sent back", { timeout: 30_000 })
   await frame.hover()
-  await frame.getByRole("button", { name: "Agent" }).click()
+  await frame.getByRole("button", { name: "Agent", exact: true }).click()
   await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
   await window.getByLabel("Main checkout").check()
   await window.getByRole("button", { name: "Start" }).click()
@@ -746,7 +767,9 @@ test("Group by headings: dragging a row next to a task under another heading mov
   await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
   await expect(window.getByTestId("tasks-heading-board")).toBeVisible({ timeout: 30_000 })
   await window.getByRole("button", { name: "List view" }).click()
+  await openDisplay(window)
   await window.getByRole("button", { name: "Group by headings" }).click()
+  await window.keyboard.press("Escape")
   const row = (title: string) => window.getByTestId("task-row").filter({ hasText: title })
 
   // A row under the second heading, dragged with the mouse onto the top edge of a row above.

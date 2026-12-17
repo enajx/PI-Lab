@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { pinOneShotStandIn } from "./fixtures/oneShotPin"
 import {
   type ElectronApplication,
   _electron as electron,
@@ -110,6 +111,11 @@ test.beforeEach(async () => {
       PI_LAB_TEST_ZOTERO_LOCAL_API: `http://127.0.0.1:${port}/api`,
     },
   })
+  // Opening a TODO view runs the spec check: a stand-in, never the real agent.
+  await expect((await app.firstWindow()).getByTestId("app-ready")).toBeVisible({
+    timeout: 30_000,
+  })
+  await pinOneShotStandIn(dataDir)
 })
 
 test.afterEach(async () => {

@@ -2,6 +2,7 @@ import {
   DEFAULT_EDITOR_SETTINGS,
   type EditorSettings,
   type SpecCheckStrictness,
+  shownTaskDisplayFields,
   TASK_PRIORITY_LEVELS,
   type TaskPriorityFormat,
   type TaskPriorityLevel,
@@ -12,6 +13,7 @@ import { Flag } from "lucide-react"
 import { useState } from "react"
 import { useTranslate } from "../../../../i18n/language"
 import { useTRPC } from "../../../../trpc/react"
+import { DisplayFieldChips } from "../../science/components/ScienceTasks/TaskDisplay"
 import { PRIORITY_COLOR, PRIORITY_LABEL } from "../../science/components/ScienceTasks/taskMeta"
 import { SelectField, SettingsSection, ToggleField } from "./SettingsControls"
 
@@ -96,6 +98,19 @@ export function TasksSection() {
         ]}
         onChange={(next) => update.mutate({ taskResourceStyle: next === "tag" ? "tag" : "list" })}
       />
+      <div className="flex flex-col gap-2 px-4 py-3 text-sm" data-testid="settings-task-display">
+        <span>{t("Shown on rows and cards")}</span>
+        <p className="text-muted-foreground text-xs">
+          {t(
+            "What the Tasks list rows and Kanban cards show, for every project. The Display button in Tasks changes it for one project.",
+          )}
+        </p>
+        <DisplayFieldChips
+          shown={shownTaskDisplayFields(editor, "")}
+          disabled={update.isPending}
+          onChange={(fields) => update.mutate({ taskDisplayFields: fields })}
+        />
+      </div>
       <div className="flex flex-col gap-2 px-4 py-3 text-sm">
         <span>{t("Attachments folder")}</span>
         <p className="text-muted-foreground text-xs">

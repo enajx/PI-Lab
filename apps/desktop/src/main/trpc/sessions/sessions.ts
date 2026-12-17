@@ -666,6 +666,45 @@ export const sessionsRouter = router({
   taskSessions: publicProcedure
     .output(z.array(taskSessionSchema))
     .query(({ ctx }): TaskSession[] => listTaskSessions(ctx.db)),
+  /**
+   * Link a running agent session to a TODO item by hand. The session keeps its
+   * base commit when it has one; otherwise HEAD of its own checkout (the
+   * project's main checkout when the session has no workspace) is used.
+   */
+  linkTask: publicProcedure
+    .input(
+      z.object({
+        projectId: z.string().min(1),
+        sessionId: z.string().min(1),
+        task: sessionTaskSchema,
+      }),
+    )
+    .mutation(async ({ ctx, input }): Promise<void> => {
+      const row = ctx.db
+        .select()
+        .from(agentSessions)
+        .where(eq(agentSessions.sessionId, input.sessionId))
+        .get()
+      if (!row || row.projectId !== input.projectId) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "That agent session does not exist in this project",
+        })
+      }
+      if (row.state === "exited") {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "That agent session has ended" })
+      }
+      const workspace = row.workspaceId
+        ? ctx.db.select().from(workspaces).where(eq(workspaces.id, row.workspaceId)).get()
+        : undefined
+      const project = ctx.db.select().from(projects).where(eq(projects.id, input.projectId)).get()
+      if (!project) {
+        throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.projectId}` })
+      }
+      const dir = workspace ? workspaceWorkingDir(ctx.db, workspace) : project.repoPath
+      const baseCommit = row.taskBaseCommit ?? (await taskBaseCommit(dir, await isGitRepo(dir)))
+      recordSessionTask(ctx.db, input.sessionId, input.task, baseCommit)
+    }),
   /** One compact stream shared by shell indicators and the title bar. */
   onStatus: publicProcedure.subscription(({ ctx }) =>
     observable<LiveAgentStatus[]>((emit) =>

@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises"
 import { getSettingsOrDefaults, type PiLabDatabase, type Project, projects } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
 import { and, eq, isNull } from "drizzle-orm"
@@ -7,6 +8,7 @@ import { readTaskActivity } from "./activity"
 import { type AutonomousStart, startAutonomous } from "./autonomous"
 import { readProjectImage } from "./image"
 import type { TaskFields } from "./markdown"
+import type { TaskListing } from "./model"
 import { readResearchQuestionIndex } from "./researchQuestions"
 import {
   type ReviewChanges,
@@ -26,6 +28,7 @@ import {
   moveTask,
   updateTask,
 } from "./store"
+import { taskUpdatedTimes } from "./updated"
 
 const taskStatus = z.enum(["backlog", "planned", "wip", "review", "done"])
 const tagValue = z
@@ -66,6 +69,25 @@ function requireProject(db: PiLabDatabase, projectId: string): Project {
 }
 
 /**
+ * The updated time of every listed task (see {@link taskUpdatedTimes}), keyed by
+ * the JSON of `[projectId, task key]`. Tasks of a file that cannot be read get no entry.
+ */
+async function listUpdatedTimes(listing: TaskListing): Promise<Map<string, number | null>> {
+  const result = new Map<string, number | null>()
+  for (const source of listing.sources) {
+    if (source.state !== "ready" || !source.path || !source.revision) continue
+    const tasks = listing.tasks.filter(
+      (task) => task.projectId === source.projectId && task.relPath === source.relPath,
+    )
+    if (tasks.length === 0) continue
+    const content = await readFile(source.path, "utf8")
+    const times = await taskUpdatedTimes(source.path, content, source.revision, tasks)
+    for (const [key, time] of times) result.set(JSON.stringify([source.projectId, key]), time)
+  }
+  return result
+}
+
+/**
  * Markdown-backed task procedures. TODO Markdown remains the sole source of
  * truth; the local database remembers each project's selected Markdown file.
  */
@@ -87,11 +109,13 @@ export const tasksRouter = router({
           .run()
       }
     }
+    const updated = await listUpdatedTimes(listing)
     return {
       ...listing,
       tasks: listing.tasks.map((task) => ({
         ...task,
         check: cachedCheck(ctx.db, task.projectId, task),
+        updatedAt: updated.get(JSON.stringify([task.projectId, task.key])) ?? null,
       })),
     }
   }),

@@ -165,7 +165,7 @@ test("Autonomous: the spec check asks, the answers go into the item, the agent s
       .locator('[data-testid^="task-card-frame-"]')
       .filter({ hasText: "Plot the loss curves" })
     await frame.hover()
-    await frame.getByRole("button", { name: "Agent" }).click()
+    await frame.getByRole("button", { name: "Agent", exact: true }).click()
     await window.getByLabel("Autonomous").check()
     await shot(window, "02-agent-menu-autonomous")
     await window.getByRole("button", { name: "Start" }).click()
@@ -229,7 +229,7 @@ test("The agent that did the work approves its own work when asked", async () =>
       .locator('[data-testid^="task-card-frame-"]')
       .filter({ hasText: "Plot the loss curves" })
     await frame.hover()
-    await frame.getByRole("button", { name: "Agent" }).click()
+    await frame.getByRole("button", { name: "Agent", exact: true }).click()
     await window.getByLabel("Autonomous").check()
     await window.getByRole("button", { name: "Start" }).click()
     await expect

@@ -25,6 +25,8 @@ describe("science.tasks router", () => {
       "Work-TODO.md",
     )
     expect((await h.caller.projects.get({ id: project.id })).taskRelPath).toBe("Work-TODO.md")
+    // The file is not tracked by git, so blame gives no time.
+    expect(listing.tasks.map((task) => task.updatedAt)).toEqual([null])
   })
 
   test("creates tasks in a selected nested Markdown file with a different name", async () => {

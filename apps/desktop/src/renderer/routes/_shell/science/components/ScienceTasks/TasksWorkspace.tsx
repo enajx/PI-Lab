@@ -1,23 +1,25 @@
-import { TASK_PRIORITY_LEVELS, type TaskPriorityFormat } from "@pi-lab/local-db/editor-settings"
+import {
+  TASK_PRIORITY_LEVELS,
+  type TaskDisplayField,
+  type TaskPriorityFormat,
+} from "@pi-lab/local-db/editor-settings"
 import { fuzzyMatch } from "@pi-lab/shared/search/fuzzy"
 import { Button, cn, Input } from "@pi-lab/ui"
 import {
   Bot,
-  Check,
-  ChevronRight,
   Columns3,
   CornerDownRight,
   Eye,
   EyeOff,
   Flag,
-  Heading2,
+  GitPullRequest,
+  Link2,
   List,
   ListTree,
   PanelRight,
+  Paperclip,
   Plus,
   Search,
-  SquareKanban,
-  Ungroup,
   X,
 } from "lucide-react"
 import {
@@ -35,6 +37,8 @@ import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
 import { SpecCheckMark, type TaskCheck } from "./SpecCheck"
+import { DisplayMenu } from "./TaskDisplay"
+import { agentInitials, doneLast, FieldPill, LabelPill, StatusIcon, shortAge } from "./TaskFields"
 import {
   blockedTaskKeys,
   PRIORITY_COLOR,
@@ -42,6 +46,7 @@ import {
   taskPriorityLevel,
   taskPrompt,
 } from "./taskMeta"
+import { inProgress, type RunningAgent, runningAgentOf, type TaskRunningAgent } from "./workedOn"
 
 /** `review`: an agent's work waits for the user's review (`#status/review`). */
 export type TaskStatus = "backlog" | "planned" | "wip" | "review" | "done"
@@ -83,6 +88,8 @@ export interface TaskRecord {
   source: { start: number; end: number; line: number }
   /** The kept spec check verdict for the task's current text (`science.tasks.list`), or null. */
   check?: TaskCheck | null
+  /** When the task's lines last changed (git blame of the TODO file, epoch ms), or null when unknown. */
+  updatedAt?: number | null
 }
 
 /** A resource of a task: a web link or a path, from a `#resource/` tag or a "Resources:" list. */
@@ -190,7 +197,13 @@ interface TasksWorkspaceProps {
   error?: string | null
   /** How `#priority/` values map to the four priority levels. */
   priorityFormat: TaskPriorityFormat
-  onCreate: (projectId: string, relPath: string, draft: TaskDraft) => Promise<void>
+  /** Write a new task; `headingKey` null puts it at the end of the file. */
+  onCreate: (
+    projectId: string,
+    relPath: string,
+    draft: TaskDraft,
+    headingKey: string | null,
+  ) => Promise<void>
   onUpdate: (task: TaskRecord, draft: TaskDraft) => Promise<void>
   /** Open the task's TODO view. */
   onOpen: (task: TaskRecord) => void
@@ -215,7 +228,46 @@ interface TasksWorkspaceProps {
   onReview: (task: TaskRecord) => void
   /** Shown at the right end of the toolbar row (the collapsed right panel's expand button). */
   toolbarEnd: ReactNode
+  /** The fields shown on rows and cards (Display panel, Settings > Tasks). */
+  displayFields: readonly TaskDisplayField[]
+  /** The Display panel changed the shown fields (of the chosen project, or the default). */
+  onDisplayFieldsChange: (fields: TaskDisplayField[]) => void
+  /** A change of the shown fields is being saved (the Display toggles wait for it). */
+  displaySaving: boolean
+  /** The running agent sessions of every project. */
+  runningAgents: RunningAgent[]
+  /** Tasks linked to a running agent because they turned [~] while it ran (see `workedOn.ts`). */
+  autoLinks: ReadonlyMap<string, string>
+  /** "Link to running agent" on a card: record the task on that agent's session. */
+  onLinkAgent: (task: TaskRecord, sessionId: string) => Promise<void>
 }
+
+/** The fields shown on rows and cards, and the time ages are counted to. */
+interface DisplayState {
+  fields: ReadonlySet<TaskDisplayField>
+  now: number
+}
+
+const DisplayContext = createContext<DisplayState | null>(null)
+
+function useDisplay(): DisplayState {
+  const display = useContext(DisplayContext)
+  if (!display) throw new Error("Task rows and cards need the display state")
+  return display
+}
+
+/** Where an Add task card or row writes its task; null opens the New task dialog instead. */
+type AddTarget = {
+  projectId: string
+  relPath: string
+  status: TaskStatus
+  headingKey: string | null
+} | null
+
+/** Add a task with this title at the target, or open the New task dialog with the status. */
+type AddTask = (target: AddTarget, status: TaskStatus, title: string) => Promise<void>
+
+const AddTaskContext = createContext<AddTask | null>(null)
 
 /** The priority format of the open Tasks view, for the priority flags of rows and cards. */
 const PriorityFormatContext = createContext<TaskPriorityFormat | null>(null)
@@ -269,6 +321,9 @@ interface CardAgentState {
   onAutonomous: (task: TaskRecord, agentId: string) => Promise<void>
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
   onReview: (task: TaskRecord) => void
+  runningAgents: RunningAgent[]
+  autoLinks: ReadonlyMap<string, string>
+  onLinkAgent: (task: TaskRecord, sessionId: string) => Promise<void>
 }
 
 const CardAgentContext = createContext<CardAgentState | null>(null)
@@ -325,6 +380,17 @@ const KANBAN_LANES: KanbanLane[] = [
   },
 ]
 
+/** The Add task target of a section of one source, or null when it cannot be written. */
+function addTargetIn(
+  source: TaskSource | undefined,
+  status: TaskStatus,
+  headingKey: string | null,
+): AddTarget {
+  return source && (source.state === "ready" || source.state === "missing")
+    ? { projectId: source.projectId, relPath: source.relPath ?? "TODO.md", status, headingKey }
+    : null
+}
+
 function taskMatches(
   task: TaskRecord,
   filters: {
@@ -377,6 +443,12 @@ export function TasksWorkspace({
   onShowSession,
   onReview,
   toolbarEnd,
+  displayFields,
+  onDisplayFieldsChange,
+  displaySaving,
+  runningAgents,
+  autoLinks,
+  onLinkAgent,
 }: TasksWorkspaceProps) {
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
@@ -389,7 +461,8 @@ export function TasksWorkspace({
   const [owner, setOwner] = useState("")
   const [label, setLabel] = useState("")
   const [showDone, setShowDone] = useState(false)
-  const [creating, setCreating] = useState(false)
+  // The New task dialog's starting status, or null while it is closed.
+  const [creating, setCreating] = useState<TaskStatus | null>(null)
   const [running, setRunning] = useState<TaskRecord | null>(null)
   const [draggedKey, setDraggedKey] = useState<string | null>(null)
   const [dropHint, setDropHint] = useState<{ key: string; position: DropPosition } | null>(null)
@@ -400,6 +473,29 @@ export function TasksWorkspace({
   const writableSources = sources.filter(
     (source) => source.state === "ready" || source.state === "missing",
   )
+  const addTask: AddTask = async (target, status, title) => {
+    if (!target) {
+      setCreating(status)
+      return
+    }
+    await onCreate(
+      target.projectId,
+      target.relPath,
+      {
+        title,
+        details: "",
+        status: target.status,
+        priority: null,
+        labels: [],
+        owner: null,
+        rq: null,
+      },
+      target.headingKey,
+    )
+  }
+  const chosenSource = projectId
+    ? sources.find((source) => source.projectId === projectId)
+    : undefined
   const filtered = useMemo(
     () =>
       tasks.filter(
@@ -453,261 +549,286 @@ export function TasksWorkspace({
     <PriorityFormatContext.Provider value={priorityFormat}>
       <TaskIndexContext.Provider value={taskIndex}>
         <DragContext.Provider value={drag}>
-          <CardAgentContext.Provider
-            value={{
-              agents,
-              defaultAgentId,
-              busy,
-              taskSessions,
-              pullRequests,
-              onAgent,
-              onAutonomous,
-              onShowSession,
-              onReview,
-            }}
-          >
-            <section
-              aria-label={t("Tasks")}
-              className="flex min-h-0 flex-1 flex-col"
-              data-testid="tasks-workspace"
-              onDragOver={() => {
-                if (dragged && !dragMoved) setDragMoved(true)
-              }}
-            >
-              <div className="flex flex-wrap items-center gap-2 border-border border-b px-4 py-2">
-                <div className="relative min-w-44 flex-1 sm:max-w-xs">
-                  <Search
-                    aria-hidden
-                    className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                  />
-                  <Input
-                    data-testid="tasks-search"
-                    aria-label={t("Search tasks")}
-                    title={t("Search task titles, details, projects, headings, owners, and labels")}
-                    data-feature-help={t(
-                      "Search task titles, details, projects, headings, owners, and labels",
-                    )}
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder={t("Search tasks")}
-                    className="h-8 pl-8"
-                  />
-                </div>
-                <FilterSelect
-                  label={t("All statuses")}
-                  description={t("Filter tasks by status")}
-                  value={status}
-                  values={STATUS_ORDER}
-                  render={(value) => t(STATUS_LABEL[value as TaskStatus])}
-                  onChange={setStatus}
-                />
-                <FilterSelect
-                  label={t("All priorities")}
-                  description={t("Filter tasks by priority")}
-                  value={priority}
-                  values={priorities}
-                  onChange={setPriority}
-                />
-                <FilterSelect
-                  label={t("All owners")}
-                  description={t("Filter tasks by owner")}
-                  value={owner}
-                  values={owners}
-                  onChange={setOwner}
-                />
-                <FilterSelect
-                  label={t("All labels")}
-                  description={t("Filter tasks by label")}
-                  value={label}
-                  values={labels}
-                  onChange={setLabel}
-                />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t(showDone ? "Hide done" : "Show done")}
-                  data-feature-help={t(
-                    showDone
-                      ? "Hide completed tasks from this view"
-                      : "Reveal completed tasks in this view",
-                  )}
-                  aria-pressed={showDone}
-                  onClick={() => setShowDone((current) => !current)}
-                  className="h-8 gap-1.5 text-muted-foreground"
+          <DisplayContext.Provider value={{ fields: new Set(displayFields), now: Date.now() }}>
+            <AddTaskContext.Provider value={addTask}>
+              <CardAgentContext.Provider
+                value={{
+                  agents,
+                  defaultAgentId,
+                  busy,
+                  taskSessions,
+                  pullRequests,
+                  onAgent,
+                  onAutonomous,
+                  onShowSession,
+                  onReview,
+                  runningAgents,
+                  autoLinks,
+                  onLinkAgent,
+                }}
+              >
+                <section
+                  aria-label={t("Tasks")}
+                  className="flex min-h-0 flex-1 flex-col"
+                  data-testid="tasks-workspace"
+                  onDragOver={() => {
+                    if (dragged && !dragMoved) setDragMoved(true)
+                  }}
                 >
-                  {showDone ? <EyeOff /> : <Eye />}
-                  {t(showDone ? "Hide done" : "Show done")}
-                </Button>
-                <div
-                  data-testid="tasks-toolbar-controls"
-                  className="ml-auto flex shrink-0 items-center gap-1.5"
-                >
-                  <fieldset
-                    aria-label={t("Grouping")}
-                    data-testid="tasks-group-toggle"
-                    className="flex rounded-md border border-border bg-muted/30 p-0.5"
-                  >
-                    {view === "list" ? (
-                      <>
-                        <ViewButton
-                          active={listMode === "plain"}
-                          label={t("No grouping")}
-                          description={t("Show all tasks in one flat list")}
-                          onClick={() => setListMode("plain")}
-                        >
-                          <Ungroup />
-                        </ViewButton>
-                        <ViewButton
-                          active={listMode === "headings"}
-                          label={t("Group by headings")}
-                          description={t("Organize tasks using the TODO Markdown headings")}
-                          onClick={() => setListMode("headings")}
-                        >
-                          <ListTree />
-                        </ViewButton>
-                      </>
-                    ) : (
-                      <>
-                        <ViewButton
-                          active={boardMode === "headings"}
-                          label={t("Group by headings")}
-                          description={t("Organize tasks using the TODO Markdown headings")}
-                          onClick={() => setBoardMode("headings")}
-                        >
-                          <Heading2 />
-                        </ViewButton>
-                        <ViewButton
-                          active={boardMode === "status"}
-                          label={t("Group by Kanban")}
-                          description={t("Organize tasks into Todo, In Progress, and Done")}
-                          onClick={() => setBoardMode("status")}
-                        >
-                          <SquareKanban />
-                        </ViewButton>
-                      </>
-                    )}
-                  </fieldset>
-                  <fieldset
-                    aria-label={t("View")}
-                    data-testid="tasks-view-toggle"
-                    className="flex rounded-md border border-border bg-muted/30 p-0.5"
-                  >
-                    <ViewButton
-                      active={view === "list"}
-                      label={t("List view")}
-                      description={t("Show tasks as compact rows")}
-                      onClick={() => setView("list")}
-                    >
-                      <List />
-                    </ViewButton>
-                    <ViewButton
-                      active={view === "board"}
-                      label={t("Kanban view")}
-                      description={t("Show tasks as draggable columns")}
-                      onClick={() => setView("board")}
-                    >
-                      <Columns3 />
-                    </ViewButton>
-                  </fieldset>
-                </div>
-                <Button
-                  size="sm"
-                  className="h-8 gap-1.5"
-                  disabled={writableSources.length === 0 || busy}
-                  data-feature-help={t("Create a task in a project's TODO Markdown")}
-                  onClick={() => setCreating(true)}
-                >
-                  <Plus className="size-4" />
-                  {t("New task")}
-                </Button>
-                {toolbarEnd ? <div className="-me-2 flex shrink-0">{toolbarEnd}</div> : null}
-              </div>
-
-              {error ? <ErrorBanner message={translateKnownError(language, error)} /> : null}
-              <SourceNotices sources={shownSources} />
-
-              <div className="min-h-0 flex-1 overflow-auto">
-                {filtered.length === 0 && view === "list" ? (
-                  <div
-                    data-testid="tasks-empty"
-                    className="grid h-full place-items-center p-8 text-center"
-                  >
-                    <div>
-                      <p className="font-medium text-sm">{t("No tasks found")}</p>
-                      <p className="mt-1 text-muted-foreground text-xs">
-                        {t("Tasks remain ordinary checkbox items in each project's TODO Markdown.")}
-                      </p>
+                  <div className="flex flex-wrap items-center gap-2 border-border border-b px-4 py-2">
+                    <div className="relative min-w-44 flex-1 sm:max-w-xs">
+                      <Search
+                        aria-hidden
+                        className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                      />
+                      <Input
+                        data-testid="tasks-search"
+                        aria-label={t("Search tasks")}
+                        title={t(
+                          "Search task titles, details, projects, headings, owners, and labels",
+                        )}
+                        data-feature-help={t(
+                          "Search task titles, details, projects, headings, owners, and labels",
+                        )}
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder={t("Search tasks")}
+                        className="h-8 pl-8"
+                      />
                     </div>
+                    <FilterSelect
+                      label={t("All statuses")}
+                      description={t("Filter tasks by status")}
+                      value={status}
+                      values={STATUS_ORDER}
+                      render={(value) => t(STATUS_LABEL[value as TaskStatus])}
+                      onChange={setStatus}
+                    />
+                    <FilterSelect
+                      label={t("All priorities")}
+                      description={t("Filter tasks by priority")}
+                      value={priority}
+                      values={priorities}
+                      onChange={setPriority}
+                    />
+                    <FilterSelect
+                      label={t("All owners")}
+                      description={t("Filter tasks by owner")}
+                      value={owner}
+                      values={owners}
+                      onChange={setOwner}
+                    />
+                    <FilterSelect
+                      label={t("All labels")}
+                      description={t("Filter tasks by label")}
+                      value={label}
+                      values={labels}
+                      onChange={setLabel}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t(showDone ? "Hide done" : "Show done")}
+                      data-feature-help={t(
+                        showDone
+                          ? "Hide completed tasks from this view"
+                          : "Reveal completed tasks in this view",
+                      )}
+                      aria-pressed={showDone}
+                      onClick={() => setShowDone((current) => !current)}
+                      className="h-8 gap-1.5 text-muted-foreground"
+                    >
+                      {showDone ? <EyeOff /> : <Eye />}
+                      {t(showDone ? "Hide done" : "Show done")}
+                    </Button>
+                    <div
+                      data-testid="tasks-toolbar-controls"
+                      className="ml-auto flex shrink-0 items-center gap-1.5"
+                    >
+                      <DisplayMenu
+                        shown={displayFields}
+                        allProjects={!projectId}
+                        saving={displaySaving}
+                        onChange={onDisplayFieldsChange}
+                        groupBy={
+                          <fieldset
+                            aria-label={t("Grouping")}
+                            data-testid="tasks-group-toggle"
+                            className="flex rounded-md border border-border bg-muted/30 p-0.5"
+                          >
+                            {view === "list" ? (
+                              <>
+                                <GroupButton
+                                  active={listMode === "plain"}
+                                  label={t("No grouping")}
+                                  text={t("None")}
+                                  description={t("Show all tasks in one flat list")}
+                                  onClick={() => setListMode("plain")}
+                                />
+                                <GroupButton
+                                  active={listMode === "headings"}
+                                  label={t("Group by headings")}
+                                  text={t("Headings")}
+                                  description={t("Organize tasks using the TODO Markdown headings")}
+                                  onClick={() => setListMode("headings")}
+                                />
+                              </>
+                            ) : (
+                              <>
+                                <GroupButton
+                                  active={boardMode === "headings"}
+                                  label={t("Group by headings")}
+                                  text={t("Headings")}
+                                  description={t("Organize tasks using the TODO Markdown headings")}
+                                  onClick={() => setBoardMode("headings")}
+                                />
+                                <GroupButton
+                                  active={boardMode === "status"}
+                                  label={t("Group by Kanban")}
+                                  text={t("Status")}
+                                  description={t("Organize tasks into Todo, In Progress, and Done")}
+                                  onClick={() => setBoardMode("status")}
+                                />
+                              </>
+                            )}
+                          </fieldset>
+                        }
+                      />
+                      <fieldset
+                        aria-label={t("View")}
+                        data-testid="tasks-view-toggle"
+                        className="flex rounded-md border border-border bg-muted/30 p-0.5"
+                      >
+                        <ViewButton
+                          active={view === "list"}
+                          label={t("List view")}
+                          description={t("Show tasks as compact rows")}
+                          onClick={() => setView("list")}
+                        >
+                          <List />
+                        </ViewButton>
+                        <ViewButton
+                          active={view === "board"}
+                          label={t("Kanban view")}
+                          description={t("Show tasks as draggable columns")}
+                          onClick={() => setView("board")}
+                        >
+                          <Columns3 />
+                        </ViewButton>
+                      </fieldset>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="h-8 gap-1.5"
+                      disabled={writableSources.length === 0 || busy}
+                      data-feature-help={t("Create a task in a project's TODO Markdown")}
+                      onClick={() => setCreating("planned")}
+                    >
+                      <Plus className="size-4" />
+                      {t("New task")}
+                    </Button>
+                    {toolbarEnd ? <div className="-me-2 flex shrink-0">{toolbarEnd}</div> : null}
                   </div>
-                ) : view === "list" && listMode === "plain" ? (
-                  <TaskList
-                    tasks={filtered}
-                    onEdit={onOpen}
-                    onRun={setRunning}
-                    onToggle={(task) =>
-                      void onUpdate(task, {
-                        ...taskToDraft(task),
-                        status: task.status === "done" ? "planned" : "done",
-                      }).catch(reportTaskActionFailure)
-                    }
-                  />
-                ) : view === "list" ? (
-                  <HeadingTaskList
-                    tasks={filtered}
-                    sources={shownSources}
-                    showProjectHeadings={!projectId}
-                    onEdit={onOpen}
-                    onRun={setRunning}
-                    onToggle={(task) =>
-                      void onUpdate(task, {
-                        ...taskToDraft(task),
-                        status: task.status === "done" ? "planned" : "done",
-                      }).catch(reportTaskActionFailure)
-                    }
-                  />
-                ) : boardMode === "status" ? (
-                  <StatusBoard tasks={filtered} onDrop={dropOn} onEdit={onOpen} />
-                ) : (
-                  <HeadingBoard
-                    tasks={filtered}
-                    sources={shownSources}
-                    selections={headingSelections}
-                    onSelectionChange={(selectedProjectId, keys) =>
-                      setHeadingSelections((current) => ({ ...current, [selectedProjectId]: keys }))
-                    }
-                    onDrop={dropOn}
-                    onEdit={onOpen}
-                  />
-                )}
-              </div>
 
-              {creating ? (
-                <TaskEditorDialog
-                  sources={writableSources}
-                  initialProjectId={projectId}
-                  busy={busy}
-                  onClose={() => setCreating(false)}
-                  onSave={async (selectedProjectId, relPath, draft) => {
-                    await onCreate(selectedProjectId, relPath, draft)
-                    setCreating(false)
-                  }}
-                />
-              ) : null}
-              {running ? (
-                <RunTaskDialog
-                  task={running}
-                  agents={agents}
-                  defaultAgentId={defaultAgentId}
-                  busy={busy}
-                  onClose={() => setRunning(null)}
-                  onRun={async (agentId, prompt) => {
-                    await onRun(running, agentId, prompt)
-                    setRunning(null)
-                  }}
-                />
-              ) : null}
-            </section>
-          </CardAgentContext.Provider>
+                  {error ? <ErrorBanner message={translateKnownError(language, error)} /> : null}
+                  <SourceNotices sources={shownSources} />
+
+                  <div className="min-h-0 flex-1 overflow-auto">
+                    {filtered.length === 0 && view === "list" ? (
+                      <div
+                        data-testid="tasks-empty"
+                        className="grid h-full place-items-center p-8 text-center"
+                      >
+                        <div>
+                          <p className="font-medium text-sm">{t("No tasks found")}</p>
+                          <p className="mt-1 text-muted-foreground text-xs">
+                            {t(
+                              "Tasks remain ordinary checkbox items in each project's TODO Markdown.",
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                    ) : view === "list" && listMode === "plain" ? (
+                      <TaskList
+                        tasks={filtered}
+                        addTarget={addTargetIn(chosenSource, "planned", null)}
+                        onEdit={onOpen}
+                        onRun={setRunning}
+                        onToggle={(task) =>
+                          void onUpdate(task, {
+                            ...taskToDraft(task),
+                            status: task.status === "done" ? "planned" : "done",
+                          }).catch(reportTaskActionFailure)
+                        }
+                      />
+                    ) : view === "list" ? (
+                      <HeadingTaskList
+                        tasks={filtered}
+                        sources={shownSources}
+                        showProjectHeadings={!projectId}
+                        onEdit={onOpen}
+                        onRun={setRunning}
+                        onToggle={(task) =>
+                          void onUpdate(task, {
+                            ...taskToDraft(task),
+                            status: task.status === "done" ? "planned" : "done",
+                          }).catch(reportTaskActionFailure)
+                        }
+                      />
+                    ) : boardMode === "status" ? (
+                      <StatusBoard
+                        tasks={filtered}
+                        onDrop={dropOn}
+                        onEdit={onOpen}
+                        targetFor={(status) => addTargetIn(chosenSource, status, null)}
+                      />
+                    ) : (
+                      <HeadingBoard
+                        tasks={filtered}
+                        sources={shownSources}
+                        selections={headingSelections}
+                        onSelectionChange={(selectedProjectId, keys) =>
+                          setHeadingSelections((current) => ({
+                            ...current,
+                            [selectedProjectId]: keys,
+                          }))
+                        }
+                        onDrop={dropOn}
+                        onEdit={onOpen}
+                      />
+                    )}
+                  </div>
+
+                  {creating ? (
+                    <TaskEditorDialog
+                      sources={writableSources}
+                      initialProjectId={projectId}
+                      initialStatus={creating}
+                      busy={busy}
+                      onClose={() => setCreating(null)}
+                      onSave={async (selectedProjectId, relPath, draft) => {
+                        await onCreate(selectedProjectId, relPath, draft, null)
+                        setCreating(null)
+                      }}
+                    />
+                  ) : null}
+                  {running ? (
+                    <RunTaskDialog
+                      task={running}
+                      agents={agents}
+                      defaultAgentId={defaultAgentId}
+                      busy={busy}
+                      onClose={() => setRunning(null)}
+                      onRun={async (agentId, prompt) => {
+                        await onRun(running, agentId, prompt)
+                        setRunning(null)
+                      }}
+                    />
+                  ) : null}
+                </section>
+              </CardAgentContext.Provider>
+            </AddTaskContext.Provider>
+          </DisplayContext.Provider>
         </DragContext.Provider>
       </TaskIndexContext.Provider>
     </PriorityFormatContext.Provider>
@@ -716,19 +837,22 @@ export function TasksWorkspace({
 
 function TaskList({
   tasks,
+  addTarget,
   onEdit,
   onRun,
   onToggle,
 }: {
   tasks: TaskRecord[]
+  addTarget: AddTarget
   onEdit: (task: TaskRecord) => void
   onRun: (task: TaskRecord) => void
   onToggle: (task: TaskRecord) => void
 }) {
   return (
-    <div className="divide-y divide-border" data-testid="tasks-list">
-      <TaskRows tasks={tasks} onEdit={onEdit} onRun={onRun} onToggle={onToggle} />
+    <div data-testid="tasks-list">
+      <TaskRows tasks={doneLast(tasks)} onEdit={onEdit} onRun={onRun} onToggle={onToggle} />
       <ListEndZone id="list" tasks={tasks} headingKey={null} />
+      <AddTaskRow target={addTarget} />
     </div>
   )
 }
@@ -750,7 +874,7 @@ function HeadingTaskList({
 }) {
   const t = useTranslate()
   return (
-    <div data-testid="tasks-heading-list">
+    <div data-testid="tasks-heading-list" className="flex flex-col gap-2.5 px-4 py-3">
       {sources.map((source) => {
         const projectTasks = tasks.filter((task) => task.projectId === source.projectId)
         if (projectTasks.length === 0) return null
@@ -782,30 +906,49 @@ function HeadingTaskList({
             key={source.projectId}
             data-testid="task-list-project"
             aria-label={source.projectName}
+            className="flex flex-col gap-2.5"
           >
             {showProjectHeadings ? (
-              <h2 className="border-border border-b bg-muted/40 px-4 py-2 font-medium text-panel-title text-xs uppercase tracking-wide">
+              <h2 className="pt-1 font-medium text-panel-title text-xs uppercase tracking-wide">
                 {source.projectName}
               </h2>
             ) : null}
-            {groups.map((group) => (
-              <section key={group.key} data-testid="task-list-group">
-                <h3
-                  data-testid="task-list-heading"
-                  className="border-border border-b bg-muted/20 px-4 py-2 font-medium text-xs"
-                >
-                  {group.title}
-                </h3>
-                <div className="divide-y divide-border">
-                  <TaskRows tasks={group.tasks} onEdit={onEdit} onRun={onRun} onToggle={onToggle} />
+            {groups.map((group) => {
+              const open = group.tasks.filter((task) => task.status !== "done").length
+              return (
+                <section key={group.key} data-testid="task-list-group" className="flex flex-col">
+                  <div className="flex h-8 items-center gap-2 rounded-md bg-muted/60 px-2.5 font-semibold text-foreground/80 text-xs">
+                    <h3 data-testid="task-list-heading" className="min-w-0 truncate">
+                      {group.title}
+                    </h3>
+                    <span className="font-normal text-muted-foreground">
+                      {open} {t("open")}
+                    </span>
+                  </div>
+                  <TaskRows
+                    tasks={doneLast(group.tasks)}
+                    onEdit={onEdit}
+                    onRun={onRun}
+                    onToggle={onToggle}
+                  />
                   <ListEndZone
                     id={`${source.projectId}:${group.key}`}
                     tasks={group.tasks}
                     headingKey={group.key === "ungrouped" ? null : group.key}
                   />
-                </div>
-              </section>
-            ))}
+                  {group.key === "ungrouped" && source.headings.length > 0 ? null : (
+                    // Ungrouped tasks sit before the first heading; the end of the file is under the last one.
+                    <AddTaskRow
+                      target={addTargetIn(
+                        source,
+                        "planned",
+                        group.key === "ungrouped" ? null : group.key,
+                      )}
+                    />
+                  )}
+                </section>
+              )
+            })}
           </section>
         )
       })}
@@ -832,6 +975,7 @@ function TaskRows({
 }) {
   const t = useTranslate()
   const drag = useDrag()
+  const { fields } = useDisplay()
   const shownKeys = new Set(tasks.map((task) => task.key))
   return tasks.map((task, index) => {
     const next = tasks[index + 1]
@@ -850,112 +994,141 @@ function TaskRows({
       return { anchor: task, position }
     }
     const hint = drag.hint?.key === task.key ? drag.hint.position : null
+    const done = task.status === "done"
     return (
-      <article
-        key={task.key}
-        data-testid="task-row"
-        data-sub-task={attached}
-        data-drop={hint ?? undefined}
-        draggable
-        onDragStart={() => drag.start(task)}
-        onDragEnd={drag.end}
-        onDragOver={(event) => {
-          if (!dropAt(event)) return
-          event.preventDefault()
-          drag.setHint({ key: task.key, position: pointerPosition(event) })
-        }}
-        onDragLeave={() => {
-          if (drag.hint?.key === task.key) drag.setHint(null)
-        }}
-        onDrop={(event) => {
-          const drop = dropAt(event)
-          if (!drop) return
-          event.preventDefault()
-          event.stopPropagation()
-          drag.move({ kind: "place", ...drop })
-        }}
-        className={cn(
-          "group relative flex items-start gap-3 px-4 py-3 hover:bg-muted/30",
-          attached && "pl-10",
-          hint === "before" && "shadow-[inset_0_2px_0_var(--color-primary)]",
-          hint === "after" && "shadow-[inset_0_-2px_0_var(--color-primary)]",
-          hint === "child" && "bg-primary/10",
-          drag.dragged?.key === task.key && "opacity-50",
-        )}
-      >
-        {hasShownSubTasks ? (
-          <span
-            aria-hidden
-            className="absolute top-7 bottom-0 left-6 border-muted-foreground/40 border-l"
-          />
-        ) : null}
-        {attached ? <TreeLine last={lastSubTask} /> : null}
-        <button
-          type="button"
-          aria-label={t(task.status === "done" ? "Mark planned" : "Mark done")}
-          data-feature-help={t("Update this item's checkbox state in the project's TODO Markdown")}
-          onClick={() => onToggle(task)}
-          className={cn(
-            "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border",
-            task.status === "done"
-              ? "border-primary bg-primary text-primary-foreground"
-              : task.status === "wip" || task.status === "review"
-                ? "border-amber-500 bg-amber-500/15 text-amber-600"
-                : "border-muted-foreground/50",
-          )}
-        >
-          {task.status === "done" ? <Check className="size-3" /> : null}
-          {task.status === "wip" || task.status === "review" ? (
-            <span className="text-[10px]">~</span>
-          ) : null}
-        </button>
-        <button
-          type="button"
-          data-feature-label={task.title}
-          data-feature-help={t("Open this task's TODO view")}
-          onClick={() => onEdit(task)}
-          className="min-w-0 flex-1 text-left"
-        >
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span
-              className={cn(
-                "font-medium text-sm",
-                task.status === "done" && "text-muted-foreground line-through",
-              )}
+      <WorkedOn key={task.key} task={task}>
+        {(workedOn, bar) => (
+          <article
+            data-testid="task-row"
+            data-sub-task={attached}
+            data-done={done}
+            data-worked-on={workedOn ?? undefined}
+            data-drop={hint ?? undefined}
+            draggable
+            onDragStart={() => drag.start(task)}
+            onDragEnd={drag.end}
+            onDragOver={(event) => {
+              if (!dropAt(event)) return
+              event.preventDefault()
+              drag.setHint({ key: task.key, position: pointerPosition(event) })
+            }}
+            onDragLeave={() => {
+              if (drag.hint?.key === task.key) drag.setHint(null)
+            }}
+            onDrop={(event) => {
+              const drop = dropAt(event)
+              if (!drop) return
+              event.preventDefault()
+              event.stopPropagation()
+              drag.move({ kind: "place", ...drop })
+            }}
+            className={cn(
+              "group relative flex h-9 min-w-0 items-center gap-2.5 border-border/60 border-b pr-2 pl-3.5 text-sm hover:bg-muted/30",
+              attached && "pl-10",
+              workedOn && "bg-blue-500/[0.06] dark:bg-blue-400/[0.08]",
+              done && "opacity-60",
+              hint === "before" && "shadow-[inset_0_2px_0_var(--color-primary)]",
+              hint === "after" && "shadow-[inset_0_-2px_0_var(--color-primary)]",
+              hint === "child" && "bg-primary/10",
+              drag.dragged?.key === task.key && "opacity-50",
+            )}
+          >
+            {bar}
+            {hasShownSubTasks ? (
+              <span
+                aria-hidden
+                className="absolute top-7 bottom-0 left-6 border-muted-foreground/40 border-l"
+              />
+            ) : null}
+            {attached ? <TreeLine last={lastSubTask} /> : null}
+            {fields.has("priority") ? (
+              <span className="flex w-3.5 shrink-0 justify-center">
+                <PriorityMark task={task} />
+              </span>
+            ) : null}
+            {fields.has("id") ? (
+              <span
+                title={task.id ?? undefined}
+                className="w-16 shrink-0 truncate font-mono text-[11px] text-muted-foreground"
+              >
+                {task.id ?? ""}
+              </span>
+            ) : null}
+            {fields.has("status") ? (
+              <button
+                type="button"
+                aria-label={t(done ? "Mark planned" : "Mark done")}
+                data-feature-help={t(
+                  "Update this item's checkbox state in the project's TODO Markdown",
+                )}
+                onClick={() => onToggle(task)}
+                className="flex size-5 shrink-0 items-center justify-center rounded hover:bg-accent"
+              >
+                <StatusIcon status={task.status} />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              data-feature-label={task.title}
+              data-feature-help={t("Open this task's TODO view")}
+              onClick={() => onEdit(task)}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left"
             >
-              {task.title}
-            </span>
+              <span className={cn("truncate", done && "text-muted-foreground")}>{task.title}</span>
+              {task.parentKey !== null && !attached ? <ParentLabel task={task} /> : null}
+            </button>
             <TaskBadges task={task} />
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
-            {task.parentKey !== null && !attached ? <ParentLabel task={task} /> : null}
-            <span>{task.projectName}</span>
-            <ChevronRight className="size-3" />
-            <span>{task.heading?.path.join(" / ") ?? t("Ungrouped")}</span>
-            {task.details ? <span className="truncate">· {firstLine(task.details)}</span> : null}
-          </div>
-        </button>
-        <button
-          type="button"
-          aria-label={`${t("Run agent for")} ${task.title}`}
-          data-feature-help={t("Start an agent with this task's Markdown context as the prompt")}
-          onClick={() => onRun(task)}
-          className="rounded p-1.5 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100 focus:opacity-100"
-        >
-          <Bot className="size-4" />
-        </button>
-        <button
-          type="button"
-          aria-label={`${t("Open")} ${task.title}`}
-          data-feature-help={t("Open this task's TODO view")}
-          onClick={() => onEdit(task)}
-          className="rounded p-1.5 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100 focus:opacity-100"
-        >
-          <PanelRight className="size-4" />
-        </button>
-      </article>
+            <span className="ml-auto flex shrink-0 items-center gap-3 text-muted-foreground text-xs">
+              <RowFields task={task} />
+            </span>
+            <button
+              type="button"
+              aria-label={`${t("Run agent for")} ${task.title}`}
+              data-feature-help={t(
+                "Start an agent with this task's Markdown context as the prompt",
+              )}
+              onClick={() => onRun(task)}
+              className="rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus:opacity-100 group-hover:opacity-100"
+            >
+              <Bot className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label={`${t("Open")} ${task.title}`}
+              data-feature-help={t("Open this task's TODO view")}
+              onClick={() => onEdit(task)}
+              className="rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus:opacity-100 group-hover:opacity-100"
+            >
+              <PanelRight className="size-3.5" />
+            </button>
+          </article>
+        )}
+      </WorkedOn>
     )
   })
+}
+
+/** The right side of a list row: sub-tasks, owner, resources, links, labels, pull request, agent and time. */
+function RowFields({ task }: { task: TaskRecord }) {
+  const { fields, now } = useDisplay()
+  return (
+    <>
+      <SubTaskCount task={task} pill={false} />
+      {fields.has("owner") && task.owner ? <span className="truncate">@{task.owner}</span> : null}
+      <ResourceCount task={task} pill={false} />
+      <LinkCount task={task} pill={false} />
+      {fields.has("labels")
+        ? task.labels.map((label) => <LabelPill key={label} label={label} />)
+        : null}
+      <PullRequestLink task={task} pill={false} />
+      <AgentAvatar task={task} className="" />
+      {fields.has("updated") && task.updatedAt != null ? (
+        <span data-testid="task-updated" className="w-7 text-right tabular-nums">
+          {shortAge(task.updatedAt, now)}
+        </span>
+      ) : null}
+    </>
+  )
 }
 
 /** Before, after or onto a row or card, from where the pointer is on it. */
@@ -1056,7 +1229,12 @@ function alreadyInStatusLane(
   return sourceStatus === target.status
 }
 
-function StatusBoard({ tasks, onDrop, onEdit }: BoardProps) {
+function StatusBoard({
+  tasks,
+  onDrop,
+  onEdit,
+  targetFor,
+}: BoardProps & { targetFor: (status: TaskStatus) => AddTarget }) {
   const t = useTranslate()
   return (
     <div className="p-4" data-testid="tasks-status-board">
@@ -1065,7 +1243,10 @@ function StatusBoard({ tasks, onDrop, onEdit }: BoardProps) {
           <BoardColumn
             key={lane.key}
             title={t(lane.title)}
+            icon={<StatusIcon status={lane.destination} />}
             tasks={tasks.filter((task) => lane.statuses.includes(task.status))}
+            addStatus={lane.destination === "done" ? null : lane.destination}
+            addTarget={lane.destination === "done" ? null : targetFor(lane.destination)}
             onDrop={(event) => onDrop(event, { kind: "status", status: lane.destination })}
             onEdit={onEdit}
           />
@@ -1261,7 +1442,16 @@ function HeadingBoard({
                     <BoardColumn
                       key={column.key}
                       title={column.title}
+                      icon={null}
                       tasks={column.tasks}
+                      addStatus={
+                        column.key === "ungrouped" && source.headings.length > 0 ? null : "planned"
+                      }
+                      addTarget={addTargetIn(
+                        source,
+                        "planned",
+                        column.key === "ungrouped" ? null : column.key,
+                      )}
                       onHide={() =>
                         onSelectionChange(
                           source.projectId,
@@ -1300,48 +1490,186 @@ interface BoardProps {
 
 function BoardColumn({
   title,
+  icon,
   tasks,
+  addStatus,
+  addTarget,
   onHide,
   onDrop,
   onEdit,
 }: {
   title: string
+  icon: ReactNode
   tasks: TaskRecord[]
+  /** The status Add task writes, or null for a column without Add task (Done). */
+  addStatus: TaskStatus | null
+  addTarget: AddTarget
   onHide?: () => void
   onDrop: (event: DragEvent) => void
   onEdit: (task: TaskRecord) => void
 }) {
   const t = useTranslate()
+  const add = useContext(AddTaskContext)
+  if (!add) throw new Error("A board column needs the add action")
+  const [adding, setAdding] = useState(false)
   return (
     <fieldset
       aria-label={title}
       data-testid="board-column"
-      className="min-h-40 min-w-0 rounded-lg border border-border bg-muted/20"
+      className="flex min-h-40 min-w-0 flex-col gap-2 rounded-xl bg-muted/50 p-2"
       onDragOver={(event) => event.preventDefault()}
       onDrop={onDrop}
     >
-      <header className="flex min-w-0 items-center gap-2 border-border border-b px-3 py-2">
-        <h3 className="min-w-0 flex-1 truncate font-medium text-xs" title={title}>
+      <header className="flex h-7 min-w-0 items-center gap-1.5 px-1.5">
+        {icon}
+        <h3 className="min-w-0 truncate font-semibold text-foreground/80 text-xs" title={title}>
           {title}
         </h3>
         <span className="shrink-0 text-muted-foreground text-xs">{tasks.length}</span>
-        {onHide ? (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-6 shrink-0 text-muted-foreground"
-            aria-label={`${t("Hide")} ${title} ${t("column")}`}
-            data-feature-help={t("Hide this heading column without changing the TODO Markdown")}
-            onClick={onHide}
-          >
-            <Eye className="size-3.5" />
-          </Button>
-        ) : null}
+        <span className="ml-auto flex shrink-0 items-center">
+          {onHide ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-6 shrink-0 text-muted-foreground"
+              aria-label={`${t("Hide")} ${title} ${t("column")}`}
+              data-feature-help={t("Hide this heading column without changing the TODO Markdown")}
+              onClick={onHide}
+            >
+              <Eye className="size-3.5" />
+            </Button>
+          ) : null}
+          {addStatus ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-6 shrink-0 text-muted-foreground"
+              aria-label={`${t("Add task to")} ${title}`}
+              data-feature-help={t("Add a task to this column of the TODO Markdown")}
+              onClick={() => {
+                if (addTarget) setAdding(true)
+                else void add(null, addStatus, "").catch(reportTaskActionFailure)
+              }}
+            >
+              <Plus className="size-3.5" />
+            </Button>
+          ) : null}
+        </span>
       </header>
-      <div className="flex flex-col gap-1.5 p-1.5">
-        <BoardCards tasks={tasks} onEdit={onEdit} />
-      </div>
+      <BoardCards tasks={doneLast(tasks)} onEdit={onEdit} />
+      {addStatus ? (
+        <AddTaskField
+          variant="card"
+          target={addTarget}
+          status={addStatus}
+          editing={adding}
+          onEditingChange={setAdding}
+        />
+      ) : null}
     </fieldset>
+  )
+}
+
+/** An "Add task" row at the end of a list section. */
+function AddTaskRow({ target }: { target: AddTarget }) {
+  const [adding, setAdding] = useState(false)
+  return (
+    <AddTaskField
+      variant="row"
+      target={target}
+      status="planned"
+      editing={adding}
+      onEditingChange={setAdding}
+    />
+  )
+}
+
+/**
+ * "Add task": a dashed ghost card under a column's cards, or a row at the end
+ * of a list section. Clicked, it becomes a title field; Enter writes the task
+ * to the target, Escape closes it. Without a target (several projects shown)
+ * it opens the New task dialog instead.
+ */
+function AddTaskField({
+  variant,
+  target,
+  status,
+  editing,
+  onEditingChange,
+}: {
+  variant: "card" | "row"
+  target: AddTarget
+  status: TaskStatus
+  editing: boolean
+  onEditingChange: (editing: boolean) => void
+}) {
+  const t = useTranslate()
+  const add = useContext(AddTaskContext)
+  if (!add) throw new Error("Add task needs the add action")
+  const [title, setTitle] = useState("")
+  const [saving, setSaving] = useState(false)
+  const shape =
+    variant === "card"
+      ? "h-10 rounded-[10px] border border-dashed border-border px-3.5"
+      : "h-8 border-border/60 border-b pl-9"
+  const open = () => {
+    if (target) onEditingChange(true)
+    else void add(null, status, "").catch(reportTaskActionFailure)
+  }
+  const close = () => {
+    setTitle("")
+    onEditingChange(false)
+  }
+  const submit = async () => {
+    const value = title.trim()
+    if (!value || saving) return
+    setSaving(true)
+    try {
+      await add(target, status, value)
+      close()
+    } finally {
+      setSaving(false)
+    }
+  }
+  if (editing && target) {
+    return (
+      <div className={cn("flex items-center bg-background", shape)}>
+        <input
+          // biome-ignore lint/a11y/noAutofocus: the field opens on the user's click to type a title
+          autoFocus
+          aria-label={t("New task title")}
+          value={title}
+          disabled={saving}
+          placeholder={t("Task title, then Enter")}
+          onChange={(event) => setTitle(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault()
+              void submit().catch(reportTaskActionFailure)
+            } else if (event.key === "Escape") close()
+          }}
+          onBlur={() => {
+            if (!title.trim()) close()
+          }}
+          className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+        />
+      </div>
+    )
+  }
+  return (
+    <button
+      type="button"
+      data-testid="task-add"
+      data-feature-help={t("Add a task here in the TODO Markdown")}
+      onClick={open}
+      className={cn(
+        "flex w-full items-center gap-1.5 text-left text-muted-foreground text-xs hover:text-foreground",
+        shape,
+      )}
+    >
+      <Plus className="size-3.5" />
+      {t("Add task")}
+    </button>
   )
 }
 
@@ -1360,10 +1688,13 @@ function BoardCards({
 }) {
   const t = useTranslate()
   const drag = useDrag()
+  const { fields, now } = useDisplay()
+  const index = useContext(TaskIndexContext)
   const shownKeys = new Set(tasks.map((task) => task.key))
-  return tasks.map((task, index) => {
+  return tasks.map((task, position) => {
     const attached = task.parentKey !== null && shownKeys.has(task.parentKey)
-    const lastSubTask = attached && tasks[index + 1]?.parentKey !== task.parentKey
+    const lastSubTask = attached && tasks[position + 1]?.parentKey !== task.parentKey
+    const parent = task.parentKey !== null && !attached ? index.get(task.parentKey) : undefined
     const nestHere = (): boolean => {
       const dragged = drag.dragged
       return (
@@ -1374,6 +1705,8 @@ function BoardCards({
       )
     }
     const nestHint = drag.hint?.key === task.key
+    const done = task.status === "done"
+    const showId = fields.has("id") && task.id !== null
     return (
       <div
         key={task.key}
@@ -1382,133 +1715,302 @@ function BoardCards({
       >
         {attached ? (
           <span aria-hidden data-testid="task-tree-line">
-            <span className="absolute -top-1.5 left-2 h-[calc(50%+0.375rem)] w-3 rounded-bl border-muted-foreground/40 border-b border-l" />
+            <span className="absolute -top-2 left-2 h-[calc(50%+0.5rem)] w-3 rounded-bl border-muted-foreground/40 border-b border-l" />
             {lastSubTask ? null : (
-              <span className="absolute -top-1.5 -bottom-1.5 left-2 border-muted-foreground/40 border-l" />
+              <span className="absolute -top-2 -bottom-2 left-2 border-muted-foreground/40 border-l" />
             )}
           </span>
         ) : null}
-        <button
-          type="button"
-          draggable
-          data-testid="task-card"
-          data-sub-task={attached}
-          data-dragging={drag.dragged?.key === task.key}
-          data-drop={nestHint ? "child" : undefined}
-          data-feature-label={task.title}
-          data-feature-help={t(
-            "Open this task's TODO view, or drag it to update the TODO Markdown",
+        <WorkedOn task={task}>
+          {(workedOn, bar) => (
+            // The card opens on a click anywhere; its title button is the keyboard path.
+            // biome-ignore lint/a11y/noStaticElementInteractions: the title button inside is the focusable control
+            // biome-ignore lint/a11y/useKeyWithClickEvents: the title button inside handles the keyboard
+            <div
+              draggable
+              data-testid="task-card"
+              data-sub-task={attached}
+              data-done={done}
+              data-worked-on={workedOn ?? undefined}
+              data-dragging={drag.dragged?.key === task.key}
+              data-drop={nestHint ? "child" : undefined}
+              data-feature-label={task.title}
+              data-feature-help={t(
+                "Open this task's TODO view, or drag it to update the TODO Markdown",
+              )}
+              onDragStart={() => drag.start(task)}
+              onDragEnd={drag.end}
+              onDragOver={(event) => {
+                if (!nestHere()) return
+                event.preventDefault()
+                event.stopPropagation()
+                drag.setHint({ key: task.key, position: "child" })
+              }}
+              onDragLeave={() => {
+                if (nestHint) drag.setHint(null)
+              }}
+              onDrop={(event) => {
+                if (!nestHere()) return
+                event.preventDefault()
+                event.stopPropagation()
+                drag.move({ kind: "place", anchor: task, position: "child" })
+              }}
+              onClick={() => onEdit(task)}
+              className={cn(
+                "relative flex w-full min-w-0 cursor-pointer flex-col gap-2 overflow-hidden rounded-[10px] border border-border bg-background px-3 py-2.5 text-left shadow-sm data-[dragging=true]:opacity-50 data-[drop=child]:ring-2 data-[drop=child]:ring-primary",
+                workedOn && "bg-blue-50 dark:bg-blue-950/40",
+                done && "opacity-60",
+              )}
+            >
+              {bar}
+              {showId || parent || fields.has("agent") ? (
+                <div className="flex min-h-5 min-w-0 items-center gap-1.5 text-muted-foreground text-xs empty:hidden">
+                  {showId ? (
+                    <span data-testid="task-card-id" className="shrink-0 font-mono text-[11px]">
+                      {task.id}
+                    </span>
+                  ) : null}
+                  {parent ? (
+                    <span
+                      data-testid="task-card-parent"
+                      title={`${t("Sub-task of")} ${parent.title}`}
+                      className="min-w-0 truncate"
+                    >
+                      › {parent.title}
+                    </span>
+                  ) : null}
+                  <AgentAvatar task={task} className="ml-auto" />
+                </div>
+              ) : null}
+              <div className="flex min-w-0 items-start gap-2">
+                {fields.has("status") ? (
+                  <span className="flex pt-0.5">
+                    <StatusIcon status={task.status} />
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onEdit(task)
+                  }}
+                  className={cn(
+                    "line-clamp-3 min-w-0 break-words text-left font-medium text-[13px] leading-snug",
+                    done && "text-muted-foreground",
+                  )}
+                >
+                  {task.title}
+                </button>
+              </div>
+              <CardPills task={task} />
+              {fields.has("updated") && task.updatedAt != null ? (
+                <span data-testid="task-updated" className="text-muted-foreground text-xs">
+                  {shortAge(task.updatedAt, now) === "now"
+                    ? t("Updated just now")
+                    : t("Updated {age} ago").replace("{age}", shortAge(task.updatedAt, now))}
+                </span>
+              ) : null}
+            </div>
           )}
-          onDragStart={() => drag.start(task)}
-          onDragEnd={drag.end}
-          onDragOver={(event) => {
-            if (!nestHere()) return
-            event.preventDefault()
-            event.stopPropagation()
-            drag.setHint({ key: task.key, position: "child" })
-          }}
-          onDragLeave={() => {
-            if (nestHint) drag.setHint(null)
-          }}
-          onDrop={(event) => {
-            if (!nestHere()) return
-            event.preventDefault()
-            event.stopPropagation()
-            drag.move({ kind: "place", anchor: task, position: "child" })
-          }}
-          onClick={() => onEdit(task)}
-          className={cn(
-            "w-full min-w-0 rounded-md border border-border bg-background p-2 text-left shadow-sm data-[dragging=true]:opacity-50 data-[drop=child]:ring-2 data-[drop=child]:ring-primary",
-            task.status === "review" ? "pr-28" : "pr-14",
-          )}
-        >
-          {task.parentKey !== null && !attached ? <ParentLabel task={task} /> : null}
-          <span className="line-clamp-2 break-words font-medium text-xs">{task.title}</span>
-          <span className="mt-1 flex min-w-0 items-center gap-1 overflow-hidden text-[11px] text-muted-foreground">
-            <TaskBadges task={task} />
-            <span className="min-w-0 truncate">{task.projectName}</span>
-          </span>
-        </button>
+        </WorkedOn>
         <CardAgentControls task={task} />
-        <CardPullRequest task={task} />
       </div>
     )
   })
 }
 
-/**
- * The top right of a card: a small mark while an agent session started for the
- * task runs (it pulses while the agent works, and opens the session), and the
- * Agent button, which starts an agent on the task.
- */
-function CardAgentControls({ task }: { task: TaskRecord }) {
+/** The round field pills of a card; nothing when it has none. */
+function CardPills({ task }: { task: TaskRecord }) {
   const t = useTranslate()
   const state = useContext(CardAgentContext)
-  if (!state) throw new Error("CardAgentControls needs the card agent state")
-  const session = sessionOfTask(state.taskSessions, task)
-  const running = session?.live ? session : null
+  if (!state) throw new Error("Card pills need the card agent state")
+  const { fields } = useDisplay()
+  const format = useContext(PriorityFormatContext)
+  if (!format) throw new Error("Card pills need the priority format")
+  const level = taskPriorityLevel(task.priority, format)
+  const priority =
+    fields.has("priority") && task.priority ? (
+      level ? (
+        <span className="grid size-6 shrink-0 place-items-center rounded-full border border-border bg-background">
+          <PriorityMark task={task} />
+        </span>
+      ) : (
+        <FieldPill>{task.priority}</FieldPill>
+      )
+    ) : null
+  const pills = [
+    priority,
+    ...(fields.has("labels")
+      ? task.labels.map((label) => <LabelPill key={`label:${label}`} label={label} />)
+      : []),
+    <SubTaskCount key="sub" task={task} pill />,
+    <PullRequestLink key="pr" task={task} pill />,
+    fields.has("owner") && task.owner ? <FieldPill key="owner">@{task.owner}</FieldPill> : null,
+    <ResourceCount key="resources" task={task} pill />,
+    <LinkCount key="links" task={task} pill />,
+    task.status === "review" ? (
+      <button
+        key="review"
+        type="button"
+        data-feature-help={t(
+          "Review the agent's work on this task, then approve it or send it back",
+        )}
+        onClick={(event) => {
+          event.stopPropagation()
+          state.onReview(task)
+        }}
+        className="flex h-6 items-center rounded-full border border-amber-500/50 px-2 font-medium text-[11px] text-amber-700 hover:bg-amber-500/10 dark:text-amber-400"
+      >
+        {t("Review")}
+      </button>
+    ) : null,
+  ]
   return (
-    <div className="absolute top-1.5 right-1.5 flex items-center gap-0.5">
-      {task.status === "review" ? (
-        <button
-          type="button"
-          data-feature-help={t(
-            "Review the agent's work on this task, then approve it or send it back",
-          )}
-          onClick={() => state.onReview(task)}
-          className="flex h-6 items-center rounded border border-amber-500/50 px-1.5 font-medium text-[10px] text-amber-700 hover:bg-amber-500/10 dark:text-amber-400"
-        >
-          {t("Review")}
-        </button>
-      ) : null}
-      {running ? (
-        <button
-          type="button"
-          data-testid="task-agent-running"
-          data-state={running.state}
-          aria-label={t("Show agent session")}
-          title={running.state === "working" ? t("Agent working") : t("Agent waiting")}
-          data-feature-help={t("Show the agent session started for this task, here in Tasks")}
-          onClick={() => state.onShowSession(task, running)}
-          className="flex size-6 items-center justify-center rounded hover:bg-accent"
-        >
-          <span
-            aria-hidden
-            className={cn(
-              "size-2 rounded-full",
-              running.state === "working" ? "animate-pulse bg-emerald-500" : "bg-amber-500",
-            )}
-          />
-        </button>
-      ) : null}
-      <div className="opacity-0 focus-within:opacity-100 group-hover/card:opacity-100">
-        <AgentMenu
-          label={t("Agent")}
-          selectLabel={t("Agent to start")}
-          icon={<Bot className="size-3.5" />}
-          help={t(
-            "Start an agent on this task and follow its session here in Tasks, with this task in the right panel. The task is marked WIP and assigned to the agent.",
-          )}
-          trigger="icon"
-          agents={state.agents}
-          defaultAgentId={state.defaultAgentId}
-          busy={state.busy}
-          onStart={(agentId, place, choice) => state.onAgent(task, agentId, place, choice)}
-          onAutonomous={(agentId) => state.onAutonomous(task, agentId)}
-          onError={reportTaskActionFailure}
-        />
-      </div>
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 empty:hidden">
+      {pills}
+      <TaskBadges task={task} />
     </div>
   )
 }
 
-/** The bottom right of a card: a link to the pull request of the task's work, when it has one. */
-function CardPullRequest({ task }: { task: TaskRecord }) {
+/** The running agent of a task (see `runningAgentOf`), from the card agent state. */
+function useRunningAgent(task: TaskRecord): TaskRunningAgent | null {
+  const state = useContext(CardAgentContext)
+  if (!state) throw new Error("Task rows and cards need the card agent state")
+  return runningAgentOf(
+    task,
+    sessionOfTask(state.taskSessions, task),
+    state.runningAgents,
+    state.autoLinks,
+  )
+}
+
+/**
+ * How a row or card shows that its task is worked on: "wip" for a [~] task, a
+ * soft tint and a still accent bar on the left; "working" or "waiting" while an
+ * agent linked to it runs, the bar green or amber in a slow pulse (still when
+ * the system asks for reduced motion). `children` gets the state and the bar.
+ */
+function WorkedOn({
+  task,
+  children,
+}: {
+  task: TaskRecord
+  children: (state: "wip" | "working" | "waiting" | null, bar: ReactNode) => ReactNode
+}) {
+  const running = useRunningAgent(task)
+  const state = running ? running.state : inProgress(task.status) ? "wip" : null
+  const bar = state ? (
+    <span
+      aria-hidden
+      data-testid="task-worked-on-bar"
+      data-state={state}
+      className={cn(
+        "absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-full",
+        state === "wip" && "bg-blue-500/70",
+        state === "working" && "bg-emerald-500 motion-safe:animate-pulse",
+        state === "waiting" && "bg-amber-500 motion-safe:animate-pulse",
+      )}
+    />
+  ) : null
+  return children(state, bar)
+}
+
+/** The task's priority flag, colored by level, or nothing. */
+function PriorityMark({ task }: { task: TaskRecord }) {
+  const t = useTranslate()
+  const format = useContext(PriorityFormatContext)
+  if (!format) throw new Error("PriorityMark needs the priority format")
+  const level = taskPriorityLevel(task.priority, format)
+  if (!level) {
+    return task.priority ? (
+      <span className="max-w-16 truncate text-[10px] text-muted-foreground">{task.priority}</span>
+    ) : null
+  }
+  return (
+    <Flag
+      role="img"
+      aria-label={`${t("Priority")}: ${t(PRIORITY_LABEL[level])}`}
+      className={cn("size-3.5 shrink-0", PRIORITY_COLOR[level])}
+    />
+  )
+}
+
+/** Done and all sub-tasks of a task with sub-tasks ("1/3"), as a pill on cards. */
+function SubTaskCount({ task, pill }: { task: TaskRecord; pill: boolean }) {
+  const t = useTranslate()
+  const { fields } = useDisplay()
+  const index = useContext(TaskIndexContext)
+  if (!fields.has("subTasks")) return null
+  const subTasks = [...index.values()].filter((candidate) => candidate.parentKey === task.key)
+  if (subTasks.length === 0) return null
+  const done = subTasks.filter((candidate) => candidate.status === "done").length
+  const content = (
+    <>
+      <ListTree className="size-3.5" />
+      <span data-testid="task-sub-tasks">
+        {done}/{subTasks.length}
+      </span>
+    </>
+  )
+  return pill ? (
+    <FieldPill title={t("Sub-tasks done")}>{content}</FieldPill>
+  ) : (
+    <span title={t("Sub-tasks done")} className="flex items-center gap-1">
+      {content}
+    </span>
+  )
+}
+
+/** How many resources a task has, when it has some. */
+function ResourceCount({ task, pill }: { task: TaskRecord; pill: boolean }) {
+  const t = useTranslate()
+  const { fields } = useDisplay()
+  if (!fields.has("resources") || task.resources.length === 0) return null
+  const content = (
+    <>
+      <Paperclip className="size-3.5" />
+      {task.resources.length}
+    </>
+  )
+  return pill ? (
+    <FieldPill title={t("Resources")}>{content}</FieldPill>
+  ) : (
+    <span title={t("Resources")} className="flex items-center gap-1">
+      {content}
+    </span>
+  )
+}
+
+/** How many tasks a task is linked to (blocks, blocked by, related), when it has links. */
+function LinkCount({ task, pill }: { task: TaskRecord; pill: boolean }) {
+  const t = useTranslate()
+  const { fields } = useDisplay()
+  const count = task.blocks.length + task.blockedBy.length + task.related.length
+  if (!fields.has("linkedTasks") || count === 0) return null
+  const content = (
+    <>
+      <Link2 className="size-3.5" />
+      {count}
+    </>
+  )
+  return pill ? (
+    <FieldPill title={t("Linked tasks")}>{content}</FieldPill>
+  ) : (
+    <span title={t("Linked tasks")} className="flex items-center gap-1">
+      {content}
+    </span>
+  )
+}
+
+/** A link to the pull request of the task's work, when it has one. */
+function PullRequestLink({ task, pill }: { task: TaskRecord; pill: boolean }) {
   const t = useTranslate()
   const state = useContext(CardAgentContext)
-  if (!state) throw new Error("CardPullRequest needs the card agent state")
+  if (!state) throw new Error("PullRequestLink needs the card agent state")
+  const { fields } = useDisplay()
   const pr = pullRequestOf(state.pullRequests, state.taskSessions, task)
-  if (!pr) return null
+  if (!fields.has("pullRequest") || !pr) return null
   return (
     <a
       data-testid="task-pull-request"
@@ -1516,45 +2018,214 @@ function CardPullRequest({ task }: { task: TaskRecord }) {
       target="_blank"
       rel="noreferrer"
       title={`${t("Open the pull request on GitHub")}: ${pr.url}`}
-      className="absolute right-1.5 bottom-1.5 rounded px-1 font-medium text-[10px] text-muted-foreground underline hover:bg-accent hover:text-foreground"
+      onClick={(event) => event.stopPropagation()}
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 hover:text-foreground [&_svg]:size-3.5",
+        pill
+          ? "h-6 rounded-full border border-border bg-background px-2 text-[11px] text-muted-foreground"
+          : "",
+      )}
     >
-      #{pr.number}
+      <GitPullRequest aria-hidden />#{pr.number}
     </a>
+  )
+}
+
+/**
+ * The initials of the task's agent: the running agent, else the agent of its
+ * newest session. While the agent runs they open its session (when it is the
+ * task's own session).
+ */
+function AgentAvatar({ task, className }: { task: TaskRecord; className: string }) {
+  const t = useTranslate()
+  const state = useContext(CardAgentContext)
+  if (!state) throw new Error("AgentAvatar needs the card agent state")
+  const { fields } = useDisplay()
+  const running = useRunningAgent(task)
+  if (!fields.has("agent")) return null
+  const agentId = running?.agentId ?? sessionOfTask(state.taskSessions, task)?.agentId ?? null
+  if (!agentId) return null
+  const name = state.agents.find((agent) => agent.id === agentId)?.label ?? agentId
+  const avatar = (
+    <span
+      data-testid="task-agent"
+      title={name}
+      className={cn(
+        "grid size-5 shrink-0 place-items-center rounded-full bg-foreground font-semibold text-[9px] text-background",
+        !running?.session && className,
+      )}
+    >
+      {agentInitials(name)}
+    </span>
+  )
+  const session = running?.session
+  if (!running || !session) return avatar
+  return (
+    <button
+      type="button"
+      data-testid="task-agent-running"
+      data-state={running.state}
+      aria-label={t("Show agent session")}
+      title={`${name}: ${running.state === "working" ? t("Agent working") : t("Agent waiting")}`}
+      data-feature-help={t("Show the agent session started for this task, here in Tasks")}
+      onClick={(event) => {
+        event.stopPropagation()
+        state.onShowSession(task, session)
+      }}
+      className={cn("shrink-0 rounded-full hover:ring-2 hover:ring-ring/40", className)}
+    >
+      {avatar}
+    </button>
+  )
+}
+
+/**
+ * Buttons over the bottom right of a card, shown on hover: "Link to running
+ * agent" (when an agent of the task's project runs) and Agent, which starts an
+ * agent on the task.
+ */
+function CardAgentControls({ task }: { task: TaskRecord }) {
+  const t = useTranslate()
+  const state = useContext(CardAgentContext)
+  if (!state) throw new Error("CardAgentControls needs the card agent state")
+  const running = state.runningAgents.filter((agent) => agent.projectId === task.projectId)
+  return (
+    <div className="pointer-events-none absolute right-1.5 bottom-1.5 flex items-center gap-0.5 rounded-md bg-background/90 opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover/card:pointer-events-auto group-hover/card:opacity-100">
+      {running.length > 0 ? (
+        <LinkAgentMenu
+          agents={running}
+          names={state.agents}
+          onLink={(sessionId) => state.onLinkAgent(task, sessionId)}
+        />
+      ) : null}
+      <AgentMenu
+        label={t("Agent")}
+        selectLabel={t("Agent to start")}
+        icon={<Bot className="size-3.5" />}
+        help={t(
+          "Start an agent on this task and follow its session here in Tasks, with this task in the right panel. The task is marked WIP and assigned to the agent.",
+        )}
+        trigger="icon"
+        agents={state.agents}
+        defaultAgentId={state.defaultAgentId}
+        busy={state.busy}
+        onStart={(agentId, place, choice) => state.onAgent(task, agentId, place, choice)}
+        onAutonomous={(agentId) => state.onAutonomous(task, agentId)}
+        onError={reportTaskActionFailure}
+      />
+    </div>
+  )
+}
+
+/** "Link to running agent": a menu of the running agents of the task's project. */
+function LinkAgentMenu({
+  agents,
+  names,
+  onLink,
+}: {
+  agents: RunningAgent[]
+  names: AgentChoice[]
+  onLink: (sessionId: string) => Promise<void>
+}) {
+  const t = useTranslate()
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  usePopupDismiss(open, [rootRef], () => setOpen(false))
+  const label = t("Link to running agent")
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-feature-help={t(
+          "Show that an agent already running in this project works on this task",
+        )}
+        onClick={() => setOpen((current) => !current)}
+        className="grid size-6 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+      >
+        <Link2 className="size-3.5" />
+      </button>
+      {open ? (
+        <div
+          role="menu"
+          aria-label={label}
+          className="absolute top-full right-0 z-30 mt-1 w-56 rounded-md border border-border bg-popover p-1 shadow-lg"
+        >
+          {agents.map((agent) => (
+            <button
+              key={agent.sessionId}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false)
+                void onLink(agent.sessionId).catch(reportTaskActionFailure)
+              }}
+              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  "size-1.5 shrink-0 rounded-full",
+                  agent.state === "working" ? "bg-emerald-500" : "bg-amber-500",
+                )}
+              />
+              <span className="min-w-0 truncate">
+                {names.find((name) => name.id === agent.agentId)?.label ?? agent.agentId}
+              </span>
+              <span className="ml-auto shrink-0 text-muted-foreground">
+                {agent.state === "working" ? t("working") : t("waiting")}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
   )
 }
 
 function TaskBadges({ task }: { task: TaskRecord }) {
   const t = useTranslate()
-  const format = useContext(PriorityFormatContext)
-  if (!format) throw new Error("TaskBadges needs the priority format")
-  const level = taskPriorityLevel(task.priority, format)
+  const { fields } = useDisplay()
   const blocked = blockedKeys(useContext(TaskIndexContext)).has(task.key)
   return (
     <>
       {blocked ? (
         <span
           data-testid="task-blocked-badge"
-          className="shrink-0 whitespace-nowrap rounded bg-red-500/15 px-1.5 py-0.5 font-medium text-[10px] text-red-700 dark:text-red-400"
+          className="shrink-0 whitespace-nowrap rounded-full bg-red-500/15 px-2 py-0.5 font-medium text-[11px] text-red-700 dark:text-red-400"
         >
           {t("Blocked")}
         </span>
       ) : null}
-      {task.status === "done" ? null : <SpecCheckMark check={task.check ?? null} />}
+      {task.status === "done" ? null : task.check?.state === "needs-input" ? (
+        // The check asks the user something: a badge, whatever the Spec check field.
+        <span
+          data-testid="task-spec-mark"
+          data-state="needs-input"
+          title={t("The spec check asks questions; answer them in the TODO view")}
+          className="shrink-0 whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-[11px] text-amber-700 dark:text-amber-400"
+        >
+          {t("Needs input")}
+        </span>
+      ) : fields.has("specCheck") ? (
+        <SpecCheckMark check={task.check ?? null} />
+      ) : null}
       {task.status === "review" ? (
         <span
           data-testid="task-review-badge"
-          className="shrink-0 whitespace-nowrap rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-[10px] text-amber-700 dark:text-amber-400"
+          className="shrink-0 whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-[11px] text-amber-700 dark:text-amber-400"
         >
           {t("Waiting for review")}
         </span>
-      ) : (
-        <Badge>{t(STATUS_LABEL[task.status])}</Badge>
-      )}
+      ) : null}
       {task.status !== "review" && task.review ? (
         <span
           data-testid="task-review-badge"
           className={cn(
-            "shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-medium text-[10px]",
+            "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 font-medium text-[11px]",
             task.review === "approved"
               ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
               : "bg-muted text-muted-foreground",
@@ -1567,28 +2238,7 @@ function TaskBadges({ task }: { task: TaskRecord }) {
               : `${t("Review")}: ${task.review}`}
         </span>
       ) : null}
-      {level ? (
-        <Flag
-          role="img"
-          aria-label={`${t("Priority")}: ${t(PRIORITY_LABEL[level])}`}
-          className={cn("size-3 shrink-0", PRIORITY_COLOR[level])}
-        />
-      ) : task.priority ? (
-        <Badge>{task.priority}</Badge>
-      ) : null}
-      {task.owner ? <Badge>@{task.owner}</Badge> : null}
-      {task.labels.map((value) => (
-        <Badge key={value}>#{value}</Badge>
-      ))}
     </>
-  )
-}
-
-function Badge({ children }: { children: ReactNode }) {
-  return (
-    <span className="shrink-0 whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-[10px]">
-      {children}
-    </span>
   )
 }
 
@@ -1629,12 +2279,14 @@ function reportTaskActionFailure(error: unknown): void {
 function TaskEditorDialog({
   sources,
   initialProjectId,
+  initialStatus,
   busy,
   onClose,
   onSave,
 }: {
   sources: TaskSource[]
   initialProjectId: string
+  initialStatus: TaskStatus
   busy: boolean
   onClose: () => void
   onSave: (projectId: string, relPath: string, draft: TaskDraft) => Promise<void>
@@ -1651,7 +2303,7 @@ function TaskEditorDialog({
   const [relPath, setRelPath] = useState(sourceChoices[0] ?? "TODO.md")
   const [title, setTitle] = useState("")
   const [details, setDetails] = useState("")
-  const [status, setStatus] = useState<TaskStatus>("planned")
+  const [status, setStatus] = useState<TaskStatus>(initialStatus)
   const [priority, setPriority] = useState("")
   const [labels, setLabels] = useState("")
   const [owner, setOwner] = useState("")
@@ -1970,6 +2622,36 @@ function ViewButton({
   )
 }
 
+/** A Group by choice of the Display panel: a short word, with a longer accessible name. */
+function GroupButton({
+  active,
+  label,
+  text,
+  description,
+  onClick,
+}: {
+  active: boolean
+  label: string
+  text: string
+  description: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      title={description}
+      aria-label={label}
+      data-feature-help={description}
+      aria-pressed={active}
+      data-active={active}
+      onClick={onClick}
+      className="flex-1 rounded px-2 py-1 text-muted-foreground text-xs data-[active=true]:bg-background data-[active=true]:text-foreground data-[active=true]:shadow-sm"
+    >
+      {text}
+    </button>
+  )
+}
+
 function taskToDraft(task: TaskRecord): TaskDraft {
   return {
     title: task.title,
@@ -1980,10 +2662,6 @@ function taskToDraft(task: TaskRecord): TaskDraft {
     owner: task.owner,
     rq: task.rq,
   }
-}
-
-function firstLine(value: string): string {
-  return value.split(/\r?\n/, 1)[0] ?? ""
 }
 
 function unique(values: string[]): string[] {

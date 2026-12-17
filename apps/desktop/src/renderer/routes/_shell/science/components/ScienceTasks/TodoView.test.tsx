@@ -480,10 +480,18 @@ test("editing the title writes only the title to the TODO Markdown", async () =>
   )
 })
 
+/** The Kanban card of the task with this title. */
+async function findCard(title: string): Promise<HTMLElement> {
+  await screen.findByRole("button", { name: title })
+  const card = screen.getAllByTestId("task-card").find((c) => c.textContent?.includes(title))
+  if (!card) throw new Error(`No card ${title}`)
+  return card
+}
+
 test("shows the priority flag and writes the value set in the priority format", async () => {
   const update = vi.fn(() => ({ task: task({ priority: "P1" }), revision: "sha256:two" }))
   renderTasks(task({ priority: "critical" }), { "science.tasks.update": update })
-  const card = await screen.findByRole("button", { name: /Sweep learning rates/ })
+  const card = await findCard("Sweep learning rates")
   expect(within(card).getByLabelText("Priority: Urgent")).toBeTruthy()
   const view = await openTask()
   const priority = within(view).getByLabelText("Priority") as HTMLSelectElement
@@ -496,7 +504,7 @@ test("shows the priority flag and writes the value set in the priority format", 
 
 test("an unparsable priority is shown as plain text with no flag", async () => {
   renderTasks(task({ priority: "someday" }), {})
-  const card = await screen.findByRole("button", { name: /Sweep learning rates/ })
+  const card = await findCard("Sweep learning rates")
   expect(within(card).getByText("someday")).toBeTruthy()
   expect(within(card).queryByLabelText(/^Priority:/)).toBeNull()
 })
@@ -703,9 +711,12 @@ test("a task with an open blocker shows a Blocked mark; done blockers do not cou
   })
   await screen.findByRole("button", { name: /Sweep learning rates/ })
   const blocked = (title: string) =>
-    within(screen.getByRole("button", { name: new RegExp(`^${title}`) })).queryByTestId(
-      "task-blocked-badge",
-    ) !== null
+    within(
+      screen.getAllByTestId("task-card").find((card) => card.textContent?.includes(title)) ??
+        (() => {
+          throw new Error(`No card ${title}`)
+        })(),
+    ).queryByTestId("task-blocked-badge") !== null
   expect(blocked("Sweep learning rates")).toBe(true)
   expect(blocked("Train model")).toBe(true)
   expect(blocked("Prepare data")).toBe(false)
