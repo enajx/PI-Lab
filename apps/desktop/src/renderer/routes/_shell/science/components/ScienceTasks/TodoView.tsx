@@ -23,6 +23,7 @@ import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language
 import { KEEPS_ESCAPE, OPEN_OVERLAY } from "../../../../../shortcuts/keyGuards"
 import { useTRPC } from "../../../../../trpc/react"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
+import { IssueDetails, IssueProperty } from "./IssueSection"
 import { type SpecAnswer, SpecCheckSection } from "./SpecCheck"
 import { Artifacts, LinkedTasks, Resources } from "./TaskStructure"
 import type { AgentChoice, TaskDraft, TaskRecord, TaskSource, TaskStatus } from "./TasksWorkspace"
@@ -315,6 +316,7 @@ export function TodoView({
               onAdd={(title) => onAddSubTask(task, title)}
               onToggle={onToggleSubTask}
             />
+            <IssueDetails task={task} report={report} />
             <Activity task={task} />
           </main>
           <aside
@@ -384,6 +386,9 @@ export function TodoView({
                 </a>
               </Property>
             ) : null}
+            <Property label={t("Git issue")}>
+              <IssueProperty task={task} report={report} />
+            </Property>
           </aside>
         </div>
       </div>

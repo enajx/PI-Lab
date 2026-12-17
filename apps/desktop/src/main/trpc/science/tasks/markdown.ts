@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import type { ScienceTask, TaskHeading, TaskResource, TaskSelector, TaskStatus } from "./model"
 
 const RECOGNIZED_TAG =
-  /(?:^|[ \t])#(id|status|priority|label|owner|rq|review|blocks|blocked-by|related)\/([^\s#]+)/gi
+  /(?:^|[ \t])#(id|status|priority|label|owner|rq|review|blocks|blocked-by|related|issue)\/([^\s#]+)/gi
 /** `#resource/<url-or-path>`: the value runs to the next space, so a URL may hold `#`. */
 const RESOURCE_TAG = /(?:^|[ \t])#resource\/(\S+)/gi
 /** The line that starts a task's "Resources:" list (also in bold). */
@@ -54,6 +54,8 @@ export interface ParsedTask extends ScienceTask {
     related: string[]
     /** Targets of the `#resource/` tags. */
     resourceTags: string[]
+    /** Number of the linked GitHub issue (`#issue/<number>`). */
+    issue: number | null
   }
 }
 
@@ -174,6 +176,7 @@ export function parseTaskDocument(
       blocks: parsedMetadata.blocks,
       blockedBy: parsedMetadata.blockedBy,
       related: parsedMetadata.related,
+      issue: parsedMetadata.issue,
       resources: [
         ...parsedMetadata.resourceTags.map(
           (target): TaskResource => ({ target, label: target, style: "tag" }),
@@ -261,6 +264,8 @@ export interface TaskFields {
   related: string[]
   /** Targets written as `#resource/` tags (resources in a "Resources:" list are in `details`). */
   resourceTags: string[]
+  /** Number of the linked GitHub issue (`#issue/<number>`), or null. */
+  issue: number | null
 }
 
 /**
@@ -300,6 +305,7 @@ function renderTail(fields: TaskFields, id: string): string {
   for (const id of fields.blocks) tags.push(`#blocks/${id}`)
   for (const id of fields.blockedBy) tags.push(`#blocked-by/${id}`)
   for (const id of fields.related) tags.push(`#related/${id}`)
+  if (fields.issue !== null) tags.push(`#issue/${fields.issue}`)
   for (const target of fields.resourceTags) {
     tags.push(`#resource/${target.replaceAll(" ", "%20")}`)
   }
@@ -378,6 +384,7 @@ function parseMetadata(tail: string): ParsedTask["metadata"] {
   const blockedBy: string[] = []
   const related: string[] = []
   const resourceTags: string[] = []
+  let issue: number | null = null
 
   for (const match of tail.matchAll(RESOURCE_TAG)) {
     const value = capture(match, 1)
@@ -398,6 +405,7 @@ function parseMetadata(tail: string): ParsedTask["metadata"] {
     else if (kind === "blocks") blocks.push(value)
     else if (kind === "blocked-by") blockedBy.push(value)
     else if (kind === "related") related.push(value)
+    else if (kind === "issue" && issue === null && /^[1-9]\d*$/.test(value)) issue = Number(value)
   }
   return {
     id,
@@ -411,6 +419,7 @@ function parseMetadata(tail: string): ParsedTask["metadata"] {
     blockedBy,
     related,
     resourceTags,
+    issue,
   }
 }
 

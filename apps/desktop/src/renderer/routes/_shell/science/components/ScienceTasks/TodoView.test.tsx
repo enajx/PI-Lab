@@ -84,6 +84,7 @@ let lastQueryClient: QueryClient | null = null
 
 function renderTasks(record: TaskRecord | (() => TaskRecord), handlers: FakeHandlers) {
   const client = createFakeTrpcClient({
+    "science.tasks.syncIssues": () => undefined,
     "science.tasks.list": () => ({
       tasks: [typeof record === "function" ? record() : record],
       sources: [SOURCE],

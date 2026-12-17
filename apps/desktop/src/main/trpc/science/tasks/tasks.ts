@@ -7,6 +7,16 @@ import { publicProcedure, router } from "../../trpc"
 import { readTaskActivity } from "./activity"
 import { type AutonomousStart, startAutonomous } from "./autonomous"
 import { readProjectImage } from "./image"
+import {
+  createIssueFromTask,
+  importIssues,
+  issueComments,
+  issueSyncInfo,
+  linkIssue,
+  resolveIssueConflict,
+  searchIssues,
+  syncAllIssues,
+} from "./issues"
 import type { TaskFields } from "./markdown"
 import type { TaskListing } from "./model"
 import { readResearchQuestionIndex } from "./researchQuestions"
@@ -118,6 +128,8 @@ export const tasksRouter = router({
         ...task,
         check: cachedCheck(ctx.db, task.projectId, task),
         updatedAt: updated.get(JSON.stringify([task.projectId, task.key])) ?? null,
+        issueSync:
+          task.issue === null ? null : issueSyncInfo(task.projectId, task.relPath, task.issue),
       })),
     }
   }),
@@ -252,6 +264,69 @@ export const tasksRouter = router({
         patch,
       })
     }),
+
+  /**
+   * Sync every linked GitHub issue now (Tasks calls it when it opens): push
+   * TODO changes, pull GitHub changes, record conflicts and failures per issue.
+   */
+  syncIssues: publicProcedure.mutation(({ ctx }) => syncAllIssues(ctx)),
+
+  /** Issues of the project's GitHub repository whose title matches the query (`gh issue list`). */
+  searchIssues: publicProcedure
+    .input(z.object({ projectId: z.string().min(1), query: z.string().max(200) }))
+    .query(({ ctx, input }) => searchIssues(requireProject(ctx.db, input.projectId), input.query)),
+
+  /** The comments of a linked issue, read-only. */
+  issueComments: publicProcedure
+    .input(z.object({ projectId: z.string().min(1), issue: z.number().int().positive() }))
+    .query(({ ctx, input }) => issueComments(requireProject(ctx.db, input.projectId), input.issue)),
+
+  /** Link a task to an existing issue (`#issue/<number>`) and sync it. */
+  linkIssue: publicProcedure
+    .input(mutationFile.extend({ selector, issue: z.number().int().positive() }))
+    .mutation(({ ctx, input }) =>
+      linkIssue(ctx, {
+        project: requireProject(ctx.db, input.projectId),
+        relPath: input.relPath,
+        expectedRevision: input.expectedRevision,
+        selector: input.selector,
+        issue: input.issue,
+      }),
+    ),
+
+  /** Create an issue from a task's title and details, link it and sync it. */
+  createIssue: publicProcedure.input(mutationFile.extend({ selector })).mutation(({ ctx, input }) =>
+    createIssueFromTask(ctx, {
+      project: requireProject(ctx.db, input.projectId),
+      relPath: input.relPath,
+      expectedRevision: input.expectedRevision,
+      selector: input.selector,
+    }),
+  ),
+
+  /** Add the repository's open issues that no task links yet as tasks of the project. */
+  importIssues: publicProcedure
+    .input(z.object({ projectId: z.string().min(1) }))
+    .mutation(({ ctx, input }) => importIssues(requireProject(ctx.db, input.projectId))),
+
+  /** Settle a linked issue's conflict by keeping the TODO values or GitHub's. */
+  resolveIssueConflict: publicProcedure
+    .input(
+      z.object({
+        projectId: z.string().min(1),
+        relPath: z.string().min(1),
+        issue: z.number().int().positive(),
+        keep: z.enum(["todo", "github"]),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      resolveIssueConflict(ctx, {
+        project: requireProject(ctx.db, input.projectId),
+        relPath: input.relPath,
+        issue: input.issue,
+        keep: input.keep,
+      }),
+    ),
 
   /** What a review shows of a task session's work (see {@link reviewChanges}). */
   reviewChanges: publicProcedure
@@ -417,5 +492,6 @@ function pickFields(input: z.infer<typeof taskFields>): TaskFields {
     blockedBy: [],
     related: [],
     resourceTags: [],
+    issue: null,
   }
 }

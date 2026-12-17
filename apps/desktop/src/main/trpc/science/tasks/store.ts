@@ -239,6 +239,7 @@ export async function addSubTask(input: AddSubTaskInput): Promise<{
       blockedBy: [],
       related: [],
       resourceTags: [],
+      issue: null,
     },
     document.newline,
   )
@@ -561,6 +562,7 @@ function mergeFields(task: ParsedTask, patch: Partial<TaskFields>): TaskFields {
     blockedBy: patch.blockedBy ?? task.blockedBy,
     related: patch.related ?? task.related,
     resourceTags: patch.resourceTags ?? task.resourceTags,
+    issue: patch.issue === undefined ? task.issue : patch.issue,
   }
 }
 
@@ -623,6 +625,7 @@ function toPublicTask(task: ParsedTask): ScienceTask {
     blocks: task.blocks,
     blockedBy: task.blockedBy,
     related: task.related,
+    issue: task.issue,
     resources: task.resources,
     heading: task.heading,
     boardHeadingKey: task.boardHeadingKey,
@@ -740,6 +743,20 @@ async function atomicWrite(
     await pending
   } finally {
     if (taskWrites.get(canonical) === settled) taskWrites.delete(canonical)
+  }
+  const revision = taskRevision(content)
+  for (const listener of taskWriteListeners) listener(path, revision)
+}
+
+/** Told the full path and new revision of each task file PI Lab has written. */
+export type TaskWriteListener = (path: string, revision: string) => void
+const taskWriteListeners = new Set<TaskWriteListener>()
+
+/** Call `listener` after each write of a task file; returns the function that stops it. */
+export function onTaskFileWritten(listener: TaskWriteListener): () => void {
+  taskWriteListeners.add(listener)
+  return () => {
+    taskWriteListeners.delete(listener)
   }
 }
 

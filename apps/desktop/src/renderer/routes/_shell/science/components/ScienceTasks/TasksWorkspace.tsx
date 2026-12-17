@@ -36,6 +36,7 @@ import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
+import { IssuePill, type IssueSyncInfo } from "./IssueSection"
 import { SpecCheckMark, type TaskCheck } from "./SpecCheck"
 import { DisplayMenu } from "./TaskDisplay"
 import { agentInitials, doneLast, FieldPill, LabelPill, StatusIcon, shortAge } from "./TaskFields"
@@ -90,6 +91,10 @@ export interface TaskRecord {
   check?: TaskCheck | null
   /** When the task's lines last changed (git blame of the TODO file, epoch ms), or null when unknown. */
   updatedAt?: number | null
+  /** Number of the linked GitHub issue (`#issue/<number>`), or null. */
+  issue?: number | null
+  /** The linked issue's sync state, or null when the task has no issue. */
+  issueSync?: IssueSyncInfo | null
 }
 
 /** A resource of a task: a web link or a path, from a `#resource/` tag or a "Resources:" list. */
@@ -2238,6 +2243,7 @@ function TaskBadges({ task }: { task: TaskRecord }) {
               : `${t("Review")}: ${task.review}`}
         </span>
       ) : null}
+      <IssuePill task={task} />
     </>
   )
 }

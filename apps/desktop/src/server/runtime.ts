@@ -87,6 +87,7 @@ import { analysisMedia } from "../main/trpc/science/analysis/mediaGrants"
 import { WorkerAnalysisPreview } from "../main/trpc/science/analysis/previewWorker"
 import { AgentReviewer } from "../main/trpc/science/tasks/agentReview"
 import { watchAutoSpecChecks } from "../main/trpc/science/tasks/autoChecks"
+import { watchIssueSync } from "../main/trpc/science/tasks/issues"
 import { watchTaskReviews } from "../main/trpc/science/tasks/review"
 import { agentRestarts } from "../main/trpc/sessions/restart"
 import { seedWritableTemplate } from "../main/trpc/template"
@@ -177,6 +178,8 @@ export class ServerRuntime {
   private stopTaskReviews: (() => void) | null = null
   /** Stops the automatic spec checks of TODO items (see `watchAutoSpecChecks`). */
   private stopAutoSpecChecks: (() => void) | null = null
+  /** Stops the GitHub issue sync of linked tasks (see `watchIssueSync`). */
+  private stopIssueSync: (() => void) | null = null
   private readonly appSettingsListeners = new Set<() => void>()
 
   constructor(readonly config: ServerConfig) {
@@ -235,6 +238,10 @@ export class ServerRuntime {
     })
     this.notifications.watch(this.activityRegistry)
     this.stopAutoSpecChecks = watchAutoSpecChecks({
+      context: () => this.createAppContext(),
+      logger: { warn: (message) => console.warn(message) },
+    })
+    this.stopIssueSync = watchIssueSync({
       context: () => this.createAppContext(),
       logger: { warn: (message) => console.warn(message) },
     })
@@ -635,6 +642,7 @@ export class ServerRuntime {
     this.chat?.dispose()
     this.stopTaskReviews?.()
     this.stopAutoSpecChecks?.()
+    this.stopIssueSync?.()
     this.activityMonitor?.dispose()
     this.notifications.dispose()
     this.activityRegistry.dispose()

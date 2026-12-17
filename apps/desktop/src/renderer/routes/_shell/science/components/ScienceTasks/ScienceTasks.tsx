@@ -42,6 +42,7 @@ import { PANEL_DRAWN_MIN_WIDTH, TASKS_BOARD_MIN_WIDTH } from "../ScienceSessionP
 import { ScienceTabShell } from "../ScienceTabShell"
 import type { LaunchChoice } from "./AgentMenu"
 import { DeleteTaskDialog } from "./DeleteTaskDialog"
+import { ImportIssuesButton } from "./IssueSection"
 import { OpenTasksWindowButton } from "./OpenTasksWindowButton"
 import { ReviewView } from "./ReviewView"
 import { type SpecAnswer, withAnswers } from "./SpecCheck"
@@ -278,6 +279,11 @@ export function ScienceTasks({
   const addResource = useMutation(trpc.science.tasks.addResource.mutationOptions(followOptions))
   const addSubTask = useMutation(trpc.science.tasks.addSubTask.mutationOptions(followOptions))
   const startSession = useMutation(withLaunchId(trpc.sessions.start.mutationOptions()))
+  // Linked GitHub issues are synced when Tasks opens (the server also pulls every few minutes).
+  const syncIssues = useMutation(trpc.science.tasks.syncIssues.mutationOptions(mutationOptions))
+  const { mutate: startIssueSync } = syncIssues
+  useEffect(() => startIssueSync(), [startIssueSync])
+  const [importError, setImportError] = useState<string | null>(null)
   // A skill session a top bar button started, until the session panel opens it.
   const [sessionRequest, setSessionRequest] = useState<ScienceSessionRequest | null>(null)
   const clearSessionRequest = useCallback(() => setSessionRequest(null), [])
@@ -380,6 +386,8 @@ export function ScienceTasks({
       addSubTask.error?.message ??
       linkTask.error?.message ??
       startSession.error?.message ??
+      syncIssues.error?.message ??
+      importError ??
       shortcutError ??
       null,
     [
@@ -394,6 +402,8 @@ export function ScienceTasks({
       addSubTask.error,
       linkTask.error,
       startSession.error,
+      syncIssues.error,
+      importError,
       shortcutError,
     ],
   )
@@ -1193,6 +1203,11 @@ export function ScienceTasks({
                     />
                   </div>
                 ))}
+              <IssueSyncErrors
+                tasks={tasks.filter(
+                  (task) => !selectedProjectId || task.projectId === selectedProjectId,
+                )}
+              />
               <TasksWorkspace
                 tasks={tasks}
                 sources={sources}
@@ -1213,7 +1228,14 @@ export function ScienceTasks({
                 onAutonomous={autonomous}
                 onShowSession={showSession}
                 onReview={(task) => setReviewing(locatorOf(task))}
-                toolbarEnd={null}
+                toolbarEnd={
+                  selectedSource?.state === "ready" ? (
+                    <ImportIssuesButton
+                      projectId={selectedSource.projectId}
+                      onError={setImportError}
+                    />
+                  ) : null
+                }
                 displayFields={displayFields}
                 onDisplayFieldsChange={changeDisplayFields}
                 displaySaving={updateEditor.isPending}
@@ -1289,5 +1311,22 @@ export function ScienceTasks({
         />
       ) : null}
     </ScienceTabShell>
+  )
+}
+
+/** A notice when linked GitHub issues could not sync: how many, and the first reason. */
+function IssueSyncErrors({ tasks }: { tasks: TaskRecord[] }) {
+  const t = useTranslate()
+  const failed = tasks.filter((task) => task.issueSync?.error)
+  const first = failed[0]
+  if (!first) return null
+  return (
+    <div
+      data-testid="tasks-issue-sync-error"
+      className="border-destructive/30 border-b bg-destructive/10 px-4 py-2 text-destructive text-xs"
+    >
+      {t("{count} linked GitHub issues could not sync").replace("{count}", String(failed.length))}:
+      #{first.issue} {first.issueSync?.error}
+    </div>
   )
 }

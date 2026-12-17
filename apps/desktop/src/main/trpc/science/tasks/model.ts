@@ -62,6 +62,8 @@ export interface ScienceTask {
   blockedBy: string[]
   /** Ids of related tasks (`#related/<id>`). */
   related: string[]
+  /** Number of the linked GitHub issue (`#issue/<number>`), or null. */
+  issue: number | null
   /** Documents, web links and files attached to the task, in the order they are written. */
   resources: TaskResource[]
   heading: TaskHeading | null
