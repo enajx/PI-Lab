@@ -1699,5 +1699,20 @@
   "Sign in": "로그인",
   "Install": "설치",
   "Official install commands (Install runs the first):": "공식 설치 명령(설치는 첫 번째 명령을 실행합니다):",
-  "Could not check agent sign-in:": "에이전트 로그인을 확인할 수 없습니다:"
+  "Could not check agent sign-in:": "에이전트 로그인을 확인할 수 없습니다:",
+  "The agent that did the work": "작업을 한 에이전트",
+  "Another agent": "다른 에이전트",
+  "When an agent started on a task ends its turn as Done, the task waits for this review. The agent that did the work is asked to check its work against the item; another agent reads the item, the diff and the summary. Either approves or sends the work back with a note, and you can always overrule it in the review. With no one, the task stays as it is.": "작업을 시작한 에이전트가 턴을 완료로 끝내면 작업은 이 검토를 기다립니다. 작업을 한 에이전트는 항목에 비추어 자신의 작업을 확인하도록 요청받고, 다른 에이전트는 항목, diff, 요약을 읽습니다. 둘 중 하나가 승인하거나 메모와 함께 작업을 돌려보내며, 검토에서 언제든 그 결정을 뒤집을 수 있습니다. 아무도 선택하지 않으면 작업은 그대로 유지됩니다.",
+  "Reviewer agent": "검토 에이전트",
+  "The agent that reviews, in a one-shot run in the checkout of the work.": "작업의 체크아웃에서 일회성 실행으로 검토하는 에이전트입니다.",
+  "Your default agent": "기본 에이전트",
+  "Spec check": "사양 검사",
+  "How strictly a one-shot run of your default agent judges whether a TODO item can be handed to an autonomous agent: its goal, done check, scope and inputs.": "기본 에이전트의 일회성 실행이 TODO 항목을 자율 에이전트에게 넘길 수 있는지 얼마나 엄격하게 판단할지 정합니다. 목표, 완료 확인, 범위, 입력을 봅니다.",
+  "Lenient": "관대함",
+  "Strict": "엄격함",
+  "Your own checklist lines": "나만의 체크리스트 줄",
+  "Added to the spec check's checklist, one per line.": "사양 검사의 체크리스트에 추가됩니다. 한 줄에 하나씩입니다.",
+  "Check TODO items automatically": "TODO 항목 자동 검사",
+  "Check planned TODO items of every project in the background when their text has no verdict yet. Off, an item is checked when you open it or click Check.": "모든 프로젝트의 계획된 TODO 항목을 텍스트에 아직 판정이 없을 때 백그라운드에서 검사합니다. 끄면 항목을 열거나 검사를 클릭할 때 검사합니다.",
+  "Check these projects automatically": "이 프로젝트들을 자동으로 검사"
 }

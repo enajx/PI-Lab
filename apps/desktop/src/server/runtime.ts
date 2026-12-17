@@ -85,6 +85,8 @@ import {
 import { AnalysisInteractiveController } from "../main/trpc/science/analysis/interactiveController"
 import { analysisMedia } from "../main/trpc/science/analysis/mediaGrants"
 import { WorkerAnalysisPreview } from "../main/trpc/science/analysis/previewWorker"
+import { AgentReviewer } from "../main/trpc/science/tasks/agentReview"
+import { watchAutoSpecChecks } from "../main/trpc/science/tasks/autoChecks"
 import { watchTaskReviews } from "../main/trpc/science/tasks/review"
 import { agentRestarts } from "../main/trpc/sessions/restart"
 import { seedWritableTemplate } from "../main/trpc/template"
@@ -173,6 +175,8 @@ export class ServerRuntime {
   private chat: ChatService | null = null
   /** Stops putting tasks in review when their agent ends a turn (see `watchTaskReviews`). */
   private stopTaskReviews: (() => void) | null = null
+  /** Stops the automatic spec checks of TODO items (see `watchAutoSpecChecks`). */
+  private stopAutoSpecChecks: (() => void) | null = null
   private readonly appSettingsListeners = new Set<() => void>()
 
   constructor(readonly config: ServerConfig) {
@@ -230,6 +234,10 @@ export class ServerRuntime {
       logger: { warn: (message) => console.warn(message) },
     })
     this.notifications.watch(this.activityRegistry)
+    this.stopAutoSpecChecks = watchAutoSpecChecks({
+      context: () => this.createAppContext(),
+      logger: { warn: (message) => console.warn(message) },
+    })
     this.chat = new ChatService({
       db: getDb(),
       registry: this.activityRegistry,
@@ -254,6 +262,15 @@ export class ServerRuntime {
       db: getDb(),
       lastMessage: (sessionId) => chat.lastMessage(sessionId),
       logger: { warn: (message) => console.warn(message) },
+      agentReviewer: new AgentReviewer({
+        context: () => this.createAppContext(),
+        chat: {
+          send: async (sessionId, text) =>
+            chat.send(sessionId, text, () => this.activityMonitor?.userInput(sessionId, "\r")),
+          lastMessage: async (sessionId) => chat.lastAssistantMessage(sessionId),
+        },
+        logger: { warn: (message) => console.warn(message) },
+      }),
     })
     this.caffeineController = new CaffeineController({
       power: caffeinateAdapter,
@@ -326,7 +343,13 @@ export class ServerRuntime {
                   await completePlanningProcess(metadata, result)
                   await process.acknowledge?.()
                 })
-              : Promise.reject(new Error(`Unknown recovered agent mode: ${metadata.kind}`))
+              : metadata.kind === "task-check" || metadata.kind === "task-review"
+                ? // A spec check or a reviewer run from before a restart: its
+                  // caller is gone, so the result is dropped; the user can check again.
+                  process.completion.then(async () => {
+                    await process.acknowledge?.()
+                  })
+                : Promise.reject(new Error(`Unknown recovered agent mode: ${metadata.kind}`))
       this.trackFinalizer(completion)
     })
   }
@@ -611,6 +634,7 @@ export class ServerRuntime {
     this.dictation?.dispose()
     this.chat?.dispose()
     this.stopTaskReviews?.()
+    this.stopAutoSpecChecks?.()
     this.activityMonitor?.dispose()
     this.notifications.dispose()
     this.activityRegistry.dispose()

@@ -1699,5 +1699,20 @@
   "Sign in": "登录",
   "Install": "安装",
   "Official install commands (Install runs the first):": "官方安装命令（“安装”运行第一条）：",
-  "Could not check agent sign-in:": "无法检查智能体的登录状态："
+  "Could not check agent sign-in:": "无法检查智能体的登录状态：",
+  "The agent that did the work": "完成工作的代理",
+  "Another agent": "另一个代理",
+  "When an agent started on a task ends its turn as Done, the task waits for this review. The agent that did the work is asked to check its work against the item; another agent reads the item, the diff and the summary. Either approves or sends the work back with a note, and you can always overrule it in the review. With no one, the task stays as it is.": "当在任务上启动的代理以“完成”结束其回合时，任务会等待此审查。完成工作的代理会被要求对照该条目检查自己的工作；另一个代理会阅读该条目、差异和摘要。两者都可以批准，或附上备注退回工作，你始终可以在审查中推翻其决定。如果不选任何一方，任务保持原样。",
+  "Reviewer agent": "审查代理",
+  "The agent that reviews, in a one-shot run in the checkout of the work.": "负责审查的代理，在工作所在的检出目录中以单次运行执行。",
+  "Your default agent": "你的默认代理",
+  "Spec check": "规格检查",
+  "How strictly a one-shot run of your default agent judges whether a TODO item can be handed to an autonomous agent: its goal, done check, scope and inputs.": "你的默认代理的单次运行在判断 TODO 条目能否交给自主代理时有多严格：看其目标、完成检查、范围和输入。",
+  "Lenient": "宽松",
+  "Strict": "严格",
+  "Your own checklist lines": "你自己的检查清单行",
+  "Added to the spec check's checklist, one per line.": "添加到规格检查的检查清单中，每行一条。",
+  "Check TODO items automatically": "自动检查 TODO 条目",
+  "Check planned TODO items of every project in the background when their text has no verdict yet. Off, an item is checked when you open it or click Check.": "当文本还没有结论时，在后台检查每个项目中已计划的 TODO 条目。关闭后，条目在你打开它或点击检查时才会被检查。",
+  "Check these projects automatically": "自动检查这些项目"
 }

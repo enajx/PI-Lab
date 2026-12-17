@@ -1699,5 +1699,20 @@
   "Sign in": "サインイン",
   "Install": "インストール",
   "Official install commands (Install runs the first):": "公式のインストールコマンド（インストールは最初のものを実行します）:",
-  "Could not check agent sign-in:": "エージェントのサインインを確認できませんでした:"
+  "Could not check agent sign-in:": "エージェントのサインインを確認できませんでした:",
+  "The agent that did the work": "作業を行ったエージェント",
+  "Another agent": "別のエージェント",
+  "When an agent started on a task ends its turn as Done, the task waits for this review. The agent that did the work is asked to check its work against the item; another agent reads the item, the diff and the summary. Either approves or sends the work back with a note, and you can always overrule it in the review. With no one, the task stays as it is.": "タスクで開始したエージェントがターンを「完了」で終えると、タスクはこのレビューを待ちます。作業を行ったエージェントは、項目に照らして自分の作業を確認するよう求められ、別のエージェントは項目、差分、要約を読みます。どちらも承認するか、メモを付けて差し戻します。レビューではいつでもその判断を覆せます。誰も選ばない場合、タスクはそのままです。",
+  "Reviewer agent": "レビュー担当エージェント",
+  "The agent that reviews, in a one-shot run in the checkout of the work.": "作業のチェックアウトで一回限りの実行としてレビューするエージェントです。",
+  "Your default agent": "既定のエージェント",
+  "Spec check": "仕様チェック",
+  "How strictly a one-shot run of your default agent judges whether a TODO item can be handed to an autonomous agent: its goal, done check, scope and inputs.": "既定のエージェントの一回限りの実行が、TODO 項目を自律エージェントに任せられるかをどれだけ厳しく判断するかです。目標、完了の確認、範囲、入力を見ます。",
+  "Lenient": "寛容",
+  "Strict": "厳格",
+  "Your own checklist lines": "独自のチェックリスト行",
+  "Added to the spec check's checklist, one per line.": "仕様チェックのチェックリストに追加されます。1 行に 1 項目です。",
+  "Check TODO items automatically": "TODO 項目を自動でチェック",
+  "Check planned TODO items of every project in the background when their text has no verdict yet. Off, an item is checked when you open it or click Check.": "すべてのプロジェクトの計画済み TODO 項目について、テキストにまだ判定がない場合にバックグラウンドでチェックします。オフの場合、項目は開いたとき、またはチェックをクリックしたときにチェックされます。",
+  "Check these projects automatically": "これらのプロジェクトを自動でチェック"
 }

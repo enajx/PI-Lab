@@ -34,6 +34,7 @@ import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
+import { SpecCheckMark, type TaskCheck } from "./SpecCheck"
 import {
   blockedTaskKeys,
   PRIORITY_COLOR,
@@ -80,6 +81,8 @@ export interface TaskRecord {
   /** Key of the task this one is a sub-task of, or null for a top-level task. */
   parentKey: string | null
   source: { start: number; end: number; line: number }
+  /** The kept spec check verdict for the task's current text (`science.tasks.list`), or null. */
+  check?: TaskCheck | null
 }
 
 /** A resource of a task: a web link or a path, from a `#resource/` tag or a "Resources:" list. */
@@ -204,6 +207,8 @@ interface TasksWorkspaceProps {
     place: BuildPlace,
     choice: LaunchChoice,
   ) => Promise<void>
+  /** A card's Agent button in Autonomous mode: check the spec, then start in the background. */
+  onAutonomous: (task: TaskRecord, agentId: string) => Promise<void>
   /** Show a task's running agent session in Tasks. */
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
   /** Open the review of the agent's work on a task waiting for review. */
@@ -261,6 +266,7 @@ interface CardAgentState {
     place: BuildPlace,
     choice: LaunchChoice,
   ) => Promise<void>
+  onAutonomous: (task: TaskRecord, agentId: string) => Promise<void>
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
   onReview: (task: TaskRecord) => void
 }
@@ -367,6 +373,7 @@ export function TasksWorkspace({
   taskSessions,
   pullRequests,
   onAgent,
+  onAutonomous,
   onShowSession,
   onReview,
   toolbarEnd,
@@ -454,6 +461,7 @@ export function TasksWorkspace({
               taskSessions,
               pullRequests,
               onAgent,
+              onAutonomous,
               onShowSession,
               onReview,
             }}
@@ -1486,6 +1494,7 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
           defaultAgentId={state.defaultAgentId}
           busy={state.busy}
           onStart={(agentId, place, choice) => state.onAgent(task, agentId, place, choice)}
+          onAutonomous={(agentId) => state.onAutonomous(task, agentId)}
           onError={reportTaskActionFailure}
         />
       </div>
@@ -1530,6 +1539,7 @@ function TaskBadges({ task }: { task: TaskRecord }) {
           {t("Blocked")}
         </span>
       ) : null}
+      {task.status === "done" ? null : <SpecCheckMark check={task.check ?? null} />}
       {task.status === "review" ? (
         <span
           data-testid="task-review-badge"

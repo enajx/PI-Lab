@@ -23,6 +23,7 @@ import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language
 import { KEEPS_ESCAPE, OPEN_OVERLAY } from "../../../../../shortcuts/keyGuards"
 import { useTRPC } from "../../../../../trpc/react"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
+import { type SpecAnswer, SpecCheckSection } from "./SpecCheck"
 import { Artifacts, LinkedTasks, Resources } from "./TaskStructure"
 import type { AgentChoice, TaskDraft, TaskRecord, TaskSource, TaskStatus } from "./TasksWorkspace"
 import { Activity, SubTasks } from "./TodoSections"
@@ -101,6 +102,16 @@ interface TodoViewProps {
     place: BuildPlace,
     choice: LaunchChoice,
   ) => Promise<void>
+  /** Start an agent on the task autonomously: spec check first, then in the background. */
+  onAutonomous: (task: TaskRecord, agentId: string) => Promise<void>
+  /** Run the spec check of the task (`force`: also when a verdict is kept). */
+  onCheck: (task: TaskRecord, force: boolean) => void
+  /** Whether a spec check of the task runs now. */
+  checking: boolean
+  /** Whether an autonomous agent waits for the task's check to pass. */
+  pendingAutonomous: boolean
+  /** Add the answers to the check's questions to the details, then check again. */
+  onAnswer: (task: TaskRecord, answers: SpecAnswer[]) => Promise<void>
   /** The task's sub-tasks, in file order (none for a sub-task). */
   subTasks: TaskRecord[]
   /** The parent of a sub-task, or null. */
@@ -142,6 +153,11 @@ export function TodoView({
   fileTasks,
   onBuild,
   onAgent,
+  onAutonomous,
+  onCheck,
+  checking,
+  pendingAutonomous,
+  onAnswer,
   onReview,
   subTasks,
   parent,
@@ -161,6 +177,17 @@ export function TodoView({
     setFailure(cause instanceof Error ? cause.message : String(cause))
   }
   const shownError = error ?? failure
+  // Opening an item that has no verdict for its text checks it (not done items), once
+  // per text: the list can still show no verdict for a moment after the check ends.
+  const needsCheck = task.status !== "done" && task.check === null && !checking
+  const autoChecked = useRef<string | null>(null)
+  const checkedText = JSON.stringify([task.projectId, task.relPath, task.title, task.details])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: checked once per opened text.
+  useEffect(() => {
+    if (!needsCheck || autoChecked.current === checkedText) return
+    autoChecked.current = checkedText
+    onCheck(task, false)
+  }, [checkedText, needsCheck])
   return (
     <ReportFailure.Provider value={report}>
       <div data-testid="todo-view" className="@container flex min-h-0 flex-1 flex-col">
@@ -197,6 +224,7 @@ export function TodoView({
               defaultAgentId={defaultAgentId}
               busy={busy}
               onStart={(agentId, place, choice) => onAgent(task, agentId, place, choice)}
+              onAutonomous={(agentId) => onAutonomous(task, agentId)}
               onError={report}
             />
             <AgentMenu
@@ -211,6 +239,7 @@ export function TodoView({
               defaultAgentId={defaultAgentId}
               busy={busy}
               onStart={(agentId, place, choice) => onBuild(task, agentId, place, choice)}
+              onAutonomous={null}
               onError={report}
             />
             <Button
@@ -259,6 +288,15 @@ export function TodoView({
           <main className="min-w-0 px-5 py-4 @2xl:flex-1 @2xl:overflow-auto @2xl:px-8 @2xl:py-6">
             <TitleField task={task} onSave={(title) => onUpdate(task, { title })} />
             <DescriptionField task={task} onSave={(details) => onUpdate(task, { details })} />
+            {task.status === "done" ? null : (
+              <SpecCheckSection
+                check={task.check ?? null}
+                checking={checking}
+                pending={pendingAutonomous}
+                onCheck={() => onCheck(task, true)}
+                onAnswer={(answers) => onAnswer(task, answers).catch(report)}
+              />
+            )}
             <Resources
               task={task}
               report={report}

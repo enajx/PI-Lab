@@ -61,6 +61,11 @@ interface AgentMenuProps {
   defaultAgentId: string
   busy: boolean
   onStart: (agentId: string, place: BuildPlace, choice: LaunchChoice) => Promise<void>
+  /**
+   * Start the agent autonomously (spec check first, then a new git worktree in
+   * the background), offered next to Supervised; null for a menu without it.
+   */
+  onAutonomous: ((agentId: string) => Promise<void>) | null
   /** Shows a failed start's message. */
   onError: (cause: unknown) => void
 }
@@ -69,7 +74,10 @@ interface AgentMenuProps {
  * A button that opens a small menu: choose an agent, its model and reasoning
  * effort for this launch (for agents that take them; empty keeps Settings, and
  * the last choice per agent is remembered on this computer), and where it works
- * (the main checkout or a new git worktree), then Start. Used by Build and Agent in
+ * (the main checkout or a new git worktree), then Start. With `onAutonomous`,
+ * the menu also offers Supervised (the session shows) or Autonomous (the agent
+ * works in a new git worktree in the background, with its Settings model and
+ * effort, so the model and effort choices are hidden). Used by Build and Agent in
  * the TODO view and by the Agent button on a card. The menu is drawn over
  * everything at the button's place (a narrow panel would cut it off),
  * right-aligned to the button and kept inside the window.
@@ -84,6 +92,7 @@ export function AgentMenu({
   defaultAgentId,
   busy,
   onStart,
+  onAutonomous,
   onError,
 }: AgentMenuProps) {
   const t = useTranslate()
@@ -92,6 +101,7 @@ export function AgentMenu({
   const [place, setPlace] = useState<BuildPlace>("main")
   // Model and effort per agent while the menu is open, seeded from the remembered ones.
   const [choices, setChoices] = useState<Record<string, LaunchChoice>>({})
+  const [autonomous, setAutonomous] = useState(false)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
   usePopupDismiss(open, [rootRef, menuRef], () => setOpen(false))
@@ -168,7 +178,32 @@ export function AgentMenu({
                   ))}
                 </select>
               </label>
-              {takesModelAndEffort(agentId) ? (
+              {onAutonomous ? (
+                <fieldset className="flex flex-col gap-1.5 text-xs">
+                  <legend className="mb-1.5 font-medium">{t("How the agent works")}</legend>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name={`todo-${label}-mode`}
+                      aria-label={t("Supervised")}
+                      checked={!autonomous}
+                      onChange={() => setAutonomous(false)}
+                    />
+                    {t("Supervised")}
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name={`todo-${label}-mode`}
+                      aria-label={t("Autonomous")}
+                      checked={autonomous}
+                      onChange={() => setAutonomous(true)}
+                    />
+                    {t("Autonomous")}
+                  </label>
+                </fieldset>
+              ) : null}
+              {!autonomous && takesModelAndEffort(agentId) ? (
                 <>
                   <label className="flex flex-col gap-1.5 text-xs">
                     <span className="font-medium">{t("Model")}</span>
@@ -198,25 +233,39 @@ export function AgentMenu({
                   </label>
                 </>
               ) : null}
-              <fieldset className="flex flex-col gap-1.5 text-xs">
-                <legend className="mb-1.5 font-medium">{t("Where the agent works")}</legend>
-                {places.map((choice) => (
-                  <label key={choice.value} className="flex items-center gap-2">
-                    <input
-                      type="radio"
-                      name={`todo-${label}-place`}
-                      aria-label={choice.label}
-                      checked={place === choice.value}
-                      onChange={() => setPlace(choice.value)}
-                    />
-                    {choice.label}
-                  </label>
-                ))}
-              </fieldset>
+              {autonomous ? (
+                <p className="text-muted-foreground text-xs">
+                  {t(
+                    "The item's spec is checked first. Then the agent works in a new git worktree in the background; you hear back through Review.",
+                  )}
+                </p>
+              ) : (
+                <fieldset className="flex flex-col gap-1.5 text-xs">
+                  <legend className="mb-1.5 font-medium">{t("Where the agent works")}</legend>
+                  {places.map((choice) => (
+                    <label key={choice.value} className="flex items-center gap-2">
+                      <input
+                        type="radio"
+                        name={`todo-${label}-place`}
+                        aria-label={choice.label}
+                        checked={place === choice.value}
+                        onChange={() => setPlace(choice.value)}
+                      />
+                      {choice.label}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
               <Button
                 size="sm"
                 disabled={busy || !agentId}
                 onClick={() => {
+                  if (autonomous && onAutonomous) {
+                    void onAutonomous(agentId)
+                      .then(() => setOpen(false))
+                      .catch(onError)
+                    return
+                  }
                   const launch = takesModelAndEffort(agentId) ? choice : NO_CHOICE
                   void onStart(agentId, place, launch)
                     .then(() => {

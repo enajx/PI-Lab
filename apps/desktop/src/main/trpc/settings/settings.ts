@@ -21,6 +21,7 @@ import {
   ANALYSIS_FORMATS,
   PROJECT_CARD_BUTTONS,
   REVIEW_APPROVERS,
+  SPEC_CHECK_STRICTNESS,
 } from "@pi-lab/local-db/editor-settings"
 import { AGENT_EFFORT_LEVELS, getProviderPreset } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
@@ -134,6 +135,23 @@ const editorPatch = z.object({
   reviewParts: z
     .strictObject({ summary: z.boolean(), code: z.boolean(), artefacts: z.boolean() })
     .optional(),
+  /** An agent id, or empty for the user's default agent. */
+  reviewerAgentId: z.string().trim().max(128).optional(),
+  specCheckStrictness: z.enum(SPEC_CHECK_STRICTNESS).optional(),
+  /** One checklist line each, no line breaks. */
+  specCheckChecklist: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(500)
+        .regex(/^[^\r\n]+$/),
+    )
+    .max(50)
+    .optional(),
+  specCheckAuto: z.boolean().optional(),
+  specCheckAutoProjects: z.array(z.string().min(1)).max(1000).optional(),
   overleafCloneLocation: z.enum(["ask", "project", "folder"]).optional(),
   overleafCloneFolder: z.string().trim().max(1024).optional(),
   researchDiaryFormat: z.enum(["md", "qmd", "myst"]).optional(),
