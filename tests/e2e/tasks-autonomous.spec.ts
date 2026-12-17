@@ -231,10 +231,22 @@ test("The agent that did the work approves its own work when asked", async () =>
     await frame.hover()
     await frame.getByRole("button", { name: "Agent", exact: true }).click()
     await window.getByLabel("Autonomous").check()
+    // Autonomous takes the model and effort chosen in the menu, like Supervised.
+    await window.getByLabel("Model", { exact: true }).fill("test-model")
+    await window.getByLabel("Reasoning effort").selectOption("high")
     await window.getByRole("button", { name: "Start" }).click()
     await expect
       .poll(async () => readFile(todo, "utf8"), { timeout: 30_000 })
       .toMatch(/#status\/wip #owner\/claude-code/)
+    await expect
+      .poll(
+        async () =>
+          (await execFileAsync("ps", ["-ax", "-o", "command"])).stdout
+            .split("\n")
+            .find((line) => line.includes(chatStandIn)) ?? "",
+        { timeout: 30_000 },
+      )
+      .toMatch(/--model test-model .*--effort high/)
     await endTurn(dataDir)
     await expect
       .poll(async () => readFile(todo, "utf8"), { timeout: 60_000 })

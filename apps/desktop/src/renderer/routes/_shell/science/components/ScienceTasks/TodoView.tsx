@@ -103,7 +103,7 @@ interface TodoViewProps {
     choice: LaunchChoice,
   ) => Promise<void>
   /** Start an agent on the task autonomously: spec check first, then in the background. */
-  onAutonomous: (task: TaskRecord, agentId: string) => Promise<void>
+  onAutonomous: (task: TaskRecord, agentId: string, choice: LaunchChoice) => Promise<void>
   /** Run the spec check of the task (`force`: also when a verdict is kept). */
   onCheck: (task: TaskRecord, force: boolean) => void
   /** Whether a spec check of the task runs now. */
@@ -224,7 +224,7 @@ export function TodoView({
               defaultAgentId={defaultAgentId}
               busy={busy}
               onStart={(agentId, place, choice) => onAgent(task, agentId, place, choice)}
-              onAutonomous={(agentId) => onAutonomous(task, agentId)}
+              onAutonomous={(agentId, choice) => onAutonomous(task, agentId, choice)}
               onError={report}
             />
             <AgentMenu

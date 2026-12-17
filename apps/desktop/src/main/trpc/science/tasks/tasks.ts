@@ -156,6 +156,10 @@ export const tasksRouter = router({
         selector,
         /** The agent to start; null for the user's default agent (as the spec check uses). */
         agentId: z.string().min(1).nullable(),
+        /** Model for the working agent's launch (not the spec check); null keeps its Settings model. */
+        model: z.string().regex(/^\S+$/).max(200).nullable(),
+        /** Reasoning effort for the working agent's launch; null keeps its Settings effort. */
+        effort: z.string().min(1).nullable(),
       }),
     )
     .mutation(
@@ -164,6 +168,8 @@ export const tasksRouter = router({
           relPath: input.relPath,
           selector: input.selector,
           agentId: input.agentId,
+          model: input.model,
+          effort: input.effort,
         }),
     ),
 

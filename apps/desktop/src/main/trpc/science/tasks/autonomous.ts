@@ -28,14 +28,22 @@ export function autonomousPrompt(task: ScienceTask, todoPath: string): string {
  * Autonomous start of an agent on a TODO item: check the item's spec first (a
  * kept verdict for the same text counts); when it is not ready, start nothing
  * and return the check. When it is, mark the task WIP, assign it to the
- * agent and remove its `#review/` tag (as Build does), then start the agent in a new git worktree with the task recorded.
+ * agent and remove its `#review/` tag (as Build does), then start the agent in a new git worktree with the task recorded,
+ * with the chosen model and effort (the spec check keeps the default agent's settings).
  * When the start fails, the task's status, owner and `#review/` tag are put
  * back and the error is thrown.
  */
 export async function startAutonomous(
   ctx: AppContext,
   project: Project,
-  input: { relPath: string; selector: TaskSelector; agentId: string | null },
+  input: {
+    relPath: string
+    selector: TaskSelector
+    agentId: string | null
+    /** Model and effort for the working agent's launch; null keeps its Settings value. */
+    model: string | null
+    effort: string | null
+  },
 ): Promise<AutonomousStart> {
   const todoPath = join(project.repoPath, input.relPath)
   const content = await readFile(todoPath, "utf8")
@@ -62,6 +70,8 @@ export async function startAutonomous(
     origin: "project",
     workspaceMode: "worktree",
     prompt: autonomousPrompt(marked.task, todoPath),
+    ...(input.model ? { model: input.model } : {}),
+    ...(input.effort ? { effort: input.effort } : {}),
     task: { relPath: input.relPath, id },
   }).catch(async (startError: unknown) => {
     const message = startError instanceof Error ? startError.message : String(startError)

@@ -136,6 +136,8 @@ function QuickAddTodoDialog({ initialProjectId }: { initialProjectId: string }) 
       selector: { id: taskId },
       // The user's default agent, as the spec check uses.
       agentId: null,
+      model: null,
+      effort: null,
     })
     await refresh()
     if (result.started) {

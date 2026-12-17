@@ -62,6 +62,12 @@ import { type RunningAgent, updateAutoLinks } from "./workedOn"
 /** Id of the open task's tab in the Tasks right panel. */
 const TODO_TAB_ID = "todo"
 
+/** An autonomous start waiting for its item's check: the agent, with its model and effort. */
+interface PendingAutonomous {
+  agentId: string
+  choice: LaunchChoice
+}
+
 /** A task's name for its running spec check and its waiting autonomous start. */
 function checkKeyOf(task: TaskRecord): string {
   return `${task.projectId}\u0000${task.relPath}\u0000${task.title}`
@@ -778,8 +784,10 @@ export function ScienceTasks({
 
   /** Tasks whose spec check runs now (see {@link checkKeyOf}). */
   const [checkingKeys, setCheckingKeys] = useState<ReadonlySet<string>>(new Set())
-  /** Tasks whose autonomous agent waits for the check to pass: the agent to start. */
-  const [pendingAutonomous, setPendingAutonomous] = useState<ReadonlyMap<string, string>>(new Map())
+  /** Tasks whose autonomous agent waits for the check to pass: the agent to start, with its model and effort. */
+  const [pendingAutonomous, setPendingAutonomous] = useState<
+    ReadonlyMap<string, PendingAutonomous>
+  >(new Map())
   const checkSpecMutation = useMutation(trpc.science.tasks.checkSpec.mutationOptions())
   const startAutonomousMutation = useMutation(trpc.science.tasks.startAutonomous.mutationOptions())
   const whileChecking = async <T,>(task: TaskRecord, run: () => Promise<T>): Promise<T> => {
@@ -815,7 +823,7 @@ export function ScienceTasks({
    * its TODO view opens with the check's questions, and the agent starts once
    * the answers pass the check.
    */
-  const autonomous = async (task: TaskRecord, agentId: string) => {
+  const autonomous = async (task: TaskRecord, agentId: string, choice: LaunchChoice) => {
     const key = checkKeyOf(task)
     const result = await whileChecking(task, () =>
       startAutonomousMutation.mutateAsync({
@@ -823,6 +831,8 @@ export function ScienceTasks({
         relPath: task.relPath,
         selector: selectorFor(task),
         agentId,
+        model: choice.model,
+        effort: choice.effort,
       }),
     )
     await refresh()
@@ -835,7 +845,7 @@ export function ScienceTasks({
       })
       return
     }
-    setPendingAutonomous((current) => new Map(current).set(key, agentId))
+    setPendingAutonomous((current) => new Map(current).set(key, { agentId, choice }))
     openTodo(locatorOf(task))
   }
 
@@ -861,7 +871,7 @@ export function ScienceTasks({
   // A waiting autonomous agent starts once its item's check passes, however it passed
   // (answers, an edit and Check again, or an automatic check).
   useEffect(() => {
-    for (const [key, agentId] of pendingAutonomous) {
+    for (const [key, waiting] of pendingAutonomous) {
       const ready = tasks.find(
         (candidate) => checkKeyOf(candidate) === key && candidate.check?.state === "ready",
       )
@@ -871,7 +881,7 @@ export function ScienceTasks({
         next.delete(key)
         return next
       })
-      void autonomous(ready, agentId).catch((cause: unknown) =>
+      void autonomous(ready, waiting.agentId, waiting.choice).catch((cause: unknown) =>
         setShortcutError(cause instanceof Error ? cause.message : String(cause)),
       )
     }

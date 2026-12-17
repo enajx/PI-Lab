@@ -1125,6 +1125,8 @@ test("Autonomous in the Agent menu waits for the answers when the item needs inp
   const view = await openTask()
   fireEvent.click(within(view).getByRole("button", { name: "Agent" }))
   fireEvent.click(screen.getByLabelText("Autonomous"))
+  fireEvent.change(screen.getByLabelText("Model"), { target: { value: "opus-test" } })
+  fireEvent.change(screen.getByLabelText("Reasoning effort"), { target: { value: "high" } })
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
   await waitFor(() => expect(starts).toHaveLength(1))
   expect(starts[0]).toEqual({
@@ -1132,6 +1134,8 @@ test("Autonomous in the Agent menu waits for the answers when the item needs inp
     relPath: "TODO.md",
     selector: { id: "t1" },
     agentId: "claude-code",
+    model: "opus-test",
+    effort: "high",
   })
   const spec = within(view).getByTestId("todo-spec-check")
   await waitFor(() =>
@@ -1142,6 +1146,13 @@ test("Autonomous in the Agent menu waits for the answers when the item needs inp
   })
   fireEvent.click(within(spec).getByRole("button", { name: "Add answers and check again" }))
   await waitFor(() => expect(starts).toHaveLength(2))
+  // The waiting start keeps the chosen model and effort.
+  expect(starts[1]).toMatchObject({ model: "opus-test", effort: "high" })
+  expect(
+    JSON.parse(window.localStorage.getItem("pi-lab.tasks.agentLaunchChoices") ?? "{}"),
+  ).toEqual({
+    "claude-code": { model: "opus-test", effort: "high" },
+  })
 })
 
 test("an opened item is checked once for its text, also while the list still shows no verdict", async () => {

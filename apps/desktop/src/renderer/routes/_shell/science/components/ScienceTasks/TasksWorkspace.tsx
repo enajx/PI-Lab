@@ -221,7 +221,7 @@ interface TasksWorkspaceProps {
     choice: LaunchChoice,
   ) => Promise<void>
   /** A card's Agent button in Autonomous mode: check the spec, then start in the background. */
-  onAutonomous: (task: TaskRecord, agentId: string) => Promise<void>
+  onAutonomous: (task: TaskRecord, agentId: string, choice: LaunchChoice) => Promise<void>
   /** Show a task's running agent session in Tasks. */
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
   /** Open the review of the agent's work on a task waiting for review. */
@@ -318,7 +318,7 @@ interface CardAgentState {
     place: BuildPlace,
     choice: LaunchChoice,
   ) => Promise<void>
-  onAutonomous: (task: TaskRecord, agentId: string) => Promise<void>
+  onAutonomous: (task: TaskRecord, agentId: string, choice: LaunchChoice) => Promise<void>
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
   onReview: (task: TaskRecord) => void
   runningAgents: RunningAgent[]
@@ -2110,7 +2110,7 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
         defaultAgentId={state.defaultAgentId}
         busy={state.busy}
         onStart={(agentId, place, choice) => state.onAgent(task, agentId, place, choice)}
-        onAutonomous={(agentId) => state.onAutonomous(task, agentId)}
+        onAutonomous={(agentId, choice) => state.onAutonomous(task, agentId, choice)}
         onError={reportTaskActionFailure}
       />
     </div>
