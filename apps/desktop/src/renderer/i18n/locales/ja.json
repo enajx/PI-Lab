@@ -1757,5 +1757,6 @@
   "Hide {project} lane": "{project} のレーンを非表示",
   "Fold or unfold this project's lane": "このプロジェクトのレーンを折りたたむ、または開く",
   "Hide this lane; Display shows it again": "このレーンを非表示にします。表示設定から再表示できます",
-  "No lanes to show": "表示するレーンがありません"
+  "No lanes to show": "表示するレーンがありません",
+  "Split by state": "状態で分割"
 }

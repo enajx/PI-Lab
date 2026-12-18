@@ -325,6 +325,14 @@ describe("settings.updateEditor", () => {
     ).rejects.toThrow()
   })
 
+  it("saves Split by state of the Tasks board by headings", async () => {
+    expect((await harness.caller.settings.get()).editor.taskSplitByState).toBeUndefined()
+    await harness.caller.settings.updateEditor({ taskSplitByState: true })
+    expect((await harness.caller.settings.get()).editor.taskSplitByState).toBe(true)
+    await harness.caller.settings.updateEditor({ taskSplitByState: false })
+    expect((await harness.caller.settings.get()).editor.taskSplitByState).toBe(false)
+  })
+
   it("saves the Tasks swimlanes of the board by status", async () => {
     expect((await harness.caller.settings.get()).editor.taskSwimlanes).toBeUndefined()
     const swimlanes = {

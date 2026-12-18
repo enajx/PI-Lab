@@ -125,6 +125,8 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     displaySaving: false,
     swimlanes: DEFAULT_TASK_SWIMLANES,
     onSwimlanesChange: vi.fn(),
+    splitByState: false,
+    onSplitByStateChange: vi.fn(),
     runningAgents: [],
     autoLinks: new Map(),
     onLinkAgent: vi.fn(async () => {}),
@@ -941,5 +943,145 @@ describe("Swimlanes on the board by status", () => {
       kind: "status",
       status: "done",
     })
+  })
+})
+
+describe("Split by state on the board by headings", () => {
+  const later = { key: "heading:80", label: "Later", path: ["TODO", "Later"] }
+  const planned = task({ key: "planned", title: "Write parser", status: "planned" })
+  const backlog = task({ key: "backlog", title: "Old idea", status: "backlog" })
+  const wip = task({ key: "wip", title: "Tune tokenizer", status: "wip" })
+  const review = task({ key: "review", title: "Check grammar", status: "review" })
+  const done = task({ key: "done", title: "Set up repo", status: "done" })
+  const laterTask = task({
+    key: "later",
+    title: "Write docs",
+    status: "planned",
+    heading: later,
+    boardHeadingKey: later.key,
+  })
+  const tasks = [planned, backlog, wip, review, done, laterTask]
+  const column = (title: string) => screen.getByRole("region", { name: title })
+  const part = (title: string, name: string) => within(column(title)).getByRole("group", { name })
+
+  /** The board by headings of Alpha, with done tasks shown. */
+  function splitBoard(overrides: Partial<ComponentProps<typeof TasksWorkspace>>) {
+    const rendered = renderWorkspace({ tasks, projectId: "p1", splitByState: true, ...overrides })
+    fireEvent.click(screen.getByRole("button", { name: "Show done" }))
+    return rendered
+  }
+
+  /** Drag the card of the task with this key onto a part. */
+  function drop(key: string, target: HTMLElement) {
+    fireEvent.dragStart(
+      within(screen.getByTestId(`task-card-frame-${key}`)).getByTestId("task-card"),
+    )
+    fireEvent.dragOver(target)
+    fireEvent.drop(target)
+  }
+
+  test("Display has the switch only with the board by headings; off is today's board", () => {
+    const onSplitByStateChange = vi.fn()
+    renderWorkspace({ tasks, projectId: "p1", onSplitByStateChange })
+    openDisplay()
+    fireEvent.click(screen.getByRole("checkbox", { name: "Split by state" }))
+    expect(onSplitByStateChange).toHaveBeenLastCalledWith(true)
+    // Off: one column per heading, no parts.
+    expect(screen.queryByRole("region", { name: "TODO / Implementation" })).toBeNull()
+    expect(screen.getByRole("group", { name: "TODO / Implementation" })).toBeTruthy()
+    // The board by status and the list have no switch.
+    fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
+    expect(screen.queryByRole("checkbox", { name: "Split by state" })).toBeNull()
+  })
+
+  test("each heading column has To do, In progress and Done parts and a header with its count", () => {
+    splitBoard({})
+    expect(
+      within(column("TODO / Implementation")).getByText("TODO / Implementation (5)"),
+    ).toBeTruthy()
+    expect(within(column("TODO / Later")).getByText("TODO / Later (1)")).toBeTruthy()
+    const todo = part("TODO / Implementation", "Todo")
+    expect(within(todo).getByText("Write parser")).toBeTruthy()
+    expect(within(todo).getByText("Old idea")).toBeTruthy()
+    const progress = part("TODO / Implementation", "In Progress")
+    expect(within(progress).getByText("Tune tokenizer")).toBeTruthy()
+    // Waiting for review counts as in progress.
+    expect(within(progress).getByText("Check grammar")).toBeTruthy()
+    expect(within(part("TODO / Implementation", "Done")).getByText("Set up repo")).toBeTruthy()
+    expect(within(part("TODO / Later", "Todo")).getByText("Write docs")).toBeTruthy()
+    // The column hides from its header, as on today's board.
+    expect(
+      within(column("TODO / Implementation")).getByRole("button", {
+        name: "Hide TODO / Implementation column",
+      }),
+    ).toBeTruthy()
+  })
+
+  test("a drop on a part sets the state; on another heading's part it also moves the task there", () => {
+    const onMove = vi.fn(async () => {})
+    splitBoard({ onMove })
+    // Same heading, another part: the state only.
+    drop("planned", part("TODO / Implementation", "Done"))
+    expect(onMove).toHaveBeenLastCalledWith(planned, { kind: "status", status: "done" })
+    // A Done task back to In progress is WIP, as on the board by status.
+    drop("done", part("TODO / Implementation", "In Progress"))
+    expect(onMove).toHaveBeenLastCalledWith(done, { kind: "status", status: "wip" })
+    // Another heading, another state: both.
+    drop("wip", part("TODO / Later", "Done"))
+    expect(onMove).toHaveBeenLastCalledWith(wip, {
+      kind: "heading",
+      headingKey: "heading:80",
+      status: "done",
+    })
+    // Another heading, the same state: the heading only.
+    drop("review", part("TODO / Later", "In Progress"))
+    expect(onMove).toHaveBeenLastCalledWith(review, { kind: "heading", headingKey: "heading:80" })
+    // Its own part: nothing changes.
+    onMove.mockClear()
+    drop("review", part("TODO / Implementation", "In Progress"))
+    expect(onMove).not.toHaveBeenCalled()
+  })
+
+  test("Add task in To do writes a [ ] task and in In progress a [~] task under the heading; Done has none", async () => {
+    const onCreate = vi.fn(async () => {})
+    splitBoard({ onCreate })
+    const todo = part("TODO / Later", "Todo")
+    fireEvent.click(within(todo).getByTestId("task-add"))
+    const field = within(todo).getByRole("textbox", { name: "New task title" })
+    fireEvent.change(field, { target: { value: "Plot results" } })
+    fireEvent.keyDown(field, { key: "Enter" })
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledWith(
+        "p1",
+        "TODO.md",
+        expect.objectContaining({ title: "Plot results", status: "planned" }),
+        "heading:80",
+      ),
+    )
+    const progress = part("TODO / Later", "In Progress")
+    fireEvent.click(within(progress).getByTestId("task-add"))
+    const wipField = within(progress).getByRole("textbox", { name: "New task title" })
+    fireEvent.change(wipField, { target: { value: "Run sweep" } })
+    fireEvent.keyDown(wipField, { key: "Enter" })
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenLastCalledWith(
+        "p1",
+        "TODO.md",
+        expect.objectContaining({ title: "Run sweep", status: "wip" }),
+        "heading:80",
+      ),
+    )
+    expect(within(part("TODO / Later", "Done")).queryByTestId("task-add")).toBeNull()
+  })
+
+  test("with All projects every project's board is split", () => {
+    splitBoard({ projectId: "" })
+    const boards = screen.getAllByTestId("tasks-heading-project")
+    expect(
+      within(boards[0] as HTMLElement).getByRole("region", { name: "TODO / Implementation" }),
+    ).toBeTruthy()
+    expect(
+      within(boards[1] as HTMLElement).getByRole("region", { name: "TODO / Experiments" }),
+    ).toBeTruthy()
   })
 })

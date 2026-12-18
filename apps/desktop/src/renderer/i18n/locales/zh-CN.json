@@ -1757,5 +1757,6 @@
   "Hide {project} lane": "隐藏 {project} 泳道",
   "Fold or unfold this project's lane": "折叠或展开此项目的泳道",
   "Hide this lane; Display shows it again": "隐藏此泳道；可在显示设置中再次显示",
-  "No lanes to show": "没有可显示的泳道"
+  "No lanes to show": "没有可显示的泳道",
+  "Split by state": "按状态拆分"
 }

@@ -656,6 +656,28 @@ describe("sub-tasks and drag moves", () => {
     )
   })
 
+  test("a move to a heading can set the task's state in the same write", async () => {
+    const { root, project } = await fixture("Alpha")
+    const path = join(root, "TODO.md")
+    await writeFile(path, initial.join("\n"))
+    const listing = await listProjectTasks([project])
+    const source = listing.sources[0]
+    const headingB = source?.headings.find((heading) => heading.label === "B")
+    if (!source?.revision || !headingB) throw new Error("fixture listing missing")
+    const moved = await moveTask({
+      project,
+      relPath: "TODO.md",
+      expectedRevision: source.revision,
+      selector: { id: "two" },
+      destination: { mode: "heading", headingKey: headingB.key, status: "done" },
+    })
+    expect(moved.task.status).toBe("done")
+    expect(moved.task.heading?.label).toBe("B")
+    const text = await readFile(path, "utf8")
+    expect(text.slice(text.indexOf("## B"))).toMatch(/- \[x\] Two #id\/two/)
+    expect(text).toContain("  Two detail.")
+  })
+
   test("deleting a task deletes its details and sub-tasks with it", async () => {
     const { root, project } = await fixture("Alpha")
     const path = join(root, "TODO.md")

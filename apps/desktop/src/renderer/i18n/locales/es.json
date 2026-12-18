@@ -1757,5 +1757,6 @@
   "Hide {project} lane": "Ocultar el carril {project}",
   "Fold or unfold this project's lane": "Plegar o desplegar el carril de este proyecto",
   "Hide this lane; Display shows it again": "Oculta este carril; Visualización lo vuelve a mostrar",
-  "No lanes to show": "No hay carriles que mostrar"
+  "No lanes to show": "No hay carriles que mostrar",
+  "Split by state": "Dividir por estado"
 }

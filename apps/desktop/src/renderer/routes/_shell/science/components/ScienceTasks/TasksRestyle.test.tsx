@@ -156,6 +156,8 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     onDisplayFieldsChange: vi.fn(),
     displaySaving: false,
     swimlanes: DEFAULT_TASK_SWIMLANES,
+    splitByState: false,
+    onSplitByStateChange: vi.fn(),
     onSwimlanesChange: vi.fn(),
     runningAgents: [],
     autoLinks: new Map(),

@@ -211,6 +211,8 @@ export interface EditorSettings {
   taskDisplayFieldsByProject?: Record<string, TaskDisplayField[]>
   /** Swimlanes of the Tasks board by status with All projects; absent means `DEFAULT_TASK_SWIMLANES`. */
   taskSwimlanes?: TaskSwimlanes
+  /** Split by state of the Tasks board by headings: each heading column in To do, In progress and Done parts; absent means off. */
+  taskSplitByState?: boolean
 }
 
 /** How a task's resources are written in the TODO Markdown (see `taskResourceStyle`). */
