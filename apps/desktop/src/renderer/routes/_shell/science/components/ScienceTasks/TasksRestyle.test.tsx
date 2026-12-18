@@ -1,6 +1,7 @@
 import {
   DEFAULT_TASK_DISPLAY_FIELDS,
   DEFAULT_TASK_PRIORITY_FORMAT,
+  DEFAULT_TASK_SWIMLANES,
   shownTaskDisplayFields,
   type TaskDisplayField,
 } from "@pi-lab/local-db/editor-settings"
@@ -154,6 +155,8 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     displayFields: DEFAULT_TASK_DISPLAY_FIELDS,
     onDisplayFieldsChange: vi.fn(),
     displaySaving: false,
+    swimlanes: DEFAULT_TASK_SWIMLANES,
+    onSwimlanesChange: vi.fn(),
     runningAgents: [],
     autoLinks: new Map(),
     onLinkAgent: vi.fn(async () => {}),

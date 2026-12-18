@@ -1,6 +1,7 @@
 import {
   DEFAULT_TASK_DISPLAY_FIELDS,
   DEFAULT_TASK_PRIORITY_FORMAT,
+  DEFAULT_TASK_SWIMLANES,
 } from "@pi-lab/local-db/editor-settings"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ComponentProps } from "react"
@@ -122,6 +123,8 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     displayFields: DEFAULT_TASK_DISPLAY_FIELDS,
     onDisplayFieldsChange: vi.fn(),
     displaySaving: false,
+    swimlanes: DEFAULT_TASK_SWIMLANES,
+    onSwimlanesChange: vi.fn(),
     runningAgents: [],
     autoLinks: new Map(),
     onLinkAgent: vi.fn(async () => {}),
@@ -781,5 +784,162 @@ describe("TasksWorkspace", () => {
     await waitFor(() => expect(warn).toHaveBeenCalledWith("Task action failed:", failure))
     expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Keep this draft")
     warn.mockRestore()
+  })
+})
+
+describe("Swimlanes on the board by status", () => {
+  const on = { ...DEFAULT_TASK_SWIMLANES, on: true }
+  /** The board by status, from the default Kanban view. */
+  function statusBoard() {
+    openDisplay()
+    fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
+  }
+  const lane = (name: string) => screen.getByRole("region", { name: `${name} lane` })
+
+  test("Display has the toggle only with All projects and the board by status", () => {
+    const onSwimlanesChange = vi.fn()
+    const { rerender, props } = renderWorkspace({ onSwimlanesChange })
+    openDisplay()
+    // Board by headings: no toggle.
+    expect(screen.queryByRole("checkbox", { name: "Swimlanes by project" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Swimlanes by project" }))
+    expect(onSwimlanesChange).toHaveBeenLastCalledWith(on)
+    // Off: today's mixed board, no lanes.
+    expect(screen.queryByRole("region", { name: "Alpha lane" })).toBeNull()
+    // A chosen project: no toggle and no lanes, even when saved on.
+    rerender(<TasksWorkspace {...props} projectId="p1" swimlanes={on} />)
+    expect(screen.queryByRole("checkbox", { name: "Swimlanes by project" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Alpha lane" })).toBeNull()
+  })
+
+  test("one lane per project sharing the status columns; which projects get a lane", () => {
+    const onSwimlanesChange = vi.fn()
+    const { rerender, props } = renderWorkspace({ swimlanes: on, onSwimlanesChange })
+    statusBoard()
+    // Projects with tasks: Alpha and Beta, not Gamma.
+    expect(screen.getAllByTestId("task-swimlane").map((row) => row.dataset.projectId)).toEqual([
+      "p1",
+      "p2",
+    ])
+    expect(within(lane("Alpha")).getByTestId("swimlane-open-count").textContent).toBe("1 open")
+    expect(
+      within(within(lane("Alpha")).getByRole("group", { name: "Alpha Todo" })).getByText(
+        "Build parser",
+      ),
+    ).toBeTruthy()
+    expect(
+      within(within(lane("Beta")).getByRole("group", { name: "Beta In Progress" })).getByText(
+        "Run benchmark",
+      ),
+    ).toBeTruthy()
+    // The column headers are shared, once at the top.
+    const headers = screen.getByTestId("swimlane-column-headers")
+    expect(within(headers).getByText("Todo")).toBeTruthy()
+    expect(within(headers).getByText("Done")).toBeTruthy()
+    // The Board columns checkboxes apply to every lane.
+    rerender(
+      <TasksWorkspace
+        {...props}
+        swimlanes={on}
+        displayFields={DEFAULT_TASK_DISPLAY_FIELDS.filter((field) => field !== "columnDone")}
+      />,
+    )
+    expect(within(lane("Alpha")).queryByRole("group", { name: "Alpha Done" })).toBeNull()
+    expect(within(lane("Beta")).queryByRole("group", { name: "Beta Done" })).toBeNull()
+
+    // All projects: Gamma gets a lane that says it has no tasks.
+    const panel = screen.getByTestId("tasks-display-panel")
+    fireEvent.click(within(panel).getByRole("radio", { name: "All projects" }))
+    expect(onSwimlanesChange).toHaveBeenLastCalledWith({ ...on, projects: "all" })
+    rerender(<TasksWorkspace {...props} swimlanes={{ ...on, projects: "all" }} />)
+    expect(screen.getAllByTestId("task-swimlane")).toHaveLength(3)
+    expect(within(lane("Gamma")).getByText("No tasks")).toBeTruthy()
+
+    // Chosen projects: a checkbox per project.
+    rerender(
+      <TasksWorkspace {...props} swimlanes={{ ...on, projects: "chosen", chosen: ["p2"] }} />,
+    )
+    expect(screen.getAllByTestId("task-swimlane").map((row) => row.dataset.projectId)).toEqual([
+      "p2",
+    ])
+    const chosen = within(panel).getByRole("group", { name: "Projects in lanes" })
+    expect(
+      (within(chosen).getByRole("checkbox", { name: "Beta" }) as HTMLInputElement).checked,
+    ).toBe(true)
+    fireEvent.click(within(chosen).getByRole("checkbox", { name: "Gamma" }))
+    expect(onSwimlanesChange).toHaveBeenLastCalledWith({
+      ...on,
+      projects: "chosen",
+      chosen: ["p2", "p3"],
+    })
+  })
+
+  test("a lane hides from its header and shows again from Display; it folds to one line", () => {
+    const onSwimlanesChange = vi.fn()
+    const { rerender, props } = renderWorkspace({ swimlanes: on, onSwimlanesChange })
+    statusBoard()
+    fireEvent.click(within(lane("Alpha")).getByRole("button", { name: "Hide Alpha lane" }))
+    expect(onSwimlanesChange).toHaveBeenLastCalledWith({ ...on, hidden: ["p1"] })
+    rerender(<TasksWorkspace {...props} swimlanes={{ ...on, hidden: ["p1"] }} />)
+    expect(screen.queryByRole("region", { name: "Alpha lane" })).toBeNull()
+    const hidden = within(screen.getByTestId("tasks-display-panel")).getByRole("group", {
+      name: "Hidden lanes",
+    })
+    fireEvent.click(within(hidden).getByRole("button", { name: "Show Alpha lane" }))
+    expect(onSwimlanesChange).toHaveBeenLastCalledWith({ ...on, hidden: [] })
+
+    // Fold: a click on the header; a folded lane shows its header only.
+    rerender(<TasksWorkspace {...props} swimlanes={on} />)
+    const fold = within(lane("Beta")).getByRole("button", { name: /Beta/, expanded: true })
+    fireEvent.click(fold)
+    expect(onSwimlanesChange).toHaveBeenLastCalledWith({ ...on, folded: ["p2"] })
+    rerender(<TasksWorkspace {...props} swimlanes={{ ...on, folded: ["p2"] }} />)
+    expect(within(lane("Beta")).queryByRole("group", { name: "Beta In Progress" })).toBeNull()
+    expect(within(lane("Beta")).getByTestId("swimlane-open-count").textContent).toBe("1 open")
+    expect(within(lane("Beta")).getByRole("button", { name: /Beta/, expanded: false })).toBeTruthy()
+  })
+
+  test("Add task in a lane writes to that project's TODO file", async () => {
+    const onCreate = vi.fn(async () => {})
+    renderWorkspace({ swimlanes: on, onCreate })
+    statusBoard()
+    const column = within(lane("Beta")).getByRole("group", { name: "Beta In Progress" })
+    fireEvent.click(within(column).getByTestId("task-add"))
+    const field = within(column).getByRole("textbox", { name: "New task title" })
+    fireEvent.change(field, { target: { value: "Plot results" } })
+    fireEvent.keyDown(field, { key: "Enter" })
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledWith(
+        "p2",
+        "TODO.md",
+        expect.objectContaining({ title: "Plot results", status: "wip" }),
+        null,
+      ),
+    )
+    // Not the New task dialog.
+    expect(screen.queryByRole("dialog", { name: "New task" })).toBeNull()
+  })
+
+  test("a card moves only within its own lane", () => {
+    const onMove = vi.fn(async () => {})
+    renderWorkspace({ swimlanes: on, onMove })
+    statusBoard()
+    const card = within(lane("Beta")).getByTestId("task-card")
+    // Another project's lane refuses the drop.
+    const alphaDone = within(lane("Alpha")).getByRole("group", { name: "Alpha Done" })
+    fireEvent.dragStart(card)
+    fireEvent.dragOver(alphaDone)
+    fireEvent.drop(alphaDone)
+    expect(onMove).not.toHaveBeenCalled()
+    // Its own lane: the status changes as on the mixed board.
+    const betaDone = within(lane("Beta")).getByRole("group", { name: "Beta Done" })
+    fireEvent.dragStart(card)
+    fireEvent.dragOver(betaDone)
+    fireEvent.drop(betaDone)
+    expect(onMove).toHaveBeenCalledWith(expect.objectContaining({ key: "two" }), {
+      kind: "status",
+      status: "done",
+    })
   })
 })

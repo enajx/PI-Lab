@@ -1743,5 +1743,19 @@
   "With All projects, this changes the default for every project, as in Settings > Tasks.": "选择所有项目时，这会更改所有项目的默认设置，与“设置 > 任务”相同。",
   "This changes this project only. The default for every project is in Settings > Tasks.": "只更改此项目。所有项目的默认设置在“设置 > 任务”中。",
   "Updated just now": "刚刚更新",
-  "Sub-tasks done": "已完成的子任务"
+  "Sub-tasks done": "已完成的子任务",
+  "Swimlanes by project": "按项目分泳道",
+  "Lanes": "泳道",
+  "Projects with tasks": "有任务的项目",
+  "Chosen projects": "所选项目",
+  "Projects in lanes": "显示泳道的项目",
+  "Hidden lanes": "隐藏的泳道",
+  "Show {project} lane": "显示 {project} 泳道",
+  "{project} lane": "{project} 泳道",
+  "No tasks": "没有任务",
+  "{count} open": "{count} 个未完成",
+  "Hide {project} lane": "隐藏 {project} 泳道",
+  "Fold or unfold this project's lane": "折叠或展开此项目的泳道",
+  "Hide this lane; Display shows it again": "隐藏此泳道；可在显示设置中再次显示",
+  "No lanes to show": "没有可显示的泳道"
 }

@@ -97,3 +97,33 @@ export function shownTaskDisplayFields(
   if (saved.some(isTaskBoardColumn)) return saved
   return [...saved, "issue", ...TASK_BOARD_COLUMNS]
 }
+
+/**
+ * Which projects get a lane when the board by status has swimlanes: those with
+ * a shown task (after filters), every project, or the chosen ones.
+ */
+export const TASK_SWIMLANE_PROJECTS = ["withTasks", "all", "chosen"] as const
+
+export type TaskSwimlaneProjects = (typeof TASK_SWIMLANE_PROJECTS)[number]
+
+/**
+ * Swimlanes of the board by status with All projects (Display panel): one lane
+ * (row) per project. `chosen` is the project ids of "Chosen projects"; `hidden`
+ * the lanes hidden from their header; `folded` the lanes folded to one line.
+ */
+export interface TaskSwimlanes {
+  on: boolean
+  projects: TaskSwimlaneProjects
+  chosen: string[]
+  hidden: string[]
+  folded: string[]
+}
+
+/** Swimlanes for an install that never changed them (`taskSwimlanes` absent): off. */
+export const DEFAULT_TASK_SWIMLANES: TaskSwimlanes = {
+  on: false,
+  projects: "withTasks",
+  chosen: [],
+  hidden: [],
+  folded: [],
+}
