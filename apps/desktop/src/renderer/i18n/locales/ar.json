@@ -1757,5 +1757,6 @@
   "Hide {project} lane": "إخفاء مسار {project}",
   "Fold or unfold this project's lane": "طي مسار هذا المشروع أو فتحه",
   "Hide this lane; Display shows it again": "إخفاء هذا المسار؛ تعيد لوحة العرض إظهاره",
-  "No lanes to show": "لا توجد مسارات لعرضها"
+  "No lanes to show": "لا توجد مسارات لعرضها",
+  "Split by state": "تقسيم حسب الحالة"
 }

@@ -198,10 +198,17 @@ function SwimlaneOptions({ menu, disabled }: { menu: SwimlaneMenu; disabled: boo
   )
 }
 
+/** The Split by state option of the Display panel: the saved choice. */
+export interface SplitByStateMenu {
+  value: boolean
+  onChange: (value: boolean) => void
+}
+
 /**
  * The Display button of the Tasks header and its panel: Group by (`groupBy`),
  * the board's columns (board by status only, `columns`), the swimlanes (board by
- * status with All projects, `swimlanes`) and the fields shown on
+ * status with All projects, `swimlanes`), Split by state (board by headings,
+ * `splitByState`) and the fields shown on
  * rows and cards. With a project chosen the fields are
  * that project's own; with All projects they are the default of every project.
  */
@@ -209,6 +216,7 @@ export function DisplayMenu({
   groupBy,
   columns,
   swimlanes,
+  splitByState,
   shown,
   allProjects,
   saving,
@@ -219,6 +227,8 @@ export function DisplayMenu({
   columns: boolean
   /** The swimlane options, or null when the board can't have swimlanes. */
   swimlanes: SwimlaneMenu | null
+  /** The Split by state option, or null when the board by headings is not shown. */
+  splitByState: SplitByStateMenu | null
   shown: readonly TaskDisplayField[]
   allProjects: boolean
   /** A change is being saved: the toggles wait, so two quick clicks do not overwrite each other. */
@@ -262,6 +272,17 @@ export function DisplayMenu({
             </div>
           ) : null}
           {swimlanes ? <SwimlaneOptions menu={swimlanes} disabled={saving} /> : null}
+          {splitByState ? (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={splitByState.value}
+                disabled={saving}
+                onChange={() => splitByState.onChange(!splitByState.value)}
+              />
+              {t("Split by state")}
+            </label>
+          ) : null}
           <div className="flex flex-col gap-2">
             <span className="text-muted-foreground text-xs">{t("Shown on rows and cards")}</span>
             <DisplayFieldChips shown={shown} disabled={saving} onChange={onChange} />

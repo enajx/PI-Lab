@@ -204,6 +204,8 @@ const editorPatch = z.object({
   taskDisplayFieldsForProject: z
     .strictObject({ projectId: z.string().min(1), fields: taskDisplayFields.nullable() })
     .optional(),
+  /** Split by state of the Tasks board by headings (the Display panel). */
+  taskSplitByState: z.boolean().optional(),
   /** Swimlanes of the Tasks board by status with All projects (the Display panel). */
   taskSwimlanes: z
     .strictObject({

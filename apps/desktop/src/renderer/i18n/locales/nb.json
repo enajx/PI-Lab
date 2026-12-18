@@ -1757,5 +1757,6 @@
   "Hide {project} lane": "Skjul banen {project}",
   "Fold or unfold this project's lane": "Fold sammen eller ut banen til dette prosjektet",
   "Hide this lane; Display shows it again": "Skjul denne banen; Visning viser den igjen",
-  "No lanes to show": "Ingen baner å vise"
+  "No lanes to show": "Ingen baner å vise",
+  "Split by state": "Del etter tilstand"
 }

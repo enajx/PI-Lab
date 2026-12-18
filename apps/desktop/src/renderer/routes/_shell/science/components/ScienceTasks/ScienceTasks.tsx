@@ -332,6 +332,10 @@ export function ScienceTasks({
   // Swimlanes of the board by status with All projects: one choice for every project.
   const swimlanes = settings.data?.editor.taskSwimlanes ?? DEFAULT_TASK_SWIMLANES
   const changeSwimlanes = (taskSwimlanes: TaskSwimlanes) => updateEditor.mutate({ taskSwimlanes })
+  // Split by state of the board by headings: one choice for every project.
+  const splitByState = settings.data?.editor.taskSplitByState ?? false
+  const changeSplitByState = (taskSplitByState: boolean) =>
+    updateEditor.mutate({ taskSplitByState })
   const agentStatus = useAgentStatus().data
   const runningAgents: RunningAgent[] = useMemo(
     () =>
@@ -472,7 +476,7 @@ export function ScienceTasks({
         target.kind === "status"
           ? { mode: "status", status: target.status }
           : target.kind === "heading"
-            ? { mode: "heading", headingKey: target.headingKey }
+            ? { mode: "heading", headingKey: target.headingKey, status: target.status }
             : { mode: "place", anchor: selectorFor(target.anchor), position: target.position },
     })
   }
@@ -1245,6 +1249,8 @@ export function ScienceTasks({
                 displaySaving={updateEditor.isPending}
                 swimlanes={swimlanes}
                 onSwimlanesChange={changeSwimlanes}
+                splitByState={splitByState}
+                onSplitByStateChange={changeSplitByState}
                 runningAgents={runningAgents}
                 autoLinks={autoLinks}
                 onLinkAgent={linkAgent}

@@ -113,10 +113,10 @@ export interface TaskResource {
 /** Where a drop puts a task next to another: before or after it at its level, or under it. */
 export type DropPosition = "before" | "after" | "child"
 
-/** Where a dragged task goes. */
+/** Where a dragged task goes; a move to a heading may also set the status (Split by state). */
 export type TaskMoveTarget =
   | { kind: "status"; status: TaskStatus }
-  | { kind: "heading"; headingKey: string }
+  | { kind: "heading"; headingKey: string; status?: TaskStatus }
   | { kind: "place"; anchor: TaskRecord; position: DropPosition }
 
 export interface TaskSource {
@@ -249,6 +249,10 @@ interface TasksWorkspaceProps {
   swimlanes: TaskSwimlanes
   /** The Display panel or a lane header changed the swimlanes (saved like the shown fields). */
   onSwimlanesChange: (swimlanes: TaskSwimlanes) => void
+  /** Split by state of the board by headings (Display panel). */
+  splitByState: boolean
+  /** The Display panel changed Split by state (saved like the shown fields). */
+  onSplitByStateChange: (splitByState: boolean) => void
   /** The running agent sessions of every project. */
   runningAgents: RunningAgent[]
   /** Tasks linked to a running agent because they turned [~] while it ran (see `workedOn.ts`). */
@@ -483,6 +487,8 @@ export function TasksWorkspace({
   displaySaving,
   swimlanes,
   onSwimlanesChange,
+  splitByState,
+  onSplitByStateChange,
   runningAgents,
   autoLinks,
   onLinkAgent,
@@ -588,6 +594,26 @@ export function TasksWorkspace({
     else endDrag()
   }
 
+  /**
+   * A drop on a part of a heading column split by state (`headingKey` null is
+   * the Ungrouped column). In the task's own column the status changes; in
+   * another heading's column the task also moves under that heading. A
+   * sub-task dropped on its own part leaves its parent, as on today's board.
+   */
+  const dropOnPart = (event: DragEvent, headingKey: string | null, part: KanbanLane) => {
+    event.preventDefault()
+    if (!dragged) return endDrag()
+    const samePart = part.statuses.includes(dragged.status)
+    if (dragged.boardHeadingKey === headingKey) {
+      const parent = dragged.parentKey ? taskIndex.get(dragged.parentKey) : undefined
+      if (!samePart) drag.move({ kind: "status", status: part.destination })
+      else if (parent) drag.move({ kind: "place", anchor: parent, position: "after" })
+      else endDrag()
+    } else if (headingKey === null) endDrag()
+    else if (samePart) drag.move({ kind: "heading", headingKey })
+    else drag.move({ kind: "heading", headingKey, status: part.destination })
+  }
+
   return (
     <PriorityFormatContext.Provider value={priorityFormat}>
       <TaskIndexContext.Provider value={taskIndex}>
@@ -691,6 +717,11 @@ export function TasksWorkspace({
                       <DisplayMenu
                         columns={view === "board" && boardMode === "status"}
                         swimlanes={swimlaneMenu}
+                        splitByState={
+                          view === "board" && boardMode === "headings"
+                            ? { value: splitByState, onChange: onSplitByStateChange }
+                            : null
+                        }
                         shown={displayFields}
                         allProjects={!projectId}
                         saving={displaySaving}
@@ -843,6 +874,7 @@ export function TasksWorkspace({
                       <HeadingBoard
                         tasks={filtered}
                         sources={shownSources}
+                        split={splitByState}
                         selections={headingSelections}
                         onSelectionChange={(selectedProjectId, keys) =>
                           setHeadingSelections((current) => ({
@@ -851,6 +883,7 @@ export function TasksWorkspace({
                           }))
                         }
                         onDrop={dropOn}
+                        onDropOnPart={dropOnPart}
                         onEdit={onOpen}
                       />
                     )}
@@ -1623,17 +1656,25 @@ function headingVisibleKeys(
   return columns.slice(0, 4).map((column) => column.visibilityKey)
 }
 
+/** The parts of a heading column split by state: To do, In progress (with review) and Done. */
+const SPLIT_PARTS = boardLanes(["columnTodo", "columnInProgress", "columnDone"])
+
 function HeadingBoard({
   tasks,
   sources,
+  split,
   selections,
   onSelectionChange,
   onDrop,
+  onDropOnPart,
   onEdit,
 }: BoardProps & {
   sources: TaskSource[]
+  /** Split by state: each heading column shows To do, In progress and Done parts. */
+  split: boolean
   selections: Record<string, string[]>
   onSelectionChange: (projectId: string, keys: string[]) => void
+  onDropOnPart: (event: DragEvent, headingKey: string | null, part: KanbanLane) => void
 }) {
   const t = useTranslate()
   const drag = useDrag()
@@ -1686,41 +1727,79 @@ function HeadingBoard({
                   }
                 />
               </div>
-              <AdaptiveBoardGrid>
-                {columns
-                  .filter((column) => visibleKeys.includes(column.visibilityKey))
-                  .map((column) => (
-                    <BoardColumn
-                      key={column.key}
-                      title={column.title}
-                      icon={null}
-                      tasks={column.tasks}
-                      addStatus={
-                        column.key === "ungrouped" && source.headings.length > 0 ? null : "planned"
-                      }
-                      addTarget={addTargetIn(
-                        source,
-                        "planned",
-                        column.key === "ungrouped" ? null : column.key,
-                      )}
-                      onHide={() =>
-                        onSelectionChange(
-                          source.projectId,
-                          visibleKeys.filter((key) => key !== column.visibilityKey),
-                        )
-                      }
-                      onDrop={(event) => {
-                        if (
-                          column.key !== "ungrouped" &&
-                          drag.dragged?.projectId === source.projectId
-                        ) {
-                          onDrop(event, { kind: "heading", headingKey: column.key })
+              {split ? (
+                <div className="flex w-max gap-3" data-testid="tasks-split-columns">
+                  {columns
+                    .filter((column) => visibleKeys.includes(column.visibilityKey))
+                    .map((column) => (
+                      <SplitHeadingColumn
+                        key={column.key}
+                        title={column.title}
+                        headingKey={column.key === "ungrouped" ? null : column.key}
+                        tasks={column.tasks}
+                        // As today: an Ungrouped column of a file with headings has no Add task.
+                        addTargetFor={(status) =>
+                          column.key === "ungrouped" && source.headings.length > 0
+                            ? null
+                            : addTargetIn(
+                                source,
+                                status,
+                                column.key === "ungrouped" ? null : column.key,
+                              )
                         }
-                      }}
-                      onEdit={onEdit}
-                    />
-                  ))}
-              </AdaptiveBoardGrid>
+                        refusesDrop={
+                          drag.dragged !== null && drag.dragged.projectId !== source.projectId
+                        }
+                        onHide={() =>
+                          onSelectionChange(
+                            source.projectId,
+                            visibleKeys.filter((key) => key !== column.visibilityKey),
+                          )
+                        }
+                        onDropOnPart={onDropOnPart}
+                        onEdit={onEdit}
+                      />
+                    ))}
+                </div>
+              ) : (
+                <AdaptiveBoardGrid>
+                  {columns
+                    .filter((column) => visibleKeys.includes(column.visibilityKey))
+                    .map((column) => (
+                      <BoardColumn
+                        key={column.key}
+                        title={column.title}
+                        icon={null}
+                        tasks={column.tasks}
+                        addStatus={
+                          column.key === "ungrouped" && source.headings.length > 0
+                            ? null
+                            : "planned"
+                        }
+                        addTarget={addTargetIn(
+                          source,
+                          "planned",
+                          column.key === "ungrouped" ? null : column.key,
+                        )}
+                        onHide={() =>
+                          onSelectionChange(
+                            source.projectId,
+                            visibleKeys.filter((key) => key !== column.visibilityKey),
+                          )
+                        }
+                        onDrop={(event) => {
+                          if (
+                            column.key !== "ungrouped" &&
+                            drag.dragged?.projectId === source.projectId
+                          ) {
+                            onDrop(event, { kind: "heading", headingKey: column.key })
+                          }
+                        }}
+                        onEdit={onEdit}
+                      />
+                    ))}
+                </AdaptiveBoardGrid>
+              )}
               {visibleKeys.length === 0 ? (
                 <p className="py-8 text-center text-muted-foreground text-xs">
                   {t("No Heading columns selected. Use Columns to show one.")}
@@ -1730,6 +1809,86 @@ function HeadingBoard({
           )
         })}
     </div>
+  )
+}
+
+/**
+ * A heading column split by state: the heading and its task count on top,
+ * then a To do, an In progress and a Done part side by side. A drop on a part
+ * sets that part's status (and the heading, from another column). Add task in
+ * To do writes a `[ ]` task under the heading, in In progress a `[~]` task;
+ * Done has none, as on the board by status.
+ */
+function SplitHeadingColumn({
+  title,
+  headingKey,
+  tasks,
+  addTargetFor,
+  refusesDrop,
+  onHide,
+  onDropOnPart,
+  onEdit,
+}: {
+  title: string
+  /** The column's heading, or null for the Ungrouped column. */
+  headingKey: string | null
+  tasks: TaskRecord[]
+  /** Where Add task in the part with this status writes, or null for none. */
+  addTargetFor: (status: TaskStatus) => AddTarget
+  /** A card of another project is dragged: a drop here is refused. */
+  refusesDrop: boolean
+  onHide: () => void
+  onDropOnPart: (event: DragEvent, headingKey: string | null, part: KanbanLane) => void
+  onEdit: (task: TaskRecord) => void
+}) {
+  const t = useTranslate()
+  const drag = useDrag()
+  return (
+    <section
+      aria-label={title}
+      data-testid="split-heading-column"
+      className="flex w-[39rem] shrink-0 flex-col gap-2 rounded-xl border border-border/60 p-2"
+    >
+      <header className="flex h-7 min-w-0 items-center gap-1.5 px-1.5">
+        <h3 className="min-w-0 truncate font-semibold text-foreground/80 text-xs" title={title}>
+          {`${title} (${tasks.length})`}
+        </h3>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="ml-auto size-6 shrink-0 text-muted-foreground"
+          aria-label={`${t("Hide")} ${title} ${t("column")}`}
+          data-feature-help={t("Hide this heading column without changing the TODO Markdown")}
+          onClick={onHide}
+        >
+          <Eye className="size-3.5" />
+        </Button>
+      </header>
+      <div className="grid grid-cols-3 gap-2">
+        {SPLIT_PARTS.map((part) => {
+          // A new task is never done; a column that can't be written has no Add task.
+          const target = addable(part.destination) ? addTargetFor(part.destination) : null
+          return (
+            <BoardColumn
+              key={part.key}
+              title={t(part.title)}
+              icon={<StatusIcon status={part.destination} />}
+              tasks={tasks.filter((task) => part.statuses.includes(task.status))}
+              addStatus={target ? part.destination : null}
+              addTarget={target}
+              refusesDrop={refusesDrop}
+              onDrop={(event) => {
+                if (refusesDrop) {
+                  event.preventDefault()
+                  drag.end()
+                } else onDropOnPart(event, headingKey, part)
+              }}
+              onEdit={onEdit}
+            />
+          )
+        })}
+      </div>
+    </section>
   )
 }
 
