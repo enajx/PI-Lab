@@ -5,6 +5,8 @@ import {
   TASK_DISPLAY_FIELD_LABELS,
   TASK_DISPLAY_FIELDS,
   type TaskDisplayField,
+  type TaskSwimlaneProjects,
+  type TaskSwimlanes,
 } from "@pi-lab/local-db/editor-settings"
 import { Button } from "@pi-lab/ui"
 import { SlidersHorizontal } from "lucide-react"
@@ -94,15 +96,119 @@ function BoardColumnChecks({
   )
 }
 
+/** The swimlane options of the Display panel: the projects to list and the saved choice. */
+export interface SwimlaneMenu {
+  value: TaskSwimlanes
+  /** Every listed project, in board order. */
+  projects: { id: string; name: string }[]
+  onChange: (value: TaskSwimlanes) => void
+}
+
+const SWIMLANE_PROJECT_LABELS: Record<TaskSwimlaneProjects, string> = {
+  withTasks: "Projects with tasks",
+  all: "All projects",
+  chosen: "Chosen projects",
+}
+
+/** `ids` with `id` added or removed. */
+function toggleId(ids: readonly string[], id: string): string[] {
+  return ids.includes(id) ? ids.filter((candidate) => candidate !== id) : [...ids, id]
+}
+
+/**
+ * "Swimlanes by project" and, when on, which projects get a lane, a checkbox
+ * per project for Chosen projects, and the hidden lanes with a Show button each.
+ */
+function SwimlaneOptions({ menu, disabled }: { menu: SwimlaneMenu; disabled: boolean }) {
+  const t = useTranslate()
+  const { value, projects, onChange } = menu
+  const hidden = projects.filter((project) => value.hidden.includes(project.id))
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={value.on}
+          disabled={disabled}
+          onChange={() => onChange({ ...value, on: !value.on })}
+        />
+        {t("Swimlanes by project")}
+      </label>
+      {value.on ? (
+        <>
+          <fieldset aria-label={t("Lanes")} className="flex flex-col gap-1 pl-5">
+            {(Object.keys(SWIMLANE_PROJECT_LABELS) as TaskSwimlaneProjects[]).map((choice) => (
+              <label key={choice} className="flex items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="task-swimlane-projects"
+                  checked={value.projects === choice}
+                  disabled={disabled}
+                  onChange={() => onChange({ ...value, projects: choice })}
+                />
+                {t(SWIMLANE_PROJECT_LABELS[choice])}
+              </label>
+            ))}
+          </fieldset>
+          {value.projects === "chosen" ? (
+            <fieldset
+              aria-label={t("Projects in lanes")}
+              className="flex max-h-40 flex-col gap-1 overflow-y-auto pl-10"
+            >
+              {projects.map((project) => (
+                <label key={project.id} className="flex min-w-0 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={value.chosen.includes(project.id)}
+                    disabled={disabled}
+                    onChange={() =>
+                      onChange({ ...value, chosen: toggleId(value.chosen, project.id) })
+                    }
+                  />
+                  <span className="truncate">{project.name}</span>
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
+          {hidden.length > 0 ? (
+            <fieldset aria-label={t("Hidden lanes")} className="flex flex-col gap-1">
+              <span className="text-muted-foreground text-xs">{t("Hidden lanes")}</span>
+              {hidden.map((project) => (
+                <div key={project.id} className="flex min-w-0 items-center gap-2 text-sm">
+                  <span className="min-w-0 flex-1 truncate">{project.name}</span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-2 text-xs"
+                    disabled={disabled}
+                    aria-label={t("Show {project} lane").replace("{project}", project.name)}
+                    onClick={() =>
+                      onChange({ ...value, hidden: toggleId(value.hidden, project.id) })
+                    }
+                  >
+                    {t("Show")}
+                  </Button>
+                </div>
+              ))}
+            </fieldset>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  )
+}
+
 /**
  * The Display button of the Tasks header and its panel: Group by (`groupBy`),
- * the board's columns (board by status only, `columns`) and the fields shown on
+ * the board's columns (board by status only, `columns`), the swimlanes (board by
+ * status with All projects, `swimlanes`) and the fields shown on
  * rows and cards. With a project chosen the fields are
  * that project's own; with All projects they are the default of every project.
  */
 export function DisplayMenu({
   groupBy,
   columns,
+  swimlanes,
   shown,
   allProjects,
   saving,
@@ -111,6 +217,8 @@ export function DisplayMenu({
   groupBy: ReactNode
   /** The board by status is shown: the panel has a checkbox per column. */
   columns: boolean
+  /** The swimlane options, or null when the board can't have swimlanes. */
+  swimlanes: SwimlaneMenu | null
   shown: readonly TaskDisplayField[]
   allProjects: boolean
   /** A change is being saved: the toggles wait, so two quick clicks do not overwrite each other. */
@@ -153,6 +261,7 @@ export function DisplayMenu({
               <BoardColumnChecks shown={shown} disabled={saving} onChange={onChange} />
             </div>
           ) : null}
+          {swimlanes ? <SwimlaneOptions menu={swimlanes} disabled={saving} /> : null}
           <div className="flex flex-col gap-2">
             <span className="text-muted-foreground text-xs">{t("Shown on rows and cards")}</span>
             <DisplayFieldChips shown={shown} disabled={saving} onChange={onChange} />

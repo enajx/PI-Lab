@@ -1,8 +1,10 @@
 import {
   DEFAULT_EDITOR_SETTINGS,
   DEFAULT_TASK_PRIORITY_FORMAT,
+  DEFAULT_TASK_SWIMLANES,
   shownTaskDisplayFields,
   type TaskDisplayField,
+  type TaskSwimlanes,
   type TaskViewMode,
 } from "@pi-lab/local-db/editor-settings"
 import { Button } from "@pi-lab/ui"
@@ -327,6 +329,9 @@ export function ScienceTasks({
         ? { taskDisplayFieldsForProject: { projectId: selectedProjectId, fields } }
         : { taskDisplayFields: fields },
     )
+  // Swimlanes of the board by status with All projects: one choice for every project.
+  const swimlanes = settings.data?.editor.taskSwimlanes ?? DEFAULT_TASK_SWIMLANES
+  const changeSwimlanes = (taskSwimlanes: TaskSwimlanes) => updateEditor.mutate({ taskSwimlanes })
   const agentStatus = useAgentStatus().data
   const runningAgents: RunningAgent[] = useMemo(
     () =>
@@ -1238,6 +1243,8 @@ export function ScienceTasks({
                 displayFields={displayFields}
                 onDisplayFieldsChange={changeDisplayFields}
                 displaySaving={updateEditor.isPending}
+                swimlanes={swimlanes}
+                onSwimlanesChange={changeSwimlanes}
                 runningAgents={runningAgents}
                 autoLinks={autoLinks}
                 onLinkAgent={linkAgent}

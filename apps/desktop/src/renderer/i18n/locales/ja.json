@@ -1743,5 +1743,19 @@
   "With All projects, this changes the default for every project, as in Settings > Tasks.": "すべてのプロジェクトを選んでいるときは、設定 > タスクと同じく全プロジェクトの既定値を変更します。",
   "This changes this project only. The default for every project is in Settings > Tasks.": "このプロジェクトだけを変更します。全プロジェクトの既定値は設定 > タスクにあります。",
   "Updated just now": "たった今更新",
-  "Sub-tasks done": "完了したサブタスク"
+  "Sub-tasks done": "完了したサブタスク",
+  "Swimlanes by project": "プロジェクトごとのスイムレーン",
+  "Lanes": "レーン",
+  "Projects with tasks": "タスクのあるプロジェクト",
+  "Chosen projects": "選んだプロジェクト",
+  "Projects in lanes": "レーンに表示するプロジェクト",
+  "Hidden lanes": "非表示のレーン",
+  "Show {project} lane": "{project} のレーンを表示",
+  "{project} lane": "{project} のレーン",
+  "No tasks": "タスクなし",
+  "{count} open": "未完了 {count}",
+  "Hide {project} lane": "{project} のレーンを非表示",
+  "Fold or unfold this project's lane": "このプロジェクトのレーンを折りたたむ、または開く",
+  "Hide this lane; Display shows it again": "このレーンを非表示にします。表示設定から再表示できます",
+  "No lanes to show": "表示するレーンがありません"
 }

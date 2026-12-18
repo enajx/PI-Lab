@@ -325,6 +325,24 @@ describe("settings.updateEditor", () => {
     ).rejects.toThrow()
   })
 
+  it("saves the Tasks swimlanes of the board by status", async () => {
+    expect((await harness.caller.settings.get()).editor.taskSwimlanes).toBeUndefined()
+    const swimlanes = {
+      on: true,
+      projects: "chosen" as const,
+      chosen: ["p1", "p2"],
+      hidden: ["p2"],
+      folded: ["p1"],
+    }
+    await harness.caller.settings.updateEditor({ taskSwimlanes: swimlanes })
+    expect((await harness.caller.settings.get()).editor.taskSwimlanes).toEqual(swimlanes)
+    await expect(
+      harness.caller.settings.updateEditor({
+        taskSwimlanes: { ...swimlanes, projects: "some" as "all" },
+      }),
+    ).rejects.toThrow()
+  })
+
   it("merges successive patches without clobbering untouched fields", async () => {
     await harness.caller.settings.updateEditor({ autosave: true })
     const merged = await harness.caller.settings.updateEditor({ formatOnSave: true })

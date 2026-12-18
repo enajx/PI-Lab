@@ -1743,5 +1743,19 @@
   "With All projects, this changes the default for every project, as in Settings > Tasks.": "Med Alle prosjekter endrer dette standarden for alle prosjekter, som i Innstillinger > Oppgaver.",
   "This changes this project only. The default for every project is in Settings > Tasks.": "Dette endrer bare dette prosjektet. Standarden for alle prosjekter er i Innstillinger > Oppgaver.",
   "Updated just now": "Oppdatert nå nettopp",
-  "Sub-tasks done": "Fullførte deloppgaver"
+  "Sub-tasks done": "Fullførte deloppgaver",
+  "Swimlanes by project": "Baner per prosjekt",
+  "Lanes": "Baner",
+  "Projects with tasks": "Prosjekter med oppgaver",
+  "Chosen projects": "Valgte prosjekter",
+  "Projects in lanes": "Prosjekter med bane",
+  "Hidden lanes": "Skjulte baner",
+  "Show {project} lane": "Vis banen {project}",
+  "{project} lane": "Banen {project}",
+  "No tasks": "Ingen oppgaver",
+  "{count} open": "{count} åpne",
+  "Hide {project} lane": "Skjul banen {project}",
+  "Fold or unfold this project's lane": "Fold sammen eller ut banen til dette prosjektet",
+  "Hide this lane; Display shows it again": "Skjul denne banen; Visning viser den igjen",
+  "No lanes to show": "Ingen baner å vise"
 }

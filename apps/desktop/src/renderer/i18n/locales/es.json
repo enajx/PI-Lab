@@ -1743,5 +1743,19 @@
   "With All projects, this changes the default for every project, as in Settings > Tasks.": "Con Todos los proyectos, esto cambia el valor por defecto de todos los proyectos, como en Ajustes > Tareas.",
   "This changes this project only. The default for every project is in Settings > Tasks.": "Esto cambia solo este proyecto. El valor por defecto de todos los proyectos está en Ajustes > Tareas.",
   "Updated just now": "Actualizado ahora mismo",
-  "Sub-tasks done": "Subtareas hechas"
+  "Sub-tasks done": "Subtareas hechas",
+  "Swimlanes by project": "Carriles por proyecto",
+  "Lanes": "Carriles",
+  "Projects with tasks": "Proyectos con tareas",
+  "Chosen projects": "Proyectos elegidos",
+  "Projects in lanes": "Proyectos con carril",
+  "Hidden lanes": "Carriles ocultos",
+  "Show {project} lane": "Mostrar el carril {project}",
+  "{project} lane": "Carril {project}",
+  "No tasks": "Sin tareas",
+  "{count} open": "{count} abiertas",
+  "Hide {project} lane": "Ocultar el carril {project}",
+  "Fold or unfold this project's lane": "Plegar o desplegar el carril de este proyecto",
+  "Hide this lane; Display shows it again": "Oculta este carril; Visualización lo vuelve a mostrar",
+  "No lanes to show": "No hay carriles que mostrar"
 }

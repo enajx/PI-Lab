@@ -1743,5 +1743,19 @@
   "With All projects, this changes the default for every project, as in Settings > Tasks.": "مع كل المشاريع، يغيّر هذا الإعداد الافتراضي لكل المشاريع، كما في الإعدادات > المهام.",
   "This changes this project only. The default for every project is in Settings > Tasks.": "يغيّر هذا المشروع فقط. الإعداد الافتراضي لكل المشاريع في الإعدادات > المهام.",
   "Updated just now": "حُدّث الآن",
-  "Sub-tasks done": "المهام الفرعية المنجزة"
+  "Sub-tasks done": "المهام الفرعية المنجزة",
+  "Swimlanes by project": "مسارات حسب المشروع",
+  "Lanes": "المسارات",
+  "Projects with tasks": "المشاريع التي فيها مهام",
+  "Chosen projects": "المشاريع المختارة",
+  "Projects in lanes": "المشاريع في المسارات",
+  "Hidden lanes": "المسارات المخفية",
+  "Show {project} lane": "إظهار مسار {project}",
+  "{project} lane": "مسار {project}",
+  "No tasks": "لا توجد مهام",
+  "{count} open": "{count} مفتوحة",
+  "Hide {project} lane": "إخفاء مسار {project}",
+  "Fold or unfold this project's lane": "طي مسار هذا المشروع أو فتحه",
+  "Hide this lane; Display shows it again": "إخفاء هذا المسار؛ تعيد لوحة العرض إظهاره",
+  "No lanes to show": "لا توجد مسارات لعرضها"
 }

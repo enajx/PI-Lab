@@ -5,11 +5,14 @@ import {
   type TaskBoardColumn,
   type TaskDisplayField,
   type TaskPriorityFormat,
+  type TaskSwimlanes,
 } from "@pi-lab/local-db/editor-settings"
 import { fuzzyMatch } from "@pi-lab/shared/search/fuzzy"
 import { Button, cn, Input } from "@pi-lab/ui"
 import {
   Bot,
+  ChevronDown,
+  ChevronRight,
   Columns3,
   CornerDownRight,
   Eye,
@@ -41,7 +44,7 @@ import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
 import { IssuePill, type IssueSyncInfo, LinkIssueButton } from "./IssueSection"
 import { SpecCheckMark, type TaskCheck } from "./SpecCheck"
-import { DisplayMenu } from "./TaskDisplay"
+import { DisplayMenu, type SwimlaneMenu } from "./TaskDisplay"
 import { agentInitials, doneLast, FieldPill, LabelPill, StatusIcon, shortAge } from "./TaskFields"
 import {
   blockedTaskKeys,
@@ -242,6 +245,10 @@ interface TasksWorkspaceProps {
   onDisplayFieldsChange: (fields: TaskDisplayField[]) => void
   /** A change of the shown fields is being saved (the Display toggles wait for it). */
   displaySaving: boolean
+  /** Swimlanes of the board by status with All projects (Display panel). */
+  swimlanes: TaskSwimlanes
+  /** The Display panel or a lane header changed the swimlanes (saved like the shown fields). */
+  onSwimlanesChange: (swimlanes: TaskSwimlanes) => void
   /** The running agent sessions of every project. */
   runningAgents: RunningAgent[]
   /** Tasks linked to a running agent because they turned [~] while it ran (see `workedOn.ts`). */
@@ -474,6 +481,8 @@ export function TasksWorkspace({
   displayFields,
   onDisplayFieldsChange,
   displaySaving,
+  swimlanes,
+  onSwimlanesChange,
   runningAgents,
   autoLinks,
   onLinkAgent,
@@ -539,6 +548,11 @@ export function TasksWorkspace({
   const taskIndex = useMemo(() => new Map(tasks.map((task) => [task.key, task])), [tasks])
   const dragged = draggedKey ? (taskIndex.get(draggedKey) ?? null) : null
   const lanes = boardLanes(displayFields)
+  // Swimlanes are possible with All projects and the board by status.
+  const swimlaneMenu: SwimlaneMenu | null =
+    !projectId && view === "board" && boardMode === "status"
+      ? { value: swimlanes, projects: projectsOf(sources), onChange: onSwimlanesChange }
+      : null
   const endDrag = () => {
     setDraggedKey(null)
     setDropHint(null)
@@ -676,6 +690,7 @@ export function TasksWorkspace({
                     >
                       <DisplayMenu
                         columns={view === "board" && boardMode === "status"}
+                        swimlanes={swimlaneMenu}
                         shown={displayFields}
                         allProjects={!projectId}
                         saving={displaySaving}
@@ -804,6 +819,17 @@ export function TasksWorkspace({
                             status: task.status === "done" ? "planned" : "done",
                           }).catch(reportTaskActionFailure)
                         }
+                      />
+                    ) : swimlaneMenu && swimlanes.on ? (
+                      <SwimlaneBoard
+                        lanes={lanes}
+                        tasks={filtered}
+                        sources={sources}
+                        swimlanes={swimlanes}
+                        saving={displaySaving}
+                        onSwimlanesChange={onSwimlanesChange}
+                        onDrop={dropOn}
+                        onEdit={onOpen}
                       />
                     ) : boardMode === "status" ? (
                       <StatusBoard
@@ -1296,6 +1322,187 @@ function StatusBoard({
   )
 }
 
+/** Every listed project once, in listing order. */
+function projectsOf(sources: TaskSource[]): { id: string; name: string }[] {
+  const projects = new Map<string, string>()
+  for (const source of sources)
+    if (!projects.has(source.projectId)) projects.set(source.projectId, source.projectName)
+  return [...projects].map(([id, name]) => ({ id, name }))
+}
+
+/** The projects that get a swimlane: by the Display choice, less the hidden ones. */
+export function swimlaneProjects(
+  sources: TaskSource[],
+  tasks: TaskRecord[],
+  swimlanes: TaskSwimlanes,
+): { id: string; name: string }[] {
+  const withTasks = new Set(tasks.map((task) => task.projectId))
+  return projectsOf(sources).filter(
+    (project) =>
+      !swimlanes.hidden.includes(project.id) &&
+      (swimlanes.projects === "all" ||
+        (swimlanes.projects === "withTasks" && withTasks.has(project.id)) ||
+        (swimlanes.projects === "chosen" && swimlanes.chosen.includes(project.id))),
+  )
+}
+
+/**
+ * The grid columns of the swimlane board, one per status column, shared by the
+ * column headers and every lane so they line up. Columns narrow to fit the
+ * board; below 9rem each the board scrolls sideways.
+ */
+function swimlaneGrid(columns: number): { gridTemplateColumns: string } {
+  return { gridTemplateColumns: `repeat(${columns}, minmax(9rem, 16.25rem))` }
+}
+
+/**
+ * The board by status with a swimlane (row) per project. The column headers
+ * stay at the top while the lanes scroll. A card can be dropped only in its
+ * own lane; a lane's Add task writes to that project's TODO file.
+ */
+function SwimlaneBoard({
+  lanes,
+  tasks,
+  sources,
+  swimlanes,
+  saving,
+  onSwimlanesChange,
+  onDrop,
+  onEdit,
+}: BoardProps & {
+  lanes: KanbanLane[]
+  sources: TaskSource[]
+  swimlanes: TaskSwimlanes
+  saving: boolean
+  onSwimlanesChange: (swimlanes: TaskSwimlanes) => void
+}) {
+  const t = useTranslate()
+  const drag = useDrag()
+  const projects = swimlaneProjects(sources, tasks, swimlanes)
+  const grid = swimlaneGrid(lanes.length)
+  // The column headers count the tasks of the shown lanes.
+  const laneIds = new Set(projects.map((project) => project.id))
+  const laneTasks = tasks.filter((task) => laneIds.has(task.projectId))
+  return (
+    <div className="px-4 pb-4" data-testid="tasks-status-board">
+      <div
+        data-testid="swimlane-column-headers"
+        className="sticky top-0 z-10 grid gap-3 bg-background pt-4 pb-2"
+        style={grid}
+      >
+        {lanes.map((lane) => (
+          <div key={lane.key} className="flex h-7 min-w-0 items-center gap-1.5 px-3.5">
+            <StatusIcon status={lane.destination} />
+            <h3 className="min-w-0 truncate font-semibold text-foreground/80 text-xs">
+              {t(lane.title)}
+            </h3>
+            <span className="shrink-0 text-muted-foreground text-xs">
+              {laneTasks.filter((task) => lane.statuses.includes(task.status)).length}
+            </span>
+          </div>
+        ))}
+      </div>
+      {projects.length === 0 ? (
+        <p className="py-6 text-muted-foreground text-sm">{t("No lanes to show")}</p>
+      ) : null}
+      <div className="flex flex-col gap-3">
+        {projects.map((project) => {
+          const own = tasks.filter((task) => task.projectId === project.id)
+          const open = own.filter((task) => task.status !== "done").length
+          const folded = swimlanes.folded.includes(project.id)
+          const source = sources.find((candidate) => candidate.projectId === project.id)
+          const refuses = drag.dragged !== null && drag.dragged.projectId !== project.id
+          return (
+            <section
+              key={project.id}
+              aria-label={t("{project} lane").replace("{project}", project.name)}
+              data-testid="task-swimlane"
+              data-project-id={project.id}
+              className="flex flex-col gap-2"
+            >
+              <header className="flex min-w-0 items-center gap-1 border-border border-b pb-1">
+                <button
+                  type="button"
+                  aria-expanded={!folded}
+                  disabled={saving}
+                  data-feature-help={t("Fold or unfold this project's lane")}
+                  onClick={() =>
+                    onSwimlanesChange({
+                      ...swimlanes,
+                      folded: folded
+                        ? swimlanes.folded.filter((id) => id !== project.id)
+                        : [...swimlanes.folded, project.id],
+                    })
+                  }
+                  className="flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-muted"
+                >
+                  {folded ? (
+                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="truncate font-semibold text-sm">{project.name}</span>
+                  <span
+                    data-testid="swimlane-open-count"
+                    className="shrink-0 text-muted-foreground text-xs"
+                  >
+                    {own.length === 0
+                      ? t("No tasks")
+                      : t("{count} open").replace("{count}", String(open))}
+                  </span>
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 shrink-0 text-muted-foreground"
+                  disabled={saving}
+                  aria-label={t("Hide {project} lane").replace("{project}", project.name)}
+                  data-feature-help={t("Hide this lane; Display shows it again")}
+                  onClick={() =>
+                    onSwimlanesChange({ ...swimlanes, hidden: [...swimlanes.hidden, project.id] })
+                  }
+                >
+                  <EyeOff className="size-3.5" />
+                </Button>
+              </header>
+              {folded ? null : (
+                <div className="grid gap-3" style={grid}>
+                  {lanes.map((lane) => {
+                    // A new task is never waiting for review or done; a project
+                    // without a writable TODO file has no Add task.
+                    const target = addable(lane.destination)
+                      ? addTargetIn(source, lane.destination, null)
+                      : null
+                    return (
+                      <BoardColumn
+                        key={lane.key}
+                        bare
+                        title={`${project.name} ${t(lane.title)}`}
+                        icon={null}
+                        tasks={own.filter((task) => lane.statuses.includes(task.status))}
+                        addStatus={target ? lane.destination : null}
+                        addTarget={target}
+                        refusesDrop={refuses}
+                        onDrop={(event) => {
+                          if (refuses) {
+                            event.preventDefault()
+                            drag.end()
+                          } else onDrop(event, { kind: "status", status: lane.destination })
+                        }}
+                        onEdit={onEdit}
+                      />
+                    )
+                  })}
+                </div>
+              )}
+            </section>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function addable(status: TaskStatus): boolean {
   return status !== "done" && status !== "review"
 }
@@ -1539,6 +1746,8 @@ function BoardColumn({
   addStatus,
   addTarget,
   onHide,
+  bare,
+  refusesDrop,
   onDrop,
   onEdit,
 }: {
@@ -1549,6 +1758,10 @@ function BoardColumn({
   addStatus: TaskStatus | null
   addTarget: AddTarget
   onHide?: () => void
+  /** A swimlane's column: no header of its own (the board shows the column headers once). */
+  bare?: boolean
+  /** A drop here is refused (a card of another project's swimlane is dragged). */
+  refusesDrop?: boolean
   onDrop: (event: DragEvent) => void
   onEdit: (task: TaskRecord) => void
 }) {
@@ -1560,46 +1773,53 @@ function BoardColumn({
     <fieldset
       aria-label={title}
       data-testid="board-column"
-      className="flex min-h-40 min-w-0 flex-col gap-2 rounded-xl bg-muted/50 p-2"
-      onDragOver={(event) => event.preventDefault()}
+      className={cn(
+        "flex min-w-0 flex-col gap-2 rounded-xl bg-muted/50 p-2",
+        bare ? "min-h-16" : "min-h-40",
+      )}
+      onDragOver={(event) => {
+        if (!refusesDrop) event.preventDefault()
+      }}
       onDrop={onDrop}
     >
-      <header className="flex h-7 min-w-0 items-center gap-1.5 px-1.5">
-        {icon}
-        <h3 className="min-w-0 truncate font-semibold text-foreground/80 text-xs" title={title}>
-          {title}
-        </h3>
-        <span className="shrink-0 text-muted-foreground text-xs">{tasks.length}</span>
-        <span className="ml-auto flex shrink-0 items-center">
-          {onHide ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-6 shrink-0 text-muted-foreground"
-              aria-label={`${t("Hide")} ${title} ${t("column")}`}
-              data-feature-help={t("Hide this heading column without changing the TODO Markdown")}
-              onClick={onHide}
-            >
-              <Eye className="size-3.5" />
-            </Button>
-          ) : null}
-          {addStatus ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-6 shrink-0 text-muted-foreground"
-              aria-label={`${t("Add task to")} ${title}`}
-              data-feature-help={t("Add a task to this column of the TODO Markdown")}
-              onClick={() => {
-                if (addTarget) setAdding(true)
-                else void add(null, addStatus, "").catch(reportTaskActionFailure)
-              }}
-            >
-              <Plus className="size-3.5" />
-            </Button>
-          ) : null}
-        </span>
-      </header>
+      {bare ? null : (
+        <header className="flex h-7 min-w-0 items-center gap-1.5 px-1.5">
+          {icon}
+          <h3 className="min-w-0 truncate font-semibold text-foreground/80 text-xs" title={title}>
+            {title}
+          </h3>
+          <span className="shrink-0 text-muted-foreground text-xs">{tasks.length}</span>
+          <span className="ml-auto flex shrink-0 items-center">
+            {onHide ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6 shrink-0 text-muted-foreground"
+                aria-label={`${t("Hide")} ${title} ${t("column")}`}
+                data-feature-help={t("Hide this heading column without changing the TODO Markdown")}
+                onClick={onHide}
+              >
+                <Eye className="size-3.5" />
+              </Button>
+            ) : null}
+            {addStatus ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6 shrink-0 text-muted-foreground"
+                aria-label={`${t("Add task to")} ${title}`}
+                data-feature-help={t("Add a task to this column of the TODO Markdown")}
+                onClick={() => {
+                  if (addTarget) setAdding(true)
+                  else void add(null, addStatus, "").catch(reportTaskActionFailure)
+                }}
+              >
+                <Plus className="size-3.5" />
+              </Button>
+            ) : null}
+          </span>
+        </header>
+      )}
       <BoardCards tasks={doneLast(tasks)} onEdit={onEdit} />
       {addStatus ? (
         <AddTaskField

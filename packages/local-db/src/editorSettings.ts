@@ -9,7 +9,7 @@ export * from "./projectCardButtons"
 export * from "./taskDisplay"
 
 import type { ProjectCardButton } from "./projectCardButtons"
-import type { TaskDisplayField } from "./taskDisplay"
+import type { TaskDisplayField, TaskSwimlanes } from "./taskDisplay"
 
 export type {
   ImportedEditorTheme,
@@ -209,6 +209,8 @@ export interface EditorSettings {
   taskDisplayFields?: TaskDisplayField[]
   /** A project's own shown fields, set in the Tasks Display panel; it wins over the default. */
   taskDisplayFieldsByProject?: Record<string, TaskDisplayField[]>
+  /** Swimlanes of the Tasks board by status with All projects; absent means `DEFAULT_TASK_SWIMLANES`. */
+  taskSwimlanes?: TaskSwimlanes
 }
 
 /** How a task's resources are written in the TODO Markdown (see `taskResourceStyle`). */

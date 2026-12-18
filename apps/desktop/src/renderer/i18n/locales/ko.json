@@ -1743,5 +1743,19 @@
   "With All projects, this changes the default for every project, as in Settings > Tasks.": "모든 프로젝트를 선택하면 설정 > 작업과 같이 모든 프로젝트의 기본값을 바꿉니다.",
   "This changes this project only. The default for every project is in Settings > Tasks.": "이 프로젝트만 바뀝니다. 모든 프로젝트의 기본값은 설정 > 작업에 있습니다.",
   "Updated just now": "방금 업데이트",
-  "Sub-tasks done": "완료된 하위 작업"
+  "Sub-tasks done": "완료된 하위 작업",
+  "Swimlanes by project": "프로젝트별 스윔레인",
+  "Lanes": "레인",
+  "Projects with tasks": "작업이 있는 프로젝트",
+  "Chosen projects": "선택한 프로젝트",
+  "Projects in lanes": "레인에 표시할 프로젝트",
+  "Hidden lanes": "숨긴 레인",
+  "Show {project} lane": "{project} 레인 표시",
+  "{project} lane": "{project} 레인",
+  "No tasks": "작업 없음",
+  "{count} open": "열림 {count}",
+  "Hide {project} lane": "{project} 레인 숨기기",
+  "Fold or unfold this project's lane": "이 프로젝트의 레인 접기 또는 펼치기",
+  "Hide this lane; Display shows it again": "이 레인을 숨깁니다. 표시 설정에서 다시 표시할 수 있습니다",
+  "No lanes to show": "표시할 레인이 없습니다"
 }
