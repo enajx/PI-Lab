@@ -330,6 +330,7 @@ describe("Sidebar", () => {
     renderSidebar()
     const nav = await screen.findByTestId("science-nav")
     expect([...nav.children].map((row) => row.getAttribute("data-science-tab"))).toEqual([
+      "attention",
       "tasks",
       "notes",
       "library",
@@ -361,7 +362,10 @@ describe("Sidebar", () => {
 
   test("Editor keeps its dragged position from a saved order when shown", async () => {
     window.localStorage.setItem("pi-lab.sections.showEditor", "true")
-    window.localStorage.setItem("pi-lab.sidebar.navOrder", JSON.stringify(["editor", "workflows"]))
+    window.localStorage.setItem(
+      "pi-lab.sidebar.navOrder",
+      JSON.stringify(["editor", "workflows", "attention"]),
+    )
     renderSidebar()
     const nav = await screen.findByTestId("science-nav")
     expect(nav.firstElementChild).toBe(screen.getByTestId("nav-editor"))
@@ -427,6 +431,16 @@ describe("Sidebar", () => {
     const nav = await screen.findByTestId("science-nav")
     const order = [...nav.children].map((row) => row.getAttribute("data-science-tab"))
     expect(order.indexOf("latex")).toBe(order.indexOf("tasks") + 1)
+  })
+
+  test("puts Action needed first in an older saved nav order", async () => {
+    window.localStorage.setItem(
+      "pi-lab.sidebar.navOrder",
+      JSON.stringify(["library", "tasks", "latex", "analysis"]),
+    )
+    renderSidebar()
+    const nav = await screen.findByTestId("science-nav")
+    expect(nav.children[0]?.getAttribute("data-science-tab")).toBe("attention")
   })
 
   test("hides Cluster/Analysis nav rows when their section preference is off, restores when on", async () => {
@@ -990,6 +1004,7 @@ describe("Sidebar view-entry menu", () => {
     expect(menu.style.top).toBe("120px")
     expect(within(menu).getByTestId("sidebar-view-menu-hide").textContent).toBe("Hide 'Library'")
     expect(menuEntries()).toEqual([
+      { label: "Action needed", checked: "true" },
       { label: "Tasks", checked: "true" },
       { label: "Notes", checked: "true" },
       { label: "Library", checked: "true" },
@@ -1026,7 +1041,7 @@ describe("Sidebar view-entry menu", () => {
     expect(navRow("library")).toBeTruthy()
     // The saved order is kept: Library is back in its place.
     const nav = screen.getByTestId("science-nav")
-    expect(nav.children[2]?.getAttribute("data-science-tab")).toBe("library")
+    expect(nav.children[3]?.getAttribute("data-science-tab")).toBe("library")
   })
 
   test("hiding the entry you are on keeps you on that page", async () => {

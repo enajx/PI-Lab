@@ -1,15 +1,18 @@
+import type { TaskPriorityFormat } from "@pi-lab/local-db/editor-settings"
 import { cn } from "@pi-lab/ui"
 import {
   Circle,
   CircleCheck,
   CircleDashed,
   CircleEllipsis,
+  Flag,
   LoaderCircle,
   type LucideIcon,
 } from "lucide-react"
 import type { ReactNode } from "react"
 import { useTranslate } from "../../../../../i18n/language"
 import type { TaskRecord, TaskStatus } from "./TasksWorkspace"
+import { PRIORITY_COLOR, PRIORITY_LABEL, taskPriorityLevel } from "./taskMeta"
 
 /** Status icons of rows, cards and Kanban columns (lucide shapes). */
 const STATUS_ICON: Record<TaskStatus, { icon: LucideIcon; className: string; label: string }> = {
@@ -145,4 +148,65 @@ export function doneLast(tasks: TaskRecord[]): TaskRecord[] {
     group.root,
     ...byDone(group.children, (child) => child.status === "done"),
   ])
+}
+
+/** A `#priority/` value as a flag colored by level, as plain text when it matches no level, or nothing. */
+export function PriorityFlag({
+  priority,
+  format,
+}: {
+  priority: string | null
+  format: TaskPriorityFormat
+}) {
+  const t = useTranslate()
+  const level = taskPriorityLevel(priority, format)
+  if (!level) {
+    return priority ? (
+      <span className="max-w-16 truncate text-[10px] text-muted-foreground">{priority}</span>
+    ) : null
+  }
+  return (
+    <Flag
+      role="img"
+      aria-label={`${t("Priority")}: ${t(PRIORITY_LABEL[level])}`}
+      className={cn("size-3.5 shrink-0", PRIORITY_COLOR[level])}
+    />
+  )
+}
+
+/** A filter as a native select whose empty choice shows the filter's name; nothing when there are no values. */
+export function FilterSelect({
+  label,
+  description,
+  value,
+  values,
+  render = (item) => item,
+  onChange,
+}: {
+  label: string
+  description: string
+  value: string
+  values: readonly string[]
+  render?: (value: string) => string
+  onChange: (value: string) => void
+}) {
+  if (values.length === 0) return null
+  return (
+    <select
+      aria-label={label}
+      title={description}
+      data-feature-label={label}
+      data-feature-help={description}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+    >
+      <option value="">{label}</option>
+      {values.map((item) => (
+        <option key={item} value={item}>
+          {render(item)}
+        </option>
+      ))}
+    </select>
+  )
 }

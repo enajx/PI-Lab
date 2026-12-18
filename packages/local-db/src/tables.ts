@@ -1200,6 +1200,33 @@ export const movedSessions = sqliteTable("moved_sessions", {
 })
 
 // ---------------------------------------------------------------------------
+// attentionTriage — Action needed items the user dismissed or snoozed. A
+// dismissed item shows again once its fingerprint changes; a snoozed one once
+// `snoozedUntil` passes.
+// ---------------------------------------------------------------------------
+
+export const attentionTriage = sqliteTable(
+  "attention_triage",
+  {
+    /** The item's stable key (`task-review:…`, `agent:…`, `stale:…`, …). */
+    key: text("key").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    /** The item's fingerprint when it was dismissed or snoozed. */
+    fingerprint: text("fingerprint").notNull(),
+    /** Set while the item is dismissed. */
+    dismissedAt: integer("dismissed_at"),
+    /** Set while the item is snoozed: it shows again from this time (epoch ms). */
+    snoozedUntil: integer("snoozed_until"),
+    updatedAt: integer("updated_at")
+      .notNull()
+      .$defaultFn(() => Date.now()),
+  },
+  (t) => [index("ix_attention_triage_project").on(t.projectId)],
+)
+
+// ---------------------------------------------------------------------------
 // automationPromptVersions — prompt revision history for an automation.
 // ---------------------------------------------------------------------------
 

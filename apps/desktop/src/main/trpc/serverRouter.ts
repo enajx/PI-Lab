@@ -1,6 +1,7 @@
 import { serverControlRouter } from "../../server/controlRouter"
 import { agentsRouter } from "./agents"
 import { alphaTestingRouter } from "./alphaTesting/alphaTesting"
+import { attentionRouter } from "./attention/attention"
 import { automationsRouter } from "./automations"
 import { caffeineRouter } from "./caffeine"
 import { chatRouter } from "./chat/chat"
@@ -37,6 +38,7 @@ import { workspacesRouter } from "./workspaces"
 export const serverProcedures = {
   server: serverControlRouter,
   alphaTesting: alphaTestingRouter,
+  attention: attentionRouter,
   health: healthRouter,
   notifications: notificationsRouter,
   caffeine: caffeineRouter,
