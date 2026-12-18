@@ -301,6 +301,7 @@ export const useShowEditorSection = (): [boolean, (next: boolean) => void] =>
 // right-click menu read and write the same values. Every entry is shown by
 // default except Editor.
 const NAV_ENTRY_SHOW_PREFS: Record<string, { key: string; fallback: boolean }> = {
+  attention: { key: "pi-lab.sections.showAttention", fallback: true },
   tasks: { key: "pi-lab.sections.showTasks", fallback: true },
   latex: { key: "pi-lab.sections.showLatex", fallback: true },
   library: { key: "pi-lab.sections.showLibrary", fallback: true },
@@ -873,4 +874,21 @@ const MACHINE_FILTER_KEY = "pi-lab.machineFilter"
  */
 export function useMachineFilter(): [string, (next: string) => void] {
   return useStringPref(MACHINE_FILTER_KEY, "")
+}
+
+// --- Action needed: the list's filters and grouping ---------------------------------
+/**
+ * The projects Action needed shows, as `<machine id or "local">/<project id>`;
+ * empty shows every project.
+ */
+export const useAttentionProjects = (): [string[], (next: string[]) => void] =>
+  useOrderPref("pi-lab.attention.projects", EMPTY_ORDER)
+
+/** How Action needed groups its items. */
+export type AttentionGrouping = "project" | "kind" | "none"
+
+export const useAttentionGrouping = (): [AttentionGrouping, (next: AttentionGrouping) => void] => {
+  const [value, set] = useStringPref("pi-lab.attention.grouping", "project")
+  const grouping: AttentionGrouping = value === "kind" || value === "none" ? value : "project"
+  return [grouping, set]
 }

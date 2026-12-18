@@ -11,7 +11,6 @@ import {
   CornerDownRight,
   Eye,
   EyeOff,
-  Flag,
   GitPullRequest,
   Link2,
   List,
@@ -32,6 +31,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { blockedTaskKeys } from "../../../../../../shared/blockedTasks"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
@@ -39,14 +39,17 @@ import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
 import { IssuePill, type IssueSyncInfo } from "./IssueSection"
 import { SpecCheckMark, type TaskCheck } from "./SpecCheck"
 import { DisplayMenu } from "./TaskDisplay"
-import { agentInitials, doneLast, FieldPill, LabelPill, StatusIcon, shortAge } from "./TaskFields"
 import {
-  blockedTaskKeys,
-  PRIORITY_COLOR,
-  PRIORITY_LABEL,
-  taskPriorityLevel,
-  taskPrompt,
-} from "./taskMeta"
+  agentInitials,
+  doneLast,
+  FieldPill,
+  FilterSelect,
+  LabelPill,
+  PriorityFlag,
+  StatusIcon,
+  shortAge,
+} from "./TaskFields"
+import { PRIORITY_LABEL, taskPriorityLevel, taskPrompt } from "./taskMeta"
 import { inProgress, type RunningAgent, runningAgentOf, type TaskRunningAgent } from "./workedOn"
 
 /** `review`: an agent's work waits for the user's review (`#status/review`). */
@@ -1923,22 +1926,9 @@ function WorkedOn({
 
 /** The task's priority flag, colored by level, or nothing. */
 function PriorityMark({ task }: { task: TaskRecord }) {
-  const t = useTranslate()
   const format = useContext(PriorityFormatContext)
   if (!format) throw new Error("PriorityMark needs the priority format")
-  const level = taskPriorityLevel(task.priority, format)
-  if (!level) {
-    return task.priority ? (
-      <span className="max-w-16 truncate text-[10px] text-muted-foreground">{task.priority}</span>
-    ) : null
-  }
-  return (
-    <Flag
-      role="img"
-      aria-label={`${t("Priority")}: ${t(PRIORITY_LABEL[level])}`}
-      className={cn("size-3.5 shrink-0", PRIORITY_COLOR[level])}
-    />
-  )
+  return <PriorityFlag priority={task.priority} format={format} />
 }
 
 /** Done and all sub-tasks of a task with sub-tasks ("1/3"), as a pill on cards. */
@@ -2559,42 +2549,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <span className="font-medium text-xs">{label}</span>
       {children}
     </div>
-  )
-}
-
-function FilterSelect({
-  label,
-  description,
-  value,
-  values,
-  render = (item) => item,
-  onChange,
-}: {
-  label: string
-  description: string
-  value: string
-  values: readonly string[]
-  render?: (value: string) => string
-  onChange: (value: string) => void
-}) {
-  if (values.length === 0) return null
-  return (
-    <select
-      aria-label={label}
-      title={description}
-      data-feature-label={label}
-      data-feature-help={description}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      className="h-8 rounded-md border border-border bg-background px-2 text-xs"
-    >
-      <option value="">{label}</option>
-      {values.map((item) => (
-        <option key={item} value={item}>
-          {render(item)}
-        </option>
-      ))}
-    </select>
   )
 }
 

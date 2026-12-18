@@ -271,38 +271,6 @@ export function taskLinks(task: TaskRecord, tasks: TaskRecord[]): TaskLinks {
   }
 }
 
-/**
- * Keys of the tasks that are blocked: not done, with a blocker in the same TODO
- * file that is not done. An id that no task has does not block.
- */
-export function blockedTaskKeys(tasks: TaskRecord[]): Set<string> {
-  const files = new Map<string, TaskRecord[]>()
-  for (const task of tasks) {
-    const file = `${task.projectId}\u0000${task.relPath}`
-    files.set(file, [...(files.get(file) ?? []), task])
-  }
-  const blocked = new Set<string>()
-  for (const fileTasks of files.values()) {
-    const byId = new Map<string, TaskRecord>()
-    for (const task of fileTasks) if (task.id && !byId.has(task.id)) byId.set(task.id, task)
-    const open = (id: string) => {
-      const blocker = byId.get(id)
-      return blocker !== undefined && blocker.status !== "done"
-    }
-    for (const task of fileTasks) {
-      if (task.blockedBy.some(open)) blocked.add(task.key)
-      if (task.status !== "done") {
-        for (const id of task.blocks) {
-          const target = byId.get(id)
-          if (target && target.status !== "done") blocked.add(target.key)
-        }
-      }
-    }
-    for (const task of fileTasks) if (task.status === "done") blocked.delete(task.key)
-  }
-  return blocked
-}
-
 /** A task resource as a chip: a Zotero item without a label is named by its item key. */
 export function resourceArtifact(resource: TaskResource, todoRelPath: string): TaskArtifact {
   const zotero = resource.target.match(/^zotero:\/\/select\/.*\/items\/([A-Za-z0-9]+)$/)

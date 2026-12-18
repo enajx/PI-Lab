@@ -16,6 +16,7 @@ import { Route as ShellSettingsRouteImport } from './routes/_shell/settings'
 import { Route as ShellQuickEditRouteImport } from './routes/_shell/quick-edit'
 import { Route as ShellNotesRouteImport } from './routes/_shell/notes'
 import { Route as ShellAutomationsRouteImport } from './routes/_shell/automations'
+import { Route as ShellAttentionRouteImport } from './routes/_shell/attention'
 import { Route as ShellScienceTasksRouteImport } from './routes/_shell/science/tasks'
 import { Route as ShellScienceSkillsRouteImport } from './routes/_shell/science/skills'
 import { Route as ShellScienceLibraryRouteImport } from './routes/_shell/science/library'
@@ -57,6 +58,11 @@ const ShellNotesRoute = ShellNotesRouteImport.update({
 const ShellAutomationsRoute = ShellAutomationsRouteImport.update({
   id: '/automations',
   path: '/automations',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellAttentionRoute = ShellAttentionRouteImport.update({
+  id: '/attention',
+  path: '/attention',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellScienceTasksRoute = ShellScienceTasksRouteImport.update({
@@ -103,6 +109,7 @@ const ShellMMachineIdProjectsProjectIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof ShellIndexRoute
+  '/attention': typeof ShellAttentionRoute
   '/automations': typeof ShellAutomationsRoute
   '/notes': typeof ShellNotesRoute
   '/quick-edit': typeof ShellQuickEditRoute
@@ -118,6 +125,7 @@ export interface FileRoutesByFullPath {
   '/m/$machineId/projects/$projectId': typeof ShellMMachineIdProjectsProjectIdRoute
 }
 export interface FileRoutesByTo {
+  '/attention': typeof ShellAttentionRoute
   '/automations': typeof ShellAutomationsRoute
   '/notes': typeof ShellNotesRoute
   '/quick-edit': typeof ShellQuickEditRoute
@@ -136,6 +144,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_shell': typeof ShellRouteWithChildren
+  '/_shell/attention': typeof ShellAttentionRoute
   '/_shell/automations': typeof ShellAutomationsRoute
   '/_shell/notes': typeof ShellNotesRoute
   '/_shell/quick-edit': typeof ShellQuickEditRoute
@@ -155,6 +164,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/attention'
     | '/automations'
     | '/notes'
     | '/quick-edit'
@@ -170,6 +180,7 @@ export interface FileRouteTypes {
     | '/m/$machineId/projects/$projectId'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/attention'
     | '/automations'
     | '/notes'
     | '/quick-edit'
@@ -187,6 +198,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_shell'
+    | '/_shell/attention'
     | '/_shell/automations'
     | '/_shell/notes'
     | '/_shell/quick-edit'
@@ -258,6 +270,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellAutomationsRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/_shell/attention': {
+      id: '/_shell/attention'
+      path: '/attention'
+      fullPath: '/attention'
+      preLoaderRoute: typeof ShellAttentionRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/_shell/science/tasks': {
       id: '/_shell/science/tasks'
       path: '/science/tasks'
@@ -318,6 +337,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface ShellRouteChildren {
+  ShellAttentionRoute: typeof ShellAttentionRoute
   ShellAutomationsRoute: typeof ShellAutomationsRoute
   ShellNotesRoute: typeof ShellNotesRoute
   ShellQuickEditRoute: typeof ShellQuickEditRoute
@@ -335,6 +355,7 @@ interface ShellRouteChildren {
 }
 
 const ShellRouteChildren: ShellRouteChildren = {
+  ShellAttentionRoute: ShellAttentionRoute,
   ShellAutomationsRoute: ShellAutomationsRoute,
   ShellNotesRoute: ShellNotesRoute,
   ShellQuickEditRoute: ShellQuickEditRoute,

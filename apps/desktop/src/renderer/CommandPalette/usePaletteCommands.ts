@@ -13,6 +13,7 @@ import {
   FolderGit2,
   FolderPlus,
   History,
+  Inbox,
   Keyboard,
   LayoutDashboard,
   Library,
@@ -95,6 +96,7 @@ export interface PaletteSubmenu {
 /** Param-less navigation targets — literal `to`s so TanStack types them precisely. */
 const NAV_TARGETS = [
   { id: "dashboard", label: "Go to Projects Dashboard", icon: LayoutDashboard, to: "/" },
+  { id: "attention", label: "Go to Action needed", icon: Inbox, to: "/attention" },
   { id: "library", label: "Go to Library", icon: Library, to: "/science/library" },
   { id: "analysis", label: "Go to Analysis", icon: ChartArea, to: "/science/analysis" },
   { id: "cluster", label: "Go to Cluster", icon: Server, to: "/science/cluster" },
