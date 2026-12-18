@@ -33,6 +33,7 @@ const TODO = [
   "- [ ] Fix loader crash #id/t1",
   "- [ ] Plot loss #id/t2 #label/ml",
   "  Use a log scale.",
+  "- [ ] Sweep rates #id/t3 #owner/claude-code #issue/5",
   "",
 ].join("\n")
 
@@ -98,8 +99,10 @@ test.beforeEach(async () => {
           ],
         }),
         "8": issue("Add CSV export", "## Steps\n- [ ] write", { labels: ["bug"] }),
+        "5": issue("Sweep rates", "", { assignees: ["bob"] }),
       },
       labels: ["bug"],
+      users: ["bob"],
     }),
   )
   app = await electron.launch({
@@ -218,4 +221,68 @@ test("create an issue from a task and import the open issues", async () => {
   )
   await expect(card(window, "Add CSV export").getByTestId("task-issue-pill")).toHaveText("8")
   await window.screenshot({ path: resolve(".cache", "screens", "tasks-issues-board.png") })
+})
+
+test("link or create an issue from the issue icon of a card and a row; the Git issue field hides the pills", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
+  await openTasks(window)
+
+  // Card: the icon (on hover) opens Link issue and Create issue; the TODO view does not open.
+  const frame = window
+    .locator('[data-testid^="task-card-frame-"]')
+    .filter({ hasText: "Fix loader crash" })
+  await frame.hover()
+  await frame.getByRole("button", { name: "Link a GitHub issue" }).click()
+  const popup = window.getByRole("dialog", { name: "Link a GitHub issue" })
+  await popup.getByRole("button", { name: "Link issue" }).click()
+  await popup.getByLabel("Search issues").fill("loader")
+  await popup.getByTestId("issue-search-result").filter({ hasText: "Fix the loader" }).click()
+  await expect.poll(todo).toContain("- [ ] Fix loader crash #id/t1 #status/planned #issue/7\n")
+  await expect(card(window, "Fix loader crash").getByTestId("task-issue-pill")).toHaveText("7")
+  await expect(frame.getByRole("button", { name: "Link a GitHub issue" })).toHaveCount(0)
+  await expect(window.getByTestId("todo-view")).toHaveCount(0)
+
+  // Row: Create issue from the icon.
+  await window.getByRole("button", { name: "List view" }).click()
+  const row = window.getByTestId("task-row").filter({ hasText: "Plot loss" })
+  await row.hover()
+  await row.getByRole("button", { name: "Link a GitHub issue" }).click()
+  await window
+    .getByRole("dialog", { name: "Link a GitHub issue" })
+    .getByRole("button", { name: "Create issue" })
+    .click()
+  await expect.poll(todo).toContain("- [ ] Plot loss #id/t2 #status/planned #label/ml #issue/9\n")
+  await expect(row.getByTestId("task-issue-pill")).toHaveText("9")
+  await window.screenshot({ path: resolve(".cache", "screens", "tasks-issues-row-icon.png") })
+
+  // Git issue off in Display: no pills and no icons.
+  await window.getByRole("button", { name: "Display" }).click()
+  await window.getByTestId("tasks-display-panel").getByRole("button", { name: "Git issue" }).click()
+  await window.keyboard.press("Escape")
+  await expect(window.getByTestId("task-issue-pill")).toHaveCount(0)
+  await expect(window.getByRole("button", { name: "Link a GitHub issue" })).toHaveCount(0)
+})
+
+test("an old task assigned to a PI Lab agent asks Keep TODO or Keep GitHub, Keep GitHub preselected", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
+  await openTasks(window)
+  await card(window, "Sweep rates").click()
+  const conflict = window.getByTestId("todo-view").getByTestId("issue-conflict")
+  await expect(conflict).toContainText("claude-code", { timeout: 20_000 })
+  await expect(conflict).toContainText("bob")
+  await expect(conflict.getByRole("button", { name: "Keep GitHub" })).toHaveAttribute(
+    "data-preselected",
+    "true",
+  )
+  await conflict.scrollIntoViewIfNeeded()
+  await window.screenshot({ path: resolve(".cache", "screens", "tasks-issues-agent-owner.png") })
+  // Keep TODO: the agent id stays in the TODO and is not sent; the issue's assignee is removed.
+  await conflict.getByRole("button", { name: "Keep TODO" }).click()
+  await expect.poll(async () => (await ghState()).issues["5"]?.assignees).toEqual([])
+  expect(await todo()).toContain("#owner/claude-code #issue/5\n")
+  await expect(window.getByTestId("issue-conflict")).toHaveCount(0)
 })

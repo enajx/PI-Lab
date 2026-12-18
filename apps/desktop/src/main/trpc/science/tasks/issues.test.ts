@@ -285,21 +285,82 @@ describe("GitHub issues sync", () => {
     ])
   })
 
-  test("an agent as owner is not sent as the assignee", async () => {
+  test("an agent as owner with no GitHub assignee stays as it is and is not sent", async () => {
+    const agent = h.context.agentCatalog[0]?.id ?? "missing"
+    await setGhState({ issues: { "5": issue({ title: "Run" }) }, labels: [] })
+    await openProject(`# Work\n\n- [ ] Run #id/t5 #owner/${agent} #issue/5\n`)
+    await h.caller.science.tasks.syncIssues()
+    await h.caller.science.tasks.syncIssues()
+    expect((await ghState()).issues["5"]?.assignees).toEqual([])
+    expect(await todo()).toContain(`#owner/${agent} #issue/5\n`)
+    const task = await taskTitled("Run")
+    expect(task.issueSync?.conflict).toBeNull()
+    expect(task.issueSync?.error).toBeNull()
+  })
+
+  test("an agent as owner with another GitHub assignee is a conflict with Keep GitHub preselected", async () => {
+    const agent = h.context.agentCatalog[0]?.id ?? "missing"
     await setGhState({ issues: { "5": issue({ title: "Run", assignees: ["alice"] }) }, labels: [] })
     const project = await openProject("# Work\n\n- [ ] Run #id/t5 #owner/alice #issue/5\n")
     await h.caller.science.tasks.syncIssues()
+    // An old start wrote the agent id as owner after the last sync.
     const task = await taskTitled("Run")
     await h.caller.science.tasks.update({
       projectId: project.id,
       relPath: "TODO.md",
       expectedRevision: task.revision,
       selector: { id: "t5" },
-      owner: h.context.agentCatalog[0]?.id ?? "missing",
+      owner: agent,
     })
     await issueSyncsIdle()
+    await h.caller.science.tasks.syncIssues()
     expect((await ghState()).issues["5"]?.assignees).toEqual(["alice"])
-    expect((await taskTitled("Run")).issueSync?.error).toBeNull()
+    expect((await taskTitled("Run")).issueSync?.conflict).toEqual({
+      fields: ["assignee"],
+      todo: { assignee: agent },
+      github: { assignee: "alice" },
+      preselect: "github",
+    })
+
+    await h.caller.science.tasks.resolveIssueConflict({
+      projectId: project.id,
+      relPath: "TODO.md",
+      issue: 5,
+      keep: "github",
+    })
+    expect(await todo()).toContain("- [ ] Run #id/t5 #status/planned #owner/alice #issue/5\n")
+    expect((await taskTitled("Run")).issueSync?.conflict).toBeNull()
+  })
+
+  test("a first link of a task owned by an agent to an assigned issue asks too", async () => {
+    const agent = h.context.agentCatalog[0]?.id ?? "missing"
+    await setGhState({ issues: { "6": issue({ title: "Plot", assignees: ["bob"] }) }, labels: [] })
+    await openProject(`# Work\n\n- [ ] Plot #id/t6 #owner/${agent} #issue/6\n`)
+    await h.caller.science.tasks.syncIssues()
+    expect((await taskTitled("Plot")).issueSync?.conflict).toMatchObject({
+      fields: ["assignee"],
+      preselect: "github",
+    })
+  })
+
+  test("keeping the TODO for an agent owner leaves the task as it is and sends no agent id", async () => {
+    const agent = h.context.agentCatalog[0]?.id ?? "missing"
+    await setGhState({ issues: { "6": issue({ title: "Plot", assignees: ["bob"] }) }, labels: [] })
+    const project = await openProject(`# Work\n\n- [ ] Plot #id/t6 #owner/${agent} #issue/6\n`)
+    await h.caller.science.tasks.syncIssues()
+    await h.caller.science.tasks.resolveIssueConflict({
+      projectId: project.id,
+      relPath: "TODO.md",
+      issue: 6,
+      keep: "todo",
+    })
+    await h.caller.science.tasks.syncIssues()
+    expect(await todo()).toContain(`#owner/${agent} #issue/6\n`)
+    expect((await taskTitled("Plot")).issueSync?.conflict).toBeNull()
+    // The TODO names no person, so the issue's assignee is removed.
+    expect((await ghState()).issues["6"]?.assignees).toEqual([])
+    const calls = (await ghCalls()).flat()
+    expect(calls).not.toContain(agent)
   })
 
   test("a code fence in an issue body does not hide the tasks after it", async () => {

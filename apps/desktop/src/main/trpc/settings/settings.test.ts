@@ -321,7 +321,7 @@ describe("settings.updateEditor", () => {
     expect(editor.taskDisplayFieldsByProject).toEqual({ p2: ["labels", "owner"] })
     expect(editor).not.toHaveProperty("taskDisplayFieldsForProject")
     await expect(
-      harness.caller.settings.updateEditor({ taskDisplayFields: ["issue" as "id"] }),
+      harness.caller.settings.updateEditor({ taskDisplayFields: ["nope" as "id"] }),
     ).rejects.toThrow()
   })
 

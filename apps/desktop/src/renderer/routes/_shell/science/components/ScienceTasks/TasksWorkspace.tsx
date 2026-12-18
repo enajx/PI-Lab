@@ -1,5 +1,8 @@
 import {
+  TASK_BOARD_COLUMNS,
+  TASK_DISPLAY_FIELD_LABELS,
   TASK_PRIORITY_LEVELS,
+  type TaskBoardColumn,
   type TaskDisplayField,
   type TaskPriorityFormat,
 } from "@pi-lab/local-db/editor-settings"
@@ -36,7 +39,7 @@ import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
-import { IssuePill, type IssueSyncInfo } from "./IssueSection"
+import { IssuePill, type IssueSyncInfo, LinkIssueButton } from "./IssueSection"
 import { SpecCheckMark, type TaskCheck } from "./SpecCheck"
 import { DisplayMenu } from "./TaskDisplay"
 import { agentInitials, doneLast, FieldPill, LabelPill, StatusIcon, shortAge } from "./TaskFields"
@@ -358,32 +361,52 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
 }
 
 interface KanbanLane {
-  key: "todo" | "in-progress" | "done"
+  key: TaskBoardColumn
   title: string
+  /** The statuses shown in the lane: its own, and those of the hidden columns it takes. */
   statuses: TaskStatus[]
+  /** The status a drop (and Add task) writes. */
   destination: TaskStatus
 }
 
-const KANBAN_LANES: KanbanLane[] = [
-  {
-    key: "todo",
-    title: "Todo",
-    statuses: ["backlog", "planned"],
-    destination: "planned",
-  },
-  {
-    key: "in-progress",
-    title: "In Progress",
-    statuses: ["wip", "review"],
-    destination: "wip",
-  },
-  {
-    key: "done",
-    title: "Done",
-    statuses: ["done"],
-    destination: "done",
-  },
-]
+/** The statuses of each column of the board by status, and the status a drop writes. */
+const COLUMN_STATUSES: Record<
+  TaskBoardColumn,
+  { statuses: TaskStatus[]; destination: TaskStatus }
+> = {
+  columnTodo: { statuses: ["backlog", "planned"], destination: "planned" },
+  columnInProgress: { statuses: ["wip"], destination: "wip" },
+  columnReview: { statuses: ["review"], destination: "review" },
+  columnDone: { statuses: ["done"], destination: "done" },
+}
+
+/**
+ * The lanes of the board by status for the shown columns. A hidden column's
+ * tasks show in the shown column before it; Todo, which has none before it,
+ * goes to the first shown column. A list with no column shows them all.
+ */
+export function boardLanes(fields: readonly TaskDisplayField[]): KanbanLane[] {
+  const shown = TASK_BOARD_COLUMNS.filter((column) => fields.includes(column))
+  const columns = shown.length > 0 ? shown : [...TASK_BOARD_COLUMNS]
+  const lanes = columns.map((column) => ({
+    key: column,
+    title: TASK_DISPLAY_FIELD_LABELS[column],
+    statuses: [...COLUMN_STATUSES[column].statuses],
+    destination: COLUMN_STATUSES[column].destination,
+  }))
+  // Statuses of hidden columns before the first shown one (Todo hidden).
+  const before: TaskStatus[] = []
+  let lane: KanbanLane | undefined
+  for (const column of TASK_BOARD_COLUMNS) {
+    const own = lanes.find((candidate) => candidate.key === column)
+    if (own) {
+      own.statuses.push(...before.splice(0))
+      lane = own
+    } else if (lane) lane.statuses.push(...COLUMN_STATUSES[column].statuses)
+    else before.push(...COLUMN_STATUSES[column].statuses)
+  }
+  return lanes
+}
 
 /** The Add task target of a section of one source, or null when it cannot be written. */
 function addTargetIn(
@@ -515,6 +538,7 @@ export function TasksWorkspace({
   const labels = unique(tasks.flatMap((task) => task.labels))
   const taskIndex = useMemo(() => new Map(tasks.map((task) => [task.key, task])), [tasks])
   const dragged = draggedKey ? (taskIndex.get(draggedKey) ?? null) : null
+  const lanes = boardLanes(displayFields)
   const endDrag = () => {
     setDraggedKey(null)
     setDropHint(null)
@@ -543,10 +567,10 @@ export function TasksWorkspace({
     const parent = dragged.parentKey ? taskIndex.get(dragged.parentKey) : undefined
     const ownColumn =
       target.kind === "status"
-        ? alreadyInStatusLane(dragged.status, target)
+        ? alreadyInStatusLane(lanes, dragged.status, target)
         : dragged.boardHeadingKey === target.headingKey
     if (parent && ownColumn) drag.move({ kind: "place", anchor: parent, position: "after" })
-    else if (!alreadyInStatusLane(dragged.status, target)) drag.move(target)
+    else if (!alreadyInStatusLane(lanes, dragged.status, target)) drag.move(target)
     else endDrag()
   }
 
@@ -651,6 +675,7 @@ export function TasksWorkspace({
                       className="ml-auto flex shrink-0 items-center gap-1.5"
                     >
                       <DisplayMenu
+                        columns={view === "board" && boardMode === "status"}
                         shown={displayFields}
                         allProjects={!projectId}
                         saving={displaySaving}
@@ -782,6 +807,7 @@ export function TasksWorkspace({
                       />
                     ) : boardMode === "status" ? (
                       <StatusBoard
+                        lanes={lanes}
                         tasks={filtered}
                         onDrop={dropOn}
                         onEdit={onOpen}
@@ -1086,6 +1112,12 @@ function TaskRows({
             <span className="ml-auto flex shrink-0 items-center gap-3 text-muted-foreground text-xs">
               <RowFields task={task} />
             </span>
+            {fields.has("issue") ? (
+              <LinkIssueButton
+                task={task}
+                className="rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100"
+              />
+            ) : null}
             <button
               type="button"
               aria-label={`${t("Run agent for")} ${task.title}`}
@@ -1224,34 +1256,37 @@ function ListEndZone({
   )
 }
 
+/** A drop on the status lane the task already shows in changes nothing. */
 function alreadyInStatusLane(
+  lanes: KanbanLane[],
   sourceStatus: TaskStatus,
   target: { kind: "status"; status: TaskStatus } | { kind: "heading"; headingKey: string },
 ): boolean {
   if (target.kind !== "status") return false
-  if (target.status === "planned") return sourceStatus === "planned" || sourceStatus === "backlog"
-  if (target.status === "wip") return sourceStatus === "wip" || sourceStatus === "review"
-  return sourceStatus === target.status
+  const lane = lanes.find((candidate) => candidate.destination === target.status)
+  return lane ? lane.statuses.includes(sourceStatus) : sourceStatus === target.status
 }
 
 function StatusBoard({
+  lanes,
   tasks,
   onDrop,
   onEdit,
   targetFor,
-}: BoardProps & { targetFor: (status: TaskStatus) => AddTarget }) {
+}: BoardProps & { lanes: KanbanLane[]; targetFor: (status: TaskStatus) => AddTarget }) {
   const t = useTranslate()
   return (
     <div className="p-4" data-testid="tasks-status-board">
       <AdaptiveBoardGrid>
-        {KANBAN_LANES.map((lane) => (
+        {lanes.map((lane) => (
           <BoardColumn
             key={lane.key}
             title={t(lane.title)}
             icon={<StatusIcon status={lane.destination} />}
             tasks={tasks.filter((task) => lane.statuses.includes(task.status))}
-            addStatus={lane.destination === "done" ? null : lane.destination}
-            addTarget={lane.destination === "done" ? null : targetFor(lane.destination)}
+            // A new task is never waiting for review or done.
+            addStatus={addable(lane.destination) ? lane.destination : null}
+            addTarget={addable(lane.destination) ? targetFor(lane.destination) : null}
             onDrop={(event) => onDrop(event, { kind: "status", status: lane.destination })}
             onEdit={onEdit}
           />
@@ -1259,6 +1294,10 @@ function StatusBoard({
       </AdaptiveBoardGrid>
     </div>
   )
+}
+
+function addable(status: TaskStatus): boolean {
+  return status !== "done" && status !== "review"
 }
 
 function AdaptiveBoardGrid({ children }: { children: ReactNode }) {
@@ -2093,9 +2132,17 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
   const t = useTranslate()
   const state = useContext(CardAgentContext)
   if (!state) throw new Error("CardAgentControls needs the card agent state")
+  const { fields } = useDisplay()
   const running = state.runningAgents.filter((agent) => agent.projectId === task.projectId)
   return (
-    <div className="pointer-events-none absolute right-1.5 bottom-1.5 flex items-center gap-0.5 rounded-md bg-background/90 opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover/card:pointer-events-auto group-hover/card:opacity-100">
+    // An open pop-up (issue or agent link) keeps the controls shown when the pointer leaves the card.
+    <div className="pointer-events-none absolute right-1.5 bottom-1.5 flex items-center gap-0.5 rounded-md bg-background/90 opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover/card:pointer-events-auto group-hover/card:opacity-100 has-[[aria-expanded=true]]:pointer-events-auto has-[[aria-expanded=true]]:opacity-100">
+      {fields.has("issue") ? (
+        <LinkIssueButton
+          task={task}
+          className="grid size-6 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+        />
+      ) : null}
       {running.length > 0 ? (
         <LinkAgentMenu
           agents={running}
@@ -2108,7 +2155,7 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
         selectLabel={t("Agent to start")}
         icon={<Bot className="size-3.5" />}
         help={t(
-          "Start an agent on this task and follow its session here in Tasks, with this task in the right panel. The task is marked WIP and assigned to the agent.",
+          "Start an agent on this task and follow its session here in Tasks, with this task in the right panel. The task is marked WIP.",
         )}
         trigger="icon"
         agents={state.agents}
@@ -2243,7 +2290,7 @@ function TaskBadges({ task }: { task: TaskRecord }) {
               : `${t("Review")}: ${task.review}`}
         </span>
       ) : null}
-      <IssuePill task={task} />
+      {fields.has("issue") ? <IssuePill task={task} /> : null}
     </>
   )
 }

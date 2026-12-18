@@ -111,7 +111,10 @@ test("Display fields, Add task in a column and a list section, and done tasks la
   await window.getByRole("button", { name: "Display" }).click()
   const panel = window.getByTestId("tasks-display-panel")
   await expect(panel).toContainText("This changes this project only.")
-  await expect(panel.getByRole("button", { name: "Git issue" })).toHaveCount(0)
+  await expect(panel.getByRole("button", { name: "Git issue" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  )
   await panel.getByRole("button", { name: "Labels" }).click()
   await expect(bench.getByTestId("task-label")).toHaveCount(0)
   await window.keyboard.press("Escape")
@@ -156,6 +159,52 @@ test("Display fields, Add task in a column and a list section, and done tasks la
   await expect(
     window.getByTestId("settings-task-display").getByRole("button", { name: "Labels" }),
   ).toHaveAttribute("aria-pressed", "true")
+})
+
+test("The board by status has four columns; a hidden column's tasks show in the one before it", async () => {
+  await writeFile(
+    join(repoDir, "TODO.md"),
+    TODO.replace("- [ ] Tune the rates #id/tune1", "- [~] Tune the rates #id/tune1 #status/review"),
+  )
+  const window = await app.firstWindow()
+  await openTasks(window)
+  await window.getByTestId("tasks-project-select").click()
+  await window.getByRole("option", { name: "repo", exact: true }).click()
+  await window.getByRole("button", { name: "Display" }).click()
+  await window.getByRole("button", { name: "Group by Kanban" }).click()
+  const lane = (name: string) => window.getByRole("group", { name, exact: true })
+  for (const name of ["Todo", "In Progress", "Review", "Done"])
+    await expect(lane(name)).toBeVisible()
+  await expect(lane("Review").getByTestId("task-card")).toHaveText(/Tune the rates/)
+  await expect(lane("In Progress").getByTestId("task-card")).toHaveCount(1)
+
+  // Review hidden: its task shows inside In Progress. The choice is saved for the project.
+  const columns = window.getByRole("group", { name: "Board columns" })
+  // The box follows the saved setting, so it changes once the save is back.
+  await columns.getByRole("checkbox", { name: "Review" }).click()
+  await expect(columns.getByRole("checkbox", { name: "Review" })).not.toBeChecked()
+  await expect(lane("Review")).toHaveCount(0)
+  await expect(lane("In Progress").getByTestId("task-card")).toHaveCount(2)
+  await expect(
+    lane("In Progress").getByTestId("task-card").filter({ hasText: "Tune the rates" }),
+  ).toBeVisible()
+  await window.keyboard.press("Escape")
+  await window.screenshot({ path: join(".cache", "screens", "tasks-board-columns.png") })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="library"]').click()
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  await window.getByRole("button", { name: "Display" }).click()
+  await window.getByRole("button", { name: "Group by Kanban" }).click()
+  await expect(columns.getByRole("checkbox", { name: "Review" })).not.toBeChecked()
+  await expect(lane("Review")).toHaveCount(0)
+
+  // The last shown column can't be hidden.
+  await columns.getByRole("checkbox", { name: "Todo" }).click()
+  await expect(columns.getByRole("checkbox", { name: "Todo" })).not.toBeChecked()
+  await columns.getByRole("checkbox", { name: "In Progress" }).click()
+  await expect(columns.getByRole("checkbox", { name: "In Progress" })).not.toBeChecked()
+  await expect(columns.getByRole("checkbox", { name: "Done" })).toBeChecked()
+  await expect(columns.getByRole("checkbox", { name: "Done" })).toBeDisabled()
+  await expect(lane("Done").getByTestId("task-card")).toHaveCount(5)
 })
 
 test("A [~] task shows a still bar; a running agent's task, one turned [~] while it runs, and one linked by hand pulse", async () => {

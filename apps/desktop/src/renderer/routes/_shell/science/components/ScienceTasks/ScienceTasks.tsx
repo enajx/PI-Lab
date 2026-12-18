@@ -637,10 +637,11 @@ export function ScienceTasks({
   }
 
   /**
-   * Mark the task WIP, assign it to the agent and remove its `#review/` tag, then start the agent with the
-   * task prompt; the session records the task. In a new worktree the prompt
-   * gives the full path of the main checkout's TODO file. When the agent fails
-   * to start, the task's status and owner are put back and the start error is
+   * Mark the task WIP and remove its `#review/` tag (the owner is not changed),
+   * then start the agent with the task prompt; the session records the task and
+   * the card shows the agent through it. In a new worktree the prompt gives the
+   * full path of the main checkout's TODO file. When the agent fails to start,
+   * the task's status and `#review/` tag are put back and the start error is
    * thrown.
    */
   const markAndStart = async (
@@ -658,7 +659,6 @@ export function ScienceTasks({
         expectedRevision: current.revision,
         selector: selectorFor(current),
         status: "wip",
-        owner: agentId,
         // A new start ends the last review's outcome (#review/).
         review: null,
       }),
@@ -675,7 +675,6 @@ export function ScienceTasks({
             expectedRevision: current.revision,
             selector: selectorFor(current),
             status: task.status,
-            owner: task.owner,
             review: task.review,
           }),
         ).catch((undoError: unknown) => {
