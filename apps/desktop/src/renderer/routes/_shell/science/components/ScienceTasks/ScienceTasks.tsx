@@ -1,8 +1,10 @@
 import {
   DEFAULT_EDITOR_SETTINGS,
   DEFAULT_TASK_PRIORITY_FORMAT,
+  DEFAULT_TASK_SWIMLANES,
   shownTaskDisplayFields,
   type TaskDisplayField,
+  type TaskSwimlanes,
   type TaskViewMode,
 } from "@pi-lab/local-db/editor-settings"
 import { Button } from "@pi-lab/ui"
@@ -327,6 +329,13 @@ export function ScienceTasks({
         ? { taskDisplayFieldsForProject: { projectId: selectedProjectId, fields } }
         : { taskDisplayFields: fields },
     )
+  // Swimlanes of the board by status with All projects: one choice for every project.
+  const swimlanes = settings.data?.editor.taskSwimlanes ?? DEFAULT_TASK_SWIMLANES
+  const changeSwimlanes = (taskSwimlanes: TaskSwimlanes) => updateEditor.mutate({ taskSwimlanes })
+  // Split by state of the board by headings: one choice for every project.
+  const splitByState = settings.data?.editor.taskSplitByState ?? false
+  const changeSplitByState = (taskSplitByState: boolean) =>
+    updateEditor.mutate({ taskSplitByState })
   const agentStatus = useAgentStatus().data
   const runningAgents: RunningAgent[] = useMemo(
     () =>
@@ -467,7 +476,7 @@ export function ScienceTasks({
         target.kind === "status"
           ? { mode: "status", status: target.status }
           : target.kind === "heading"
-            ? { mode: "heading", headingKey: target.headingKey }
+            ? { mode: "heading", headingKey: target.headingKey, status: target.status }
             : { mode: "place", anchor: selectorFor(target.anchor), position: target.position },
     })
   }
@@ -637,10 +646,11 @@ export function ScienceTasks({
   }
 
   /**
-   * Mark the task WIP, assign it to the agent and remove its `#review/` tag, then start the agent with the
-   * task prompt; the session records the task. In a new worktree the prompt
-   * gives the full path of the main checkout's TODO file. When the agent fails
-   * to start, the task's status and owner are put back and the start error is
+   * Mark the task WIP and remove its `#review/` tag (the owner is not changed),
+   * then start the agent with the task prompt; the session records the task and
+   * the card shows the agent through it. In a new worktree the prompt gives the
+   * full path of the main checkout's TODO file. When the agent fails to start,
+   * the task's status and `#review/` tag are put back and the start error is
    * thrown.
    */
   const markAndStart = async (
@@ -658,7 +668,6 @@ export function ScienceTasks({
         expectedRevision: current.revision,
         selector: selectorFor(current),
         status: "wip",
-        owner: agentId,
         // A new start ends the last review's outcome (#review/).
         review: null,
       }),
@@ -675,7 +684,6 @@ export function ScienceTasks({
             expectedRevision: current.revision,
             selector: selectorFor(current),
             status: task.status,
-            owner: task.owner,
             review: task.review,
           }),
         ).catch((undoError: unknown) => {
@@ -1239,6 +1247,10 @@ export function ScienceTasks({
                 displayFields={displayFields}
                 onDisplayFieldsChange={changeDisplayFields}
                 displaySaving={updateEditor.isPending}
+                swimlanes={swimlanes}
+                onSwimlanesChange={changeSwimlanes}
+                splitByState={splitByState}
+                onSplitByStateChange={changeSplitByState}
                 runningAgents={runningAgents}
                 autoLinks={autoLinks}
                 onLinkAgent={linkAgent}

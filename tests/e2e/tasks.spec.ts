@@ -193,8 +193,8 @@ test("Tasks reads and surgically updates the project's TODO Markdown", async () 
       }),
     }
   })
-  expect(stageLayout.columnCount).toBe(3)
-  for (const lane of ["Todo", "In Progress", "Done"]) {
+  expect(stageLayout.columnCount).toBe(4)
+  for (const lane of ["Todo", "In Progress", "Review", "Done"]) {
     await expect(window.getByRole("heading", { name: lane })).toBeVisible()
   }
   await expect(window.getByRole("button", { name: "Hide Todo column" })).toHaveCount(0)
@@ -476,7 +476,7 @@ for (const mode of ["panel", "popup"] as const) {
     await expect
       .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
       .toMatch(
-        /- \[~\] Run benchmark #id\/\w+ #status\/wip #priority\/high #label\/ml #owner\/test-echo #rq\/RQ1\.1/,
+        /- \[~\] Run benchmark #id\/\w+ #status\/wip #priority\/high #label\/ml #owner\/alex #rq\/RQ1\.1/,
       )
     // The session opens in the project workspace.
     await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
@@ -524,7 +524,7 @@ test("Agent on a card shows the session in Tasks with the task in the right pane
   )
   await expect
     .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
-    .toMatch(/- \[~\] Parse human Markdown #id\/\w+ #status\/wip #owner\/test-activity\n/)
+    .toMatch(/- \[~\] Parse human Markdown #id\/\w+ #status\/wip\n/)
 
   // To the project view: the same session in its tab, which leads back to Tasks.
   await central.getByRole("button", { name: "Open in project view" }).click()
@@ -648,11 +648,11 @@ test("Run agent links its session to the task, and Agent clears the task's revie
   await expect
     .poll(async () => readFile(todo, "utf8"), { timeout: 30_000 })
     .toMatch(
-      /- \[~\] Run benchmark #id\/\w+ #status\/wip #priority\/high #label\/ml #owner\/test-activity #rq\/RQ1\.1\n/,
+      /- \[~\] Run benchmark #id\/\w+ #status\/wip #priority\/high #label\/ml #owner\/alex #rq\/RQ1\.1\n/,
     )
 })
 
-test("When Build fails to start, the task's status and owner are put back and the error shows", async () => {
+test("When Build fails to start, the task's status is put back and the error shows", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })

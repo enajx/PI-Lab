@@ -185,7 +185,7 @@ test("Autonomous: the spec check asks, the answers go into the item, the agent s
     await expect
       .poll(async () => readFile(todo, "utf8"), { timeout: 30_000 })
       .toMatch(
-        /- \[~\] Plot the loss curves #id\/\w+ #status\/wip #owner\/claude-code\n {2}Question: How do we know it is done\?\n {2}Answer: loss\.png shows both runs\.\n/,
+        /- \[~\] Plot the loss curves #id\/\w+ #status\/wip\n {2}Question: How do we know it is done\?\n {2}Answer: loss\.png shows both runs\.\n/,
       )
     await expect(frame.getByTestId("task-agent-running")).toBeVisible({ timeout: 30_000 })
     await shot(window, "04-autonomous-running")
@@ -202,7 +202,7 @@ test("Autonomous: the spec check asks, the answers go into the item, the agent s
       .poll(async () => readFile(todo, "utf8"), { timeout: 60_000 })
       .toMatch(
         new RegExp(
-          `- \\[x\\] Plot the loss curves #id/\\w+ #status/done #owner/claude-code #review/approved\\n(.*\\n)* {2}Review \\(${today()}, another agent\\): Approved\\. The work does what the item asks\\.\\n`,
+          `- \\[x\\] Plot the loss curves #id/\\w+ #status/done #review/approved\\n(.*\\n)* {2}Review \\(${today()}, another agent\\): Approved\\. The work does what the item asks\\.\\n`,
         ),
       )
     await shot(window, "05-approved-by-another-agent")
@@ -237,7 +237,7 @@ test("The agent that did the work approves its own work when asked", async () =>
     await window.getByRole("button", { name: "Start" }).click()
     await expect
       .poll(async () => readFile(todo, "utf8"), { timeout: 30_000 })
-      .toMatch(/#status\/wip #owner\/claude-code/)
+      .toMatch(/#status\/wip/)
     await expect
       .poll(
         async () =>
@@ -252,7 +252,7 @@ test("The agent that did the work approves its own work when asked", async () =>
       .poll(async () => readFile(todo, "utf8"), { timeout: 60_000 })
       .toMatch(
         new RegExp(
-          `- \\[x\\] Plot the loss curves #id/\\w+ #status/done #owner/claude-code #review/approved\\n(.*\\n)* {2}Review \\(${today()}, the agent that did the work\\): Approved\\.\\n`,
+          `- \\[x\\] Plot the loss curves #id/\\w+ #status/done #review/approved\\n(.*\\n)* {2}Review \\(${today()}, the agent that did the work\\): Approved\\.\\n`,
         ),
       )
   } finally {
@@ -307,7 +307,7 @@ test("Add TODO: Interview from the command palette, and Add and delegate from th
     await expect
       .poll(async () => readFile(todo, "utf8"), { timeout: 30_000 })
       .toMatch(
-        /- \[~\] Plot the loss curves #id\/\w+ #status\/wip #owner\/claude-code\n {2}Question: How do we know it is done\?\n {2}Answer: loss\.png shows both runs\.\n/,
+        /- \[~\] Plot the loss curves #id\/\w+ #status\/wip\n {2}Question: How do we know it is done\?\n {2}Answer: loss\.png shows both runs\.\n/,
       )
   } finally {
     await app.close()

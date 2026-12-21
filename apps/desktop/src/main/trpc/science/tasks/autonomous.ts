@@ -27,10 +27,10 @@ export function autonomousPrompt(task: ScienceTask, todoPath: string): string {
 /**
  * Autonomous start of an agent on a TODO item: check the item's spec first (a
  * kept verdict for the same text counts); when it is not ready, start nothing
- * and return the check. When it is, mark the task WIP, assign it to the
- * agent and remove its `#review/` tag (as Build does), then start the agent in a new git worktree with the task recorded,
+ * and return the check. When it is, mark the task WIP and remove its
+ * `#review/` tag (as Build does; the owner is not changed), then start the agent in a new git worktree with the task recorded,
  * with the chosen model and effort (the spec check keeps the default agent's settings).
- * When the start fails, the task's status, owner and `#review/` tag are put
+ * When the start fails, the task's status and `#review/` tag are put
  * back and the error is thrown.
  */
 export async function startAutonomous(
@@ -60,7 +60,7 @@ export async function startAutonomous(
     relPath: input.relPath,
     expectedRevision: taskRevision(content),
     selector: input.selector,
-    patch: { status: "wip", owner: agentId, review: null },
+    patch: { status: "wip", review: null },
   })
   const id = marked.task.id
   if (!id) throw new Error("The task got no id")
@@ -80,7 +80,7 @@ export async function startAutonomous(
       relPath: input.relPath,
       expectedRevision: marked.revision,
       selector: { id },
-      patch: { status: task.status, owner: task.owner, review: task.review },
+      patch: { status: task.status, review: task.review },
     }).catch((undoError: unknown) => {
       const undo = undoError instanceof Error ? undoError.message : String(undoError)
       throw new Error(`${message} The task stays marked WIP for ${agentId}: ${undo}`)

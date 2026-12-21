@@ -204,7 +204,7 @@ describe("autonomous start", () => {
     expect(await harness.caller.sessions.taskSessions()).toEqual([])
   })
 
-  test("a ready item is marked WIP for the agent, which starts in a new worktree with the task", async () => {
+  test("a ready item is marked WIP, not assigned to the agent, which starts in a new worktree with the task", async () => {
     const { harness, projectId } = await setUp([READY])
     const result = await harness.caller.science.tasks.startAutonomous({
       projectId,
@@ -216,9 +216,7 @@ describe("autonomous start", () => {
     })
     expect(result.started).toBe(true)
     expect(await readFile(join(harness.repoDir, "TODO.md"), "utf8")).toBe(
-      ["# TODO", "", `- [~] Plot the loss curves #id/t1 #status/wip #owner/${AGENT.id}`, ""].join(
-        "\n",
-      ),
+      ["# TODO", "", "- [~] Plot the loss curves #id/t1 #status/wip", ""].join("\n"),
     )
     const sessions = await harness.caller.sessions.taskSessions()
     expect(sessions).toEqual([

@@ -321,7 +321,33 @@ describe("settings.updateEditor", () => {
     expect(editor.taskDisplayFieldsByProject).toEqual({ p2: ["labels", "owner"] })
     expect(editor).not.toHaveProperty("taskDisplayFieldsForProject")
     await expect(
-      harness.caller.settings.updateEditor({ taskDisplayFields: ["issue" as "id"] }),
+      harness.caller.settings.updateEditor({ taskDisplayFields: ["nope" as "id"] }),
+    ).rejects.toThrow()
+  })
+
+  it("saves Split by state of the Tasks board by headings", async () => {
+    expect((await harness.caller.settings.get()).editor.taskSplitByState).toBeUndefined()
+    await harness.caller.settings.updateEditor({ taskSplitByState: true })
+    expect((await harness.caller.settings.get()).editor.taskSplitByState).toBe(true)
+    await harness.caller.settings.updateEditor({ taskSplitByState: false })
+    expect((await harness.caller.settings.get()).editor.taskSplitByState).toBe(false)
+  })
+
+  it("saves the Tasks swimlanes of the board by status", async () => {
+    expect((await harness.caller.settings.get()).editor.taskSwimlanes).toBeUndefined()
+    const swimlanes = {
+      on: true,
+      projects: "chosen" as const,
+      chosen: ["p1", "p2"],
+      hidden: ["p2"],
+      folded: ["p1"],
+    }
+    await harness.caller.settings.updateEditor({ taskSwimlanes: swimlanes })
+    expect((await harness.caller.settings.get()).editor.taskSwimlanes).toEqual(swimlanes)
+    await expect(
+      harness.caller.settings.updateEditor({
+        taskSwimlanes: { ...swimlanes, projects: "some" as "all" },
+      }),
     ).rejects.toThrow()
   })
 

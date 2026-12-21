@@ -1778,5 +1778,20 @@
   "by": "ブロック元:",
   "could not be read; showing its last items.": "を読み込めませんでした。最後の項目を表示しています。",
   "{count} failed runs in {file}": "{file} に失敗した実行が {count} 件",
-  "{count} projects": "{count} 件のプロジェクト"
+  "{count} projects": "{count} 件のプロジェクト",
+  "Swimlanes by project": "プロジェクトごとのスイムレーン",
+  "Lanes": "レーン",
+  "Projects with tasks": "タスクのあるプロジェクト",
+  "Chosen projects": "選んだプロジェクト",
+  "Projects in lanes": "レーンに表示するプロジェクト",
+  "Hidden lanes": "非表示のレーン",
+  "Show {project} lane": "{project} のレーンを表示",
+  "{project} lane": "{project} のレーン",
+  "No tasks": "タスクなし",
+  "{count} open": "未完了 {count}",
+  "Hide {project} lane": "{project} のレーンを非表示",
+  "Fold or unfold this project's lane": "このプロジェクトのレーンを折りたたむ、または開く",
+  "Hide this lane; Display shows it again": "このレーンを非表示にします。表示設定から再表示できます",
+  "No lanes to show": "表示するレーンがありません",
+  "Split by state": "状態で分割"
 }

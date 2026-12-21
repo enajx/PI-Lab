@@ -43,6 +43,12 @@ export interface IssueConflict {
   fields: IssueField[]
   todo: Partial<IssueFields>
   github: Partial<IssueFields>
+  /**
+   * "github" when the TODO's owner is one of PI Lab's agents (written by an
+   * older agent start) and the issue has another assignee: the TODO view
+   * preselects Keep GitHub.
+   */
+  preselect?: "github"
 }
 
 /** What the Tasks view shows of a linked task's sync. */
@@ -192,28 +198,53 @@ function remoteFields(issue: GhIssue): IssueFields {
   }
 }
 
-/**
- * The task's values in issue terms. An owner that is one of PI Lab's agents is
- * not a GitHub user, so it counts as no change of the assignee.
- */
+/** The task's values in issue terms. */
 function localFields(
   task: Pick<ScienceTask, "title" | "details" | "status" | "labels" | "owner">,
-  agentIds: Set<string>,
-  base: Partial<IssueFields>,
-  remote: IssueFields,
 ): IssueFields {
-  const agentOwner = task.owner !== null && agentIds.has(task.owner)
   return {
     title: task.title,
     body: detailsToBody(task.details),
     closed: task.status === "done",
     labels: [...new Set(task.labels)].sort(),
-    assignee: agentOwner
-      ? base.assignee !== undefined
-        ? base.assignee
-        : remote.assignee
-      : task.owner,
+    assignee: task.owner,
   }
+}
+
+/**
+ * An owner that is one of PI Lab's agents (written by an older agent start) is
+ * not a GitHub user and is never sent. With no assignee on the issue the task
+ * stays as it is. With another assignee it is a conflict, unless the user
+ * already chose Keep GitHub (the agent id is then the last synced value, so the
+ * issue's assignee is pulled).
+ */
+function agentOwnerMerge(
+  agentOwner: string,
+  base: Partial<IssueFields>,
+  merged: ReturnType<typeof mergeIssue>,
+  remote: IssueFields,
+): ReturnType<typeof mergeIssue> & { preselect: boolean } {
+  const { assignee: _push, ...push } = merged.push
+  const { assignee: _pull, ...pull } = merged.pull
+  const others = merged.conflict.filter((field) => field !== "assignee")
+  const next = { ...merged.base }
+  if (remote.assignee === null) {
+    next.assignee = null
+    return { push, pull, conflict: others, base: next, preselect: false }
+  }
+  if (base.assignee === agentOwner) {
+    next.assignee = remote.assignee
+    return {
+      push,
+      pull: { ...pull, assignee: remote.assignee },
+      conflict: others,
+      base: next,
+      preselect: false,
+    }
+  }
+  if ("assignee" in base) next.assignee = base.assignee
+  else delete next.assignee
+  return { push, pull, conflict: [...others, "assignee"], base: next, preselect: true }
 }
 
 function same(a: unknown, b: unknown): boolean {
@@ -460,8 +491,11 @@ async function syncIssue(
   if (!document || !task) return record
   syncedRevisions.set(join(project.repoPath, relPath), document.revision)
   const remote = remoteFields(ghIssue)
-  const local = localFields(task, agentIds, record.base, remote)
-  const merged = mergeIssue(record.base, local, remote)
+  const local = localFields(task)
+  const agentOwner = task.owner !== null && agentIds.has(task.owner) ? task.owner : null
+  const merged = agentOwner
+    ? agentOwnerMerge(agentOwner, record.base, mergeIssue(record.base, local, remote), remote)
+    : { ...mergeIssue(record.base, local, remote), preselect: false }
   const { assigneeError } =
     Object.keys(merged.push).length > 0
       ? await pushIssue(project.repoPath, issue, merged.push, remote)
@@ -489,6 +523,9 @@ async function syncIssue(
             fields: merged.conflict,
             todo: pick(local, merged.conflict),
             github: pick(remote, merged.conflict),
+            ...(merged.preselect && merged.conflict.includes("assignee")
+              ? { preselect: "github" as const }
+              : {}),
           }
         : null,
     error: assigneeError,
@@ -816,6 +853,19 @@ export async function resolveIssueConflict(
     const base = {
       ...record.base,
       ...(input.keep === "todo" ? record.conflict.github : record.conflict.todo),
+    }
+    // Keeping a TODO whose owner is a PI Lab agent: the agent id is not sent, the
+    // issue's assignee is removed (the TODO names no person).
+    const github = record.conflict.github.assignee
+    if (input.keep === "todo" && record.conflict.preselect === "github" && github) {
+      await gh(input.project.repoPath, [
+        "issue",
+        "edit",
+        String(input.issue),
+        "--remove-assignee",
+        github,
+      ])
+      base.assignee = null
     }
     records().set(key, { ...record, base, conflict: null })
     await saveRecords()

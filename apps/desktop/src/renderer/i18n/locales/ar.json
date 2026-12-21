@@ -1778,5 +1778,20 @@
   "by": "بواسطة",
   "could not be read; showing its last items.": "تعذرت قراءته؛ تُعرض آخر عناصره.",
   "{count} failed runs in {file}": "{count} تشغيلات فاشلة في {file}",
-  "{count} projects": "{count} مشاريع"
+  "{count} projects": "{count} مشاريع",
+  "Swimlanes by project": "مسارات حسب المشروع",
+  "Lanes": "المسارات",
+  "Projects with tasks": "المشاريع التي فيها مهام",
+  "Chosen projects": "المشاريع المختارة",
+  "Projects in lanes": "المشاريع في المسارات",
+  "Hidden lanes": "المسارات المخفية",
+  "Show {project} lane": "إظهار مسار {project}",
+  "{project} lane": "مسار {project}",
+  "No tasks": "لا توجد مهام",
+  "{count} open": "{count} مفتوحة",
+  "Hide {project} lane": "إخفاء مسار {project}",
+  "Fold or unfold this project's lane": "طي مسار هذا المشروع أو فتحه",
+  "Hide this lane; Display shows it again": "إخفاء هذا المسار؛ تعيد لوحة العرض إظهاره",
+  "No lanes to show": "لا توجد مسارات لعرضها",
+  "Split by state": "تقسيم حسب الحالة"
 }

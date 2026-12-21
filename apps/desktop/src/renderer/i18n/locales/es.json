@@ -1778,5 +1778,20 @@
   "by": "por",
   "could not be read; showing its last items.": "no se pudo leer; se muestran sus últimos elementos.",
   "{count} failed runs in {file}": "{count} ejecuciones fallidas en {file}",
-  "{count} projects": "{count} proyectos"
+  "{count} projects": "{count} proyectos",
+  "Swimlanes by project": "Carriles por proyecto",
+  "Lanes": "Carriles",
+  "Projects with tasks": "Proyectos con tareas",
+  "Chosen projects": "Proyectos elegidos",
+  "Projects in lanes": "Proyectos con carril",
+  "Hidden lanes": "Carriles ocultos",
+  "Show {project} lane": "Mostrar el carril {project}",
+  "{project} lane": "Carril {project}",
+  "No tasks": "Sin tareas",
+  "{count} open": "{count} abiertas",
+  "Hide {project} lane": "Ocultar el carril {project}",
+  "Fold or unfold this project's lane": "Plegar o desplegar el carril de este proyecto",
+  "Hide this lane; Display shows it again": "Oculta este carril; Visualización lo vuelve a mostrar",
+  "No lanes to show": "No hay carriles que mostrar",
+  "Split by state": "Dividir por estado"
 }

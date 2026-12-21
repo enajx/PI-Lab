@@ -1,6 +1,7 @@
 import {
   DEFAULT_TASK_DISPLAY_FIELDS,
   DEFAULT_TASK_PRIORITY_FORMAT,
+  DEFAULT_TASK_SWIMLANES,
 } from "@pi-lab/local-db/editor-settings"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ComponentProps } from "react"
@@ -122,6 +123,10 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     displayFields: DEFAULT_TASK_DISPLAY_FIELDS,
     onDisplayFieldsChange: vi.fn(),
     displaySaving: false,
+    swimlanes: DEFAULT_TASK_SWIMLANES,
+    onSwimlanesChange: vi.fn(),
+    splitByState: false,
+    onSplitByStateChange: vi.fn(),
     runningAgents: [],
     autoLinks: new Map(),
     onLinkAgent: vi.fn(async () => {}),
@@ -484,13 +489,14 @@ describe("TasksWorkspace", () => {
     expect(within(project).queryByRole("menu")).toBeNull()
   })
 
-  test("always shows three Kanban lanes and maps existing statuses without rewriting them", () => {
+  test("shows four Kanban lanes by default and maps existing statuses without rewriting them", () => {
     const onMove = vi.fn(async () => {})
     const planned = task({ key: "planned-stage", title: "Plain todo", status: "planned" })
     const backlog = task({ key: "backlog-stage", title: "Legacy backlog", status: "backlog" })
     const inProgress = task({ key: "wip-stage", title: "Active work", status: "wip" })
+    const review = task({ key: "review-stage", title: "Checked work", status: "review" })
     const done = task({ key: "done-stage", title: "Finished work", status: "done" })
-    renderWorkspace({ tasks: [planned, backlog, inProgress, done], onMove })
+    renderWorkspace({ tasks: [planned, backlog, inProgress, review, done], onMove })
     fireEvent.click(screen.getByRole("button", { name: "Show done" }))
     fireEvent.click(screen.getByRole("button", { name: "Kanban view" }))
     openDisplay()
@@ -498,10 +504,13 @@ describe("TasksWorkspace", () => {
 
     const todoLane = screen.getByRole("group", { name: "Todo" })
     const progressLane = screen.getByRole("group", { name: "In Progress" })
+    const reviewLane = screen.getByRole("group", { name: "Review" })
     const doneLane = screen.getByRole("group", { name: "Done" })
     expect(within(todoLane).getByText("Plain todo")).toBeTruthy()
     expect(within(todoLane).getByText("Legacy backlog")).toBeTruthy()
     expect(within(progressLane).getByText("Active work")).toBeTruthy()
+    expect(within(progressLane).queryByText("Checked work")).toBeNull()
+    expect(within(reviewLane).getByText("Checked work")).toBeTruthy()
     expect(within(doneLane).getByText("Finished work")).toBeTruthy()
     expect(screen.queryByRole("button", { name: /stage columns/i })).toBeNull()
     expect(screen.queryByRole("button", { name: "Hide Todo column" })).toBeNull()
@@ -510,9 +519,65 @@ describe("TasksWorkspace", () => {
     fireEvent.dragOver(todoLane)
     fireEvent.drop(todoLane)
     expect(onMove).toHaveBeenCalledWith(inProgress, { kind: "status", status: "planned" })
+    // A task waiting for review dropped on In Progress goes back to WIP.
+    fireEvent.dragStart(within(reviewLane).getByTestId("task-card"))
+    fireEvent.dragOver(progressLane)
+    fireEvent.drop(progressLane)
+    expect(onMove).toHaveBeenLastCalledWith(review, { kind: "status", status: "wip" })
   })
 
-  test("renders all three Kanban lanes when there are no tasks", () => {
+  test("Display shows a checkbox per board column; a hidden column's tasks show in the column before it", () => {
+    const onDisplayFieldsChange = vi.fn()
+    const planned = task({ key: "planned-stage", title: "Plain todo", status: "planned" })
+    const inProgress = task({ key: "wip-stage", title: "Active work", status: "wip" })
+    const review = task({ key: "review-stage", title: "Checked work", status: "review" })
+    const shown = DEFAULT_TASK_DISPLAY_FIELDS.filter((field) => field !== "columnReview")
+    const { rerender, props } = renderWorkspace({
+      tasks: [planned, inProgress, review],
+      displayFields: shown,
+      onDisplayFieldsChange,
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Kanban view" }))
+    openDisplay()
+    fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
+
+    // Review hidden: its tasks show inside In Progress.
+    expect(screen.queryByRole("group", { name: "Review" })).toBeNull()
+    const progressLane = screen.getByRole("group", { name: "In Progress" })
+    expect(within(progressLane).getByText("Checked work")).toBeTruthy()
+
+    const columns = screen.getByRole("group", { name: "Board columns" })
+    const box = (name: string) =>
+      within(columns).getByRole("checkbox", { name }) as HTMLInputElement
+    expect(["Todo", "In Progress", "Review", "Done"].map((name) => box(name).checked)).toEqual([
+      true,
+      true,
+      false,
+      true,
+    ])
+    fireEvent.click(box("Review"))
+    expect(onDisplayFieldsChange).toHaveBeenLastCalledWith(DEFAULT_TASK_DISPLAY_FIELDS)
+
+    // Todo hidden too: there is no column before it, so its tasks show in the first shown one.
+    rerender(
+      <TasksWorkspace {...props} displayFields={shown.filter((field) => field !== "columnTodo")} />,
+    )
+    expect(screen.queryByRole("group", { name: "Todo" })).toBeNull()
+    expect(
+      within(screen.getByRole("group", { name: "In Progress" })).getByText("Plain todo"),
+    ).toBeTruthy()
+
+    // The last shown column can't be hidden.
+    rerender(<TasksWorkspace {...props} displayFields={["id", "columnDone"]} />)
+    expect(box("Done").checked).toBe(true)
+    expect(box("Done").disabled).toBe(true)
+    expect(box("Todo").disabled).toBe(false)
+    expect(
+      within(screen.getByRole("group", { name: "Done" })).getByText("Active work"),
+    ).toBeTruthy()
+  })
+
+  test("renders all four Kanban lanes when there are no tasks", () => {
     renderWorkspace({ tasks: [] })
     fireEvent.click(screen.getByRole("button", { name: "Kanban view" }))
     openDisplay()
@@ -520,7 +585,7 @@ describe("TasksWorkspace", () => {
 
     expect(screen.queryByTestId("tasks-empty")).toBeNull()
     expect(screen.getByTestId("tasks-status-board")).toBeTruthy()
-    for (const heading of ["Todo", "In Progress", "Done"]) {
+    for (const heading of ["Todo", "In Progress", "Review", "Done"]) {
       expect(screen.getByRole("group", { name: heading })).toBeTruthy()
     }
   })
@@ -721,5 +786,302 @@ describe("TasksWorkspace", () => {
     await waitFor(() => expect(warn).toHaveBeenCalledWith("Task action failed:", failure))
     expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Keep this draft")
     warn.mockRestore()
+  })
+})
+
+describe("Swimlanes on the board by status", () => {
+  const on = { ...DEFAULT_TASK_SWIMLANES, on: true }
+  /** The board by status, from the default Kanban view. */
+  function statusBoard() {
+    openDisplay()
+    fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
+  }
+  const lane = (name: string) => screen.getByRole("region", { name: `${name} lane` })
+
+  test("Display has the toggle only with All projects and the board by status", () => {
+    const onSwimlanesChange = vi.fn()
+    const { rerender, props } = renderWorkspace({ onSwimlanesChange })
+    openDisplay()
+    // Board by headings: no toggle.
+    expect(screen.queryByRole("checkbox", { name: "Swimlanes by project" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Swimlanes by project" }))
+    expect(onSwimlanesChange).toHaveBeenLastCalledWith(on)
+    // Off: today's mixed board, no lanes.
+    expect(screen.queryByRole("region", { name: "Alpha lane" })).toBeNull()
+    // A chosen project: no toggle and no lanes, even when saved on.
+    rerender(<TasksWorkspace {...props} projectId="p1" swimlanes={on} />)
+    expect(screen.queryByRole("checkbox", { name: "Swimlanes by project" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Alpha lane" })).toBeNull()
+  })
+
+  test("one lane per project sharing the status columns; which projects get a lane", () => {
+    const onSwimlanesChange = vi.fn()
+    const { rerender, props } = renderWorkspace({ swimlanes: on, onSwimlanesChange })
+    statusBoard()
+    // Projects with tasks: Alpha and Beta, not Gamma.
+    expect(screen.getAllByTestId("task-swimlane").map((row) => row.dataset.projectId)).toEqual([
+      "p1",
+      "p2",
+    ])
+    expect(within(lane("Alpha")).getByTestId("swimlane-open-count").textContent).toBe("1 open")
+    expect(
+      within(within(lane("Alpha")).getByRole("group", { name: "Alpha Todo" })).getByText(
+        "Build parser",
+      ),
+    ).toBeTruthy()
+    expect(
+      within(within(lane("Beta")).getByRole("group", { name: "Beta In Progress" })).getByText(
+        "Run benchmark",
+      ),
+    ).toBeTruthy()
+    // The column headers are shared, once at the top.
+    const headers = screen.getByTestId("swimlane-column-headers")
+    expect(within(headers).getByText("Todo")).toBeTruthy()
+    expect(within(headers).getByText("Done")).toBeTruthy()
+    // The Board columns checkboxes apply to every lane.
+    rerender(
+      <TasksWorkspace
+        {...props}
+        swimlanes={on}
+        displayFields={DEFAULT_TASK_DISPLAY_FIELDS.filter((field) => field !== "columnDone")}
+      />,
+    )
+    expect(within(lane("Alpha")).queryByRole("group", { name: "Alpha Done" })).toBeNull()
+    expect(within(lane("Beta")).queryByRole("group", { name: "Beta Done" })).toBeNull()
+
+    // All projects: Gamma gets a lane that says it has no tasks.
+    const panel = screen.getByTestId("tasks-display-panel")
+    fireEvent.click(within(panel).getByRole("radio", { name: "All projects" }))
+    expect(onSwimlanesChange).toHaveBeenLastCalledWith({ ...on, projects: "all" })
+    rerender(<TasksWorkspace {...props} swimlanes={{ ...on, projects: "all" }} />)
+    expect(screen.getAllByTestId("task-swimlane")).toHaveLength(3)
+    expect(within(lane("Gamma")).getByText("No tasks")).toBeTruthy()
+
+    // Chosen projects: a checkbox per project.
+    rerender(
+      <TasksWorkspace {...props} swimlanes={{ ...on, projects: "chosen", chosen: ["p2"] }} />,
+    )
+    expect(screen.getAllByTestId("task-swimlane").map((row) => row.dataset.projectId)).toEqual([
+      "p2",
+    ])
+    const chosen = within(panel).getByRole("group", { name: "Projects in lanes" })
+    expect(
+      (within(chosen).getByRole("checkbox", { name: "Beta" }) as HTMLInputElement).checked,
+    ).toBe(true)
+    fireEvent.click(within(chosen).getByRole("checkbox", { name: "Gamma" }))
+    expect(onSwimlanesChange).toHaveBeenLastCalledWith({
+      ...on,
+      projects: "chosen",
+      chosen: ["p2", "p3"],
+    })
+  })
+
+  test("a lane hides from its header and shows again from Display; it folds to one line", () => {
+    const onSwimlanesChange = vi.fn()
+    const { rerender, props } = renderWorkspace({ swimlanes: on, onSwimlanesChange })
+    statusBoard()
+    fireEvent.click(within(lane("Alpha")).getByRole("button", { name: "Hide Alpha lane" }))
+    expect(onSwimlanesChange).toHaveBeenLastCalledWith({ ...on, hidden: ["p1"] })
+    rerender(<TasksWorkspace {...props} swimlanes={{ ...on, hidden: ["p1"] }} />)
+    expect(screen.queryByRole("region", { name: "Alpha lane" })).toBeNull()
+    const hidden = within(screen.getByTestId("tasks-display-panel")).getByRole("group", {
+      name: "Hidden lanes",
+    })
+    fireEvent.click(within(hidden).getByRole("button", { name: "Show Alpha lane" }))
+    expect(onSwimlanesChange).toHaveBeenLastCalledWith({ ...on, hidden: [] })
+
+    // Fold: a click on the header; a folded lane shows its header only.
+    rerender(<TasksWorkspace {...props} swimlanes={on} />)
+    const fold = within(lane("Beta")).getByRole("button", { name: /Beta/, expanded: true })
+    fireEvent.click(fold)
+    expect(onSwimlanesChange).toHaveBeenLastCalledWith({ ...on, folded: ["p2"] })
+    rerender(<TasksWorkspace {...props} swimlanes={{ ...on, folded: ["p2"] }} />)
+    expect(within(lane("Beta")).queryByRole("group", { name: "Beta In Progress" })).toBeNull()
+    expect(within(lane("Beta")).getByTestId("swimlane-open-count").textContent).toBe("1 open")
+    expect(within(lane("Beta")).getByRole("button", { name: /Beta/, expanded: false })).toBeTruthy()
+  })
+
+  test("Add task in a lane writes to that project's TODO file", async () => {
+    const onCreate = vi.fn(async () => {})
+    renderWorkspace({ swimlanes: on, onCreate })
+    statusBoard()
+    const column = within(lane("Beta")).getByRole("group", { name: "Beta In Progress" })
+    fireEvent.click(within(column).getByTestId("task-add"))
+    const field = within(column).getByRole("textbox", { name: "New task title" })
+    fireEvent.change(field, { target: { value: "Plot results" } })
+    fireEvent.keyDown(field, { key: "Enter" })
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledWith(
+        "p2",
+        "TODO.md",
+        expect.objectContaining({ title: "Plot results", status: "wip" }),
+        null,
+      ),
+    )
+    // Not the New task dialog.
+    expect(screen.queryByRole("dialog", { name: "New task" })).toBeNull()
+  })
+
+  test("a card moves only within its own lane", () => {
+    const onMove = vi.fn(async () => {})
+    renderWorkspace({ swimlanes: on, onMove })
+    statusBoard()
+    const card = within(lane("Beta")).getByTestId("task-card")
+    // Another project's lane refuses the drop.
+    const alphaDone = within(lane("Alpha")).getByRole("group", { name: "Alpha Done" })
+    fireEvent.dragStart(card)
+    fireEvent.dragOver(alphaDone)
+    fireEvent.drop(alphaDone)
+    expect(onMove).not.toHaveBeenCalled()
+    // Its own lane: the status changes as on the mixed board.
+    const betaDone = within(lane("Beta")).getByRole("group", { name: "Beta Done" })
+    fireEvent.dragStart(card)
+    fireEvent.dragOver(betaDone)
+    fireEvent.drop(betaDone)
+    expect(onMove).toHaveBeenCalledWith(expect.objectContaining({ key: "two" }), {
+      kind: "status",
+      status: "done",
+    })
+  })
+})
+
+describe("Split by state on the board by headings", () => {
+  const later = { key: "heading:80", label: "Later", path: ["TODO", "Later"] }
+  const planned = task({ key: "planned", title: "Write parser", status: "planned" })
+  const backlog = task({ key: "backlog", title: "Old idea", status: "backlog" })
+  const wip = task({ key: "wip", title: "Tune tokenizer", status: "wip" })
+  const review = task({ key: "review", title: "Check grammar", status: "review" })
+  const done = task({ key: "done", title: "Set up repo", status: "done" })
+  const laterTask = task({
+    key: "later",
+    title: "Write docs",
+    status: "planned",
+    heading: later,
+    boardHeadingKey: later.key,
+  })
+  const tasks = [planned, backlog, wip, review, done, laterTask]
+  const column = (title: string) => screen.getByRole("region", { name: title })
+  const part = (title: string, name: string) => within(column(title)).getByRole("group", { name })
+
+  /** The board by headings of Alpha, with done tasks shown. */
+  function splitBoard(overrides: Partial<ComponentProps<typeof TasksWorkspace>>) {
+    const rendered = renderWorkspace({ tasks, projectId: "p1", splitByState: true, ...overrides })
+    fireEvent.click(screen.getByRole("button", { name: "Show done" }))
+    return rendered
+  }
+
+  /** Drag the card of the task with this key onto a part. */
+  function drop(key: string, target: HTMLElement) {
+    fireEvent.dragStart(
+      within(screen.getByTestId(`task-card-frame-${key}`)).getByTestId("task-card"),
+    )
+    fireEvent.dragOver(target)
+    fireEvent.drop(target)
+  }
+
+  test("Display has the switch only with the board by headings; off is today's board", () => {
+    const onSplitByStateChange = vi.fn()
+    renderWorkspace({ tasks, projectId: "p1", onSplitByStateChange })
+    openDisplay()
+    fireEvent.click(screen.getByRole("checkbox", { name: "Split by state" }))
+    expect(onSplitByStateChange).toHaveBeenLastCalledWith(true)
+    // Off: one column per heading, no parts.
+    expect(screen.queryByRole("region", { name: "TODO / Implementation" })).toBeNull()
+    expect(screen.getByRole("group", { name: "TODO / Implementation" })).toBeTruthy()
+    // The board by status and the list have no switch.
+    fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
+    expect(screen.queryByRole("checkbox", { name: "Split by state" })).toBeNull()
+  })
+
+  test("each heading column has To do, In progress and Done parts and a header with its count", () => {
+    splitBoard({})
+    expect(
+      within(column("TODO / Implementation")).getByText("TODO / Implementation (5)"),
+    ).toBeTruthy()
+    expect(within(column("TODO / Later")).getByText("TODO / Later (1)")).toBeTruthy()
+    const todo = part("TODO / Implementation", "Todo")
+    expect(within(todo).getByText("Write parser")).toBeTruthy()
+    expect(within(todo).getByText("Old idea")).toBeTruthy()
+    const progress = part("TODO / Implementation", "In Progress")
+    expect(within(progress).getByText("Tune tokenizer")).toBeTruthy()
+    // Waiting for review counts as in progress.
+    expect(within(progress).getByText("Check grammar")).toBeTruthy()
+    expect(within(part("TODO / Implementation", "Done")).getByText("Set up repo")).toBeTruthy()
+    expect(within(part("TODO / Later", "Todo")).getByText("Write docs")).toBeTruthy()
+    // The column hides from its header, as on today's board.
+    expect(
+      within(column("TODO / Implementation")).getByRole("button", {
+        name: "Hide TODO / Implementation column",
+      }),
+    ).toBeTruthy()
+  })
+
+  test("a drop on a part sets the state; on another heading's part it also moves the task there", () => {
+    const onMove = vi.fn(async () => {})
+    splitBoard({ onMove })
+    // Same heading, another part: the state only.
+    drop("planned", part("TODO / Implementation", "Done"))
+    expect(onMove).toHaveBeenLastCalledWith(planned, { kind: "status", status: "done" })
+    // A Done task back to In progress is WIP, as on the board by status.
+    drop("done", part("TODO / Implementation", "In Progress"))
+    expect(onMove).toHaveBeenLastCalledWith(done, { kind: "status", status: "wip" })
+    // Another heading, another state: both.
+    drop("wip", part("TODO / Later", "Done"))
+    expect(onMove).toHaveBeenLastCalledWith(wip, {
+      kind: "heading",
+      headingKey: "heading:80",
+      status: "done",
+    })
+    // Another heading, the same state: the heading only.
+    drop("review", part("TODO / Later", "In Progress"))
+    expect(onMove).toHaveBeenLastCalledWith(review, { kind: "heading", headingKey: "heading:80" })
+    // Its own part: nothing changes.
+    onMove.mockClear()
+    drop("review", part("TODO / Implementation", "In Progress"))
+    expect(onMove).not.toHaveBeenCalled()
+  })
+
+  test("Add task in To do writes a [ ] task and in In progress a [~] task under the heading; Done has none", async () => {
+    const onCreate = vi.fn(async () => {})
+    splitBoard({ onCreate })
+    const todo = part("TODO / Later", "Todo")
+    fireEvent.click(within(todo).getByTestId("task-add"))
+    const field = within(todo).getByRole("textbox", { name: "New task title" })
+    fireEvent.change(field, { target: { value: "Plot results" } })
+    fireEvent.keyDown(field, { key: "Enter" })
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledWith(
+        "p1",
+        "TODO.md",
+        expect.objectContaining({ title: "Plot results", status: "planned" }),
+        "heading:80",
+      ),
+    )
+    const progress = part("TODO / Later", "In Progress")
+    fireEvent.click(within(progress).getByTestId("task-add"))
+    const wipField = within(progress).getByRole("textbox", { name: "New task title" })
+    fireEvent.change(wipField, { target: { value: "Run sweep" } })
+    fireEvent.keyDown(wipField, { key: "Enter" })
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenLastCalledWith(
+        "p1",
+        "TODO.md",
+        expect.objectContaining({ title: "Run sweep", status: "wip" }),
+        "heading:80",
+      ),
+    )
+    expect(within(part("TODO / Later", "Done")).queryByTestId("task-add")).toBeNull()
+  })
+
+  test("with All projects every project's board is split", () => {
+    splitBoard({ projectId: "" })
+    const boards = screen.getAllByTestId("tasks-heading-project")
+    expect(
+      within(boards[0] as HTMLElement).getByRole("region", { name: "TODO / Implementation" }),
+    ).toBeTruthy()
+    expect(
+      within(boards[1] as HTMLElement).getByRole("region", { name: "TODO / Experiments" }),
+    ).toBeTruthy()
   })
 })

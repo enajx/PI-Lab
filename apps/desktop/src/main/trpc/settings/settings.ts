@@ -23,6 +23,7 @@ import {
   REVIEW_APPROVERS,
   SPEC_CHECK_STRICTNESS,
   TASK_DISPLAY_FIELDS,
+  TASK_SWIMLANE_PROJECTS,
 } from "@pi-lab/local-db/editor-settings"
 import { AGENT_EFFORT_LEVELS, getProviderPreset } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
@@ -90,6 +91,12 @@ const taskDisplayFields = z
   .array(z.enum(TASK_DISPLAY_FIELDS))
   .max(TASK_DISPLAY_FIELDS.length)
   .refine((fields) => new Set(fields).size === fields.length, "A field is listed twice.")
+
+/** Project ids, each at most once. */
+const projectIds = z
+  .array(z.string().min(1).max(256))
+  .max(1000)
+  .refine((ids) => new Set(ids).size === ids.length, "A project is listed twice.")
 
 const editorPatch = z.object({
   autosave: z.boolean().optional(),
@@ -196,6 +203,18 @@ const editorPatch = z.object({
    */
   taskDisplayFieldsForProject: z
     .strictObject({ projectId: z.string().min(1), fields: taskDisplayFields.nullable() })
+    .optional(),
+  /** Split by state of the Tasks board by headings (the Display panel). */
+  taskSplitByState: z.boolean().optional(),
+  /** Swimlanes of the Tasks board by status with All projects (the Display panel). */
+  taskSwimlanes: z
+    .strictObject({
+      on: z.boolean(),
+      projects: z.enum(TASK_SWIMLANE_PROJECTS),
+      chosen: projectIds,
+      hidden: projectIds,
+      folded: projectIds,
+    })
     .optional(),
 })
 

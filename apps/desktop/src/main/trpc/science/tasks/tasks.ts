@@ -456,7 +456,11 @@ export const tasksRouter = router({
         selector,
         destination: z.discriminatedUnion("mode", [
           z.object({ mode: z.literal("status"), status: taskStatus }),
-          z.object({ mode: z.literal("heading"), headingKey: z.string().min(1) }),
+          z.object({
+            mode: z.literal("heading"),
+            headingKey: z.string().min(1),
+            status: taskStatus.optional(),
+          }),
           z.object({
             mode: z.literal("place"),
             anchor: selector,

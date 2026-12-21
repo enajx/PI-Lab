@@ -419,12 +419,12 @@ export async function deleteTask(input: DeleteTaskInput): Promise<{ revision: st
 
 /**
  * Where a moved task goes: a status, the end of a heading's own tasks (as a
- * top-level task), or next to another task: `before`/`after` it at its level,
- * or as its last sub-task (`child`).
+ * top-level task, with a new status when `status` is given), or next to
+ * another task: `before`/`after` it at its level, or as its last sub-task (`child`).
  */
 export type TaskDestination =
   | { mode: "status"; status: TaskStatus }
-  | { mode: "heading"; headingKey: string }
+  | { mode: "heading"; headingKey: string; status?: TaskStatus }
   | { mode: "place"; anchor: TaskSelector; position: "before" | "after" | "child" }
 
 export type MoveTaskInput = MutationFile & {
@@ -456,7 +456,12 @@ export async function moveTask(input: MoveTaskInput): Promise<{
     input.destination.mode === "heading"
       ? headingTarget(document, input.destination.headingKey)
       : placeTarget(document, task, input.destination)
-  const rendered = renderUpdatedTask(task, mergeFields(task, {}), document.newline)
+  const status = input.destination.mode === "heading" ? input.destination.status : undefined
+  const rendered = renderUpdatedTask(
+    task,
+    mergeFields(task, status ? { status } : {}),
+    document.newline,
+  )
   const subtree = rendered.block + document.content.slice(task.source.end, task.subtreeEnd)
   const moved = reindentBlock(subtree, task.indent, target.indent)
   const without = replaceRange(document.content, task.source.start, task.subtreeEnd, "")

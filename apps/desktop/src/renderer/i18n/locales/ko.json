@@ -1778,5 +1778,20 @@
   "by": "차단:",
   "could not be read; showing its last items.": "을(를) 읽을 수 없어 마지막 항목을 표시합니다.",
   "{count} failed runs in {file}": "{file}에 실패한 실행 {count}개",
-  "{count} projects": "프로젝트 {count}개"
+  "{count} projects": "프로젝트 {count}개",
+  "Swimlanes by project": "프로젝트별 스윔레인",
+  "Lanes": "레인",
+  "Projects with tasks": "작업이 있는 프로젝트",
+  "Chosen projects": "선택한 프로젝트",
+  "Projects in lanes": "레인에 표시할 프로젝트",
+  "Hidden lanes": "숨긴 레인",
+  "Show {project} lane": "{project} 레인 표시",
+  "{project} lane": "{project} 레인",
+  "No tasks": "작업 없음",
+  "{count} open": "열림 {count}",
+  "Hide {project} lane": "{project} 레인 숨기기",
+  "Fold or unfold this project's lane": "이 프로젝트의 레인 접기 또는 펼치기",
+  "Hide this lane; Display shows it again": "이 레인을 숨깁니다. 표시 설정에서 다시 표시할 수 있습니다",
+  "No lanes to show": "표시할 레인이 없습니다",
+  "Split by state": "상태별로 나누기"
 }

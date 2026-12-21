@@ -1778,5 +1778,20 @@
   "by": "被阻塞于",
   "could not be read; showing its last items.": "无法读取;显示其最近的事项。",
   "{count} failed runs in {file}": "{file} 中有 {count} 次失败运行",
-  "{count} projects": "{count} 个项目"
+  "{count} projects": "{count} 个项目",
+  "Swimlanes by project": "按项目分泳道",
+  "Lanes": "泳道",
+  "Projects with tasks": "有任务的项目",
+  "Chosen projects": "所选项目",
+  "Projects in lanes": "显示泳道的项目",
+  "Hidden lanes": "隐藏的泳道",
+  "Show {project} lane": "显示 {project} 泳道",
+  "{project} lane": "{project} 泳道",
+  "No tasks": "没有任务",
+  "{count} open": "{count} 个未完成",
+  "Hide {project} lane": "隐藏 {project} 泳道",
+  "Fold or unfold this project's lane": "折叠或展开此项目的泳道",
+  "Hide this lane; Display shows it again": "隐藏此泳道；可在显示设置中再次显示",
+  "No lanes to show": "没有可显示的泳道",
+  "Split by state": "按状态拆分"
 }
