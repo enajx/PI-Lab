@@ -65,7 +65,8 @@ function parseConfig(raw: string, path: string): Record<string, unknown> {
   return parsed as Record<string, unknown>
 }
 
-async function readRepoConfig(
+/** The repo's `.pi-lab/config.json` as an object, or null when there is none. */
+export async function readRepoConfig(
   project: Pick<Project, "repoPath" | "agentConfig" | "id">,
 ): Promise<Record<string, unknown> | null> {
   const path = await assertSafeConfigLocation(project, false)

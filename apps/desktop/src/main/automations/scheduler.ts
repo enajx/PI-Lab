@@ -34,6 +34,8 @@ export interface AutomationSchedulerOptions {
   now?: Clock
   /** Sweep interval in ms; defaults to 30s. RRULE presets are minute-aligned. */
   intervalMs?: number
+  /** Also called on every timer tick, not awaited (the server starts due custom signals). */
+  onTick?: () => void
 }
 
 const DEFAULT_INTERVAL_MS = 30_000
@@ -43,6 +45,7 @@ export class AutomationScheduler {
   private readonly fire: FireAutomation
   private readonly now: Clock
   private readonly intervalMs: number
+  private readonly onTick: (() => void) | null
   private timer: ReturnType<typeof setInterval> | null = null
   private ticking = false
 
@@ -51,6 +54,7 @@ export class AutomationScheduler {
     this.fire = options.fire
     this.now = options.now ?? Date.now
     this.intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS
+    this.onTick = options.onTick ?? null
   }
 
   /** Recompute an automation's next fire instant from a reference, or null when exhausted. */
@@ -150,6 +154,7 @@ export class AutomationScheduler {
     if (this.timer) return
     this.reconcile()
     this.timer = setInterval(() => {
+      this.onTick?.()
       void this.tick().catch((error) => {
         console.warn("[pi-lab] automation tick failed", error)
       })

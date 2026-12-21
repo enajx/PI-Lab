@@ -237,6 +237,21 @@ export function createDesktopRouter(deps: DesktopRouterDependencies) {
           if (error) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: error })
         }),
     }),
+    attention: router({
+      /** Open a custom signal item's link (http or https only) in the system browser. */
+      openLink: publicProcedure
+        .input(
+          z.object({
+            url: z
+              .string()
+              .url()
+              .refine((url) => /^https?:\/\//i.test(url), "must be an http(s) URL"),
+          }),
+        )
+        .mutation(async ({ input }): Promise<void> => {
+          await shell.openExternal(input.url)
+        }),
+    }),
     notebooks: router({
       openInBrowser: publicProcedure
         .input(z.object({ serverId: z.string().min(1) }))

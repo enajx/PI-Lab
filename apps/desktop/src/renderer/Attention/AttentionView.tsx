@@ -16,6 +16,7 @@ import {
   Inbox,
   type LucideIcon,
   MessageCircleQuestion,
+  Radar,
   RotateCcw,
   Search,
   Waypoints,
@@ -37,6 +38,7 @@ import {
   PriorityFlag,
   shortAge,
 } from "../routes/_shell/science/components/ScienceTasks/TaskFields"
+import { desktopIpc } from "../trpc/client"
 import { useTRPC } from "../trpc/react"
 import {
   filterItems,
@@ -45,6 +47,7 @@ import {
   projectScopeId,
   sortItems,
 } from "./attentionList"
+import { SignalsPanel } from "./SignalsPanel"
 import { type TriageAction, useAttentionItems } from "./useAttentionItems"
 
 const DAY_MS = 86_400_000
@@ -81,6 +84,11 @@ const KIND: Record<AttentionKind, { label: string; icon: LucideIcon; className: 
   },
   deadline: { label: "Deadline soon", icon: CalendarClock, className: "text-orange-500" },
   stale: { label: "No activity for a week", icon: Hourglass, className: "text-muted-foreground" },
+  signal: {
+    label: "Custom signal",
+    icon: Radar,
+    className: "text-violet-600 dark:text-violet-400",
+  },
 }
 
 /** English names of the project workflows (`project_workflow_runs.task`). */
@@ -118,6 +126,13 @@ function itemDetail(item: MachineItem, t: (english: string) => string): string {
       return `${kind}: ${item.detail ?? ""}`
     case "task-blocked":
       return item.detail ? `${kind} ${t("by")} ${item.detail}` : kind
+    case "signal": {
+      const state = item.signal?.state
+      if (state === "failed") return `${t("Signal failed")}: ${item.detail?.split("\n")[0] ?? ""}`
+      if (state === "approval") return t("Signal needs approval")
+      const name = item.signal?.name ?? kind
+      return item.detail ? `${name}: ${item.detail.split("\n")[0]}` : name
+    }
     default:
       return item.detail ? `${kind}: ${item.detail.split("\n")[0]}` : kind
   }
@@ -133,7 +148,7 @@ export function AttentionView() {
   const t = useTranslate()
   const trpc = useTRPC()
   const navigate = useNavigate()
-  const { items, sources, triage } = useAttentionItems()
+  const { items, sources, triage, approveSignal } = useAttentionItems()
   const settings = useQuery(trpc.settings.get.queryOptions())
   const format = settings.data?.editor.taskPriorityFormat ?? DEFAULT_TASK_PRIORITY_FORMAT
   const [projects, setProjects] = useAttentionProjects()
@@ -143,6 +158,7 @@ export function AttentionView() {
   const [triaged, setTriaged] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [signalsOpen, setSignalsOpen] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
 
   const projectChoices = useMemo(() => {
@@ -170,7 +186,13 @@ export function AttentionView() {
 
   const open = (item: MachineItem) => {
     const { link } = item
-    if (link.to === "task") {
+    if (item.signal && item.signal.state !== "items") {
+      setSignalsOpen(true)
+    } else if (link.to === "url") {
+      desktopIpc()
+        .attention.openLink.mutate({ url: link.url })
+        .catch((cause: Error) => setError(cause.message))
+    } else if (link.to === "task") {
       void navigate({
         to: "/science/tasks",
         search: {
@@ -201,6 +223,10 @@ export function AttentionView() {
   const act = (item: MachineItem, change: TriageAction) => {
     setError(null)
     triage(item, change).catch((cause: Error) => setError(cause.message))
+  }
+  const approve = (item: MachineItem) => {
+    setError(null)
+    approveSignal(item).catch((cause: Error) => setError(cause.message))
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -244,7 +270,19 @@ export function AttentionView() {
             <span className="text-muted-foreground">{triagedCount}</span>
           </ViewTab>
         </div>
+        <Button
+          variant={signalsOpen ? "secondary" : "ghost"}
+          size="sm"
+          className="ml-auto"
+          data-testid="attention-signals-toggle"
+          aria-pressed={signalsOpen}
+          title={t("Your own scripts that add items")}
+          onClick={() => setSignalsOpen(!signalsOpen)}
+        >
+          <Radar className="size-3.5" /> {t("Signals")}
+        </Button>
       </header>
+      {signalsOpen ? <SignalsPanel /> : null}
       <div className="flex flex-wrap items-center gap-2 border-border border-b px-4 py-2">
         <div className="relative min-w-44 flex-1 sm:max-w-xs">
           <Search
@@ -342,6 +380,7 @@ export function AttentionView() {
                   }}
                   onOpen={() => open(item)}
                   onAction={(change) => act(item, change)}
+                  onApprove={() => approve(item)}
                 />
               ))}
             </div>
@@ -396,6 +435,7 @@ function ItemRow({
   onSelect,
   onOpen,
   onAction,
+  onApprove,
 }: {
   item: MachineItem
   title: string
@@ -407,6 +447,7 @@ function ItemRow({
   onSelect: () => void
   onOpen: () => void
   onAction: (change: TriageAction) => void
+  onApprove: () => void
 }) {
   const t = useTranslate()
   const kind = KIND[item.kind]
@@ -435,7 +476,9 @@ function ItemRow({
         data-testid="attention-item-open"
       >
         <span className="truncate text-sm">{title}</span>
-        <span className="truncate text-muted-foreground text-xs">{detail}</span>
+        <span className="truncate text-muted-foreground text-xs" title={item.detail ?? undefined}>
+          {detail}
+        </span>
       </button>
       {showProject ? (
         <span className="max-w-40 shrink-0 truncate text-muted-foreground text-xs">
@@ -453,6 +496,25 @@ function ItemRow({
           <Clock aria-hidden className="size-3" />
           {age}
         </span>
+      ) : null}
+      {item.signal?.state === "approval" ? (
+        <code
+          data-testid="attention-approval-command"
+          className="max-w-md shrink-0 whitespace-pre-wrap break-all rounded bg-muted px-1.5 py-0.5 text-[11px]"
+        >
+          {item.signal.command}
+        </code>
+      ) : null}
+      {item.signal?.state === "approval" ? (
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="attention-approve"
+          title={t("Run this command in this project from now on")}
+          onClick={onApprove}
+        >
+          {t("Approve")}
+        </Button>
       ) : null}
       <div className="flex shrink-0 gap-0.5 opacity-0 group-hover:opacity-100 group-data-[selected=true]:opacity-100">
         {item.triage !== null ? (
