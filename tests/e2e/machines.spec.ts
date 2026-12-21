@@ -1093,3 +1093,45 @@ test("Agent start pickers link a project, show missing CLI steps and reuse the c
   await startOnRemote(page, remote)
   expect(await readFile(join(rootDir, "probes"), "utf8")).toContain("auth status --json")
 })
+test("Agent start pickers install the server on an SSH host and launch there", async () => {
+  test.setTimeout(240_000)
+  if (!sshd) throw new Error("no sshd")
+  // A source build does not ship the installer archive. Build the same bundle the app installs.
+  if (!packagedBinary) {
+    await execFileAsync(process.execPath, [
+      join(DESKTOP_DIR, "scripts", "package-server-bundle.cjs"),
+      "0.0.0-picker-test",
+    ])
+  }
+  // The stock fixture prestarts a server. Use a fresh data directory for the real install.
+  await stopServerIn(remoteData)
+  remoteData = join(rootDir, "new")
+  const prefix = join(rootDir, "prefix")
+  const config = join(rootDir, "config")
+  await writeFile(config, `Host ${sshd.host}\n`)
+  const { local, remote } = await pickerRepos()
+  const page = await launch({
+    PI_LAB_TEST_OPEN_PROJECT: local,
+    PI_LAB_TEST_SSH_CONFIG: config,
+    PI_LAB_TEST_REMOTE_PREFIX: prefix,
+    PI_LAB_TEST_REMOTE_APP_PATH: join(rootDir, "absent.app"),
+    PI_LAB_TEST_REMOTE_ENROLL: "false",
+  })
+  await openMachinesSettings(page)
+  await page.getByTestId("settings-back").click()
+  await localCards(page).getByTestId("project-card-open").click()
+  await expect(page.getByTestId("project-view")).toBeVisible()
+  await chooseMachine(page, sshd.host)
+  await expect(page.getByTestId("settings-add-machine-host")).toHaveValue(sshd.host)
+  await page.getByTestId("settings-add-machine-submit").click()
+  await expect
+    .poll(async () => (await storedMachines()).map((entry) => entry.sshHost), {
+      timeout: 150_000,
+    })
+    .toEqual([sshd.host])
+  expect(await realpath(join(prefix, "current"))).toContain(`${join(prefix, "versions")}/`)
+  await installRemoteClaude(true)
+  await pinRemoteClaude()
+  await linkRemoteFolder(page, remote)
+  await startOnRemote(page, remote)
+})

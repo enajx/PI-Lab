@@ -84,7 +84,7 @@ export function MachinesSection() {
         {multiMachine ? (
           <>
             <BehindPolicyField />
-            <AddMachineForm />
+            <AddMachineForm initialHost="" />
           </>
         ) : null}
       </SettingsSection>
@@ -421,11 +421,17 @@ function InstallProgressText({ progress }: { progress: InstallProgress }) {
 
 const ADD_PROGRESS_KEY = ["desktop", "machines", "addProgress"] as const
 
-function AddMachineForm() {
+export function AddMachineForm({
+  initialHost,
+  onAdded,
+}: {
+  initialHost: string
+  onAdded?: (machine: MachineSummary) => void
+}) {
   const t = useTranslate()
   const queryClient = useQueryClient()
-  const [sshHost, setSshHost] = useState("")
-  const [name, setName] = useState("")
+  const [sshHost, setSshHost] = useState(initialHost)
+  const [name, setName] = useState(initialHost)
   const hosts = useQuery({
     queryKey: ["desktop", "machines", "sshHosts"],
     queryFn: () => desktopIpc().desktop.machines.sshHosts.query(),
@@ -434,7 +440,9 @@ function AddMachineForm() {
     mutationFn: () => desktopIpc().desktop.machines.add.mutate({ sshHost, name }),
     // A new add starts without the last step of the previous one.
     onMutate: () => queryClient.setQueryData(ADD_PROGRESS_KEY, null),
-    onSuccess: () => {
+    onSuccess: (machine) => {
+      onAdded?.(machine)
+      void queryClient.invalidateQueries({ queryKey: DEVICE_SETTINGS_QUERY_KEY })
       setSshHost("")
       setName("")
       void queryClient.invalidateQueries({ queryKey: MACHINES_QUERY_KEY })
