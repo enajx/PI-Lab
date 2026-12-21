@@ -49,6 +49,15 @@ function handlers(): FakeHandlers {
     },
     "settings.get": () => ({ agents: { defaultAgentId: "claude-code" } }),
     "settings.updateEditor": () => ({}),
+    "agents.startOptions": () => ({
+      models: [],
+      branches: ["main"],
+      currentBranch: "main",
+      gitAvailable: true,
+      workspaceMode: "main",
+      model: null,
+      effort: null,
+    }),
     "agents.list": () => [
       { id: "claude-code", label: "Claude Code", available: true, executable: "/usr/bin/claude" },
     ],
@@ -153,6 +162,8 @@ describe("ScienceSessionPanel", () => {
     expect(screen.getByTestId("collapsed-bar")).toBeTruthy()
 
     fireEvent.keyDown(window, { key: "t", metaKey: true })
+    await screen.findByTestId("start-branch")
+    fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
 
     await screen.findByTestId("terminal")
     expect(started).toEqual([
@@ -168,6 +179,8 @@ describe("ScienceSessionPanel", () => {
     const first = renderPanel("tasks", { id: "p-1", name: "Project 1" }, handlers())
     await agentReady()
     fireEvent.keyDown(window, { key: "t", metaKey: true })
+    await screen.findByTestId("start-branch")
+    fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await screen.findByTestId("terminal")
     expect(started[0]?.origin).toBe("tasks")
     first.unmount()
@@ -296,6 +309,8 @@ describe("ScienceSessionPanel", () => {
     expect(sessions.hidden).toBe(true)
 
     fireEvent.keyDown(window, { key: "t", metaKey: true })
+    await screen.findByTestId("start-branch")
+    fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     const terminal = await screen.findByTestId("terminal")
     expect(tabSelected("sessions")).toBe("true")
     expect(sessions.hidden).toBe(false)

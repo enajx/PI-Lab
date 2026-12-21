@@ -357,3 +357,30 @@ test("agents with a one-shot run: exactly those buildNonInteractiveLaunchArgv su
   expect(supportsOneShot(getAgent("opencode") as TerminalAgent)).toBe(true)
   expect(supportsOneShot(getAgent("gemini") as TerminalAgent)).toBe(false)
 })
+
+test("picker permissions replace full access and keep unrelated CLI options", () => {
+  const argv = (id: string, options: Parameters<typeof buildLaunchArgv>[1]) => {
+    const agent = getAgent(id)
+    if (!agent) throw new Error(id)
+    return buildLaunchArgv(agent, options)
+  }
+  expect(argv("claude-code", { permissionMode: "plan" })).toEqual([
+    "claude",
+    "--permission-mode",
+    "plan",
+  ])
+  expect(
+    argv("codex", {
+      permissionMode: "default",
+      sandbox: "read-only",
+      approvalPolicy: "on-request",
+    }),
+  ).toEqual(["codex", "--sandbox", "read-only", "--ask-for-approval", "on-request"])
+  expect(argv("opencode", { permissionMode: "default" })).toEqual(["opencode", "--standalone"])
+  expect(argv("gemini", { permissionMode: "accept-edits" })).toEqual([
+    "agy",
+    "--mode",
+    "accept-edits",
+  ])
+  expect(() => argv("codex", { permissionMode: "plan" })).toThrow()
+})

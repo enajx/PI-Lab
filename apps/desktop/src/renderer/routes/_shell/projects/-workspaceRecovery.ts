@@ -1,5 +1,6 @@
 import type { SerializedDockview } from "dockview-react"
 import { z } from "zod"
+import { launchChoiceSchema } from "../../../components/AgentStart"
 import type { OpenBuffer } from "../../../Editor/hooks/useEditorBuffers"
 import type { CentralPanelRestoreState } from "./components/CentralPanel/useCentralPanel"
 
@@ -67,6 +68,7 @@ const launchSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("agent"),
     agentId: z.string(),
+    choice: launchChoiceSchema.optional(),
     workspaceMode: z.enum(["policy", "main", "worktree"]),
   }),
 ])

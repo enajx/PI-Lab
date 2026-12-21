@@ -91,6 +91,15 @@ function renderTasks(record: TaskRecord | (() => TaskRecord), handlers: FakeHand
     }),
     "science.tasks.researchQuestions": () => RESEARCH,
     "science.tasks.activity": () => ({ state: "ready", entries: [] }),
+    "agents.startOptions": () => ({
+      models: [],
+      branches: ["main"],
+      currentBranch: "main",
+      gitAvailable: true,
+      workspaceMode: "main",
+      model: null,
+      effort: null,
+    }),
     "agents.list": () => [
       { id: "claude-code", label: "Claude Code" },
       { id: "codex", label: "Codex" },
@@ -771,6 +780,7 @@ test("Build starts the chosen agent in a new worktree and marks the task WIP wit
   fireEvent.click(within(view).getByRole("button", { name: "Build" }))
   fireEvent.change(screen.getByLabelText("Build agent"), { target: { value: "codex" } })
   fireEvent.click(screen.getByLabelText("New git worktree"))
+  await screen.findByTestId("start-branch")
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
 
   await waitFor(() => expect(start).toHaveBeenCalled())
@@ -806,6 +816,7 @@ test("Agent starts the chosen agent on the task, records the task with the sessi
   const view = await openTask()
   fireEvent.click(within(view).getByRole("button", { name: "Agent" }))
   fireEvent.change(screen.getByLabelText("Agent to start"), { target: { value: "codex" } })
+  await screen.findByTestId("start-branch")
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
 
   const central = await screen.findByTestId("tasks-agent-session")
@@ -857,6 +868,7 @@ test("Build offers the main checkout and a new git worktree, and the prompt asks
     "New git worktree",
   ])
   fireEvent.click(screen.getByLabelText("Main checkout"))
+  await screen.findByTestId("start-branch")
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
   await waitFor(() => expect(start).toHaveBeenCalled())
   expect(start).toHaveBeenCalledWith(
@@ -892,6 +904,7 @@ test("when Build fails to start, the task's status is put back, the owner is not
   const view = await openTask()
   fireEvent.click(within(view).getByRole("button", { name: "Build" }))
   fireEvent.click(screen.getByLabelText("New git worktree"))
+  await screen.findByTestId("start-branch")
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
   await within(view).findByText("Could not create the worktree")
   await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
@@ -1125,9 +1138,10 @@ test("Autonomous in the Agent menu waits for the answers when the item needs inp
   fireEvent.click(screen.getByLabelText("Autonomous"))
   fireEvent.change(screen.getByLabelText("Model"), { target: { value: "opus-test" } })
   fireEvent.change(screen.getByLabelText("Reasoning effort"), { target: { value: "high" } })
+  await screen.findByTestId("start-branch")
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
   await waitFor(() => expect(starts).toHaveLength(1))
-  expect(starts[0]).toEqual({
+  expect(starts[0]).toMatchObject({
     projectId: "p1",
     relPath: "TODO.md",
     selector: { id: "t1" },
@@ -1146,11 +1160,9 @@ test("Autonomous in the Agent menu waits for the answers when the item needs inp
   await waitFor(() => expect(starts).toHaveLength(2))
   // The waiting start keeps the chosen model and effort.
   expect(starts[1]).toMatchObject({ model: "opus-test", effort: "high" })
-  expect(
-    JSON.parse(window.localStorage.getItem("pi-lab.tasks.agentLaunchChoices") ?? "{}"),
-  ).toEqual({
-    "claude-code": { model: "opus-test", effort: "high" },
-  })
+  fireEvent.click(within(view).getByRole("button", { name: "Agent" }))
+  expect(((await screen.findByLabelText("Model")) as HTMLInputElement).value).toBe("opus-test")
+  expect((screen.getByLabelText("Reasoning effort") as HTMLSelectElement).value).toBe("high")
 })
 
 test("an opened item is checked once for its text, also while the list still shows no verdict", async () => {

@@ -1148,6 +1148,14 @@ export const agentSessions = sqliteTable(
      * A resumed session keeps the same conversation id.
      */
     conversationId: text("conversation_id"),
+    /** Interactive overrides used again on restart, including chosen permission limits. */
+    launchChoices: text("launch_choices", { mode: "json" }).$type<{
+      model?: string
+      effort?: string
+      permissionMode?: string
+      sandbox?: string
+      approvalPolicy?: string
+    }>(),
     endReason: text("end_reason").$type<AgentSessionEndReason>(),
     /** The machine's boot id when the session started (a reboot changes it). */
     bootId: text("boot_id"),

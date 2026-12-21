@@ -75,6 +75,16 @@ export async function currentBranch(dir: string): Promise<string | null> {
   return name
 }
 
+/** Local heads only. Do not offer tags or remote refs to git switch. */
+export async function localBranches(dir: string): Promise<string[]> {
+  const { stdout } = await runGit(dir, [
+    "for-each-ref",
+    "--format=%(refname:lstrip=2)",
+    "refs/heads",
+  ])
+  return stdout.split("\n").filter(Boolean)
+}
+
 export async function branchExists(dir: string, name: string): Promise<boolean> {
   const { stdout } = await runGit(dir, ["show-ref", "--verify", "--quiet", `refs/heads/${name}`], {
     timeoutMs: 10_000,

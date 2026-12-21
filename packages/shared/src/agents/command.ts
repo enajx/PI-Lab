@@ -18,6 +18,9 @@ export const AGENT_EFFORT_LEVELS: Readonly<Record<string, readonly string[]>> = 
 export type AgentAuthMethod = "subscription" | "api-key" | "shell-key" | "other-provider"
 
 export interface LaunchOptions {
+  permissionMode?: string
+  sandbox?: string
+  approvalPolicy?: string
   /** Extra arguments appended after the agent's default args. */
   args?: string[]
   model?: string
@@ -60,6 +63,45 @@ export function newConversationId(agentId: string): string {
   return agentId === "opencode" ? `ses_${uuid.replaceAll("-", "")}` : uuid
 }
 
+/** Replace only the permission flags. Keep unrelated defaults such as OpenCode's standalone server. */
+export function interactiveArgs(agent: TerminalAgent, options: LaunchOptions): string[] {
+  const { sandbox, approvalPolicy } = options
+  const mode = options.permissionMode ?? (sandbox || approvalPolicy ? "default" : "full")
+  const defaults = agent.defaultArgs ?? []
+  if (mode === "full" && !sandbox && !approvalPolicy) return defaults
+  const args = defaults.filter(
+    (arg) =>
+      ![
+        "--dangerously-skip-permissions",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--auto",
+      ].includes(arg),
+  )
+  if (agent.id === "codex" && mode === "default") {
+    if (sandbox && !["read-only", "workspace-write", "danger-full-access"].includes(sandbox))
+      throw new Error("Unknown Codex sandbox")
+    if (approvalPolicy && !["on-request", "never"].includes(approvalPolicy))
+      throw new Error("Unknown Codex approval policy")
+    if (sandbox) args.push("--sandbox", sandbox)
+    if (approvalPolicy) args.push("--ask-for-approval", approvalPolicy)
+    return args
+  }
+  if (sandbox || approvalPolicy)
+    throw new Error("Sandbox and approval choices require Codex custom permissions")
+  if (mode === "default") return args
+  if (agent.id === "codex" && mode === "approve-for-me") return [...args, "--approve-for-me"]
+  if (
+    agent.id === "claude-code" &&
+    ["acceptEdits", "auto", "manual", "dontAsk", "plan"].includes(mode)
+  )
+    return [...args, "--permission-mode", mode]
+  if (agent.id === "gemini") {
+    if (mode === "sandbox") return [...args, "--sandbox"]
+    if (["accept-edits", "auto", "plan"].includes(mode)) return [...args, "--mode", mode]
+  }
+  throw new Error(`${agent.label} has no permission mode "${mode}"`)
+}
+
 /**
  * Build the argv to run in the PTY for a terminal agent. node-pty spawns by
  * `(file, args)` with no shell, so nothing is interpolated into a command string
@@ -83,7 +125,7 @@ export function buildLaunchArgv(agent: TerminalAgent, options: LaunchOptions = {
   const separator = extraDirs.length > 0 && args.length > 0 && !agent.promptArg ? ["--"] : []
   return [
     agent.command,
-    ...(agent.defaultArgs ?? []),
+    ...interactiveArgs(agent, options),
     ...defaults,
     ...extraDirs,
     ...separator,

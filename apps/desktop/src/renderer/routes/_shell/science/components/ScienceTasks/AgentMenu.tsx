@@ -1,4 +1,11 @@
-import { AGENT_EFFORT_LEVELS } from "@pi-lab/shared"
+import {
+  AgentStart,
+  type BuildPlace,
+  type LaunchChoice,
+} from "../../../../../components/AgentStart"
+
+export type { BuildPlace, LaunchChoice }
+
 import { Button, cn } from "@pi-lab/ui"
 import { ChevronDown } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
@@ -7,47 +14,13 @@ import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../../i18n/language"
 import type { AgentChoice } from "./TasksWorkspace"
 
-/** Where a task's agent works: the main checkout or a new git worktree. */
-export type BuildPlace = "main" | "worktree"
-
-/** Model and effort for one launch; null keeps the agent's Settings value. */
-export interface LaunchChoice {
-  model: string | null
-  effort: string | null
-}
-
-const NO_CHOICE: LaunchChoice = { model: null, effort: null }
-
-/** Where the last launch choice of each agent is kept (this computer only). */
-const LAUNCH_CHOICES_KEY = "pi-lab.tasks.agentLaunchChoices"
-
-/** The model and effort last chosen for each agent in this menu. */
-function readLaunchChoices(): Record<string, LaunchChoice> {
-  const raw = window.localStorage.getItem(LAUNCH_CHOICES_KEY)
-  return raw === null ? {} : (JSON.parse(raw) as Record<string, LaunchChoice>)
-}
-
-function rememberLaunchChoice(agentId: string, choice: LaunchChoice): void {
-  window.localStorage.setItem(
-    LAUNCH_CHOICES_KEY,
-    JSON.stringify({ ...readLaunchChoices(), [agentId]: choice }),
-  )
-}
-
-/**
- * Whether PI Lab passes a model and an effort to this agent at launch: the
- * agents with effort levels in Settings (`AGENT_EFFORT_LEVELS`).
- */
-function takesModelAndEffort(agentId: string): boolean {
-  return (AGENT_EFFORT_LEVELS[agentId] ?? []).length > 0
-}
-
 const SELECT = "h-8 w-full rounded-md border border-border bg-background px-2 text-sm"
 
 /** Width of the menu in px (w-72). */
 const MENU_WIDTH = 288
 
 interface AgentMenuProps {
+  projectId: string
   /** The button's name. */
   label: string
   /** The name of the menu's agent select. */
@@ -70,19 +43,9 @@ interface AgentMenuProps {
   onError: (cause: unknown) => void
 }
 
-/**
- * A button that opens a small menu: choose an agent, its model and reasoning
- * effort for this launch (for agents that take them; empty keeps Settings, and
- * the last choice per agent is remembered on this computer), and where it works
- * (the main checkout or a new git worktree), then Start. With `onAutonomous`,
- * the menu also offers Supervised (the session shows) or Autonomous (the agent
- * works in a new git worktree in the background); both take the model and
- * effort chosen here. Used by Build and Agent in
- * the TODO view and by the Agent button on a card. The menu is drawn over
- * everything at the button's place (a narrow panel would cut it off),
- * right-aligned to the button and kept inside the window.
- */
+/** The Tasks agent picker opens above the board or task panel, within the window. */
 export function AgentMenu({
+  projectId,
   label,
   selectLabel,
   icon,
@@ -98,9 +61,6 @@ export function AgentMenu({
   const t = useTranslate()
   const [open, setOpen] = useState(false)
   const [chosenAgentId, setAgentId] = useState<string | null>(null)
-  const [place, setPlace] = useState<BuildPlace>("main")
-  // Model and effort per agent while the menu is open, seeded from the remembered ones.
-  const [choices, setChoices] = useState<Record<string, LaunchChoice>>({})
   const [autonomous, setAutonomous] = useState(false)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
@@ -109,21 +69,16 @@ export function AgentMenu({
   const toggle = () => {
     const rect = rootRef.current?.getBoundingClientRect()
     if (!open && rect) {
-      setMenuPlace({ top: rect.bottom + 4, left: Math.max(8, rect.right - MENU_WIDTH) })
-      setChoices(readLaunchChoices())
+      setMenuPlace({
+        top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 560)),
+        left: Math.max(8, rect.right - MENU_WIDTH),
+      })
     }
     setOpen((current) => !current)
   }
   const agentId =
     chosenAgentId ??
     (agents.some((agent) => agent.id === defaultAgentId) ? defaultAgentId : (agents[0]?.id ?? ""))
-  const choice = choices[agentId] ?? NO_CHOICE
-  const setChoice = (patch: Partial<LaunchChoice>) =>
-    setChoices((current) => ({ ...current, [agentId]: { ...choice, ...patch } }))
-  const places: Array<{ value: BuildPlace; label: string }> = [
-    { value: "main", label: t("Main checkout") },
-    { value: "worktree", label: t("New git worktree") },
-  ]
   return (
     <div ref={rootRef} className="relative">
       {trigger === "button" ? (
@@ -161,7 +116,7 @@ export function AgentMenu({
             <div
               ref={menuRef}
               style={{ top: menuPlace.top, left: menuPlace.left, width: MENU_WIDTH }}
-              className="fixed z-[60] flex flex-col gap-3 rounded-md border border-border bg-popover p-3 shadow-lg"
+              className="fixed z-[60] max-h-[calc(100vh-1rem)] overflow-y-auto flex flex-col gap-3 rounded-md border border-border bg-popover p-3 shadow-lg"
             >
               <label className="flex flex-col gap-1.5 text-xs">
                 <span className="font-medium">{t("Agent")}</span>
@@ -203,78 +158,36 @@ export function AgentMenu({
                   </label>
                 </fieldset>
               ) : null}
-              {takesModelAndEffort(agentId) ? (
-                <>
-                  <label className="flex flex-col gap-1.5 text-xs">
-                    <span className="font-medium">{t("Model")}</span>
-                    <input
-                      aria-label={t("Model")}
-                      value={choice.model ?? ""}
-                      placeholder={t("Settings default")}
-                      onChange={(event) => setChoice({ model: event.target.value.trim() || null })}
-                      className={SELECT}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1.5 text-xs">
-                    <span className="font-medium">{t("Reasoning effort")}</span>
-                    <select
-                      aria-label={t("Reasoning effort")}
-                      value={choice.effort ?? ""}
-                      onChange={(event) => setChoice({ effort: event.target.value || null })}
-                      className={SELECT}
-                    >
-                      <option value="">{t("Settings default")}</option>
-                      {(AGENT_EFFORT_LEVELS[agentId] ?? []).map((level) => (
-                        <option key={level} value={level}>
-                          {level}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </>
-              ) : null}
               {autonomous ? (
                 <p className="text-muted-foreground text-xs">
                   {t(
                     "The item's spec is checked first. Then the agent works in a new git worktree in the background; you hear back through Review.",
                   )}
                 </p>
-              ) : (
-                <fieldset className="flex flex-col gap-1.5 text-xs">
-                  <legend className="mb-1.5 font-medium">{t("Where the agent works")}</legend>
-                  {places.map((choice) => (
-                    <label key={choice.value} className="flex items-center gap-2">
-                      <input
-                        type="radio"
-                        name={`todo-${label}-place`}
-                        aria-label={choice.label}
-                        checked={place === choice.value}
-                        onChange={() => setPlace(choice.value)}
-                      />
-                      {choice.label}
-                    </label>
-                  ))}
-                </fieldset>
-              )}
-              <Button
-                size="sm"
-                disabled={busy || !agentId}
-                onClick={() => {
-                  const launch = takesModelAndEffort(agentId) ? choice : NO_CHOICE
+              ) : null}
+              <AgentStart
+                key={agentId}
+                projectId={projectId}
+                agentId={agentId}
+                autonomous={autonomous}
+                dialog={false}
+                gitAvailable
+                onStart={async (place, choice) => {
                   const started =
                     autonomous && onAutonomous
-                      ? onAutonomous(agentId, launch)
-                      : onStart(agentId, place, launch)
-                  void started
-                    .then(() => {
-                      if (takesModelAndEffort(agentId)) rememberLaunchChoice(agentId, launch)
-                      setOpen(false)
-                    })
-                    .catch(onError)
+                      ? onAutonomous(agentId, choice)
+                      : onStart(agentId, place, choice)
+                  void started.catch(onError)
+                  await started
+                  setOpen(false)
                 }}
               >
-                {t("Start")}
-              </Button>
+                {(start, disabled) => (
+                  <Button size="sm" disabled={disabled || busy || !agentId} onClick={start}>
+                    {t("Start")}
+                  </Button>
+                )}
+              </AgentStart>
             </div>,
             document.body,
           )

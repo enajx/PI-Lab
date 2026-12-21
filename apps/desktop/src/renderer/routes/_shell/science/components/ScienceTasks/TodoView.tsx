@@ -214,6 +214,7 @@ export function TodoView({
               </Button>
             ) : null}
             <AgentMenu
+              projectId={task.projectId}
               label={t("Agent")}
               selectLabel={t("Agent to start")}
               icon={<Bot className="size-4" />}
@@ -229,6 +230,7 @@ export function TodoView({
               onError={report}
             />
             <AgentMenu
+              projectId={task.projectId}
               label={t("Build")}
               selectLabel={t("Build agent")}
               icon={<Hammer className="size-4" />}

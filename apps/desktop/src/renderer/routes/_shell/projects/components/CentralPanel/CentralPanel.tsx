@@ -20,6 +20,7 @@ import {
 import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AgentSessionView } from "../../../../../Chat/AgentSessionView"
 import { ShowInTasksButton } from "../../../../../Chat/ShowInTasksButton"
+import { AgentStart } from "../../../../../components/AgentStart"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
 import { ShellKeyStartNotice } from "../../../../../components/ShellKeyWarning/ShellKeyWarning"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
@@ -822,7 +823,7 @@ export function CentralPanel({
             data-testid="central-new-agent"
             title={t("New agent")}
             aria-label={t("New agent")}
-            data-feature-help={t("Start the remembered coding agent in this project workspace")}
+            data-feature-help={t("Start a coding agent in this project workspace.")}
             disabled={controller.pendingAgent}
             onClick={controller.openAgent}
             className={cn(
@@ -1041,6 +1042,7 @@ export function CentralPanel({
       ) : null}
       {controller.agentChooserOpen ? (
         <NewAgentDialog
+          projectId={controller.projectId}
           key={controller.preferredAgentId}
           agents={controller.agentOptions}
           initialAgentId={controller.preferredAgentId}
@@ -1093,6 +1095,7 @@ function ToolbarDivider({ testId }: { testId: string }) {
 }
 
 function NewAgentDialog({
+  projectId,
   agents,
   initialAgentId,
   pending,
@@ -1101,12 +1104,13 @@ function NewAgentDialog({
   onStart,
   onClose,
 }: {
+  projectId: string
   agents: CentralPanelController["agentOptions"]
   initialAgentId: string
   pending: boolean
   error: string | null
   gitAvailable: boolean
-  onStart: (agentId: string, workspaceMode: "main" | "worktree") => void
+  onStart: CentralPanelController["launchChosenAgent"]
   onClose: () => void
 }) {
   const t = useTranslate()
@@ -1115,7 +1119,6 @@ function NewAgentDialog({
     ? initialAgentId
     : firstAvailable
   const [selected, setSelected] = useState(initial)
-  const [workspaceMode, setWorkspaceMode] = useState<"main" | "worktree">("main")
   const selectedAvailable = agents.some((agent) => agent.id === selected && agent.available)
 
   useEffect(() => {
@@ -1137,7 +1140,7 @@ function NewAgentDialog({
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <div className="w-full max-w-md rounded-lg border border-border bg-background shadow-xl">
+      <div className="max-h-full overflow-y-auto w-full max-w-md rounded-lg border border-border bg-background shadow-xl">
         <div className="flex items-start justify-between border-border border-b p-4">
           <div>
             <h2 id="new-agent-title" className="font-semibold text-sm">
@@ -1219,73 +1222,42 @@ function NewAgentDialog({
           {agents.length === 0 ? (
             <p className="text-destructive text-xs">{t("No agent harnesses are configured.")}</p>
           ) : null}
-          <fieldset className="col-span-2 grid grid-cols-2 gap-2 border-border border-t pt-3">
-            <legend className="mb-2 text-muted-foreground text-xs">{t("Run agent in")}</legend>
-            <label
-              className={cn(
-                "cursor-pointer rounded-md border p-2 text-sm",
-                workspaceMode === "main" ? "border-primary bg-primary/5" : "border-border",
-              )}
-            >
-              <input
-                type="radio"
-                name="agent-workspace"
-                aria-label={t("Main")}
-                value="main"
-                checked={workspaceMode === "main"}
-                onChange={() => setWorkspaceMode("main")}
-                className="sr-only"
-              />
-              {t("Main")}
-              <span className="mt-0.5 block text-muted-foreground text-xs">
-                {t("Project checkout")}
-              </span>
-            </label>
-            <label
-              className={cn(
-                "rounded-md border p-2 text-sm",
-                gitAvailable ? "cursor-pointer" : "cursor-not-allowed opacity-50",
-                workspaceMode === "worktree" ? "border-primary bg-primary/5" : "border-border",
-              )}
-            >
-              <input
-                type="radio"
-                name="agent-workspace"
-                aria-label={t("Worktree")}
-                value="worktree"
-                checked={workspaceMode === "worktree"}
-                disabled={!gitAvailable}
-                onChange={() => setWorkspaceMode("worktree")}
-                className="sr-only"
-              />
-              {t("Worktree")}
-              <span className="mt-0.5 block text-muted-foreground text-xs">
-                {t("Isolated checkout")}
-              </span>
-            </label>
-          </fieldset>
           {error ? (
             <p data-testid="new-agent-error" className="text-destructive text-xs">
               {error}
             </p>
           ) : null}
         </div>
-        <div className="flex justify-end gap-2 border-border border-t p-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded px-3 py-1.5 text-sm hover:bg-accent"
+        <div className="px-4 pb-3">
+          <AgentStart
+            key={selected}
+            projectId={projectId}
+            agentId={selected}
+            autonomous={false}
+            dialog
+            gitAvailable={gitAvailable}
+            onStart={(place, choice) => onStart(selected, place, choice)}
           >
-            {t("Cancel")}
-          </button>
-          <button
-            type="button"
-            disabled={!selectedAvailable || pending}
-            onClick={() => onStart(selected, workspaceMode)}
-            className="rounded bg-primary px-3 py-1.5 text-primary-foreground text-sm disabled:opacity-50"
-          >
-            {t("Start agent")}
-          </button>
+            {(start, disabled) => (
+              <div className="mt-3 flex justify-end gap-2 border-border border-t pt-3">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded px-3 py-1.5 text-sm hover:bg-accent"
+                >
+                  {t("Cancel")}
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled || !selectedAvailable || pending}
+                  onClick={start}
+                  className="rounded bg-primary px-3 py-1.5 text-primary-foreground text-sm disabled:opacity-50"
+                >
+                  {t("Start agent")}
+                </button>
+              </div>
+            )}
+          </AgentStart>
         </div>
       </div>
     </div>

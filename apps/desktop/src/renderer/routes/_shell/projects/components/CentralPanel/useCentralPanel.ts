@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import type { SerializedDockview } from "dockview-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { BuildResult } from "../../../../../../main/trpc/pdf/pdf"
+import type { BuildPlace, LaunchChoice } from "../../../../../components/AgentStart"
 import type { PdfBuildState } from "../../../../../Editor/components/PdfViewer/PdfViewer"
 import {
   type EditorBuffersApi,
@@ -33,7 +34,12 @@ export type ActiveRef =
 /** Enough information to recreate a tab after the PTY daemon was lost on restart. */
 export type SessionLaunchConfig =
   | { type: "terminal" }
-  | { type: "agent"; agentId: string; workspaceMode: "policy" | "main" | "worktree" }
+  | {
+      type: "agent"
+      agentId: string
+      choice?: LaunchChoice
+      workspaceMode: "policy" | "main" | "worktree"
+    }
   | { type: "python"; relPath: string }
   | { type: "auto-research" }
 
@@ -125,7 +131,12 @@ export interface CentralPanelController {
   openAgent: () => void
   openAgentChooser: () => void
   closeAgentChooser: () => void
-  launchChosenAgent: (agentId: string, workspaceMode: "main" | "worktree") => void
+  projectId: string
+  launchChosenAgent: (
+    agentId: string,
+    workspaceMode: BuildPlace,
+    choice: LaunchChoice,
+  ) => Promise<void>
   agentChooserOpen: boolean
   agentOptions: AgentOption[]
   preferredAgentId: string
@@ -468,9 +479,16 @@ export function useCentralPanel({
               restore: { outcome: "fresh" },
             }
           }
-          const { agentId, workspaceMode } = pane.launch
+          const { agentId, workspaceMode, choice } = pane.launch
           const result = await startOnce((launchId) =>
-            client.sessions.start.mutate({ projectId, origin, agentId, workspaceMode, launchId }),
+            client.sessions.start.mutate({
+              projectId,
+              origin,
+              agentId,
+              workspaceMode,
+              launchId,
+              ...choice,
+            }),
           )
           createdSessionIds.add(result.sessionId)
           if (result.warning && isCurrent()) setLaunchWarning(result.warning)
@@ -663,11 +681,12 @@ export function useCentralPanel({
     [nextPaneId],
   )
 
-  const launchAgent = useCallback(
-    (agentId: string, workspaceMode: "policy" | "main" | "worktree") => {
+  const launchChosenAgent = useCallback(
+    async (agentId: string, workspaceMode: BuildPlace, choice: LaunchChoice) => {
+      setAgentChooserOpen(false)
       const option = agentsQuery.data?.find((agent) => agent.id === agentId)
-      startSession.mutate(
-        { projectId, origin, agentId, workspaceMode },
+      await startSession.mutateAsync(
+        { projectId, origin, agentId, workspaceMode, ...choice },
         {
           onSuccess: (result) => {
             setLaunchWarning(result.warning)
@@ -689,7 +708,7 @@ export function useCentralPanel({
                 sessionId: result.sessionId,
                 label: option?.label ?? "Agent",
                 wsKind: result.kind,
-                launch: { type: "agent", agentId, workspaceMode },
+                launch: { type: "agent", agentId, workspaceMode, choice },
               },
             ])
             setActive({ type: "session", id })
@@ -700,26 +719,8 @@ export function useCentralPanel({
     [agentsQuery.data, origin, projectId, startSession, nextPaneId, updateSessions],
   )
 
-  const openAgent = useCallback(() => {
-    const remembered = projectChoiceQuery.data?.agentId ?? resolveLaunchAgentId(defaultAgentId)
-    const option = agentsQuery.data?.find((agent) => agent.id === remembered)
-    if (option?.available) {
-      launchAgent(option.id, "policy")
-      return
-    }
-    setAgentChooserOpen(true)
-  }, [agentsQuery.data, defaultAgentId, launchAgent, projectChoiceQuery.data?.agentId])
-
   const openAgentChooser = useCallback(() => setAgentChooserOpen(true), [])
   const closeAgentChooser = useCallback(() => setAgentChooserOpen(false), [])
-  const launchChosenAgent = useCallback(
-    (agentId: string, workspaceMode: "main" | "worktree") => {
-      setAgentChooserOpen(false)
-      launchAgent(agentId, workspaceMode)
-    },
-    [launchAgent],
-  )
-
   const openTerminal = useCallback(() => {
     spawnTerminal.mutate(
       { workspaceId, cols: 80, rows: 24 },
@@ -835,7 +836,8 @@ export function useCentralPanel({
     closeFile,
     closeSession,
     closeActiveTab,
-    openAgent,
+    projectId,
+    openAgent: openAgentChooser,
     openAgentChooser,
     closeAgentChooser,
     launchChosenAgent,

@@ -224,6 +224,15 @@ function baseHandlers(treeName = "main.py", overrides: FakeHandlers = {}): FakeH
     "workspaces.spawnTerminal": () => ({ sessionId: "term-1" }),
     "terminal.list": () => [],
     "settings.get": () => ({ agents: { defaultAgentId: "claude-code" } }),
+    "agents.startOptions": () => ({
+      models: [],
+      branches: ["main"],
+      currentBranch: "main",
+      gitAvailable: true,
+      workspaceMode: "main",
+      model: null,
+      effort: null,
+    }),
     "agents.list": () => [
       {
         id: "claude-code",
@@ -413,10 +422,12 @@ describe("CentralPanel — panel", () => {
       expect(screen.getByTestId("central-new-agent").hasAttribute("disabled")).toBe(false),
     )
     fireEvent.click(screen.getByTestId("central-new-agent"))
+    await screen.findByTestId("start-branch")
+    fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await screen.findByTestId("terminal")
     expect(rememberedAgentId).toBeNull()
     expect(launchedAgents).toEqual(["claude-code"])
-    expect(launchedWorkspaceModes).toEqual(["policy"])
+    expect(launchedWorkspaceModes).toEqual(["main"])
   })
 
   test("an unavailable configured agent opens the chooser", async () => {
@@ -428,12 +439,13 @@ describe("CentralPanel — panel", () => {
     fireEvent.click(screen.getByTestId("central-new-agent"))
     expect(await screen.findByTestId("new-agent-dialog")).toBeTruthy()
     fireEvent.click(screen.getByLabelText("Claude Code"))
+    await screen.findByTestId("start-branch")
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await screen.findByTestId("terminal")
     expect(rememberedAgentId).toBe("codex")
   })
 
-  test("robot direct-launches the remembered harness while plus Agent reopens the chooser", async () => {
+  test("robot preselects the remembered harness while plus Agent reopens the chooser", async () => {
     rememberedAgentId = "claude-code"
     renderPanel(
       baseHandlers("main.py", {
@@ -452,19 +464,30 @@ describe("CentralPanel — panel", () => {
       expect(screen.getByTestId("central-new-agent").hasAttribute("disabled")).toBe(false),
     )
     fireEvent.click(screen.getByTestId("central-new-agent"))
+    await screen.findByTestId("start-branch")
+    fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await screen.findByTestId("terminal")
     expect(launchedAgents).toEqual(["claude-code"])
 
     fireEvent.click(screen.getByTestId("central-add-menu"))
     fireEvent.click(screen.getByTestId("central-add-agent"))
     expect(await screen.findByTestId("new-agent-dialog")).toBeTruthy()
+    fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "plan" } })
     fireEvent.click(screen.getByLabelText("Codex"))
+    const branch = await screen.findByTestId("start-branch")
+    fireEvent.change(branch, { target: { value: "main" } })
+    fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "default" } })
+    fireEvent.change(screen.getByLabelText("Sandbox"), { target: { value: "read-only" } })
+    fireEvent.change(screen.getByLabelText("Approval"), { target: { value: "never" } })
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await waitFor(() => expect(launchedAgents).toHaveLength(2))
     expect(rememberedAgentId).toBe("claude-code")
     expect(launchedAgents).toEqual(["claude-code", "codex"])
 
     fireEvent.click(screen.getByTestId("central-new-agent"))
+    expect(((await screen.findByTestId("start-branch")) as HTMLSelectElement).value).toBe("main")
+    expect((screen.getByTestId("start-permission") as HTMLSelectElement).value).toBe("full")
+    fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await waitFor(() => expect(launchedAgents).toEqual(["claude-code", "codex", "claude-code"]))
   })
 
@@ -482,6 +505,7 @@ describe("CentralPanel — panel", () => {
 
     fireEvent.click(within(dialog).getByLabelText("Worktree"))
     fireEvent.click(within(dialog).getByLabelText("Claude Code"))
+    await screen.findByTestId("start-branch")
     fireEvent.click(within(dialog).getByRole("button", { name: "Start agent" }))
     await waitFor(() => expect(launchedWorkspaceModes).toEqual(["worktree"]))
   })
@@ -538,6 +562,7 @@ describe("CentralPanel — panel", () => {
     )
     fireEvent.click(screen.getByTestId("launcher-agent"))
     fireEvent.click(await screen.findByLabelText("Claude Code"))
+    await screen.findByTestId("start-branch")
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
 
     expect((await screen.findByTestId("central-error")).textContent).toContain(
@@ -670,9 +695,11 @@ describe("CentralPanel — panel", () => {
     window.dispatchEvent(event)
 
     expect(event.defaultPrevented).toBe(true)
+    await screen.findByTestId("start-branch")
+    fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await screen.findByTestId("terminal")
     expect(launchedAgents).toEqual(["claude-code"])
-    expect(launchedWorkspaceModes).toEqual(["policy"])
+    expect(launchedWorkspaceModes).toEqual(["main"])
   })
 
   /** ⌘T pressed while the agent list is still loading opens the agent once it loads. */
@@ -689,6 +716,8 @@ describe("CentralPanel — panel", () => {
     window.dispatchEvent(event)
 
     expect(event.defaultPrevented).toBe(true)
+    await screen.findByTestId("start-branch")
+    fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await screen.findByTestId("terminal")
     expect(launchedAgents).toEqual(["claude-code"])
   })

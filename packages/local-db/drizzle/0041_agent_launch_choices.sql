@@ -1,0 +1,1 @@
+ALTER TABLE `agent_sessions` ADD `launch_choices` text;

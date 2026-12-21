@@ -3,6 +3,7 @@ import { getSettingsOrDefaults, type PiLabDatabase, type Project, projects } fro
 import { TRPCError } from "@trpc/server"
 import { and, eq, isNull } from "drizzle-orm"
 import { z } from "zod"
+import { startChoices } from "../../sessions/sessions"
 import { publicProcedure, router } from "../../trpc"
 import { readTaskActivity } from "./activity"
 import { type AutonomousStart, startAutonomous } from "./autonomous"
@@ -192,21 +193,12 @@ export const tasksRouter = router({
         selector,
         /** The agent to start; null for the user's default agent (as the spec check uses). */
         agentId: z.string().min(1).nullable(),
-        /** Model for the working agent's launch (not the spec check); null keeps its Settings model. */
-        model: z.string().regex(/^\S+$/).max(200).nullable(),
-        /** Reasoning effort for the working agent's launch; null keeps its Settings effort. */
-        effort: z.string().min(1).nullable(),
+        ...startChoices.shape,
       }),
     )
     .mutation(
       ({ ctx, input }): Promise<AutonomousStart> =>
-        startAutonomous(ctx, requireProject(ctx.db, input.projectId), {
-          relPath: input.relPath,
-          selector: input.selector,
-          agentId: input.agentId,
-          model: input.model,
-          effort: input.effort,
-        }),
+        startAutonomous(ctx, requireProject(ctx.db, input.projectId), input),
     ),
 
   create: publicProcedure

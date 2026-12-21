@@ -3,10 +3,13 @@ import {
   DEFAULT_TASK_PRIORITY_FORMAT,
   DEFAULT_TASK_SWIMLANES,
 } from "@pi-lab/local-db/editor-settings"
+import { QueryClient } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import type { ComponentProps } from "react"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { setInterfaceLanguage } from "../../../../../i18n/language"
+import { AppProviders } from "../../../../../providers/AppProviders"
+import { createFakeTrpcClient } from "../../../../../test/fakeTrpcClient"
 import {
   type TaskRecord,
   type TaskSessionInfo,
@@ -132,7 +135,25 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     onLinkAgent: vi.fn(async () => {}),
     ...overrides,
   }
-  const rendered = render(<TasksWorkspace {...props} />)
+  const client = createFakeTrpcClient({
+    "agents.startOptions": () => ({
+      models: [],
+      branches: ["main"],
+      currentBranch: "main",
+      gitAvailable: true,
+      workspaceMode: "main",
+      model: null,
+      effort: null,
+    }),
+  })
+  const queryClient = new QueryClient()
+  const rendered = render(<TasksWorkspace {...props} />, {
+    wrapper: ({ children }) => (
+      <AppProviders client={client} queryClient={queryClient}>
+        {children}
+      </AppProviders>
+    ),
+  })
   return { props, ...rendered }
 }
 
@@ -171,13 +192,14 @@ describe("TasksWorkspace", () => {
     fireEvent.click(within(card).getByRole("button", { name: "Agent" }))
     fireEvent.change(screen.getByLabelText("Agent to start"), { target: { value: "claude-code" } })
     fireEvent.click(screen.getByLabelText("New git worktree"))
+    await screen.findByTestId("start-branch")
     fireEvent.click(screen.getByRole("button", { name: "Start" }))
     await waitFor(() => expect(onAgent).toHaveBeenCalledTimes(1))
     expect(onAgent).toHaveBeenCalledWith(
       expect.objectContaining({ key: "one" }),
       "claude-code",
       "worktree",
-      { model: null, effort: null },
+      expect.objectContaining({ model: null, effort: null }),
     )
   })
 
@@ -191,12 +213,13 @@ describe("TasksWorkspace", () => {
     fireEvent.click(screen.getByLabelText("Autonomous"))
     expect(screen.queryByLabelText("New git worktree")).toBeNull()
     fireEvent.change(screen.getByLabelText("Agent to start"), { target: { value: "claude-code" } })
+    await screen.findByTestId("start-branch")
     fireEvent.click(screen.getByRole("button", { name: "Start" }))
     await waitFor(() => expect(onAutonomous).toHaveBeenCalledTimes(1))
     expect(onAutonomous).toHaveBeenCalledWith(
       expect.objectContaining({ key: "one" }),
       "claude-code",
-      { model: null, effort: null },
+      expect.objectContaining({ model: null, effort: null }),
     )
     expect(onAgent).not.toHaveBeenCalled()
   })
@@ -765,6 +788,7 @@ describe("TasksWorkspace", () => {
 
     expect((screen.getByLabelText("Agent") as HTMLSelectElement).value).toBe("codex")
     fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Custom task prompt" } })
+    await screen.findByTestId("start-branch")
     fireEvent.click(screen.getByRole("button", { name: "Run agent" }))
 
     await waitFor(() =>
@@ -772,6 +796,8 @@ describe("TasksWorkspace", () => {
         expect.objectContaining({ key: "one" }),
         "codex",
         "Custom task prompt",
+        "main",
+        expect.objectContaining({ permissionMode: "full" }),
       ),
     )
   })

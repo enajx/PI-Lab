@@ -15,6 +15,7 @@ import {
   buildLaunchArgv,
   DEFAULT_AGENT_ID,
   getAgent,
+  interactiveArgs,
   launchesWithConversationId,
   newConversationId,
 } from "@pi-lab/shared"
@@ -33,7 +34,7 @@ import {
 import type { ProjectAgentRow } from "../../../shared/projectAgents"
 import { recordLaunch } from "../../agents/conversations"
 import { readProjectAgentConfig } from "../../agents/projectConfig"
-import { isGitRepo } from "../../git"
+import { currentBranch, isGitRepo, localBranches, runGit } from "../../git"
 import { applyAuthEnvironment, shellCredentialVariables } from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
@@ -78,6 +79,16 @@ const originSchema = z.enum(["project", "latex", "analysis", "tasks", "routine"]
 /** One `onStatus` event: every live agent. */
 const liveAgentStatusesSchema = z.array(liveAgentStatusSchema)
 
+export const startChoices = z.object({
+  model: z.string().regex(/^\S+$/).max(200).nullish(),
+  effort: z.string().min(1).nullish(),
+  permissionMode: z.string().min(1).nullish(),
+  sandbox: z.string().min(1).nullish(),
+  approvalPolicy: z.string().min(1).nullish(),
+  branch: z.string().min(1).nullish(),
+})
+export type StartChoices = z.infer<typeof startChoices>
+
 const startInput = z.object({
   projectId: z.string().min(1),
   agentId: z.string().min(1),
@@ -99,10 +110,7 @@ const startInput = z.object({
   launchId: launchIdSchema.optional(),
   /** The TODO item the agent is started for, recorded with the session. */
   task: sessionTaskSchema.optional(),
-  /** Model for this launch only, instead of the agent's Settings model. */
-  model: z.string().regex(/^\S+$/).max(200).optional(),
-  /** Effort for this launch only (one of the agent's `AGENT_EFFORT_LEVELS`), instead of Settings'. */
-  effort: z.string().min(1).optional(),
+  ...startChoices.shape,
 })
 
 /** Project-level start buttons: the project and the launch ID (see {@link launches}). */
@@ -185,7 +193,7 @@ function freshWorktreeName(requested?: string): string {
 }
 
 /** Arguments for {@link startAgentSession} — the plain-function start flow. */
-export interface StartAgentSessionInput {
+export interface StartAgentSessionInput extends StartChoices {
   projectId: string
   agentId: string
   /** Display name for a freshly-created worktree workspace. Defaulted when omitted. */
@@ -209,10 +217,6 @@ export interface StartAgentSessionInput {
   onWorkspaceReady?: (workingDir: string, workspace: Workspace) => Promise<void>
   /** The TODO item the agent is started for, recorded with the session. */
   task?: SessionTask
-  /** Model for this launch only, instead of the agent's Settings model. */
-  model?: string
-  /** Effort for this launch only, instead of the agent's Settings effort. */
-  effort?: string
 }
 
 /**
@@ -262,7 +266,16 @@ export async function startAgentSession(
     })
   }
   const promptArgs = input.prompt?.trim() ? [input.prompt] : []
-  const { agentSettings, command, auth } = await agentLaunchSetup(ctx, agent)
+  const launchChoices = {
+    ...(input.model ? { model: input.model } : {}),
+    ...(input.effort ? { effort: input.effort } : {}),
+    ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
+    ...(input.sandbox ? { sandbox: input.sandbox } : {}),
+    ...(input.approvalPolicy ? { approvalPolicy: input.approvalPolicy } : {}),
+  }
+  // Reject incompatible permissions before changing the checkout.
+  interactiveArgs(agent, launchChoices)
+  const { agentSettings, command, auth } = await agentLaunchSetup(ctx, agent, launchChoices.model)
   // The agent's own conversation id, known from the start so it can be resumed.
   const conversationId = launchesWithConversationId(agent.id) ? newConversationId(agent.id) : null
 
@@ -280,6 +293,14 @@ export async function startAgentSession(
             ? "worktree"
             : decideSessionKind(worktreePerAgent, ctx.activityMonitor.liveAgentCount(project.id))
 
+      if (input.branch) {
+        if (!gitAvailable || !(await localBranches(project.repoPath)).includes(input.branch)) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: `No local branch ${input.branch}` })
+        }
+        if (kind === "branch" && (await currentBranch(project.repoPath)) !== input.branch) {
+          await runGit(project.repoPath, ["switch", "--", input.branch])
+        }
+      }
       const workspace =
         kind === "branch"
           ? await getOrCreateBranchWorkspace(ctx.db, project.id)
@@ -288,6 +309,8 @@ export async function startAgentSession(
                 projectId: project.id,
                 kind: "worktree",
                 name: freshWorktreeName(input.name),
+                // An explicit null means Current branch. Other callers keep the project default.
+                baseBranch: input.branch === null ? "HEAD" : input.branch,
               })
             ).workspace
 
@@ -305,8 +328,7 @@ export async function startAgentSession(
       const extraDirs = await paperExtraDirs(project, input.origin, dir)
       const [, ...args] = buildLaunchArgv(agent, {
         ...agentSettings.launchDefaults[agent.id],
-        ...(input.model ? { model: input.model } : {}),
-        ...(input.effort ? { effort: input.effort } : {}),
+        ...launchChoices,
         workingDir: dir,
         extraDirs,
         args: promptArgs,
@@ -350,6 +372,7 @@ export async function startAgentSession(
       // After `track`, which writes the session row.
       if (hooks) ctx.chat?.launched(hooks.key, spawned.id)
       recordLaunch(ctx.db, spawned.id, {
+        launchChoices,
         conversationId,
         bootId: ctx.bootId,
         daemonInstance: ctx.daemonInstanceOf(spawned.id),

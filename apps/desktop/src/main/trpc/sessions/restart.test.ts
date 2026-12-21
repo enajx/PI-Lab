@@ -740,3 +740,20 @@ describe("Restart them (sessions on an older daemon)", { timeout: 30_000 }, () =
     expect((await liveSessions()).map((session) => session.id)).toEqual([shell.id])
   })
 })
+
+test("picker permissions and model survive a server restart", { timeout: 30000 }, async () => {
+  const started = await h.caller.sessions.start({
+    projectId,
+    agentId: CLAUDE_STAND_IN.id,
+    origin: "project",
+    permissionMode: "plan",
+    model: "test-model",
+  })
+  await launched(started.sessionId)
+  await restartServer([started.sessionId])
+  const restored = await h.caller.sessions.restored({ sessionId: started.sessionId })
+  if (restored.outcome !== "resumed") throw new Error(JSON.stringify(restored))
+  expect((await launched(restored.sessionId)).args).toEqual(
+    expect.arrayContaining(["--permission-mode", "plan", "--model", "test-model"]),
+  )
+})

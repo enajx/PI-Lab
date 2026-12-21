@@ -38,6 +38,7 @@ import {
   useState,
 } from "react"
 import { blockedTaskKeys } from "../../../../../../shared/blockedTasks"
+import { AgentStart } from "../../../../../components/AgentStart"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
@@ -222,7 +223,13 @@ interface TasksWorkspaceProps {
   /** Open the task's TODO view. */
   onOpen: (task: TaskRecord) => void
   onMove: (task: TaskRecord, target: TaskMoveTarget) => Promise<void>
-  onRun: (task: TaskRecord, agentId: string, prompt: string) => Promise<void>
+  onRun: (
+    task: TaskRecord,
+    agentId: string,
+    prompt: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => Promise<void>
   /** The latest agent session of each task that had one. */
   taskSessions: TaskSessionInfo[]
   /** The pull requests of those sessions' branches. */
@@ -912,8 +919,8 @@ export function TasksWorkspace({
                       defaultAgentId={defaultAgentId}
                       busy={busy}
                       onClose={() => setRunning(null)}
-                      onRun={async (agentId, prompt) => {
-                        await onRun(running, agentId, prompt)
+                      onRun={async (agentId, prompt, place, choice) => {
+                        await onRun(running, agentId, prompt, place, choice)
                         setRunning(null)
                       }}
                     />
@@ -2520,6 +2527,7 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
         />
       ) : null}
       <AgentMenu
+        projectId={task.projectId}
         label={t("Agent")}
         selectLabel={t("Agent to start")}
         icon={<Bot className="size-3.5" />}
@@ -2881,7 +2889,7 @@ function RunTaskDialog({
   defaultAgentId: string
   busy: boolean
   onClose: () => void
-  onRun: (agentId: string, prompt: string) => Promise<void>
+  onRun: (agentId: string, prompt: string, place: BuildPlace, choice: LaunchChoice) => Promise<void>
 }) {
   const t = useTranslate()
   const [agentId, setAgentId] = useState(
@@ -2914,21 +2922,34 @@ function RunTaskDialog({
             className="w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm outline-none"
           />
         </Field>
-        <p className="text-muted-foreground text-xs">
-          {t("Model and reasoning-effort controls are intentionally deferred.")}
-        </p>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" size="sm" onClick={onClose}>
-            {t("Cancel")}
-          </Button>
-          <Button
-            size="sm"
-            disabled={busy || !agentId || !prompt.trim()}
-            onClick={() => void onRun(agentId, prompt.trim()).catch(reportTaskActionFailure)}
-          >
-            {t("Run agent")}
-          </Button>
-        </div>
+        <AgentStart
+          key={agentId}
+          projectId={task.projectId}
+          agentId={agentId}
+          autonomous={false}
+          dialog={false}
+          gitAvailable
+          onStart={(place, choice) => {
+            const started = onRun(agentId, prompt.trim(), place, choice)
+            void started.catch(reportTaskActionFailure)
+            return started
+          }}
+        >
+          {(start, disabled) => (
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={onClose}>
+                {t("Cancel")}
+              </Button>
+              <Button
+                size="sm"
+                disabled={disabled || busy || !agentId || !prompt.trim()}
+                onClick={start}
+              >
+                {t("Run agent")}
+              </Button>
+            </div>
+          )}
+        </AgentStart>
       </div>
     </Modal>
   )

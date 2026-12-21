@@ -1793,5 +1793,18 @@
   "Fold or unfold this project's lane": "이 프로젝트의 레인 접기 또는 펼치기",
   "Hide this lane; Display shows it again": "이 레인을 숨깁니다. 표시 설정에서 다시 표시할 수 있습니다",
   "No lanes to show": "표시할 레인이 없습니다",
-  "Split by state": "상태별로 나누기"
+  "Split by state": "상태별로 나누기",
+  "Settings default": "설정의 기본값",
+  "Reasoning effort": "추론 수준",
+  "Permission mode": "권한 모드",
+  "Full access": "전체 액세스",
+  "Choose approval and sandbox": "승인 및 샌드박스 선택",
+  "Sandbox": "샌드박스",
+  "Approval": "승인",
+  "Where the agent works": "에이전트 작업 위치",
+  "Main checkout": "기본 작업 사본",
+  "New git worktree": "새 Git 워크트리",
+  "Branch to check out": "체크아웃할 브랜치",
+  "Start worktree from": "워크트리의 기준 브랜치",
+  "Current branch": "현재 브랜치"
 }

@@ -1793,5 +1793,18 @@
   "Fold or unfold this project's lane": "Fold sammen eller ut banen til dette prosjektet",
   "Hide this lane; Display shows it again": "Skjul denne banen; Visning viser den igjen",
   "No lanes to show": "Ingen baner å vise",
-  "Split by state": "Del etter tilstand"
+  "Split by state": "Del etter tilstand",
+  "Settings default": "Standardverdi fra innstillingene",
+  "Reasoning effort": "Resonneringsnivå",
+  "Permission mode": "Tillatelsesmodus",
+  "Full access": "Full tilgang",
+  "Choose approval and sandbox": "Velg godkjenning og sandkasse",
+  "Sandbox": "Sandkasse",
+  "Approval": "Godkjenning",
+  "Where the agent works": "Hvor agenten jobber",
+  "Main checkout": "Hovedutsjekk",
+  "New git worktree": "Nytt Git-arbeidstre",
+  "Branch to check out": "Gren som skal sjekkes ut",
+  "Start worktree from": "Opprett arbeidstre fra",
+  "Current branch": "Gjeldende gren"
 }

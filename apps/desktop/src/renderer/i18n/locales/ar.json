@@ -1793,5 +1793,18 @@
   "Fold or unfold this project's lane": "طي مسار هذا المشروع أو فتحه",
   "Hide this lane; Display shows it again": "إخفاء هذا المسار؛ تعيد لوحة العرض إظهاره",
   "No lanes to show": "لا توجد مسارات لعرضها",
-  "Split by state": "تقسيم حسب الحالة"
+  "Split by state": "تقسيم حسب الحالة",
+  "Settings default": "القيمة الافتراضية في الإعدادات",
+  "Reasoning effort": "مستوى الاستدلال",
+  "Permission mode": "وضع الأذونات",
+  "Full access": "وصول كامل",
+  "Choose approval and sandbox": "اختر سياسة الموافقة وبيئة العزل",
+  "Sandbox": "بيئة العزل",
+  "Approval": "الموافقة",
+  "Where the agent works": "مكان عمل الوكيل",
+  "Main checkout": "نسخة العمل الرئيسية",
+  "New git worktree": "شجرة عمل Git جديدة",
+  "Branch to check out": "الفرع المطلوب الانتقال إليه",
+  "Start worktree from": "الفرع الأساسي لشجرة العمل",
+  "Current branch": "الفرع الحالي"
 }
