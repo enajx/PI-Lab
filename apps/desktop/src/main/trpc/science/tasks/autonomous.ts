@@ -3,7 +3,7 @@ import { join } from "node:path"
 import type { Project } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
 import type { AppContext } from "../../context"
-import { startAgentSession } from "../../sessions/sessions"
+import { type StartChoices, startAgentSession, startChoices } from "../../sessions/sessions"
 import { parseTaskDocument, selectTask, taskRevision } from "./markdown"
 import type { ScienceTask, TaskSelector } from "./model"
 import { defaultAgentIdFor } from "./oneShot"
@@ -36,13 +36,10 @@ export function autonomousPrompt(task: ScienceTask, todoPath: string): string {
 export async function startAutonomous(
   ctx: AppContext,
   project: Project,
-  input: {
+  input: StartChoices & {
     relPath: string
     selector: TaskSelector
     agentId: string | null
-    /** Model and effort for the working agent's launch; null keeps its Settings value. */
-    model: string | null
-    effort: string | null
   },
 ): Promise<AutonomousStart> {
   const todoPath = join(project.repoPath, input.relPath)
@@ -70,8 +67,7 @@ export async function startAutonomous(
     origin: "project",
     workspaceMode: "worktree",
     prompt: autonomousPrompt(marked.task, todoPath),
-    ...(input.model ? { model: input.model } : {}),
-    ...(input.effort ? { effort: input.effort } : {}),
+    ...startChoices.parse(input),
     task: { relPath: input.relPath, id },
   }).catch(async (startError: unknown) => {
     const message = startError instanceof Error ? startError.message : String(startError)

@@ -52,6 +52,15 @@ function handlers(): FakeHandlers {
     }),
     "files.stat": () => ({ exists: false, mtimeMs: 0, size: 0 }),
     "settings.get": () => ({ agents: { defaultAgentId: "claude-code" } }),
+    "agents.startOptions": () => ({
+      models: [],
+      branches: ["main"],
+      currentBranch: "main",
+      gitAvailable: true,
+      workspaceMode: "main",
+      model: null,
+      effort: null,
+    }),
     "agents.list": () => [
       { id: "claude-code", label: "Claude Code", available: true, executable: "/bin/claude" },
     ],
@@ -178,6 +187,8 @@ describe("PaperEditor agents (mocked server)", () => {
       expect(screen.getByTestId("central-new-agent").hasAttribute("disabled")).toBe(false),
     )
     fireEvent.click(screen.getByTestId("central-new-agent"))
+    await screen.findByTestId("start-branch")
+    fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await waitFor(() => expect(tabLabels()).toEqual(["main.tex", "Claude Code"]))
     expect(started).toEqual([expect.objectContaining({ projectId: "p1", origin: "latex" })])
 
@@ -226,6 +237,8 @@ describe("PaperEditor agents (mocked server)", () => {
       expect(screen.getByTestId("central-new-agent").hasAttribute("disabled")).toBe(false),
     )
     fireEvent.click(screen.getByTestId("central-new-agent"))
+    await screen.findByTestId("start-branch")
+    fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     expect((await screen.findByTestId("central-launch-warning")).textContent).toContain(
       startWarning,
     )

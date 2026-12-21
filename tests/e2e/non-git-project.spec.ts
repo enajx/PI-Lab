@@ -86,7 +86,7 @@ test("plain folders work and Git features unlock after Initialize Git", async ()
   await expect(newSession).toContainText(
     "Start one CLI coding agent in this folder. Initialize Git to use worktrees or concurrent agents.",
   )
-  await expect(newSession.getByLabel("Worktree")).toBeDisabled()
+  await expect(newSession.getByLabel("Worktree", { exact: true })).toBeDisabled()
   await expect(newSession.getByLabel("Test Echo")).toBeChecked()
   await newSession.getByRole("button", { name: "Start agent" }).click()
   await expect(window.locator('[data-testid="terminal"]:visible')).toContainText("AGENT-UI-OK", {
@@ -123,5 +123,7 @@ test("plain folders work and Git features unlock after Initialize Git", async ()
 
   await window.getByTestId("central-add-menu").click()
   await window.getByTestId("central-add-agent").click()
-  await expect(window.getByTestId("new-agent-dialog").getByLabel("Worktree")).toBeEnabled()
+  await expect(
+    window.getByTestId("new-agent-dialog").getByLabel("Worktree", { exact: true }),
+  ).toBeEnabled()
 })

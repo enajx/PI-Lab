@@ -1255,3 +1255,31 @@ describe("sessions.start — model and effort for one launch", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" })
   })
 })
+
+test("picker branches control the worktree base and main checkout", async () => {
+  await runGit(h.repoDir, ["branch", "topic"])
+  await runGit(h.repoDir, ["commit", "--allow-empty", "-m", "second"])
+  const launch = { projectId, agentId: ARGV_AGENT.id, branch: "topic", origin: "project" as const }
+  const options = await h.caller.agents.startOptions({ projectId, agentId: ARGV_AGENT.id })
+  expect(options.branches).toContain("topic")
+  const work = await h.caller.sessions.start({ ...launch, workspaceMode: "worktree" })
+  const dir = workspaceWorkingDir(h.db, await h.caller.workspaces.get({ id: work.workspaceId }))
+  expect((await runGit(dir, ["rev-parse", "HEAD"])).stdout).toEqual(
+    (await runGit(h.repoDir, ["rev-parse", "topic"])).stdout,
+  )
+  await h.caller.sessions.start({ ...launch, workspaceMode: "main" })
+  expect((await runGit(h.repoDir, ["branch", "--show-current"])).stdout.trim()).toBe("topic")
+  const current = await h.caller.sessions.start({
+    ...launch,
+    branch: null,
+    workspaceMode: "worktree",
+  })
+  const currentDir = workspaceWorkingDir(
+    h.db,
+    await h.caller.workspaces.get({ id: current.workspaceId }),
+  )
+  expect((await runGit(currentDir, ["rev-parse", "HEAD"])).stdout).toEqual(
+    (await runGit(h.repoDir, ["rev-parse", "topic"])).stdout,
+  )
+  await expect(h.caller.sessions.start({ ...launch, branch: "missing" })).rejects.toThrow(/missing/)
+})

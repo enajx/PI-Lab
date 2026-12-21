@@ -8,6 +8,7 @@ export {
   GitError,
   hasChanges,
   isGitRepo,
+  localBranches,
   removeWorktree,
   repoName,
   repoRoot,

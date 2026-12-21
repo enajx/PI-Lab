@@ -661,11 +661,12 @@ test("When Build fails to start, the task's status is put back and the error sho
   await window.getByTestId("task-card").filter({ hasText: "Parse human Markdown" }).click()
   const view = window.getByTestId("todo-view")
   await expect(view).toBeVisible()
-  // Without Git the new worktree cannot be made, so the agent does not start.
-  await rm(join(repoDir, ".git"), { recursive: true, force: true })
   await view.getByRole("button", { name: "Build" }).click()
   await window.getByLabel("Build agent").selectOption({ label: "Test Echo" })
   await window.getByLabel("New git worktree").check()
+  await expect(window.getByTestId("start-branch")).toBeVisible()
+  // Without Git the new worktree cannot be made, so the agent does not start.
+  await rm(join(repoDir, ".git"), { recursive: true, force: true })
   await window.getByRole("button", { name: "Start" }).click()
   await expect(view.getByText("Worktree agents require Git", { exact: false })).toBeVisible({
     timeout: 30_000,

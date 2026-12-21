@@ -275,22 +275,24 @@ test("a long-format table opens as a table; the chart builder plots it and the c
   window = await openAnalysis()
   await openAnalysisFolder(window, "other")
   await selectFile(window, "other/options.csv")
-  await expect(window.getByTestId("analysis-view-chart")).toHaveAttribute("aria-selected", "true")
+  // A restored preview can remain mounted behind the selected file.
+  const chart = window.getByTestId("analysis-table-chart").filter({ visible: true })
+  await expect(chart.getByTestId("analysis-view-chart")).toHaveAttribute("aria-selected", "true")
   await expect(
-    window.getByTestId("analysis-plot").locator(".recharts-bar-rectangle").first(),
+    chart.getByTestId("analysis-plot").locator(".recharts-bar-rectangle").first(),
   ).toBeVisible({
     timeout: 30_000,
   })
   await expect(
-    window.getByTestId("analysis-plot").locator(".recharts-bar-rectangle path").first(),
+    chart.getByTestId("analysis-plot").locator(".recharts-bar-rectangle path").first(),
   ).toHaveAttribute("fill", "#1f77b4")
 
   // Reset to default stays in Chart view with the automatic settings.
-  await window.getByTestId("analysis-table-settings").click()
-  await window.getByTestId("analysis-chart-reset").click()
-  await expect(window.getByTestId("analysis-view-chart")).toHaveAttribute("aria-selected", "true")
-  await expect(window.getByTestId("analysis-plot-legend")).toHaveText("probability")
-  await expect(window.getByTestId("analysis-plot").locator(".recharts-line")).toHaveCount(1)
+  await chart.getByTestId("analysis-table-settings").click()
+  await chart.getByTestId("analysis-chart-reset").click()
+  await expect(chart.getByTestId("analysis-view-chart")).toHaveAttribute("aria-selected", "true")
+  await expect(chart.getByTestId("analysis-plot-legend")).toHaveText("probability")
+  await expect(chart.getByTestId("analysis-plot").locator(".recharts-line")).toHaveCount(1)
 })
 
 test("a file over 1 GB warns and shows its first rows; Load anyway reads it", async () => {

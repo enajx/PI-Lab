@@ -1,6 +1,11 @@
 import { existsSync, readdirSync } from "node:fs"
 import { join } from "node:path"
-import { type AgentSessionEndReason, agentSessions, type PiLabDatabase } from "@pi-lab/local-db"
+import {
+  type AgentSession,
+  type AgentSessionEndReason,
+  agentSessions,
+  type PiLabDatabase,
+} from "@pi-lab/local-db"
 import { and, eq, inArray, isNull, or } from "drizzle-orm"
 import { daemonInstanceRunning } from "../terminal/daemonInstance"
 
@@ -18,11 +23,17 @@ import { daemonInstanceRunning } from "../terminal/daemonInstance"
 export function recordLaunch(
   db: PiLabDatabase,
   sessionId: string,
-  launch: { conversationId: string | null; bootId: string | null; daemonInstance: string | null },
+  launch: {
+    launchChoices?: AgentSession["launchChoices"]
+    conversationId: string | null
+    bootId: string | null
+    daemonInstance: string | null
+  },
 ): void {
   db.update(agentSessions)
     .set({
       conversationId: launch.conversationId,
+      launchChoices: launch.launchChoices ?? null,
       bootId: launch.bootId,
       daemonInstance: launch.daemonInstance,
     })

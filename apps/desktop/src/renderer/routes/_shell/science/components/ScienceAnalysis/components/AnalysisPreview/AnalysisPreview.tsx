@@ -973,7 +973,7 @@ function NewPaneButtons({ onNewPane }: { onNewPane: (create: NewPaneKind) => voi
         data-testid="analysis-new-agent"
         title={t("New agent")}
         aria-label={t("New agent")}
-        data-feature-help={t("Start the remembered coding agent in this project workspace")}
+        data-feature-help={t("Start a coding agent in this project workspace.")}
         onClick={() => onNewPane("agent")}
         className={iconButton}
       >

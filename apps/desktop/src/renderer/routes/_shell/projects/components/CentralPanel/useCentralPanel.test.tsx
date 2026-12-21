@@ -137,7 +137,16 @@ test("agents launched and restored by a panel record the panel's view as their o
   )
   await waitFor(() => expect(start).toHaveBeenCalledOnce())
   expect(start.mock.calls[0]?.[0]).toMatchObject({ agentId: "claude-code", origin: "latex" })
-  act(() => view.result.current.launchChosenAgent("codex", "main"))
+  await act(async () =>
+    view.result.current.launchChosenAgent("codex", "main", {
+      model: null,
+      effort: null,
+      permissionMode: "full",
+      sandbox: null,
+      approvalPolicy: null,
+      branch: null,
+    }),
+  )
   await waitFor(() => expect(start).toHaveBeenCalledTimes(2))
   expect(start.mock.calls[1]?.[0]).toMatchObject({ agentId: "codex", origin: "latex" })
   view.dispose()

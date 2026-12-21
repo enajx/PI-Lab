@@ -1793,5 +1793,18 @@
   "Fold or unfold this project's lane": "折叠或展开此项目的泳道",
   "Hide this lane; Display shows it again": "隐藏此泳道；可在显示设置中再次显示",
   "No lanes to show": "没有可显示的泳道",
-  "Split by state": "按状态拆分"
+  "Split by state": "按状态拆分",
+  "Settings default": "设置中的默认值",
+  "Reasoning effort": "推理强度",
+  "Permission mode": "权限模式",
+  "Full access": "完全访问权限",
+  "Choose approval and sandbox": "选择审批方式和沙盒",
+  "Sandbox": "沙盒",
+  "Approval": "审批",
+  "Where the agent works": "代理工作位置",
+  "Main checkout": "主工作目录",
+  "New git worktree": "新建 Git 工作树",
+  "Branch to check out": "要检出的分支",
+  "Start worktree from": "工作树的起始分支",
+  "Current branch": "当前分支"
 }

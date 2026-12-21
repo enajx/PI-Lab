@@ -178,10 +178,7 @@ test("⌘T in the project view does what the New agent button does", async () =>
   // The shortcut listener comes with the central panel, which renders after the project view.
   await expect(window.getByTestId("launcher-terminal")).toBeVisible()
   await window.keyboard.press("ControlOrMeta+t")
-  // The robot button starts the remembered agent, or opens the chooser when it is not
-  // detected; either is the button's own result.
-  const agentTab = window.locator('[data-testid="central-tab"][data-tab-kind="agent"]')
-  await expect(agentTab.or(window.getByTestId("new-agent-dialog"))).toBeVisible({
+  await expect(window.getByTestId("new-agent-dialog")).toBeVisible({
     timeout: 30_000,
   })
   await expect(window.locator('[data-testid="central-tab"][data-tab-kind="terminal"]')).toHaveCount(
@@ -244,9 +241,7 @@ test("⌘T in Tasks asks for a project, then opens a session in the Tasks sessio
   await panel.getByTestId("right-sidebar-collapse").click()
   await blurFocus(window)
   await window.keyboard.press("ControlOrMeta+t")
-  // The robot button's own result: the remembered agent, or the chooser when it is not detected.
-  const agentTab = panel.locator('[data-testid="central-tab"][data-tab-kind="agent"]')
-  await expect(agentTab.or(window.getByTestId("new-agent-dialog"))).toBeVisible({
+  await expect(window.getByTestId("new-agent-dialog")).toBeVisible({
     timeout: 30_000,
   })
   await expect(panel).toHaveAttribute("data-collapsed", "false")

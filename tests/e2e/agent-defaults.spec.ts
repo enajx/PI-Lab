@@ -39,7 +39,17 @@ test("Settings defaults reach new agents and a one-off provider leaves the proje
       "-m",
       "fixture",
     ])
-    await writeFile(fixture, '#!/bin/sh\nprintf "ARG:%s\\n" "$@"\nexec /bin/cat\n')
+    await writeFile(
+      fixture,
+      `#!/bin/sh
+if [ "$*" = "debug models --bundled" ]; then
+  echo '{"models":[{"slug":"listed-model"}]}'
+  exit 0
+fi
+printf "ARG:%s\\n" "$@"
+exec /bin/cat
+`,
+    )
     await chmod(fixture, 0o755)
     app = await electron.launch({
       executablePath: electronPath,
@@ -72,12 +82,28 @@ test("Settings defaults reach new agents and a one-off provider leaves the proje
     await window.getByTestId("settings-back").click()
     await window.getByTestId("project-item").click()
     await window.getByTestId("central-new-agent").click()
+    await expect(window.getByTestId("start-model")).toHaveValue("fixture-model")
+    await expect(window.getByTestId("start-effort")).toHaveValue("high")
+    await expect(
+      window.getByTestId("new-agent-dialog").locator('datalist option[value="listed-model"]'),
+    ).toHaveCount(1)
+    await window.getByTestId("start-permission").selectOption("default")
+    await window.getByRole("combobox", { name: "Sandbox", exact: true }).selectOption("read-only")
+    await window.getByRole("combobox", { name: "Approval", exact: true }).selectOption("never")
+    await window
+      .getByTestId("new-agent-dialog")
+      .getByRole("button", { name: "Start agent" })
+      .click()
     await expect(window.locator('[data-testid="terminal"]:visible')).toContainText(
       "ARG:fixture-model",
     )
     await expect(window.locator('[data-testid="terminal"]:visible')).toContainText(
       'ARG:model_reasoning_effort="high"',
     )
+    const terminal = window.locator('[data-testid="terminal"]:visible')
+    await expect(terminal).toContainText("ARG:read-only")
+    await expect(terminal).toContainText("ARG:never")
+    await expect(terminal).not.toContainText("dangerously-bypass")
     await window.getByTestId("central-add-menu").click()
     await window.getByTestId("central-add-agent").click()
     await window.getByTestId("new-agent-dialog").getByLabel("Claude Code").locator("..").click()
@@ -89,6 +115,10 @@ test("Settings defaults reach new agents and a one-off provider leaves the proje
       "ARG:--dangerously-skip-permissions",
     )
     await window.getByTestId("central-new-agent").click()
+    await window
+      .getByTestId("new-agent-dialog")
+      .getByRole("button", { name: "Start agent" })
+      .click()
     await expect(window.locator('[data-testid="terminal"]:visible')).toContainText(
       "ARG:fixture-model",
     )

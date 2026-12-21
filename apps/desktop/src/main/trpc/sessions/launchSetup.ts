@@ -26,6 +26,7 @@ export interface AgentLaunchSetup {
 export async function agentLaunchSetup(
   ctx: AppContext,
   agent: TerminalAgent,
+  model: string | undefined,
 ): Promise<AgentLaunchSetup> {
   const agentSettings = getAgentSettingsOrDefaults(ctx.db)
   const configuredCommand = agentSettings.executableOverrides[agent.id]?.trim()
@@ -43,6 +44,7 @@ export async function agentLaunchSetup(
     agent,
     agentSettings.launchDefaults[agent.id]?.authMethod,
     ctx,
+    model,
   )
   return { agentSettings, command, auth }
 }

@@ -113,3 +113,29 @@ test.each([
   await h.caller.agents.setProjectChoice({ projectId, agentId: null })
   expect(await h.caller.agents.projectChoice({ projectId })).toEqual({ agentId: null, storage })
 })
+
+test("picker reads OpenCode provider/model names and the visible Codex catalog from stand-ins", async () => {
+  await h.dispose()
+  h = await createHarness([
+    { ...FAKE_AGENT, id: "opencode" },
+    { ...FAKE_AGENT, id: "codex" },
+  ])
+  const project = await h.caller.projects.open({ path: h.repoDir })
+  const script = join(h.dataDir, "list-models")
+  await writeFile(
+    script,
+    `#!/bin/sh
+case "$*" in
+"models --standalone") echo "fixture/example";;
+"debug models --bundled") echo '{"models":[{"slug":"shown"},{"slug":"hidden","visibility":"hide"}]}';;
+*) exit 1;;
+esac
+`,
+    { mode: 0o755 },
+  )
+  await h.caller.settings.updateAgents({ executableOverrides: { opencode: script, codex: script } })
+  const list = async (agentId: string) =>
+    (await h.caller.agents.startOptions({ projectId: project.id, agentId })).models
+  expect(await list("opencode")).toEqual(["fixture/example"])
+  expect(await list("codex")).toEqual(["shown"])
+})

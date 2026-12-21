@@ -576,8 +576,7 @@ export function ScienceTasks({
       agentId,
       prompt,
       workspaceMode,
-      ...(choice.model ? { model: choice.model } : {}),
-      ...(choice.effort ? { effort: choice.effort } : {}),
+      ...choice,
       ...(task.id ? { task: { relPath: task.relPath, id: task.id } } : {}),
     })
     await queryClient.invalidateQueries({ queryKey: trpc.sessions.taskSessions.queryKey() })
@@ -590,13 +589,14 @@ export function ScienceTasks({
     agentId: string,
     workspaceMode: "main" | "worktree",
     result: { sessionId: string; kind: "branch" | "worktree" },
+    choice: LaunchChoice,
   ) => {
     setPendingTaskSession(task.projectId, {
       kind: "agent",
       sessionId: result.sessionId,
       label: task.title,
       wsKind: result.kind,
-      launch: { type: "agent", agentId, workspaceMode },
+      launch: { type: "agent", agentId, workspaceMode, choice },
     })
     await navigate(projectRoute(machineId, task.projectId))
   }
@@ -624,7 +624,13 @@ export function ScienceTasks({
   }
 
   /** Run agent (row dialog): start the agent with the prompt; the session records the task. */
-  const run = async (task: TaskRecord, agentId: string, prompt: string) => {
+  const run = async (
+    task: TaskRecord,
+    agentId: string,
+    prompt: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+  ) => {
     // A task without an id gets one first, so the session can record it.
     const tagged = task.id
       ? task
@@ -638,11 +644,8 @@ export function ScienceTasks({
             }),
           )
         ).task as TaskRecord)
-    const result = await startOn(tagged, agentId, prompt, "main", {
-      model: null,
-      effort: null,
-    })
-    await openInProject(tagged, agentId, "main", result)
+    const result = await startOn(tagged, agentId, prompt, place, choice)
+    await openInProject(tagged, agentId, place, result, choice)
   }
 
   /**
@@ -704,7 +707,7 @@ export function ScienceTasks({
     choice: LaunchChoice,
   ) => {
     const { built, result } = await markAndStart(task, agentId, place, choice)
-    await openInProject(built, agentId, place, result)
+    await openInProject(built, agentId, place, result, choice)
   }
 
   /**
@@ -870,8 +873,7 @@ export function ScienceTasks({
         relPath: task.relPath,
         selector: selectorFor(task),
         agentId,
-        model: choice.model,
-        effort: choice.effort,
+        ...choice,
       }),
     )
     await refresh()

@@ -563,6 +563,7 @@ test("LaTeX Editor agents stay in the LaTeX Editor and show in the Project view'
     const agentTab = page.locator('[data-testid="central-tab"][data-tab-kind="agent"]')
     await expect(agentTab).toHaveCount(0)
     await page.getByTestId("central-new-agent").click()
+    await page.getByTestId("new-agent-dialog").getByRole("button", { name: "Start agent" }).click()
     await expect(agentTab).toHaveCount(1, { timeout: 15_000 })
     await expect(agentTab).toContainText("Test Activity")
 

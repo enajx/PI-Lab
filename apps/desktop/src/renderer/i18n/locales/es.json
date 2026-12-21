@@ -1793,5 +1793,18 @@
   "Fold or unfold this project's lane": "Plegar o desplegar el carril de este proyecto",
   "Hide this lane; Display shows it again": "Oculta este carril; Visualización lo vuelve a mostrar",
   "No lanes to show": "No hay carriles que mostrar",
-  "Split by state": "Dividir por estado"
+  "Split by state": "Dividir por estado",
+  "Settings default": "Valor predeterminado de Configuración",
+  "Reasoning effort": "Esfuerzo de razonamiento",
+  "Permission mode": "Modo de permisos",
+  "Full access": "Acceso completo",
+  "Choose approval and sandbox": "Elegir aprobación y aislamiento",
+  "Sandbox": "Entorno aislado",
+  "Approval": "Aprobación",
+  "Where the agent works": "Dónde trabaja el agente",
+  "Main checkout": "Copia de trabajo principal",
+  "New git worktree": "Nuevo árbol de trabajo de Git",
+  "Branch to check out": "Rama a la que cambiar",
+  "Start worktree from": "Rama base del árbol de trabajo",
+  "Current branch": "Rama actual"
 }

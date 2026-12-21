@@ -1793,5 +1793,18 @@
   "Fold or unfold this project's lane": "このプロジェクトのレーンを折りたたむ、または開く",
   "Hide this lane; Display shows it again": "このレーンを非表示にします。表示設定から再表示できます",
   "No lanes to show": "表示するレーンがありません",
-  "Split by state": "状態で分割"
+  "Split by state": "状態で分割",
+  "Settings default": "設定のデフォルト値",
+  "Reasoning effort": "推論量",
+  "Permission mode": "権限モード",
+  "Full access": "フルアクセス",
+  "Choose approval and sandbox": "承認とサンドボックスを選択",
+  "Sandbox": "サンドボックス",
+  "Approval": "承認",
+  "Where the agent works": "エージェントの作業場所",
+  "Main checkout": "メインの作業コピー",
+  "New git worktree": "新しい Git ワークツリー",
+  "Branch to check out": "チェックアウトするブランチ",
+  "Start worktree from": "ワークツリーの作成元ブランチ",
+  "Current branch": "現在のブランチ"
 }
