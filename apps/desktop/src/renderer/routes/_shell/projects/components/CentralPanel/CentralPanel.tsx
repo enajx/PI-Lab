@@ -1119,6 +1119,7 @@ function NewAgentDialog({
     ? initialAgentId
     : firstAvailable
   const [selected, setSelected] = useState(initial)
+  const [away, setAway] = useState(false)
   const selectedAvailable = agents.some((agent) => agent.id === selected && agent.available)
 
   useEffect(() => {
@@ -1179,11 +1180,9 @@ function NewAgentDialog({
               data-available={agent.available}
               className={cn(
                 "flex rounded-lg border p-3",
-                agent.available
-                  ? selected === agent.id
-                    ? "cursor-pointer border-primary bg-primary/5"
-                    : "cursor-pointer border-border hover:bg-accent/40"
-                  : "border-border opacity-50",
+                selected === agent.id
+                  ? "cursor-pointer border-primary bg-primary/5"
+                  : "cursor-pointer border-border hover:bg-accent/40",
               )}
             >
               <input
@@ -1192,30 +1191,35 @@ function NewAgentDialog({
                 aria-label={agent.label}
                 value={agent.id}
                 checked={selected === agent.id}
-                disabled={!agent.available}
                 onChange={() => setSelected(agent.id)}
                 className="sr-only"
               />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-3 text-sm">
                   {agent.label}
-                  {agent.available ? (
-                    <CheckCircle2 className="size-4 text-emerald-600" aria-label={t("Detected")} />
-                  ) : (
-                    <CircleHelp
-                      className="size-4 text-muted-foreground"
-                      aria-label={t("Not detected")}
-                    />
-                  )}
+                  {!away &&
+                    (agent.available ? (
+                      <CheckCircle2
+                        className="size-4 text-emerald-600"
+                        aria-label={t("Detected")}
+                      />
+                    ) : (
+                      <CircleHelp
+                        className="size-4 text-muted-foreground"
+                        aria-label={t("Not detected")}
+                      />
+                    ))}
                 </span>
-                <span
-                  className={cn(
-                    "mt-1 block text-xs",
-                    agent.available ? "text-emerald-600" : "text-muted-foreground",
-                  )}
-                >
-                  {agent.available ? t("Detected") : t("Not detected")}
-                </span>
+                {!away && (
+                  <span
+                    className={cn(
+                      "mt-1 block text-xs",
+                      agent.available ? "text-emerald-600" : "text-muted-foreground",
+                    )}
+                  >
+                    {agent.available ? t("Detected") : t("Not detected")}
+                  </span>
+                )}
               </span>
             </label>
           ))}
@@ -1230,7 +1234,7 @@ function NewAgentDialog({
         </div>
         <div className="px-4 pb-3">
           <AgentStart
-            key={selected}
+            onMachineChange={setAway}
             projectId={projectId}
             agentId={selected}
             autonomous={false}
@@ -1238,7 +1242,7 @@ function NewAgentDialog({
             gitAvailable={gitAvailable}
             onStart={(place, choice) => onStart(selected, place, choice)}
           >
-            {(start, disabled) => (
+            {(start, disabled, remote) => (
               <div className="mt-3 flex justify-end gap-2 border-border border-t pt-3">
                 <button
                   type="button"
@@ -1249,7 +1253,7 @@ function NewAgentDialog({
                 </button>
                 <button
                   type="button"
-                  disabled={disabled || !selectedAvailable || pending}
+                  disabled={disabled || (!remote && !selectedAvailable) || pending}
                   onClick={start}
                   className="rounded bg-primary px-3 py-1.5 text-primary-foreground text-sm disabled:opacity-50"
                 >

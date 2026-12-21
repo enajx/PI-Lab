@@ -2923,7 +2923,6 @@ function RunTaskDialog({
           />
         </Field>
         <AgentStart
-          key={agentId}
           projectId={task.projectId}
           agentId={agentId}
           autonomous={false}

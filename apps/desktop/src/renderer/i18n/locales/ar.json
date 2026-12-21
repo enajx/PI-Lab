@@ -1806,5 +1806,12 @@
   "New git worktree": "شجرة عمل Git جديدة",
   "Branch to check out": "الفرع المطلوب الانتقال إليه",
   "Start worktree from": "الفرع الأساسي لشجرة العمل",
-  "Current branch": "الفرع الحالي"
+  "Current branch": "الفرع الحالي",
+  "Set up project…": "إعداد المشروع…",
+  "Clone from repo": "استنساخ من مستودع",
+  "Link existing folder": "ربط مجلد موجود",
+  "Folder path": "مسار المجلد",
+  "Parent folder": "المجلد الأصل",
+  "Link folder": "ربط المجلد",
+  "Check again": "التحقق مجددًا"
 }

@@ -1806,5 +1806,12 @@
   "New git worktree": "Nuevo árbol de trabajo de Git",
   "Branch to check out": "Rama a la que cambiar",
   "Start worktree from": "Rama base del árbol de trabajo",
-  "Current branch": "Rama actual"
+  "Current branch": "Rama actual",
+  "Set up project…": "Configurar proyecto…",
+  "Clone from repo": "Clonar desde un repositorio",
+  "Link existing folder": "Vincular una carpeta existente",
+  "Folder path": "Ruta de la carpeta",
+  "Parent folder": "Carpeta principal",
+  "Link folder": "Vincular carpeta",
+  "Check again": "Volver a comprobar"
 }

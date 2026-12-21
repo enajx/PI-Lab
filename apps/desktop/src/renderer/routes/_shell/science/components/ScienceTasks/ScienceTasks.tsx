@@ -11,6 +11,7 @@ import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { targetClient } from "../../../../../components/AgentStart"
 import { HeaderShortcuts } from "../../../../../components/HeaderShortcuts/HeaderShortcuts"
 import { ProjectMarkdownChoice } from "../../../../../components/ProjectMarkdownChoice"
 import { useTranslate } from "../../../../../i18n/language"
@@ -45,6 +46,7 @@ import { ScienceTabShell } from "../ScienceTabShell"
 import type { LaunchChoice } from "./AgentMenu"
 import { DeleteTaskDialog } from "./DeleteTaskDialog"
 import { ImportIssuesButton } from "./IssueSection"
+import { launchTaskOnTarget, targetTask } from "./launchTaskOnTarget"
 import { OpenTasksWindowButton } from "./OpenTasksWindowButton"
 import { ReviewView } from "./ReviewView"
 import { type SpecAnswer, withAnswers } from "./SpecCheck"
@@ -372,6 +374,7 @@ export function ScienceTasks({
     setMarkdownView(false)
     await refresh()
   }
+  const [startingElsewhere, setStartingElsewhere] = useState(false)
   const busy =
     createTask.isPending ||
     updateTask.isPending ||
@@ -381,7 +384,8 @@ export function ScienceTasks({
     addResource.isPending ||
     addSubTask.isPending ||
     linkTask.isPending ||
-    startSession.isPending
+    startSession.isPending ||
+    startingElsewhere
   const error = useMemo(
     () =>
       listing.error?.message ??
@@ -601,6 +605,49 @@ export function ScienceTasks({
     await navigate(projectRoute(machineId, task.projectId))
   }
 
+  /** Open a session in the project whose server owns its terminal. */
+  const startElsewhere = async (
+    task: TaskRecord,
+    agentId: string,
+    place: BuildPlace,
+    choice: LaunchChoice,
+    customPrompt: string | null,
+    autonomousMode: boolean,
+  ) => {
+    const { target, ...options } = choice
+    if (!target) throw new Error("Select a machine")
+    const remote = targetClient(target)
+    setStartingElsewhere(true)
+    const start = async () => {
+      if (!autonomousMode)
+        return launchTaskOnTarget(remote, target, task, agentId, place, options, customPrompt)
+      const { task: copy, selector } = await targetTask(remote, target, task)
+      const started = await remote.science.tasks.startAutonomous.mutate({
+        projectId: target.projectId,
+        relPath: copy.relPath,
+        selector,
+        agentId,
+        ...options,
+      })
+      if (!started.started)
+        throw new Error(
+          started.check.error ||
+            started.check.questions.join("\n") ||
+            "Check the task specification on the selected machine.",
+        )
+      return { sessionId: started.sessionId, kind: "worktree" as const }
+    }
+    const result = await start().finally(() => setStartingElsewhere(false))
+    setPendingTaskSession(target.projectId, {
+      kind: "agent",
+      sessionId: result.sessionId,
+      label: task.title,
+      wsKind: result.kind,
+      launch: { type: "agent", agentId, workspaceMode: place, choice: options },
+    })
+    await navigate(projectRoute(target.machineId, target.projectId))
+  }
+
   /** "Link to running agent": record the task (tagged with an id first) on the agent's session. */
   const linkAgent = async (task: TaskRecord, sessionId: string) => {
     const tagged = task.id
@@ -631,6 +678,7 @@ export function ScienceTasks({
     place: BuildPlace,
     choice: LaunchChoice,
   ) => {
+    if (choice.target) return startElsewhere(task, agentId, place, choice, prompt, false)
     // A task without an id gets one first, so the session can record it.
     const tagged = task.id
       ? task
@@ -706,6 +754,7 @@ export function ScienceTasks({
     place: BuildPlace,
     choice: LaunchChoice,
   ) => {
+    if (choice.target) return startElsewhere(task, agentId, place, choice, null, false)
     const { built, result } = await markAndStart(task, agentId, place, choice)
     await openInProject(built, agentId, place, result, choice)
   }
@@ -720,6 +769,7 @@ export function ScienceTasks({
     place: BuildPlace,
     choice: LaunchChoice,
   ) => {
+    if (choice.target) return startElsewhere(task, agentId, place, choice, null, false)
     const { built, result } = await markAndStart(task, agentId, place, choice)
     showSession(built, {
       projectId: built.projectId,
@@ -866,6 +916,7 @@ export function ScienceTasks({
    * the answers pass the check.
    */
   const autonomous = async (task: TaskRecord, agentId: string, choice: LaunchChoice) => {
+    if (choice.target) return startElsewhere(task, agentId, "worktree", choice, null, true)
     const key = checkKeyOf(task)
     const result = await whileChecking(task, () =>
       startAutonomousMutation.mutateAsync({

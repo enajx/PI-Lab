@@ -27,6 +27,7 @@ import {
   resolveDefaultBranch,
   runGit,
 } from "../../git"
+import { remoteUrl } from "../../git/remote"
 import { hasPendingAgentLaunch } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
 import { discoverTaskFile } from "../science/tasks/store"
@@ -491,7 +492,57 @@ export async function addPaperOnlyProject(ctx: AppContext, dir: string): Promise
     .get()
 }
 
+/** A machine can clone the repository root only. Never forward embedded credentials or local paths. */
+async function copyOrigin(path: string): Promise<string> {
+  if (
+    !(await isGitRepo(path)) ||
+    (await runGit(path, ["rev-parse", "--show-prefix"])).stdout.trim()
+  ) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Choose the root folder of a Git repository.",
+    })
+  }
+  const url = await remoteUrl(path)
+  if (
+    !url ||
+    !/^(?:ssh:\/\/(?:[\w.-]+@)?[\w.-]+(?::\d+)?\/|[\w.-]+@[\w.-]+:)[\w./~-]+$/.test(url)
+  ) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Set an SSH origin for this repository before setting up another copy.",
+    })
+  }
+  return url
+}
+
 export const projectsRouter = router({
+  copyOrigin: publicProcedure
+    .input(z.object({ projectId: z.string().min(1) }))
+    .query(async ({ ctx, input }): Promise<string> => {
+      const project = ctx.db.select().from(projects).where(eq(projects.id, input.projectId)).get()
+      if (!project) throw new TRPCError({ code: "NOT_FOUND", message: "Project not found." })
+      return copyOrigin(project.repoPath)
+    }),
+
+  /** Check the destination before adding or reopening a project. */
+  linkCopy: publicProcedure
+    .input(
+      z.object({
+        path: z.string().refine(isAbsolute, "Enter an absolute folder path."),
+        url: z.string().min(1),
+      }),
+    )
+    .mutation(async ({ ctx, input }): Promise<Project> => {
+      const root = await realpath(input.path)
+      if ((await copyOrigin(root)) !== input.url) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Choose a folder with the same Git origin as the source project.",
+        })
+      }
+      return upsertProjectFromDirectory(ctx, root, true, undefined)
+    }),
   ...planningProcedures,
   /**
    * Add a folder from the Add project menu. A folder that is already a project is
