@@ -9,6 +9,7 @@ import { machineRuntime } from "../machines/machineRuntime"
 import { MACHINES_QUERY_KEY, useMachineScope } from "../machines/machines"
 import { projectRoute } from "../machines/projectRoute"
 import { setPendingTaskSession } from "../routes/_shell/projects/-pendingTaskSession"
+import { AddMachineForm } from "../routes/_shell/settings/components/MachinesSection"
 import { createPiLabTrpcClient, desktopIpc } from "../trpc/client"
 import { startOnce } from "../trpc/launch"
 import { useTRPCClient } from "../trpc/react"
@@ -52,6 +53,15 @@ export function AgentStart(props: StartProps) {
     queryFn: () => desktopIpc().desktop.machines.list.query(),
     retry: false,
   })
+  const hosts = useQuery({
+    queryKey: ["desktop", "machines", "sshHosts"],
+    queryFn: () => desktopIpc().desktop.machines.sshHosts.query(),
+    retry: false,
+  })
+  const otherHosts = machines.data
+    ? (hosts.data ?? []).filter((host) => !machines.data.some((m) => m.sshHost === host))
+    : []
+  const host = selected.startsWith("ssh:") ? selected.slice(4) : null
   const same = selected === source
   const changed = props.onMachineChange
   useEffect(() => changed?.(!same), [changed, same])
@@ -80,13 +90,34 @@ export function AgentStart(props: StartProps) {
               {m.name}
             </option>
           ))}
-          {!known && (
+          {otherHosts.length > 0 && (
+            <optgroup label={t("Other Hosts")}>
+              {otherHosts.map((name) => (
+                <option key={name} value={`ssh:${name}`}>
+                  {name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {!known && !host && (
             <option disabled value={selected}>
               {t("Unavailable")}
             </option>
           )}
         </select>
       </label>
+      {hosts.error && !host && (
+        <p role="alert">
+          {t("Could not read ~/.ssh/config")} {hosts.error.message}
+        </p>
+      )}
+      {host && (
+        <AddMachineForm
+          key={host}
+          initialHost={host}
+          onAdded={(machine) => select(machine.machineId)}
+        />
+      )}
       {machines.error && <p role="alert">{machines.error.message}</p>}
       {same && source !== "local" && MODES[props.agentId] ? (
         <TargetPicker
