@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -21,9 +21,12 @@ const electronPath = createRequire(join(desktop, "package.json"))("electron") as
 test("Agent start pickers carry project choices across + Agent, Cmd+T and Tasks", async () => {
   test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
   test.setTimeout(240_000)
-  const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pl-start-")))
-  const repoDir = join(dataDir, "repo")
-  const standIn = join(dataDir, "stand-in")
+  const rootDir = await realpath(await mkdtemp(join(tmpdir(), "pl-start-")))
+  // Packaged Alpha archives the profile on first launch. Keep test inputs beside it.
+  const dataDir = join(rootDir, "data")
+  await mkdir(dataDir)
+  const repoDir = join(rootDir, "repo")
+  const standIn = join(rootDir, "stand-in")
   const todo = join(repoDir, "TODO.md")
   let app: ElectronApplication | null = null
   try {
@@ -63,7 +66,7 @@ test("Agent start pickers carry project choices across + Agent, Cmd+T and Tasks"
       "topic base",
     ])
     await execFileAsync("git", ["-C", repoDir, "switch", "main"])
-    const record = join(dataDir, "launches")
+    const record = join(rootDir, "launches")
     await writeFile(
       standIn,
       `#!/bin/sh
@@ -185,6 +188,6 @@ exec cat
     await checkLaunch(3, "main")
   } finally {
     await app?.close()
-    await rm(dataDir, { recursive: true, force: true })
+    await rm(rootDir, { recursive: true, force: true })
   }
 })
