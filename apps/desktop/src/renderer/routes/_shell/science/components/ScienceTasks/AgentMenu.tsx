@@ -166,7 +166,6 @@ export function AgentMenu({
                 </p>
               ) : null}
               <AgentStart
-                key={agentId}
                 projectId={projectId}
                 agentId={agentId}
                 autonomous={autonomous}

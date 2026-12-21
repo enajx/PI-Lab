@@ -1806,5 +1806,12 @@
   "New git worktree": "Nytt Git-arbeidstre",
   "Branch to check out": "Gren som skal sjekkes ut",
   "Start worktree from": "Opprett arbeidstre fra",
-  "Current branch": "Gjeldende gren"
+  "Current branch": "Gjeldende gren",
+  "Set up project…": "Sett opp prosjekt…",
+  "Clone from repo": "Klon fra kodelager",
+  "Link existing folder": "Koble til en eksisterende mappe",
+  "Folder path": "Mappesti",
+  "Parent folder": "Overordnet mappe",
+  "Link folder": "Koble til mappe",
+  "Check again": "Sjekk på nytt"
 }

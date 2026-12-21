@@ -1806,5 +1806,12 @@
   "New git worktree": "新建 Git 工作树",
   "Branch to check out": "要检出的分支",
   "Start worktree from": "工作树的起始分支",
-  "Current branch": "当前分支"
+  "Current branch": "当前分支",
+  "Set up project…": "设置项目…",
+  "Clone from repo": "从仓库克隆",
+  "Link existing folder": "关联现有文件夹",
+  "Folder path": "文件夹路径",
+  "Parent folder": "上级文件夹",
+  "Link folder": "关联文件夹",
+  "Check again": "重新检查"
 }

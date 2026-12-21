@@ -1806,5 +1806,12 @@
   "New git worktree": "新しい Git ワークツリー",
   "Branch to check out": "チェックアウトするブランチ",
   "Start worktree from": "ワークツリーの作成元ブランチ",
-  "Current branch": "現在のブランチ"
+  "Current branch": "現在のブランチ",
+  "Set up project…": "プロジェクトをセットアップ…",
+  "Clone from repo": "リポジトリからクローン",
+  "Link existing folder": "既存のフォルダーをリンク",
+  "Folder path": "フォルダーのパス",
+  "Parent folder": "親フォルダー",
+  "Link folder": "フォルダーをリンク",
+  "Check again": "再確認"
 }

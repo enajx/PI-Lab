@@ -1149,3 +1149,34 @@ test("Edit project's analysis format override is saved, kept by setMetadata, and
   })
   expect(cleared.metadata?.analysisFormat).toBeUndefined()
 })
+
+test("project copies require the same SSH origin before opening a folder", async () => {
+  const source = await makeSourceRepo()
+  const path = await makeSourceRepo()
+  const project = await h.caller.projects.open({ path: source })
+  const projectId = project.id
+  const url = "git@github.com:example/test.git"
+  await execFileAsync("git", ["-C", source, "remote", "add", "origin", url])
+  expect(await h.caller.projects.copyOrigin({ projectId })).toBe(url)
+  await execFileAsync("git", [
+    "-C",
+    path,
+    "remote",
+    "add",
+    "origin",
+    "git@github.com:example/other.git",
+  ])
+  await expect(h.caller.projects.linkCopy({ path, url })).rejects.toThrow("same")
+  expect((await h.caller.projects.list()).some((item) => item.repoPath === path)).toBe(false)
+  await execFileAsync("git", ["-C", path, "remote", "set-url", "origin", url])
+  expect((await h.caller.projects.linkCopy({ path, url })).repoPath).toBe(path)
+  await execFileAsync("git", [
+    "-C",
+    source,
+    "remote",
+    "set-url",
+    "origin",
+    "https://token@example.com/test.git",
+  ])
+  await expect(h.caller.projects.copyOrigin({ projectId })).rejects.toThrow("SSH")
+})
