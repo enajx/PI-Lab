@@ -4,16 +4,13 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path"
 import {
   agentCredentials,
   agentSessions,
-  automationRuns,
-  automations,
   getAgentSettingsOrDefaults,
   getSettingsOrDefaults,
   projects,
-  projectWorkflowRuns,
   serviceCredentials,
   worktrees,
 } from "@pi-lab/local-db"
-import { eq, max, ne, sql } from "drizzle-orm"
+import { eq, ne } from "drizzle-orm"
 import {
   type ActivityMonitorPort,
   ActivityRegistry,
@@ -33,6 +30,7 @@ import {
 } from "../main/automations/dispatch"
 import { ManagedProcesses } from "../main/automations/managedProcesses"
 import { AutomationScheduler } from "../main/automations/scheduler"
+import { projectLastActivity } from "../main/background/projectActivity"
 import { trayProjectSnapshot } from "../main/background/projectSnapshot"
 import { CaffeineController } from "../main/caffeine"
 import { agyHomeDir } from "../main/chat/agyHooks"
@@ -399,59 +397,12 @@ export class ServerRuntime {
 
   /** Recent opened projects and durable agent activity, plus all currently live work. */
   traySnapshot(): BackgroundTraySnapshot {
-    const db = getDb()
-    const recentAgents = db
-      .select({
-        projectId: agentSessions.projectId,
-        at: max(agentSessions.updatedAt).as("agent_at"),
-      })
-      .from(agentSessions)
-      .groupBy(agentSessions.projectId)
-      .as("recent_agents")
-    const recentWorkflows = db
-      .select({
-        projectId: projectWorkflowRuns.projectId,
-        at: max(projectWorkflowRuns.lastCheckedAt).as("workflow_at"),
-      })
-      .from(projectWorkflowRuns)
-      .groupBy(projectWorkflowRuns.projectId)
-      .as("recent_workflows")
-    const recentRoutines = db
-      .select({
-        projectId: automations.projectId,
-        at: sql<
-          number | null
-        >`max(coalesce(${automationRuns.completedAt}, ${automationRuns.launchedAt}))`.as(
-          "routine_at",
-        ),
-      })
-      .from(automationRuns)
-      .innerJoin(automations, eq(automationRuns.automationId, automations.id))
-      .groupBy(automations.projectId)
-      .as("recent_routines")
-    const rows = db
-      .select({
-        id: projects.id,
-        name: projects.name,
-        opened: projects.lastOpenedAt,
-        agent: recentAgents.at,
-        workflow: recentWorkflows.at,
-        routine: recentRoutines.at,
-      })
-      .from(projects)
-      .leftJoin(recentAgents, eq(projects.id, recentAgents.projectId))
-      .leftJoin(recentWorkflows, eq(projects.id, recentWorkflows.projectId))
-      .leftJoin(recentRoutines, eq(projects.id, recentRoutines.projectId))
-      .all()
+    const activity = projectLastActivity(getDb())
     return trayProjectSnapshot(
-      rows.map((row) => ({
-        id: row.id,
-        name: row.name,
-        lastActivityAt: Math.max(row.opened, row.agent ?? 0, row.workflow ?? 0, row.routine ?? 0),
-      })),
+      activity,
       [
         ...this.activityRegistry.snapshot().sessions,
-        ...rows
+        ...activity
           .filter((row) => hasRunningProjectWorkflow(row.id) || hasRunningProjectAutomation(row.id))
           .map((row) => ({ projectId: row.id, state: "working" as const })),
       ],

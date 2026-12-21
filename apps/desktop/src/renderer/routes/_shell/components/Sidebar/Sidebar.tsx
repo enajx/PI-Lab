@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   FileCode2,
+  Inbox,
   LayoutDashboard,
   NotebookPen,
   PanelLeft,
@@ -97,6 +98,7 @@ const navStateClass = (isActive: boolean): string =>
  * hidden by default and, when shown, goes to the bottom unless the user dragged it.
  */
 const DEFAULT_NAV_ORDER = [
+  "attention",
   "tasks",
   "notes",
   "library",
@@ -109,6 +111,15 @@ const DEFAULT_NAV_ORDER = [
 
 /** Shared row definitions; the default and saved orders determine their positions. */
 const navItems: ScienceNavItem[] = [
+  {
+    id: "attention",
+    label: "Action needed",
+    description:
+      "Everything across your projects that waits on you: reviews, agents waiting, failures, deadlines and quiet projects.",
+    icon: Inbox,
+    ready: true,
+    to: "/attention",
+  },
   ...scienceNavItems,
   {
     id: "workflows",
@@ -977,9 +988,14 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
     navOrder.includes("latex") || tasksIndex < 0
       ? navOrder
       : [...navOrder.slice(0, tasksIndex + 1), "latex", ...navOrder.slice(tasksIndex + 1)]
+  // Saved orders predate Action needed: place it first once.
+  const savedOrder =
+    orderWithLatex.length === 0 || orderWithLatex.includes("attention")
+      ? orderWithLatex
+      : ["attention", ...orderWithLatex]
   // Every entry in sidebar order (the menu's list); dragging reorders this full
   // list, so a hidden entry keeps its place for when it is shown again.
-  const allOrdered = orderById(navItems, orderWithLatex.length ? orderWithLatex : DEFAULT_NAV_ORDER)
+  const allOrdered = orderById(navItems, savedOrder.length ? savedOrder : DEFAULT_NAV_ORDER)
   const ordered = allOrdered.filter(isShown)
   const navRowProps = useDragReorder(
     allOrdered.map((item) => item.id),

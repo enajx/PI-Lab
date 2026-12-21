@@ -800,7 +800,10 @@ test("Tasks, Analysis and LaTeX follow a project on another machine; its HTML re
   const remoteRepo = join(rootDir, "remote-repo")
   await gitRepo(localRepo, "local.md")
   await gitRepo(remoteRepo, "remote.md")
-  await writeFile(join(remoteRepo, "TODO.md"), "# TODO\n\n- [ ] Remote only task\n")
+  await writeFile(
+    join(remoteRepo, "TODO.md"),
+    "# TODO\n\n- [ ] Remote only task\n- [~] Remote review task #status/review\n",
+  )
   await mkdir(join(remoteRepo, "results", "run"), { recursive: true })
   await writeFile(
     join(remoteRepo, "results", "run", "report.html"),
@@ -817,6 +820,28 @@ test("Tasks, Analysis and LaTeX follow a project on another machine; its HTML re
   await page.getByTestId("settings-back").click()
   const card = page.getByTestId("remote-project-card")
   await expect(card).toHaveCount(1, { timeout: 30_000 })
+
+  // Action needed: the remote project's task in review, under its machine; dismissing
+  // it is kept by the remote server.
+  await page.locator('[data-testid="science-nav-item"][data-science-tab="attention"]').click()
+  const remoteItem = page.getByTestId("attention-item").filter({ hasText: "Remote review task" })
+  await expect(remoteItem).toBeVisible({ timeout: 30_000 })
+  await expect(
+    page.getByTestId("attention-group").filter({ has: remoteItem }).locator("h2"),
+  ).toContainText("remote-repo· Lab server")
+  await remoteItem.hover()
+  await remoteItem.getByTestId("attention-dismiss").click()
+  await expect(remoteItem).toHaveCount(0)
+  const triagedRemote = connectServer(remoteData)
+  const remoteItems = await triagedRemote.client.attention.list.query({
+    experimentsRelPath: "EXPERIMENTS.md",
+  })
+  triagedRemote.close()
+  expect(remoteItems.find((item) => item.title === "Remote review task")?.triage).toEqual({
+    dismissed: true,
+    snoozedUntil: null,
+  })
+  await page.getByTestId("nav-project-dashboard").first().click()
 
   // Tasks: the remote project's TODO.md.
   await card.getByTestId("project-card-tasks").click()
