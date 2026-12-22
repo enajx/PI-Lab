@@ -16,6 +16,7 @@ import Database from "better-sqlite3"
 import { drizzle } from "drizzle-orm/better-sqlite3"
 import { migrate } from "drizzle-orm/better-sqlite3/migrator"
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator"
+import { registerChatSearch } from "./chatSearch"
 import * as chatSchema from "./chatTables"
 import { resolveDbPath, resolveMigrationsDir } from "./paths"
 import * as relations from "./relations"
@@ -65,6 +66,7 @@ function openWithSchema<S extends Schema>(dbPath: string, schema: S): OpenDataba
     sqlite.pragma("journal_mode = WAL")
     sqlite.pragma("synchronous = NORMAL")
     sqlite.pragma("foreign_keys = ON")
+    if (schema === chatSchema) registerChatSearch(sqlite)
     const db = drizzle(sqlite, { schema })
     return { db, sqlite }
   } catch (error) {
@@ -124,10 +126,15 @@ function schemaSignature(sqlite: Database.Database): string {
 }
 
 /** Verify schema effects by replaying only the journaled SQL in a disposable database. */
-function verifySchema(sqlite: Database.Database, migrations: MigrationMeta[]): void {
+function verifySchema(
+  sqlite: Database.Database,
+  migrations: MigrationMeta[],
+  schema: Schema,
+): void {
   const reference = new Database(":memory:")
   try {
     reference.pragma("foreign_keys = ON")
+    if (schema === chatSchema) registerChatSearch(reference)
     reference.transaction(() => {
       for (const migration of migrations) {
         for (const statement of migration.sql) reference.exec(statement)
@@ -272,13 +279,13 @@ function migrateDatabase<S extends Schema>(
   try {
     const migrations = readMigrationFiles({ migrationsFolder })
     const previousCount = verifyJournal(sqlite, migrations)
-    verifySchema(sqlite, migrations.slice(0, previousCount))
+    verifySchema(sqlite, migrations.slice(0, previousCount), schema)
     let appliedCount = previousCount
     if (previousCount < migrations.length) {
       if (copyBuild !== null && previousCount > 0) copyBeforeMigrations(sqlite, dbPath, copyBuild)
       migrate(db, { migrationsFolder })
       appliedCount = verifyJournal(sqlite, migrations)
-      verifySchema(sqlite, migrations)
+      verifySchema(sqlite, migrations, schema)
     }
     const journal = JSON.parse(
       readFileSync(join(migrationsFolder, "meta", "_journal.json"), "utf8"),

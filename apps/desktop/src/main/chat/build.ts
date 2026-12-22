@@ -1,3 +1,4 @@
+import { chatCommandLine } from "@pi-lab/local-db"
 import type { ChatItem, ChatWorkStep } from "../../shared/clientApi"
 import { asRecord, asString, type TranscriptEvent } from "./events"
 
@@ -147,11 +148,7 @@ export function toolSummary(name: string, input: unknown): string {
     }
     if (record === null) return ""
     const command = record.command ?? record.cmd
-    if (Array.isArray(command)) {
-      const parts = command.map(String)
-      // Codex runs `bash -lc "<script>"`: show the script.
-      return parts.length === 3 && parts[1] === "-lc" ? (parts[2] ?? "") : parts.join(" ")
-    }
+    if (Array.isArray(command)) return chatCommandLine(command)
     for (const key of [
       "command",
       "cmd",

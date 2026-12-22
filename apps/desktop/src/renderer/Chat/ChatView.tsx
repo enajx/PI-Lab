@@ -8,6 +8,7 @@ import { Markdown } from "../routes/_shell/projects/components/RightSidebar/comp
 import type { PiLabTrpcClient } from "../trpc/client"
 import { startOnce } from "../trpc/launch"
 import { useTRPC } from "../trpc/react"
+import type { ChatMatch } from "./ChatSearch"
 import { buttonAction, type PromptButton, promptButtons, workDuration } from "./promptButtons"
 
 /** This document's id toward the server's terminals, for menu choices sent from chats. */
@@ -158,7 +159,9 @@ export function ChatView({ client, sessionId, visible }: ChatViewProps) {
 export function ChatMessages({
   items,
   working,
+  match,
 }: {
+  match?: ChatMatch
   items: ChatItem[] | undefined
   working: boolean
 }) {
@@ -166,23 +169,48 @@ export function ChatMessages({
   if (!items)
     return <p className="text-muted-foreground text-sm">{t("Loading the conversation…")}</p>
   if (!items.length) return <p className="text-muted-foreground text-sm">{t("No messages yet.")}</p>
-  return items.map((item) => (
-    <ChatItemRow
-      key={item.id}
-      item={item}
-      running={working && item.kind === "work" && item === items.at(-1)}
-    />
-  ))
+  return items.map((item) => {
+    const selected =
+      match &&
+      (item.kind === "work"
+        ? item.steps.some((step) => step.id === match.itemId)
+        : item.id === match.itemId)
+        ? match
+        : undefined
+    return (
+      <ChatItemRow
+        key={selected ? JSON.stringify([item.id, selected.request]) : item.id}
+        match={selected}
+        item={item}
+        running={working && item.kind === "work" && item === items.at(-1)}
+      />
+    )
+  })
 }
 
-function ChatItemRow({ item, running }: { item: ChatItem; running: boolean }) {
+const matchStyle = "rounded-md ring-2 ring-ring ring-offset-2 ring-offset-background"
+
+function ChatItemRow({
+  item,
+  running,
+  match,
+}: {
+  item: ChatItem
+  running: boolean
+  match?: ChatMatch
+}) {
+  const matchId = match?.itemId
   const t = useTranslate()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(matchId !== undefined)
   if (item.kind === "user") {
     return (
       <div
         data-testid="chat-user"
-        className="cursor-text select-text self-end whitespace-pre-wrap rounded-md bg-muted px-3 py-2 text-foreground text-sm"
+        data-chat-match={matchId ? true : undefined}
+        className={cn(
+          "cursor-text select-text self-end whitespace-pre-wrap rounded-md bg-muted px-3 py-2 text-foreground text-sm",
+          matchId && matchStyle,
+        )}
       >
         {item.text}
       </div>
@@ -190,7 +218,11 @@ function ChatItemRow({ item, running }: { item: ChatItem; running: boolean }) {
   }
   if (item.kind === "assistant") {
     return (
-      <div data-testid="chat-assistant">
+      <div
+        data-testid="chat-assistant"
+        data-chat-match={matchId ? true : undefined}
+        className={matchId ? matchStyle : undefined}
+      >
         <Markdown content={item.text} />
       </div>
     )
@@ -215,10 +247,26 @@ function ChatItemRow({ item, running }: { item: ChatItem; running: boolean }) {
                 {step.text}
               </li>
             ) : (
-              <li key={step.id} className="cursor-text select-text">
+              <li
+                key={step.id}
+                data-chat-match={step.id === matchId ? true : undefined}
+                className={cn(
+                  "cursor-text select-text",
+                  step.id === matchId && [matchStyle, "break-all"],
+                )}
+              >
                 <span className={cn("font-mono", step.failed && "text-destructive")}>
                   {step.summary}
                 </span>
+                {step.id === matchId &&
+                match?.commandSnippet &&
+                !step.summary
+                  .replace(/\s+/g, " ")
+                  .includes(match.commandSnippet.replace(/^…|…$/g, "")) ? (
+                  <code className="mt-1 block whitespace-pre-wrap text-foreground">
+                    {match.commandSnippet}
+                  </code>
+                ) : null}
                 {step.result ? (
                   <pre className="mt-0.5 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-muted/40 px-2 py-1 font-mono">
                     {step.result}

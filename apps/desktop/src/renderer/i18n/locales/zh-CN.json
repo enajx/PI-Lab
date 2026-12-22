@@ -1,4 +1,11 @@
 {
+  "Search chats": "搜索聊天",
+  "This project": "此项目",
+  "Searching…": "正在搜索…",
+  "No matching chats.": "没有匹配的聊天。",
+  "Show more": "显示更多",
+  "This server does not support chat search.": "此服务器不支持搜索聊天。",
+  "Search timed out.": "搜索超时。",
   "Past sessions": "过往会话",
   "Date": "日期",
   "No past sessions.": "暂无过往会话。",

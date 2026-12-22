@@ -1,13 +1,15 @@
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import type { ContinueSavedResult, PastSession } from "../../shared/clientApi"
 import { usePopupDismiss } from "../components/usePopupDismiss"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
 import { startOnce } from "../trpc/launch"
 import { useTRPC, useTRPCClient } from "../trpc/react"
+import { type ChatMatch, ChatSearch, type SavedChatTarget } from "./ChatSearch"
 import { ChatMessages } from "./ChatView"
+import { CHAT_SEARCH_KEY } from "./useChatResults"
 
 /** Saved text size, in the units used by file previews. */
 function savedSize(bytes: number): string {
@@ -23,11 +25,15 @@ const columns =
 export function PastSessions({
   projectId,
   visible,
+  showSearch,
+  focusSearch,
   onOpen,
 }: {
   projectId: string
   visible: boolean
-  onOpen: (chat: PastSession) => void
+  showSearch: boolean
+  focusSearch?: number
+  onOpen: (chat: SavedChatTarget) => void
 }) {
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
@@ -53,9 +59,8 @@ export function PastSessions({
   const thisYear = new Date().getFullYear()
   const recent = new Intl.DateTimeFormat(language, format)
   const earlier = new Intl.DateTimeFormat(language, { ...format, year: "numeric" })
-  return (
-    <div data-testid="past-sessions" className="min-h-0 flex-1 overflow-auto bg-background p-6">
-      <h2 className="mb-4 font-semibold text-base">{t("Past sessions")}</h2>
+  const list = (
+    <div className="min-h-0 overflow-auto">
       <div className="min-w-[28rem] text-sm">
         <div className={`${columns} py-2 text-muted-foreground`}>
           <span>{t("Title")}</span>
@@ -104,6 +109,23 @@ export function PastSessions({
       </div>
     </div>
   )
+  return (
+    <div data-testid="past-sessions" className="flex min-h-0 flex-1 flex-col bg-background p-6">
+      <h2 className="mb-4 font-semibold text-base">{t("Past sessions")}</h2>
+      {showSearch ? (
+        <ChatSearch
+          projectId={projectId}
+          visible={visible}
+          focusSearch={focusSearch}
+          onOpen={onOpen}
+        >
+          {list}
+        </ChatSearch>
+      ) : (
+        list
+      )}
+    </div>
+  )
 }
 
 type Confirmation = "resume" | "new" | "delete"
@@ -111,11 +133,13 @@ type Confirmation = "resume" | "new" | "delete"
 /** A saved transcript has no terminal. Continue first checks whether one is already running. */
 export function SavedChatView({
   chatId,
+  match,
   visible,
   onContinue,
   onDelete,
 }: {
   chatId: string
+  match?: ChatMatch
   visible: boolean
   onContinue: (
     chat: Pick<PastSession, "agentId" | "agentLabel">,
@@ -132,11 +156,19 @@ export function SavedChatView({
     trpc.chat.saved.queryOptions({ chatId }, { enabled: visible, staleTime: 0, gcTime: 0 }),
   )
   const chat = query.data
+  const messages = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (visible && match && chat?.items)
+      messages.current
+        ?.querySelector<HTMLElement>('[data-chat-match="true"]')
+        ?.scrollIntoView({ block: "center" })
+  }, [visible, match, chat?.items])
   const refreshList = () => cache.invalidateQueries({ queryKey: trpc.chat.pastSessions.queryKey() })
   const remove = useMutation(
     trpc.chat.deleteSaved.mutationOptions({
       onSuccess: () => {
         void refreshList()
+        void cache.invalidateQueries({ queryKey: CHAT_SEARCH_KEY })
         onDelete()
       },
       onError: () => {
@@ -206,8 +238,8 @@ export function SavedChatView({
       ) : null}
       {!query.error ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-          <div className="mx-auto flex max-w-3xl flex-col gap-3">
-            <ChatMessages items={chat?.items} working={false} />
+          <div ref={messages} className="mx-auto flex max-w-3xl flex-col gap-3">
+            <ChatMessages items={chat?.items} working={false} match={match} />
           </div>
         </div>
       ) : null}

@@ -4,6 +4,7 @@ import { z } from "zod"
 import {
   type ChatSendResult,
   type ChatView,
+  chatSearchHitSchema,
   chatSendResultSchema,
   chatViewSchema,
   continueSavedResultSchema,
@@ -14,7 +15,7 @@ import type { ChatService } from "../../chat/chatService"
 import type { AppContext } from "../context"
 import { launches, launchIdSchema } from "../sessions/launchIds"
 import { publicProcedure, router } from "../trpc"
-import { continueSaved, deleteSaved, pastSessions, saved, withChat } from "./pastSessions"
+import { continueSaved, deleteSaved, pastSessions, saved, search, withChat } from "./pastSessions"
 
 /** How many chat message IDs the server keeps; older ones are forgotten first. */
 const MESSAGE_ID_LIMIT = 500
@@ -31,6 +32,17 @@ function chatOf(ctx: AppContext): ChatService {
 
 /** Chat views of terminal agent sessions (see `chat/chatService.ts`). */
 export const chatRouter = router({
+  search: publicProcedure
+    .input(
+      z.object({
+        query: z.string().max(512),
+        projectId: z.string().min(1).optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+        offset: z.number().int().nonnegative().optional(),
+      }),
+    )
+    .output(z.array(chatSearchHitSchema))
+    .query(({ ctx, input }) => search(ctx, input)),
   pastSessions: publicProcedure
     .input(z.object({ projectId: z.string().min(1) }))
     .output(z.array(pastSessionSchema))

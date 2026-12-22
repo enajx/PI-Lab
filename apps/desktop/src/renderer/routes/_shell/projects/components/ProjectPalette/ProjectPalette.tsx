@@ -1,4 +1,4 @@
-import { Bot, FileText, History, PanelRight, TerminalSquare } from "lucide-react"
+import { Bot, FileText, History, PanelRight, Search, TerminalSquare } from "lucide-react"
 import { useEffect, useState } from "react"
 import { QuickOpen } from "../../../../../Editor/components/QuickOpen"
 import { useTranslate } from "../../../../../i18n/language"
@@ -90,6 +90,16 @@ export function ProjectPalette({
             label: t("Past sessions"),
             icon: History,
             run: controller.openPastSessions,
+          },
+        ]
+      : []),
+    ...(controller.showChatSearch
+      ? [
+          {
+            id: "search-chats",
+            label: t("Search chats"),
+            icon: Search,
+            run: controller.openChatSearch,
           },
         ]
       : []),
