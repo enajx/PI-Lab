@@ -773,6 +773,7 @@ export const sessionsRouter = router({
       const dir = workspace ? workspaceWorkingDir(ctx.db, workspace) : project.repoPath
       const baseCommit = row.taskBaseCommit ?? (await taskBaseCommit(dir, await isGitRepo(dir)))
       recordSessionTask(ctx.db, input.sessionId, input.task, baseCommit)
+      await ctx.chat?.attachTask(input.sessionId, input.task)
     }),
   /** One compact stream shared by shell indicators and the title bar. */
   onStatus: publicProcedure.subscription(({ ctx }) =>

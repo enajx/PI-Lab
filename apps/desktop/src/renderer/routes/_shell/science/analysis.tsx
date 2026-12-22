@@ -35,6 +35,7 @@ function AnalysisRoute() {
       <ScienceAnalysis
         key={search.machineId ?? "local"}
         initialProjectId={search.projectId}
+        initialExperiment={search.experiment}
         initialFile={search.file ?? null}
         focusSession={focusSessionFromSearch(search)}
       />

@@ -243,7 +243,9 @@ function completedItem(
         "shell",
         { command: item.command, cwd: item.cwd },
         asString(item.aggregated_output) ?? "",
-        item.status === "failed" || (typeof item.exit_code === "number" && item.exit_code !== 0),
+        item.status === "failed" ||
+          item.status === "declined" ||
+          (typeof item.exit_code === "number" && item.exit_code !== 0),
       )
     case "McpToolCall": {
       const result = asRecord(item.result)

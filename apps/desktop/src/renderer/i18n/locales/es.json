@@ -1,4 +1,8 @@
 {
+  "Saved chats": "Chats guardados",
+  "found by PI Lab": "encontrado por PI Lab",
+  "Change chat": "Cambiar chat",
+  "No other saved chats": "No hay otros chats guardados",
   "Continue with…": "Continuar con…",
   "The new session gets text only. {agent} keeps its memory and the original chat.": "La nueva sesión solo recibe texto. {agent} conserva su memoria y el chat original.",
   "Text for {agent}": "Texto para {agent}",

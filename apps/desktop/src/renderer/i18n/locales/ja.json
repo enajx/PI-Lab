@@ -1,4 +1,8 @@
 {
+  "Saved chats": "保存済みのチャット",
+  "found by PI Lab": "PI Lab が検出",
+  "Change chat": "チャットを変更",
+  "No other saved chats": "他に保存済みのチャットはありません",
   "Continue with…": "別のエージェントで続行…",
   "The new session gets text only. {agent} keeps its memory and the original chat.": "新しいセッションに渡されるのはテキストのみです。メモリと元のチャットは {agent} に残ります。",
   "Text for {agent}": "{agent} に渡すテキスト",

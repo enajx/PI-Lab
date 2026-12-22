@@ -38,7 +38,7 @@ function tableCells(line: string): string[] {
     .trim()
     .replace(/^\|/, "")
     .replace(/\|$/, "")
-    .split("|")
+    .split(/(?<!\\)\|/)
     .map((cell) => cell.trim())
 }
 
@@ -85,6 +85,51 @@ export function countExperimentStatuses(
   }
 }
 
+/** Read the same configured project file for both Project status and chat links. */
+export async function readExperimentFile(
+  repoPath: string,
+  relPath: string,
+): Promise<string | null> {
+  const path = resolveInsideDir(repoPath, relPath)
+  return readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null
+    throw error
+  })
+}
+
+/** Read one or more agent:conversation references from each run's optional PI Lab session cell. */
+export function experimentSessions(markdown: string): Map<string, Set<string>> {
+  const sessions = new Map<string, Set<string>>()
+  let header: string[] | null = null
+  let fence: string | undefined
+  for (const line of markdown.split(/\r?\n/)) {
+    const marker = line.trim().match(/^(`{3,}|~{3,})/)?.[1]
+    if (marker && (!fence || marker.startsWith(fence))) fence = fence ? undefined : marker
+    if (fence || !line.trimStart().startsWith("|")) {
+      header = null
+      continue
+    }
+    const cells = tableCells(line)
+    if (!header) {
+      header = cells.map((c) => c.toLowerCase())
+      continue
+    }
+    const id = cells[header.indexOf("id")]?.replaceAll("`", "").trim()
+    const value = cells[header.indexOf("pi lab session")]
+    if (!id || !value) continue
+    const references = value
+      .replaceAll("`", "")
+      .split(",")
+      .map((ref) => ref.trim())
+      .filter((ref) => /^[\w.-]+:[\w.-]+$/.test(ref))
+    if (!references.length) continue
+    const known = sessions.get(id) ?? new Set<string>()
+    for (const ref of references) known.add(ref)
+    sessions.set(id, known)
+  }
+  return sessions
+}
+
 export const experimentsRouter = router({
   /**
    * Experiment run counts for the Project status card, read from the configured
@@ -98,11 +143,7 @@ export const experimentsRouter = router({
       if (!project) {
         throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.projectId}` })
       }
-      const path = resolveInsideDir(project.repoPath, input.source.relPath)
-      const content = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") return null
-        throw error
-      })
+      const content = await readExperimentFile(project.repoPath, input.source.relPath)
       if (content === null) return { found: false, relPath: input.source.relPath }
       return { found: true, relPath: input.source.relPath, ...countExperimentStatuses(content) }
     }),

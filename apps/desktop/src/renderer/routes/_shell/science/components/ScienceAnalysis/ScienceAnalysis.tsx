@@ -27,6 +27,13 @@ import {
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { DataFileEntry } from "../../../../../../main/trpc/science/analysis"
+import {
+  type ExperimentChat,
+  experimentPath,
+  useExperimentChats,
+  useResultsFiles,
+} from "../../../../../Chat/useExperimentChats"
+import { ExperimentChatRow } from "../../../../../Chat/WorkChats"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
 import {
   HeaderShortcuts,
@@ -40,11 +47,9 @@ import { useMachineScope } from "../../../../../machines/machines"
 import {
   ANALYSIS_FILES_MAX_WIDTH,
   ANALYSIS_FILES_MIN_WIDTH,
-  DEFAULT_RESULTS_FOLDER,
   useAnalysisFilesWidth,
   useAnalysisFlatList,
   useCurrentProject,
-  useDefaultResultsFolder,
   useFetchExperimentsInstructions,
   useSciencePanelWidth,
 } from "../../../../../preferences/preferences"
@@ -139,10 +144,12 @@ const ANALYSIS_VIEWS = {
  */
 export function ScienceAnalysis({
   initialProjectId,
+  initialExperiment,
   initialFile,
   focusSession,
 }: {
   initialProjectId?: string
+  initialExperiment?: string
   /** A project file to preview (from "Open in Analysis"), or null. */
   initialFile: string | null
   /** An agent session of the initial project to open and focus in the session panel, or null. */
@@ -228,6 +235,25 @@ export function ScienceAnalysis({
     setOpenRows(new Set(saved?.openRows ?? []))
     setRestoredFor(selectedProjectId)
   }, [selectedProjectId])
+  // A chat link must reveal this run even when the last search would hide it.
+  const target = selectedProjectId === initialProjectId ? initialExperiment : undefined
+  useEffect(() => {
+    if (!target || restoredFor !== selectedProjectId) return
+    const slash = target.lastIndexOf("/")
+    const group = slash < 0 ? "" : target.slice(0, slash)
+    setQuery("")
+    setCategoryFilter("all")
+    setFormatFilter(null)
+    setOpenRows((previous) => {
+      const next = new Set(previous)
+      if (group) next.add(`g:${group}`)
+      next.add(experimentRowId(group, target.slice(slash + 1)))
+      return next
+    })
+  }, [restoredFor, selectedProjectId, target])
+  const revealTarget = useCallback((element: HTMLDivElement | null) => {
+    element?.scrollIntoView?.({ block: "nearest" })
+  }, [])
   useEffect(() => {
     if (!selectedProjectId || restoredFor !== selectedProjectId) return
     ANALYSIS_VIEWS.set(selectedProjectId, {
@@ -285,24 +311,20 @@ export function ScienceAnalysis({
       }),
     ),
   )
-  // The default results folder from Settings; an empty field means the built-in default.
-  const [defaultResultsFolderSetting] = useDefaultResultsFolder()
-  const defaultResultsFolder = defaultResultsFolderSetting.trim() || DEFAULT_RESULTS_FOLDER
-  const listing = useQuery({
-    ...trpc.science.analysis.listFiles.queryOptions({
-      projectId: selectedProjectId ?? "",
-      defaultResultsFolder,
-    }),
-    enabled: selectedProjectId !== null,
-    staleTime: 30_000,
-  })
+  const { listing, allFiles } = useResultsFiles(selectedProjectId)
   const resultsMissing = listing.data?.exists === false
-
-  // Flatten the grouped listing once; the UI re-groups after filtering.
-  const allFiles = useMemo<DataFileEntry[]>(
-    () => listing.data?.groups.flatMap((g) => g.files) ?? [],
-    [listing.data],
-  )
+  const chats = useExperimentChats(selectedProjectId, allFiles)
+  const byExperiment = useMemo(() => {
+    const map = new Map<string, ExperimentChat[]>()
+    for (const link of chats.data ?? []) {
+      const entries = map.get(link.experiment)
+      if (entries) entries.push(link)
+      else map.set(link.experiment, [link])
+    }
+    return map
+  }, [chats.data])
+  const chatRows = (path: string) =>
+    byExperiment.get(path)?.map((link) => <ExperimentChatRow key={link.chat.chatId} link={link} />)
 
   // Tabs of files that are no longer listed close ("Open in Analysis" files stay).
   const retainTabs = tabs.retain
@@ -506,12 +528,13 @@ export function ScienceAnalysis({
     testId: string,
     dataExperiment: string,
     label: string,
-    node: { tree: TreeFolder; truncated: boolean },
+    node: { tree: TreeFolder; truncated: boolean; path?: string },
   ) => {
     const open = isOpen(id)
     return (
       <div
         key={id}
+        ref={open && target && node.path === target ? revealTarget : undefined}
         data-testid={testId}
         data-experiment={dataExperiment}
         className="flex flex-col gap-1"
@@ -530,6 +553,7 @@ export function ScienceAnalysis({
             data-testid="analysis-experiment-files"
             className="ml-3 flex flex-col gap-1 border-border border-l pl-1"
           >
+            {node.path && chatRows(node.path)}
             {node.truncated ? <TruncatedNotice /> : null}
             {treeContents(id, node.tree)}
           </div>
@@ -851,6 +875,11 @@ export function ScienceAnalysis({
                       <EmptyState />
                     ) : (
                       <div data-deselect-area className="flex flex-col gap-3 p-3">
+                        {chats.error && (
+                          <p role="alert" className="text-destructive text-xs">
+                            {chats.error.message}
+                          </p>
+                        )}
                         {resultsMissing ? (
                           <p
                             data-testid="analysis-results-missing"
@@ -867,7 +896,26 @@ export function ScienceAnalysis({
                             {(listing.data?.truncatedExperiments.length ?? 0) > 0 ? (
                               <TruncatedNotice />
                             ) : null}
-                            {flatFiles.map(fileRow)}
+                            {flatFiles.map((entry, index) => {
+                              const path = experimentPath(entry.file)
+                              const previous = flatFiles[index - 1]
+                              if (
+                                !path ||
+                                (previous && experimentPath(previous.file) === path) ||
+                                (!byExperiment.has(path) && target !== path)
+                              )
+                                return fileRow(entry)
+                              return (
+                                <div
+                                  key={entry.file.relPath}
+                                  ref={path === target ? revealTarget : undefined}
+                                  className="flex flex-col gap-1"
+                                >
+                                  {chatRows(path)}
+                                  {fileRow(entry)}
+                                </div>
+                              )
+                            })}
                           </div>
                         ) : onlyLooseFiles && model.loose ? (
                           <div data-testid="analysis-flat-files" className="flex flex-col gap-1">
@@ -1076,10 +1124,16 @@ interface TreeFolder {
   files: RankedAnalysisFile[]
 }
 
+/** Keep the same expansion key when entering from a saved chat or opening a row. */
+function experimentRowId(group: string | null, experiment: string): string {
+  return `e:${group ?? ""}\u0000${experiment}`
+}
+
 /** An experiment row: its files as a tree. */
 interface ExperimentNode {
   /** Unique id, also the key of its open state. */
   id: string
+  path: string
   experiment: string
   tree: TreeFolder
   /** True when the listing kept only the experiment's first files. */
@@ -1188,7 +1242,8 @@ function buildListModel(
       continue
     }
     const node: ExperimentNode = {
-      id: `e:${group ?? ""}\u0000${experiment}`,
+      id: experimentRowId(group, experiment),
+      path: group ? `${group}/${experiment}` : experiment,
       experiment,
       tree: buildTree(rowFiles),
       truncated: isCut(group, experiment, false),

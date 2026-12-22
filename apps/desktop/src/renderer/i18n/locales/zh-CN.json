@@ -1,4 +1,8 @@
 {
+  "Saved chats": "已保存的聊天",
+  "found by PI Lab": "由 PI Lab 找到",
+  "Change chat": "更换聊天",
+  "No other saved chats": "没有其他已保存的聊天",
   "Continue with…": "换个智能体继续…",
   "The new session gets text only. {agent} keeps its memory and the original chat.": "新会话只接收文本。{agent} 会保留自己的记忆和原始聊天记录。",
   "Text for {agent}": "发送给 {agent} 的文本",

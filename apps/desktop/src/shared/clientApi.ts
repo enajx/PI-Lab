@@ -331,6 +331,7 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  * - `chat-view`: `chat.view`, `chat.send` (a chat view of a terminal agent session).
  * - `past-sessions`: list, read, continue and delete the server's saved chats.
  * - `agent-chat-search`: optional, per-launch tools for an agent to read saved chats.
+ * - `chat-links`: open saved chats from the tasks and experiments they worked on.
  * - `chat-handoff`: continue a saved or running chat with a different agent.
  * - `chat-search`: search saved messages and commands in this server's projects.
  */
@@ -348,6 +349,7 @@ export const SERVER_CAPABILITIES = [
   "chat-search",
   "agent-chat-search",
   "chat-handoff",
+  "chat-links",
 ] as const
 
 /**

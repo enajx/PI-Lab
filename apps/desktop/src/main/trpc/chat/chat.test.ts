@@ -843,3 +843,239 @@ test("Continue with in the LaTeX editor keeps the launch view and paper folder",
   expect(h.activityMonitor.track).toHaveBeenCalledWith(expect.objectContaining({ origin: "latex" }))
   expect(calls[0]).toContain(dir)
 })
+
+test("task chats follow the project folder and distinguish files that reuse an id", async () => {
+  const { origin, chatId } = example("codex")
+  const task = { taskId: "controls", relPath: "notes/TODO.md" }
+  saveEvents(db, { ...origin, taskRelPath: task.relPath, taskId: task.taskId }, [
+    { type: "user", id: "run", text: "Collect control samples", at: 5 },
+  ])
+  unlinkSync(origin.transcriptPath)
+  h.db.delete(projects).where(eq(projects.id, projectId)).run()
+  const replacement = (await h.caller.projects.open({ path: h.repoDir })).id
+  const query = { projectId: replacement, ...task }
+  expect(await h.caller.chat.taskChats({ ...query, relPath: "TODO.md" })).toEqual([])
+  expect(await h.caller.chat.taskChats(query)).toEqual([
+    expect.objectContaining({ chatId, projectId: replacement }),
+  ])
+  expect(await h.caller.chat.chatTasks({ chatId })).toEqual([task])
+})
+
+test("experiment chats respect grouped results, repeated sessions and the configured table", async () => {
+  const one = example("claude-code")
+  const two = example("codex")
+  const id = `claude-code:${one.origin.conversationId}`
+  const next = `codex:${two.origin.conversationId}`
+  const relPath = "research/runs.md"
+  mkdirSync(join(h.repoDir, "research"))
+  writeFileSync(
+    join(h.repoDir, relPath),
+    [
+      "| id | question | PI Lab session | status |",
+      "| --- | --- | --- | --- |",
+      `| same | A | ${id} | COMPLETED |`,
+      `| first/same | B | ${next} | RUNNING |`,
+      `| sample | A \\| B | \`${id}\`, ${next} | COMPLETED |`,
+      "",
+      "| PI Lab session | ID |",
+      "| --- | --- |",
+      `| ${next} | sample |`,
+      `| ${id} | validation |`,
+    ].join("\n"),
+  )
+  const experiments = ["first/same", "second/same", "sample", "final/validation"]
+  const api = h.caller.chat
+  const rows = await api.experimentChats({ projectId, relPath, experiments })
+  expect(
+    rows.map(({ source, experiment, chat }) => [source, experiment, chat.agentId].join(" ")).sort(),
+  ).toEqual([
+    "recorded final/validation claude-code",
+    "recorded first/same codex",
+    "recorded sample claude-code",
+    "recorded sample codex",
+  ])
+  await expect(
+    api.experimentChats({ projectId, relPath: "../outside.md", experiments }),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" })
+  await expect(
+    api.changeExperimentChat({ chatId: one.chatId, experiment: "sample", replacement: null }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" })
+})
+
+test("experiment chats prefer a recorded session over a guess and corrections cannot cross projects", async () => {
+  const { origin, chatId } = example("codex")
+  const recorded = example("claude-code")
+  const away = h.db
+    .insert(projects)
+    .values({ name: "Other", repoPath: join(h.dataDir, "away") })
+    .returning()
+    .get()
+  saveEvents(
+    db,
+    { ...origin, projectId: away.id, projectPath: away.repoPath, conversationId: randomUUID() },
+    [{ type: "user", id: "title", text: "Other project", at: 1 }],
+  )
+  const api = h.caller.chat
+  const elsewhere = (await api.experimentChoices({ projectId: away.id }))[0]
+  if (!elsewhere) throw Error("Missing chat in another project")
+  saveEvents(db, origin, [
+    {
+      type: "tool-call",
+      id: "launch",
+      name: "exec_command",
+      input: { cmd: "python3 run_experiment.py --experiment trial" },
+      at: 8,
+    },
+    { type: "tool-result", id: "launch", text: "ok", failed: false, at: 9 },
+  ])
+  const input = { projectId, relPath: "EXPERIMENTS.md", experiments: ["trial"] }
+  const before = await api.experimentChats(input)
+  expect(before).toEqual([
+    { experiment: "trial", source: "found", chat: expect.objectContaining({ chatId }) },
+  ])
+  await expect(
+    api.changeExperimentChat({ experiment: "trial", chatId, replacement: elsewhere.chatId }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" })
+  expect(await api.experimentChats(input)).toEqual(before)
+  const registry = join(h.repoDir, input.relPath)
+  writeFileSync(registry, "| id | PI Lab session |\n|---|---|\n| trial | codex:unknown |\n")
+  expect(await api.experimentChats(input)).toEqual([])
+  writeFileSync(
+    registry,
+    `| id | PI Lab session |\n|---|---|\n| trial | claude-code:${recorded.origin.conversationId} |\n`,
+  )
+  expect(await api.experimentChats(input)).toEqual([
+    {
+      experiment: "trial",
+      source: "recorded",
+      chat: expect.objectContaining({ chatId: recorded.chatId }),
+    },
+  ])
+})
+
+test("the session reference follows a main conversation reset and ignores child hooks", async () => {
+  const { origin } = example("claude-code")
+  h.db
+    .insert(agentSessions)
+    .values({
+      sessionId: "current",
+      projectId,
+      agentId: origin.agentId,
+      conversationId: origin.conversationId,
+    })
+    .run()
+  const hooks = service.prepareLaunch(origin.agentId)
+  if (!hooks) throw Error("Missing hook")
+  const folder = join(h.dataDir, "hooks", hooks.key)
+  const event = (name: string, id: string, child: boolean) =>
+    writeFileSync(
+      join(folder, `${name}.json`),
+      JSON.stringify({
+        hook_event_name: "SessionStart",
+        session_id: id,
+        transcript_path: origin.transcriptPath,
+        ...(child ? { agent_id: "subagent" } : {}),
+      }),
+    )
+  event("first", origin.conversationId, false)
+  service.launched(hooks.key, "current", h.repoDir)
+  const ref = () => readFileSync(join(folder, "chat-reference"), "utf8")
+  expect(ref()).toBe(`claude-code:${origin.conversationId}`)
+  const nextId = randomUUID()
+  event("clear", nextId, false)
+  await expect.poll(ref).toBe(`claude-code:${nextId}`)
+  event("child", randomUUID(), true)
+  await expect.poll(() => existsSync(join(folder, "child.json"))).toBe(false)
+  expect(ref()).toBe(`claude-code:${nextId}`)
+})
+
+test("a rejected experiment chat stays removed when a registry entry arrives later", async () => {
+  const { chatId, origin } = example("claude-code")
+  const alternate = example("codex")
+  saveEvents(db, origin, [
+    {
+      type: "tool-call",
+      id: "launch",
+      name: "Bash",
+      input: { command: "uv run train.py --experiment trial" },
+      at: 8,
+    },
+    { type: "tool-result", id: "launch", text: "ok", failed: false, at: 9 },
+  ])
+  const input = { projectId, relPath: "EXPERIMENTS.md", experiments: ["trial"] }
+  const api = h.caller.chat
+  expect(await api.experimentChats(input)).toHaveLength(1)
+  await api.changeExperimentChat({ chatId, experiment: "trial", replacement: alternate.chatId })
+  writeFileSync(
+    join(h.repoDir, input.relPath),
+    `| id | PI Lab session |\n|---|---|\n| trial | claude-code:${origin.conversationId} |\n`,
+  )
+  expect(await api.experimentChats(input)).toEqual([
+    {
+      experiment: "trial",
+      source: "manual",
+      chat: expect.objectContaining({ chatId: alternate.chatId }),
+    },
+  ])
+  await api.changeExperimentChat({
+    chatId: alternate.chatId,
+    experiment: "trial",
+    replacement: null,
+  })
+  expect(await api.experimentChats(input)).toEqual([])
+})
+
+test("an experiment guess becomes ambiguous when another group adds the same run name", async () => {
+  const { chatId, origin } = example("codex")
+  saveEvents(db, origin, [
+    {
+      type: "tool-call",
+      id: "run",
+      name: "exec_command",
+      input: { cmd: "python3 train.py --experiment same" },
+      at: 7,
+    },
+    { type: "tool-result", id: "run", text: "ok", failed: false, at: 8 },
+  ])
+  const api = h.caller.chat
+  const input = { projectId, relPath: "EXPERIMENTS.md", experiments: ["earlier/same"] }
+  const chat = expect.objectContaining({ chatId })
+  expect(await api.experimentChats(input)).toEqual([
+    { experiment: "earlier/same", source: "found", chat },
+  ])
+  const both = { ...input, experiments: ["earlier/same", "later/same"] }
+  writeFileSync(
+    join(h.repoDir, input.relPath),
+    `| id | PI Lab session |\n|---|---|\n| later/same | codex:${origin.conversationId} |\n`,
+  )
+  expect(await api.experimentChats(both)).toEqual([
+    { experiment: "later/same", source: "recorded", chat },
+  ])
+})
+
+test("a declined Codex command cannot link its chat to an experiment", async () => {
+  const { origin } = example("codex")
+  const parser = createCodexTranscriptParser()
+  const item = {
+    type: "CommandExecution",
+    id: "skip",
+    status: "declined",
+    exit_code: null,
+    command: ["/bin/zsh", "-lc", "python train.py --experiment controls"],
+    aggregated_output: "",
+  }
+  saveEvents(
+    db,
+    origin,
+    parser.parseLine(
+      JSON.stringify({ type: "event_msg", payload: { type: "item_completed", item } }),
+    ),
+  )
+  expect(
+    await h.caller.chat.experimentChats({
+      projectId,
+      relPath: "EXPERIMENTS.md",
+      experiments: ["controls"],
+    }),
+  ).toEqual([])
+})

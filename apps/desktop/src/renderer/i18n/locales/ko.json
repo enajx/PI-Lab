@@ -1,4 +1,8 @@
 {
+  "Saved chats": "저장된 채팅",
+  "found by PI Lab": "PI Lab에서 찾음",
+  "Change chat": "채팅 변경",
+  "No other saved chats": "저장된 다른 채팅이 없습니다",
   "Continue with…": "다른 에이전트로 계속…",
   "The new session gets text only. {agent} keeps its memory and the original chat.": "새 세션에는 텍스트만 전달됩니다. 메모리와 원래 채팅은 {agent}에 남습니다.",
   "Text for {agent}": "{agent}에 전달할 텍스트",

@@ -29,6 +29,11 @@ export interface SessionViewSearch {
   agentLabel?: string
   /** Tasks: a task's agent session to show in the central area. */
   taskSessionId?: string
+  /** A saved chat points at the task itself, even after its session is gone. */
+  taskRelPath?: string
+  taskId?: string
+  /** Analysis: the experiment's full path, including any group. */
+  experiment?: string
 }
 
 /** Read a Tasks or Analysis address's search values, dropping empty and non-string ones. */
@@ -41,6 +46,9 @@ export function validateSessionViewSearch(search: Record<string, unknown>): Sess
     agentId: searchText(search.agentId),
     agentLabel: searchText(search.agentLabel),
     taskSessionId: searchText(search.taskSessionId),
+    taskRelPath: searchText(search.taskRelPath),
+    taskId: searchText(search.taskId),
+    experiment: searchText(search.experiment),
   }
 }
 
