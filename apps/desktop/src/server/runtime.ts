@@ -98,6 +98,7 @@ import { hasRunningProjectWorkflow, restoreProjectWorkflow } from "../main/trpc/
 import type { QuitWork } from "../main/window/userQuit"
 import type { BackgroundTraySnapshot } from "../shared/backgroundTray"
 import { ensureMachineId } from "./access"
+import { AgentChatSearch } from "./agentChatSearch"
 import { caffeinateAdapter } from "./caffeinate"
 import type { ServerConfig } from "./config"
 import { DeviceRegistry } from "./devices"
@@ -160,6 +161,9 @@ export class ServerRuntime {
     clock: systemActivityClock,
     scheduler: systemActivityScheduler,
   })
+  private readonly agentChatSearch = new AgentChatSearch(this.activityRegistry, () =>
+    this.createAppContext(),
+  )
   readonly secrets: SecretStore
   readonly devices: DeviceRegistry
   /** Stable id of this machine, from `machine-id` in the data folder. */
@@ -618,6 +622,7 @@ export class ServerRuntime {
     this.automationScheduler?.stop()
     this.caffeineController?.dispose()
     this.dictation?.dispose()
+    this.agentChatSearch.dispose()
     this.chat?.dispose()
     this.stopTaskReviews?.()
     this.stopAutoSpecChecks?.()
@@ -706,6 +711,7 @@ export class ServerRuntime {
       activityStatus: this.activityStatus,
       activityMonitor: this.activityMonitor,
       chat: this.chat ?? undefined,
+      agentChatSearch: this.agentChatSearch,
       notificationService: this.notifications,
       caffeine: this.caffeineController,
     }

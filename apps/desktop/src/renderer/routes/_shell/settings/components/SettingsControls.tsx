@@ -146,6 +146,7 @@ export function SelectField({
   value,
   options,
   groups,
+  disabled,
   onChange,
 }: {
   testId: string
@@ -154,6 +155,7 @@ export function SelectField({
   value: string
   options?: SelectOption[]
   groups?: { label: string; options: SelectOption[] }[]
+  disabled?: boolean
   onChange: (next: string) => void
 }) {
   const t = useTranslate()
@@ -166,8 +168,9 @@ export function SelectField({
         data-feature-label={typeof label === "string" ? t(label) : undefined}
         data-feature-help={typeof description === "string" ? t(description) : undefined}
         value={value}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
-        className="shrink-0 rounded-md border border-border bg-background px-2 py-1 text-foreground text-sm outline-none"
+        className="shrink-0 rounded-md border border-border bg-background px-2 py-1 text-foreground text-sm outline-none disabled:opacity-50"
       >
         {groups
           ? groups.map((group) => (

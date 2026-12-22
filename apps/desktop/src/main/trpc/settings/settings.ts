@@ -101,6 +101,8 @@ const projectIds = z
 const editorPatch = z.object({
   autosave: z.boolean().optional(),
   saveAgentChats: z.boolean().optional(),
+  agentChatSearchEnabled: z.boolean().optional(),
+  agentChatSearchScope: z.enum(["project", "all"]).optional(),
   vim: z.boolean().optional(),
   diagnosticsEnabled: z.boolean().optional(),
   typeChecker: z.enum(["ty", "pyrefly"]).optional(),
@@ -510,13 +512,13 @@ export const settingsRouter = router({
     .input(editorPatch)
     .mutation(async ({ ctx, input: request }): Promise<EditorSettings> => {
       const input = editorSettingsPatch(getSettingsOrDefaults(ctx.db).editor, request)
-      if (input.latexOutputDir === undefined) return writeEditorSettings(ctx.db, input)
-      // A new default output folder is checked, then kept out of every linked
-      // paper's commits that uses it (see excludeDefaultOutputs).
-      const latexOutputDir = outputDirOrBadRequest(input.latexOutputDir)
-      await requireUntrackedDefaultOutputDir(ctx.db, latexOutputDir)
-      const next = writeEditorSettings(ctx.db, { ...input, latexOutputDir })
-      await excludeDefaultOutputs(ctx.db)
+      if (input.latexOutputDir !== undefined) {
+        input.latexOutputDir = outputDirOrBadRequest(input.latexOutputDir)
+        await requireUntrackedDefaultOutputDir(ctx.db, input.latexOutputDir)
+      }
+      const next = writeEditorSettings(ctx.db, input)
+      if (input.agentChatSearchEnabled === false) ctx.agentChatSearch?.revokeAll()
+      if (input.latexOutputDir !== undefined) await excludeDefaultOutputs(ctx.db)
       return next
     }),
 

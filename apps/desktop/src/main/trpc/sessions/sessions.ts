@@ -25,6 +25,7 @@ import { TRPCError } from "@trpc/server"
 import { observable } from "@trpc/server/observable"
 import { and, eq, isNotNull } from "drizzle-orm"
 import { z } from "zod"
+import { spawnWithChatSearch } from "../../../server/agentChatSearch"
 import type { LiveAgentStatus } from "../../../shared/agentStatus"
 import {
   liveAgentStatusSchema,
@@ -367,24 +368,22 @@ export async function startAgentSession(
           : null
 
       // The agent's hooks report its state and transcript (see chat/hookLaunch.ts).
-      const spawned = await client
-        .spawn({
-          command,
-          args: [...(hooks?.args ?? []), ...args],
-          cwd: dir,
-          // Removed here too, so an older daemon that ignores `unsetEnv` still gets no shell keys.
-          env: {
-            ...applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),
-            ...hooks?.env,
-          },
-          unsetEnv: auth.unset,
-          cols: input.cols ?? 80,
-          rows: input.rows ?? 24,
-        })
-        .catch((error: unknown) => {
-          if (hooks?.historyPath) rmSync(hooks.historyPath, { force: true })
-          throw error
-        })
+      const spawned = await spawnWithChatSearch(ctx, client, agent.id, project.id, {
+        command,
+        args: [...(hooks?.args ?? []), ...args],
+        cwd: dir,
+        // Removed here too, so an older daemon that ignores `unsetEnv` still gets no shell keys.
+        env: {
+          ...applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),
+          ...hooks?.env,
+        },
+        unsetEnv: auth.unset,
+        cols: input.cols ?? 80,
+        rows: input.rows ?? 24,
+      }).catch((error: unknown) => {
+        if (hooks?.historyPath) rmSync(hooks.historyPath, { force: true })
+        throw error
+      })
 
       await ctx.activityMonitor.track({
         sessionId: spawned.id,

@@ -20,6 +20,7 @@ import { BUILTIN_AGENTS } from "@pi-lab/shared"
 import Database from "better-sqlite3"
 import { eq } from "drizzle-orm"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { AgentChatSearch } from "../../../server/agentChatSearch"
 import { agyTranscriptPath } from "../../chat/agyHooks"
 import { ChatRecorder } from "../../chat/chatRecorder"
 import { ChatService } from "../../chat/chatService"
@@ -643,4 +644,48 @@ test("past sessions keep the agent title when the file is removed", async () => 
     .toBe("A project question")
   unlinkSync(path)
   expect((await h.caller.chat.pastSessions({ projectId }))[0]?.title).toBe("A project question")
+})
+
+test("a failed agy launch discards the private MCP file immediately", async () => {
+  const tools = new AgentChatSearch(h.activityRegistry, () => h.context)
+  h.context.agentChatSearch = tools
+  h.context.getAgentLaunchEnvironment = async () => ({
+    GEMINI_HOME: join(h.dataDir, "synthetic-home"),
+  })
+  await h.caller.settings.updateEditor({ agentChatSearchEnabled: true })
+  vi.mocked(h.client.spawn).mockRejectedValueOnce(new Error("test spawn failed"))
+  await expect(
+    h.caller.sessions.start({ projectId, agentId: "gemini", origin: "project" }),
+  ).rejects.toThrow("test spawn failed")
+  tools.dispose()
+  const launch = vi.mocked(h.client.spawn).mock.calls.at(-1)?.[0]
+  const hooks = launch?.env?.PI_LAB_HOOK_DIR
+  if (!hooks) throw Error("Missing private folder")
+  expect(launch?.args).toContain(join(hooks, "agy"))
+  expect(existsSync(join(hooks, "agy"))).toBe(false)
+})
+
+test("launches cannot inherit chat access or reuse another workspace's private folder", async () => {
+  const tools = new AgentChatSearch(h.activityRegistry, () => h.context)
+  h.context.agentChatSearch = tools
+  const outer = join(h.dataDir, "outer")
+  mkdirSync(outer)
+  h.context.getAgentLaunchEnvironment = async () => ({
+    GEMINI_HOME: join(h.dataDir, "synthetic-home"),
+    PI_LAB_CHAT_TOKEN: "outer-token",
+    PI_LAB_HOOK_DIR: outer,
+  })
+  await h.caller.sessions.start({ projectId, agentId: "claude-code", origin: "project" })
+  const off = vi.mocked(h.client.spawn).mock.calls.at(-1)?.[0]
+  await h.caller.settings.updateEditor({ agentChatSearchEnabled: true })
+  const workspace = await getOrCreateBranchWorkspace(h.db, projectId)
+  await h.caller.workspaces.launchAgent({ workspaceId: workspace.id, agentId: "gemini" })
+  const agy = vi.mocked(h.client.spawn).mock.calls.at(-1)?.[0]
+  tools.dispose()
+  expect(readdirSync(outer)).toEqual([])
+  expect(agy?.args).toContain(join(agy?.env?.PI_LAB_HOOK_DIR ?? "", "agy"))
+  for (const launch of [off, agy]) {
+    expect(launch?.env?.PI_LAB_CHAT_TOKEN).toBeUndefined()
+    expect(launch?.unsetEnv).toContain("PI_LAB_CHAT_TOKEN")
+  }
 })

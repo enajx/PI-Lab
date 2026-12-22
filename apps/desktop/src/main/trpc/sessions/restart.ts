@@ -17,6 +17,7 @@ import {
 } from "@pi-lab/shared"
 import { and, eq, isNull, or } from "drizzle-orm"
 import type { z } from "zod"
+import { spawnWithChatSearch } from "../../../server/agentChatSearch"
 import type { restoredSessionSchema } from "../../../shared/clientApi"
 import {
   claudeConversationExists,
@@ -234,7 +235,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
       const client = await ctx.getDaemonClient()
       // The agent's hooks report its state and transcript (see chat/hookLaunch.ts).
       const hooks = ctx.chat?.prepareLaunch(agent.id) ?? null
-      const session = await client.spawn({
+      const session = await spawnWithChatSearch(ctx, client, agent.id, project.id, {
         command,
         args: [...(hooks?.args ?? []), ...args],
         cwd: dir,

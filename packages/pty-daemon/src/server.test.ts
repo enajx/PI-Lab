@@ -123,25 +123,32 @@ describe("spawn + stream + exit", () => {
     vi.stubEnv("ELECTRON_RUN_AS_NODE", "1")
     vi.stubEnv("PI_LAB_SOCKET_PATH", socketPath)
     vi.stubEnv("PI_LAB_USER_SETTING", "kept")
+    vi.stubEnv("PI_LAB_CHAT_TOKEN", "outer-token")
     const client = await newClient()
     const args = [
       "-e",
-      "process.stdout.write(JSON.stringify({nodeMode:process.env.ELECTRON_RUN_AS_NODE??null,socket:process.env.PI_LAB_SOCKET_PATH??null,user:process.env.PI_LAB_USER_SETTING}))",
+      "process.stdout.write(JSON.stringify({nodeMode:process.env.ELECTRON_RUN_AS_NODE??null,socket:process.env.PI_LAB_SOCKET_PATH??null,chat:process.env.PI_LAB_CHAT_TOKEN??null,user:process.env.PI_LAB_USER_SETTING}))",
     ]
     const inherited = await client.spawn({ command: NODE, args })
     expect(JSON.parse((await drain(client, inherited.id)).output)).toEqual({
       nodeMode: null,
       socket: null,
+      chat: null,
       user: "kept",
     })
     const explicit = await client.spawn({
       command: NODE,
       args,
-      env: { ELECTRON_RUN_AS_NODE: "1", PI_LAB_SOCKET_PATH: "requested" },
+      env: {
+        ELECTRON_RUN_AS_NODE: "1",
+        PI_LAB_SOCKET_PATH: "requested",
+        PI_LAB_CHAT_TOKEN: "inner-token",
+      },
     })
     expect(JSON.parse((await drain(client, explicit.id)).output)).toEqual({
       nodeMode: "1",
       socket: "requested",
+      chat: "inner-token",
       user: "kept",
     })
   })

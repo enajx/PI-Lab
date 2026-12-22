@@ -56,6 +56,8 @@ const DEFAULT_SETTINGS: EditorSettings = {
   pythonRunDestination: "central",
   chatPromptStyle: "cards",
   saveAgentChats: true,
+  agentChatSearchEnabled: false,
+  agentChatSearchScope: "project",
   latexProvider: "bundled",
   latexOutputDir: "build",
   showHiddenFiles: true,

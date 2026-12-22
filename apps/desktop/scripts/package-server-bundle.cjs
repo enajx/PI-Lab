@@ -37,6 +37,9 @@ const {
 const { builtinModules, createRequire } = require("node:module")
 const { dirname, join, relative } = require("node:path")
 
+// The MCP SDK includes strings with sample require() calls. Follow only real imports.
+const { importsIn } = require("./validate-package-dependencies.cjs")
+
 /** @typedef {"arm64" | "x64"} Arch */
 
 const DESKTOP_DIR = join(__dirname, "..")
@@ -116,21 +119,6 @@ function nodeBinary(arch) {
 }
 
 /**
- * Bare package specifiers and relative requires in one built file.
- * @param {string} file
- * @returns {string[]}
- */
-function requiresOf(file) {
-  const text = readFileSync(file, "utf8")
-  /** @type {Set<string>} */
-  const found = new Set()
-  for (const match of text.matchAll(/(?:require|import)\(\s*["']([^"']+)["']\s*\)/g)) {
-    if (match[1]) found.add(match[1])
-  }
-  return [...found]
-}
-
-/**
  * The package name of a bare specifier (`@scope/name/sub` → `@scope/name`).
  * @param {string} specifier
  */
@@ -151,7 +139,7 @@ function builtFilesAndPackages() {
     if (!file || files.has(file)) continue
     if (!existsSync(file)) throw new Error(`server bundle: missing ${file}; run the build first`)
     files.add(file)
-    for (const specifier of requiresOf(file)) {
+    for (const specifier of importsIn(file)) {
       if (specifier.startsWith(".")) {
         queue.push(join(dirname(file), specifier))
       } else if (!specifier.startsWith("node:") && !builtinModules.includes(specifier)) {

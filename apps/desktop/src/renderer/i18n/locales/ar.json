@@ -1,4 +1,10 @@
 {
+  "Let agents search past chats": "السماح للوكلاء بالبحث في المحادثات السابقة",
+  "Agents can read entire chats. Results go to the searching agent’s provider, which may differ from the original chat’s provider. Chats can contain secrets.": "يمكن للوكلاء قراءة المحادثات كاملة. تُرسَل النتائج إلى مزوّد الوكيل الذي يجري البحث، وقد يختلف عن مزوّد المحادثة الأصلية. قد تحتوي المحادثات على أسرار.",
+  "Projects agents can search": "المشاريع التي يمكن للوكلاء البحث فيها",
+  "New agents use these settings. Turning search off immediately stops access for running agents too.": "تنطبق هذه الإعدادات على الوكلاء الجدد. يؤدي إيقاف البحث إلى قطع وصول الوكلاء قيد التشغيل فورًا أيضًا.",
+  "Agent’s own project": "مشروع الوكيل فقط",
+  "All projects on this machine": "كل المشاريع على هذا الجهاز",
   "Search chats": "البحث في المحادثات",
   "This project": "هذا المشروع",
   "Searching…": "جارٍ البحث…",

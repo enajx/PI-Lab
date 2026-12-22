@@ -70,13 +70,14 @@ export class HookSpool {
   }
 
   /** On restart remove private context left by an interrupted launch or a finished session. */
-  cleanHistories(active: ReadonlySet<string>): void {
+  cleanLaunchFiles(active: ReadonlySet<string>): void {
     for (const entry of readdirSync(this.#root, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue
       const id = this.#sessions.get(entry.name)
       if (id && active.has(id)) continue
       const path = join(this.#root, entry.name, "history.txt")
       if (existsSync(path)) rmSync(path, { force: true })
+      rmSync(join(this.#root, entry.name, "agy"), { recursive: true, force: true })
     }
   }
 

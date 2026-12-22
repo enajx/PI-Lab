@@ -1,4 +1,10 @@
 {
+  "Let agents search past chats": "允许智能体搜索过去的聊天",
+  "Agents can read entire chats. Results go to the searching agent’s provider, which may differ from the original chat’s provider. Chats can contain secrets.": "智能体可以阅读完整的聊天记录。搜索结果会发送给执行搜索的智能体的服务提供商，该提供商可能与原聊天的服务提供商不同。聊天记录可能包含机密信息。",
+  "Projects agents can search": "智能体可搜索的项目",
+  "New agents use these settings. Turning search off immediately stops access for running agents too.": "这些设置适用于新启动的智能体。关闭搜索后，正在运行的智能体也会立即失去访问权限。",
+  "Agent’s own project": "仅限智能体所在的项目",
+  "All projects on this machine": "此设备上的所有项目",
   "Search chats": "搜索聊天",
   "This project": "此项目",
   "Searching…": "正在搜索…",

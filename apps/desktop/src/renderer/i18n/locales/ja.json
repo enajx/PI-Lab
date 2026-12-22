@@ -1,4 +1,10 @@
 {
+  "Let agents search past chats": "エージェントに過去のチャットの検索を許可",
+  "Agents can read entire chats. Results go to the searching agent’s provider, which may differ from the original chat’s provider. Chats can contain secrets.": "エージェントはチャットの全文を読めます。検索結果は検索を行うエージェントのプロバイダーに送信されます。元のチャットのプロバイダーとは異なる場合があります。チャットに機密情報が含まれることがあります。",
+  "Projects agents can search": "エージェントが検索できるプロジェクト",
+  "New agents use these settings. Turning search off immediately stops access for running agents too.": "この設定は新しく起動するエージェントに適用されます。検索をオフにすると、実行中のエージェントもすぐにアクセスできなくなります。",
+  "Agent’s own project": "エージェントのプロジェクトのみ",
+  "All projects on this machine": "このマシン上のすべてのプロジェクト",
   "Search chats": "チャットを検索",
   "This project": "このプロジェクト",
   "Searching…": "検索中…",
