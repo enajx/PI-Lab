@@ -1,0 +1,551 @@
+import { AGENT_EFFORT_LEVELS } from "@pi-lab/shared"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
+import { type ReactNode, useEffect, useId, useState } from "react"
+import { z } from "zod"
+import { useTranslate } from "../i18n/language"
+import { localServerOff } from "../machines/localServer"
+import { machineRuntime } from "../machines/machineRuntime"
+import { MACHINES_QUERY_KEY, useMachineScope } from "../machines/machines"
+import { projectRoute } from "../machines/projectRoute"
+import { setPendingTaskSession } from "../routes/_shell/projects/-pendingTaskSession"
+import { AddMachineForm } from "../routes/_shell/settings/components/MachinesSection"
+import { createPiLabTrpcClient, desktopIpc } from "../trpc/client"
+import { startOnce } from "../trpc/launch"
+import { useTRPCClient } from "../trpc/react"
+
+export type BuildPlace = "main" | "worktree"
+export const launchChoiceSchema = z.object({
+  model: z.string().nullable(),
+  effort: z.string().nullable(),
+  permissionMode: z.string(),
+  sandbox: z.string().nullable(),
+  approvalPolicy: z.string().nullable(),
+  branch: z.string().nullable(),
+})
+type Target = { machineId: string | null; projectId: string }
+export type LaunchChoice = z.infer<typeof launchChoiceSchema> & { target?: Target }
+
+/** Connect through the selected machine's PI Lab server, including when returning to this Mac. */
+export function targetClient(target: Pick<Target, "machineId">) {
+  return target.machineId ? machineRuntime(target.machineId).client : createPiLabTrpcClient()
+}
+
+type StartProps = {
+  projectId: string
+  agentId: string
+  autonomous: boolean
+  dialog: boolean
+  gitAvailable: boolean
+  onStart: (place: BuildPlace, choice: LaunchChoice) => Promise<void>
+  onMachineChange?: (away: boolean) => void
+  children: (start: () => void, disabled: boolean, remote?: boolean) => ReactNode
+}
+
+/** Keep the machine selected when the user changes agent in the same dialog. */
+export function AgentStart(props: StartProps) {
+  const t = useTranslate()
+  const source = useMachineScope()?.machineId ?? "local"
+  const preference = `pi-lab.agentStart.${source}.${props.projectId}.machine`
+  const [selected, select] = useState(() => localStorage.getItem(preference) ?? source)
+  const machines = useQuery({
+    queryKey: MACHINES_QUERY_KEY,
+    queryFn: () => desktopIpc().desktop.machines.list.query(),
+    retry: false,
+  })
+  const hosts = useQuery({
+    queryKey: ["desktop", "machines", "sshHosts"],
+    queryFn: () => desktopIpc().desktop.machines.sshHosts.query(),
+    retry: false,
+  })
+  const otherHosts = machines.data
+    ? (hosts.data ?? []).filter((host) => !machines.data.some((m) => m.sshHost === host))
+    : []
+  const host = selected.startsWith("ssh:") ? selected.slice(4) : null
+  const same = selected === source
+  const changed = props.onMachineChange
+  useEffect(() => changed?.(!same), [changed, same])
+  const known =
+    selected === "local" ? !localServerOff() : machines.data?.some((m) => m.machineId === selected)
+  const common = {
+    ...props,
+    onStart: async (place: BuildPlace, choice: LaunchChoice) => {
+      await props.onStart(place, choice)
+      localStorage.setItem(preference, selected)
+    },
+  }
+  return (
+    <>
+      <label className="mb-2 block text-xs">
+        {t("Machine")}
+        <select
+          data-testid="start-machine"
+          className={SELECT}
+          value={selected}
+          onChange={(e) => select(e.target.value)}
+        >
+          {!localServerOff() && <option value="local">{t("This Mac")}</option>}
+          {machines.data?.map((m) => (
+            <option key={m.machineId} value={m.machineId}>
+              {m.name}
+            </option>
+          ))}
+          {otherHosts.length > 0 && (
+            <optgroup label={t("Other Hosts")}>
+              {otherHosts.map((name) => (
+                <option key={name} value={`ssh:${name}`}>
+                  {name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {!known && !host && (
+            <option disabled value={selected}>
+              {t("Unavailable")}
+            </option>
+          )}
+        </select>
+      </label>
+      {hosts.error && !host && (
+        <p role="alert">
+          {t("Could not read ~/.ssh/config")} {hosts.error.message}
+        </p>
+      )}
+      {host && (
+        <AddMachineForm
+          key={host}
+          initialHost={host}
+          onAdded={(machine) => select(machine.machineId)}
+        />
+      )}
+      {machines.error && <p role="alert">{machines.error.message}</p>}
+      {same && source !== "local" && MODES[props.agentId] ? (
+        <TargetPicker
+          key={props.agentId}
+          {...common}
+          source={source}
+          sourceId={props.projectId}
+          target={{ machineId: source, projectId: props.projectId }}
+        />
+      ) : same ? (
+        <PickerFields key={props.agentId} {...common} target={null} />
+      ) : known ? (
+        <ProjectCopy key={selected} {...common} source={source} selected={selected} />
+      ) : (
+        props.children(() => {}, true, true)
+      )}
+    </>
+  )
+}
+
+/** A remembered link is usable only while both checkouts still name the same origin. */
+function ProjectCopy(props: StartProps & { source: string; selected: string }) {
+  const { source, selected, projectId, agentId, children } = props
+  const machineId = selected === "local" ? null : selected
+  const t = useTranslate()
+  const sourceClient = useTRPCClient()
+  const client = targetClient({ machineId })
+  const key = `pi-lab.copy.${source}.${projectId}.${selected}`
+  const [linked, setLinked] = useState(() => localStorage.getItem(key))
+  const [open, setOpen] = useState(false)
+  const [link, setLink] = useState(false)
+  const [path, setPath] = useState("")
+  const copy = useQuery({
+    queryKey: [key, linked],
+    gcTime: 0,
+    retry: false,
+    queryFn: async () => {
+      if (!linked) return null
+      const [origin, other, project] = await Promise.all([
+        sourceClient.projects.copyOrigin.query({ projectId }),
+        client.projects.copyOrigin.query({ projectId: linked }),
+        client.projects.get.query({ id: linked }),
+      ])
+      if (origin !== other || project.archivedAt) return null
+      return { projectId: linked, machineId }
+    },
+  })
+  const setup = useMutation({
+    mutationFn: async () => {
+      const url = await sourceClient.projects.copyOrigin.query({ projectId })
+      return link
+        ? client.projects.linkCopy.mutate({ path, url })
+        : client.projects.clone.mutate({ url, parentDir: path })
+    },
+    onSuccess: (project) => {
+      localStorage.setItem(key, project.id)
+      localStorage.setItem(`pi-lab.copy.${selected}.${project.id}.${source}`, projectId)
+      setLinked(project.id)
+      setOpen(false)
+      if (project.id === linked) void copy.refetch()
+    },
+  })
+  const target = copy.data
+  if (target && !copy.error && !copy.isFetching)
+    return (
+      <TargetPicker
+        sourceId={projectId}
+        key={agentId}
+        {...props}
+        projectId={target.projectId}
+        target={target}
+      />
+    )
+  return (
+    <>
+      {copy.error && <p role="alert">{copy.error.message}</p>}
+      {copy.isFetching ? (
+        t("Loading…")
+      ) : !open ? (
+        <button
+          type="button"
+          className="rounded bg-amber-100 px-3 py-2 text-amber-900 text-sm"
+          onClick={() => setOpen(true)}
+        >
+          {t("Set up project…")}
+        </button>
+      ) : (
+        <fieldset disabled={setup.isPending} className="grid gap-2 text-xs">
+          <label>
+            <input type="radio" checked={!link} onChange={() => setLink(false)} />{" "}
+            {t("Clone from repo")}
+          </label>
+          <label>
+            <input type="radio" checked={link} onChange={() => setLink(true)} />{" "}
+            {t("Link existing folder")}
+          </label>
+          <label>
+            {link ? t("Folder path") : t("Parent folder")}
+            <input className={SELECT} value={path} onChange={(e) => setPath(e.target.value)} />
+          </label>
+          <button
+            type="button"
+            className={SELECT}
+            disabled={!path.trim()}
+            onClick={() => setup.mutate()}
+          >
+            {link ? t("Link folder") : t("Clone")}
+          </button>
+          {setup.error && <p role="alert">{setup.error.message}</p>}
+        </fieldset>
+      )}
+      {children(() => {}, true, true)}
+    </>
+  )
+}
+
+/** Only mount the destination's picker after the server confirms its agent is ready. */
+function TargetPicker(props: StartProps & { target: Target; source: string; sourceId: string }) {
+  const { target, agentId, children } = props
+  const t = useTranslate()
+  const navigate = useNavigate()
+  const client = targetClient(target)
+  const check = useQuery({
+    queryKey: ["agentReadiness", target.machineId, agentId],
+    retry: false,
+    gcTime: 0,
+    queryFn: () =>
+      client.setup.agentReadiness.query({
+        agentId: z.enum(["claude-code", "gemini", "codex", "opencode"]).parse(agentId),
+      }),
+  })
+  const launch = useMutation({
+    mutationFn: async ({ place, choice }: { place: BuildPlace; choice: LaunchChoice }) => {
+      if (target.machineId === props.source) return props.onStart(place, choice)
+      if (!props.dialog) return props.onStart(place, { ...choice, target })
+      const result = await startOnce((launchId) =>
+        client.sessions.start.mutate({
+          projectId: target.projectId,
+          agentId,
+          launchId,
+          workspaceMode: place,
+          origin: "project",
+          ...choice,
+        }),
+      )
+      setPendingTaskSession(target.projectId, {
+        kind: "agent",
+        sessionId: result.sessionId,
+        label: check.data?.label ?? agentId,
+        wsKind: result.kind,
+        launch: { type: "agent", agentId, workspaceMode: place, choice },
+      })
+      localStorage.setItem(
+        `pi-lab.agentStart.${props.source}.${props.sourceId}.machine`,
+        target.machineId ?? "local",
+      )
+      await navigate(projectRoute(target.machineId, target.projectId))
+    },
+  })
+  const status = check.data
+  if (!status?.ready || check.error || check.isFetching)
+    return (
+      <>
+        {check.isFetching ? (
+          t("Loading…")
+        ) : (
+          <div className="grid gap-2 text-sm">
+            {status && (
+              <>
+                {!status.installed && (
+                  <>
+                    <strong>
+                      {t("Install")} {status.label}
+                    </strong>
+                    <code className="break-all">{status.install}</code>
+                  </>
+                )}
+                <strong>
+                  {t("Sign in")} · {status.label}
+                </strong>
+                <code>{status.login}</code>
+                {status.message}
+              </>
+            )}
+            {check.error && <p role="alert">{check.error.message}</p>}
+            <button type="button" className={SELECT} onClick={() => void check.refetch()}>
+              {t("Check again")}
+            </button>
+          </div>
+        )}
+        {children(() => {}, true, true)}
+      </>
+    )
+  return (
+    <>
+      <PickerFields
+        {...props}
+        gitAvailable={target.machineId !== props.source || props.gitAvailable}
+        onStart={(place, choice) => launch.mutateAsync({ place, choice })}
+      >
+        {(start, disabled) => children(start, disabled || launch.isPending, true)}
+      </PickerFields>
+      {launch.error && <p role="alert">{launch.error.message}</p>}
+    </>
+  )
+}
+
+const SELECT = "h-8 w-full min-w-0 rounded-md border border-border bg-background px-2 text-sm"
+const MODES: Record<string, string[]> = {
+  "claude-code": ["default", "acceptEdits", "auto", "manual", "dontAsk", "plan"],
+  gemini: ["default", "accept-edits", "auto", "plan", "sandbox"],
+  opencode: ["default"],
+  codex: ["default", "approve-for-me"],
+}
+
+/** Pick launch settings for one project. Only a successful start updates the defaults. */
+function PickerFields({
+  target,
+  projectId,
+  agentId,
+  autonomous,
+  dialog,
+  gitAvailable,
+  onStart,
+  children,
+}: StartProps & { target: Target | null }) {
+  const t = useTranslate()
+  const id = useId()
+  const sourceClient = useTRPCClient()
+  const scope = useMachineScope()
+  const machineId = (target ? target.machineId : scope?.machineId) ?? "local"
+  const prefix = `pi-lab.agentStart.${machineId}.${projectId}`
+  const key = `${prefix}.${agentId}`
+  const [draft, setDraft] = useState<Partial<LaunchChoice>>(() => ({
+    ...JSON.parse(localStorage.getItem(key) ?? "{}"),
+    branch: localStorage.getItem(`${prefix}.branch`),
+  }))
+  const [place, setPlace] = useState<BuildPlace | null>(
+    () => localStorage.getItem(prefix) as BuildPlace | null,
+  )
+  const options = useQuery({
+    queryKey: ["startOptions", machineId, projectId, agentId],
+    gcTime: 0,
+    enabled: !!agentId,
+    queryFn: () =>
+      (target ? targetClient(target) : sourceClient).agents.startOptions.query({
+        projectId,
+        agentId,
+      }),
+  })
+  const data = options.data
+  const git = gitAvailable && (data?.gitAvailable ?? true)
+  const workspace = autonomous
+    ? "worktree"
+    : git
+      ? (place ?? data?.workspaceMode ?? "main")
+      : "main"
+  const mode = draft.permissionMode ?? "full"
+  const codex = agentId === "codex" && mode === "default"
+  const levels = AGENT_EFFORT_LEVELS[agentId] ?? []
+  const choice: LaunchChoice = {
+    model: draft.model === undefined ? (data?.model ?? null) : draft.model,
+    effort: draft.effort === undefined ? (data?.effort ?? null) : draft.effort,
+    permissionMode: mode,
+    sandbox: codex ? (draft.sandbox ?? "workspace-write") : null,
+    approvalPolicy: codex ? (draft.approvalPolicy ?? "on-request") : null,
+    branch: git ? (draft.branch ?? null) : null,
+  }
+  const patch = (changes: Partial<LaunchChoice>) => setDraft((prev) => ({ ...prev, ...changes }))
+  const missing = !!choice.branch && !!data && !data.branches.includes(choice.branch)
+  const start = () => {
+    void onStart(workspace, choice).then(
+      () => {
+        const { branch, ...agentChoice } = choice
+        localStorage.setItem(key, JSON.stringify(agentChoice))
+        if (branch) localStorage.setItem(`${prefix}.branch`, branch)
+        else localStorage.removeItem(`${prefix}.branch`)
+        if (!autonomous) localStorage.setItem(prefix, workspace)
+      },
+      () => {
+        /* The caller reports the launch error. */
+      },
+    )
+  }
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-2 text-xs">
+        {MODES[agentId] ? (
+          <>
+            <label className={levels.length ? "min-w-0" : "col-span-2"}>
+              {t("Model")}
+              <input
+                data-testid="start-model"
+                aria-label={t("Model")}
+                list={id}
+                placeholder={t("Settings default")}
+                className={SELECT}
+                value={choice.model ?? ""}
+                onChange={(e) => patch({ model: e.target.value.trim() || null })}
+              />
+              <datalist id={id}>
+                {data?.models.map((model) => (
+                  <option key={model} value={model} />
+                ))}
+              </datalist>
+            </label>
+            {levels.length ? (
+              <label>
+                {t("Reasoning effort")}
+                <select
+                  data-testid="start-effort"
+                  aria-label={t("Reasoning effort")}
+                  className={SELECT}
+                  value={choice.effort ?? ""}
+                  onChange={(e) => patch({ effort: e.target.value || null })}
+                >
+                  <option value="">{t("Settings default")}</option>
+                  {levels.map((level) => (
+                    <option key={level}>{level}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <label className="col-span-2">
+              {t("Permission mode")}
+              <select
+                data-testid="start-permission"
+                className={SELECT}
+                value={mode}
+                onChange={(e) => patch({ permissionMode: e.target.value })}
+              >
+                <option value="full">{t("Full access")}</option>
+                {MODES[agentId].map((value) => (
+                  <option key={value} value={value}>
+                    {value === "default" && agentId === "codex"
+                      ? t("Choose approval and sandbox")
+                      : value}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {codex ? (
+              <>
+                <label>
+                  {t("Sandbox")}
+                  <select
+                    className={SELECT}
+                    value={choice.sandbox ?? ""}
+                    onChange={(e) => patch({ sandbox: e.target.value })}
+                  >
+                    {["read-only", "workspace-write", "danger-full-access"].map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t("Approval")}
+                  <select
+                    className={SELECT}
+                    value={choice.approvalPolicy ?? ""}
+                    onChange={(e) => patch({ approvalPolicy: e.target.value })}
+                  >
+                    <option>on-request</option>
+                    <option>never</option>
+                  </select>
+                </label>
+              </>
+            ) : null}
+          </>
+        ) : null}
+        {!autonomous ? (
+          <fieldset className="col-span-2 flex flex-wrap gap-2">
+            <legend className="mb-1">{t("Where the agent works")}</legend>
+            {(["main", "worktree"] as const).map((value) => {
+              const label =
+                value === "main"
+                  ? t(dialog ? "Main" : "Main checkout")
+                  : t(dialog ? "Worktree" : "New git worktree")
+              return (
+                <label key={value} className="flex items-center gap-1">
+                  <input
+                    data-testid={`start-${value}`}
+                    type="radio"
+                    name={id}
+                    aria-label={label}
+                    checked={workspace === value}
+                    disabled={!git && value === "worktree"}
+                    onChange={() => setPlace(value)}
+                  />
+                  {label}
+                </label>
+              )
+            })}
+          </fieldset>
+        ) : null}
+        {git && data ? (
+          <label className="col-span-2">
+            {t(workspace === "main" ? "Branch to check out" : "Start worktree from")}
+            <select
+              data-testid="start-branch"
+              className={SELECT}
+              value={choice.branch ?? ""}
+              onChange={(e) => patch({ branch: e.target.value || null })}
+            >
+              <option value="">
+                {t("Current branch")} {data.currentBranch}
+              </option>
+              {missing ? (
+                <option disabled value={choice.branch ?? ""}>
+                  {choice.branch} ({t("Unavailable")})
+                </option>
+              ) : null}
+              {data.branches.map((branch) => (
+                <option key={branch}>{branch}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {options.isLoading ? (
+          <p className="col-span-2 text-muted-foreground">{t("Loading…")}</p>
+        ) : null}
+        {options.error ? (
+          <p role="alert" className="col-span-2 text-destructive">
+            {options.error.message}
+          </p>
+        ) : null}
+      </div>
+      {children(start, !data || !!options.error || missing || (autonomous && !git))}
+    </>
+  )
+}

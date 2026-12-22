@@ -29,6 +29,8 @@ import { stopServerIn } from "./fixtures/stopServer"
 const execFileAsync = promisify(execFile)
 const HERE = dirname(fileURLToPath(import.meta.url))
 const DESKTOP_DIR = join(HERE, "..", "..", "apps", "desktop")
+// biome-ignore lint/suspicious/noUndeclaredEnvVars: Optional packaged app verification.
+const packagedBinary = process.env.PI_LAB_PACKAGED_BINARY
 const MAIN_ENTRY = join(DESKTOP_DIR, "out", "main", "index.js")
 const SERVER_ENTRY = join(DESKTOP_DIR, "out", "main", "server.js")
 const ENROLL_ENTRY = join(DESKTOP_DIR, "out", "main", "enroll.js")
@@ -83,6 +85,7 @@ test.beforeEach(async () => {
       resourcesDir: join(DESKTOP_DIR, "resources"),
       serverEntry: SERVER_ENTRY,
     }),
+    PI_LAB_TEST_STAND_IN_DIR: binDir,
     PATH: `${binDir}:${process.env.PATH ?? ""}`,
   }
   remoteServer = await startHeadlessServer(
@@ -113,8 +116,8 @@ test.afterEach(async () => {
 async function launch(extraEnv: Record<string, string>): Promise<Page> {
   if (!sshd) throw new Error("no sshd")
   app = await electron.launch({
-    executablePath: ELECTRON_PATH,
-    args: [MAIN_ENTRY],
+    executablePath: packagedBinary ?? ELECTRON_PATH,
+    args: packagedBinary ? [] : [MAIN_ENTRY],
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
@@ -973,4 +976,162 @@ test("local server and default machine: New project is preset to the default mac
     page.getByRole("alert").filter({ hasText: "Turn the local server on" }),
   ).toBeVisible()
   expect((await storedMachines()).map((machine) => machine.machineId)).toEqual([machineId])
+})
+
+/** The same synthetic SSH origin in two checkouts. No network operation uses this URL. */
+async function pickerRepos(): Promise<{ local: string; remote: string }> {
+  const local = join(rootDir, "source")
+  const remote = join(rootDir, "target")
+  for (const path of [local, remote]) {
+    await gitRepo(path, "notes.md")
+    await execFileAsync("git", [
+      "-C",
+      path,
+      "remote",
+      "add",
+      "origin",
+      "git@github.com:pi-lab-test/fixture.git",
+    ])
+  }
+  return { local, remote }
+}
+
+/** Pin the remote executable even before the fixture is installed. Never use a real CLI. */
+async function pinRemoteClaude(): Promise<void> {
+  const server = connectServer(remoteData)
+  await server.client.settings.updateAgents.mutate({
+    executableOverrides: { "claude-code": join(rootDir, "bin", "claude") },
+  })
+  server.close()
+}
+
+/** Support the real setup probe and record interactive starts separately. */
+async function installRemoteClaude(signedIn: boolean): Promise<void> {
+  const file = join(rootDir, "bin", "claude")
+  await writeFile(
+    file,
+    `#!/bin/sh
+case "$1" in
+  auth)
+    echo "$*" >> ${quote(join(rootDir, "probes"))}
+    echo '{"loggedIn":${signedIn},"authMethod":"claude.ai"}'
+    exit 0 ;;
+  --version) echo '2.1.0'; exit 0 ;;
+  --help) exit 0 ;;
+esac
+pwd -P >> ${quote(join(rootDir, "starts"))}
+echo "REMOTE-CLAUDE-READY"
+exec /bin/cat
+`,
+  )
+  await chmod(file, 0o755)
+}
+
+/** The source project's new agent dialog, before any prompt can be sent. */
+async function chooseMachine(page: Page, name: string): Promise<void> {
+  await page.getByTestId("central-add-menu").click()
+  await page.getByTestId("central-add-agent").click()
+  const dialog = page.getByTestId("new-agent-dialog")
+  await dialog.getByLabel("Claude Code").locator("..").click()
+  await expect(dialog.getByTestId("start-machine")).toBeVisible()
+  await dialog.getByTestId("start-machine").selectOption({ label: name })
+}
+
+/** Establish an explicit link to the other checkout, without starting an agent. */
+async function linkRemoteFolder(page: Page, remote: string): Promise<void> {
+  const setup = page.getByRole("button", { name: "Set up project…" })
+  await expect(setup).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole("button", { name: "Start agent" })).toBeDisabled()
+  await setup.click()
+  await page.getByText("Link existing folder", { exact: true }).click()
+  await page.getByLabel("Folder path").fill(remote)
+  await page.getByRole("button", { name: "Link folder" }).click()
+  await expect(setup).toHaveCount(0)
+}
+
+/** Check the visible terminal, the process's folder and the server that owns its session. */
+async function startOnRemote(page: Page, remote: string): Promise<void> {
+  const dialog = page.getByTestId("new-agent-dialog")
+  await expect(dialog.getByRole("button", { name: "Set up project…" })).toHaveCount(0)
+  await dialog.getByTestId("start-main").check()
+  await dialog.getByRole("button", { name: "Start agent" }).click()
+  await expect(page.locator('[data-testid="terminal"]:visible')).toContainText(
+    "REMOTE-CLAUDE-READY",
+    { timeout: 30_000 },
+  )
+  expect((await readFile(join(rootDir, "starts"), "utf8")).trim()).toBe(remote)
+  const server = connectServer(remoteData)
+  const sessions = await server.client.terminal.list.query()
+  server.close()
+  expect(sessions.some((session) => session.cwd === remote)).toBe(true)
+}
+
+test("Agent start pickers link a project, show missing CLI steps and reuse the connected copy", async () => {
+  test.setTimeout(180_000)
+  if (!sshd) throw new Error("no sshd")
+  const { local, remote } = await pickerRepos()
+  await pinRemoteClaude()
+  const page = await launch({ PI_LAB_TEST_OPEN_PROJECT: local })
+  await addMachine(page, sshd.host, "Lab server")
+  await page.getByTestId("settings-back").click()
+  await localCards(page).getByTestId("project-card-open").click()
+  await chooseMachine(page, "Lab server")
+  await linkRemoteFolder(page, remote)
+  await expect(page.getByText("Install Claude Code", { exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Start agent" })).toBeDisabled()
+  const server = connectServer(remoteData)
+  expect(await server.client.terminal.list.query()).toHaveLength(0)
+  server.close()
+  await page.keyboard.press("Escape")
+  await expect(page.getByTestId("new-agent-dialog")).toHaveCount(0)
+  await installRemoteClaude(false)
+  await chooseMachine(page, "Lab server")
+  await expect(page.getByText("Sign in · Claude Code", { exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Start agent" })).toBeDisabled()
+  await installRemoteClaude(true)
+  await page.getByRole("button", { name: "Check again" }).click()
+  await startOnRemote(page, remote)
+  expect(await readFile(join(rootDir, "probes"), "utf8")).toContain("auth status --json")
+})
+test("Agent start pickers install the server on an SSH host and launch there", async () => {
+  test.setTimeout(240_000)
+  if (!sshd) throw new Error("no sshd")
+  // A source build does not ship the installer archive. Build the same bundle the app installs.
+  if (!packagedBinary) {
+    await execFileAsync(process.execPath, [
+      join(DESKTOP_DIR, "scripts", "package-server-bundle.cjs"),
+      "0.0.0-picker-test",
+    ])
+  }
+  // The stock fixture prestarts a server. Use a fresh data directory for the real install.
+  await stopServerIn(remoteData)
+  remoteData = join(rootDir, "new")
+  const prefix = join(rootDir, "prefix")
+  const config = join(rootDir, "config")
+  await writeFile(config, `Host ${sshd.host}\n`)
+  const { local, remote } = await pickerRepos()
+  const page = await launch({
+    PI_LAB_TEST_OPEN_PROJECT: local,
+    PI_LAB_TEST_SSH_CONFIG: config,
+    PI_LAB_TEST_REMOTE_PREFIX: prefix,
+    PI_LAB_TEST_REMOTE_APP_PATH: join(rootDir, "absent.app"),
+    PI_LAB_TEST_REMOTE_ENROLL: "false",
+  })
+  await openMachinesSettings(page)
+  await page.getByTestId("settings-back").click()
+  await localCards(page).getByTestId("project-card-open").click()
+  await expect(page.getByTestId("project-view")).toBeVisible()
+  await chooseMachine(page, sshd.host)
+  await expect(page.getByTestId("settings-add-machine-host")).toHaveValue(sshd.host)
+  await page.getByTestId("settings-add-machine-submit").click()
+  await expect
+    .poll(async () => (await storedMachines()).map((entry) => entry.sshHost), {
+      timeout: 150_000,
+    })
+    .toEqual([sshd.host])
+  expect(await realpath(join(prefix, "current"))).toContain(`${join(prefix, "versions")}/`)
+  await installRemoteClaude(true)
+  await pinRemoteClaude()
+  await linkRemoteFolder(page, remote)
+  await startOnRemote(page, remote)
 })

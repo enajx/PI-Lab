@@ -62,8 +62,8 @@ async function startAgent(
   await chooser.getByLabel(label).locator("..").click()
   await expect(chooser.getByLabel(label)).toBeChecked()
   if (worktree) {
-    await chooser.getByLabel("Worktree").locator("..").click()
-    await expect(chooser.getByLabel("Worktree")).toBeChecked()
+    await chooser.getByLabel("Worktree", { exact: true }).locator("..").click()
+    await expect(chooser.getByLabel("Worktree", { exact: true })).toBeChecked()
   }
   await chooser.getByRole("button", { name: "Start agent" }).click()
   await expect(chooser).toBeHidden({ timeout: 30_000 })

@@ -170,6 +170,7 @@ test("Settings and agent start: warning in both, the agent starts without the ke
   // Start: the notice names the variables, and the agent runs without the key.
   await window.getByTestId("project-item").click()
   await window.getByTestId("central-new-agent").click()
+  await window.getByTestId("new-agent-dialog").getByRole("button", { name: "Start agent" }).click()
   const notice = window.getByTestId("central-shell-key-notice")
   await expect(notice).toContainText("ANTHROPIC_API_KEY", { timeout: 30_000 })
   await expect(notice).not.toContainText("fake-shell-anthropic")
@@ -181,6 +182,7 @@ test("Settings and agent start: warning in both, the agent starts without the ke
   await window.getByTestId("central-shell-key-notice-use").click()
   await expect(notice).toHaveCount(0)
   await window.getByTestId("central-new-agent").click()
+  await window.getByTestId("new-agent-dialog").getByRole("button", { name: "Start agent" }).click()
   expect(await seenEnv()).toContain("ANTHROPIC_API_KEY=fake-shell-anthropic")
   await expect(window.getByTestId("central-shell-key-notice")).toHaveCount(0)
 
@@ -189,11 +191,13 @@ test("Settings and agent start: warning in both, the agent starts without the ke
     launchDefaults: { "claude-code": { authMethod: "subscription" } },
   })
   await window.getByTestId("central-new-agent").click()
+  await window.getByTestId("new-agent-dialog").getByRole("button", { name: "Start agent" }).click()
   await expect(window.getByTestId("central-shell-key-notice")).toBeVisible({ timeout: 30_000 })
   expect(await seenEnv()).not.toContain("ANTHROPIC_API_KEY")
   await window.getByTestId("central-shell-key-notice-dismiss").click()
   await expect(window.getByTestId("central-shell-key-notice")).toHaveCount(0)
   await window.getByTestId("central-new-agent").click()
+  await window.getByTestId("new-agent-dialog").getByRole("button", { name: "Start agent" }).click()
   expect(await seenEnv()).not.toContain("ANTHROPIC_API_KEY")
   await expect(window.getByTestId("central-shell-key-notice")).toHaveCount(0)
   close()
@@ -213,6 +217,7 @@ test("Use my shell's settings with nothing set in the login shell: the launch fa
   })
   await window.getByTestId("project-item").click()
   await window.getByTestId("central-new-agent").click()
+  await window.getByTestId("new-agent-dialog").getByRole("button", { name: "Start agent" }).click()
   await expect(window.getByTestId("central-error")).toContainText("your shell's settings", {
     timeout: 30_000,
   })
@@ -236,6 +241,7 @@ test("Use my shell's settings: a Bedrock-only shell works, and a variable added 
   // (a) Only routing variables in the shell: the launch works and passes them through.
   await window.getByTestId("project-item").click()
   await window.getByTestId("central-new-agent").click()
+  await window.getByTestId("new-agent-dialog").getByRole("button", { name: "Start agent" }).click()
   const bedrockEnv = await seenEnv()
   expect(bedrockEnv).toContain("CLAUDE_CODE_USE_BEDROCK=1")
   expect(bedrockEnv).not.toContain("ANTHROPIC_API_KEY")
@@ -274,6 +280,7 @@ test("Use my shell's settings: a Bedrock-only shell works, and a variable added 
   })
   await window.getByTestId("settings-back").click()
   await window.getByTestId("central-new-agent").click()
+  await window.getByTestId("new-agent-dialog").getByRole("button", { name: "Start agent" }).click()
   const laterEnv = await seenEnv()
   expect(laterEnv).toContain("ANTHROPIC_API_KEY=fake-added-later")
   close()

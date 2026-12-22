@@ -14,7 +14,7 @@ import { TRPCError } from "@trpc/server"
 import { z } from "zod"
 import { agyHomeDir, agyHooksFile, agyHooksInstalled, installAgyHooks } from "../../chat/agyHooks"
 import { readChoiceKeySaved } from "../../providers/providers"
-import { shellCredentialVariables } from "../../setup/apiKeyEnvironment"
+import { apiKeyLaunchEnvironment, shellCredentialVariables } from "../../setup/apiKeyEnvironment"
 import type { CredentialCipher } from "../../setup/credentials"
 import {
   detectGitHub,
@@ -195,6 +195,33 @@ async function agentRunCommand(
 }
 
 export const setupRouter = router({
+  /** Probe the selected machine using its own executable override and sign-in method. */
+  agentReadiness: publicProcedure
+    .input(agentRunInput.pick({ agentId: true }))
+    .query(async ({ ctx, input }) => {
+      const agent = setupAgent(ctx, input.agentId)
+      await ctx.refreshAgentLaunchEnvironment()
+      const settings = getAgentSettingsOrDefaults(ctx.db)
+      const [status] = await detectHarnesses(
+        [agent],
+        settings.executableOverrides,
+        await probeDependencies(ctx),
+      )
+      if (!status) throw new Error("Agent check returned no result")
+      const method = settings.launchDefaults[agent.id]?.authMethod ?? "subscription"
+      const installed = status.state !== "missing"
+      if (installed && method !== "subscription")
+        await apiKeyLaunchEnvironment(ctx.db, ctx.credentialCipher, agent, method, ctx, undefined)
+      return {
+        installed,
+        ready: installed && (method !== "subscription" || status.state === "authenticated"),
+        label: agent.label,
+        install: agent.installCommands?.[0],
+        message: status.message,
+        login: [agent.command, ...LOGIN_ARGS[input.agentId]].join(" "),
+      }
+    }),
+
   /** Local-only, bounded status probes; raw command output never crosses this boundary. */
   environment: publicProcedure.query(async ({ ctx }): Promise<SetupEnvironmentStatus> => {
     const [harnesses, github, zotero] = await Promise.all([

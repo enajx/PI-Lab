@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm"
 import { z } from "zod"
 import { readProjectAgentConfig, writeProjectAgentConfig } from "../../agents/projectConfig"
 import { publicProcedure, router } from "../trpc"
+import { startOptions } from "./startOptions"
 
 /** A launchable agent as the renderer needs it, including resolved availability. */
 export interface AgentOption {
@@ -41,6 +42,15 @@ export const agentsRouter = router({
       }),
     )
   }),
+
+  startOptions: publicProcedure
+    .input(z.object({ projectId: z.string().min(1), agentId: z.string().min(1) }))
+    .query(({ ctx, input }) => {
+      const project = ctx.db.select().from(projects).where(eq(projects.id, input.projectId)).get()
+      if (!project)
+        throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.projectId}` })
+      return startOptions(ctx, project, input.agentId)
+    }),
 
   projectChoice: publicProcedure
     .input(z.object({ projectId: z.string().min(1) }))

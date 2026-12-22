@@ -292,8 +292,15 @@
     {
       "idx": 41,
       "version": "6",
-      "when": 1797891005022,
-      "tag": "0041_custom_signals",
+      "when": 1797891943767,
+      "tag": "0041_agent_launch_choices",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1797941053147,
+      "tag": "0042_custom_signals",
       "breakpoints": true
     }
   ]

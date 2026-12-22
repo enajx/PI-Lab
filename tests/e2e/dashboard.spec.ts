@@ -622,7 +622,7 @@ test("project view tab rows are no taller than the toolbar row above them", asyn
   await window.screenshot({ path: resolve(".cache", "screens", "project-view-tab-rows.png") })
 })
 
-test("relaunching PI Lab restores files and recreates terminal and agent tabs", async () => {
+test("relaunching PI Lab restores files and terminals and leaves exited agents closed", async () => {
   let window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("project-card").click()
@@ -632,6 +632,7 @@ test("relaunching PI Lab restores files and recreates terminal and agent tabs", 
   await window.getByTestId("central-new-terminal").click()
   const originalTerminalId = await window.getByTestId("terminal").getAttribute("data-session-id")
   await window.getByTestId("central-new-agent").click()
+  await window.getByTestId("new-agent-dialog").getByRole("button", { name: "Start agent" }).click()
   await expect(window.getByTestId("terminal").filter({ hasText: "AGENT-UI-OK" })).toBeVisible({
     timeout: 30_000,
   })
@@ -647,10 +648,9 @@ test("relaunching PI Lab restores files and recreates terminal and agent tabs", 
   await window.getByTestId("project-card").click()
   await expect(window.getByTestId("project-view")).toBeVisible()
   await expect(window.getByTestId("central-tab").filter({ hasText: "README.md" })).toBeVisible()
-  await expect(window.getByTestId("central-tab")).toHaveCount(3)
-  await expect(window.getByTestId("terminal").filter({ hasText: "AGENT-UI-OK" })).toBeVisible({
-    timeout: 30_000,
-  })
+  // test-echo exits on its own. The server only restarts interrupted agents.
+  await expect(window.getByTestId("central-tab")).toHaveCount(2)
+  await expect(window.getByTestId("terminal")).toHaveCount(1)
   const restoredIds = await window
     .getByTestId("terminal")
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-session-id")))

@@ -126,6 +126,7 @@ export async function apiKeyLaunchEnvironment(
     AppContext,
     "getAgentLaunchEnvironment" | "refreshAgentLaunchEnvironment" | "userDataDir"
   >,
+  model?: string,
 ): Promise<AuthEnvironment> {
   if (agent.id === "opencode") {
     // OpenCode reads many providers' variables and its own config files, so
@@ -133,7 +134,12 @@ export async function apiKeyLaunchEnvironment(
     // model and key PI Lab saved go in its own variables.
     const settings = getAgentSettingsOrDefaults(db).launchDefaults[agent.id]
     return {
-      set: opencodeLaunchVariables(db, cipher, settings, shell.userDataDir),
+      set: opencodeLaunchVariables(
+        db,
+        cipher,
+        model ? { ...settings, model } : settings,
+        shell.userDataDir,
+      ),
       unset: [...AGENT_SESSION_MARKERS],
     }
   }
@@ -141,7 +147,12 @@ export async function apiKeyLaunchEnvironment(
     // The provider's variables replace the shell's key and routing ones, so
     // the same names are set, not removed.
     const settings = getAgentSettingsOrDefaults(db).launchDefaults[agent.id]
-    const set = otherProviderLaunchVariables(db, cipher, agent, settings)
+    const set = otherProviderLaunchVariables(
+      db,
+      cipher,
+      agent,
+      model ? { ...settings, model } : settings,
+    )
     return {
       set,
       unset: [
