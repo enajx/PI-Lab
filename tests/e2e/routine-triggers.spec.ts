@@ -280,9 +280,11 @@ test("permission, frequency, filters, grouping and hourly cap", async () => {
   expect((await api.triggerSettings.query()).permissions.file).toBe(false)
   await api.setPermission.mutate({ source: "file", allowed: true })
   await expect.poll(async () => !!(await state(row.id))?.checkedAt).toBe(true)
+  const baseline = (await state(row.id))?.checkedAt ?? 0
   for (const file of ["good1.csv", "good2.csv", "badgood.csv", "other.csv", "good.txt"])
     await writeFile(join(repo, "data", file), "")
   await expect.poll(() => output("result")).toContain("good2")
+  expect(((await state(row.id))?.checkedAt ?? 0) - baseline).toBeGreaterThanOrEqual(500)
   expect(JSON.parse(await output("result"))).toHaveLength(2)
   await writeFile(join(repo, "data/good3.csv"), "")
   await expect.poll(async () => (await state(row.id))?.error).toMatch(/limit/i)
@@ -500,4 +502,91 @@ test("linking a second collection keeps the first collection's pending additions
   await c.automations.setCollections.mutate({ projectId, collections: ["ABC", "DEF"] })
   expect((await state(id))?.checkedAt).toEqual(before)
   await expect.poll(() => output("result")).toContain("Pending paper")
+})
+
+test("GitHub pagination skips older labels when unrelated events move the page", async () => {
+  const rows = Array.from({ length: 101 }, (_, i) => ({
+    id: i,
+    event: i >= 99 ? "labeled" : "closed",
+    label: { name: "ready" },
+    issue: { number: i, title: "Old" },
+  }))
+  await writeFile(
+    join(root, "gh"),
+    `#!/bin/sh
+case "$*" in
+*page=2) cat "${root}/second";;
+*) cat "${root}/response";;
+esac
+`,
+  )
+  await writeFile(join(root, "response"), JSON.stringify(rows.slice(0, 100)))
+  await writeFile(join(root, "second"), JSON.stringify(rows.slice(98)))
+  const id = await start({ ...config("label"), watch: "org/repo", pattern: "ready" }, save)
+  const checked = (await state(id))?.checkedAt ?? 0
+  await writeFile(
+    join(root, "response"),
+    JSON.stringify([{ ...rows[0], id: 110 }, ...rows.slice(0, 99)]),
+  )
+  await expect.poll(async () => (await state(id))?.checkedAt).toBeGreaterThan(checked)
+  await writeFile(
+    join(root, "response"),
+    JSON.stringify([
+      { ...rows[99], id: 111, issue: { number: 111, title: "New" } },
+      { ...rows[0], id: 110 },
+      ...rows.slice(0, 98),
+    ]),
+  )
+  await expect.poll(() => output("result")).toContain("New")
+  expect(await output("result")).not.toContain("Old")
+})
+
+test("offline experiment still needs review when SSH recovers", async () => {
+  const ssh = join(root, "ssh")
+  await writeFile(ssh, "#!/bin/sh\necho RUNNING\n", { mode: 0o755 })
+  execFileSync(resolve("scripts/pilab"), ["experiment", "cluster", "slurm:1234", "/results"], {
+    cwd: repo,
+  })
+  const id = await start({ ...config("experiment"), watch: "cluster", pattern: "" }, save)
+  connection.close()
+  await app.close()
+  await writeFile(ssh, "#!/bin/sh\nexit 255\n")
+  await launch()
+  await expect.poll(async () => (await state(id))?.error).toContain("cluster")
+  await writeFile(join(repo, "EXPERIMENTS.md"), "|Run|Status|\n|---|---|\n|Online|COMPLETED|\n")
+  await expect.poll(() => output("result")).toContain("Online")
+  // SSH can recover before Slurm returns an accounting record.
+  await writeFile(ssh, "#!/bin/sh\nexit 0\n")
+  await expect.poll(async () => (await state(id))?.error).toContain("invalid status")
+  await writeFile(ssh, "#!/bin/sh\necho FAILED\n")
+  await expect.poll(async () => (await state(id))?.missed.length).toBe(1)
+  expect(await output("result")).not.toContain("1234")
+})
+
+test("a routine cannot answer an agent's pending permission prompt", async () => {
+  const c = connection.client
+  const { sessionId } = await c.sessions.start.mutate({
+    projectId,
+    agentId: "test-waiting",
+    origin: "routine",
+    workspaceMode: "main",
+  })
+  await expect
+    .poll(
+      async () =>
+        (await c.sessions.projectAgents.query({ projectId })).find(
+          (row) => row.kind === "agent" && row.sessionId === sessionId,
+        ),
+      { timeout: 12000 },
+    )
+    .toMatchObject({ waitingReason: expect.stringMatching(/permission|question/) })
+  const id = await start(
+    { ...config("file"), action: "message", target: sessionId },
+    "Check {{title}}",
+  )
+  await writeFile(join(repo, "data/approval.csv"), "")
+  await expect
+    .poll(async () => (await c.automations.listRuns.query({ automationId: id }))[0]?.error)
+    .toContain("waiting")
+  expect((await c.terminal.screenText.query({ sessionId })).text).not.toContain("approval.csv")
 })

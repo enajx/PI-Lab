@@ -24,7 +24,7 @@ function optional(error: NodeJS.ErrnoException): null {
   throw error
 }
 
-type Warning = (message: string) => void
+type Warning = (message: string, jobKey?: string) => void
 
 /** Never block on a named pipe or consume an unbounded results file. */
 async function smallFile(path: string, limit: number): Promise<string> {
@@ -102,11 +102,11 @@ async function probe(root: string, launch: Launch, env: NodeJS.ProcessEnv): Prom
     : await run("ssh", ["-oBatchMode=yes", "-oConnectTimeout=8", "--", machine, cmd], options)
   const state = stdout.trim().split(/[\s|+]/)[0]
   if (!slurm) return state === "RUNNING" ? null : pidOutcome(stdout)
+  if (!state) throw Error("Slurm returned no job status.")
   if (state === "COMPLETED") return "finished"
-  return state &&
-    /^(FAILED|CANCELLED|TIMEOUT|NODE_FAIL|PREEMPTED|OUT_OF_MEMORY|BOOT_FAIL|DEADLINE|REVOKED)$/.test(
-      state,
-    )
+  return /^(FAILED|CANCELLED|TIMEOUT|NODE_FAIL|PREEMPTED|OUT_OF_MEMORY|BOOT_FAIL|DEADLINE|REVOKED)$/.test(
+    state,
+  )
     ? "failed"
     : null
 }
@@ -208,6 +208,7 @@ export async function experimentEvents(
       (await probe(root, launch, env).catch((error: NodeJS.ErrnoException) => {
         warn(
           `Could not check ${launch.machine} ${launch.job} (${error.code ?? "invalid status"}). Will retry.`,
+          `job:${launch.id}`,
         )
         return null
       }))

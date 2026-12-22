@@ -20,7 +20,8 @@ export async function observe(
   trigger: Trigger,
   environment: NodeJS.ProcessEnv,
   previous: Record<string, string>,
-  onWarning?: (message: string) => void,
+  onWarning?: (message: string, jobKey?: string) => void,
+  onIssueCursor?: (id: string) => void,
 ): Promise<Snapshot> {
   const { source, watch, pattern } = trigger
   const env =
@@ -107,7 +108,7 @@ export async function observe(
     }
     case "label":
     case "ci":
-      return githubEvents(watch, source, pattern, env, previous)
+      return githubEvents(watch, source, pattern, env, previous, onIssueCursor)
   }
   return events
 }
@@ -141,6 +142,7 @@ async function githubEvents(
   pattern: string,
   env: NodeJS.ProcessEnv,
   previous: Record<string, string>,
+  onIssueCursor?: (id: string) => void,
 ): Promise<Snapshot> {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || repo.split("/").some((part) => /^\.+$/.test(part)))
     throw Error("Enter the GitHub repository as owner/repo.")
@@ -160,7 +162,10 @@ async function githubEvents(
         .array(issueEvent)
         .parse(Array.isArray(data) && Array.isArray(data[0]) ? data[0] : data)
       size = rows.length
+      // Anchor on the newest issue event even when no labels match on this page.
+      if (page === 1) onIssueCursor?.(String(rows[0]?.id ?? ""))
       for (const { event, label, issue, id } of rows) {
+        if (String(id) === previous.issueCursor) return events
         if (
           event !== "labeled" ||
           !label ||
