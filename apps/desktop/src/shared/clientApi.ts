@@ -214,6 +214,25 @@ export const chatItemSchema = z.discriminatedUnion("kind", [
 
 export type ChatItem = z.infer<typeof chatItemSchema>
 
+/** A saved chat in the project's past sessions list. */
+export const pastSessionSchema = z.strictObject({
+  chatId: z.string(),
+  projectId: z.string(),
+  title: z.string(),
+  agentId: z.string(),
+  agentLabel: z.string(),
+  lastActivity: z.number(),
+  savedSize: z.number(),
+})
+export type PastSession = z.infer<typeof pastSessionSchema>
+
+/** A read-only chat has no terminal or prompt controls. */
+export const savedChatSchema = pastSessionSchema.extend({
+  items: z.array(chatItemSchema),
+  running: z.boolean(),
+})
+export type SavedChat = z.infer<typeof savedChatSchema>
+
 /**
  * What the agent asks the user, shown as a card or in the bar above the input
  * box. `permission`: a tool needs approval. `question`: a question with
@@ -284,6 +303,7 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  * - `old-sessions`: `terminal.oldSessions` (sessions on an older PTY daemon,
  *   and where "Restart them" moved them) and `terminal.restartOldSessions`.
  * - `chat-view`: `chat.view`, `chat.send` (a chat view of a terminal agent session).
+ * - `past-sessions`: list, read, continue and delete the server's saved chats.
  */
 export const SERVER_CAPABILITIES = [
   "devices",
@@ -295,6 +315,7 @@ export const SERVER_CAPABILITIES = [
   "agent-resume",
   "old-sessions",
   "chat-view",
+  "past-sessions",
 ] as const
 
 /**
@@ -652,6 +673,13 @@ export const startSessionResultSchema = z.strictObject({
 })
 
 const workspaceKindSchema = z.enum(["branch", "worktree"]).nullable()
+
+/** Continue asks before launching anything. A running chat opens directly. */
+export const continueSavedResultSchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("confirm"), mode: z.enum(["new", "resume"]) }),
+  startSessionResultSchema.extend({ status: z.enum(["live", "started"]) }),
+])
+export type ContinueSavedResult = z.infer<typeof continueSavedResultSchema>
 
 /**
  * `sessions.restored`: what became of an agent tab's session after a restart.

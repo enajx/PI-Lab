@@ -193,3 +193,11 @@ test("a turn left incomplete (interrupted) does not hold back the messages after
     "Done now.",
   ])
 })
+
+test("OpenCode reads a session title without adding it as a message", () => {
+  db.exec("ALTER TABLE session_v2 ADD title text")
+  db.prepare("UPDATE session_v2 SET title=? WHERE id=?").run("Release notes", SESSION)
+  const transcript = new OpencodeTranscript(path, SESSION)
+  expect(transcript.read().lines).toEqual([])
+  expect(transcript.title).toBe("Release notes")
+})

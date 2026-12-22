@@ -112,7 +112,13 @@ export class ChatRecorder {
     }
   }
 
-  record(sessionId: string, id: string | null, path: string | null, exit: boolean): Promise<void> {
+  record(
+    sessionId: string,
+    id: string | null,
+    path: string | null,
+    exit: boolean,
+    resumed?: boolean,
+  ): Promise<void> {
     if (this.failed || this.#closed) return Promise.resolve()
     // Replaying a partial transcript would copy messages written while saving was off.
     const disabled = !this.enabled()
@@ -143,7 +149,7 @@ export class ChatRecorder {
     }
     const previous = this.#pending.get(sessionId) ?? Promise.resolve()
     const work = previous
-      .then(() => this.#read(sessionId, id, path, exit))
+      .then(() => this.#read(sessionId, id, path, exit, resumed === true))
       .catch((error) => this.fail(error))
       .finally(() => {
         if (this.#pending.get(sessionId) === work) this.#pending.delete(sessionId)
@@ -171,6 +177,7 @@ export class ChatRecorder {
     id: string | null,
     path: string | null,
     exit: boolean,
+    resumed: boolean,
   ): Promise<void> {
     if (this.#closed || this.failed || !this.enabled()) return
     if (exit) this.#finish(sessionId, true)
@@ -182,6 +189,7 @@ export class ChatRecorder {
         taskId: agentSessions.taskId,
         taskRelPath: agentSessions.taskRelPath,
         conversationId: agentSessions.conversationId,
+        state: agentSessions.state,
       })
       .from(agentSessions)
       .innerJoin(projects, eq(projects.id, agentSessions.projectId))
@@ -192,6 +200,21 @@ export class ChatRecorder {
     let reader = this.#readers.get(sessionId)
     const conversationId = id ?? reader?.origin.conversationId ?? row.conversationId
     if (!create || !conversationId) return
+    // Replaying files at startup must never undo a deletion. A resume hook
+    // or a new user turn in a live terminal is an explicit continuation.
+    if (
+      resumed &&
+      row.state !== "exited" &&
+      !existsSync(this.#excluded(row.agentId, conversationId))
+    ) {
+      const restored = this.sqlite
+        .prepare("DELETE FROM deleted_chats WHERE agent_id=? AND conversation_id=?")
+        .run(row.agentId, conversationId)
+      if (restored.changes && reader?.origin.conversationId === conversationId) {
+        this.#readers.delete(sessionId)
+        reader = undefined
+      }
+    }
     if (reader) {
       reader.origin.taskId = row.taskId
       reader.origin.taskRelPath = row.taskRelPath
@@ -248,6 +271,15 @@ export class ChatRecorder {
       reader.origin,
       batch.lines.flatMap((line) => parser.parseLine(line)),
     )
+    // A rename can arrive without any more messages.
+    const title = (
+      reader.tail instanceof OpencodeTranscript ? reader.tail.title : parser.title
+    )?.trim()
+    if (title) {
+      this.sqlite
+        .prepare("UPDATE chats SET title=? WHERE agent_id=? AND conversation_id=? AND title<>?")
+        .run(title, reader.origin.agentId, reader.origin.conversationId, title)
+    }
   }
 
   /** A missing or inaccessible agent file must not disable saving for other agents. */

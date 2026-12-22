@@ -38,13 +38,19 @@ export function createCodexTranscriptParser(): TranscriptParser {
   // Modern rollouts can give a command and its wrapper different ids.
   const commands = new Map<string, Extract<TranscriptEvent, { type: "tool-call" }>>()
   const incomplete = new Set<string>()
+  let title: string | null = null
   return {
+    get title() {
+      return title
+    },
     parseLine(text: string): TranscriptEvent[] {
       const record = jsonObject(text)
       if (record === null) return []
       const at = timeOf(record.timestamp, Date.now())
       const payload = asRecord(record.payload)
       if (payload === null) return []
+      if (record.type === "session_meta" || payload.type === "thread_name_updated")
+        title = asString(payload.thread_name) ?? asString(payload.threadName) ?? title
       if (record.type === "event_msg" && payload.type === "item_completed") {
         items = true
         const item = asRecord(payload.item)

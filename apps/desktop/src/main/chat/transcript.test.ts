@@ -501,3 +501,22 @@ test("Codex records a wrapped shell command once and keeps interrupted commands"
     "other",
   ])
 })
+
+test("saved titles follow explicit agent renames, including after the last reply", () => {
+  const claude = createClaudeTranscriptParser()
+  claude.parseLine(JSON.stringify({ type: "ai-title", aiTitle: "Generated name" }))
+  expect(claude.title).toBe("Generated name")
+  claude.parseLine(JSON.stringify({ type: "custom-title", customTitle: "My name" }))
+  claude.parseLine(JSON.stringify({ type: "ai-title", aiTitle: "Another guess" }))
+  expect(claude.title).toBe("My name")
+  const codex = createCodexTranscriptParser()
+  codex.parseLine(JSON.stringify({ type: "session_meta", payload: { thread_name: "First name" } }))
+  expect(codex.title).toBe("First name")
+  codex.parseLine(
+    JSON.stringify({
+      type: "event_msg",
+      payload: { type: "thread_name_updated", thread_name: "Second name" },
+    }),
+  )
+  expect(codex.title).toBe("Second name")
+})

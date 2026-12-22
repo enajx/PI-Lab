@@ -6,10 +6,15 @@ import {
   type ChatView,
   chatSendResultSchema,
   chatViewSchema,
+  continueSavedResultSchema,
+  pastSessionSchema,
+  savedChatSchema,
 } from "../../../shared/clientApi"
 import type { ChatService } from "../../chat/chatService"
 import type { AppContext } from "../context"
+import { launches, launchIdSchema } from "../sessions/launchIds"
 import { publicProcedure, router } from "../trpc"
+import { continueSaved, deleteSaved, pastSessions, saved, withChat } from "./pastSessions"
 
 /** How many chat message IDs the server keeps; older ones are forgotten first. */
 const MESSAGE_ID_LIMIT = 500
@@ -26,6 +31,37 @@ function chatOf(ctx: AppContext): ChatService {
 
 /** Chat views of terminal agent sessions (see `chat/chatService.ts`). */
 export const chatRouter = router({
+  pastSessions: publicProcedure
+    .input(z.object({ projectId: z.string().min(1) }))
+    .output(z.array(pastSessionSchema))
+    .query(({ ctx, input }) => pastSessions(ctx, input.projectId)),
+  saved: publicProcedure
+    .input(z.object({ chatId: z.string().min(1) }))
+    .output(savedChatSchema)
+    .query(({ ctx, input }) => saved(ctx, input.chatId)),
+  deleteSaved: publicProcedure
+    .input(z.object({ chatId: z.string().min(1) }))
+    .mutation(({ ctx, input }) =>
+      withChat(ctx, input.chatId, () => deleteSaved(ctx, input.chatId)),
+    ),
+  continueSaved: publicProcedure
+    .input(
+      z.object({
+        chatId: z.string().min(1),
+        confirm: z.boolean().optional(),
+        confirmedMode: z.enum(["resume", "new"]).optional(),
+        launchId: launchIdSchema.optional(),
+      }),
+    )
+    .output(continueSavedResultSchema)
+    .mutation(({ ctx, input }) =>
+      launches.run(
+        `chat.continueSaved:${input.chatId}`,
+        input.confirm ? input.launchId : undefined,
+        () => withChat(ctx, input.chatId, () => continueSaved(ctx, input)),
+      ),
+    ),
+
   /** The session's chat view, sent again on every change. */
   view: publicProcedure
     .input(z.object({ sessionId: z.string().min(1) }))

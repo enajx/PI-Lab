@@ -1,8 +1,9 @@
-import { existsSync, readdirSync } from "node:fs"
+import { existsSync, readdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { agentSessions, type PiLabDatabase } from "@pi-lab/local-db"
 import type { DaemonApi } from "@pi-lab/pty-daemon"
-import { eq } from "drizzle-orm"
+import type Database from "better-sqlite3"
+import { eq, ne } from "drizzle-orm"
 import type { ChatItem, ChatView, TerminalMenu } from "../../shared/clientApi"
 import type { ActivityRegistry } from "../activity/registry"
 import { parseTerminalMenu } from "../activity/terminalMenu"
@@ -134,11 +135,27 @@ export class ChatService {
   #recorder: ChatRecorder | null = null
   readonly #finishing = new Set<string>()
 
+  /** Read the same private database the server writes, even when saving is switched off. */
+  get database(): Database.Database | null {
+    return this.#recorder?.sqlite ?? null
+  }
+
+  /** A terminal can switch conversations after launch, for example with /clear. */
+  currentConversation(sessionId: string): string | null {
+    return this.#spool.recall(sessionId, "conversation") ?? this.#conversationOf(sessionId)
+  }
+
   /** Drain the last hook events before throwing away the transcript location. */
   start(recorder: ChatRecorder | null): void {
     this.#recorder = recorder
     if (recorder) void recorder.start(this.#spool).catch((error) => recorder.fail(error))
     this.#spool.start()
+    const active = this.#options.db
+      .select({ id: agentSessions.sessionId })
+      .from(agentSessions)
+      .where(ne(agentSessions.state, "exited"))
+      .all()
+    this.#spool.cleanHistories(new Set(active.map((row) => row.id)))
     this.#unsubscribe = this.#options.registry.subscribe(({ snapshot }) => {
       for (const record of snapshot.sessions) {
         if (record.state !== "exited") continue
@@ -178,10 +195,16 @@ export class ChatService {
    */
   prepareLaunch(
     agentId: string,
-  ): { key: string; args: string[]; env: Record<string, string> } | null {
+    history?: string,
+  ): { key: string; args: string[]; env: Record<string, string>; historyPath?: string } | null {
     const args = hookLaunchArgs(agentId)
     if (args.length === 0 && !HOOKS_OUTSIDE_ARGV.has(agentId)) return null
     const { key, dir } = this.#spool.prepare()
+    if (history !== undefined) {
+      const historyPath = join(dir, "history.txt")
+      writeFileSync(historyPath, history, { mode: 0o600, flag: "wx" })
+      return { key, args, env: { [HOOK_DIR_VARIABLE]: dir }, historyPath }
+    }
     return { key, args, env: { [HOOK_DIR_VARIABLE]: dir } }
   }
 
@@ -394,6 +417,7 @@ export class ChatService {
       facts.conversationId ?? this.#spool.recall(sessionId, "conversation"),
       agentId === "gemini" ? null : facts.transcriptPath,
       false,
+      facts.turnStarted || payload.source === "resume",
     )
     if (facts.state?.state === "done") {
       this.#recorder?.afterStop(sessionId)

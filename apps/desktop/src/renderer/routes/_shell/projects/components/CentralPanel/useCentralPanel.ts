@@ -1,9 +1,10 @@
 import type { AgentSessionOrigin } from "@pi-lab/local-db"
 import type { EditorSettings, PythonRunDestination } from "@pi-lab/local-db/editor-settings"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { SerializedDockview } from "dockview-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { BuildResult } from "../../../../../../main/trpc/pdf/pdf"
+import type { PastSession } from "../../../../../../shared/clientApi"
 import type { BuildPlace, LaunchChoice } from "../../../../../components/AgentStart"
 import type { PdfBuildState } from "../../../../../Editor/components/PdfViewer/PdfViewer"
 import {
@@ -30,6 +31,19 @@ export type ActiveRef =
   | { type: "file"; relPath: string }
   | { type: "session"; id: string }
   | { type: "notebook"; id: string }
+  | { type: "history"; id: string }
+
+/** A list or a read-only chat. Only the tab label and id stay in memory. */
+interface HistoryPane {
+  id: string
+  chat: Pick<PastSession, "chatId" | "title"> | null
+}
+
+interface SessionWarnings {
+  agentId: string
+  warning: string | null
+  shellKeyWarning: string[] | null
+}
 
 /** Enough information to recreate a tab after the PTY daemon was lost on restart. */
 export type SessionLaunchConfig =
@@ -120,8 +134,15 @@ export interface CentralPanelController {
   selectNotebook: (id: string) => void
   /** Close a notebook tab and stop its server. */
   closeNotebook: (id: string) => void
+  /** The Past sessions list is available from the project view. */
+  showPastSessions: boolean
+  historyTabs: HistoryPane[]
+  openPastSessions: () => void
+  openSavedChat: (chat: Pick<PastSession, "chatId" | "title">) => void
+  selectHistory: (id: string) => void
+  closeHistory: (id: string) => void
   /** Attach or select an existing live session targeted outside this view. */
-  attachSession: (session: Omit<SessionPane, "id">) => void
+  attachSession: (session: Omit<SessionPane, "id">, warnings?: SessionWarnings) => void
   /** Open a file (from the Files panel / quick-open) and make it active. */
   openFile: (relPath: string) => void
   closeFile: (relPath: string) => void
@@ -205,6 +226,7 @@ export function useCentralPanel({
   retainedBuffers,
 }: UseCentralPanelArgs): CentralPanelController {
   const trpc = useTRPC()
+  const queryClient = useQueryClient()
   const [defaultAgentId, , defaultAgentError, defaultAgentPending] = useDefaultAgentId()
   const {
     saved,
@@ -277,8 +299,8 @@ export function useCentralPanel({
       buffers: editor.bufferAccess.read(),
       activeRelPath: editor.activeRelPath,
       sessions,
-      // Notebook tabs are not restored, so a focused one is not saved.
-      active: active?.type === "notebook" ? null : active,
+      // Notebook and history tabs are not restored.
+      active: active?.type === "notebook" || active?.type === "history" ? null : active,
       belowEditorRun,
       layout,
     })
@@ -326,6 +348,7 @@ export function useCentralPanel({
   // Sessions on an older PTY daemon, and the ones "Restart them" (Settings) moved:
   // an open tab of a moved session attaches to the new session in place.
   const oldSessionsSupported = useServerCapability("old-sessions")
+  const pastSessionsSupported = useServerCapability("past-sessions")
   const oldSessions = useQuery(
     trpc.terminal.oldSessions.queryOptions(undefined, {
       enabled: oldSessionsSupported,
@@ -651,14 +674,39 @@ export function useCentralPanel({
     [closeNotebookTab],
   )
 
+  const [historyTabs, setHistoryTabs] = useState<HistoryPane[]>([])
+  const selectHistory = useCallback((id: string) => setActive({ type: "history", id }), [])
+  const openHistory = useCallback(
+    (pane: HistoryPane) => {
+      setHistoryTabs((tabs) => (tabs.some((tab) => tab.id === pane.id) ? tabs : [...tabs, pane]))
+      selectHistory(pane.id)
+    },
+    [selectHistory],
+  )
+  const openPastSessions = useCallback(() => {
+    // Choosing the list again while it is already visible won't remount its query.
+    void queryClient.invalidateQueries({ queryKey: trpc.chat.pastSessions.queryKey({ projectId }) })
+    openHistory({ id: "list", chat: null })
+  }, [openHistory, projectId, queryClient, trpc])
+  const openSavedChat = useCallback(
+    ({ chatId, title }: Pick<PastSession, "chatId" | "title">) =>
+      openHistory({ id: `chat:${chatId}`, chat: { chatId, title } }),
+    [openHistory],
+  )
+  const closeHistory = useCallback((id: string) => {
+    setHistoryTabs((tabs) => tabs.filter((tab) => tab.id !== id))
+    setActive((cur) => (cur?.type === "history" && cur.id === id ? null : cur))
+  }, [])
+
   // Close the active tab (bound to Ctrl+W in the project view). Routes to the same
   // close path the tab's "x" button uses; no-op when nothing is active.
   const closeActiveTab = useCallback(() => {
     if (!active) return
     if (active.type === "file") closeFile(active.relPath)
     else if (active.type === "notebook") closeNotebook(active.id)
+    else if (active.type === "history") closeHistory(active.id)
     else closeSession(active.id)
-  }, [active, closeFile, closeNotebook, closeSession])
+  }, [active, closeFile, closeHistory, closeNotebook, closeSession])
 
   // Monotonic pane ids (no Math.random / Date.now needed for uniqueness).
   const nextPaneId = useCallback(() => {
@@ -667,7 +715,19 @@ export function useCentralPanel({
   }, [])
 
   const attachSession = useCallback(
-    (session: Omit<SessionPane, "id">) => {
+    (session: Omit<SessionPane, "id">, warnings?: SessionWarnings) => {
+      if (warnings) {
+        setLaunchWarning(warnings.warning)
+        setLaunchShellKey(
+          warnings.shellKeyWarning
+            ? {
+                agentId: warnings.agentId,
+                agentLabel: session.label,
+                variables: warnings.shellKeyWarning,
+              }
+            : null,
+        )
+      }
       const existing = sessionsRef.current.find((pane) => pane.sessionId === session.sessionId)
       if (existing) {
         setActive({ type: "session", id: existing.id })
@@ -831,6 +891,12 @@ export function useCentralPanel({
     openNotebook,
     selectNotebook,
     closeNotebook,
+    showPastSessions: origin === "project" && pastSessionsSupported,
+    historyTabs,
+    openPastSessions,
+    openSavedChat,
+    selectHistory,
+    closeHistory,
     attachSession,
     openFile,
     closeFile,
