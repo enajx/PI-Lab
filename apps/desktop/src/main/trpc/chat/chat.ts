@@ -20,6 +20,7 @@ import { launches, launchIdSchema } from "../sessions/launchIds"
 import { startChoices } from "../sessions/sessions"
 import { publicProcedure, router } from "../trpc"
 import { chatCleanup } from "./chatCleanup"
+import { chatImport } from "./chatImport"
 import { chatLinks } from "./chatLinks"
 import {
   continueSaved,
@@ -30,6 +31,7 @@ import {
   saved,
   search,
   sessionHistory,
+  unassigned,
   withChat,
 } from "./pastSessions"
 
@@ -56,6 +58,10 @@ const target = z.object({
 export const chatRouter = router({
   ...chatLinks,
   ...chatCleanup,
+  ...chatImport,
+  unassigned: publicProcedure
+    .output(z.array(pastSessionSchema))
+    .query(({ ctx }) => unassigned(ctx)),
   search: publicProcedure
     .input(
       z.object({
@@ -66,7 +72,7 @@ export const chatRouter = router({
       }),
     )
     .output(z.array(chatSearchHitSchema))
-    .query(({ ctx, input }) => search(ctx, input)),
+    .query(({ ctx, input }) => search(ctx, { ...input, includeUnassigned: !input.projectId })),
   pastSessions: publicProcedure
     .input(z.object({ projectId: z.string().min(1) }))
     .output(z.array(pastSessionSchema))
@@ -84,6 +90,7 @@ export const chatRouter = router({
     .input(
       z.object({
         chatId: z.string().min(1),
+        destinationProjectId: z.string().min(1).optional(),
         confirm: z.boolean().optional(),
         confirmedMode: z.enum(["resume", "new"]).optional(),
         launchId: launchIdSchema.optional(),
@@ -106,6 +113,7 @@ export const chatRouter = router({
     .input(
       target.extend({
         ...startChoices.shape,
+        destinationProjectId: z.string().min(1).optional(),
         origin: z.enum(["project", "latex", "analysis", "tasks"]).optional(),
         workspaceMode: z.enum(["main", "worktree"]),
         text: z.string().min(1),

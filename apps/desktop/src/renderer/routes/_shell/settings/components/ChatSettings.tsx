@@ -9,6 +9,7 @@ import {
   useChatStorage,
   useCleanup,
 } from "../../../../Chat/ChatCleanup"
+import { ChatImport } from "../../../../Chat/ChatImport"
 import { useChatSavingFailure } from "../../../../Chat/ChatSavingNotice"
 import { useTranslate } from "../../../../i18n/language"
 import { localServerOff } from "../../../../machines/localServer"
@@ -100,6 +101,7 @@ function MachineChatSettings({ name }: { name: string }) {
           />
         </RequiresCapability>
       </div>
+      <ChatImport machine={name} className="px-4 py-3" />
       <RequiresCapability capability="agent-chat-search">
         <div data-testid="settings-chat-access" className="divide-y divide-border">
           <ToggleField

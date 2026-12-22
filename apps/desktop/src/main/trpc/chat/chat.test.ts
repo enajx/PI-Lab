@@ -1277,3 +1277,143 @@ test.each([
   ).toBe(length)
   db.prepare("INSERT INTO chat_search(chat_search,rank) VALUES('integrity-check',1)").run()
 })
+
+test("No project imports appear in All projects and require a destination for Continue", async () => {
+  const { chatId } = example("codex")
+  db.prepare("DELETE FROM chat_sessions").run()
+  db.prepare(
+    "UPDATE chats SET project_id=NULL,project_path='',source='import',source_app=?,working_dir=?",
+  ).run("Codex in the ChatGPT app", join(h.dataDir, "scratch"))
+  const api = h.caller.chat
+  expect(await api.search({ query: "first" })).toMatchObject([
+    { chatId, projectId: "", projectName: "No project", sourceApp: "Codex in the ChatGPT app" },
+  ])
+  expect(await api.search({ query: "first", projectId })).toEqual([])
+  expect(await api.removedChats()).toEqual([])
+  expect(await api.unassigned()).toMatchObject([{ chatId }])
+  expect(await api.saved({ chatId })).toMatchObject({ projectId: "", title: "first message" })
+  await expect(api.continueSaved({ chatId })).rejects.toThrow(/project/i)
+  await expect(api.continueSaved({ chatId, destinationProjectId: "unknown" })).rejects.toThrow(
+    /project/i,
+  )
+  expect(live.size).toBe(0)
+  const request = { chatId, destinationProjectId: projectId }
+  expect(await api.continueSaved(request)).toMatchObject({ status: "confirm", mode: "resume" })
+  expect(await api.unassigned()).toHaveLength(1)
+  const result = await api.continueSaved({
+    ...request,
+    confirm: true,
+    confirmedMode: "resume",
+    launchId: randomUUID(),
+  })
+  if (result.status !== "started") throw Error("Session did not start")
+  expect(live.get(result.sessionId)?.cwd).toBe(h.repoDir)
+  expect(await api.unassigned()).toHaveLength(0)
+  expect(await api.saved({ chatId })).toMatchObject({
+    projectId,
+    sourceApp: "Codex in the ChatGPT app",
+  })
+})
+
+test("A cross-agent handoff of No project history starts only in the project the user chose", async () => {
+  const { chatId } = example("codex")
+  db.prepare(
+    "UPDATE chats SET project_id=NULL,project_path='',source='import',source_app='Codex'",
+  ).run()
+  const input = {
+    chatId,
+    agentId: "claude-code",
+    workspaceMode: "main" as const,
+    text: "Check this",
+  }
+  await expect(h.caller.chat.continueWith({ ...input, launchId: randomUUID() })).rejects.toThrow(
+    /project/i,
+  )
+  expect(live.size).toBe(0)
+  const result = await h.caller.chat.continueWith({
+    ...input,
+    destinationProjectId: projectId,
+    launchId: randomUUID(),
+  })
+  expect(live.get(result.sessionId)?.cwd).toBe(h.repoDir)
+  expect(await h.caller.chat.unassigned()).toMatchObject([{ chatId }])
+})
+
+test("Resuming a saved chat cannot redirect a project launch or follow a working folder outside it", async () => {
+  const { chatId } = example("codex")
+  db.prepare("UPDATE chats SET working_dir=?").run(h.dataDir)
+  const request = { chatId, confirm: true, confirmedMode: "resume" as const }
+  await expect(
+    h.caller.chat.continueSaved({
+      ...request,
+      destinationProjectId: "other",
+      launchId: randomUUID(),
+    }),
+  ).rejects.toThrow(/project/i)
+  expect(live.size).toBe(0)
+  const result = await h.caller.chat.continueSaved({ ...request, launchId: randomUUID() })
+  if (result.status !== "started") throw Error("Missing launch")
+  expect(live.get(result.sessionId)?.cwd).toBe(h.repoDir)
+})
+
+test("Replaying a shortened Codex import keeps the complete input and output after an Extension status", async () => {
+  const { chatId, origin } = example("codex")
+  const rows = [
+    {
+      type: "event_msg",
+      payload: {
+        type: "item_completed",
+        item: { type: "Extension", id: "choice", kind: "prompt" },
+      },
+    },
+    {
+      type: "response_item",
+      payload: {
+        type: "function_call",
+        call_id: "choice",
+        name: "request_user_input_async",
+        arguments: '{"option":"yes"}',
+      },
+    },
+    {
+      type: "response_item",
+      payload: { type: "function_call_output", call_id: "choice", output: "confirmed" },
+    },
+  ]
+  for (const lines of [rows, rows.slice(0, 1)]) {
+    const parser = createCodexTranscriptParser()
+    saveEvents(
+      db,
+      { ...origin, source: "import" },
+      lines.flatMap((row) => parser.parseLine(JSON.stringify(row))),
+    )
+    const step = db
+      .prepare(
+        "SELECT tool_name,tool_input,tool_result FROM chat_items WHERE chat_id=? AND id='tool-call:choice'",
+      )
+      .get(chatId) as { tool_name: string; tool_input: Buffer; tool_result: Buffer }
+    expect([
+      step.tool_name,
+      gunzipSync(step.tool_input).toString(),
+      gunzipSync(step.tool_result).toString(),
+    ]).toEqual(["request_user_input_async", '{"option":"yes"}', "confirmed"])
+  }
+})
+
+test("A No project continuation can open both chats only while its new project is present", async () => {
+  const source = example("codex")
+  db.prepare("UPDATE chats SET project_id=NULL,project_path='',source='import'").run()
+  const target = example("claude-code")
+  db.prepare("UPDATE chats SET continued_from=? WHERE id=?").run(source.chatId, target.chatId)
+  const saved = (chatId: string) => h.caller.chat.saved({ chatId })
+  expect((await saved(source.chatId)).continuedTo).toMatchObject([
+    { chatId: target.chatId, projectId },
+  ])
+  expect((await saved(target.chatId)).continuedFrom).toMatchObject({
+    chatId: source.chatId,
+    projectId: "",
+  })
+  h.db.delete(projects).where(eq(projects.id, projectId)).run()
+  expect((await saved(source.chatId)).continuedTo).toEqual([])
+  await expect(saved(target.chatId)).rejects.toMatchObject({ code: "NOT_FOUND" })
+})

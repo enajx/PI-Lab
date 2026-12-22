@@ -9,6 +9,7 @@ export interface StoredChat {
   agentId: string
   conversationId: string
   projectPath: string
+  sourceApp: string | null
   workingDir: string | null
   transcriptPath: string | null
   title: string
@@ -17,7 +18,7 @@ export interface StoredChat {
 }
 
 const columns = `id AS chatId, agent_id AS agentId, conversation_id AS conversationId,
-  project_path AS projectPath, working_dir AS workingDir, transcript_path AS transcriptPath,
+  project_path AS projectPath, source_app AS sourceApp, working_dir AS workingDir, transcript_path AS transcriptPath,
   title, last_activity AS lastActivity, saved_size AS savedSize`
 
 /** Use the canonical project path so removing and re-adding a project keeps the same list. */
@@ -34,8 +35,9 @@ export function storedChat(db: Database.Database, chatId: string): StoredChat | 
   return db.prepare<[string], StoredChat>(`SELECT ${columns} FROM chats WHERE id=?`).get(chatId)
 }
 
-type Match = Omit<ChatSearchHit, "projectId" | "projectName" | "agentLabel"> & {
+type Match = Omit<ChatSearchHit, "projectId" | "projectName" | "agentLabel" | "sourceApp"> & {
   projectPath: string
+  sourceApp: string | null
 }
 
 /** Filter to current projects before paging. The stored ids are the ones used by savedItems. */
@@ -55,7 +57,7 @@ export function searchStoredChats(
     .prepare<[string, string, string, number, number, string], Match>(`
     WITH page AS MATERIALIZED (
       SELECT i.rowid AS doc, i.chat_id AS chatId, c.title, c.project_path AS projectPath,
-        c.agent_id AS agentId, i.id AS itemId, i.at, i.kind
+        c.agent_id AS agentId, c.source_app AS sourceApp, i.id AS itemId, i.at, i.kind
       FROM chat_search
       JOIN chat_items i ON i.rowid=chat_search.rowid
       JOIN chats c ON c.id=i.chat_id
@@ -63,7 +65,7 @@ export function searchStoredChats(
         AND i.chat_id NOT IN (SELECT value FROM json_each(?))
       ORDER BY i.at DESC, i.chat_id, i.id LIMIT ? OFFSET ?
     )
-    SELECT chatId, title, projectPath, agentId, itemId, at, kind,
+    SELECT chatId, title, projectPath, agentId, sourceApp, itemId, at, kind,
       snippet(chat_search, 0, char(30), '', '…', 32) AS snippet
     FROM page CROSS JOIN chat_search
     WHERE chat_search.rowid=page.doc AND chat_search MATCH ?

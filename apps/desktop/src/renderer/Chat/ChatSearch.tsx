@@ -1,11 +1,13 @@
 import { Button, cn } from "@pi-lab/ui"
-import { useQueries } from "@tanstack/react-query"
+import { type QueryClient, useQueries, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { Search } from "lucide-react"
 import {
   createContext,
   type KeyboardEvent,
+  lazy,
   type ReactNode,
+  Suspense,
   useContext,
   useEffect,
   useRef,
@@ -16,12 +18,17 @@ import { usePopupDismiss } from "../components/usePopupDismiss"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
 import { localServerOff } from "../machines/localServer"
 import { machineRuntime } from "../machines/machineRuntime"
-import { type MachineSummary, useMachineScope, useMachines } from "../machines/machines"
+import {
+  MachineScope,
+  type MachineSummary,
+  useMachineScope,
+  useMachines,
+} from "../machines/machines"
 import { projectRoute } from "../machines/projectRoute"
 import type { PiLabTrpcClient } from "../trpc/client"
 import { useTRPCClient } from "../trpc/react"
 import { useServerCapability } from "../trpc/serverCapabilities"
-import { type SearchServer, useChatResults } from "./useChatResults"
+import { CHAT_SEARCH_KEY, type SearchServer, useChatResults } from "./useChatResults"
 
 export type SavedChatTarget = Pick<PastSession, "chatId" | "title"> & {
   itemId?: string
@@ -32,6 +39,15 @@ export interface ChatMatch {
   itemId: string
   request: number
   commandSnippet?: string
+}
+
+/** Show the starting app once, with the agent name when it adds information. */
+export function chatSource({
+  agentLabel,
+  sourceApp,
+}: Pick<PastSession, "agentLabel" | "sourceApp">): string {
+  if (!sourceApp || sourceApp === agentLabel) return agentLabel
+  return sourceApp.startsWith(`${agentLabel} `) ? sourceApp : `${agentLabel} · ${sourceApp}`
 }
 
 /** Keep only the matched command excerpt in memory. A saved message already has its full text. */
@@ -49,11 +65,12 @@ interface SearchContext {
   local: PiLabTrpcClient | null
   machines: MachineSummary[]
   openGlobal: () => void
-  select: (machineId: string | null, hit: ChatSearchHit | PastSession) => void
+  select: (machineId: string | null, hit: ChatSearchHit | PastSession, origin?: QueryClient) => void
   pending: { machineId: string | null; projectId: string; target: SavedChatTarget } | null
   clear: () => void
 }
 const SearchContext = createContext<SearchContext | null>(null)
+const NoProjectChat = lazy(() => import("./NoProjectChat"))
 
 /** The shell owns the local client even when the current project uses a remote machine. */
 export function ChatSearchProvider({ children }: { children: ReactNode }) {
@@ -63,9 +80,23 @@ export function ChatSearchProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState<SearchContext["pending"]>(null)
+  const [unassigned, setUnassigned] = useState<{
+    machineId: string | null
+    target: SavedChatTarget
+    origin?: QueryClient
+  } | null>(null)
   const panel = useRef<HTMLDivElement>(null)
-  usePopupDismiss(open, [panel], () => setOpen(false))
-  const select = (machineId: string | null, hit: ChatSearchHit | PastSession) => {
+  usePopupDismiss(open && !unassigned, [panel], () => setOpen(false))
+  const select = (
+    machineId: string | null,
+    hit: ChatSearchHit | PastSession,
+    origin?: QueryClient,
+  ) => {
+    if (!hit.projectId) {
+      setUnassigned({ machineId, target: savedChatTarget(hit), origin })
+      return
+    }
+    setUnassigned(null)
     setOpen(false)
     setPending({ machineId, projectId: hit.projectId, target: savedChatTarget(hit) })
     void navigate(projectRoute(machineId, hit.projectId))
@@ -83,7 +114,10 @@ export function ChatSearchProvider({ children }: { children: ReactNode }) {
     >
       {children}
       {open ? (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-[12vh]">
+        <div
+          hidden={!!unassigned}
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-[12vh]"
+        >
           <div
             ref={panel}
             role="dialog"
@@ -95,7 +129,86 @@ export function ChatSearchProvider({ children }: { children: ReactNode }) {
           </div>
         </div>
       ) : null}
+      {unassigned && (
+        <MachineScope machineId={unassigned.machineId}>
+          <Suspense fallback={null}>
+            <NoProjectChat
+              target={unassigned.target}
+              onBack={() => {
+                // All projects may belong to a different client from the deleted chat.
+                void unassigned.origin?.invalidateQueries({ queryKey: CHAT_SEARCH_KEY })
+                setUnassigned(null)
+              }}
+              onLaunch={() => {
+                setUnassigned(null)
+                setOpen(false)
+              }}
+            />
+          </Suspense>
+        </MachineScope>
+      )}
     </SearchContext.Provider>
+  )
+}
+
+/** List scratch sessions even when the user does not remember any words to search for. */
+function UnassignedChats({ servers }: { servers: SearchServer[] }) {
+  const context = useContext(SearchContext)
+  const cache = useQueryClient()
+  const t = useTranslate()
+  const [language] = useInterfaceLanguage()
+  const results = useQueries({
+    queries: servers.map(({ machineId, client }) => ({
+      queryKey: [...CHAT_SEARCH_KEY, "no-project", machineId, !!client],
+      enabled: !!client,
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        if (!client) return []
+        const hello = await client.server.hello.query(undefined, { signal })
+        return hello.capabilities.includes("chat-import")
+          ? client.chat.unassigned.query(undefined, { signal })
+          : []
+      },
+      gcTime: 0,
+      retry: false,
+    })),
+  })
+  const chats = results
+    .flatMap(({ data }, index) => {
+      const server = servers[index]
+      return server && data ? data.map((chat) => ({ chat, server })) : []
+    })
+    .sort((a, b) => b.chat.lastActivity - a.chat.lastActivity)
+  const date = new Intl.DateTimeFormat(language, { dateStyle: "medium" })
+  return (
+    <div className="min-h-0 overflow-auto text-sm">
+      {results.map(
+        ({ error }, index) =>
+          error && (
+            <p
+              key={servers[index]?.machineId ?? "local"}
+              role="alert"
+              className="py-2 text-destructive"
+            >
+              {servers[index]?.name} · {error.message}
+            </p>
+          ),
+      )}
+      {chats.map(({ chat, server }) => (
+        <button
+          key={JSON.stringify([server.machineId, chat.chatId])}
+          type="button"
+          data-testid="unassigned-chat"
+          className="block w-full rounded-md px-3 py-2 text-start hover:bg-accent"
+          onClick={() => context?.select(server.machineId, chat, cache)}
+        >
+          <span className="block truncate text-muted-foreground text-xs">
+            {servers.length > 1 ? `${server.name} · ` : ""}
+            {t("No project")} · {chatSource(chat)} · {date.format(chat.lastActivity)}
+          </span>
+          <span className="mt-1 block truncate">{chat.title}</span>
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -167,6 +280,7 @@ export function ChatSearch({
   const context = useContext(SearchContext)
   const machineId = useMachineScope()?.machineId ?? null
   const client = useTRPCClient()
+  const cache = useQueryClient()
   const [value, setValue] = useState("")
   const [all, setAll] = useState(!projectId)
   const [index, setIndex] = useState(0)
@@ -214,7 +328,7 @@ export function ChatSearch({
     if (!entry) return
     if (onOpen && entry.server.machineId === machineId && entry.hit.projectId === projectId)
       onOpen(savedChatTarget(entry.hit))
-    else context?.select(entry.server.machineId, entry.hit)
+    else context?.select(entry.server.machineId, entry.hit, cache)
   }
   const setScope = (next: boolean) => {
     setAll(next)
@@ -295,7 +409,10 @@ export function ChatSearch({
         {projectId ? <span className="ms-1 opacity-70">{t("Tab to switch")}</span> : null}
       </div>
       {!term ? (
-        children
+        <>
+          {all && visible && <UnassignedChats servers={servers} />}
+          {children}
+        </>
       ) : (
         <div ref={list} className="min-h-0 overflow-auto text-sm">
           {[...errors].map(([key, message]) => (
@@ -323,7 +440,8 @@ export function ChatSearch({
             >
               <span className="block truncate text-muted-foreground text-xs">
                 {all && servers.length > 1 ? `${server.name} · ` : ""}
-                {hit.projectName} · {hit.agentLabel} · {date.format(hit.at)}
+                {hit.projectId ? hit.projectName : t("No project")} · {chatSource(hit)} ·{" "}
+                {date.format(hit.at)}
               </span>
               <span className="mt-1 block line-clamp-2 break-words">{hit.snippet}</span>
             </button>

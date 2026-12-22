@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
+import { dirname, join } from "node:path"
 import { gzipSync } from "node:zlib"
 import type Database from "better-sqlite3"
 import type { TranscriptEvent } from "./events"
@@ -18,6 +19,14 @@ export interface ChatOrigin {
   limitToolOutput?: boolean
 }
 
+/** Importing or resuming a transcript must never copy turns written with saving off. */
+export function exclusionPath(database: string, agentId: string, conversationId: string): string {
+  const key = createHash("sha256")
+    .update(JSON.stringify([agentId, conversationId]))
+    .digest("hex")
+  return join(dirname(database), "excluded-chats", key)
+}
+
 /** Keep UTF-8 characters intact and include the explanation within the limit. */
 function toolResult(text: string, limit: number | null): Buffer {
   if (limit === null || Buffer.byteLength(text) <= limit) return gzipSync(text)
@@ -26,6 +35,12 @@ function toolResult(text: string, limit: number | null): Buffer {
   const prefix = data.write(text, 0, limit - Buffer.byteLength(marker))
   const end = prefix + data.write(marker, prefix)
   return gzipSync(data.subarray(0, end))
+}
+
+function compress(event: TranscriptEvent, limit: number | null): Buffer | null {
+  if (event.type === "tool-call") return gzipSync(JSON.stringify(event.input ?? null))
+  if (event.type === "tool-result") return toolResult(event.text, limit)
+  return null
 }
 
 /** Save one batch atomically. A result amends its call, even across batches. */
@@ -37,6 +52,19 @@ export function saveEvents(
   const items = events.filter((event) => event.type !== "turn-end")
   const first = items[0]
   if (!first) return
+  // Compress bounded import batches before taking SQLite's write lock. The recorder
+  // must be able to save live replies while a large transcript is being copied.
+  const newLimit = origin.limitToolOutput ? 64 * 1024 : null
+  const previousLimit =
+    origin.source === "import"
+      ? (db
+          .prepare("SELECT tool_limit_bytes FROM chats WHERE agent_id=? AND conversation_id=?")
+          .pluck()
+          .get(origin.agentId, origin.conversationId) as number | null | undefined)
+      : undefined
+  const limit = previousLimit === undefined ? newLimit : previousLimit
+  const prepared = origin.source === "import" ? items.map((item) => compress(item, limit)) : null
+  // Reserve the write lock before reading deletion markers. An import can be saving in parallel.
   db.transaction(() => {
     if (
       db
@@ -70,7 +98,7 @@ export function saveEvents(
         title,
         at: first.at,
         continuedFrom: source?.id ?? null,
-        toolLimitBytes: origin.limitToolOutput ? 64 * 1024 : null,
+        toolLimitBytes: newLimit,
       }) as { id: string; toolLimitBytes: number | null }
     if (origin.taskId && origin.taskRelPath)
       db.prepare(
@@ -99,14 +127,23 @@ export function saveEvents(
       size=excluded.size`)
     let delta = 0
     let last = first.at
-    for (const item of items) {
+    for (const [index, item] of items.entries()) {
       const kind = item.type === "tool-result" ? "tool-call" : item.type
       const id = `${kind}:${item.id}`
       const old = previous.get(chatId, id) as
         | { position: number; size: number; input: number | null; result: number | null }
         | undefined
-      const input = item.type === "tool-call" ? gzipSync(JSON.stringify(item.input ?? null)) : null
-      const result = item.type === "tool-result" ? toolResult(item.text, toolLimitBytes) : null
+      // A shortened rollout can end before the full step that followed a status update.
+      if (
+        "statusOnly" in item &&
+        item.statusOnly &&
+        (item.type === "tool-call" ? old?.input : old?.result)
+      )
+        continue
+      const data =
+        prepared && limit === toolLimitBytes ? prepared[index] : compress(item, toolLimitBytes)
+      const input = item.type === "tool-call" ? data : null
+      const result = item.type === "tool-result" ? data : null
       const text = item.type === "tool-result" || item.type === "tool-call" ? null : item.text
       const size =
         Buffer.byteLength(text ?? "") +
@@ -131,5 +168,5 @@ export function saveEvents(
     db.prepare(
       "UPDATE chats SET saved_size=saved_size+?, last_activity=max(last_activity,?) WHERE id=?",
     ).run(delta, last, chatId)
-  })()
+  }).immediate()
 }

@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query"
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { ChatCleanupNotices } from "../../../../Chat/ChatCleanup"
 import { setMachinesSourceForTests } from "../../../../machines/machines"
@@ -556,8 +556,128 @@ describe("Settings sections", () => {
     expect(screen.queryByTestId("settings-agent-chat-search")).toBeNull()
     expect(screen.queryByTestId("settings-agent-chat-search-scope")).toBeNull()
     expect(screen.queryByTestId("settings-chat-storage")).toBeNull()
+    expect(screen.queryByTestId("chat-import")).toBeNull()
     expect(storage).not.toHaveBeenCalled()
     expect(claim).not.toHaveBeenCalled()
+  })
+
+  test("chat import previews sizes and copies only the selected apps and runs", async () => {
+    const preview = vi.fn(() => ({
+      token: "preview",
+      sources: [
+        { app: "Claude", count: 1, bytes: 1000, headlessCount: 2, headlessBytes: 2400 },
+        { app: "Codex", count: 0, bytes: 0, headlessCount: 1, headlessBytes: 4500 },
+      ],
+      unreadable: 4,
+    }))
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const copy = vi.fn(async (_input: unknown) => {
+      await pending
+      return { imported: 1, skipped: 0, unreadable: 0 }
+    })
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["chat-import"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor: {} }),
+      "chat.previewImport": preview,
+      "chat.importChats": copy,
+    })
+    const scan = await screen.findByTestId<HTMLButtonElement>("chat-import-scan")
+    expect(preview).not.toHaveBeenCalled()
+    fireEvent.click(scan)
+    const claude = await screen.findByRole("row", { name: /Claude/ })
+    const codex = screen.getByRole("row", { name: /Codex/ })
+    expect(within(claude).getByTitle("1000 bytes").textContent).toBe("1 KB")
+    const headless = screen.getByTestId<HTMLInputElement>("chat-import-headless")
+    const confirm = screen.getByTestId<HTMLButtonElement>("chat-import-confirm")
+    const codexBox = within(codex).getByRole<HTMLInputElement>("checkbox")
+    expect(headless.checked).toBe(false)
+    expect(codexBox.disabled).toBe(true)
+    expect(claude.textContent).toContain("2 headless · 2.4 KB")
+    expect(codex.textContent).toContain("1 headless · 4.5 KB")
+    fireEvent.click(within(claude).getByRole("checkbox"))
+    expect(confirm.disabled).toBe(true)
+    fireEvent.click(headless)
+    expect(claude.textContent).not.toContain("headless")
+    expect(codex.textContent).not.toContain("headless")
+    expect(within(claude).getByTitle("3400 bytes").textContent).toBe("3.4 KB")
+    expect(codexBox.checked).toBe(true)
+    expect(copy).not.toHaveBeenCalled()
+    fireEvent.click(confirm)
+    await waitFor(() =>
+      expect(copy).toHaveBeenCalledWith({
+        token: "preview",
+        apps: ["Codex"],
+        includeHeadless: true,
+      }),
+    )
+    expect(screen.getByTestId("chat-import-busy")).toBeTruthy()
+    expect(scan.disabled).toBe(true)
+    finish()
+    expect((await screen.findByTestId("chat-import-result")).textContent).toContain("1")
+    expect(screen.queryByTestId("chat-import-confirm")).toBeNull()
+    fireEvent.click(scan)
+    expect((await screen.findByTestId<HTMLInputElement>("chat-import-headless")).checked).toBe(
+      false,
+    )
+    expect(copy).toHaveBeenCalledOnce()
+  })
+
+  test("chat import can retry a failed scan and explains an empty preview", async () => {
+    const preview = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Agent files unavailable"))
+      .mockResolvedValueOnce({ token: "empty", sources: [], unreadable: 0 })
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["chat-import"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor: {} }),
+      "chat.previewImport": preview,
+    })
+    const scan = await screen.findByTestId("chat-import-scan")
+    fireEvent.click(scan)
+    expect(await screen.findByText("Agent files unavailable")).toBeTruthy()
+    fireEvent.click(scan)
+    expect(await screen.findByText("No chats found.")).toBeTruthy()
+    expect(screen.queryByTestId("chat-import-confirm")).toBeNull()
+    expect(screen.queryByText("Agent files unavailable")).toBeNull()
+  })
+
+  test("chat import discards an expired preview and explains skipped and unreadable chats", async () => {
+    let scans = 0
+    const copy = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("This preview expired. Scan for chats again."))
+      .mockResolvedValueOnce({ imported: 0, skipped: 1, unreadable: 2 })
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["chat-import"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor: {} }),
+      "chat.previewImport": () => ({
+        token: String(++scans),
+        sources: [{ app: "Codex", count: 3, bytes: 5100, headlessCount: 0, headlessBytes: 0 }],
+        unreadable: 0,
+      }),
+      "chat.importChats": copy,
+    })
+    const scan = await screen.findByTestId("chat-import-scan")
+    fireEvent.click(scan)
+    fireEvent.click(await screen.findByTestId("chat-import-confirm"))
+    expect(await screen.findByText(/This preview expired/)).toBeTruthy()
+    expect(screen.queryByTestId("chat-import-confirm")).toBeNull()
+    fireEvent.click(scan)
+    fireEvent.click(await screen.findByTestId("chat-import-confirm"))
+    const result = await screen.findByTestId("chat-import-result")
+    expect(copy).toHaveBeenLastCalledWith({ token: "2", apps: ["Codex"], includeHeadless: false })
+    expect(result.textContent).toContain("Skipped 1")
+    expect(result.textContent).toContain("Skipped chats changed or no longer qualify for import.")
+    expect(result.textContent).toContain("Messages already copied were kept.")
+    expect(screen.getByText(/Could not read all of 2 files/).textContent).toContain(
+      "Check file access",
+    )
   })
 
   test("chat cleanup stays available with saving off, retries a failure and reports skipped chats", async () => {

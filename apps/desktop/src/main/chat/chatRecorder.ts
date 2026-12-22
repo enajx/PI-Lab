@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname } from "node:path"
 import {
   agentSessions,
   getSettingsOrDefaults,
@@ -10,7 +9,7 @@ import {
 import type Database from "better-sqlite3"
 import { eq } from "drizzle-orm"
 import { PARSERS } from "./chatService"
-import { type ChatOrigin, saveEvents } from "./chatStore"
+import { type ChatOrigin, exclusionPath, saveEvents } from "./chatStore"
 import type { TranscriptParser } from "./events"
 import type { HandoffFiles } from "./handoffFiles"
 import type { HookSpool } from "./hookSpool"
@@ -161,7 +160,7 @@ export class ChatRecorder {
           .get()
         const conversation = id ?? session?.conversationId
         if (session && conversation) {
-          const file = this.#excluded(session.agentId, conversation)
+          const file = exclusionPath(this.sqlite.name, session.agentId, conversation)
           if (!existsSync(file)) {
             mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
             writeFileSync(file, "", { mode: 0o600 })
@@ -182,14 +181,6 @@ export class ChatRecorder {
       })
     this.#pending.set(sessionId, work)
     return work
-  }
-
-  /** Resume replays the full transcript, including turns written while saving was off. */
-  #excluded(agentId: string, conversationId: string): string {
-    const key = createHash("sha256")
-      .update(JSON.stringify([agentId, conversationId]))
-      .digest("hex")
-    return join(dirname(this.sqlite.name), "excluded-chats", key)
   }
 
   /** A terminal can start before its first hook supplies the conversation id. */
@@ -242,7 +233,7 @@ export class ChatRecorder {
     if (
       resumed &&
       row.state !== "exited" &&
-      !existsSync(this.#excluded(row.agentId, conversationId))
+      !existsSync(exclusionPath(this.sqlite.name, row.agentId, conversationId))
     ) {
       const restored = this.sqlite
         .prepare("DELETE FROM deleted_chats WHERE agent_id=? AND conversation_id=?")
@@ -263,7 +254,7 @@ export class ChatRecorder {
       reader = undefined
     }
     if (!reader || (path && path !== reader.tail.path)) {
-      if (existsSync(this.#excluded(row.agentId, conversationId))) return
+      if (existsSync(exclusionPath(this.sqlite.name, row.agentId, conversationId))) return
       const file =
         path ??
         (await this.locate(sessionId, row.agentId, conversationId).catch((error: unknown) => {

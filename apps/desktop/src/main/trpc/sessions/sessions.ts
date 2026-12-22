@@ -205,7 +205,7 @@ export interface StartAgentSessionInput extends StartChoices {
   /** Optional prompt passed to the agent as a final positional argument. */
   prompt?: string
   /** Saved chat actions supply these on the server only, never from sessions.start input. */
-  resume?: { conversationId: string; workspace: Workspace | null }
+  resume?: { conversationId: string; workspace: Workspace | null; workingDir?: string }
   history?: string
   handoff?: Handoff
   /** Override the normal worktree policy for a source-file-bound launch. */
@@ -329,7 +329,7 @@ export async function startAgentSession(
             ).workspace)
 
       // Resolve cwd by kind: repo root for branch, worktree path for worktree.
-      const dir = workspaceWorkingDir(ctx.db, workspace)
+      const dir = input.resume?.workingDir ?? workspaceWorkingDir(ctx.db, workspace)
 
       // Seed the workspace before the agent launches (seed-before-launch). A throw
       // here aborts the start before any PTY is spawned, so it can't orphan a session.

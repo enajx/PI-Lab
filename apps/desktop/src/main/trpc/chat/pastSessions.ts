@@ -1,4 +1,5 @@
-import { statSync } from "node:fs"
+import { realpathSync, statSync } from "node:fs"
+import { isAbsolute, relative, sep } from "node:path"
 import {
   agentSessions,
   getAgentSettingsOrDefaults,
@@ -50,6 +51,8 @@ export function store(ctx: AppContext): Database.Database {
 export function lookup(ctx: AppContext, chatId: string) {
   const db = store(ctx)
   const chat = storedChat(db, chatId)
+  // An empty path means no project matched the import. Removed projects keep their path.
+  if (chat?.projectPath === "") return { db, chat, projectId: "", projectName: "No project" }
   const project =
     chat &&
     ctx.db
@@ -74,10 +77,28 @@ export function summary(ctx: AppContext, chat: StoredChat, projectId: string): P
     projectId,
     agentId,
     agentLabel,
+    ...(chat.sourceApp && { sourceApp: chat.sourceApp }),
     title: title || agentLabel,
     lastActivity,
     savedSize,
   }
+}
+
+/** No project is a list in All projects. It is never a launch location. */
+export function unassigned(ctx: AppContext): PastSession[] {
+  return storedChats(store(ctx), "").map((chat) => summary(ctx, chat, ""))
+}
+
+/** The client may choose a destination only when the original has no project. */
+function destination(ctx: AppContext, current: string, choice: string | undefined) {
+  if (current && (!choice || choice === current)) return current
+  if (
+    !current &&
+    choice &&
+    ctx.db.select({ id: projects.id }).from(projects).where(eq(projects.id, choice)).get()
+  )
+    return choice
+  throw new TRPCError({ code: "BAD_REQUEST", message: "Choose a project to continue this chat." })
 }
 
 /** Match the latest conversation, not everything a terminal ran before /clear. */
@@ -139,7 +160,13 @@ export function activeChats(ctx: AppContext): string[] {
 /** A removed project's chats stay private until its folder is added back to this server. */
 export function search(
   ctx: AppContext,
-  input: { query: string; projectId?: string; limit?: number; offset?: number },
+  input: {
+    query: string
+    projectId?: string
+    limit?: number
+    offset?: number
+    includeUnassigned?: boolean
+  },
   excluded?: string[],
 ): ChatSearchHit[] {
   const rows = ctx.db
@@ -148,6 +175,9 @@ export function search(
     .where(input.projectId ? eq(projects.id, input.projectId) : undefined)
     .all()
   const byPath = new Map(rows.map((row) => [row.path, row]))
+  // Agent grants cover projects. Only the user's All projects view includes unattached imports.
+  if (input.includeUnassigned && !input.projectId)
+    byPath.set("", { id: "", name: "No project", path: "" })
   const hits = searchStoredChats(
     store(ctx),
     input.query,
@@ -156,12 +186,13 @@ export function search(
     input.offset ?? 0,
     excluded,
   )
-  return hits.map(({ projectPath, ...hit }) => {
+  return hits.map(({ projectPath, sourceApp, ...hit }) => {
     const project = byPath.get(projectPath)
     if (!project) throw new Error("A search result belongs to an unavailable project.")
     const agentLabel = getAgent(hit.agentId, ctx.agentCatalog)?.label ?? hit.agentId
     return {
       ...hit,
+      ...(sourceApp && { sourceApp }),
       title: hit.title || agentLabel,
       projectId: project.id,
       projectName: project.name,
@@ -170,7 +201,7 @@ export function search(
   })
 }
 
-/** Only show conversations belonging to this project, even after a folder was re-added. */
+/** A continuation can point back to an import without a project. Never reveal removed projects. */
 function links(ctx: AppContext, chat: StoredChat, projectId: string) {
   const db = store(ctx)
   const from = db
@@ -183,7 +214,15 @@ function links(ctx: AppContext, chat: StoredChat, projectId: string) {
     .all(chat.chatId)
   const related = (id: string) => {
     const row = storedChat(db, id)
-    return row && row.projectPath === chat.projectPath ? summary(ctx, row, projectId) : null
+    if (!row) return null
+    if (row.projectPath === chat.projectPath) return summary(ctx, row, projectId)
+    if (!row.projectPath) return summary(ctx, row, "")
+    const project = ctx.db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(eq(projects.repoPath, row.projectPath))
+      .get()
+    return project ? summary(ctx, row, project.id) : null
   }
   return {
     continuedFrom: from?.id ? related(from.id) : null,
@@ -253,12 +292,14 @@ export async function continueWith(
   input: HandoffTarget &
     StartChoices & {
       origin?: "project" | "latex" | "analysis" | "tasks"
+      destinationProjectId?: string
       text: string
       workspaceMode: "main" | "worktree"
     },
 ) {
-  const { chat, projectId, model } = target(ctx, input)
-  const { chatId, agentId, text, ...choices } = input
+  const { chat, projectId: current, model } = target(ctx, input)
+  const { chatId, agentId, text, destinationProjectId, ...choices } = input
+  const projectId = destination(ctx, current, destinationProjectId)
   if (!text.trim())
     throw new TRPCError({ code: "BAD_REQUEST", message: "Enter text for the new session." })
   if (Buffer.byteLength(text) > handoffLimit(agentId, model))
@@ -361,7 +402,10 @@ export function withChat<T>(
 /** Remove only the server's copy. Foreign keys delete its own items and links. */
 export async function deleteSaved(ctx: AppContext, chatId: string): Promise<void> {
   const { db, chat } = lookup(ctx, chatId)
-  if (await running(ctx, chat))
+  if (
+    (chat.agentId === "claude-code" && (await claudeSessionRunning(ctx, chat.conversationId))) ||
+    (await running(ctx, chat))
+  )
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
       message: "End the running session before deleting this chat.",
@@ -383,16 +427,38 @@ async function canResume(ctx: AppContext, chat: StoredChat): Promise<boolean> {
   return Boolean(stat?.isFile() && stat.size > 0)
 }
 
-/** A real resume uses its original checkout, even if the new-session policy prefers another one. */
-function originalWorkspace(ctx: AppContext, chat: StoredChat, projectId: string): Workspace | null {
-  if (!chat.workingDir || chat.workingDir === chat.projectPath) return null
+/** A transcript may name any folder. Only use an existing directory inside this project's checkout. */
+function originalWorkspace(
+  ctx: AppContext,
+  chat: StoredChat,
+  projectId: string,
+): {
+  workspace: Workspace | null
+  workingDir?: string
+} {
+  const dir = chat.workingDir
+  if (
+    !chat.projectPath ||
+    !dir ||
+    !isAbsolute(dir) ||
+    dir === chat.projectPath ||
+    !statSync(dir, { throwIfNoEntry: false })?.isDirectory()
+  )
+    return { workspace: null }
+  const workingDir = realpathSync(dir)
+  const within = (root: string) => {
+    if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) return false
+    const path = relative(realpathSync(root), workingDir)
+    return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path)
+  }
   const worktrees = ctx.db
     .select()
     .from(workspaces)
     .where(and(eq(workspaces.projectId, projectId), eq(workspaces.kind, "worktree")))
     .all()
-  const match = worktrees.find((row) => workspaceWorkingDir(ctx.db, row) === chat.workingDir)
-  return match && statSync(chat.workingDir, { throwIfNoEntry: false })?.isDirectory() ? match : null
+  const workspace = worktrees.find((row) => within(workspaceWorkingDir(ctx.db, row)))
+  if (workspace) return { workspace, workingDir }
+  return within(chat.projectPath) ? { workspace: null, workingDir } : { workspace: null }
 }
 
 /** Resolve again after confirmation in case the terminal or transcript changed. */
@@ -400,11 +466,13 @@ export async function continueSaved(
   ctx: AppContext,
   input: {
     chatId: string
+    destinationProjectId?: string
     confirm?: boolean
     confirmedMode?: "resume" | "new"
   },
 ): Promise<ContinueSavedResult> {
-  const { db, chat, projectId } = lookup(ctx, input.chatId)
+  const { db, chat, projectId: original } = lookup(ctx, input.chatId)
+  const projectId = destination(ctx, original, input.destinationProjectId)
   const current = await running(ctx, chat)
   if (current) return current
   const mode = (await canResume(ctx, chat)) ? "resume" : "new"
@@ -428,10 +496,23 @@ export async function continueSaved(
       ? {
           resume: {
             conversationId: chat.conversationId,
-            workspace: originalWorkspace(ctx, chat, projectId),
+            ...originalWorkspace(ctx, chat, projectId),
           },
         }
       : { history: savedHistory(db, chat.chatId) }),
   })
+  if (!original) {
+    const project = ctx.db
+      .select({ path: projects.repoPath })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .get()
+    if (project) {
+      db.prepare(
+        "UPDATE chats SET project_id=?,project_path=?,working_dir=? WHERE id=? AND project_path=''",
+      ).run(projectId, project.path, project.path, chat.chatId)
+      ctx.chat?.historyChanged()
+    }
+  }
   return { status: "started", ...result }
 }

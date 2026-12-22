@@ -134,7 +134,10 @@ function resultText(content: unknown): string {
   if (typeof content === "string") return content
   if (!Array.isArray(content)) return ""
   return content
-    .map((part) => asString(asRecord(part)?.text) ?? "")
+    .map((part) => {
+      const block = asRecord(part)
+      return asString(block?.type === "tool_reference" ? block.tool_name : block?.text) ?? ""
+    })
     .filter((text) => text.length > 0)
     .join("\n")
 }

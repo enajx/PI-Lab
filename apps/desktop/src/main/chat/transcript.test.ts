@@ -520,3 +520,76 @@ test("saved titles follow explicit agent renames, including after the last reply
   )
   expect(codex.title).toBe("Second name")
 })
+
+test("Codex keeps a standalone custom call and its result but shows only the steps of a script running tools", () => {
+  const parser = createCodexTranscriptParser()
+  const completed = (item: unknown) => ({
+    type: "event_msg",
+    payload: { type: "item_completed", item },
+  })
+  const custom = (id: string, body: string) => ({
+    type: "response_item",
+    payload: { type: "custom_tool_call", name: "exec", input: body, call_id: id },
+  })
+  const result = (id: string, text: string) => ({
+    type: "response_item",
+    payload: {
+      type: "custom_tool_call_output",
+      call_id: id,
+      output: [
+        { type: "text", text },
+        { type: "image", url: "image bytes" },
+      ],
+    },
+  })
+  const events = [
+    completed({ type: "UserMessage", id: "question", content: [{ text: "How warm?" }] }),
+    custom("a", "text(2+3)"),
+    result("a", "5"),
+    custom("b", "text(await tools.thermometer())"),
+    completed({
+      type: "McpToolCall",
+      id: "real",
+      tool: "thermometer",
+      result: { content: [{ text: "10 C" }] },
+    }),
+    result("b", "10 C"),
+    custom("c", "text(2+4)"),
+    result("c", "6"),
+  ].flatMap((row) => parser.parseLine(JSON.stringify(row)))
+  expect(events.map((e) => (e.type === "turn-end" ? e.type : e.id))).toEqual([
+    "question",
+    "a",
+    "a",
+    "real",
+    "real",
+    "c",
+    "c",
+  ])
+  expect(events[1]).toMatchObject({ type: "tool-call", name: "exec", input: "text(2+3)" })
+  expect(events[2]).toMatchObject({ type: "tool-result", text: "5" })
+  expect(JSON.stringify(events)).not.toContain("image bytes")
+})
+
+test("Claude tool references in desktop results retain the named tool and leave images out", () => {
+  const parser = createClaudeTranscriptParser()
+  const events = parser.parseLine(
+    JSON.stringify({
+      type: "user",
+      uuid: "turn",
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "ref",
+            content: [
+              { type: "tool_reference", tool_name: "analyze" },
+              { type: "image", source: "image bytes" },
+            ],
+          },
+        ],
+      },
+    }),
+  )
+  expect(events).toMatchObject([{ type: "tool-result", id: "ref", text: "analyze" }])
+})

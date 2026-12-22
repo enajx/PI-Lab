@@ -64,6 +64,7 @@ const ENTRIES = [
   "main/server.js",
   "main/enroll.js",
   "main/analysisPreviewWorker.js",
+  "main/chatImportWorker.js",
   "pty-daemon/index.js",
 ]
 
