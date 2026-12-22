@@ -300,26 +300,20 @@ test("missed events wait for a grouped decision and respect its conditions", asy
   await offline(["one", "two"])
   await expect.poll(async () => (await state(id))?.missed.length).toBe(2)
   expect(await output("result")).toBe("")
-  await connection.client.automations.decide.mutate({
-    id,
-    run: true,
-    remember: true,
-    maxEvents: 1,
-    maxHours: 24,
-  })
+  const page = await app.firstWindow()
+  await page.getByTestId("nav-automations").click()
+  await page.getByTestId("missed-remember").check()
+  await page.getByLabel("Maximum events").fill("1")
+  await page.getByTestId("missed-run").click()
   await expect.poll(() => output("result")).toContain("two")
   expect(JSON.parse(await output("result"))).toHaveLength(2)
   await offline(["three"])
   await expect.poll(() => output("result")).toContain("three")
   await offline(["four", "five"])
   await expect.poll(async () => (await state(id))?.missed.length).toBe(2)
-  await connection.client.automations.decide.mutate({
-    id,
-    run: false,
-    remember: false,
-    maxEvents: 1,
-    maxHours: 24,
-  })
+  const restarted = await app.firstWindow()
+  await restarted.getByTestId("nav-automations").click()
+  await restarted.getByTestId("missed-skip").click()
   await expect.poll(async () => (await state(id))?.missed.length).toBe(0)
   expect(await output("result")).not.toContain("four")
 })
@@ -363,6 +357,44 @@ test("pausing and revoking permission do not queue changes", async () => {
   await expect.poll(() => output("result")).toContain("granted")
   expect(await output("result")).not.toContain("denied")
 })
+test("choose a trigger and action on Routines and grant access in Settings", async () => {
+  const page = await app.firstWindow()
+  const field = (key: string) => page.getByTestId(key)
+  await field("nav-settings").click()
+  await expect(field("settings-nav-triggers")).toBeVisible()
+  await field("settings-nav-triggers").click()
+  await field("permission-file").click()
+  await field("project-collections").fill("ABC, DEF")
+  await field("save-collections").click()
+  await expect
+    .poll(
+      async () =>
+        (await connection.client.automations.triggerSettings.query()).collections[projectId],
+    )
+    .toEqual(["ABC", "DEF"])
+  await field("settings-back").click()
+  await field("nav-automations").click()
+  await field("new-automation").click()
+  await field("automation-name-input").fill("Watch my data")
+  await field("automation-trigger").selectOption("zotero")
+  await expect(field("automation-interval")).toHaveValue("60")
+  await field("automation-watch").selectOption("DEF")
+  await field("automation-trigger").selectOption("file")
+  await field("automation-watch").fill("data")
+  await field("automation-pattern").fill("*.csv")
+  await field("automation-stopFile").fill("STOP")
+  await field("automation-action").selectOption("skill")
+  await field("automation-target").selectOption(join(root, ".agents/skills/survey/SKILL.md"))
+  await field("automation-cwd").selectOption("worktree")
+  await field("automation-action").selectOption("todo")
+  await field("automation-prompt").fill("Inspect {{title}}")
+  await field("create-automation-submit").click()
+  await expect(field("automation-row")).toContainText("Watch my data")
+  await writeFile(join(repo, "data/sample.csv"), "")
+  await expect.poll(() => output("TODO.md")).toContain("Inspect sample.csv")
+  await field("edit-automation").click()
+  await expect(field("automation-stopFile")).toHaveValue("STOP")
+})
 test("a time trigger can run a script with the scheduled instant", async () => {
   const api = connection.client.automations
   const row = await api.create.mutate({
@@ -388,16 +420,11 @@ test("a new timed routine asks about an occurrence missed while offline", async 
   connection.close()
   await app.close()
   await new Promise((resolve) => setTimeout(resolve, 2500))
-  await launch()
+  const window = await launch()
+  await window.getByTestId("nav-automations").click()
   await expect.poll(async () => (await state(row.id))?.missed.length).toBe(1)
   expect(await output("result")).toBe("")
-  await connection.client.automations.decide.mutate({
-    id: row.id,
-    run: true,
-    remember: false,
-    maxEvents: 1,
-    maxHours: 24,
-  })
+  await window.getByTestId("missed-run").click()
   await expect.poll(() => output("result")).toContain("scheduledFor")
 })
 test("registered and inferred experiment failures reach the routine", async () => {

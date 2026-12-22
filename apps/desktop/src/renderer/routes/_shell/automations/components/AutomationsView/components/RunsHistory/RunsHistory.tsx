@@ -32,7 +32,7 @@ export function RunsHistory({ automationId, targetRunId }: RunsHistoryProps) {
   const runsQuery = useQuery(
     trpc.automations.listRuns.queryOptions(
       { automationId, limit: 20, targetRunId },
-      { staleTime: 0 },
+      { staleTime: 0, refetchInterval: 5000 },
     ),
   )
   const runs = runsQuery.data ?? []

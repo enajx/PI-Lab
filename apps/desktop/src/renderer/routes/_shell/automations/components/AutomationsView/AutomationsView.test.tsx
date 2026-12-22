@@ -199,3 +199,84 @@ describe("AutomationsView", () => {
     })
   })
 })
+
+test("asks once about the missed group and saves conditional consent", async () => {
+  const decide = vi.fn(() => ({ ok: true }))
+  renderView({
+    ...baseHandlers,
+    "automations.list": () => [automation({ trigger: { source: "file", action: "notification" } })],
+    "automations.triggerState": () => [
+      { id: "a1", missed: [{ title: "a" }, { title: "b" }], rule: null },
+    ],
+    "automations.decide": decide,
+  })
+  fireEvent.click(await screen.findByTestId("missed-remember"))
+  fireEvent.change(screen.getByLabelText("Maximum events"), { target: { value: "4" } })
+  fireEvent.click(screen.getByTestId("missed-run"))
+  await waitFor(() =>
+    expect(decide).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "a1", run: true, remember: true, maxEvents: 4 }),
+    ),
+  )
+})
+
+test("edits a routine's check interval without changing its action", async () => {
+  const update = vi.fn(() => ({ ok: true }))
+  const item = automation({
+    trigger: {
+      source: "file",
+      action: "notification",
+      intervalMinutes: 10,
+      watch: "inputs",
+      pattern: "*.json",
+      maxRuns: 5,
+      group: true,
+      target: "",
+      contains: "",
+      exclude: "",
+      cwd: "main",
+    },
+  })
+  renderView({
+    ...baseHandlers,
+    "automations.list": () => [item],
+    "automations.get": () => ({ ...item, prompt: "New data" }),
+    "automations.update": update,
+  })
+  fireEvent.click(await screen.findByTestId("edit-automation"))
+  fireEvent.change(await screen.findByLabelText("Check every (minutes)"), {
+    target: { value: "15" },
+  })
+  fireEvent.click(screen.getByTestId("create-automation-submit"))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "a1",
+        trigger: expect.objectContaining({ intervalMinutes: 15, action: "notification" }),
+      }),
+    ),
+  )
+})
+
+test("uses the default agent even when the project loads first", async () => {
+  let resolveAgents: (value: unknown) => void = () => {}
+  const delayed = new Promise((resolve) => {
+    resolveAgents = resolve
+  })
+  const create = vi.fn(() => ({ ok: true }))
+  renderView({
+    ...baseHandlers,
+    "agents.list": () => delayed,
+    "automations.list": () => [],
+    "automations.create": create,
+    "automations.previewSchedule": () => ({ valid: true, summary: "Daily", upcoming: [] }),
+  })
+  fireEvent.click(await screen.findByTestId("empty-create"))
+  fireEvent.change(screen.getByTestId("automation-name-input"), { target: { value: "Daily" } })
+  resolveAgents([{ id: "claude-code", label: "Claude Code" }])
+  await screen.findByRole("option", { name: "Claude Code" })
+  fireEvent.click(screen.getByTestId("create-automation-submit"))
+  await waitFor(() =>
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ agentId: "claude-code" })),
+  )
+})
