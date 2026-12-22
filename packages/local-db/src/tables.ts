@@ -1411,3 +1411,22 @@ export const routineJobs = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.projectId, t.jobKey] })],
 )
+
+/** Only routines configured in the trigger editor have a row. */
+export const routineTriggers = sqliteTable("routine_triggers", {
+  id: text("id")
+    .primaryKey()
+    .references(() => automations.id, { onDelete: "cascade" }),
+  config: text("config").notNull(),
+  state: text("state").notNull(),
+})
+export const routinePermissions = sqliteTable("routine_permissions", {
+  source: text("source").primaryKey(),
+  allowed: integer("allowed", { mode: "boolean" }).notNull(),
+})
+export const routineCollections = sqliteTable("routine_collections", {
+  projectId: text("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  keys: text("keys", { mode: "json" }).$type<string[]>().notNull(),
+})

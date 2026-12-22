@@ -22,8 +22,16 @@ import {
   okSchema,
   schedulePreviewSchema,
 } from "../../../shared/clientApi"
-import { dispatchAutomation } from "../../automations/dispatch"
+import { type Trigger, triggerSchema } from "../../../shared/triggers"
+import {
+  assertReviewed,
+  configure,
+  fireRoutine,
+  initialize,
+  readTrigger,
+} from "../../automations/triggers"
 import { publicProcedure, router } from "../trpc"
+import { triggerProcedures } from "./triggerProcedures"
 
 /**
  * Automations router: CRUD over the
@@ -43,6 +51,7 @@ import { publicProcedure, router } from "../trpc"
 // ---------------------------------------------------------------------------
 
 export interface AutomationListItem {
+  trigger?: Trigger | null
   id: string
   name: string
   agentId: string
@@ -62,15 +71,18 @@ export interface AutomationDetail extends AutomationListItem {
   startAt: number
 }
 
-function toListItem(row: Automation): AutomationListItem {
+function toListItem(db: PiLabDatabase, row: Automation): AutomationListItem {
+  const trigger = readTrigger(db, row.id)
   return {
+    trigger,
     id: row.id,
     name: row.name,
     agentId: row.agentId,
     executionMode: row.executionMode,
     projectId: row.projectId,
     recurrenceRule: row.recurrenceRule,
-    scheduleSummary: describeSchedule(row.recurrenceRule),
+    scheduleSummary:
+      trigger && trigger.source !== "time" ? trigger.source : describeSchedule(row.recurrenceRule),
     timezone: row.timezone,
     enabled: row.enabled,
     nextRunAt: row.nextRunAt,
@@ -79,8 +91,8 @@ function toListItem(row: Automation): AutomationListItem {
   }
 }
 
-function toDetail(row: Automation): AutomationDetail {
-  return { ...toListItem(row), prompt: row.prompt, startAt: row.startAt }
+function toDetail(db: PiLabDatabase, row: Automation): AutomationDetail {
+  return { ...toListItem(db, row), prompt: row.prompt, startAt: row.startAt }
 }
 
 // ---------------------------------------------------------------------------
@@ -125,6 +137,7 @@ function computeNextRunAt(
 const idInput = z.object({ id: z.string().min(1) })
 
 const createInput = z.object({
+  trigger: triggerSchema.nullable().optional(),
   projectId: z.string().min(1),
   agentId: z.string().min(1),
   executionMode: z.enum(["interactive", "noninteractive"]).default("interactive"),
@@ -138,6 +151,7 @@ const createInput = z.object({
 })
 
 const updateInput = z.object({
+  trigger: triggerSchema.nullable().optional(),
   id: z.string().min(1),
   name: z.string().min(1).optional(),
   agentId: z.string().min(1).optional(),
@@ -156,18 +170,26 @@ const previewInput = z.object({
 })
 
 export const automationsRouter = router({
+  ...triggerProcedures,
   /** All automations, newest first, with their cadence summary. */
   list: publicProcedure
     .output(z.array(automationListItemSchema))
     .query(({ ctx }): AutomationListItem[] =>
-      ctx.db.select().from(automations).orderBy(desc(automations.createdAt)).all().map(toListItem),
+      ctx.db
+        .select()
+        .from(automations)
+        .orderBy(desc(automations.createdAt))
+        .all()
+        .map((row) => toListItem(ctx.db, row)),
     ),
 
   /** One automation's full detail (incl. its current prompt + anchor). */
   get: publicProcedure
     .input(idInput)
     .output(automationDetailSchema)
-    .query(({ ctx, input }): AutomationDetail => toDetail(readAutomation(ctx.db, input.id))),
+    .query(
+      ({ ctx, input }): AutomationDetail => toDetail(ctx.db, readAutomation(ctx.db, input.id)),
+    ),
 
   /**
    * Create an automation: validate the RRULE, compute the initial `nextRunAt`
@@ -176,7 +198,7 @@ export const automationsRouter = router({
   create: publicProcedure
     .input(createInput)
     .output(automationDetailSchema)
-    .mutation(({ ctx, input }): AutomationDetail => {
+    .mutation(async ({ ctx, input }): Promise<AutomationDetail> => {
       if (!isValidRrule(input.recurrenceRule)) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid recurrence rule" })
       }
@@ -188,9 +210,10 @@ export const automationsRouter = router({
       const now = Date.now()
       const startAt = input.startAt ?? now
       const enabled = input.enabled ?? true
-      const nextRunAt = enabled
-        ? computeNextRunAt(input.recurrenceRule, startAt, input.timezone, now)
-        : null
+      const nextRunAt =
+        enabled && (!input.trigger || input.trigger.source === "time")
+          ? computeNextRunAt(input.recurrenceRule, startAt, input.timezone, now)
+          : null
 
       const inserted = ctx.db
         .insert(automations)
@@ -209,8 +232,10 @@ export const automationsRouter = router({
         .returning()
         .get()
 
+      if (input.trigger) configure(ctx.db, inserted.id, input.trigger)
       snapshotPrompt(ctx.db, inserted.id, inserted.prompt, "edit")
-      return toDetail(inserted)
+      await initialize(ctx, inserted)
+      return toDetail(ctx.db, inserted)
     }),
 
   /**
@@ -221,7 +246,7 @@ export const automationsRouter = router({
   update: publicProcedure
     .input(updateInput)
     .output(automationDetailSchema)
-    .mutation(({ ctx, input }): AutomationDetail => {
+    .mutation(async ({ ctx, input }): Promise<AutomationDetail> => {
       const current = readAutomation(ctx.db, input.id)
 
       const recurrenceRule = input.recurrenceRule?.trim() ?? current.recurrenceRule
@@ -231,7 +256,14 @@ export const automationsRouter = router({
       const startAt = input.startAt ?? current.startAt
       const timezone = input.timezone ?? current.timezone
 
+      const previous = readTrigger(ctx.db, input.id)
+      const trigger = input.trigger === undefined ? previous : input.trigger
+      if (previous) assertReviewed(ctx.db, input.id)
+      const changed =
+        JSON.stringify(previous) !== JSON.stringify(trigger) ||
+        (input.projectId !== undefined && input.projectId !== current.projectId)
       const recurrenceChanged =
+        changed ||
         recurrenceRule !== current.recurrenceRule ||
         startAt !== current.startAt ||
         timezone !== current.timezone
@@ -239,9 +271,11 @@ export const automationsRouter = router({
       const promptChanged = input.prompt !== undefined && input.prompt !== current.prompt
 
       const nextRunAt =
-        recurrenceChanged && current.enabled
-          ? computeNextRunAt(recurrenceRule, startAt, timezone, Date.now())
-          : current.nextRunAt
+        trigger && trigger.source !== "time"
+          ? null
+          : recurrenceChanged && current.enabled
+            ? computeNextRunAt(recurrenceRule, startAt, timezone, Date.now())
+            : current.nextRunAt
 
       const updated = ctx.db
         .update(automations)
@@ -261,8 +295,12 @@ export const automationsRouter = router({
         .returning()
         .get()
 
+      if (changed) {
+        configure(ctx.db, input.id, trigger)
+        await initialize(ctx, updated)
+      }
       if (promptChanged) snapshotPrompt(ctx.db, input.id, updated.prompt, "edit")
-      return toDetail(updated)
+      return toDetail(ctx.db, updated)
     }),
 
   /**
@@ -272,18 +310,21 @@ export const automationsRouter = router({
   setEnabled: publicProcedure
     .input(z.object({ id: z.string().min(1), enabled: z.boolean() }))
     .output(automationDetailSchema)
-    .mutation(({ ctx, input }): AutomationDetail => {
+    .mutation(async ({ ctx, input }): Promise<AutomationDetail> => {
       const current = readAutomation(ctx.db, input.id)
-      const nextRunAt = input.enabled
-        ? computeNextRunAt(current.recurrenceRule, current.startAt, current.timezone, Date.now())
-        : null
+      const trigger = readTrigger(ctx.db, input.id)
+      const nextRunAt =
+        input.enabled && (!trigger || trigger.source === "time")
+          ? computeNextRunAt(current.recurrenceRule, current.startAt, current.timezone, Date.now())
+          : null
       const updated = ctx.db
         .update(automations)
         .set({ enabled: input.enabled, nextRunAt, updatedAt: Date.now() })
         .where(eq(automations.id, input.id))
         .returning()
         .get()
-      return toDetail(updated)
+      if (input.enabled && !current.enabled) await initialize(ctx, updated)
+      return toDetail(ctx.db, updated)
     }),
 
   /** Delete an automation (runs + prompt versions cascade via the schema FK). */
@@ -306,7 +347,7 @@ export const automationsRouter = router({
     .output(automationRunNowSchema)
     .mutation(async ({ ctx, input }): Promise<{ runId: string | null }> => {
       const automation = readAutomation(ctx.db, input.id)
-      const run = await dispatchAutomation(ctx, { automation, scheduledFor: Date.now() })
+      const run = await fireRoutine(ctx, { automation, scheduledFor: Date.now() }, true)
       return { runId: run?.id ?? null }
     }),
 
