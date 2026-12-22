@@ -107,6 +107,8 @@ export interface EditorSettings {
    * cards in the chat (default) or in a bar above the input box.
    */
   chatPromptStyle: ChatPromptStyle
+  /** Keep a local copy of terminal agent chats on the server. */
+  saveAgentChats: boolean
   /** LaTeX compiler used for every project; "auto" uses system LaTeX when found, else bundled Tectonic. */
   latexProvider: LatexProvider
   /**
@@ -261,6 +263,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   customEditorThemes: [],
   pythonRunDestination: "central",
   chatPromptStyle: "cards",
+  saveAgentChats: true,
   latexProvider: "auto",
   latexOutputDir: "build",
   showHiddenFiles: true,

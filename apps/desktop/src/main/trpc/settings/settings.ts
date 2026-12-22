@@ -100,6 +100,7 @@ const projectIds = z
 
 const editorPatch = z.object({
   autosave: z.boolean().optional(),
+  saveAgentChats: z.boolean().optional(),
   vim: z.boolean().optional(),
   diagnosticsEnabled: z.boolean().optional(),
   typeChecker: z.enum(["ty", "pyrefly"]).optional(),
@@ -490,6 +491,11 @@ export function writeProjectTemplateSettings(
 }
 
 export const settingsRouter = router({
+  /** The recorder can stop while the user is working outside Settings. */
+  chatSavingFailed: publicProcedure.query(
+    ({ ctx }) => ctx.server?.runtime.chatSavingFailed() ?? false,
+  ),
+
   /** The current settings row, or schema defaults when none has been persisted. */
   get: publicProcedure.query(({ ctx }): Settings & { agents: AgentSettings } => ({
     ...getSettingsOrDefaults(ctx.db),

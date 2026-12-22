@@ -1,4 +1,7 @@
 {
+  "Save a local copy of agent chats": "Guardar una copia local de los chats de agentes",
+  "Chats are saved on this machine only, not synced anywhere": "Los chats se guardan solo en este equipo y no se sincronizan",
+  "PI Lab stopped saving chats because it could not open or write to chats.db. Agents can keep running.": "PI Lab dejó de guardar chats porque no pudo abrir chats.db o escribir en él. Los agentes pueden seguir funcionando.",
   "Who approves agent work": "Quién aprueba el trabajo del agente",
   "When an agent started on a task ends its turn as Done, the task waits for this review. With no one, the task stays as it is.": "Cuando un agente iniciado en una tarea termina su turno como Hecho, la tarea espera esta revisión. Si nadie aprueba, la tarea queda como está.",
   "Choose who approves an agent's work on a task before the task is done, and what a review shows.": "Elige quién aprueba el trabajo de un agente en una tarea antes de dar la tarea por hecha, y qué muestra una revisión.",

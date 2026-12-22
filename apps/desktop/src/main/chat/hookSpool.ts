@@ -103,6 +103,11 @@ export class HookSpool {
     return null
   }
 
+  /** Only a session with a pending hook folder needs a final read. */
+  has(sessionId: string): boolean {
+    return this.#keyOf(sessionId) !== null
+  }
+
   /** Remove the folder of a session that ended. */
   forget(sessionId: string): void {
     for (const [key, id] of this.#sessions) {

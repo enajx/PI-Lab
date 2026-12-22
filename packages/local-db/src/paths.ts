@@ -25,3 +25,13 @@ export function resolveDbPath(): string {
 export function resolveMigrationsDir(): string {
   return join(import.meta.dirname, "..", "drizzle")
 }
+
+/** Saved chats live next to local.db on this server. */
+export function resolveChatDbPath(): string {
+  return join(resolveDataDir(), "chats.db")
+}
+
+/** Source path for the independent chat migration journal. */
+export function resolveChatMigrationsDir(): string {
+  return join(import.meta.dirname, "..", "drizzle-chats")
+}

@@ -24,7 +24,13 @@ const PUBLIC_RELEASE_PUBLISH_MODE = "never"
 
 const RELEASE_ROOT = join(__dirname, "..", "release")
 const REPO_ROOT = join(__dirname, "..", "..", "..")
-const MIGRATIONS_DIR = join(REPO_ROOT, "packages", "local-db", "drizzle")
+/** @param {string} folder */
+function migrationHistory(folder) {
+  return readMigrationFiles({
+    migrationsFolder: join(REPO_ROOT, "packages", "local-db", folder),
+  }).map(({ hash, folderMillis }) => ({ hash, createdAt: folderMillis }))
+}
+
 const LATEST_DMG_URL = "https://github.com/enajx/PI-Lab/releases/latest/download/PI-Lab-arm64.dmg"
 
 /**
@@ -64,10 +70,11 @@ function writeCompatibilityMetadata(root, channel) {
   if (!Number.isSafeInteger(format.version) || format.version < 1) {
     throw new Error("Invalid public release data format version")
   }
-  const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_DIR }).map(
-    ({ hash, folderMillis }) => ({ hash, createdAt: folderMillis }),
-  )
-  const compatibility = { formatVersion: format.version, migrations }
+  const compatibility = {
+    formatVersion: format.version,
+    migrations: migrationHistory("drizzle"),
+    chatMigrations: migrationHistory("drizzle-chats"),
+  }
   writeFileSync(source, `${feed.trimEnd()}\npiLabCompatibility: ${JSON.stringify(compatibility)}\n`)
 }
 

@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { runMigrations } from "@pi-lab/local-db"
+import { runChatMigrations, runMigrations } from "@pi-lab/local-db"
 import { expect, test } from "vitest"
-import { copyRuntimeMigrations } from "./copy-migrations"
+import { copyAllRuntimeMigrations, copyRuntimeMigrations } from "./copy-migrations"
 
 test("copies runnable migration history and removes stale build snapshots without changing source", () => {
   const root = mkdtempSync(join(tmpdir(), "pi-lab-migration-copy-"))
@@ -27,6 +27,20 @@ test("copies runnable migration history and removes stale build snapshots withou
     expect(result.appliedCount).toBe(entries.length)
     result.sqlite.close()
     expect(readdirSync(join(from, "meta"))).toEqual(sourceSnapshots)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("ships runnable local and chat journals side by side", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-lab-migration-copy-"))
+  try {
+    copyAllRuntimeMigrations(resolve("packages/local-db"), root)
+    const local = runMigrations(join(root, "local.db"), join(root, "drizzle"))
+    local.sqlite.close()
+    const chat = runChatMigrations(join(root, "chats.db"), join(root, "drizzle-chats"), null)
+    chat.sqlite.close()
+    expect(chat.history.length).toBeGreaterThan(0)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

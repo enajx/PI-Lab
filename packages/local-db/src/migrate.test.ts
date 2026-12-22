@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -15,10 +16,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   MigrationFailure,
   preMigrationCopyPath,
+  runChatMigrations,
   runMigrations,
   runMigrationsWithCopy,
 } from "./migrate"
-import { resolveMigrationsDir } from "./paths"
+import { resolveChatMigrationsDir, resolveMigrationsDir } from "./paths"
 import { getSettingsOrDefaults } from "./settings"
 import { DEFAULT_CAFFEINE_SETTINGS, DEFAULT_NOTIFICATION_SETTINGS, settings } from "./tables"
 
@@ -616,4 +618,42 @@ describe("0036 settings editor default", () => {
       upgraded.sqlite.close()
     }
   })
+})
+
+it("keeps chat data private, independent of local.db and protected by its own journal", () => {
+  const path = join(dataDir, "chats.db")
+  const folder = resolveChatMigrationsDir()
+  const first = runChatMigrations(path, folder, "test")
+  first.sqlite.close()
+  expect(statSync(path).mode & 0o777).toBe(0o600)
+  expect(tableNames(path)).toEqual(
+    new Set([
+      "chats",
+      "chat_items",
+      "chat_sessions",
+      "deleted_chats",
+      "chat_meta",
+      "__drizzle_migrations",
+    ]),
+  )
+  chmodSync(path, 0o644)
+  const next = runChatMigrations(path, folder, "test")
+  expect(next.history).toEqual(first.history)
+  expect(statSync(path).mode & 0o777).toBe(0o600)
+  next.sqlite.exec("UPDATE __drizzle_migrations SET hash='unknown'")
+  next.sqlite.close()
+  expect(() => runChatMigrations(path, folder, "test")).toThrow(/journal/)
+  const backup = readdirSync(dataDir).find((name) => name.startsWith("chats.db.backup-"))
+  expect(statSync(join(dataDir, backup ?? "")).mode & 0o777).toBe(0o600)
+})
+
+it("refuses to override unreadable or unwritable chat data", () => {
+  const path = join(dataDir, "chats.db")
+  const folder = resolveChatMigrationsDir()
+  runChatMigrations(path, folder, null).sqlite.close()
+  for (const mode of [0o200, 0o400]) {
+    chmodSync(path, mode)
+    expect(() => runChatMigrations(path, folder, null)).toThrow(MigrationFailure)
+    expect(statSync(path).mode & 0o777).toBe(mode)
+  }
 })

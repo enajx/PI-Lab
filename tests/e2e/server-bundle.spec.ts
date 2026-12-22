@@ -93,6 +93,7 @@ test("the unpacked server bundle runs the server with its own Node, no Electron"
     PI_LAB_DATA_DIR: dataDir,
   }
   server = await startHeadlessServer(launcher, ["serve"], env, dataDir)
+  expect(statSync(join(dataDir, "chats.db")).mode & 0o777).toBe(0o600)
   const client = connectServer(dataDir)
   const hello = await client.client.server.hello.query()
   expect(hello.version).toBe(VERSION)

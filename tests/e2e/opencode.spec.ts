@@ -14,6 +14,7 @@ import {
   type Page,
   test,
 } from "./fixtures/playwright"
+import { savedItems } from "./fixtures/savedChat"
 import { connectServer } from "./fixtures/serverClient"
 
 const execFileAsync = promisify(execFile)
@@ -151,6 +152,9 @@ test("OpenCode: install help, provider and model from the setup wizard, a sessio
     const chat = window.getByTestId("chat-view")
     await send(window, "hello")
     await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Hello from the stand-in")
+    await expect
+      .poll(() => savedItems(dataDir).map((row) => row.text))
+      .toContain("Hello from the stand-in")
     await expect(chat.getByTestId("chat-user").last()).toHaveText("hello")
     await expect(chat.getByTestId("chat-state")).toHaveText("Done")
     const work = chat.getByTestId("chat-work").last()

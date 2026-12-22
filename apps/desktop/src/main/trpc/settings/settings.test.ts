@@ -67,6 +67,7 @@ describe("settings.get", () => {
       customEditorThemes: [],
       pythonRunDestination: "central",
       chatPromptStyle: "cards",
+      saveAgentChats: true,
       latexProvider: "auto",
       latexOutputDir: "build",
       showHiddenFiles: true,
@@ -249,6 +250,7 @@ describe("settings.updateEditor", () => {
       customEditorThemes: [],
       pythonRunDestination: "central",
       chatPromptStyle: "cards",
+      saveAgentChats: true,
       latexProvider: "auto",
       latexOutputDir: "build",
       showHiddenFiles: true,
@@ -364,6 +366,7 @@ describe("settings.updateEditor", () => {
       customEditorThemes: [],
       pythonRunDestination: "central",
       chatPromptStyle: "cards",
+      saveAgentChats: true,
       latexProvider: "auto",
       latexOutputDir: "build",
       showHiddenFiles: true,
@@ -424,6 +427,14 @@ describe("settings.updateEditor", () => {
     })
     expect(JSON.stringify((await harness.caller.settings.get()).editor)).not.toContain("sourcePath")
   })
+  it("saves agent chats by default and keeps the switch off across other changes", async () => {
+    const api = harness.caller.settings
+    expect((await api.get()).editor.saveAgentChats).toBe(true)
+    await api.updateEditor({ saveAgentChats: false })
+    await api.updateEditor({ chatPromptStyle: "bar" })
+    expect((await api.get()).editor.saveAgentChats).toBe(false)
+  })
+
   it("keeps where chat views show prompts on the server, cards by default", async () => {
     expect((await harness.caller.settings.get()).editor.chatPromptStyle).toBe("cards")
     await harness.caller.settings.updateEditor({ chatPromptStyle: "bar" })

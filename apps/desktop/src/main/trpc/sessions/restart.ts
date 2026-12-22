@@ -249,7 +249,6 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
         cols: 80,
         rows: 24,
       })
-      if (hooks) ctx.chat?.launched(hooks.key, session.id)
       recordLaunch(ctx.db, session.id, {
         launchChoices: row.launchChoices,
         conversationId: conversation?.id ?? null,
@@ -265,6 +264,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
           row.taskBaseCommit,
         )
       }
+      if (hooks) ctx.chat?.launched(hooks.key, session.id)
       return { client, sessionId: session.id }
     },
   })

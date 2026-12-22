@@ -411,6 +411,7 @@ export const publicUpdateChannelSchema = z.enum(["stable", "beta"])
 
 /** The data format of the server's database, for the desktop updater. */
 export const dataCompatibilitySchema = z.strictObject({
+  chatMigrations: z.array(z.strictObject({ hash: z.string(), createdAt: z.number() })).optional(),
   formatVersion: z.number().int(),
   migrations: z.array(z.strictObject({ hash: z.string(), createdAt: z.number() })),
 })

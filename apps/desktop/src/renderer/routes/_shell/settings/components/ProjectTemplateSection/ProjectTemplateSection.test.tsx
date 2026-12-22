@@ -55,6 +55,7 @@ const DEFAULT_SETTINGS: EditorSettings = {
   customEditorThemes: [],
   pythonRunDestination: "central",
   chatPromptStyle: "cards",
+  saveAgentChats: true,
   latexProvider: "bundled",
   latexOutputDir: "build",
   showHiddenFiles: true,

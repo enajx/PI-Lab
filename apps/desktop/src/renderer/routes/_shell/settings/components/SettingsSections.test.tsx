@@ -495,6 +495,27 @@ describe("Settings sections", () => {
     expect(window.localStorage.getItem("pi-lab.projectView.restoreTabs")).toBe("false")
   })
 
+  test("Agents shows when saving agent chats failed and lets the user turn saving off", async () => {
+    let editor = { saveAgentChats: true }
+    renderSection(<AgentsSection />, {
+      "agents.list": () => [],
+      "settings.get": () => ({ editor }),
+      "settings.chatSavingFailed": () => true,
+      "settings.updateEditor": (input) => {
+        editor = { ...editor, ...(input as typeof editor) }
+        return editor
+      },
+    })
+    expect(
+      await screen.findByText("Chats are saved on this machine only, not synced anywhere"),
+    ).toBeTruthy()
+    expect(await screen.findByText(/PI Lab stopped saving chats/)).toBeTruthy()
+    const toggle = screen.getByTestId("settings-save-agent-chats")
+    expect(toggle.getAttribute("aria-checked")).toBe("true")
+    fireEvent.click(toggle)
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"))
+  })
+
   test("Agents section persists config storage and executable overrides", async () => {
     const updates: unknown[] = []
     renderSection(<AgentsSection />, {
