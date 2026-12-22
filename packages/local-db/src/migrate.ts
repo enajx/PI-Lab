@@ -63,6 +63,9 @@ function openWithSchema<S extends Schema>(dbPath: string, schema: S): OpenDataba
   if (schema === chatSchema) privateFile(dbPath)
   const sqlite = new Database(dbPath)
   try {
+    // WAL writes the first page. Set up incremental shrinking before that on a new chat file.
+    if (schema === chatSchema && sqlite.pragma("page_count", { simple: true }) === 0)
+      sqlite.pragma("auto_vacuum = INCREMENTAL")
     sqlite.pragma("journal_mode = WAL")
     sqlite.pragma("synchronous = NORMAL")
     sqlite.pragma("foreign_keys = ON")
@@ -286,6 +289,15 @@ function migrateDatabase<S extends Schema>(
       migrate(db, { migrationsFolder })
       appliedCount = verifyJournal(sqlite, migrations)
       verifySchema(sqlite, migrations, schema)
+    }
+    // Older chat files need a one-time rebuild to track free pages. Only do this on a
+    // verified database, before the server starts recording chats.
+    if (schema === chatSchema && sqlite.pragma("auto_vacuum", { simple: true }) !== 2) {
+      sqlite.pragma("auto_vacuum = INCREMENTAL")
+      if (sqlite.pragma("auto_vacuum", { simple: true }) === 0) {
+        sqlite.exec("VACUUM")
+        sqlite.pragma("wal_checkpoint(TRUNCATE)")
+      }
     }
     const journal = JSON.parse(
       readFileSync(join(migrationsFolder, "meta", "_journal.json"), "utf8"),

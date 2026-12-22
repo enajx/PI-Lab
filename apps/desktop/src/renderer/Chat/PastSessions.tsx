@@ -301,18 +301,20 @@ export function SavedChatView({
 }
 
 /** Put the prompt above every split pane. Focus Cancel so Enter cannot delete a chat. */
-function ConfirmAction({
+export function ConfirmAction({
   mode,
   title,
   pending,
   onCancel,
   onConfirm,
+  confirmTestId,
 }: {
   mode: Confirmation
   title: string
   pending: boolean
   onCancel: () => void
   onConfirm: () => void
+  confirmTestId?: string
 }) {
   const t = useTranslate()
   const panel = useRef<HTMLElement>(null)
@@ -362,7 +364,7 @@ function ConfirmAction({
           </Button>
           <Button
             variant={mode === "delete" ? "destructive" : "default"}
-            data-testid="past-chat-confirm"
+            data-testid={confirmTestId ?? "past-chat-confirm"}
             disabled={pending}
             onClick={onConfirm}
           >

@@ -153,6 +153,9 @@ export function deleteStoredChat(db: Database.Database, chat: StoredChat): void 
       chat.conversationId,
       Date.now(),
     )
+    // A held SQLite reader can postpone packing. Keep the target even across a restart.
+    db.prepare(`INSERT INTO chat_meta VALUES ('cleanup-pending-bytes',?)
+       ON CONFLICT(key) DO UPDATE SET value=value+excluded.value`).run(chat.savedSize)
     db.prepare("DELETE FROM chats WHERE id=?").run(chat.chatId)
   })()
 }

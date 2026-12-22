@@ -109,6 +109,10 @@ export interface EditorSettings {
   chatPromptStyle: ChatPromptStyle
   /** Keep a local copy of terminal agent chats on the server. */
   saveAgentChats: boolean
+  /** Apply the tool output limit when a new chat is first saved. */
+  limitChatToolOutput: boolean
+  /** Inactivity period for manual chat clean up on this server. */
+  chatCleanupPeriod: "week" | "month" | "quarter" | "half-year" | "year"
   /** Allow new agents to search this server's saved chats. */
   agentChatSearchEnabled: boolean
   /** Which projects on this machine an agent may search. */
@@ -268,6 +272,8 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   pythonRunDestination: "central",
   chatPromptStyle: "cards",
   saveAgentChats: true,
+  limitChatToolOutput: false,
+  chatCleanupPeriod: "month",
   agentChatSearchEnabled: false,
   agentChatSearchScope: "project",
   latexProvider: "auto",

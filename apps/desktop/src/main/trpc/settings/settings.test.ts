@@ -69,6 +69,8 @@ describe("settings.get", () => {
       pythonRunDestination: "central",
       chatPromptStyle: "cards",
       saveAgentChats: true,
+      limitChatToolOutput: false,
+      chatCleanupPeriod: "month",
       agentChatSearchEnabled: false,
       agentChatSearchScope: "project",
       latexProvider: "auto",
@@ -254,6 +256,8 @@ describe("settings.updateEditor", () => {
       pythonRunDestination: "central",
       chatPromptStyle: "cards",
       saveAgentChats: true,
+      limitChatToolOutput: false,
+      chatCleanupPeriod: "month",
       agentChatSearchEnabled: false,
       agentChatSearchScope: "project",
       latexProvider: "auto",
@@ -372,6 +376,8 @@ describe("settings.updateEditor", () => {
       pythonRunDestination: "central",
       chatPromptStyle: "cards",
       saveAgentChats: true,
+      limitChatToolOutput: false,
+      chatCleanupPeriod: "month",
       agentChatSearchEnabled: false,
       agentChatSearchScope: "project",
       latexProvider: "auto",
@@ -470,6 +476,21 @@ describe("settings.updateEditor", () => {
     await expect(
       harness.caller.settings.updateEditor({ agentChatSearchScope: "machine" as never }),
     ).rejects.toThrow()
+  })
+
+  it("limits tool output only by choice and keeps the clean up period on this server", async () => {
+    const api = harness.caller.settings
+    expect((await api.get()).editor).toMatchObject({
+      limitChatToolOutput: false,
+      chatCleanupPeriod: "month",
+    })
+    await api.updateEditor({ limitChatToolOutput: true, chatCleanupPeriod: "year" })
+    await api.updateEditor({ saveAgentChats: false })
+    await expect(api.updateEditor({ chatCleanupPeriod: "today" as never })).rejects.toThrow()
+    expect((await api.get()).editor).toMatchObject({
+      limitChatToolOutput: true,
+      chatCleanupPeriod: "year",
+    })
   })
 
   it("saves agent chats by default and keeps the switch off across other changes", async () => {

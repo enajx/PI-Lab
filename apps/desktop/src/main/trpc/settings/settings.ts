@@ -29,6 +29,7 @@ import { AGENT_EFFORT_LEVELS, getProviderPreset } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
+import { chatCleanupPeriodSchema } from "../../../shared/clientApi"
 import {
   excludeDefaultOutputs,
   outputDirOrBadRequest,
@@ -101,6 +102,8 @@ const projectIds = z
 const editorPatch = z.object({
   autosave: z.boolean().optional(),
   saveAgentChats: z.boolean().optional(),
+  limitChatToolOutput: z.boolean().optional(),
+  chatCleanupPeriod: chatCleanupPeriodSchema.optional(),
   agentChatSearchEnabled: z.boolean().optional(),
   agentChatSearchScope: z.enum(["project", "all"]).optional(),
   vim: z.boolean().optional(),

@@ -1260,3 +1260,53 @@ test("Search chats scopes results, opens a hit on a second server and names a di
   await expect(hits.filter({ hasText: "Archive" })).toHaveCount(0)
   await expect(page.locator('[data-testid="chat-search-error"]:visible')).toHaveCount(0)
 })
+
+test("Chat storage cleans only the machine selected in Settings", async () => {
+  test.setTimeout(120_000)
+  if (!sshd) throw Error("Missing test sshd")
+  const here = join(rootDir, "Observatory")
+  const there = join(rootDir, "Archive")
+  await gitRepo(here, "notes.md")
+  await gitRepo(there, "notes.md")
+  const page = await launch({ PI_LAB_TEST_OPEN_PROJECT: here })
+  const local = connectServer(localData)
+  const remote = connectServer(remoteData)
+  try {
+    const storage = createRequire(join(DESKTOP_DIR, "package.json"))("better-sqlite3")
+    for (const [connection, folder, dir] of [
+      [local, here, localData],
+      [remote, there, remoteData],
+    ] as const) {
+      const project = await connection.client.projects.open.mutate({ path: folder })
+      await saveSearchChat(dir, project.id, "Measure cloud cover")
+      const db = new storage(join(dir, "chats.db"))
+      db.prepare("UPDATE chats SET last_activity=1").run()
+      db.close()
+    }
+    await addMachine(page, sshd.host, "Lab server")
+    await page.getByTestId("settings-nav-agents").click()
+    const machine = page.getByTestId("settings-chat-machine")
+    const cleanup = page.getByTestId("settings-chat-cleanup")
+    const toggle = page.getByTestId("settings-limit-chat-output")
+    const chats = page.getByTestId("settings-chat-storage")
+    await expect(machine).toHaveValue("local")
+    await expect(chats).toContainText("This Mac")
+    await machine.selectOption({ label: "Lab server" })
+    await expect(chats).toContainText("Lab server")
+    await toggle.click()
+    await expect(toggle).toHaveAttribute("aria-checked", "true")
+    await cleanup.click()
+    await expect(cleanup).toBeDisabled()
+    await expect.poll(async () => (await remote.client.chat.storage.query()).eligibleCount).toBe(0)
+    expect((await local.client.chat.storage.query()).eligibleCount).toBe(1)
+    await machine.selectOption("local")
+    await expect(toggle).toHaveAttribute("aria-checked", "false")
+    await expect(cleanup).toBeEnabled()
+    await cleanup.click()
+    await expect.poll(async () => (await local.client.chat.storage.query()).eligibleCount).toBe(0)
+    expect((await remote.client.settings.get.query()).editor.limitChatToolOutput).toBe(true)
+  } finally {
+    local.close()
+    remote.close()
+  }
+})

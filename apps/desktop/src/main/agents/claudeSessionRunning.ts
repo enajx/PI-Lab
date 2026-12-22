@@ -11,10 +11,7 @@ const listActive = createSetupProbe(execFile, 2500)
  * may have no active-session list. In that case the dialog's warning applies.
  * Never send the names or folders of other sessions to the client.
  */
-export async function claudeSessionRunning(
-  ctx: AppContext,
-  conversationId: string,
-): Promise<boolean | null> {
+export async function activeClaudeSessions(ctx: AppContext): Promise<Set<string> | null> {
   const id = "claude-code"
   const override = getAgentSettingsOrDefaults(ctx.db).executableOverrides[id]?.trim()
   const candidate = override || getAgent(id, ctx.agentCatalog)?.command
@@ -30,6 +27,17 @@ export async function claudeSessionRunning(
     .then((text) => JSON.parse(text))
     .catch(() => null)
   if (!Array.isArray(sessions)) return null
-  if (sessions.some((row) => row?.sessionId === conversationId)) return true
-  return sessions.every((row) => typeof row?.sessionId === "string") ? false : null
+  return new Set(
+    sessions.flatMap((row) =>
+      typeof row?.sessionId === "string" ? [row.sessionId as string] : [],
+    ),
+  )
+}
+
+/** Continue checks one conversation, while clean up asks the CLI once for the whole batch. */
+export async function claudeSessionRunning(
+  ctx: AppContext,
+  conversationId: string,
+): Promise<boolean | null> {
+  return (await activeClaudeSessions(ctx))?.has(conversationId) ?? null
 }

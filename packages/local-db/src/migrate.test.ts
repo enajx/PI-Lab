@@ -658,6 +658,37 @@ it("backfills chat search for older messages and compressed commands without ind
   }
 })
 
+it("lets an existing chat database shrink without losing messages or their search hits", () => {
+  const path = join(dataDir, "chats.db")
+  const folder = resolveChatMigrationsDir()
+  const old = runChatMigrations(path, folder, null).sqlite
+  old.exec(`PRAGMA auto_vacuum=NONE; VACUUM;
+    INSERT INTO chats(id,agent_id,conversation_id,project_path,source,title,created_at,last_activity)
+    VALUES('chat','codex','session','/demo','pi-lab','Older conversation',1,3);
+    INSERT INTO chat_items(rowid,chat_id,id,position,kind,at,text) VALUES
+    (7,'chat','question',0,'user',1,'messageprobe'),
+    (19,'chat','reply',1,'assistant',2,'answerprobe')`)
+  old.close()
+
+  const { sqlite } = runChatMigrations(path, folder, "cleanup")
+  try {
+    expect(sqlite.pragma("auto_vacuum", { simple: true })).toBe(2)
+    expect(readdirSync(dataDir).filter((name) => name.startsWith("chats.db."))).toEqual([])
+    expect(
+      sqlite
+        .prepare(`SELECT i.id, i.text FROM chat_search s JOIN chat_items i ON i.rowid=s.rowid
+        WHERE chat_search MATCH 'messageprobe OR answerprobe' ORDER BY i.position`)
+        .all(),
+    ).toEqual([
+      { id: "question", text: "messageprobe" },
+      { id: "reply", text: "answerprobe" },
+    ])
+    sqlite.exec("INSERT INTO chat_search(chat_search,rank) VALUES('integrity-check',1)")
+  } finally {
+    sqlite.close()
+  }
+})
+
 it("keeps chat data private, independent of local.db and protected by its own journal", () => {
   const path = join(dataDir, "chats.db")
   const folder = resolveChatMigrationsDir()
@@ -686,9 +717,14 @@ it("keeps chat data private, independent of local.db and protected by its own jo
   const next = runChatMigrations(path, folder, "test")
   expect(next.history).toEqual(first.history)
   expect(statSync(path).mode & 0o777).toBe(0o600)
-  next.sqlite.exec("UPDATE __drizzle_migrations SET hash='unknown'")
+  next.sqlite.exec(
+    "PRAGMA auto_vacuum=NONE; VACUUM; UPDATE __drizzle_migrations SET hash='unknown'",
+  )
   next.sqlite.close()
   expect(() => runChatMigrations(path, folder, "test")).toThrow(/journal/)
+  const rejected = new Database(path, { readonly: true })
+  expect(rejected.pragma("auto_vacuum", { simple: true })).toBe(0)
+  rejected.close()
   const backup = readdirSync(dataDir).find((name) => name.startsWith("chats.db.backup-"))
   expect(statSync(join(dataDir, backup ?? "")).mode & 0o777).toBe(0o600)
 })

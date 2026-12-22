@@ -117,6 +117,8 @@ const DEFAULT_SETTINGS: EditorSettings = {
   saveAgentChats: true,
   agentChatSearchEnabled: false,
   agentChatSearchScope: "project",
+  limitChatToolOutput: false,
+  chatCleanupPeriod: "month",
   latexProvider: "bundled",
   latexOutputDir: "build",
   showHiddenFiles: true,

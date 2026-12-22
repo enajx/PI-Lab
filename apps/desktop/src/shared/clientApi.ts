@@ -226,6 +226,23 @@ export const pastSessionSchema = z.strictObject({
 })
 export type PastSession = z.infer<typeof pastSessionSchema>
 
+/** Settings and the monthly clean up offer describe one server's copy. */
+export const chatCleanupPeriodSchema = z.enum(["week", "month", "quarter", "half-year", "year"])
+export const chatStorageSchema = z.strictObject({
+  bytes: z.number(),
+  eligibleBytes: z.number(),
+  eligibleCount: z.number(),
+  removedCount: z.number(),
+  reclaimPending: z.boolean(),
+  period: chatCleanupPeriodSchema,
+})
+export type ChatStorage = z.infer<typeof chatStorageSchema>
+
+export const removedChatSchema = pastSessionSchema
+  .omit({ projectId: true, agentId: true })
+  .extend({ folder: z.string() })
+export type RemovedChat = z.infer<typeof removedChatSchema>
+
 /** A message or command in a saved chat. The item id also identifies a step inside a work group. */
 export const chatSearchHitSchema = z.strictObject({
   chatId: z.string(),
@@ -331,6 +348,7 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  * - `chat-view`: `chat.view`, `chat.send` (a chat view of a terminal agent session).
  * - `past-sessions`: list, read, continue and delete the server's saved chats.
  * - `agent-chat-search`: optional, per-launch tools for an agent to read saved chats.
+ * - `chat-cleanup`: manage this machine’s stored chats in Settings.
  * - `chat-links`: open saved chats from the tasks and experiments they worked on.
  * - `chat-handoff`: continue a saved or running chat with a different agent.
  * - `chat-search`: search saved messages and commands in this server's projects.
@@ -350,6 +368,7 @@ export const SERVER_CAPABILITIES = [
   "agent-chat-search",
   "chat-handoff",
   "chat-links",
+  "chat-cleanup",
 ] as const
 
 /**
