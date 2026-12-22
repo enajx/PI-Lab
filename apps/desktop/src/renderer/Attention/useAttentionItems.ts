@@ -43,6 +43,8 @@ export function useAttentionItems(): {
   items: MachineItem[]
   sources: AttentionSource[]
   triage: (item: MachineItem, change: TriageAction) => Promise<void>
+  /** Approve the repo signal command of a `signal` item waiting for approval, on its machine. */
+  approveSignal: (item: MachineItem) => Promise<void>
 } {
   const trpc = useTRPC()
   const localClient = useTRPCClient()
@@ -91,22 +93,45 @@ export function useAttentionItems(): {
   ]
 
   const refetchLocal = local.refetch
-  const triage = useCallback(
-    async (item: MachineItem, change: TriageAction) => {
-      const client = item.machineId === null ? localClient : machineRuntime(item.machineId).client
-      const ref = { key: item.key, projectId: item.projectId, fingerprint: item.fingerprint }
-      if (change.action === "dismiss") await client.attention.dismiss.mutate(ref)
-      else if (change.action === "snooze") {
-        await client.attention.snooze.mutate({ ...ref, until: change.until })
-      } else await client.attention.restore.mutate({ key: item.key })
+  const clientOf = useCallback(
+    (item: MachineItem) =>
+      item.machineId === null ? localClient : machineRuntime(item.machineId).client,
+    [localClient],
+  )
+  const refetchOf = useCallback(
+    async (item: MachineItem) => {
       if (item.machineId === null) await refetchLocal()
       else {
         const index = machines.findIndex((machine) => machine.machineId === item.machineId)
         await remote[index]?.refetch()
       }
     },
-    [localClient, machines, refetchLocal, remote],
+    [machines, refetchLocal, remote],
+  )
+  const triage = useCallback(
+    async (item: MachineItem, change: TriageAction) => {
+      const client = clientOf(item)
+      const ref = { key: item.key, projectId: item.projectId, fingerprint: item.fingerprint }
+      if (change.action === "dismiss") await client.attention.dismiss.mutate(ref)
+      else if (change.action === "snooze") {
+        await client.attention.snooze.mutate({ ...ref, until: change.until })
+      } else await client.attention.restore.mutate({ key: item.key })
+      await refetchOf(item)
+    },
+    [clientOf, refetchOf],
+  )
+  const approveSignal = useCallback(
+    async (item: MachineItem) => {
+      if (!item.signal) return
+      await clientOf(item).attention.signals.approve.mutate({
+        projectId: item.projectId,
+        name: item.signal.name,
+        command: item.signal.command,
+      })
+      await refetchOf(item)
+    },
+    [clientOf, refetchOf],
   )
 
-  return { items, sources, triage }
+  return { items, sources, triage, approveSignal }
 }

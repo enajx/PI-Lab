@@ -61,6 +61,7 @@ import { busyTerminals } from "../main/terminal/busyTerminals"
 import { readDaemonFingerprint } from "../main/terminal/daemonFingerprint"
 import { daemonInstance } from "../main/terminal/daemonInstance"
 import { resolveDaemonEntry, TerminalSupervisor } from "../main/terminal/supervisor"
+import { startDueSignals } from "../main/trpc/attention/signals"
 import {
   type AppContext,
   buildAgentCatalog,
@@ -613,6 +614,7 @@ export class ServerRuntime {
     this.automationScheduler = new AutomationScheduler({
       db: getDb(),
       fire: (args) => dispatchAutomation(this.createAppContext(), args),
+      onTick: () => startDueSignals(this.createAppContext()),
       ...(Number.isFinite(testInterval) && testInterval > 0 ? { intervalMs: testInterval } : {}),
     })
     this.automationScheduler.start()

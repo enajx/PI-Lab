@@ -1235,6 +1235,75 @@ export const attentionTriage = sqliteTable(
 )
 
 // ---------------------------------------------------------------------------
+// Custom signals — the user's scripts that print Action needed items as JSON
+// lines. Global ones live here; per-project ones in the repo's
+// `.pi-lab/config.json` (`signals`), which run only once their exact command is
+// approved for that project (`signalApprovals`). `signalRuns` keeps each
+// signal's last output per project.
+// ---------------------------------------------------------------------------
+
+/** One item a signal script printed, after validation. */
+export interface SignalOutputItem {
+  id: string
+  title: string
+  detail: string | null
+  priority: string | null
+  /** An http(s) URL, or null. */
+  link: string | null
+}
+
+export const customSignals = sqliteTable("custom_signals", {
+  id: primaryId(),
+  /** Shown on its items and part of their keys; unique among global signals. */
+  name: text("name").notNull().unique(),
+  /** Run with `/bin/sh -c` in the project root. */
+  command: text("command").notNull(),
+  intervalMinutes: integer("interval_minutes").notNull(),
+  /** The projects it runs in, or null for all projects. */
+  projectIds: text("project_ids", { mode: "json" }).$type<string[]>(),
+  createdAt: integer("created_at")
+    .notNull()
+    .$defaultFn(() => Date.now()),
+  updatedAt: integer("updated_at")
+    .notNull()
+    .$defaultFn(() => Date.now()),
+})
+
+export const signalApprovals = sqliteTable(
+  "signal_approvals",
+  {
+    id: primaryId(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    /** SHA-256 of the approved command text. */
+    commandHash: text("command_hash").notNull(),
+    approvedAt: integer("approved_at").notNull(),
+  },
+  (t) => [uniqueIndex("ux_signal_approvals_project_hash").on(t.projectId, t.commandHash)],
+)
+
+export const signalRuns = sqliteTable(
+  "signal_runs",
+  {
+    id: primaryId(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    /** Where the signal is defined: here (`global`) or in the repo's config (`repo`). */
+    origin: text("origin", { enum: ["global", "repo"] }).notNull(),
+    name: text("name").notNull(),
+    /** SHA-256 of the command that ran; output of an older command is not shown. */
+    commandHash: text("command_hash").notNull(),
+    ranAt: integer("ran_at").notNull(),
+    items: text("items", { mode: "json" }).notNull().$type<SignalOutputItem[]>(),
+    /** Why the run failed (exit code, timeout, bad line), or null. */
+    error: text("error"),
+  },
+  (t) => [uniqueIndex("ux_signal_runs_signal").on(t.projectId, t.origin, t.name)],
+)
+
+// ---------------------------------------------------------------------------
 // automationPromptVersions — prompt revision history for an automation.
 // ---------------------------------------------------------------------------
 
@@ -1291,6 +1360,7 @@ export const dictationHistory = sqliteTable(
 // ---------------------------------------------------------------------------
 
 export type Project = typeof projects.$inferSelect
+export type CustomSignal = typeof customSignals.$inferSelect
 export type NewProject = typeof projects.$inferInsert
 export type Worktree = typeof worktrees.$inferSelect
 export type NewWorktree = typeof worktrees.$inferInsert
