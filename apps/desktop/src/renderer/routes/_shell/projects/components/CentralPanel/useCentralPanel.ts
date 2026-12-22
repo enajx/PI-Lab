@@ -139,6 +139,8 @@ export interface CentralPanelController {
   /** The Past sessions list is available from the project view. */
   showPastSessions: boolean
   showChatSearch: boolean
+  showChatHandoff: boolean
+  handoffOrigin: Exclude<AgentSessionOrigin, "routine">
   openChatSearch: () => void
   historyTabs: HistoryPane[]
   openPastSessions: () => void
@@ -353,6 +355,7 @@ export function useCentralPanel({
   // an open tab of a moved session attaches to the new session in place.
   const oldSessionsSupported = useServerCapability("old-sessions")
   const pastSessionsSupported = useServerCapability("past-sessions")
+  const handoffSupported = useServerCapability("chat-handoff")
   const chatSearchSupported = useServerCapability("chat-search")
   const oldSessions = useQuery(
     trpc.terminal.oldSessions.queryOptions(undefined, {
@@ -909,6 +912,8 @@ export function useCentralPanel({
     selectNotebook,
     closeNotebook,
     showPastSessions: origin === "project" && pastSessionsSupported,
+    handoffOrigin: origin === "routine" ? "project" : origin,
+    showChatHandoff: pastSessionsSupported && handoffSupported,
     showChatSearch: origin === "project" && pastSessionsSupported && chatSearchSupported,
     openChatSearch,
     historyTabs,

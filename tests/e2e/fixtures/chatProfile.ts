@@ -14,6 +14,7 @@ import {
   type Page,
 } from "./playwright"
 import { connectServer } from "./serverClient"
+import { stopServerIn } from "./stopServer"
 
 const desktopRequire = createRequire(resolve("apps/desktop/package.json"))
 export const Database = desktopRequire("better-sqlite3")
@@ -22,7 +23,7 @@ const exec = promisify(execFile)
 export interface Profile {
   dir: string
   chats: string
-  launch(): Promise<Page>
+  launch(retainDaemon?: boolean): Promise<Page>
   stop(): Promise<void>
 }
 
@@ -43,13 +44,16 @@ export const test = base.extend<{ profile: Profile }>({
       await app?.close()
       app = undefined
     }
-    async function launch() {
+    let retaining = false
+    async function launch(retainDaemon?: boolean) {
+      retaining = retainDaemon === true
       app = await electron.launch({
         executablePath: desktopRequire("electron"),
         args: [resolve("apps/desktop/out/main/index.js")],
         env: {
           ...process.env,
           PI_LAB_TEST_MODE: "1",
+          PI_LAB_TEST_RETAIN_DAEMON: retaining ? "1" : "0",
           PI_LAB_TEST_HIDE_WINDOWS: "1",
           PI_LAB_DATA_DIR: dir,
           PI_LAB_SOCKET_PATH: join(dir, "daemon.sock"),
@@ -94,6 +98,7 @@ export const test = base.extend<{ profile: Profile }>({
         await writeFile(
           executable,
           `#!/bin/sh
+if [ "$1" = debug ] && [ "$2" = models ]; then echo '{"models":[]}'; exit 0; fi
 if [ "$1" = agents ] && [ "$2" = --json ]; then
   if [ -f '${dir}/active.json' ]; then cat '${dir}/active.json'; else echo '[]'; fi
   exit 0
@@ -105,6 +110,7 @@ exec '${process.execPath}' '${resolve("tests/e2e/fixtures", script)}' ${argument
       }
       await use({ dir, chats: join(dir, "chats.db"), launch, stop })
     } finally {
+      if (retaining && app) await stopServerIn(dir)
       await stop()
       await rm(dir, { recursive: true, force: true })
     }

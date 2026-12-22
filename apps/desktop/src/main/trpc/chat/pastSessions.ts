@@ -1,5 +1,11 @@
 import { statSync } from "node:fs"
-import { agentSessions, projects, type Workspace, workspaces } from "@pi-lab/local-db"
+import {
+  agentSessions,
+  getAgentSettingsOrDefaults,
+  projects,
+  type Workspace,
+  workspaces,
+} from "@pi-lab/local-db"
 import { getAgent } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import type Database from "better-sqlite3"
@@ -9,9 +15,12 @@ import type {
   ContinueSavedResult,
   PastSession,
   SavedChat,
+  SessionHistory,
 } from "../../../shared/clientApi"
 import { claudeSessionRunning } from "../../agents/claudeSessionRunning"
 import { withConversation } from "../../agents/conversations"
+import { chatSupported } from "../../chat/chatService"
+import { handoffExcerpt, handoffLimit } from "../../chat/handoffText"
 import { opencodeSessionExists } from "../../chat/opencodeTranscript"
 import {
   deleteStoredChat,
@@ -23,7 +32,7 @@ import {
   storedChats,
 } from "../../chat/savedChats"
 import type { AppContext } from "../context"
-import { startAgentSession } from "../sessions/sessions"
+import { type StartChoices, startAgentSession } from "../sessions/sessions"
 import { workspaceWorkingDir } from "../workspaces"
 
 /** A database failure never falls back to reading the agent's files in the saved view. */
@@ -161,11 +170,117 @@ export function search(
   })
 }
 
+/** Only show conversations belonging to this project, even after a folder was re-added. */
+function links(ctx: AppContext, chat: StoredChat, projectId: string) {
+  const db = store(ctx)
+  const from = db
+    .prepare<[string], { id: string | null }>("SELECT continued_from AS id FROM chats WHERE id=?")
+    .get(chat.chatId)
+  const to = db
+    .prepare<[string], { id: string }>(
+      "SELECT id FROM chats WHERE continued_from=? ORDER BY created_at,id",
+    )
+    .all(chat.chatId)
+  const related = (id: string) => {
+    const row = storedChat(db, id)
+    return row && row.projectPath === chat.projectPath ? summary(ctx, row, projectId) : null
+  }
+  return {
+    continuedFrom: from?.id ? related(from.id) : null,
+    continuedTo: to.flatMap(({ id }) => related(id) ?? []),
+  }
+}
+
+/** Read just the current chat and its links while the terminal or live chat is on screen. */
+export function sessionHistory(ctx: AppContext, sessionId: string): SessionHistory | null {
+  const service = ctx.chat
+  const db = service?.database
+  if (!db || !service) return null
+  const latest = db
+    .prepare<[string], { id: string }>(
+      "SELECT chat_id AS id FROM chat_sessions WHERE session_id=? ORDER BY rowid DESC LIMIT 1",
+    )
+    .get(sessionId)
+  if (!latest) return null
+  const chat = storedChat(db, latest.id)
+  const current = service.currentConversation(sessionId)
+  if (!chat || (current && chat.conversationId !== current)) return null
+  const project = ctx.db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(eq(projects.repoPath, chat.projectPath))
+    .get()
+  if (!project) return null
+  return {
+    chat: summary(ctx, chat, project.id),
+    ...links(ctx, chat, project.id),
+    usageLimit: service.usageLimit(sessionId),
+  }
+}
+
+interface HandoffTarget {
+  chatId: string
+  agentId: string
+  model?: string | null
+}
+
+/** A same-agent continuation must use that agent's own resume path. */
+function target(ctx: AppContext, input: HandoffTarget) {
+  const source = lookup(ctx, input.chatId)
+  if (
+    input.agentId === source.chat.agentId ||
+    !chatSupported(input.agentId) ||
+    !getAgent(input.agentId, ctx.agentCatalog)
+  )
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Choose a different agent that supports chat.",
+    })
+  const model =
+    input.model ?? getAgentSettingsOrDefaults(ctx.db).launchDefaults[input.agentId]?.model ?? null
+  return { ...source, model }
+}
+
+/** Build an editable excerpt without starting an agent or creating the private files. */
+export function handoffPreview(ctx: AppContext, input: HandoffTarget) {
+  const { db, model } = target(ctx, input)
+  return handoffExcerpt(db, input.chatId, input.agentId, model)
+}
+
+/** Check the edited excerpt again at launch, using the actual destination model. */
+export async function continueWith(
+  ctx: AppContext,
+  input: HandoffTarget &
+    StartChoices & {
+      origin?: "project" | "latex" | "analysis" | "tasks"
+      text: string
+      workspaceMode: "main" | "worktree"
+    },
+) {
+  const { chat, projectId, model } = target(ctx, input)
+  const { chatId, agentId, text, ...choices } = input
+  if (!text.trim())
+    throw new TRPCError({ code: "BAD_REQUEST", message: "Enter text for the new session." })
+  if (Buffer.byteLength(text) > handoffLimit(agentId, model))
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "The text is too long for this model. Shorten it and try again.",
+    })
+  return startAgentSession(ctx, {
+    ...choices,
+    agentId,
+    projectId,
+    origin: input.origin ?? "project",
+    handoff: { chatId, text, agentLabel: summary(ctx, chat, projectId).agentLabel },
+  })
+}
+
 /** The same chat can open read-only while its session is already running. */
 export function saved(ctx: AppContext, chatId: string): SavedChat {
   const { db, chat, projectId } = lookup(ctx, chatId)
   return {
     ...summary(ctx, chat, projectId),
+    ...links(ctx, chat, projectId),
     items: savedItems(db, chatId),
     running: activeSessions(ctx).some(
       (row) => row.agentId === chat.agentId && row.conversationId === chat.conversationId,
@@ -246,6 +361,7 @@ export async function deleteSaved(ctx: AppContext, chatId: string): Promise<void
       message: "End the running session before deleting this chat.",
     })
   deleteStoredChat(db, chat)
+  ctx.chat?.historyChanged()
 }
 
 /** OpenCode stores all sessions in one database. The other agents have one file per conversation. */

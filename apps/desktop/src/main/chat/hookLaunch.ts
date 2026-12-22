@@ -23,6 +23,12 @@ export const HOOK_DIR_VARIABLE = "PI_LAB_HOOK_DIR"
  */
 export const HOOK_COMMAND = `if [ -n "$${HOOK_DIR_VARIABLE}" ] && [ -d "$${HOOK_DIR_VARIABLE}" ]; then f=$(mktemp "$${HOOK_DIR_VARIABLE}/.e.XXXXXXXX") && cat > "$f" && mv "$f" "$f.json"; else cat > /dev/null; fi; exit 0`
 
+/**
+ * Codex sends a JSON object after each model request, with no status matcher.
+ * Discard successes and cancellations before writing anything to the spool.
+ */
+const CODEX_FAILURE_COMMAND = `event=$(cat); case "$event" in *'"status":"failed"'*|*'"status": "failed"'*) printf '%s' "$event" | (${HOOK_COMMAND}) ;; esac; exit 0`
+
 /** Seconds an agent waits for the hook command. */
 const HOOK_TIMEOUT_SECONDS = 10
 
@@ -60,6 +66,7 @@ export const CODEX_HOOK_EVENTS = [
   "PermissionRequest",
   "Stop",
   "Interrupt",
+  "PostModelRequest",
 ] as const
 
 /** Codex's own name for an event in hook trust keys (`hook_event_key_label` in codex-rs/hooks). */
@@ -71,6 +78,7 @@ const CODEX_EVENT_LABELS: Record<(typeof CODEX_HOOK_EVENTS)[number], string> = {
   PermissionRequest: "permission_request",
   Stop: "stop",
   Interrupt: "interrupt",
+  PostModelRequest: "post_model_request",
 }
 
 /**
@@ -134,13 +142,15 @@ export function hookLaunchArgs(agentId: string): string[] {
     return ["--settings", JSON.stringify({ hooks })]
   }
   if (agentId === "codex") {
+    const command = (event: (typeof CODEX_HOOK_EVENTS)[number]): string =>
+      event === "PostModelRequest" ? CODEX_FAILURE_COMMAND : HOOK_COMMAND
     const handler = (event: (typeof CODEX_HOOK_EVENTS)[number]) =>
-      `{ type = "command", command = ${tomlString(HOOK_COMMAND)}, timeout = ${codexTimeout(event)} }`
+      `{ type = "command", command = ${tomlString(command(event))}, timeout = ${codexTimeout(event)} }`
     const events = CODEX_HOOK_EVENTS.map((event) => `${event} = [{ hooks = [${handler(event)}] }]`)
     const state = CODEX_HOOK_EVENTS.map((event) => {
       const label = CODEX_EVENT_LABELS[event]
       const key = `${CODEX_SESSION_FLAGS_SOURCE}:${label}:0:0`
-      const hash = codexHookTrustHash(label, null, HOOK_COMMAND, codexTimeout(event))
+      const hash = codexHookTrustHash(label, null, command(event), codexTimeout(event))
       return `${tomlString(key)} = { trusted_hash = ${tomlString(hash)} }`
     })
     return ["-c", `hooks={ ${events.join(", ")}, state = { ${state.join(", ")} } }`]

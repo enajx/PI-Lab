@@ -245,8 +245,19 @@ export type ChatSearchHit = z.infer<typeof chatSearchHitSchema>
 export const savedChatSchema = pastSessionSchema.extend({
   items: z.array(chatItemSchema),
   running: z.boolean(),
+  continuedFrom: pastSessionSchema.nullable().optional(),
+  continuedTo: z.array(pastSessionSchema).optional(),
 })
 export type SavedChat = z.infer<typeof savedChatSchema>
+
+/** Enough information for a live session to link its chats without reading the messages. */
+export const sessionHistorySchema = z.strictObject({
+  chat: pastSessionSchema,
+  continuedFrom: pastSessionSchema.nullable(),
+  continuedTo: z.array(pastSessionSchema),
+  usageLimit: z.boolean(),
+})
+export type SessionHistory = z.infer<typeof sessionHistorySchema>
 
 /**
  * What the agent asks the user, shown as a card or in the bar above the input
@@ -320,6 +331,7 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  * - `chat-view`: `chat.view`, `chat.send` (a chat view of a terminal agent session).
  * - `past-sessions`: list, read, continue and delete the server's saved chats.
  * - `agent-chat-search`: optional, per-launch tools for an agent to read saved chats.
+ * - `chat-handoff`: continue a saved or running chat with a different agent.
  * - `chat-search`: search saved messages and commands in this server's projects.
  */
 export const SERVER_CAPABILITIES = [
@@ -335,6 +347,7 @@ export const SERVER_CAPABILITIES = [
   "past-sessions",
   "chat-search",
   "agent-chat-search",
+  "chat-handoff",
 ] as const
 
 /**
@@ -690,6 +703,7 @@ export const startSessionResultSchema = z.strictObject({
   /** Names (never values) of shell key variables removed on a Subscription start; null when none. */
   shellKeyWarning: z.array(z.string()).nullable(),
 })
+export type StartSessionResult = z.infer<typeof startSessionResultSchema>
 
 const workspaceKindSchema = z.enum(["branch", "worktree"]).nullable()
 

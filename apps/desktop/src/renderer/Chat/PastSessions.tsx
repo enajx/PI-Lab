@@ -7,6 +7,7 @@ import { usePopupDismiss } from "../components/usePopupDismiss"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
 import { startOnce } from "../trpc/launch"
 import { useTRPC, useTRPCClient } from "../trpc/react"
+import { ChatLinks } from "./ChatLinks"
 import { type ChatMatch, ChatSearch, type SavedChatTarget } from "./ChatSearch"
 import { ChatMessages } from "./ChatView"
 import { CHAT_SEARCH_KEY } from "./useChatResults"
@@ -19,7 +20,7 @@ function savedSize(bytes: number): string {
 }
 
 const columns =
-  "grid w-full grid-cols-[minmax(0,2.2fr)_1fr_1.3fr_0.6fr] items-center gap-2 border-border border-b text-start"
+  "grid w-full grid-cols-[minmax(0,2.2fr)_1fr_1.3fr_0.6fr] items-center gap-2 text-start"
 
 /** The project list only reads summaries. A row opens its copy in a separate tab. */
 export function PastSessions({
@@ -27,12 +28,14 @@ export function PastSessions({
   visible,
   showSearch,
   focusSearch,
+  onContinueWith,
   onOpen,
 }: {
   projectId: string
   visible: boolean
   showSearch: boolean
   focusSearch?: number
+  onContinueWith?: (chat: PastSession) => void
   onOpen: (chat: SavedChatTarget) => void
 }) {
   const t = useTranslate()
@@ -59,14 +62,22 @@ export function PastSessions({
   const thisYear = new Date().getFullYear()
   const recent = new Intl.DateTimeFormat(language, format)
   const earlier = new Intl.DateTimeFormat(language, { ...format, year: "numeric" })
+  const actionStyle = "ms-3 shrink-0 rounded px-2 py-1 text-muted-foreground text-xs"
   const list = (
     <div className="min-h-0 overflow-auto">
-      <div className="min-w-[28rem] text-sm">
-        <div className={`${columns} py-2 text-muted-foreground`}>
-          <span>{t("Title")}</span>
-          <span>{t("Agent")}</span>
-          <span>{t("Date")}</span>
-          <span className="text-end">{t("Size")}</span>
+      <div className={onContinueWith ? "min-w-[35rem] text-sm" : "min-w-[28rem] text-sm"}>
+        <div className="flex items-center border-border border-b">
+          <div className={`${columns} py-2 text-muted-foreground`}>
+            <span>{t("Title")}</span>
+            <span>{t("Agent")}</span>
+            <span>{t("Date")}</span>
+            <span className="text-end">{t("Size")}</span>
+          </div>
+          {onContinueWith && (
+            <span aria-hidden className={`invisible ${actionStyle}`}>
+              {t("Continue with…")}
+            </span>
+          )}
         </div>
         {sessions.error ? (
           <p role="alert" className="py-3 text-destructive">
@@ -81,28 +92,39 @@ export function PastSessions({
             const date = new Date(chat.lastActivity)
             const time = (date.getFullYear() === thisYear ? recent : earlier).format(date)
             return (
-              <button
-                type="button"
-                key={chat.chatId}
-                data-testid="past-chat-row"
-                className={`${columns} py-3 text-muted-foreground hover:bg-accent`}
-                onClick={() => onOpen(chat)}
-              >
-                <span className="truncate text-foreground" title={chat.title}>
-                  {chat.title}
-                </span>
-                <span className="truncate" title={chat.agentLabel}>
-                  {chat.agentLabel}
-                </span>
-                <time
-                  dateTime={date.toISOString()}
-                  title={date.toLocaleString(language)}
-                  className="truncate"
+              <div key={chat.chatId} className="flex items-center border-border border-b">
+                <button
+                  type="button"
+                  data-testid="past-chat-row"
+                  className={`${columns} min-w-0 py-3 text-muted-foreground hover:bg-accent`}
+                  onClick={() => onOpen(chat)}
                 >
-                  {time}
-                </time>
-                <span className="text-end tabular-nums">{savedSize(chat.savedSize)}</span>
-              </button>
+                  <span className="truncate text-foreground" title={chat.title}>
+                    {chat.title}
+                  </span>
+                  <span className="truncate" title={chat.agentLabel}>
+                    {chat.agentLabel}
+                  </span>
+                  <time
+                    dateTime={date.toISOString()}
+                    title={date.toLocaleString(language)}
+                    className="truncate"
+                  >
+                    {time}
+                  </time>
+                  <span className="text-end tabular-nums">{savedSize(chat.savedSize)}</span>
+                </button>
+                {onContinueWith && (
+                  <button
+                    type="button"
+                    data-testid="past-chat-continue-with"
+                    className={`${actionStyle} hover:bg-accent hover:text-foreground`}
+                    onClick={() => onContinueWith(chat)}
+                  >
+                    {t("Continue with…")}
+                  </button>
+                )}
+              </div>
             )
           })
         )}
@@ -136,11 +158,15 @@ export function SavedChatView({
   match,
   visible,
   onContinue,
+  onContinueWith,
+  onOpen,
   onDelete,
 }: {
   chatId: string
   match?: ChatMatch
   visible: boolean
+  onContinueWith?: (chat: PastSession) => void
+  onOpen?: (chat: PastSession) => void
   onContinue: (
     chat: Pick<PastSession, "agentId" | "agentLabel">,
     result: Exclude<ContinueSavedResult, { status: "confirm" }>,
@@ -204,6 +230,7 @@ export function SavedChatView({
           <span className="me-auto truncate text-muted-foreground text-xs">
             {chat.agentLabel} · {t("Read only")}
           </span>
+          {onOpen && <ChatLinks history={chat} onOpen={onOpen} />}
           <Button
             size="sm"
             variant="ghost"
@@ -218,6 +245,17 @@ export function SavedChatView({
           >
             {t("Delete")}
           </Button>
+          {onContinueWith && (
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="past-chat-continue-with"
+              disabled={pending}
+              onClick={() => onContinueWith(chat)}
+            >
+              {t("Continue with…")}
+            </Button>
+          )}
           <Button
             size="sm"
             data-testid="past-chat-continue"

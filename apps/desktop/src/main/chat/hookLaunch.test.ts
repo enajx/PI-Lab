@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, test } from "vitest"
 import { codexHookTrustHash, HOOK_COMMAND, hookLaunchArgs } from "./hookLaunch"
 
@@ -36,6 +40,31 @@ describe("hooks passed at launch", () => {
   test("other agents get no hooks", () => {
     expect(hookLaunchArgs("gemini")).toEqual([])
   })
+
+  test("the Codex PostModelRequest command only writes failures to the hook folder", ({
+    onTestFinished,
+  }) => {
+    const dir = mkdtempSync(join(tmpdir(), "pl-codex-hook-"))
+    onTestFinished(() => rmSync(dir, { force: true, recursive: true }))
+    const override = hookLaunchArgs("codex")[1] ?? ""
+    const command = /PostModelRequest = .*?command = ("(?:[^"\\]|\\.)*")/.exec(override)?.[1]
+    expect(command).toBeDefined()
+    const run = (event: Record<string, unknown>) =>
+      execFileSync("/bin/sh", ["-c", JSON.parse(command ?? '""')], {
+        input: JSON.stringify({ hook_event_name: "PostModelRequest", ...event }),
+        env: { PI_LAB_HOOK_DIR: dir },
+      })
+    run({ status: "completed", response_id: "private".repeat(30000) })
+    run({ status: "cancelled" })
+    expect(readdirSync(dir)).toEqual([])
+    run({ status: "failed", error: "You’ve hit your usage limit." })
+    const files = readdirSync(dir)
+    expect(files).toHaveLength(1)
+    expect(JSON.parse(readFileSync(join(dir, files[0] ?? ""), "utf8"))).toMatchObject({
+      status: "failed",
+      error: "You’ve hit your usage limit.",
+    })
+  })
 })
 
 describe("Codex trusts every hook PI Lab passes", () => {
@@ -53,6 +82,7 @@ describe("Codex trusts every hook PI Lab passes", () => {
     UserPromptSubmit: "user_prompt_submit",
     PreToolUse: "pre_tool_use",
     PostToolUse: "post_tool_use",
+    PostModelRequest: "post_model_request",
     PermissionRequest: "permission_request",
     Stop: "stop",
     Interrupt: "interrupt",
@@ -61,17 +91,16 @@ describe("Codex trusts every hook PI Lab passes", () => {
   test.each(Object.keys(labels))("%s: the trust hash is the one Codex computes", (event) => {
     const override = hookLaunchArgs("codex")[1] ?? ""
     const handler = new RegExp(
-      `${event} = \\[\\{ hooks = \\[\\{ type = "command", command = "(?:[^"\\\\]|\\\\.)*", timeout = (\\d+) \\}\\] \\}\\]`,
+      `${event} = \\[\\{ hooks = \\[\\{ type = "command", command = ("(?:[^"\\\\]|\\\\.)*"), timeout = (\\d+) \\}\\] \\}\\]`,
     ).exec(override)
     expect(handler).not.toBeNull()
-    const timeout = Number(handler?.[1])
+    const command = JSON.parse(handler?.[1] ?? '""')
+    const timeout = Number(handler?.[2])
     const label = labels[event] ?? ""
     const trusted = new RegExp(
       `"/<session-flags>/config.toml:${label}:0:0" = \\{ trusted_hash = "([^"]+)" \\}`,
     ).exec(override)?.[1]
-    expect(trusted).toBe(
-      codexHookTrustHash(label, null, HOOK_COMMAND, codexTimeout(event, timeout)),
-    )
+    expect(trusted).toBe(codexHookTrustHash(label, null, command, codexTimeout(event, timeout)))
     // No clamping warning either: the given timeout is the one Codex keeps.
     expect(codexTimeout(event, timeout)).toBe(timeout)
   })

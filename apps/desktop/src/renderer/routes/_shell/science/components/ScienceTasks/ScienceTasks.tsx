@@ -201,6 +201,7 @@ export function ScienceTasks({
     refetchOnWindowFocus: true,
   })
   const agents = useQuery(trpc.agents.list.queryOptions(undefined, { staleTime: 0 }))
+  const agentLabel = (id: string) => agents.data?.find((agent) => agent.id === id)?.label ?? id
   const settings = useQuery(trpc.settings.get.queryOptions())
   const priorityFormat = settings.data?.editor.taskPriorityFormat ?? DEFAULT_TASK_PRIORITY_FORMAT
   // Where a clicked task opens (Settings > Tasks, or the TODO view's own button).
@@ -1202,9 +1203,10 @@ export function ScienceTasks({
             title={
               (findTask(tasks, centralSession.task) ?? null)?.title ?? centralSession.task.title
             }
-            agentLabel={
-              agents.data?.find((agent) => agent.id === centralSession.agentId)?.label ??
-              centralSession.agentId
+            agentLabel={agentLabel(centralSession.agentId)}
+            agents={agents.data ?? []}
+            onStarted={(agentId, result) =>
+              showInProject({ ...centralSession, ...result, agentId }, agentLabel(agentId))
             }
             onShowInProject={() =>
               showInProject(

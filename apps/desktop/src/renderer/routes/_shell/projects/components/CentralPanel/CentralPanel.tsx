@@ -19,7 +19,9 @@ import {
   X,
 } from "lucide-react"
 import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
+import type { PastSession, StartSessionResult } from "../../../../../../shared/clientApi"
 import { AgentSessionView } from "../../../../../Chat/AgentSessionView"
+import { ContinueWithDialog } from "../../../../../Chat/ContinueWithDialog"
 import { PastSessions, SavedChatView } from "../../../../../Chat/PastSessions"
 import { ShowInTasksButton } from "../../../../../Chat/ShowInTasksButton"
 import { AgentStart } from "../../../../../components/AgentStart"
@@ -184,6 +186,27 @@ export function CentralPanel({
   const t = useTranslate()
   const onAnotherMachine = useMachineScope() !== null
   const { editor, sessions, active } = controller
+  const [handoff, setHandoff] = useState<PastSession | null>(null)
+  const continueWith = controller.showChatHandoff ? setHandoff : undefined
+  const attach = (
+    { agentId, agentLabel }: Pick<PastSession, "agentId" | "agentLabel">,
+    result: StartSessionResult,
+  ) =>
+    controller.attachSession(
+      {
+        kind: "agent",
+        sessionId: result.sessionId,
+        label: agentLabel,
+        wsKind: result.kind,
+        launch: {
+          type: "agent",
+          agentId,
+          workspaceMode: result.kind === "worktree" ? "worktree" : "main",
+        },
+      },
+      { agentId, warning: result.warning, shellKeyWarning: result.shellKeyWarning },
+    )
+
   const [quickOpen, setQuickOpen] = useState(false)
   const [addMenuOpen, setAddMenuOpen] = useState(false)
   const addMenuRef = useRef<HTMLDivElement | null>(null)
@@ -429,6 +452,8 @@ export function CentralPanel({
                 client={client}
                 sessionId={session.sessionId}
                 visible={visible}
+                onContinueWith={continueWith}
+                onOpen={controller.openSavedChat}
                 actions={<ShowInTasksButton sessionId={session.sessionId} />}
               />
             ) : (
@@ -477,22 +502,9 @@ export function CentralPanel({
               chatId={chat.chatId}
               match={match}
               visible={visible && !hidden}
-              onContinue={({ agentId, agentLabel }, result) =>
-                controller.attachSession(
-                  {
-                    kind: "agent",
-                    sessionId: result.sessionId,
-                    label: agentLabel,
-                    wsKind: result.kind,
-                    launch: {
-                      type: "agent",
-                      agentId,
-                      workspaceMode: result.kind === "worktree" ? "worktree" : "main",
-                    },
-                  },
-                  { agentId, warning: result.warning, shellKeyWarning: result.shellKeyWarning },
-                )
-              }
+              onContinue={attach}
+              onContinueWith={continueWith}
+              onOpen={controller.openSavedChat}
               onDelete={() => {
                 controller.closeHistory(id)
                 controller.openPastSessions()
@@ -503,6 +515,7 @@ export function CentralPanel({
               projectId={controller.projectId}
               visible={visible && !hidden}
               onOpen={controller.openSavedChat}
+              onContinueWith={continueWith}
               showSearch={controller.showChatSearch}
               focusSearch={focusSearch}
             />
@@ -1106,6 +1119,21 @@ export function CentralPanel({
           onClose={() => setQuickOpen(false)}
         />
       ) : null}
+      {handoff && (
+        <ContinueWithDialog
+          source={handoff}
+          origin={controller.handoffOrigin}
+          agents={controller.agentOptions}
+          gitAvailable={gitAvailable !== false}
+          onClose={() => setHandoff(null)}
+          onStarted={(agentId, result) => {
+            setHandoff(null)
+            const agentLabel =
+              controller.agentOptions.find((agent) => agent.id === agentId)?.label ?? agentId
+            attach({ agentId, agentLabel }, result)
+          }}
+        />
+      )}
       {controller.agentChooserOpen ? (
         <NewAgentDialog
           projectId={controller.projectId}
