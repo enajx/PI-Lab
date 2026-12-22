@@ -185,8 +185,9 @@ export class ChatService {
     return { key, args, env: { [HOOK_DIR_VARIABLE]: dir } }
   }
 
-  launched(key: string, sessionId: string): void {
+  launched(key: string, sessionId: string, workingDir: string): void {
     this.#spool.launched(key, sessionId)
+    this.#spool.remember(sessionId, "working-dir", workingDir)
     this.#recorder?.launched(sessionId)
   }
 
@@ -384,6 +385,9 @@ export class ChatService {
         view.builder = new ChatBuilder()
         view.parser = (PARSERS[agentId] ?? createClaudeTranscriptParser)()
       }
+    }
+    if (typeof payload.cwd === "string" && !this.#spool.recall(sessionId, "working-dir")) {
+      this.#spool.remember(sessionId, "working-dir", payload.cwd)
     }
     void this.#recorder?.record(
       sessionId,

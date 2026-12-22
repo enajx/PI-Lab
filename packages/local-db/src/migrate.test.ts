@@ -633,6 +633,9 @@ it("keeps chat data private, independent of local.db and protected by its own jo
       "chat_sessions",
       "deleted_chats",
       "chat_meta",
+      "chat_tasks",
+      "chat_experiments",
+      "chat_handoffs",
       "__drizzle_migrations",
     ]),
   )
@@ -655,5 +658,44 @@ it("refuses to override unreadable or unwritable chat data", () => {
     chmodSync(path, mode)
     expect(() => runChatMigrations(path, folder, null)).toThrow(MigrationFailure)
     expect(statSync(path).mode & 0o777).toBe(mode)
+  }
+})
+
+it("preserves linked chats, source labels and per-chat settings independently of the project", () => {
+  const path = join(dataDir, "chats.db")
+  const { sqlite } = runChatMigrations(path, resolveChatMigrationsDir(), null)
+  try {
+    sqlite.exec(`INSERT INTO chats(id,agent_id,conversation_id,project_path,source,source_app,title,created_at,last_activity,working_dir)
+ VALUES('a','codex','same','/example','import','Desktop','Example',1,2,'/example/sub');
+ INSERT INTO chats(id,agent_id,conversation_id,project_path,source,title,created_at,last_activity,continued_from,tool_limit_bytes)
+ VALUES('b','claude-code','same','/example','pi-lab','Next',3,4,'a',65536);
+ INSERT INTO chat_tasks(chat_id,task_rel_path,task_id) VALUES('a','tasks.md','one'),('a','other.md','one');
+ INSERT INTO chat_experiments(chat_id,experiment_id,source,removed) VALUES('a','run','found',1);
+ INSERT INTO chat_handoffs(session_id,source_chat_id,context_path) VALUES('terminal','a','/private/example.txt');`)
+    expect(
+      sqlite
+        .prepare(
+          "SELECT project_id,source_app,working_dir,tool_limit_bytes FROM chats WHERE id='a'",
+        )
+        .get(),
+    ).toEqual({
+      project_id: null,
+      source_app: "Desktop",
+      working_dir: "/example/sub",
+      tool_limit_bytes: null,
+    })
+    expect(sqlite.prepare("SELECT count(*) FROM chat_tasks").pluck().get()).toBe(2)
+    sqlite.exec("DELETE FROM chats WHERE id='a'")
+    expect(sqlite.prepare("SELECT continued_from,tool_limit_bytes FROM chats").get()).toEqual({
+      continued_from: null,
+      tool_limit_bytes: 65536,
+    })
+    expect(sqlite.prepare("SELECT count(*) FROM chat_tasks").pluck().get()).toBe(0)
+    expect(sqlite.prepare("SELECT count(*) FROM chat_experiments").pluck().get()).toBe(0)
+    expect(sqlite.prepare("SELECT context_path FROM chat_handoffs").pluck().get()).toBe(
+      "/private/example.txt",
+    )
+  } finally {
+    sqlite.close()
   }
 })

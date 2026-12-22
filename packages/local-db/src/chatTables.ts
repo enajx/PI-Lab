@@ -1,4 +1,5 @@
 import {
+  type AnySQLiteColumn,
   blob,
   index,
   integer,
@@ -17,6 +18,11 @@ export const chats = sqliteTable(
     conversationId: text("conversation_id").notNull(),
     projectId: text("project_id"),
     projectPath: text("project_path").notNull(),
+    workingDir: text("working_dir"),
+    toolLimitBytes: integer("tool_limit_bytes"),
+    continuedFrom: text("continued_from").references((): AnySQLiteColumn => chats.id, {
+      onDelete: "set null",
+    }),
     source: text("source").notNull(),
     sourceApp: text("source_app"),
     title: text("title").notNull(),
@@ -85,4 +91,40 @@ export const deletedChats = sqliteTable(
 export const chatMeta = sqliteTable("chat_meta", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
+})
+
+/** Task ids are scoped to a file. A resumed chat can be attached to another task. */
+export const chatTasks = sqliteTable(
+  "chat_tasks",
+  {
+    chatId: chatReference(),
+    taskRelPath: text("task_rel_path").notNull(),
+    taskId: text("task_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.chatId, t.taskRelPath, t.taskId] }),
+    index("chat_task").on(t.taskRelPath, t.taskId),
+  ],
+)
+
+/** Keep rejected matches so the same experiment is not linked again. */
+export const chatExperiments = sqliteTable(
+  "chat_experiments",
+  {
+    chatId: chatReference(),
+    experimentId: text("experiment_id").notNull(),
+    source: text("source").notNull(),
+    removed: integer("removed", { mode: "boolean" }).notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ columns: [t.chatId, t.experimentId] }),
+    index("chat_experiment").on(t.experimentId),
+  ],
+)
+
+/** Cleanup must find a handoff file after restart even if the original chat was deleted. */
+export const chatHandoffs = sqliteTable("chat_handoffs", {
+  sessionId: text("session_id").primaryKey(),
+  sourceChatId: text("source_chat_id").references(() => chats.id, { onDelete: "set null" }),
+  contextPath: text("context_path").notNull(),
 })

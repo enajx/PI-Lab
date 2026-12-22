@@ -264,7 +264,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
           row.taskBaseCommit,
         )
       }
-      if (hooks) ctx.chat?.launched(hooks.key, session.id)
+      if (hooks) ctx.chat?.launched(hooks.key, session.id, dir)
       return { client, sessionId: session.id }
     },
   })

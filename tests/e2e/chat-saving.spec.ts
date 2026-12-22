@@ -212,8 +212,8 @@ async function previousInstall(profile: Profile, enabled: boolean): Promise<stri
   try {
     const inserted = db
       .prepare(`INSERT INTO agent_sessions
-      (id,session_id,project_id,agent_id,state,exited_at,conversation_id,created_at,updated_at)
-      SELECT 'past','past',id,'claude-code','exited',2,?,1,2 FROM projects LIMIT 1`)
+      (id,session_id,project_id,agent_id,state,exited_at,conversation_id,created_at,updated_at,task_rel_path,task_id)
+      SELECT 'past','past',id,'claude-code','exited',2,?,1,2,'tasks/TODO.md','sample' FROM projects LIMIT 1`)
       .run(conversation)
     expect(inserted.changes).toBe(1)
   } finally {
@@ -240,6 +240,14 @@ test("An upgrade imports past sessions only once, even across restarts", async (
   await profile.launch()
   await profile.stop()
   expect(saved(profile)).toEqual(["past turn"])
+  const db = new Database(profile.chats, { readonly: true })
+  try {
+    expect(db.prepare("SELECT task_rel_path,task_id FROM chat_tasks").all()).toEqual([
+      { task_rel_path: "tasks/TODO.md", task_id: "sample" },
+    ])
+  } finally {
+    db.close()
+  }
 })
 
 test("Turning saving off before an upgrade skips the import", async ({ profile }) => {

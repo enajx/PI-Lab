@@ -180,6 +180,7 @@ export class ChatRecorder {
         projectId: projects.id,
         projectPath: projects.repoPath,
         taskId: agentSessions.taskId,
+        taskRelPath: agentSessions.taskRelPath,
         conversationId: agentSessions.conversationId,
       })
       .from(agentSessions)
@@ -191,6 +192,11 @@ export class ChatRecorder {
     let reader = this.#readers.get(sessionId)
     const conversationId = id ?? reader?.origin.conversationId ?? row.conversationId
     if (!create || !conversationId) return
+    if (reader) {
+      reader.origin.taskId = row.taskId
+      reader.origin.taskRelPath = row.taskRelPath
+      reader.origin.workingDir ??= this.#spool?.recall(sessionId, "working-dir") ?? null
+    }
     if (reader && reader.origin.conversationId !== conversationId) {
       this.#save(reader)
       this.#readers.delete(sessionId)
@@ -214,6 +220,7 @@ export class ChatRecorder {
         parser: create(),
         origin: {
           ...row,
+          workingDir: this.#spool?.recall(sessionId, "working-dir") ?? null,
           conversationId,
           sessionId,
           source: "pi-lab",

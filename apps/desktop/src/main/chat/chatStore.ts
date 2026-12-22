@@ -9,6 +9,8 @@ export interface ChatOrigin {
   projectId: string | null
   projectPath: string
   taskId: string | null
+  taskRelPath: string | null
+  workingDir: string | null
   sessionId: string | null
   transcriptPath: string
   source: string
@@ -35,13 +37,18 @@ export function saveEvents(
     const title = user?.text.trim().replace(/\s+/g, " ").slice(0, 120) || ""
     const { id: chatId } = db
       .prepare(`INSERT INTO chats
-      (id,agent_id,conversation_id,project_id,project_path,source,source_app,title,created_at,last_activity,transcript_path,task_id)
-      VALUES (@id,@agentId,@conversationId,@projectId,@projectPath,@source,@sourceApp,@title,@at,@at,@transcriptPath,@taskId)
+      (id,agent_id,conversation_id,project_id,project_path,source,source_app,title,created_at,last_activity,transcript_path,task_id,working_dir)
+      VALUES (@id,@agentId,@conversationId,@projectId,@projectPath,@source,@sourceApp,@title,@at,@at,@transcriptPath,@taskId,@workingDir)
       ON CONFLICT(agent_id,conversation_id) DO UPDATE SET
         title=CASE WHEN chats.title='' THEN excluded.title ELSE chats.title END,
+        working_dir=coalesce(chats.working_dir,excluded.working_dir),
         transcript_path=excluded.transcript_path, task_id=coalesce(chats.task_id,excluded.task_id)
       RETURNING id`)
       .get({ ...origin, id: randomUUID(), title, at: first.at }) as { id: string }
+    if (origin.taskId && origin.taskRelPath)
+      db.prepare(
+        "INSERT OR IGNORE INTO chat_tasks(chat_id,task_rel_path,task_id) VALUES (?,?,?)",
+      ).run(chatId, origin.taskRelPath, origin.taskId)
     if (origin.sessionId)
       db.prepare("INSERT OR IGNORE INTO chat_sessions(chat_id,session_id) VALUES (?,?)").run(
         chatId,

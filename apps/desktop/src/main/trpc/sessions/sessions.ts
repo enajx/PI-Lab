@@ -377,7 +377,7 @@ export async function startAgentSession(
         daemonInstance: ctx.daemonInstanceOf(spawned.id),
       })
       if (input.task) recordSessionTask(ctx.db, spawned.id, input.task, baseCommit)
-      if (hooks) ctx.chat?.launched(hooks.key, spawned.id)
+      if (hooks) ctx.chat?.launched(hooks.key, spawned.id, dir)
       const session = spawned
 
       // Mark the workspace active so "recent" ordering reflects the launch.

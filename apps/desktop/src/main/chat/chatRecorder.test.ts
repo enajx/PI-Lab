@@ -64,7 +64,7 @@ test("a reset hook without a path cannot put old messages in a new conversation"
     const path = join(root, "first.jsonl")
     writeFileSync(path, '{"type":"assistant","uuid":"a","message":{"content":"before reset"}}\n')
     hook("first", path)
-    service.launched(launch.key, "term")
+    service.launched(launch.key, "term", root)
     const messages = () =>
       store.sqlite
         .prepare(
@@ -73,6 +73,11 @@ test("a reset hook without a path cannot put old messages in a new conversation"
         .all()
     await expect.poll(messages).toEqual([{ conversation_id: "first", text: "before reset" }])
     expect(await service.lastMessage("term")).toBe("before reset")
+    local.sqlite
+      .prepare(
+        "UPDATE agent_sessions SET task_id='attached',task_rel_path='tasks.md' WHERE session_id='term'",
+      )
+      .run()
     recorder.afterStop("term")
     appendFileSync(path, '{"type":"assistant","uuid":"late","message":{"content":"late reply"}}\n')
     hook("second", undefined)
@@ -95,6 +100,20 @@ test("a reset hook without a path cannot put old messages in a new conversation"
       { conversation_id: "second", text: "after reset" },
       { conversation_id: "first", text: "written after reset" },
     ])
+    expect(
+      store.sqlite
+        .prepare(
+          "SELECT chat_tasks.task_id FROM chat_tasks JOIN chats ON chats.id=chat_tasks.chat_id WHERE conversation_id='first'",
+        )
+        .pluck()
+        .get(),
+    ).toBe("attached")
+    expect(
+      store.sqlite
+        .prepare("SELECT working_dir FROM chats WHERE conversation_id='first'")
+        .pluck()
+        .get(),
+    ).toBe(root)
     expect(
       store.sqlite
         .prepare("SELECT count(*) FROM chat_sessions WHERE session_id='term'")
