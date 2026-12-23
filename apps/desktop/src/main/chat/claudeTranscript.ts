@@ -27,12 +27,19 @@ import {
  */
 export function createClaudeTranscriptParser(): TranscriptParser {
   const lineId = createLineId()
+  let custom: string | null = null
+  let generated: string | null = null
   return {
+    get title() {
+      return custom || generated
+    },
     parseLine(line: string): TranscriptEvent[] {
       const record = jsonObject(line)
       if (record === null) return []
       const at = timeOf(record.timestamp, Date.now())
       const type = record.type
+      if (type === "custom-title") custom = asString(record.customTitle)
+      if (type === "ai-title") generated = asString(record.aiTitle)
       if (type === "system") {
         return record.subtype === "turn_duration" ? [{ type: "turn-end", at }] : []
       }

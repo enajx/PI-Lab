@@ -1,0 +1,303 @@
+import { Button } from "@pi-lab/ui"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
+import type { ContinueSavedResult, PastSession } from "../../shared/clientApi"
+import { usePopupDismiss } from "../components/usePopupDismiss"
+import { useInterfaceLanguage, useTranslate } from "../i18n/language"
+import { startOnce } from "../trpc/launch"
+import { useTRPC, useTRPCClient } from "../trpc/react"
+import { ChatMessages } from "./ChatView"
+
+/** Saved text size, in the units used by file previews. */
+function savedSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+const columns =
+  "grid w-full grid-cols-[minmax(0,2.2fr)_1fr_1.3fr_0.6fr] items-center gap-2 border-border border-b text-start"
+
+/** The project list only reads summaries. A row opens its copy in a separate tab. */
+export function PastSessions({
+  projectId,
+  visible,
+  onOpen,
+}: {
+  projectId: string
+  visible: boolean
+  onOpen: (chat: PastSession) => void
+}) {
+  const t = useTranslate()
+  const [language] = useInterfaceLanguage()
+  const trpc = useTRPC()
+  const sessions = useQuery(
+    trpc.chat.pastSessions.queryOptions(
+      { projectId },
+      {
+        enabled: visible,
+        gcTime: 0,
+        staleTime: 0,
+        refetchInterval: visible ? 10_000 : false,
+      },
+    ),
+  )
+  const format = {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  } as const
+  const thisYear = new Date().getFullYear()
+  const recent = new Intl.DateTimeFormat(language, format)
+  const earlier = new Intl.DateTimeFormat(language, { ...format, year: "numeric" })
+  return (
+    <div data-testid="past-sessions" className="min-h-0 flex-1 overflow-auto bg-background p-6">
+      <h2 className="mb-4 font-semibold text-base">{t("Past sessions")}</h2>
+      <div className="min-w-[28rem] text-sm">
+        <div className={`${columns} py-2 text-muted-foreground`}>
+          <span>{t("Title")}</span>
+          <span>{t("Agent")}</span>
+          <span>{t("Date")}</span>
+          <span className="text-end">{t("Size")}</span>
+        </div>
+        {sessions.error ? (
+          <p role="alert" className="py-3 text-destructive">
+            {sessions.error.message}
+          </p>
+        ) : sessions.isPending ? (
+          <p className="py-3 text-muted-foreground">{t("Loading…")}</p>
+        ) : sessions.data.length === 0 ? (
+          <p className="py-3 text-muted-foreground">{t("No past sessions.")}</p>
+        ) : (
+          sessions.data.map((chat) => {
+            const date = new Date(chat.lastActivity)
+            const time = (date.getFullYear() === thisYear ? recent : earlier).format(date)
+            return (
+              <button
+                type="button"
+                key={chat.chatId}
+                data-testid="past-chat-row"
+                className={`${columns} py-3 text-muted-foreground hover:bg-accent`}
+                onClick={() => onOpen(chat)}
+              >
+                <span className="truncate text-foreground" title={chat.title}>
+                  {chat.title}
+                </span>
+                <span className="truncate" title={chat.agentLabel}>
+                  {chat.agentLabel}
+                </span>
+                <time
+                  dateTime={date.toISOString()}
+                  title={date.toLocaleString(language)}
+                  className="truncate"
+                >
+                  {time}
+                </time>
+                <span className="text-end tabular-nums">{savedSize(chat.savedSize)}</span>
+              </button>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
+}
+
+type Confirmation = "resume" | "new" | "delete"
+
+/** A saved transcript has no terminal. Continue first checks whether one is already running. */
+export function SavedChatView({
+  chatId,
+  visible,
+  onContinue,
+  onDelete,
+}: {
+  chatId: string
+  visible: boolean
+  onContinue: (
+    chat: Pick<PastSession, "agentId" | "agentLabel">,
+    result: Exclude<ContinueSavedResult, { status: "confirm" }>,
+  ) => void
+  onDelete: () => void
+}) {
+  const t = useTranslate()
+  const trpc = useTRPC()
+  const client = useTRPCClient()
+  const cache = useQueryClient()
+  const [dialog, setDialog] = useState<Confirmation | null>(null)
+  const query = useQuery(
+    trpc.chat.saved.queryOptions({ chatId }, { enabled: visible, staleTime: 0, gcTime: 0 }),
+  )
+  const chat = query.data
+  const refreshList = () => cache.invalidateQueries({ queryKey: trpc.chat.pastSessions.queryKey() })
+  const remove = useMutation(
+    trpc.chat.deleteSaved.mutationOptions({
+      onSuccess: () => {
+        void refreshList()
+        onDelete()
+      },
+      onError: () => {
+        setDialog(null)
+        void query.refetch()
+      },
+    }),
+  )
+  const resume = useMutation({
+    mutationFn: (confirmedMode: "resume" | "new" | undefined) =>
+      confirmedMode
+        ? startOnce((launchId) =>
+            client.chat.continueSaved.mutate({ chatId, confirm: true, confirmedMode, launchId }),
+          )
+        : client.chat.continueSaved.mutate({ chatId }),
+    onSuccess: (result) => {
+      if (result.status === "confirm") {
+        setDialog(result.mode)
+        return
+      }
+      setDialog(null)
+      void refreshList()
+      if (chat) onContinue(chat, result)
+    },
+    onError: () => setDialog(null),
+  })
+  const pending = resume.isPending || remove.isPending
+  const error = query.error ?? resume.error ?? remove.error
+  return (
+    <div data-testid="saved-chat" className="flex min-h-0 flex-1 flex-col bg-background">
+      {chat ? (
+        <div className="flex flex-wrap items-center gap-2 border-border border-b px-4 py-2">
+          <span className="me-auto truncate text-muted-foreground text-xs">
+            {chat.agentLabel} · {t("Read only")}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            data-testid="past-chat-delete"
+            disabled={pending || chat.running}
+            title={chat.running ? t("You cannot delete a running session.") : undefined}
+            onClick={() => {
+              remove.reset()
+              resume.reset()
+              setDialog("delete")
+            }}
+          >
+            {t("Delete")}
+          </Button>
+          <Button
+            size="sm"
+            data-testid="past-chat-continue"
+            disabled={pending}
+            onClick={() => {
+              remove.reset()
+              resume.mutate(undefined)
+            }}
+          >
+            {t("Continue")}
+          </Button>
+        </div>
+      ) : null}
+      {error ? (
+        <p role="alert" className="px-4 py-2 text-destructive text-sm">
+          {error.message}
+        </p>
+      ) : null}
+      {!query.error ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          <div className="mx-auto flex max-w-3xl flex-col gap-3">
+            <ChatMessages items={chat?.items} working={false} />
+          </div>
+        </div>
+      ) : null}
+      {dialog && chat && visible ? (
+        <ConfirmAction
+          key={dialog}
+          mode={dialog}
+          title={chat.title}
+          pending={pending}
+          onCancel={() => setDialog(null)}
+          onConfirm={() =>
+            dialog === "delete" ? remove.mutate({ chatId }) : resume.mutate(dialog)
+          }
+        />
+      ) : null}
+    </div>
+  )
+}
+
+/** Put the prompt above every split pane. Focus Cancel so Enter cannot delete a chat. */
+function ConfirmAction({
+  mode,
+  title,
+  pending,
+  onCancel,
+  onConfirm,
+}: {
+  mode: Confirmation
+  title: string
+  pending: boolean
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  const t = useTranslate()
+  const panel = useRef<HTMLElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  usePopupDismiss(!pending, [panel], onCancel)
+  useEffect(() => {
+    const previous = document.activeElement
+    cancel.current?.focus()
+    return () => {
+      if (previous instanceof HTMLElement) previous.focus()
+    }
+  }, [])
+  const heading =
+    mode === "delete"
+      ? t("Delete saved chat?")
+      : mode === "resume"
+        ? t("Resume this session?")
+        : t("Start a new session?")
+  const body =
+    mode === "delete"
+      ? t("This deletes only PI Lab’s copy. The agent may still have its own.")
+      : mode === "resume"
+        ? t(
+            "PI Lab cannot reliably detect sessions running outside PI Lab. Close this session there before continuing here.",
+          )
+        : t(
+            "The agent’s transcript is gone. A new session will use the saved text as context. It will be a different session.",
+          )
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-background/60 pt-[15vh]">
+      <section
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="past-chat-dialog-title"
+        data-testid="past-chat-dialog"
+        className="w-[min(34rem,calc(100vw-2rem))] rounded-xl border border-border bg-popover p-5 shadow-xl"
+      >
+        <h2 id="past-chat-dialog-title" className="font-semibold">
+          {heading}
+        </h2>
+        <p className="mt-2 truncate text-muted-foreground text-sm">{title}</p>
+        <p className="mt-2 text-sm">{body}</p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button ref={cancel} variant="ghost" disabled={pending} onClick={onCancel}>
+            {t("Cancel")}
+          </Button>
+          <Button
+            variant={mode === "delete" ? "destructive" : "default"}
+            data-testid="past-chat-confirm"
+            disabled={pending}
+            onClick={onConfirm}
+          >
+            {mode === "delete" ? t("Delete") : mode === "new" ? t("New session") : t("Continue")}
+          </Button>
+        </div>
+      </section>
+    </div>,
+    document.body,
+  )
+}

@@ -20,6 +20,8 @@ export type TranscriptEvent =
 
 /** A parser for one provider's transcript lines (JSON Lines, one object per line). */
 export interface TranscriptParser {
+  /** Latest title from the agent. It is metadata, never a chat message. */
+  readonly title?: string | null
   /** The events in one transcript line (none for lines the chat does not show). */
   parseLine(line: string): TranscriptEvent[]
 }

@@ -113,7 +113,6 @@ export function ChatView({ client, sessionId, visible }: ChatViewProps) {
     )
   }
   const prompt = view?.prompt ?? null
-  const lastWork = view?.items.findLast((item) => item.kind === "work")
   return (
     <div data-testid="chat-view" className="flex min-h-0 flex-1 flex-col bg-background">
       <div
@@ -126,18 +125,7 @@ export function ChatView({ client, sessionId, visible }: ChatViewProps) {
         className="min-h-0 flex-1 overflow-y-auto px-4 py-3"
       >
         <div className="mx-auto flex max-w-3xl flex-col gap-3">
-          {view === null ? (
-            <p className="text-muted-foreground text-sm">{t("Loading the conversation…")}</p>
-          ) : view.items.length === 0 ? (
-            <p className="text-muted-foreground text-sm">{t("No messages yet.")}</p>
-          ) : null}
-          {view?.items.map((item) => (
-            <ChatItemRow
-              key={item.id}
-              item={item}
-              running={item === lastWork && item === view.items.at(-1) && view.state === "working"}
-            />
-          ))}
+          <ChatMessages items={view?.items} working={view?.state === "working"} />
           {prompt && promptStyle === "cards" ? (
             <PromptPanel
               testId="chat-prompt-card"
@@ -164,6 +152,27 @@ export function ChatView({ client, sessionId, visible }: ChatViewProps) {
       />
     </div>
   )
+}
+
+/** The shared transcript, with no terminal subscription, prompts or input of its own. */
+export function ChatMessages({
+  items,
+  working,
+}: {
+  items: ChatItem[] | undefined
+  working: boolean
+}) {
+  const t = useTranslate()
+  if (!items)
+    return <p className="text-muted-foreground text-sm">{t("Loading the conversation…")}</p>
+  if (!items.length) return <p className="text-muted-foreground text-sm">{t("No messages yet.")}</p>
+  return items.map((item) => (
+    <ChatItemRow
+      key={item.id}
+      item={item}
+      running={working && item.kind === "work" && item === items.at(-1)}
+    />
+  ))
 }
 
 function ChatItemRow({ item, running }: { item: ChatItem; running: boolean }) {

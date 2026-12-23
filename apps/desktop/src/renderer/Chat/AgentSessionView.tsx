@@ -1,10 +1,12 @@
 import { cn } from "@pi-lab/ui"
+import { useQueryClient } from "@tanstack/react-query"
 import { MessageSquare, TerminalSquare } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { useTranslate } from "../i18n/language"
 import { readSessionView, writeSessionView } from "../preferences/preferences"
 import { Terminal } from "../Terminal"
 import type { PiLabTrpcClient } from "../trpc/client"
+import { useTRPC } from "../trpc/react"
 import { useServerCapability } from "../trpc/serverCapabilities"
 import { ChatView } from "./ChatView"
 
@@ -23,6 +25,8 @@ interface AgentSessionViewProps {
  */
 export function AgentSessionView({ client, sessionId, visible, actions }: AgentSessionViewProps) {
   const t = useTranslate()
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
   const chatAvailable = useServerCapability("chat-view")
   const [view, setView] = useState(() => readSessionView(sessionId))
   const shown = chatAvailable ? view : "terminal"
@@ -64,6 +68,9 @@ export function AgentSessionView({ client, sessionId, visible, actions }: AgentS
           <Terminal
             client={client}
             inputKind="agent"
+            onExit={() => {
+              void queryClient.invalidateQueries({ queryKey: trpc.chat.pastSessions.queryKey() })
+            }}
             sessionId={sessionId}
             // Kept attached under the chat: the terminal answers the agent's
             // queries (cursor position, ...), which agents wait on (Codex for 2 s).

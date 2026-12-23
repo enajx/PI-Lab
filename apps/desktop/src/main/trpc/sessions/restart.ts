@@ -18,7 +18,11 @@ import {
 import { and, eq, isNull, or } from "drizzle-orm"
 import type { z } from "zod"
 import type { restoredSessionSchema } from "../../../shared/clientApi"
-import { claudeConversationExists, recordLaunch } from "../../agents/conversations"
+import {
+  claudeConversationExists,
+  recordLaunch,
+  withConversation,
+} from "../../agents/conversations"
 import { opencodeDatabasePath, opencodeSessionExists } from "../../chat/opencodeTranscript"
 import { isGitRepo } from "../../git"
 import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
@@ -147,7 +151,11 @@ export const agentRestarts = new AgentRestarts()
  * Nothing starts while a session of its conversation may still run.
  */
 export function restartAgentRecorded(ctx: AppContext, row: AgentSession): Promise<void> {
-  return restartAgent(ctx, row).catch((error: unknown) => {
+  const restart = () => restartAgent(ctx, row)
+  const result = row.conversationId
+    ? withConversation(row.agentId, row.conversationId, restart)
+    : restart()
+  return result.catch((error: unknown) => {
     // The tab shows why; the server log keeps it too.
     console.warn(`[pi-lab] agent ${row.sessionId} could not be restarted: ${String(error)}`)
     recordOutcome(ctx.db, row.sessionId, {

@@ -384,3 +384,18 @@ test("picker permissions replace full access and keep unrelated CLI options", ()
   ])
   expect(() => argv("codex", { permissionMode: "plan" })).toThrow()
 })
+
+test("only explicit resume uses a known conversation on Codex and agy", () => {
+  for (const [id, flag] of [
+    ["codex", "resume"],
+    ["gemini", "--conversation"],
+  ] as const) {
+    const agent = getAgent(id)
+    if (!agent) throw Error("Missing agent")
+    expect(launchesWithConversationId(id)).toBe(false)
+    expect(
+      buildLaunchArgv(agent, { conversation: { id: "saved", resume: true } }).slice(-2),
+    ).toEqual([flag, "saved"])
+    expect(buildLaunchArgv(agent, {})).not.toContain(flag)
+  }
+})

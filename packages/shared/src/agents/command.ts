@@ -36,7 +36,8 @@ export interface LaunchOptions {
   workingDir?: string
   /**
    * The agent's own conversation: a new one with this id, or the earlier one to
-   * resume. Only for agents where {@link launchesWithConversationId} is true.
+   * resume. Only agents where {@link launchesWithConversationId} is true can
+   * take a new id. Codex and agy accept ids for resume only.
    */
   conversation?: { id: string; resume: boolean }
 }
@@ -47,7 +48,7 @@ export interface LaunchOptions {
  * `--session-id <uuid>` and `--resume <uuid>`; OpenCode takes `--session <id>`
  * for both (it creates the session when it does not exist). Codex and Gemini
  * (agy) can resume a conversation by id, but start a new one with an id only
- * they choose, which PI Lab cannot read without hooks; they start fresh instead.
+ * they choose. An explicit Continue can use an id reported by their hooks.
  */
 export function launchesWithConversationId(agentId: string): boolean {
   return agentId === "claude-code" || agentId === "opencode"
@@ -128,6 +129,12 @@ export function buildLaunchArgv(agent: TerminalAgent, options: LaunchOptions = {
     ...interactiveArgs(agent, options),
     ...defaults,
     ...extraDirs,
+    ...(options.conversation?.resume && agent.id === "codex"
+      ? ["resume", options.conversation.id]
+      : []),
+    ...(options.conversation?.resume && agent.id === "gemini"
+      ? ["--conversation", options.conversation.id]
+      : []),
     ...separator,
     ...args,
   ]

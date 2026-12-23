@@ -54,6 +54,7 @@ interface PartRow {
 const FINAL_TOOL_STATUSES = new Set(["completed", "error", "failed", "rejected", "cancelled"])
 
 export class OpencodeTranscript {
+  title: string | null = null
   /** The database and session, as one string (the chat compares it to tell sources apart). */
   readonly path: string
   readonly #database: string
@@ -72,6 +73,10 @@ export class OpencodeTranscript {
     if (!existsSync(this.#database)) return { lines: [], reset: false }
     const db = new (Database())(this.#database, { readonly: true, fileMustExist: true })
     try {
+      const session = asRecord(
+        db.prepare("SELECT * FROM session_v2 WHERE id=?").get(this.#sessionId),
+      )
+      this.title = asString(session?.title)
       return { lines: this.#events(db).map((event) => JSON.stringify(event)), reset: false }
     } finally {
       db.close()

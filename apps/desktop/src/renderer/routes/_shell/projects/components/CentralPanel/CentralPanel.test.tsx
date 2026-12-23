@@ -31,8 +31,20 @@ let lastBufferProps: {
 } = {}
 
 vi.mock("../../../../../Terminal", () => ({
-  Terminal: ({ inputKind, sessionId }: { inputKind: "agent" | "terminal"; sessionId?: string }) => (
-    <div data-testid="terminal" data-input-kind={inputKind} data-session-id={sessionId} />
+  Terminal: ({
+    inputKind,
+    sessionId,
+    onExit,
+  }: {
+    inputKind: "agent" | "terminal"
+    sessionId?: string
+    onExit?: (code: number) => void
+  }) => (
+    <div data-testid="terminal" data-input-kind={inputKind} data-session-id={sessionId}>
+      <button type="button" data-testid="end-session" onClick={() => onExit?.(0)}>
+        End
+      </button>
+    </div>
   ),
 }))
 
@@ -2300,4 +2312,134 @@ test.each([
     await waitFor(() => expect(screen.getByText(/Could not save main.py/)).toBeTruthy())
   else expect(screen.getByTestId("central-tab-dirty")).toBeTruthy()
   expect(run).not.toHaveBeenCalled()
+})
+
+describe("past sessions", () => {
+  test("older servers with chat view alone hide Past sessions", async () => {
+    const hello = vi.fn(() => ({ capabilities: ["chat-view"] }))
+    renderPanel(baseHandlers("main.py", { "server.hello": hello }))
+    await waitFor(() => expect(hello).toHaveBeenCalled())
+    fireEvent.click(screen.getByTestId("central-add-menu"))
+    expect(screen.getByTestId("central-add-agent")).toBeTruthy()
+    expect(screen.queryByTestId("central-add-past-sessions")).toBeNull()
+  })
+
+  const chat = {
+    chatId: "past-1",
+    projectId: "p-1",
+    title: "Earlier work",
+    agentId: "claude",
+    agentLabel: "Claude Code",
+    lastActivity: Date.now(),
+    savedSize: 2048,
+    items: [{ id: "a", kind: "user", text: "A saved message" }],
+    running: false,
+  }
+  async function open(overrides: FakeHandlers) {
+    renderPanel(
+      baseHandlers("main.py", {
+        "server.hello": () => ({ capabilities: ["past-sessions"] }),
+        "chat.pastSessions": () => [chat],
+        "chat.saved": () => chat,
+        ...overrides,
+      }),
+    )
+    fireEvent.click(screen.getByTestId("central-add-menu"))
+    fireEvent.click(await screen.findByTestId("central-add-past-sessions"))
+    const row = await screen.findByTestId("past-chat-row")
+    expect(row.textContent).toContain("2 KB")
+    fireEvent.click(row)
+    await screen.findByText("A saved message")
+    expect(screen.queryByTestId("terminal")).toBeNull()
+    expect(screen.queryByTestId("chat-input")).toBeNull()
+  }
+
+  test("an agent exit refreshes a visible list", async () => {
+    let running = true
+    renderPanel(
+      baseHandlers("main.py", {
+        "server.hello": () => ({ capabilities: ["past-sessions"] }),
+        "chat.pastSessions": () => (running ? [] : [chat]),
+      }),
+      DEFAULT_SETTINGS,
+      undefined,
+      { kind: "agent", sessionId: "live-1", label: chat.agentLabel, wsKind: "branch" },
+    )
+    fireEvent.click(screen.getByTestId("central-add-menu"))
+    fireEvent.click(await screen.findByTestId("central-add-past-sessions"))
+    expect(await screen.findByText("No past sessions.")).toBeTruthy()
+    running = false
+    fireEvent.click(screen.getByTestId("end-session"))
+    expect((await screen.findByTestId("past-chat-row")).textContent).toContain(chat.title)
+  })
+
+  test("reopening the active list shows a session that just ended", async () => {
+    let running = true
+    renderPanel(
+      baseHandlers("main.py", {
+        "server.hello": () => ({ capabilities: ["past-sessions"] }),
+        "chat.pastSessions": () => (running ? [] : [chat]),
+      }),
+    )
+    const showList = async () => {
+      fireEvent.click(screen.getByTestId("central-add-menu"))
+      fireEvent.click(await screen.findByTestId("central-add-past-sessions"))
+    }
+    await showList()
+    expect(await screen.findByText("No past sessions.")).toBeTruthy()
+    running = false
+    await showList()
+    expect((await screen.findByTestId("past-chat-row")).textContent).toContain(chat.title)
+    expect(screen.getAllByTestId("central-tab")).toHaveLength(1)
+  })
+
+  test("continue checks again before switching from resume to a new session", async () => {
+    const resume = vi
+      .fn()
+      .mockReturnValueOnce({ status: "confirm", mode: "resume" })
+      .mockReturnValueOnce({ status: "confirm", mode: "new" })
+      .mockReturnValue({ status: "started", sessionId: "live-1", kind: "branch" })
+    await open({ "chat.continueSaved": resume })
+    fireEvent.click(screen.getByTestId("past-chat-continue"))
+    expect((await screen.findByTestId("past-chat-dialog")).textContent).toContain("outside PI Lab")
+    fireEvent.click(screen.getByTestId("past-chat-confirm"))
+    await waitFor(() =>
+      expect(screen.getByTestId("past-chat-dialog").textContent).toContain("new session"),
+    )
+    expect(screen.queryByTestId("terminal")).toBeNull()
+    fireEvent.click(screen.getByTestId("past-chat-confirm"))
+    expect((await screen.findByTestId("terminal")).dataset.sessionId).toBe("live-1")
+    expect(resume.mock.calls[2]?.[0]).toMatchObject({
+      chatId: chat.chatId,
+      confirm: true,
+      confirmedMode: "new",
+      launchId: expect.any(String),
+    })
+  })
+
+  test("cancel keeps the saved copy, delete returns to the list", async () => {
+    const remove = vi.fn()
+    await open({
+      "chat.deleteSaved": remove,
+      "chat.pastSessions": () => (remove.mock.calls.length ? [] : [chat]),
+    })
+    fireEvent.click(screen.getByTestId("past-chat-delete"))
+    fireEvent.click(within(screen.getByTestId("past-chat-dialog")).getByText("Cancel"))
+    expect(remove).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId("past-chat-delete"))
+    fireEvent.click(screen.getByTestId("past-chat-confirm"))
+    await waitFor(() => expect(screen.queryByTestId("saved-chat")).toBeNull())
+    expect(remove.mock.calls[0]?.[0]).toEqual({ chatId: chat.chatId })
+    expect(await screen.findByText("No past sessions.")).toBeTruthy()
+  })
+
+  test("continue attaches a running session without asking to start another one", async () => {
+    const resume = vi.fn().mockReturnValue({ status: "live", sessionId: "live-1", kind: "branch" })
+    await open({ "chat.continueSaved": resume, "chat.saved": () => ({ ...chat, running: true }) })
+    expect((screen.getByTestId("past-chat-delete") as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByTestId("past-chat-continue"))
+    expect((await screen.findByTestId("terminal")).dataset.sessionId).toBe("live-1")
+    expect(screen.queryByTestId("past-chat-dialog")).toBeNull()
+    expect(resume).toHaveBeenCalledTimes(1)
+  })
 })
