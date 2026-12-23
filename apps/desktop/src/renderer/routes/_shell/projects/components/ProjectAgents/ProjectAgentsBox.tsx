@@ -63,7 +63,7 @@ export function ProjectAgentsBox({
   )
   const rows = query.data ?? []
 
-  const open = (row: ProjectAgentRow): void => {
+  const open = (row: Exclude<ProjectAgentRow, { kind: "external" }>): void => {
     if (row.kind === "background") {
       setOpenTask(row.task)
       return
@@ -115,6 +115,24 @@ export function ProjectAgentsBox({
       <h2 className="px-1 pb-1 font-semibold text-foreground text-xs">{t("Project Agents")}</h2>
       <ul className="flex flex-col">
         {rows.map((row) => {
+          if (row.kind === "external")
+            return (
+              <li
+                key={`external:${row.pid}`}
+                data-testid="project-agent-row"
+                data-origin="external"
+                className="flex w-full items-center gap-2 rounded px-1 py-1 text-xs"
+              >
+                <span className="flex w-8 shrink-0 justify-center text-muted-foreground">
+                  <Bot className="size-3.5" aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-foreground">{row.name}</span>
+                <span className="shrink-0 text-muted-foreground">{t(row.status)}</span>
+                <span className="w-16 shrink-0 text-right text-muted-foreground">
+                  {t("external")}
+                </span>
+              </li>
+            )
           const name = row.kind === "agent" ? row.name : t(workflowTaskLabel(row.task))
           const origin = row.kind === "agent" ? row.origin : "background"
           return (

@@ -6,6 +6,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useLocation,
 } from "@tanstack/react-router"
 import { useState } from "react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
@@ -33,7 +34,8 @@ function renderShell(initialPath: string) {
   const rootRoute = createRootRoute({
     component: function ShellStandIn() {
       const [paletteOpen, setPaletteOpen] = useState(false)
-      useGlobalShortcuts("/", {}, () => setPaletteOpen(true))
+      const location = useLocation()
+      useGlobalShortcuts(location.pathname, location.search, () => setPaletteOpen(true))
       return (
         <>
           <Outlet />
@@ -69,8 +71,13 @@ function renderShell(initialPath: string) {
       </>
     ),
   })
+  const attentionRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/attention",
+    component: () => <div data-testid="attention" />,
+  })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([dashboardRoute, projectRoute]),
+    routeTree: rootRoute.addChildren([dashboardRoute, projectRoute, attentionRoute]),
     history: createMemoryHistory({ initialEntries: [initialPath] }),
   })
   render(
@@ -79,6 +86,7 @@ function renderShell(initialPath: string) {
       <RouterProvider router={router as any} />
     </AppProviders>,
   )
+  return router
 }
 
 function projectPaletteOpen(): boolean {
@@ -185,4 +193,35 @@ describe("go-to-dashboard shortcut (⌘Escape)", () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(screen.queryByTestId("dashboard")).toBeNull()
   })
+})
+
+test("Decisions opens on Tab, advances with the current shortcut and restores the previous page", async () => {
+  const router = renderShell("/projects/p1?file=test")
+  await screen.findByTestId("project-palette-ready")
+  const next = vi.fn()
+  window.addEventListener("next-decision", next)
+  fireEvent.keyDown(document.body, { key: "Tab" })
+  await screen.findByTestId("attention")
+  expect(router.state.location.search).toEqual({ decisions: true })
+  fireEvent.keyDown(document.body, { key: "Tab" })
+  expect(next).toHaveBeenCalledTimes(1)
+  localStorage.setItem("pi-lab.shortcuts", JSON.stringify({ "next-decision": "n" }))
+  fireEvent.keyDown(document.body, { key: "Tab" })
+  expect(next).toHaveBeenCalledTimes(1)
+  fireEvent.keyDown(document.body, { key: "n" })
+  expect(next).toHaveBeenCalledTimes(2)
+  window.removeEventListener("next-decision", next)
+  fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true })
+  await screen.findByTestId("project-palette-ready")
+  expect(router.state.location.href).toBe("/projects/p1?file=test")
+})
+
+test("Decisions leaves Tab to controls and overlays", async () => {
+  renderShell("/")
+  const dashboard = await screen.findByTestId("dashboard")
+  const input = document.createElement("input")
+  dashboard.append(input)
+  expect(fireEvent.keyDown(input, { key: "Tab" })).toBe(true)
+  dashboard.setAttribute("role", "dialog")
+  expect(fireEvent.keyDown(document.body, { key: "Tab" })).toBe(true)
 })
