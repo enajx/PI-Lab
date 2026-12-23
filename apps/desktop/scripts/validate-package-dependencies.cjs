@@ -150,6 +150,6 @@ function validatePackageDependencies(outputRoot, config) {
   console.log(`validate:package — ${seen.size} runtime dependencies included`)
 }
 
-module.exports = { validatePackageDependencies }
+module.exports = { importsIn, validatePackageDependencies }
 if (require.main === module)
   validatePackageDependencies(join(DESKTOP_DIR, "out"), require("../electron-builder.config.cjs"))

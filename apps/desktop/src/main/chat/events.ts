@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 /**
  * The neutral events a transcript parser produces, one provider-free shape
  * for every agent. `chat/build.ts` turns them into the chat items a client
@@ -8,16 +10,25 @@ export type TranscriptEvent =
   | { type: "user"; id: string; text: string; at: number }
   /** A text reply of the agent. */
   | { type: "assistant"; id: string; text: string; at: number }
-  /** A tool call; `input` is the tool's own input object. */
-  | { type: "tool-call"; id: string; name: string; input: unknown; at: number }
+  /** A tool call. A status alone may precede the actual input and result. */
+  | { type: "tool-call"; id: string; name: string; input: unknown; at: number; statusOnly?: true }
   /** The result of the tool call `id`. */
-  | { type: "tool-result"; id: string; text: string; failed: boolean; at: number }
+  | {
+      type: "tool-result"
+      id: string
+      text: string
+      failed: boolean
+      at: number
+      statusOnly?: true
+    }
   | { type: "thinking"; id: string; text: string; at: number }
   /** The agent's turn ended (finished or interrupted). */
   | { type: "turn-end"; at: number }
 
 /** A parser for one provider's transcript lines (JSON Lines, one object per line). */
 export interface TranscriptParser {
+  /** Latest title from the agent. It is metadata, never a chat message. */
+  readonly title?: string | null
   /** The events in one transcript line (none for lines the chat does not show). */
   parseLine(line: string): TranscriptEvent[]
 }
@@ -57,4 +68,15 @@ export function asRecord(value: unknown): Record<string, unknown> | null {
 /** `value` as a string, or null. */
 export function asString(value: unknown): string | null {
   return typeof value === "string" ? value : null
+}
+
+/** Ids for legacy records survive a removed prefix. Equal lines are distinct within a file. */
+export function createLineId(): (line: string) => string {
+  const counts = new Map<string, number>()
+  return (line) => {
+    const hash = createHash("sha256").update(line).digest("hex")
+    const occurrence = (counts.get(hash) ?? 0) + 1
+    counts.set(hash, occurrence)
+    return `line-${hash}-${occurrence}`
+  }
 }

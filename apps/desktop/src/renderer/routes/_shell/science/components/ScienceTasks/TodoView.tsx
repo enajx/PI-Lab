@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react"
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react"
+import { TaskChats } from "../../../../../Chat/WorkChats"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { KEEPS_ESCAPE, OPEN_OVERLAY } from "../../../../../shortcuts/keyGuards"
@@ -307,6 +308,9 @@ export function TodoView({
               onAttachFile={() => onAttachFile(task)}
             />
             <Artifacts task={task} />
+            {task.id && (
+              <TaskChats projectId={task.projectId} relPath={task.relPath} taskId={task.id} />
+            )}
             <LinkedTasks task={task} tasks={fileTasks} onOpen={onOpenTask} />
             <SubTasks
               task={task}

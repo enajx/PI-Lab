@@ -50,10 +50,21 @@ interface PartRow {
   data: string
 }
 
+/** Look just one row ahead. A later row finishes the previous message or part. */
+function* withLast<T>(rows: Iterable<T>): Generator<{ row: T; last: boolean }> {
+  let previous: T | undefined
+  for (const row of rows) {
+    if (previous !== undefined) yield { row: previous, last: false }
+    previous = row
+  }
+  if (previous !== undefined) yield { row: previous, last: true }
+}
+
 /** Tool statuses that end a call; "completed" is the only one that did not fail. */
 const FINAL_TOOL_STATUSES = new Set(["completed", "error", "failed", "rejected", "cancelled"])
 
 export class OpencodeTranscript {
+  title: string | null = null
   /** The database and session, as one string (the chat compares it to tell sources apart). */
   readonly path: string
   readonly #database: string
@@ -72,31 +83,37 @@ export class OpencodeTranscript {
     if (!existsSync(this.#database)) return { lines: [], reset: false }
     const db = new (Database())(this.#database, { readonly: true, fileMustExist: true })
     try {
-      return { lines: this.#events(db).map((event) => JSON.stringify(event)), reset: false }
+      const session = asRecord(
+        db.prepare("SELECT * FROM session_v2 WHERE id=?").get(this.#sessionId),
+      )
+      this.title = asString(session?.title)
+      const lines = Array.from(this.events(db), (event) => JSON.stringify(event))
+      return { lines, reset: false }
     } finally {
       db.close()
     }
   }
 
-  #events(db: BetterSqlite3.Database): TranscriptEvent[] {
+  *#give(key: string, event: TranscriptEvent): Generator<TranscriptEvent> {
+    if (this.#given.has(key)) return
+    this.#given.add(key)
+    yield event
+  }
+
+  /** Read a session from the caller's snapshot. Imports can save batches as they arrive. */
+  *events(db: BetterSqlite3.Database): Generator<TranscriptEvent> {
     const messages = db
-      .prepare(
+      .prepare<[string], MessageRow>(
         "select id, type, time_created, data from session_message where session_id = ? order by seq",
       )
-      .all(this.#sessionId) as MessageRow[]
-    const parts = db.prepare(
+      .iterate(this.#sessionId)
+    const parts = db.prepare<[string], PartRow>(
       "select ordinal, type, time_created, data from session_part where message_id = ? order by ordinal",
     )
-    const events: TranscriptEvent[] = []
-    const give = (key: string, event: TranscriptEvent): void => {
-      if (this.#given.has(key)) return
-      this.#given.add(key)
-      events.push(event)
-    }
-    for (const [messageIndex, message] of messages.entries()) {
+    for (const { row: message, last } of withLast(messages)) {
       const data = jsonObject(message.data) ?? {}
       if (message.type === "user") {
-        give(`user:${message.id}`, {
+        yield* this.#give(`user:${message.id}`, {
           type: "user",
           id: message.id,
           text: asString(data.text) ?? "",
@@ -105,24 +122,22 @@ export class OpencodeTranscript {
         continue
       }
       if (message.type === "idle") {
-        give(`end:${message.id}`, { type: "turn-end", at: message.time_created })
+        yield* this.#give(`end:${message.id}`, { type: "turn-end", at: message.time_created })
         continue
       }
       if (message.type !== "assistant") continue
       // Complete when OpenCode says so, or when a later message exists (a turn
       // that was interrupted or failed can be left without a completed time).
-      const complete =
-        typeof asRecord(data.time)?.completed === "number" || messageIndex < messages.length - 1
-      const rows = parts.all(message.id) as PartRow[]
-      for (const [index, row] of rows.entries()) {
+      const complete = typeof asRecord(data.time)?.completed === "number" || !last
+      for (const { row, last: lastPart } of withLast(parts.iterate(message.id))) {
         const part = jsonObject(row.data) ?? {}
         const id = `${message.id}:${row.ordinal}`
-        const final = complete || index < rows.length - 1
+        const final = complete || !lastPart
         if (row.type === "text" || row.type === "reasoning") {
-          if (!final) return events
+          if (!final) return
           const text = asString(part.text) ?? ""
           if (text.trim()) {
-            give(
+            yield* this.#give(
               `part:${id}`,
               row.type === "text"
                 ? { type: "assistant", id, text, at: row.time_created }
@@ -134,8 +149,8 @@ export class OpencodeTranscript {
         if (row.type !== "tool") continue
         const callId = asString(part.id) ?? id
         const state = asRecord(part.state) ?? {}
-        if (state.input === undefined) return events
-        give(`call:${callId}`, {
+        if (state.input === undefined) return
+        yield* this.#give(`call:${callId}`, {
           type: "tool-call",
           id: callId,
           name: asString(part.name) ?? "tool",
@@ -144,8 +159,8 @@ export class OpencodeTranscript {
         })
         const status = asString(state.status) ?? ""
         // A tool in a complete message has ended, whatever its last status.
-        if (!FINAL_TOOL_STATUSES.has(status) && !complete) return events
-        give(`result:${callId}`, {
+        if (!FINAL_TOOL_STATUSES.has(status) && !complete) return
+        yield* this.#give(`result:${callId}`, {
           type: "tool-result",
           id: callId,
           text: contentText(state.content),
@@ -153,9 +168,8 @@ export class OpencodeTranscript {
           at: row.time_created,
         })
       }
-      if (!complete) return events
+      if (!complete) return
     }
-    return events
   }
 }
 

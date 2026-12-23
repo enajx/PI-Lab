@@ -17,14 +17,14 @@ import { join } from "node:path"
  *
  * The first candidate that actually contains `meta/_journal.json` wins.
  */
-export function resolveBundledMigrationsDir(): string {
+function migrationsDir(folder: string): string {
   const candidates = [
-    join(__dirname, "drizzle"),
-    join(__dirname, "..", "..", "..", "..", "packages", "local-db", "drizzle"),
+    join(__dirname, folder),
+    join(__dirname, "..", "..", "..", "..", "packages", "local-db", folder),
     // The repo root before `../..`: in a worktree under the main checkout,
     // `../..` is the main checkout, whose migrations may be older.
-    join(process.cwd(), "packages", "local-db", "drizzle"),
-    join(process.cwd(), "..", "..", "packages", "local-db", "drizzle"),
+    join(process.cwd(), "packages", "local-db", folder),
+    join(process.cwd(), "..", "..", "packages", "local-db", folder),
   ]
   for (const dir of candidates) {
     if (existsSync(join(dir, "meta", "_journal.json"))) {
@@ -33,5 +33,13 @@ export function resolveBundledMigrationsDir(): string {
   }
   // Fall back to the first candidate; the migrator will throw a clear error that
   // names the missing path if none exist.
-  return candidates[0] ?? join(__dirname, "drizzle")
+  return candidates[0] ?? join(__dirname, folder)
+}
+
+export function resolveBundledMigrationsDir(): string {
+  return migrationsDir("drizzle")
+}
+
+export function resolveBundledChatMigrationsDir(): string {
+  return migrationsDir("drizzle-chats")
 }

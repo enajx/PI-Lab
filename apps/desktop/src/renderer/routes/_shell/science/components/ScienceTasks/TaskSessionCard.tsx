@@ -1,8 +1,14 @@
 import { Button } from "@pi-lab/ui"
 import { FolderOpen, X } from "lucide-react"
+import { useState } from "react"
+import type { PastSession, StartSessionResult } from "../../../../../../shared/clientApi"
 import { AgentSessionView } from "../../../../../Chat/AgentSessionView"
+import { useOpenSavedChat } from "../../../../../Chat/ChatSearch"
+import { ContinueWithDialog } from "../../../../../Chat/ContinueWithDialog"
 import { useTranslate } from "../../../../../i18n/language"
 import { useTRPCClient } from "../../../../../trpc/react"
+import { useServerCapability } from "../../../../../trpc/serverCapabilities"
+import type { AgentOption } from "../../../../../trpc/types"
 
 /**
  * An agent session started for a task, shown in the Tasks central area in place
@@ -14,6 +20,8 @@ export function TaskSessionCard({
   sessionId,
   title,
   agentLabel,
+  agents,
+  onStarted,
   onShowInProject,
   onClose,
 }: {
@@ -21,11 +29,17 @@ export function TaskSessionCard({
   /** The task's title. */
   title: string
   agentLabel: string
+  agents: readonly AgentOption[]
+  onStarted: (agentId: string, result: StartSessionResult) => void
   onShowInProject: () => void
   onClose: () => void
 }) {
   const t = useTranslate()
   const client = useTRPCClient()
+  const openSavedChat = useOpenSavedChat()
+  const pastSessions = useServerCapability("past-sessions")
+  const handoffSupported = useServerCapability("chat-handoff")
+  const [handoff, setHandoff] = useState<PastSession | null>(null)
   return (
     <section
       data-testid="tasks-agent-session"
@@ -58,7 +72,26 @@ export function TaskSessionCard({
           <X className="size-4" aria-hidden />
         </button>
       </header>
-      <AgentSessionView client={client} sessionId={sessionId} visible actions={null} />
+      <AgentSessionView
+        client={client}
+        sessionId={sessionId}
+        visible
+        actions={null}
+        onOpen={openSavedChat}
+        onContinueWith={pastSessions && handoffSupported ? setHandoff : undefined}
+      />
+      {handoff && (
+        <ContinueWithDialog
+          source={handoff}
+          agents={agents}
+          gitAvailable
+          onClose={() => setHandoff(null)}
+          onStarted={(agentId, result) => {
+            setHandoff(null)
+            onStarted(agentId, result)
+          }}
+        />
+      )}
     </section>
   )
 }

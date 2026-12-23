@@ -4,12 +4,36 @@ import { z } from "zod"
 import {
   type ChatSendResult,
   type ChatView,
+  chatSearchHitSchema,
   chatSendResultSchema,
   chatViewSchema,
+  continueSavedResultSchema,
+  pastSessionSchema,
+  type SessionHistory,
+  savedChatSchema,
+  sessionHistorySchema,
+  startSessionResultSchema,
 } from "../../../shared/clientApi"
 import type { ChatService } from "../../chat/chatService"
 import type { AppContext } from "../context"
+import { launches, launchIdSchema } from "../sessions/launchIds"
+import { startChoices } from "../sessions/sessions"
 import { publicProcedure, router } from "../trpc"
+import { chatCleanup } from "./chatCleanup"
+import { chatImport } from "./chatImport"
+import { chatLinks } from "./chatLinks"
+import {
+  continueSaved,
+  continueWith,
+  deleteSaved,
+  handoffPreview,
+  pastSessions,
+  saved,
+  search,
+  sessionHistory,
+  unassigned,
+  withChat,
+} from "./pastSessions"
 
 /** How many chat message IDs the server keeps; older ones are forgotten first. */
 const MESSAGE_ID_LIMIT = 500
@@ -24,8 +48,103 @@ function chatOf(ctx: AppContext): ChatService {
   return ctx.chat
 }
 
+const target = z.object({
+  chatId: z.string().min(1),
+  agentId: z.string().min(1),
+  model: startChoices.shape.model,
+})
+
 /** Chat views of terminal agent sessions (see `chat/chatService.ts`). */
 export const chatRouter = router({
+  ...chatLinks,
+  ...chatCleanup,
+  ...chatImport,
+  unassigned: publicProcedure
+    .output(z.array(pastSessionSchema))
+    .query(({ ctx }) => unassigned(ctx)),
+  search: publicProcedure
+    .input(
+      z.object({
+        query: z.string().max(512),
+        projectId: z.string().min(1).optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+        offset: z.number().int().nonnegative().optional(),
+      }),
+    )
+    .output(z.array(chatSearchHitSchema))
+    .query(({ ctx, input }) => search(ctx, { ...input, includeUnassigned: !input.projectId })),
+  pastSessions: publicProcedure
+    .input(z.object({ projectId: z.string().min(1) }))
+    .output(z.array(pastSessionSchema))
+    .query(({ ctx, input }) => pastSessions(ctx, input.projectId)),
+  saved: publicProcedure
+    .input(z.object({ chatId: z.string().min(1) }))
+    .output(savedChatSchema)
+    .query(({ ctx, input }) => saved(ctx, input.chatId)),
+  deleteSaved: publicProcedure
+    .input(z.object({ chatId: z.string().min(1) }))
+    .mutation(({ ctx, input }) =>
+      withChat(ctx, input.chatId, () => deleteSaved(ctx, input.chatId)),
+    ),
+  continueSaved: publicProcedure
+    .input(
+      z.object({
+        chatId: z.string().min(1),
+        destinationProjectId: z.string().min(1).optional(),
+        confirm: z.boolean().optional(),
+        confirmedMode: z.enum(["resume", "new"]).optional(),
+        launchId: launchIdSchema.optional(),
+      }),
+    )
+    .output(continueSavedResultSchema)
+    .mutation(({ ctx, input }) =>
+      launches.run(
+        `chat.continueSaved:${input.chatId}`,
+        input.confirm ? input.launchId : undefined,
+        () => withChat(ctx, input.chatId, () => continueSaved(ctx, input)),
+      ),
+    ),
+
+  handoffPreview: publicProcedure
+    .input(target)
+    .output(z.strictObject({ text: z.string(), truncated: z.boolean(), maxBytes: z.number() }))
+    .query(({ ctx, input }) => handoffPreview(ctx, input)),
+  continueWith: publicProcedure
+    .input(
+      target.extend({
+        ...startChoices.shape,
+        destinationProjectId: z.string().min(1).optional(),
+        origin: z.enum(["project", "latex", "analysis", "tasks"]).optional(),
+        workspaceMode: z.enum(["main", "worktree"]),
+        text: z.string().min(1),
+        launchId: launchIdSchema,
+      }),
+    )
+    .output(startSessionResultSchema)
+    .mutation(({ ctx, input }) =>
+      launches.run(`chat.continueWith:${input.chatId}`, input.launchId, () =>
+        withChat(ctx, input.chatId, () => continueWith(ctx, input)),
+      ),
+    ),
+  sessionHistory: publicProcedure
+    .input(z.object({ sessionId: z.string().min(1) }))
+    .subscription(({ ctx, input }) =>
+      observable<SessionHistory | null>((emit) => {
+        let last: string | undefined
+        const update = () => {
+          const history = sessionHistorySchema
+            .nullable()
+            .parse(sessionHistory(ctx, input.sessionId))
+          const next = JSON.stringify(history)
+          if (next === last) return
+          last = next
+          emit.next(history)
+        }
+        update()
+        return chatOf(ctx).onHistoryChange(update)
+      }),
+    ),
+
   /** The session's chat view, sent again on every change. */
   view: publicProcedure
     .input(z.object({ sessionId: z.string().min(1) }))

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -108,6 +108,7 @@ test("packaged app reports its channel identity before the full view opens", asy
   expect(identity).toEqual({ name: EXPECTED_CHANNEL_NAME, userData: dataDir })
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 60_000 })
+  expect((await stat(join(dataDir, "chats.db"))).mode & 0o777).toBe(0o600)
 })
 
 test("packaged PI Lab.app boots with native modules (better-sqlite3 + node-pty)", async () => {

@@ -69,6 +69,19 @@ export class HookSpool {
     this.#timer = null
   }
 
+  /** On restart remove private context left by an interrupted launch or a finished session. */
+  cleanLaunchFiles(active: ReadonlySet<string>): void {
+    for (const entry of readdirSync(this.#root, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const id = this.#sessions.get(entry.name)
+      if (id && active.has(id)) continue
+      const path = join(this.#root, entry.name, "history.txt")
+      if (existsSync(path)) rmSync(path, { force: true })
+      rmSync(join(this.#root, entry.name, "handoff"), { recursive: true, force: true })
+      rmSync(join(this.#root, entry.name, "agy"), { recursive: true, force: true })
+    }
+  }
+
   /** A new launch's folder (created now) and its key. */
   prepare(): { key: string; dir: string } {
     const key = randomUUID()
@@ -101,6 +114,11 @@ export class HookSpool {
   #keyOf(sessionId: string): string | null {
     for (const [key, id] of this.#sessions) if (id === sessionId) return key
     return null
+  }
+
+  /** Only a session with a pending hook folder needs a final read. */
+  has(sessionId: string): boolean {
+    return this.#keyOf(sessionId) !== null
   }
 
   /** Remove the folder of a session that ended. */

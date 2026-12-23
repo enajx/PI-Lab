@@ -1,5 +1,6 @@
 import { type PiLabDatabase, resolveDbPath, runMigrationsWithCopy } from "@pi-lab/local-db"
 import dataFormat from "../../../release-data-format.json"
+import type { DataCompatibility } from "../updates/compatibility"
 import { resolveBundledMigrationsDir } from "./migrationsDir"
 
 /**
@@ -14,10 +15,7 @@ export interface DbStatus {
   /** Newest migration tag (e.g. "0001_branch_workspace_unique"), or null. */
   latestTag: string | null
   /** Ordered migrations applied to shared data, for safe public channel switches. */
-  compatibility: {
-    formatVersion: number
-    migrations: Array<{ hash: string; createdAt: number }>
-  }
+  compatibility: DataCompatibility
 }
 
 let status: DbStatus | null = null

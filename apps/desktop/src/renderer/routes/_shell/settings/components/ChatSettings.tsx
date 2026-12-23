@@ -1,0 +1,259 @@
+import { Button } from "@pi-lab/ui"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { lazy, Suspense, useState } from "react"
+import type { ChatStorage } from "../../../../../shared/clientApi"
+import {
+  chatSize,
+  cleanupPeriods,
+  cleanupResult,
+  useChatStorage,
+  useCleanup,
+} from "../../../../Chat/ChatCleanup"
+import { ChatImport } from "../../../../Chat/ChatImport"
+import { useChatSavingFailure } from "../../../../Chat/ChatSavingNotice"
+import { useTranslate } from "../../../../i18n/language"
+import { localServerOff } from "../../../../machines/localServer"
+import {
+  MACHINES_REFRESH_MS,
+  MachineScope,
+  useMachines,
+  whileMachinesAdded,
+} from "../../../../machines/machines"
+import { useTRPC } from "../../../../trpc/react"
+import { RequiresCapability } from "../../../../trpc/serverCapabilities"
+import { FieldLabel, SelectField, ToggleField } from "./SettingsControls"
+
+const RemovedChats = lazy(() => import("./RemovedChats"))
+
+/** The machine picker stays on the desktop. Only chat settings use the selected server. */
+export function ChatSettings() {
+  const t = useTranslate()
+  const machines = useMachines(whileMachinesAdded(MACHINES_REFRESH_MS)) ?? []
+  const [choice, setChoice] = useState<string | null>(null)
+  const local = !localServerOff()
+  const selected = choice ?? (local ? "local" : machines[0]?.machineId)
+  const machine = machines.find((entry) => entry.machineId === selected)
+  const name = machine?.name ?? t("This Mac")
+  return (
+    <>
+      {machines.length > 0 && (
+        <SelectField
+          testId="settings-chat-machine"
+          label="Chat storage"
+          value={selected ?? ""}
+          options={[
+            ...(local ? [{ value: "local", label: "This Mac" }] : []),
+            ...machines.map((entry) => ({ value: entry.machineId, label: entry.name })),
+          ]}
+          onChange={setChoice}
+        />
+      )}
+      {(local && selected === "local") || machine?.state === "connected" ? (
+        <MachineScope key={selected} machineId={machine?.machineId ?? null}>
+          <MachineChatSettings name={name} />
+        </MachineScope>
+      ) : (
+        <p role="status" className="px-4 py-3 text-muted-foreground text-sm">
+          {machine && <>{machine.name} · </>}
+          {t("Disconnected")}
+        </p>
+      )}
+    </>
+  )
+}
+
+function MachineChatSettings({ name }: { name: string }) {
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
+  const settingsQuery = useQuery(trpc.settings.get.queryOptions())
+  const savingFailure = useChatSavingFailure()
+  const updateChatSettings = useMutation(
+    trpc.settings.updateEditor.mutationOptions({
+      onSuccess: (_, patch) =>
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
+          patch.chatCleanupPeriod &&
+            queryClient.invalidateQueries({ queryKey: trpc.chat.storage.queryKey() }),
+        ]),
+    }),
+  )
+  const chatSettingsDisabled = !settingsQuery.data || updateChatSettings.isPending
+  const searchEnabled = settingsQuery.data?.editor?.agentChatSearchEnabled ?? false
+  return (
+    <>
+      <div data-testid="settings-chat-copy" className="divide-y divide-border">
+        <ToggleField
+          testId="settings-save-agent-chats"
+          label="Save a local copy of agent chats"
+          description="Chats are saved on this machine only, not synced anywhere"
+          checked={settingsQuery.data?.editor?.saveAgentChats ?? true}
+          disabled={chatSettingsDisabled}
+          onChange={(saveAgentChats) => updateChatSettings.mutate({ saveAgentChats })}
+        />
+        <RequiresCapability capability="chat-cleanup">
+          <Storage
+            name={name}
+            disabled={chatSettingsDisabled}
+            limit={settingsQuery.data?.editor?.limitChatToolOutput ?? false}
+            period={settingsQuery.data?.editor?.chatCleanupPeriod ?? "month"}
+            onLimit={(limitChatToolOutput) => updateChatSettings.mutate({ limitChatToolOutput })}
+            onPeriod={(chatCleanupPeriod) => updateChatSettings.mutate({ chatCleanupPeriod })}
+          />
+        </RequiresCapability>
+      </div>
+      <ChatImport machine={name} className="px-4 py-3" />
+      <RequiresCapability capability="agent-chat-search">
+        <div data-testid="settings-chat-access" className="divide-y divide-border">
+          <ToggleField
+            testId="settings-agent-chat-search"
+            label="Let agents search past chats"
+            description="Agents can read entire chats. Results go to the searching agent’s provider, which may differ from the original chat’s provider. Chats can contain secrets."
+            checked={searchEnabled}
+            disabled={chatSettingsDisabled}
+            onChange={(agentChatSearchEnabled) =>
+              updateChatSettings.mutate({ agentChatSearchEnabled })
+            }
+          />
+          <SelectField
+            testId="settings-agent-chat-search-scope"
+            label="Projects agents can search"
+            description="New agents use these settings. Turning search off immediately stops access for running agents too."
+            value={settingsQuery.data?.editor?.agentChatSearchScope ?? "project"}
+            disabled={chatSettingsDisabled || !searchEnabled}
+            options={[
+              { value: "project", label: "Agent’s own project" },
+              { value: "all", label: "All projects on this machine" },
+            ]}
+            onChange={(value) =>
+              updateChatSettings.mutate({
+                agentChatSearchScope: value === "all" ? "all" : "project",
+              })
+            }
+          />
+        </div>
+      </RequiresCapability>
+      {savingFailure || updateChatSettings.error || settingsQuery.error ? (
+        <p role="alert" className="px-4 py-2 text-destructive text-sm">
+          {updateChatSettings.error?.message ?? settingsQuery.error?.message ?? savingFailure}
+        </p>
+      ) : null}
+    </>
+  )
+}
+
+/** Keep storage visible and manageable even when recording has been turned off. */
+function Storage({
+  name,
+  disabled,
+  limit,
+  period: savedPeriod,
+  onLimit,
+  onPeriod,
+}: {
+  name: string
+  disabled: boolean
+  limit: boolean
+  period: ChatStorage["period"]
+  onLimit: (limit: boolean) => void
+  onPeriod: (period: ChatStorage["period"]) => void
+}) {
+  const t = useTranslate()
+  const storage = useChatStorage(true)
+  const cleanup = useCleanup()
+  const [expanded, setExpanded] = useState(false)
+  const current = storage.data
+  const period = current?.period ?? savedPeriod
+  const error = cleanup.error ?? storage.error
+  const busy = disabled || cleanup.isPending
+  return (
+    <div data-testid="settings-chat-storage" className="divide-y divide-border">
+      <ToggleField
+        testId="settings-limit-chat-output"
+        label="Limit saved tool output to 64 KiB per call"
+        description="Applies to new chats only. Existing chats keep their saved output."
+        checked={limit}
+        disabled={busy}
+        onChange={onLimit}
+      />
+      <SelectField
+        testId="settings-chat-period"
+        label="Clean up chats inactive for more than"
+        description="Clean up deletes whole chats, including chats from removed projects. Running chats are kept."
+        value={period}
+        disabled={busy}
+        options={[...cleanupPeriods]}
+        onChange={(value) => {
+          cleanup.reset()
+          onPeriod(value as ChatStorage["period"])
+        }}
+      />
+      <div className="flex items-center justify-between gap-4 px-4 py-3">
+        <FieldLabel
+          label={
+            <>
+              {t("Saved chats")} · {name}
+            </>
+          }
+          description={
+            current &&
+            (current.reclaimPending && !current.eligibleCount ? (
+              t("Clean up again to reclaim disk space.")
+            ) : (
+              <span>
+                {t("Available to clean up")} · {chatSize(current.eligibleBytes)}
+              </span>
+            ))
+          }
+        />
+        <span
+          data-testid="settings-chat-size"
+          className="ms-auto shrink-0 text-sm tabular-nums"
+          title={current ? t("{bytes} bytes").replace("{bytes}", String(current.bytes)) : undefined}
+        >
+          {current ? chatSize(current.bytes) : storage.error ? t("Unavailable") : t("Loading…")}
+        </span>
+        <Button
+          size="sm"
+          variant="outline"
+          data-testid="settings-chat-cleanup"
+          disabled={
+            busy ||
+            !current ||
+            storage.isError ||
+            (!current.eligibleCount && !current.reclaimPending && !cleanup.isError)
+          }
+          onClick={() => cleanup.mutate({ period })}
+        >
+          {cleanup.isPending ? t("Cleaning up…") : t("Clean up")}
+        </Button>
+      </div>
+      {error ? (
+        <p role="alert" className="px-4 py-2 text-destructive text-sm">
+          {error.message}
+        </p>
+      ) : cleanup.data ? (
+        <p role="status" className="px-4 py-2 text-muted-foreground text-sm">
+          {cleanupResult(cleanup.data, t)}
+        </p>
+      ) : null}
+      {current && current.removedCount > 0 && (
+        <div className="px-4 py-3">
+          <button
+            type="button"
+            className="text-sm underline underline-offset-4"
+            data-testid="settings-removed-chats"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {t("Chats from removed projects")} ({current.removedCount})
+          </button>
+          {expanded && (
+            <Suspense fallback={<p className="text-muted-foreground text-xs">{t("Loading…")}</p>}>
+              <RemovedChats />
+            </Suspense>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

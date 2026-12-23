@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { ListTodo, NotebookPen, ScrollText, Telescope, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useSelectedChat } from "../../../Chat/ChatSearch"
 import { EdgeResizeHandle } from "../../../components/EdgeResizeHandle"
 import {
   HeaderShortcuts,
@@ -269,6 +270,7 @@ export function ProjectWorkspace({
     onBuffersChange,
     retainedBuffers,
   })
+  useSelectedChat(projectId, !!workspaceId && controller.showPastSessions, controller.openSavedChat)
   const editorRef = useRef(controller)
   editorRef.current = controller
   useEffect(() => registerProjectEditor(projectId, () => editorRef.current), [projectId])

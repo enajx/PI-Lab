@@ -20,7 +20,7 @@
 // Anything else gets "Echo: <text>".
 
 const { execSync } = require("node:child_process")
-const { appendFileSync, mkdirSync, readFileSync } = require("node:fs")
+const { appendFileSync, existsSync, mkdirSync, readFileSync } = require("node:fs")
 const { randomUUID } = require("node:crypto")
 const { join } = require("node:path")
 
@@ -60,7 +60,12 @@ if (format === "claude") {
   }
 }
 
-const sessionId = format === "claude" ? (argAfter("--session-id") ?? randomUUID()) : randomUUID()
+// A resumed agent appends to its original transcript, even in a different terminal.
+const resumeId = argAfter(
+  format === "claude" ? "--resume" : format === "codex" ? "resume" : "--conversation",
+)
+const sessionId =
+  resumeId ?? (format === "claude" ? argAfter("--session-id") : null) ?? randomUUID()
 const transcript =
   format === "agy"
     ? join(
@@ -117,7 +122,10 @@ function hook(event, extra = {}) {
   }
 }
 
-let agyStep = 0
+let agyStep =
+  format === "agy" && existsSync(transcript)
+    ? readFileSync(transcript, "utf8").split("\n").filter(Boolean).length
+    : 0
 function agyStepRecord(source, type, content) {
   write({ step_index: agyStep++, source, type, content, created_at: stamp(1000) })
 }
@@ -369,7 +377,7 @@ function submit(text) {
         : ["shell", { command: ["/bin/zsh", "-lc", "cat notes.md"] }]
     hook("PreToolUse", { tool_name: readTool, tool_input: readInput })
     toolCall("call-read-1", readTool, readInput)
-    toolResult("call-read-1", "# Notes", 132_000)
+    toolResult("call-read-1", "# Notes".repeat(12000), 132_000)
     hook("PostToolUse", { tool_name: readTool })
     assistantText("Hello from the stand-in")
     say("Hello from the stand-in")

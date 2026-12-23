@@ -1,7 +1,9 @@
 /** The data formats the running app has used and a candidate release can read. */
 export interface DataCompatibility {
   formatVersion: number
-  migrations: Array<{ hash: string; createdAt: number }>
+  migrations: History
+  /** Absent on releases that never open chats.db. */
+  chatMigrations?: History
 }
 
 /** Validate public feed metadata before it can authorize replacement of this app. */
@@ -11,9 +13,23 @@ function readCompatibility(value: unknown): DataCompatibility | null {
   if (!Number.isSafeInteger(candidate.formatVersion) || Number(candidate.formatVersion) < 1) {
     return null
   }
-  if (!Array.isArray(candidate.migrations)) return null
-  const migrations: DataCompatibility["migrations"] = []
-  for (const entry of candidate.migrations) {
+  const migrations = readHistory(candidate.migrations)
+  if (!migrations) return null
+  const result: DataCompatibility = { formatVersion: Number(candidate.formatVersion), migrations }
+  if ("chatMigrations" in candidate) {
+    const chats = readHistory(candidate.chatMigrations)
+    if (!chats) return null
+    result.chatMigrations = chats
+  }
+  return result
+}
+
+type History = Array<{ hash: string; createdAt: number }>
+
+function readHistory(value: unknown): History | null {
+  if (!Array.isArray(value)) return null
+  const migrations: History = []
+  for (const entry of value) {
     if (!entry || typeof entry !== "object") return null
     const migration = entry as Record<string, unknown>
     if (
@@ -26,7 +42,14 @@ function readCompatibility(value: unknown): DataCompatibility | null {
     }
     migrations.push({ hash: migration.hash, createdAt: Number(migration.createdAt) })
   }
-  return { formatVersion: Number(candidate.formatVersion), migrations }
+  return migrations
+}
+
+function includesHistory(release: History, current: History): boolean {
+  return current.every((migration, index) => {
+    const expected = release[index]
+    return migration.hash === expected?.hash && migration.createdAt === expected.createdAt
+  })
 }
 
 /** Return a reason to wait, or null when the candidate can read current data. */
@@ -40,11 +63,10 @@ export function assessReleaseCompatibility(
     return "The update cannot read this PI Lab data format yet."
   }
   if (
-    current.migrations.length > release.migrations.length ||
-    current.migrations.some((migration, index) => {
-      const expected = release.migrations[index]
-      return migration.hash !== expected?.hash || migration.createdAt !== expected.createdAt
-    })
+    !includesHistory(release.migrations, current.migrations) ||
+    (release.chatMigrations &&
+      current.chatMigrations &&
+      !includesHistory(release.chatMigrations, current.chatMigrations))
   ) {
     return "The update does not include this PI Lab database migration history yet."
   }

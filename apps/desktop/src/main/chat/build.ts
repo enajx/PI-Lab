@@ -1,3 +1,4 @@
+import { chatCommandLine } from "@pi-lab/local-db"
 import type { ChatItem, ChatWorkStep } from "../../shared/clientApi"
 import { asRecord, asString, type TranscriptEvent } from "./events"
 
@@ -57,6 +58,12 @@ export class ChatBuilder {
         return
       case "tool-call": {
         const summary = toolSummary(event.name, event.input)
+        const previous = this.#tools.get(event.id)
+        if (previous) {
+          previous.summary = summary
+          previous.name = event.name
+          return
+        }
         const step: Extract<ChatWorkStep, { kind: "tool" }> = {
           kind: "tool",
           id: event.id,
@@ -75,7 +82,7 @@ export class ChatBuilder {
         if (step) {
           step.result = shorten(event.text, RESULT_LIMIT)
           step.failed = event.failed
-          this.#tools.delete(event.id)
+          if (event.text || event.failed) this.#tools.delete(event.id)
         }
         this.#pending = null
         const last = this.#items.at(-1)
@@ -141,11 +148,7 @@ export function toolSummary(name: string, input: unknown): string {
     }
     if (record === null) return ""
     const command = record.command ?? record.cmd
-    if (Array.isArray(command)) {
-      const parts = command.map(String)
-      // Codex runs `bash -lc "<script>"`: show the script.
-      return parts.length === 3 && parts[1] === "-lc" ? (parts[2] ?? "") : parts.join(" ")
-    }
+    if (Array.isArray(command)) return chatCommandLine(command)
     for (const key of [
       "command",
       "cmd",

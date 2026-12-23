@@ -26,6 +26,8 @@ function TasksRoute() {
         initialProjectId={search.projectId}
         focusSession={focusSessionFromSearch(search)}
         initialTaskSessionId={search.taskSessionId}
+        initialTaskRelPath={search.taskRelPath}
+        initialTaskId={search.taskId}
       />
     </MachineScope>
   )

@@ -6,19 +6,22 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { gzipSync } from "node:zlib"
 import Database from "better-sqlite3"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   MigrationFailure,
   preMigrationCopyPath,
+  runChatMigrations,
   runMigrations,
   runMigrationsWithCopy,
 } from "./migrate"
-import { resolveMigrationsDir } from "./paths"
+import { resolveChatMigrationsDir, resolveMigrationsDir } from "./paths"
 import { getSettingsOrDefaults } from "./settings"
 import { DEFAULT_CAFFEINE_SETTINGS, DEFAULT_NOTIFICATION_SETTINGS, settings } from "./tables"
 
@@ -616,4 +619,162 @@ describe("0036 settings editor default", () => {
       upgraded.sqlite.close()
     }
   })
+})
+
+it("backfills chat search for older messages and compressed commands without indexing results", () => {
+  const path = join(dataDir, "chats.db")
+  const folder = resolveChatMigrationsDir()
+  const previous = join(dataDir, "previous")
+  cpSync(folder, previous, { recursive: true })
+  const journalPath = join(previous, "meta", "_journal.json")
+  const journal = JSON.parse(readFileSync(journalPath, "utf8"))
+  journal.entries = journal.entries.slice(0, 2)
+  writeFileSync(journalPath, JSON.stringify(journal))
+  const old = runChatMigrations(path, previous, null)
+  old.sqlite.exec(`INSERT INTO chats(id,agent_id,conversation_id,project_path,source,title,created_at,last_activity)
+    VALUES('chat','codex','session','/demo','pi-lab','An older conversation',1,3);
+    INSERT INTO chat_items(chat_id,id,position,kind,at,text) VALUES
+    ('chat','user:one',0,'user',1,'messageprobe'),
+    ('chat','thinking:two',1,'thinking',2,'privateprobe')`)
+  old.sqlite
+    .prepare(`INSERT INTO chat_items(chat_id,id,position,kind,at,tool_input,tool_result)
+    VALUES('chat','tool-call:three',2,'tool-call',3,?,?)`)
+    .run(gzipSync('{"cmd":"echo commandprobe"}'), gzipSync("resultprobe"))
+  old.sqlite.close()
+  const upgraded = runChatMigrations(path, folder, "search")
+  const { sqlite } = upgraded
+  try {
+    const found = sqlite
+      .prepare("SELECT count(*) FROM chat_search WHERE chat_search MATCH ?")
+      .pluck()
+    expect(found.get("messageprobe")).toBe(1)
+    expect(found.get("commandprobe")).toBe(1)
+    expect(found.get("privateprobe OR resultprobe")).toBe(0)
+    expect(statSync(preMigrationCopyPath(path, "search")).mode & 0o777).toBe(0o600)
+    sqlite.exec("DELETE FROM chats WHERE id='chat'")
+    expect(found.get("messageprobe OR commandprobe")).toBe(0)
+  } finally {
+    sqlite.close()
+  }
+})
+
+it("lets an existing chat database shrink without losing messages or their search hits", () => {
+  const path = join(dataDir, "chats.db")
+  const folder = resolveChatMigrationsDir()
+  const old = runChatMigrations(path, folder, null).sqlite
+  old.exec(`PRAGMA auto_vacuum=NONE; VACUUM;
+    INSERT INTO chats(id,agent_id,conversation_id,project_path,source,title,created_at,last_activity)
+    VALUES('chat','codex','session','/demo','pi-lab','Older conversation',1,3);
+    INSERT INTO chat_items(rowid,chat_id,id,position,kind,at,text) VALUES
+    (7,'chat','question',0,'user',1,'messageprobe'),
+    (19,'chat','reply',1,'assistant',2,'answerprobe')`)
+  old.close()
+
+  const { sqlite } = runChatMigrations(path, folder, "cleanup")
+  try {
+    expect(sqlite.pragma("auto_vacuum", { simple: true })).toBe(2)
+    expect(readdirSync(dataDir).filter((name) => name.startsWith("chats.db."))).toEqual([])
+    expect(
+      sqlite
+        .prepare(`SELECT i.id, i.text FROM chat_search s JOIN chat_items i ON i.rowid=s.rowid
+        WHERE chat_search MATCH 'messageprobe OR answerprobe' ORDER BY i.position`)
+        .all(),
+    ).toEqual([
+      { id: "question", text: "messageprobe" },
+      { id: "reply", text: "answerprobe" },
+    ])
+    sqlite.exec("INSERT INTO chat_search(chat_search,rank) VALUES('integrity-check',1)")
+  } finally {
+    sqlite.close()
+  }
+})
+
+it("keeps chat data private, independent of local.db and protected by its own journal", () => {
+  const path = join(dataDir, "chats.db")
+  const folder = resolveChatMigrationsDir()
+  const first = runChatMigrations(path, folder, "test")
+  first.sqlite.close()
+  expect(statSync(path).mode & 0o777).toBe(0o600)
+  expect(tableNames(path)).toEqual(
+    new Set([
+      "chats",
+      "chat_items",
+      "chat_sessions",
+      "deleted_chats",
+      "chat_meta",
+      "chat_tasks",
+      "chat_experiments",
+      "chat_handoffs",
+      "chat_search",
+      "chat_search_config",
+      "chat_search_data",
+      "chat_search_idx",
+      "chat_search_docsize",
+      "__drizzle_migrations",
+    ]),
+  )
+  chmodSync(path, 0o644)
+  const next = runChatMigrations(path, folder, "test")
+  expect(next.history).toEqual(first.history)
+  expect(statSync(path).mode & 0o777).toBe(0o600)
+  next.sqlite.exec(
+    "PRAGMA auto_vacuum=NONE; VACUUM; UPDATE __drizzle_migrations SET hash='unknown'",
+  )
+  next.sqlite.close()
+  expect(() => runChatMigrations(path, folder, "test")).toThrow(/journal/)
+  const rejected = new Database(path, { readonly: true })
+  expect(rejected.pragma("auto_vacuum", { simple: true })).toBe(0)
+  rejected.close()
+  const backup = readdirSync(dataDir).find((name) => name.startsWith("chats.db.backup-"))
+  expect(statSync(join(dataDir, backup ?? "")).mode & 0o777).toBe(0o600)
+})
+
+it("refuses to override unreadable or unwritable chat data", () => {
+  const path = join(dataDir, "chats.db")
+  const folder = resolveChatMigrationsDir()
+  runChatMigrations(path, folder, null).sqlite.close()
+  for (const mode of [0o200, 0o400]) {
+    chmodSync(path, mode)
+    expect(() => runChatMigrations(path, folder, null)).toThrow(MigrationFailure)
+    expect(statSync(path).mode & 0o777).toBe(mode)
+  }
+})
+
+it("preserves linked chats, source labels and per-chat settings independently of the project", () => {
+  const path = join(dataDir, "chats.db")
+  const { sqlite } = runChatMigrations(path, resolveChatMigrationsDir(), null)
+  try {
+    sqlite.exec(`INSERT INTO chats(id,agent_id,conversation_id,project_path,source,source_app,title,created_at,last_activity,working_dir)
+ VALUES('a','codex','same','/example','import','Desktop','Example',1,2,'/example/sub');
+ INSERT INTO chats(id,agent_id,conversation_id,project_path,source,title,created_at,last_activity,continued_from,tool_limit_bytes)
+ VALUES('b','claude-code','same','/example','pi-lab','Next',3,4,'a',65536);
+ INSERT INTO chat_tasks(chat_id,task_rel_path,task_id) VALUES('a','tasks.md','one'),('a','other.md','one');
+ INSERT INTO chat_experiments(chat_id,experiment_id,source,removed) VALUES('a','run','found',1);
+ INSERT INTO chat_handoffs(session_id,source_chat_id,context_path) VALUES('terminal','a','/private/example.txt');`)
+    expect(
+      sqlite
+        .prepare(
+          "SELECT project_id,source_app,working_dir,tool_limit_bytes FROM chats WHERE id='a'",
+        )
+        .get(),
+    ).toEqual({
+      project_id: null,
+      source_app: "Desktop",
+      working_dir: "/example/sub",
+      tool_limit_bytes: null,
+    })
+    expect(sqlite.prepare("SELECT count(*) FROM chat_tasks").pluck().get()).toBe(2)
+    sqlite.exec("DELETE FROM chats WHERE id='a'")
+    expect(sqlite.prepare("SELECT continued_from,tool_limit_bytes FROM chats").get()).toEqual({
+      continued_from: null,
+      tool_limit_bytes: 65536,
+    })
+    expect(sqlite.prepare("SELECT count(*) FROM chat_tasks").pluck().get()).toBe(0)
+    expect(sqlite.prepare("SELECT count(*) FROM chat_experiments").pluck().get()).toBe(0)
+    expect(sqlite.prepare("SELECT context_path FROM chat_handoffs").pluck().get()).toBe(
+      "/private/example.txt",
+    )
+  } finally {
+    sqlite.close()
+  }
 })

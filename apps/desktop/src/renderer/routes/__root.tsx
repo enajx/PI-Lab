@@ -1,4 +1,5 @@
 import { createRootRoute, Outlet } from "@tanstack/react-router"
+import { ChatSavingNotice } from "../Chat/ChatSavingNotice"
 import { UpdateFeedback } from "../updates/UpdateFeedback"
 
 /**
@@ -16,6 +17,7 @@ function RootLayout() {
     <>
       <Outlet />
       <UpdateFeedback />
+      <ChatSavingNotice />
     </>
   )
 }

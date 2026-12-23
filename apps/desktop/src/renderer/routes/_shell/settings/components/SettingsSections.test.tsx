@@ -1,6 +1,8 @@
 import { QueryClient } from "@tanstack/react-query"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
+import { ChatCleanupNotices } from "../../../../Chat/ChatCleanup"
+import { setMachinesSourceForTests } from "../../../../machines/machines"
 import { AppProviders } from "../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../test/fakeTrpcClient"
 import {
@@ -493,6 +495,574 @@ describe("Settings sections", () => {
     fireEvent.click(toggle)
     expect(toggle.getAttribute("aria-checked")).toBe("false")
     expect(window.localStorage.getItem("pi-lab.projectView.restoreTabs")).toBe("false")
+  })
+
+  test("agent chat search warns about sharing and enables project scope only after opt-in", async () => {
+    let editor = { agentChatSearchEnabled: false, agentChatSearchScope: "project" }
+    const update = vi.fn((input: unknown) => {
+      editor = { ...editor, ...(input as Partial<typeof editor>) }
+      return editor
+    })
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["agent-chat-search"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor }),
+      "settings.updateEditor": update,
+      "settings.chatSavingFailed": () => false,
+    })
+    const toggle = await screen.findByTestId<HTMLButtonElement>("settings-agent-chat-search")
+    const scope = screen.getByTestId<HTMLSelectElement>("settings-agent-chat-search-scope")
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+    expect(scope.disabled).toBe(true)
+    expect(scope.value).toBe("project")
+    expect(screen.getByText(/provider.*secrets/i)).toBeTruthy()
+    expect(screen.getByText(/new agents.*immediately/i)).toBeTruthy()
+    fireEvent.click(toggle)
+    await waitFor(() => expect(scope.disabled).toBe(false))
+    fireEvent.change(scope, { target: { value: "all" } })
+    await waitFor(() => expect(scope.value).toBe("all"))
+    await waitFor(() => expect(toggle.disabled).toBe(false))
+    fireEvent.click(toggle)
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"))
+    expect(scope.disabled).toBe(true)
+    expect(update.mock.calls.map(([patch]) => patch)).toEqual([
+      { agentChatSearchEnabled: true },
+      { agentChatSearchScope: "all" },
+      { agentChatSearchEnabled: false },
+    ])
+  })
+
+  test("older servers keep the save switch without calling chat cleanup or exposing agent search", async () => {
+    const storage = vi.fn()
+    const claim = vi.fn()
+    renderSection(
+      <>
+        <AgentsSection />
+        <ChatCleanupNotices />
+      </>,
+      {
+        "server.hello": () => ({ capabilities: ["past-sessions", "chat-search"] }),
+        "agents.list": () => [],
+        "settings.get": () => ({ editor: { agentChatSearchEnabled: true } }),
+        "chat.storage": storage,
+        "chat.cleanupOffer": claim,
+      },
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId<HTMLButtonElement>("settings-save-agent-chats").disabled).toBe(
+        false,
+      ),
+    )
+    expect(screen.queryByTestId("settings-agent-chat-search")).toBeNull()
+    expect(screen.queryByTestId("settings-agent-chat-search-scope")).toBeNull()
+    expect(screen.queryByTestId("settings-chat-storage")).toBeNull()
+    expect(screen.queryByTestId("chat-import")).toBeNull()
+    expect(storage).not.toHaveBeenCalled()
+    expect(claim).not.toHaveBeenCalled()
+  })
+
+  test("chat import previews sizes and copies only the selected apps and runs", async () => {
+    const preview = vi.fn(() => ({
+      token: "preview",
+      sources: [
+        { app: "Claude", count: 1, bytes: 1000, headlessCount: 2, headlessBytes: 2400 },
+        { app: "Codex", count: 0, bytes: 0, headlessCount: 1, headlessBytes: 4500 },
+      ],
+      unreadable: 4,
+    }))
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const copy = vi.fn(async (_input: unknown) => {
+      await pending
+      return { imported: 1, skipped: 0, unreadable: 0 }
+    })
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["chat-import"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor: {} }),
+      "chat.previewImport": preview,
+      "chat.importChats": copy,
+    })
+    const scan = await screen.findByTestId<HTMLButtonElement>("chat-import-scan")
+    expect(preview).not.toHaveBeenCalled()
+    fireEvent.click(scan)
+    const claude = await screen.findByRole("row", { name: /Claude/ })
+    const codex = screen.getByRole("row", { name: /Codex/ })
+    expect(within(claude).getByTitle("1000 bytes").textContent).toBe("1 KB")
+    const headless = screen.getByTestId<HTMLInputElement>("chat-import-headless")
+    const confirm = screen.getByTestId<HTMLButtonElement>("chat-import-confirm")
+    const codexBox = within(codex).getByRole<HTMLInputElement>("checkbox")
+    expect(headless.checked).toBe(false)
+    expect(codexBox.disabled).toBe(true)
+    expect(claude.textContent).toContain("2 headless · 2.4 KB")
+    expect(codex.textContent).toContain("1 headless · 4.5 KB")
+    fireEvent.click(within(claude).getByRole("checkbox"))
+    expect(confirm.disabled).toBe(true)
+    fireEvent.click(headless)
+    expect(claude.textContent).not.toContain("headless")
+    expect(codex.textContent).not.toContain("headless")
+    expect(within(claude).getByTitle("3400 bytes").textContent).toBe("3.4 KB")
+    expect(codexBox.checked).toBe(true)
+    expect(copy).not.toHaveBeenCalled()
+    fireEvent.click(confirm)
+    await waitFor(() =>
+      expect(copy).toHaveBeenCalledWith({
+        token: "preview",
+        apps: ["Codex"],
+        includeHeadless: true,
+      }),
+    )
+    expect(screen.getByTestId("chat-import-busy")).toBeTruthy()
+    expect(scan.disabled).toBe(true)
+    finish()
+    expect((await screen.findByTestId("chat-import-result")).textContent).toContain("1")
+    expect(screen.queryByTestId("chat-import-confirm")).toBeNull()
+    fireEvent.click(scan)
+    expect((await screen.findByTestId<HTMLInputElement>("chat-import-headless")).checked).toBe(
+      false,
+    )
+    expect(copy).toHaveBeenCalledOnce()
+  })
+
+  test("chat import can retry a failed scan and explains an empty preview", async () => {
+    const preview = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Agent files unavailable"))
+      .mockResolvedValueOnce({ token: "empty", sources: [], unreadable: 0 })
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["chat-import"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor: {} }),
+      "chat.previewImport": preview,
+    })
+    const scan = await screen.findByTestId("chat-import-scan")
+    fireEvent.click(scan)
+    expect(await screen.findByText("Agent files unavailable")).toBeTruthy()
+    fireEvent.click(scan)
+    expect(await screen.findByText("No chats found.")).toBeTruthy()
+    expect(screen.queryByTestId("chat-import-confirm")).toBeNull()
+    expect(screen.queryByText("Agent files unavailable")).toBeNull()
+  })
+
+  test("chat import discards an expired preview and explains skipped and unreadable chats", async () => {
+    let scans = 0
+    const copy = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("This preview expired. Scan for chats again."))
+      .mockResolvedValueOnce({ imported: 0, skipped: 1, unreadable: 2 })
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["chat-import"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor: {} }),
+      "chat.previewImport": () => ({
+        token: String(++scans),
+        sources: [{ app: "Codex", count: 3, bytes: 5100, headlessCount: 0, headlessBytes: 0 }],
+        unreadable: 0,
+      }),
+      "chat.importChats": copy,
+    })
+    const scan = await screen.findByTestId("chat-import-scan")
+    fireEvent.click(scan)
+    fireEvent.click(await screen.findByTestId("chat-import-confirm"))
+    expect(await screen.findByText(/This preview expired/)).toBeTruthy()
+    expect(screen.queryByTestId("chat-import-confirm")).toBeNull()
+    fireEvent.click(scan)
+    fireEvent.click(await screen.findByTestId("chat-import-confirm"))
+    const result = await screen.findByTestId("chat-import-result")
+    expect(copy).toHaveBeenLastCalledWith({ token: "2", apps: ["Codex"], includeHeadless: false })
+    expect(result.textContent).toContain("Skipped 1")
+    expect(result.textContent).toContain("Skipped chats changed or no longer qualify for import.")
+    expect(result.textContent).toContain("Messages already copied were kept.")
+    expect(screen.getByText(/Could not read all of 2 files/).textContent).toContain(
+      "Check file access",
+    )
+  })
+
+  test("chat cleanup stays available with saving off, retries a failure and reports skipped chats", async () => {
+    let editor = { saveAgentChats: false, limitChatToolOutput: false, chatCleanupPeriod: "month" }
+    let bytes = 1234567
+    const update = vi.fn((input: unknown) => {
+      editor = { ...editor, ...(input as Partial<typeof editor>) }
+    })
+    const clean = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("The database is busy"))
+      .mockImplementation(() => {
+        bytes = 123456
+        return { deleted: 1, skipped: 1, freedBytes: 1111111 }
+      })
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["chat-cleanup"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor }),
+      "settings.updateEditor": update,
+      "settings.chatSavingFailed": () => false,
+      "chat.storage": () => ({
+        bytes,
+        eligibleBytes: bytes - 123456,
+        eligibleCount: bytes === 123456 ? 0 : 2,
+        removedCount: 0,
+        period: editor.chatCleanupPeriod,
+      }),
+      "chat.cleanUp": clean,
+    })
+    const size = await screen.findByTestId("settings-chat-size")
+    expect(size.title).toContain("1234567")
+    expect(screen.queryByTestId("settings-chat-machine")).toBeNull()
+    const limit = screen.getByTestId<HTMLButtonElement>("settings-limit-chat-output")
+    const period = screen.getByTestId<HTMLSelectElement>("settings-chat-period")
+    const run = screen.getByTestId<HTMLButtonElement>("settings-chat-cleanup")
+    expect(limit.getAttribute("aria-checked")).toBe("false")
+    expect(period.value).toBe("month")
+    fireEvent.click(limit)
+    await waitFor(() => expect(limit.getAttribute("aria-checked")).toBe("true"))
+    await waitFor(() => expect(period.disabled).toBe(false))
+    fireEvent.change(period, { target: { value: "quarter" } })
+    await waitFor(() => expect(period.value).toBe("quarter"))
+    expect(update.mock.calls.map(([input]) => input)).toEqual([
+      { limitChatToolOutput: true },
+      { chatCleanupPeriod: "quarter" },
+    ])
+    expect(clean).not.toHaveBeenCalled()
+    await waitFor(() => expect(run.disabled).toBe(false))
+    fireEvent.click(run)
+    expect(await screen.findByText(/The database is busy/)).toBeTruthy()
+    expect(clean).toHaveBeenCalledWith({ period: "quarter" })
+    fireEvent.click(run)
+    await waitFor(() => expect(size.title).toContain("123456"))
+    await waitFor(() => expect(size.title).not.toContain("1234567"))
+    expect(await screen.findByText(/skipped 1/i)).toBeTruthy()
+    expect(screen.getByTestId("settings-chat-cleanup")).toBeTruthy()
+    expect(clean).toHaveBeenCalledTimes(2)
+  })
+
+  test("chat cleanup can retry pending disk reclamation even with no eligible chats left", async () => {
+    let reclaimPending = true
+    const clean = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("The database is busy"))
+      .mockImplementation(() => {
+        reclaimPending = false
+        return { deleted: 0, skipped: 0, freedBytes: 123456 }
+      })
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["chat-cleanup"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor: {} }),
+      "settings.chatSavingFailed": () => false,
+      "chat.storage": () => ({
+        bytes: reclaimPending ? 125456 : 2000,
+        eligibleBytes: 0,
+        eligibleCount: 0,
+        removedCount: 0,
+        period: "month",
+        reclaimPending,
+      }),
+      "chat.cleanUp": clean,
+    })
+    const button = await screen.findByTestId<HTMLButtonElement>("settings-chat-cleanup")
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.click(button)
+    await screen.findByText(/database is busy/)
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+    await waitFor(() => expect(screen.getByTestId("settings-chat-size").title).toContain("2000"))
+    expect(button.disabled).toBe(true)
+    expect(clean).toHaveBeenCalledTimes(2)
+  })
+
+  test("a reminder closes when the user cleans up the same machine in Settings", async () => {
+    let eligible = 500_000_000
+    const storage = () => ({
+      bytes: eligible + 5000,
+      eligibleBytes: eligible,
+      eligibleCount: eligible ? 1 : 0,
+      removedCount: 0,
+      reclaimPending: false,
+      period: "month",
+    })
+    const claim = vi.fn(storage)
+    const clean = vi.fn(() => {
+      eligible = 0
+      return { deleted: 1, skipped: 0, freedBytes: 500_000_000 }
+    })
+    renderSection(
+      <>
+        <AgentsSection />
+        <ChatCleanupNotices />
+      </>,
+      {
+        "server.hello": () => ({ capabilities: ["chat-cleanup"] }),
+        "agents.list": () => [],
+        "settings.get": () => ({ editor: {} }),
+        "settings.chatSavingFailed": () => false,
+        "chat.storage": storage,
+        "chat.cleanupOffer": claim,
+        "chat.cleanUp": clean,
+      },
+    )
+    const offer = await screen.findByTestId("chat-cleanup-offer")
+    expect(offer.textContent).toContain("This Mac")
+    expect(offer.textContent).toContain("500 MB")
+    expect(clean).not.toHaveBeenCalled()
+    const button = await screen.findByTestId<HTMLButtonElement>("settings-chat-cleanup")
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.click(button)
+    await waitFor(() => expect(screen.queryByTestId("chat-cleanup-offer")).toBeNull())
+    expect(claim).toHaveBeenCalledTimes(1)
+    expect(clean).toHaveBeenCalledTimes(1)
+  })
+
+  test("open chat storage picks up a finished chat and a period changed by another client", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    let active = true
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["chat-cleanup"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor: {} }),
+      "settings.chatSavingFailed": () => false,
+      "chat.storage": () => ({
+        bytes: active ? 2000 : 4000,
+        eligibleBytes: active ? 0 : 2000,
+        eligibleCount: active ? 0 : 1,
+        removedCount: 0,
+        reclaimPending: false,
+        period: active ? "month" : "week",
+      }),
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    const size = screen.getByTestId("settings-chat-size")
+    const run = screen.getByTestId<HTMLButtonElement>("settings-chat-cleanup")
+    expect(size.title).toContain("2000")
+    expect(run.disabled).toBe(true)
+    active = false
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_100)
+    })
+    expect(size.title).toContain("4000")
+    expect(run.disabled).toBe(false)
+    expect(screen.getByTestId<HTMLSelectElement>("settings-chat-period").value).toBe("week")
+  })
+
+  test("a reminder rechecks its period while visible without claiming another offer", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const offer = {
+      bytes: 520_000_000,
+      eligibleBytes: 500_000_000,
+      eligibleCount: 2,
+      removedCount: 0,
+      reclaimPending: false,
+      period: "month",
+    }
+    const claim = vi.fn(() => offer)
+    let period = "month"
+    const status = vi.fn(() => ({ ...offer, period }))
+    renderSection(<ChatCleanupNotices />, {
+      "server.hello": () => ({ capabilities: ["chat-cleanup"] }),
+      "chat.cleanupOffer": claim,
+      "chat.storage": status,
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    expect(screen.getByTestId("chat-cleanup-offer")).toBeTruthy()
+    period = "week"
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_100)
+    })
+    expect(screen.queryByTestId("chat-cleanup-offer")).toBeNull()
+    const calls = status.mock.calls.length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000)
+    })
+    expect(status).toHaveBeenCalledTimes(calls)
+    expect(claim).toHaveBeenCalledTimes(1)
+  })
+
+  test("an open window checks for newly eligible chats daily without repeating a visible offer", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const day = 86_400_000
+    const offer = {
+      bytes: 520_000_000,
+      eligibleBytes: 500_000_000,
+      eligibleCount: 2,
+      removedCount: 0,
+      reclaimPending: false,
+      period: "month",
+    }
+    // The server declines the first request, then grants one monthly offer.
+    const claim = vi.fn().mockReturnValueOnce(null).mockReturnValueOnce(offer).mockReturnValue(null)
+    renderSection(<ChatCleanupNotices />, {
+      "server.hello": () => ({ capabilities: ["chat-cleanup"] }),
+      "chat.cleanupOffer": claim,
+      "chat.storage": () => offer,
+    })
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms)
+      })
+    await advance(50)
+    await advance(50)
+    await advance(day - 1000)
+    expect(claim).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId("chat-cleanup-offer")).toBeNull()
+    await advance(1000)
+    expect(claim).toHaveBeenCalledTimes(2)
+    expect(screen.getByTestId("chat-cleanup-offer")).toBeTruthy()
+    await act(async () => {
+      vi.advanceTimersByTime(day)
+    })
+    expect(claim).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }))
+    await advance(day + 100)
+    expect(claim).toHaveBeenCalledTimes(3)
+    expect(screen.queryByTestId("chat-cleanup-offer")).toBeNull()
+  })
+
+  test("chats of removed projects open read only and delete only after confirmation", async () => {
+    let removed = false
+    const list = vi.fn(() =>
+      removed
+        ? []
+        : [
+            {
+              chatId: "copy",
+              title: "Test conversation",
+              folder: "Sample",
+              agentLabel: "Codex",
+              lastActivity: 1234,
+              savedSize: 200,
+            },
+          ],
+    )
+    const read = vi.fn(() => [{ kind: "user", id: "a", at: 1234, text: "Original question" }])
+    const discard = vi.fn(() => {
+      removed = true
+    })
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["chat-cleanup"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor: {} }),
+      "settings.chatSavingFailed": () => false,
+      "chat.storage": () => ({
+        bytes: 5000,
+        eligibleBytes: 0,
+        eligibleCount: 0,
+        removedCount: removed ? 0 : 1,
+        period: "month",
+      }),
+      "chat.removedChats": list,
+      "chat.removedChat": read,
+      "chat.deleteRemoved": discard,
+    })
+    const trigger = await screen.findByTestId("settings-removed-chats")
+    expect(list).not.toHaveBeenCalled()
+    fireEvent.click(trigger)
+    const row = await screen.findByTestId("removed-chat-row")
+    expect(row.textContent).toContain("Sample")
+    expect(read).not.toHaveBeenCalled()
+    fireEvent.click(row)
+    await screen.findByText("Original question")
+    expect(read).toHaveBeenCalledWith({ chatId: "copy" })
+    expect(screen.queryByTestId("chat-input")).toBeNull()
+    expect(screen.queryByTestId("past-chat-continue")).toBeNull()
+    fireEvent.click(screen.getByTestId("removed-chat-delete"))
+    expect(discard).not.toHaveBeenCalled()
+    expect(screen.getByText(/agent may still have its own/i)).toBeTruthy()
+    fireEvent.click(screen.getByTestId("removed-chat-confirm"))
+    await waitFor(() => expect(discard).toHaveBeenCalledWith({ chatId: "copy" }))
+    await waitFor(() => expect(screen.queryByTestId("removed-chat-view")).toBeNull())
+    expect(screen.queryByTestId("removed-chat-row")).toBeNull()
+  })
+
+  test("choosing a disconnected machine hides this Mac's chat cleanup actions", async ({
+    onTestFinished,
+  }) => {
+    setMachinesSourceForTests(async () => [
+      {
+        machineId: "lab",
+        name: "Lab server",
+        sshHost: "lab",
+        state: "offline",
+        addedAt: 0,
+        error: null,
+        version: null,
+        updateAvailable: false,
+        updating: false,
+        updateError: null,
+        updateProgress: null,
+      },
+    ])
+    onTestFinished(() => setMachinesSourceForTests(async () => []))
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["chat-cleanup"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor: {} }),
+      "settings.chatSavingFailed": () => false,
+      "chat.storage": () => ({
+        bytes: 5000,
+        eligibleBytes: 1000,
+        eligibleCount: 1,
+        removedCount: 0,
+        period: "month",
+      }),
+    })
+    const machine = await screen.findByTestId<HTMLSelectElement>("settings-chat-machine")
+    expect(Array.from(machine.options, (option) => option.textContent)).toEqual([
+      "This Mac",
+      "Lab server",
+    ])
+    expect(await screen.findByTestId("settings-chat-cleanup")).toBeTruthy()
+    fireEvent.change(machine, { target: { value: "lab" } })
+    expect(screen.getByText(/Disconnected/)).toBeTruthy()
+    expect(screen.queryByTestId("settings-chat-cleanup")).toBeNull()
+    expect(screen.queryByTestId("settings-save-agent-chats")).toBeNull()
+  })
+
+  test("Agents shows when saving agent chats failed and lets the user turn saving off", async () => {
+    let editor = { saveAgentChats: true }
+    renderSection(<AgentsSection />, {
+      "agents.list": () => [],
+      "settings.get": () => ({ editor }),
+      "settings.chatSavingFailed": () => true,
+      "settings.updateEditor": (input) => {
+        editor = { ...editor, ...(input as typeof editor) }
+        return editor
+      },
+    })
+    expect(
+      await screen.findByText("Chats are saved on this machine only, not synced anywhere"),
+    ).toBeTruthy()
+    expect(await screen.findByText(/PI Lab stopped saving chats/)).toBeTruthy()
+    const toggle = screen.getByTestId("settings-save-agent-chats")
+    expect(toggle.getAttribute("aria-checked")).toBe("true")
+    fireEvent.click(toggle)
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"))
   })
 
   test("Agents section persists config storage and executable overrides", async () => {

@@ -1,10 +1,23 @@
 import { randomUUID } from "node:crypto"
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs"
 import { basename, dirname, join } from "node:path"
 import Database from "better-sqlite3"
 import { drizzle } from "drizzle-orm/better-sqlite3"
 import { migrate } from "drizzle-orm/better-sqlite3/migrator"
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator"
+import { registerChatSearch } from "./chatSearch"
+import * as chatSchema from "./chatTables"
 import { resolveDbPath, resolveMigrationsDir } from "./paths"
 import * as relations from "./relations"
 import * as tables from "./tables"
@@ -13,9 +26,11 @@ const schema = { ...tables, ...relations }
 
 export type PiLabDatabase = ReturnType<typeof drizzle<typeof schema>>
 
-export interface OpenDatabaseResult {
+export type ChatDatabase = ReturnType<typeof drizzle<typeof chatSchema>>
+type Schema = typeof schema | typeof chatSchema
+export interface OpenDatabaseResult<S extends Schema = typeof schema> {
   /** Drizzle handle bound to the full schema (tables + relations). */
-  db: PiLabDatabase
+  db: ReturnType<typeof drizzle<S>>
   /** Underlying better-sqlite3 connection (for pragmas / raw access). */
   sqlite: Database.Database
 }
@@ -26,12 +41,35 @@ export interface OpenDatabaseResult {
  * enabled and WAL is used for concurrent reader/writer safety.
  */
 export function openDatabase(dbPath: string = resolveDbPath()): OpenDatabaseResult {
+  return openWithSchema(dbPath, schema)
+}
+
+/** Set permissions before SQLite writes any pages or creates a WAL. */
+function privateFile(path: string): void {
+  const fd = openSync(path, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600)
+  try {
+    const file = fstatSync(fd)
+    if (!file.isFile() || (file.mode & 0o600) !== 0o600) {
+      throw new Error("The database must be a file its owner can read and write.")
+    }
+    fchmodSync(fd, 0o600)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function openWithSchema<S extends Schema>(dbPath: string, schema: S): OpenDatabaseResult<S> {
   mkdirSync(dirname(dbPath), { recursive: true })
+  if (schema === chatSchema) privateFile(dbPath)
   const sqlite = new Database(dbPath)
   try {
+    // WAL writes the first page. Set up incremental shrinking before that on a new chat file.
+    if (schema === chatSchema && sqlite.pragma("page_count", { simple: true }) === 0)
+      sqlite.pragma("auto_vacuum = INCREMENTAL")
     sqlite.pragma("journal_mode = WAL")
     sqlite.pragma("synchronous = NORMAL")
     sqlite.pragma("foreign_keys = ON")
+    if (schema === chatSchema) registerChatSearch(sqlite)
     const db = drizzle(sqlite, { schema })
     return { db, sqlite }
   } catch (error) {
@@ -91,10 +129,15 @@ function schemaSignature(sqlite: Database.Database): string {
 }
 
 /** Verify schema effects by replaying only the journaled SQL in a disposable database. */
-function verifySchema(sqlite: Database.Database, migrations: MigrationMeta[]): void {
+function verifySchema(
+  sqlite: Database.Database,
+  migrations: MigrationMeta[],
+  schema: Schema,
+): void {
   const reference = new Database(":memory:")
   try {
     reference.pragma("foreign_keys = ON")
+    if (schema === chatSchema) registerChatSearch(reference)
     reference.transaction(() => {
       for (const migration of migrations) {
         for (const statement of migration.sql) reference.exec(statement)
@@ -139,6 +182,7 @@ function preserveFailure(
   let backupPath: string | null = null
   let backupError: unknown = null
   try {
+    privateFile(destination)
     sqlite.prepare("VACUUM main INTO ?").run(destination)
     backupPath = destination
   } catch (error) {
@@ -149,9 +193,8 @@ function preserveFailure(
   return new MigrationFailure(dbPath, backupPath, cause, backupError)
 }
 
-export interface RunMigrationsResult {
-  db: PiLabDatabase
-  sqlite: Database.Database
+export interface RunMigrationsResult<S extends Schema = typeof schema>
+  extends OpenDatabaseResult<S> {
   /** Kept for the existing status interface; automatic journal recovery is disabled. */
   recovered: boolean
   /** Number of migration tags Drizzle considers applied afterward. */
@@ -169,7 +212,7 @@ export function runMigrations(
   dbPath: string = resolveDbPath(),
   migrationsFolder: string = resolveMigrationsDir(),
 ): RunMigrationsResult {
-  return migrateDatabase(dbPath, migrationsFolder, null)
+  return migrateDatabase(dbPath, migrationsFolder, null, schema)
 }
 
 /** How many copies made before migrations are kept (newest first). */
@@ -191,13 +234,14 @@ export function runMigrationsWithCopy(
   migrationsFolder: string,
   build: string,
 ): RunMigrationsResult {
-  return migrateDatabase(dbPath, migrationsFolder, build)
+  return migrateDatabase(dbPath, migrationsFolder, build, schema)
 }
 
 /** Copy the database before migrations and delete older copies. */
 function copyBeforeMigrations(sqlite: Database.Database, dbPath: string, build: string): void {
   const destination = preMigrationCopyPath(dbPath, build)
   rmSync(destination, { force: true })
+  privateFile(destination)
   sqlite.prepare("VACUUM main INTO ?").run(destination)
   const dir = dirname(dbPath)
   const prefix = `${basename(dbPath)}.pre-`
@@ -208,14 +252,24 @@ function copyBeforeMigrations(sqlite: Database.Database, dbPath: string, build: 
   for (const old of copies.slice(PRE_MIGRATION_COPIES_KEPT)) rmSync(old, { force: true })
 }
 
-function migrateDatabase(
+/** Apply the chat journal using the same checks and backups as local.db. */
+export function runChatMigrations(
+  dbPath: string,
+  migrationsFolder: string,
+  build: string | null,
+): RunMigrationsResult<typeof chatSchema> {
+  return migrateDatabase(dbPath, migrationsFolder, build, chatSchema)
+}
+
+function migrateDatabase<S extends Schema>(
   dbPath: string,
   migrationsFolder: string,
   copyBuild: string | null,
-): RunMigrationsResult {
-  let opened: OpenDatabaseResult
+  schema: S,
+): RunMigrationsResult<S> {
+  let opened: OpenDatabaseResult<S>
   try {
-    opened = openDatabase(dbPath)
+    opened = openWithSchema(dbPath, schema)
   } catch (error) {
     throw new MigrationFailure(
       dbPath,
@@ -228,13 +282,22 @@ function migrateDatabase(
   try {
     const migrations = readMigrationFiles({ migrationsFolder })
     const previousCount = verifyJournal(sqlite, migrations)
-    verifySchema(sqlite, migrations.slice(0, previousCount))
+    verifySchema(sqlite, migrations.slice(0, previousCount), schema)
     let appliedCount = previousCount
     if (previousCount < migrations.length) {
       if (copyBuild !== null && previousCount > 0) copyBeforeMigrations(sqlite, dbPath, copyBuild)
       migrate(db, { migrationsFolder })
       appliedCount = verifyJournal(sqlite, migrations)
-      verifySchema(sqlite, migrations)
+      verifySchema(sqlite, migrations, schema)
+    }
+    // Older chat files need a one-time rebuild to track free pages. Only do this on a
+    // verified database, before the server starts recording chats.
+    if (schema === chatSchema && sqlite.pragma("auto_vacuum", { simple: true }) !== 2) {
+      sqlite.pragma("auto_vacuum = INCREMENTAL")
+      if (sqlite.pragma("auto_vacuum", { simple: true }) === 0) {
+        sqlite.exec("VACUUM")
+        sqlite.pragma("wal_checkpoint(TRUNCATE)")
+      }
     }
     const journal = JSON.parse(
       readFileSync(join(migrationsFolder, "meta", "_journal.json"), "utf8"),

@@ -165,6 +165,8 @@ class Session {
     const inheritedEnv = { ...process.env }
     delete inheritedEnv.ELECTRON_RUN_AS_NODE
     delete inheritedEnv.PI_LAB_SOCKET_PATH
+    delete inheritedEnv.PI_LAB_CHAT_TOKEN
+    delete inheritedEnv.PI_LAB_HOOK_DIR
     const sessionEnv = { ...(inheritedEnv as Record<string, string>), ...options.env }
     for (const name of options.unsetEnv ?? []) delete sessionEnv[name]
     this.pty = spawn(this.command, this.args, {

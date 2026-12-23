@@ -103,6 +103,7 @@ import { PALETTES } from "../../science/components/ScienceAnalysis/components/Me
 import { LibrarySourceChooser } from "../../science/components/ScienceLibrary/components/LibrarySourceChooser"
 import { AlphaTestingResets } from "./AlphaTestingResets"
 import { AppThemeGallery } from "./AppThemeGallery"
+import { ChatSettings } from "./ChatSettings"
 import {
   FieldLabel,
   SelectField,
@@ -1028,6 +1029,7 @@ export function AgentsSection() {
       title="Agents & worktrees"
       description="Defaults for launching external CLI agents."
     >
+      <ChatSettings />
       <SelectField
         testId="settings-default-agent"
         label="Default agent"

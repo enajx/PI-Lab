@@ -7,6 +7,7 @@ import {
   type EditorSettings,
   settings,
 } from "@pi-lab/local-db"
+import { sql } from "drizzle-orm"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { onPublicUpdateChannelChanged } from "../../updates/selection"
 import { createHarness, type Harness } from "../testHarness"
@@ -67,6 +68,11 @@ describe("settings.get", () => {
       customEditorThemes: [],
       pythonRunDestination: "central",
       chatPromptStyle: "cards",
+      saveAgentChats: true,
+      limitChatToolOutput: false,
+      chatCleanupPeriod: "month",
+      agentChatSearchEnabled: false,
+      agentChatSearchScope: "project",
       latexProvider: "auto",
       latexOutputDir: "build",
       showHiddenFiles: true,
@@ -249,6 +255,11 @@ describe("settings.updateEditor", () => {
       customEditorThemes: [],
       pythonRunDestination: "central",
       chatPromptStyle: "cards",
+      saveAgentChats: true,
+      limitChatToolOutput: false,
+      chatCleanupPeriod: "month",
+      agentChatSearchEnabled: false,
+      agentChatSearchScope: "project",
       latexProvider: "auto",
       latexOutputDir: "build",
       showHiddenFiles: true,
@@ -364,6 +375,11 @@ describe("settings.updateEditor", () => {
       customEditorThemes: [],
       pythonRunDestination: "central",
       chatPromptStyle: "cards",
+      saveAgentChats: true,
+      limitChatToolOutput: false,
+      chatCleanupPeriod: "month",
+      agentChatSearchEnabled: false,
+      agentChatSearchScope: "project",
       latexProvider: "auto",
       latexOutputDir: "build",
       showHiddenFiles: true,
@@ -424,6 +440,67 @@ describe("settings.updateEditor", () => {
     })
     expect(JSON.stringify((await harness.caller.settings.get()).editor)).not.toContain("sourcePath")
   })
+  it("agent chat search defaults to off and revokes running tools only after disabling succeeds", async () => {
+    const api = harness.caller.settings
+    const revokeAll = vi.fn(() => {
+      expect(harness.db.select().from(settings).get()?.editor.agentChatSearchEnabled).toBe(false)
+    })
+    Object.assign(harness.context, { agentChatSearch: { revokeAll } })
+    expect((await api.get()).editor).toMatchObject({
+      agentChatSearchEnabled: false,
+      agentChatSearchScope: "project",
+    })
+    await api.updateEditor({ agentChatSearchEnabled: true })
+    expect((await api.get()).editor.agentChatSearchScope).toBe("project")
+    await api.updateEditor({ agentChatSearchScope: "all" })
+    await api.updateEditor({ saveAgentChats: false })
+    expect((await api.get()).editor).toMatchObject({
+      agentChatSearchEnabled: true,
+      agentChatSearchScope: "all",
+    })
+    // Refuse writes on this test connection to check that a failed update cannot revoke a tool.
+    harness.db.run(sql`PRAGMA query_only = ON`)
+    await expect(api.updateEditor({ agentChatSearchEnabled: false })).rejects.toThrow()
+    harness.db.run(sql`PRAGMA query_only = OFF`)
+    expect((await api.get()).editor.agentChatSearchEnabled).toBe(true)
+    expect(revokeAll).not.toHaveBeenCalled()
+    await api.updateEditor({ agentChatSearchEnabled: false })
+    expect(revokeAll).toHaveBeenCalledOnce()
+    expect((await api.get()).editor).toMatchObject({
+      agentChatSearchEnabled: false,
+      agentChatSearchScope: "all",
+    })
+  })
+
+  it("agent chat search rejects an unknown scope", async () => {
+    await expect(
+      harness.caller.settings.updateEditor({ agentChatSearchScope: "machine" as never }),
+    ).rejects.toThrow()
+  })
+
+  it("limits tool output only by choice and keeps the clean up period on this server", async () => {
+    const api = harness.caller.settings
+    expect((await api.get()).editor).toMatchObject({
+      limitChatToolOutput: false,
+      chatCleanupPeriod: "month",
+    })
+    await api.updateEditor({ limitChatToolOutput: true, chatCleanupPeriod: "year" })
+    await api.updateEditor({ saveAgentChats: false })
+    await expect(api.updateEditor({ chatCleanupPeriod: "today" as never })).rejects.toThrow()
+    expect((await api.get()).editor).toMatchObject({
+      limitChatToolOutput: true,
+      chatCleanupPeriod: "year",
+    })
+  })
+
+  it("saves agent chats by default and keeps the switch off across other changes", async () => {
+    const api = harness.caller.settings
+    expect((await api.get()).editor.saveAgentChats).toBe(true)
+    await api.updateEditor({ saveAgentChats: false })
+    await api.updateEditor({ chatPromptStyle: "bar" })
+    expect((await api.get()).editor.saveAgentChats).toBe(false)
+  })
+
   it("keeps where chat views show prompts on the server, cards by default", async () => {
     expect((await harness.caller.settings.get()).editor.chatPromptStyle).toBe("cards")
     await harness.caller.settings.updateEditor({ chatPromptStyle: "bar" })

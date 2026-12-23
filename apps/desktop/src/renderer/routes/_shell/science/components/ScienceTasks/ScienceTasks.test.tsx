@@ -11,8 +11,9 @@ import type { TaskRecord, TaskSource } from "./TasksWorkspace"
  * Component test for the Tasks project picker in the top bar. The tRPC server
  * and the router are fakes (mocked); the e2e test covers the real app.
  */
-const mocks = vi.hoisted(() => ({ navigate: vi.fn() }))
+const mocks = vi.hoisted(() => ({ navigate: vi.fn(), openChat: vi.fn() }))
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }))
+vi.mock("../../../../../Chat/ChatSearch", () => ({ useOpenSavedChat: () => mocks.openChat }))
 
 // xterm needs layout APIs jsdom lacks, so the terminal is a stub that shows its session id.
 vi.mock("../../../../../Terminal", () => ({
@@ -105,6 +106,52 @@ beforeEach(() => {
   mocks.navigate.mockReset()
 })
 afterEach(() => cleanup())
+
+test("a saved chat opens the exact task even with no current session and shared task ids", async () => {
+  const chat = {
+    chatId: "original",
+    projectId: "p2",
+    title: "First chat",
+    agentLabel: "Codex",
+    lastActivity: 10,
+  }
+  const taskChats = vi.fn(() => [chat])
+  const client = createFakeTrpcClient({
+    "server.hello": () => ({ capabilities: ["chat-links"] }),
+    "science.tasks.syncIssues": () => undefined,
+    "workspaces.ensureMain": () => ({ id: "ws-2" }),
+    "terminal.list": () => [],
+    "agents.list": () => [],
+    "science.tasks.list": () => ({
+      sources: [source("p1", "Alpha"), source("p2", "Beta")],
+      tasks: [
+        { ...task("p1", "Alpha", "Build parser"), id: "sample" },
+        { ...task("p2", "Beta", "Run benchmark"), id: "sample" },
+      ],
+    }),
+    "sessions.taskSessions": () => [],
+    "settings.get": () => ({ editor: DEFAULT_EDITOR_SETTINGS }),
+    "chat.taskChats": taskChats,
+  })
+  render(
+    <AppProviders client={client}>
+      <ScienceTasks
+        initialProjectId="p2"
+        initialTaskId="sample"
+        initialTaskRelPath="TODO.md"
+        focusSession={null}
+      />
+    </AppProviders>,
+  )
+  const button = await screen.findByTestId("todo-chat")
+  expect(within(screen.getByTestId("todo-view")).getByLabelText("Title")).toHaveProperty(
+    "value",
+    "Run benchmark",
+  )
+  expect(taskChats).toHaveBeenCalledWith({ projectId: "p2", relPath: "TODO.md", taskId: "sample" })
+  fireEvent.click(button)
+  expect(mocks.openChat).toHaveBeenCalledWith(chat)
+})
 
 test("with no current project the top bar picker shows All projects and narrows the tasks to the chosen project", async () => {
   renderTasks(undefined)

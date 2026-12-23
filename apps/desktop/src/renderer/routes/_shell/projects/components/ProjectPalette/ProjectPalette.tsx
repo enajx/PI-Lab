@@ -1,4 +1,4 @@
-import { Bot, FileText, PanelRight, TerminalSquare } from "lucide-react"
+import { Bot, FileText, History, PanelRight, Search, TerminalSquare } from "lucide-react"
 import { useEffect, useState } from "react"
 import { QuickOpen } from "../../../../../Editor/components/QuickOpen"
 import { useTranslate } from "../../../../../i18n/language"
@@ -16,9 +16,9 @@ interface PaletteAction extends QuickFindItem {
  * The project-scoped command palette (⌘P, the `project-command-palette` shortcut).
  * Mounted INSIDE the project workspace, so it's only active while a project is open
  * (never on the Dashboard / other surfaces) and has direct access to the central-panel
- * controller and the right-sidebar selection. It runs one of four action kinds:
+ * controller and the right-sidebar selection. It can
  * open an agent, open a terminal, open a file (via the shared fuzzy {@link QuickOpen}),
- * or switch which right-sidebar panel is active.
+ * show past sessions, or switch which right-sidebar panel is active.
  *
  * Reuses the generic {@link QuickFind} overlay for the action list; "Open file…" swaps
  * it for the file picker. While mounted it registers itself, so the shell's ⌘P opens this
@@ -83,6 +83,26 @@ export function ProjectPalette({
       icon: FileText,
       run: () => setFilePickerOpen(true),
     },
+    ...(controller.showPastSessions
+      ? [
+          {
+            id: "past-sessions",
+            label: t("Past sessions"),
+            icon: History,
+            run: controller.openPastSessions,
+          },
+        ]
+      : []),
+    ...(controller.showChatSearch
+      ? [
+          {
+            id: "search-chats",
+            label: t("Search chats"),
+            icon: Search,
+            run: controller.openChatSearch,
+          },
+        ]
+      : []),
     ...panels.map((panel: RightSidebarPanel) => ({
       id: `panel:${panel.id}`,
       label: `${t("Switch to")} ${t(panel.label)} ${t("panel")}`,

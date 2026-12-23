@@ -13,3 +13,10 @@ export function copyRuntimeMigrations(from: string, to: string): void {
     copyFileSync(join(from, `${tag}.sql`), join(to, `${tag}.sql`))
   }
 }
+
+/** Ship each database with its own migration history. */
+export function copyAllRuntimeMigrations(packageDir: string, outputDir: string): void {
+  for (const folder of ["drizzle", "drizzle-chats"]) {
+    copyRuntimeMigrations(join(packageDir, folder), join(outputDir, folder))
+  }
+}

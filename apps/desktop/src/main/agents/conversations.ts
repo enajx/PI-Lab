@@ -9,6 +9,30 @@ import {
 import { and, eq, inArray, isNull, or } from "drizzle-orm"
 import { daemonInstanceRunning } from "../terminal/daemonInstance"
 
+const pending = new Map<string, Promise<void>>()
+
+/** Keep restarts, Continue and Delete from acting on the same conversation at once. */
+export async function withConversation<T>(
+  agentId: string,
+  conversationId: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const key = `${agentId}:${conversationId}`
+  const previous = pending.get(key)
+  let done!: () => void
+  const next = new Promise<void>((resolve) => {
+    done = resolve
+  })
+  pending.set(key, next)
+  try {
+    await previous
+    return await operation()
+  } finally {
+    done()
+    if (pending.get(key) === next) pending.delete(key)
+  }
+}
+
 /**
  * Conversation bookkeeping for interactive agents: the agent's own
  * conversation id, kept apart from the PTY session id, the boot the session

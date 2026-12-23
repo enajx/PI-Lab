@@ -196,3 +196,400 @@ describe("Codex 0.177 rollout (item_completed events)", () => {
     expect(work.steps[0]?.kind === "tool" && work.steps[0].result?.trim()).toBe("68  69")
   })
 })
+
+describe("saving transcript events", () => {
+  test("Claude records without ids get distinct, repeatable ids", () => {
+    const parse = () => {
+      const parser = createClaudeTranscriptParser()
+      const line = JSON.stringify({ type: "user", timestamp: at(0), message: { content: "Again" } })
+      return [parser.parseLine(line), parser.parseLine(line)]
+    }
+    const events = parse()
+    expect(events[0]).not.toEqual(events[1])
+    expect(parse()).toEqual(events)
+  })
+
+  test("Codex keeps main chat steps, long results and plain calls once, without images or child chats", () => {
+    const parser = createCodexTranscriptParser()
+    const completed = (item: unknown) => ({
+      type: "event_msg",
+      payload: { type: "item_completed", item },
+    })
+    const response = (payload: unknown) => ({ type: "response_item", payload })
+    const long = "z".repeat(65537)
+    const events = [
+      completed({ type: "Reasoning", id: "r", summary_text: ["Read first."] }),
+      completed({
+        type: "McpToolCall",
+        id: "m",
+        server: "db",
+        tool: "query",
+        arguments: { q: "select" },
+        result: {
+          content: [
+            { type: "text", text: long },
+            { type: "image", data: "image bytes" },
+          ],
+          isError: true,
+        },
+      }),
+      completed({ type: "ImageView", id: "i", path: "plot.png" }),
+      completed({ type: "Extension", id: "e", kind: "inspect" }),
+      completed({
+        type: "CollabAgentToolCall",
+        id: "c",
+        tool: "wait_agent",
+        agents_states: { a: { message: "child text" } },
+      }),
+      completed({ type: "SubAgentActivity", id: "s", kind: "start", message: "child text" }),
+      response({
+        type: "function_call",
+        call_id: "q",
+        name: "request_user_input_async",
+        arguments: '{"prompt":"Ready?"}',
+      }),
+      response({
+        type: "function_call_output",
+        call_id: "q",
+        output: [
+          { type: "input_text", text: long },
+          { type: "input_image", image_url: "image bytes" },
+        ],
+      }),
+      response({
+        type: "function_call",
+        call_id: "a",
+        name: "send_message",
+        arguments: '{"message":"Hi"}',
+      }),
+      completed({ type: "SubAgentActivity", id: "a", kind: "send" }),
+      response({ type: "function_call_output", call_id: "a", output: "ok" }),
+      response({
+        type: "function_call",
+        call_id: "f",
+        name: "exec_command",
+        arguments: '{"cmd":"ls"}',
+      }),
+      completed({
+        type: "CommandExecution",
+        id: "x",
+        command: ["ls"],
+        cwd: "/tmp",
+        aggregated_output: "notes",
+        exit_code: 1,
+      }),
+      response({ type: "function_call_output", call_id: "f", output: "notes" }),
+    ].flatMap((line) => parser.parseLine(JSON.stringify(line)))
+    expect(events[0]).toMatchObject({ type: "thinking", text: "Read first." })
+    expect(events.filter((e) => e.type === "tool-call")).toMatchObject([
+      { id: "m", name: "query", input: { q: "select" } },
+      { id: "i", input: { path: "plot.png" } },
+      { id: "e", name: "inspect" },
+      { id: "c", name: "wait_agent" },
+      { id: "s", name: "SubAgentActivity" },
+      { id: "q", name: "request_user_input_async", input: { prompt: "Ready?" } },
+      { id: "a", name: "send_message" },
+      { id: "x", name: "shell", input: { command: ["ls"], cwd: "/tmp" } },
+    ])
+    expect(events.filter((e) => e.type === "tool-result")).toMatchObject([
+      { id: "m", text: long, failed: true },
+      { id: "i" },
+      { id: "e" },
+      { id: "c" },
+      { id: "s" },
+      { id: "q", text: long },
+      { id: "a", text: "ok" },
+      { id: "x", text: "notes", failed: true },
+    ])
+    expect(JSON.stringify(events)).not.toMatch(/image bytes|child text/)
+  })
+})
+
+test("Codex preserves JSON results and structured MCP replies", () => {
+  const parser = createCodexTranscriptParser()
+  const output = '{"output":"part","more":"rest"}'
+  const events = [
+    {
+      type: "event_msg",
+      payload: {
+        type: "item_completed",
+        item: {
+          id: "m",
+          type: "McpToolCall",
+          tool: "get",
+          result: { structuredContent: { ok: true } },
+        },
+      },
+    },
+    {
+      type: "response_item",
+      payload: { type: "function_call", name: "lookup", call_id: "a", arguments: "{}" },
+    },
+    { type: "response_item", payload: { type: "function_call_output", call_id: "a", output } },
+  ].flatMap((line) => parser.parseLine(JSON.stringify(line)))
+  expect(events.filter((e) => e.type === "tool-result")).toMatchObject([
+    { id: "m", text: '{"ok":true}' },
+    { id: "a", text: output },
+  ])
+})
+
+describe("replaying shortened transcripts", () => {
+  for (const format of ["Claude", "Codex"]) {
+    test(`${format} keeps old lines and distinct repeats when the beginning changes`, () => {
+      const saved = new Map<string, string>()
+      const replay = (messages: string[]) => {
+        const parser =
+          format === "Claude" ? createClaudeTranscriptParser() : createCodexTranscriptParser()
+        for (const message of messages) {
+          const line =
+            format === "Claude"
+              ? { type: "user", message: { content: message } }
+              : { type: "event_msg", payload: { type: "user_message", message } }
+          for (const event of parser.parseLine(JSON.stringify(line))) {
+            if (event.type === "user") saved.set(event.id, event.text)
+          }
+        }
+      }
+      replay(["old", "repeat", "repeat", "last"])
+      replay(["repeat", "repeat", "last"])
+      replay(["last", "new"])
+      replay(["last", "new"])
+      expect([...saved.values()]).toEqual(["old", "repeat", "repeat", "last", "new"])
+    })
+  }
+})
+
+test("Codex emits one step for each call regardless of which form arrives first", () => {
+  const completed = (item: unknown) => ({
+    type: "event_msg",
+    payload: { type: "item_completed", item },
+  })
+  const call = (call_id: string, name: string) => ({
+    type: "response_item",
+    payload: { type: "function_call", call_id, name, arguments: '{"cmd":"ls"}' },
+  })
+  const result = (call_id: string) => ({
+    type: "response_item",
+    payload: { type: "function_call_output", call_id, output: "ok" },
+  })
+  const parser = createCodexTranscriptParser()
+  const events = [
+    call("a", "exec_command"),
+    completed({ type: "CommandExecution", id: "a", command: ["ls"], aggregated_output: "ok" }),
+    completed({
+      type: "McpToolCall",
+      id: "b",
+      tool: "get",
+      result: { content: [{ type: "text", text: "ok" }] },
+    }),
+    call("b", "get"),
+    result("b"),
+    completed({ type: "CommandExecution", id: "c", command: ["ls"], aggregated_output: "ok" }),
+    call("c", "exec_command"),
+    result("c"),
+  ].flatMap((line) => parser.parseLine(JSON.stringify(line)))
+  expect(events.filter((event) => event.type === "tool-call").map((event) => event.id)).toEqual([
+    "a",
+    "b",
+    "c",
+  ])
+  expect(events.filter((event) => event.type === "tool-result")).toMatchObject([
+    { id: "a", text: "ok" },
+    { id: "b", text: "ok" },
+    { id: "c", text: "ok" },
+  ])
+})
+
+test("Codex keeps a plain command without a completed step and its failure status", () => {
+  const parser = createCodexTranscriptParser()
+  const events = [
+    {
+      type: "event_msg",
+      payload: {
+        type: "item_completed",
+        item: { type: "UserMessage", id: "u", content: [{ text: "run" }] },
+      },
+    },
+    {
+      type: "response_item",
+      payload: {
+        type: "function_call",
+        call_id: "cmd",
+        name: "exec_command",
+        arguments: '{"cmd":"false"}',
+      },
+    },
+    {
+      type: "response_item",
+      payload: {
+        type: "function_call_output",
+        call_id: "cmd",
+        output: JSON.stringify({ output: "error", metadata: { exit_code: 1 } }),
+      },
+    },
+  ].flatMap((line) => parser.parseLine(JSON.stringify(line)))
+  expect(events.slice(1)).toMatchObject([
+    { type: "tool-call", id: "cmd", input: { cmd: "false" } },
+    { type: "tool-result", id: "cmd", text: "error", failed: true },
+  ])
+})
+
+test("Codex fills a status-only Extension with the later function input and result once", () => {
+  const parser = createCodexTranscriptParser()
+  const builder = new ChatBuilder()
+  for (const line of [
+    {
+      type: "event_msg",
+      payload: { type: "item_completed", item: { type: "Extension", kind: "inspect", id: "tool" } },
+    },
+    {
+      type: "response_item",
+      payload: {
+        type: "function_call",
+        call_id: "tool",
+        name: "inspect",
+        arguments: '{"path":"notes.md"}',
+      },
+    },
+    {
+      type: "response_item",
+      payload: { type: "function_call_output", call_id: "tool", output: "contents" },
+    },
+  ])
+    builder.add(parser.parseLine(JSON.stringify(line)))
+  expect(builder.items([])).toMatchObject([
+    { kind: "work", steps: [{ summary: "inspect: notes.md", result: "contents" }] },
+  ])
+})
+
+test("Codex records a wrapped shell command once and keeps interrupted commands", () => {
+  const parser = createCodexTranscriptParser()
+  const call = (call_id: string) => ({
+    type: "response_item",
+    payload: { type: "function_call", call_id, name: "exec_command", arguments: '{"cmd":"ls"}' },
+  })
+  const events = [
+    {
+      type: "event_msg",
+      payload: {
+        type: "item_completed",
+        item: { type: "UserMessage", id: "u", content: [{ text: "run" }] },
+      },
+    },
+    call("first"),
+    {
+      type: "event_msg",
+      payload: {
+        type: "item_completed",
+        item: {
+          type: "CommandExecution",
+          id: "wrapped",
+          command: ["/bin/zsh", "-lc", "ls"],
+          aggregated_output: "file",
+        },
+      },
+    },
+    {
+      type: "response_item",
+      payload: { type: "function_call_output", call_id: "first", output: "file" },
+    },
+    call("other"),
+    { type: "event_msg", payload: { type: "turn_aborted" } },
+  ].flatMap((line) => parser.parseLine(JSON.stringify(line)))
+  expect(events.filter((event) => event.type === "tool-call").map((event) => event.id)).toEqual([
+    "wrapped",
+    "other",
+  ])
+})
+
+test("saved titles follow explicit agent renames, including after the last reply", () => {
+  const claude = createClaudeTranscriptParser()
+  claude.parseLine(JSON.stringify({ type: "ai-title", aiTitle: "Generated name" }))
+  expect(claude.title).toBe("Generated name")
+  claude.parseLine(JSON.stringify({ type: "custom-title", customTitle: "My name" }))
+  claude.parseLine(JSON.stringify({ type: "ai-title", aiTitle: "Another guess" }))
+  expect(claude.title).toBe("My name")
+  const codex = createCodexTranscriptParser()
+  codex.parseLine(JSON.stringify({ type: "session_meta", payload: { thread_name: "First name" } }))
+  expect(codex.title).toBe("First name")
+  codex.parseLine(
+    JSON.stringify({
+      type: "event_msg",
+      payload: { type: "thread_name_updated", thread_name: "Second name" },
+    }),
+  )
+  expect(codex.title).toBe("Second name")
+})
+
+test("Codex keeps a standalone custom call and its result but shows only the steps of a script running tools", () => {
+  const parser = createCodexTranscriptParser()
+  const completed = (item: unknown) => ({
+    type: "event_msg",
+    payload: { type: "item_completed", item },
+  })
+  const custom = (id: string, body: string) => ({
+    type: "response_item",
+    payload: { type: "custom_tool_call", name: "exec", input: body, call_id: id },
+  })
+  const result = (id: string, text: string) => ({
+    type: "response_item",
+    payload: {
+      type: "custom_tool_call_output",
+      call_id: id,
+      output: [
+        { type: "text", text },
+        { type: "image", url: "image bytes" },
+      ],
+    },
+  })
+  const events = [
+    completed({ type: "UserMessage", id: "question", content: [{ text: "How warm?" }] }),
+    custom("a", "text(2+3)"),
+    result("a", "5"),
+    custom("b", "text(await tools.thermometer())"),
+    completed({
+      type: "McpToolCall",
+      id: "real",
+      tool: "thermometer",
+      result: { content: [{ text: "10 C" }] },
+    }),
+    result("b", "10 C"),
+    custom("c", "text(2+4)"),
+    result("c", "6"),
+  ].flatMap((row) => parser.parseLine(JSON.stringify(row)))
+  expect(events.map((e) => (e.type === "turn-end" ? e.type : e.id))).toEqual([
+    "question",
+    "a",
+    "a",
+    "real",
+    "real",
+    "c",
+    "c",
+  ])
+  expect(events[1]).toMatchObject({ type: "tool-call", name: "exec", input: "text(2+3)" })
+  expect(events[2]).toMatchObject({ type: "tool-result", text: "5" })
+  expect(JSON.stringify(events)).not.toContain("image bytes")
+})
+
+test("Claude tool references in desktop results retain the named tool and leave images out", () => {
+  const parser = createClaudeTranscriptParser()
+  const events = parser.parseLine(
+    JSON.stringify({
+      type: "user",
+      uuid: "turn",
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "ref",
+            content: [
+              { type: "tool_reference", tool_name: "analyze" },
+              { type: "image", source: "image bytes" },
+            ],
+          },
+        ],
+      },
+    }),
+  )
+  expect(events).toMatchObject([{ type: "tool-result", id: "ref", text: "analyze" }])
+})

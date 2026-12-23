@@ -85,6 +85,7 @@ test.beforeEach(async () => {
       resourcesDir: join(DESKTOP_DIR, "resources"),
       serverEntry: SERVER_ENTRY,
     }),
+    ...agentHomes(remoteData),
     PI_LAB_TEST_STAND_IN_DIR: binDir,
     PATH: `${binDir}:${process.env.PATH ?? ""}`,
   }
@@ -1134,4 +1135,245 @@ test("Agent start pickers install the server on an SSH host and launch there", a
   await pinRemoteClaude()
   await linkRemoteFolder(page, remote)
   await startOnRemote(page, remote)
+})
+
+/** Save a chat using a real server and daemon, with only the agent CLI replaced. */
+async function saveSearchChat(dataDir: string, projectId: string, text: string): Promise<void> {
+  const executable = join(dataDir, "search-agent")
+  const script = join(HERE, "fixtures", "chatStandIn.cjs")
+  await writeFile(
+    executable,
+    `#!/bin/sh\nexport CLAUDE_CONFIG_DIR=${quote(join(dataDir, "claude"))}\nexec ${quote(process.execPath)} ${quote(script)} claude "$@"\n`,
+    { mode: 0o755 },
+  )
+  const { client, close } = connectServer(dataDir)
+  try {
+    await client.settings.updateAgents.mutate({
+      executableOverrides: { "claude-code": executable },
+    })
+    const { sessionId } = await client.sessions.start.mutate({
+      projectId,
+      agentId: "claude-code",
+      origin: "project",
+      workspaceMode: "main",
+    })
+    const screen = async () => (await client.terminal.screenText.query({ sessionId })).text
+    await expect.poll(screen, { timeout: 20000 }).toContain("Claude Code stand-in")
+    for (const line of [text, "quit"]) {
+      await client.terminal.write.mutate({ sessionId, data: line })
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      await client.terminal.write.mutate({ sessionId, data: "\r" })
+      if (line === text) await expect.poll(screen).toContain(`Echo: ${text}`)
+    }
+    await expect
+      .poll(async () =>
+        (await client.chat.pastSessions.query({ projectId })).map((row) => row.title),
+      )
+      .toContain(text)
+  } finally {
+    close()
+  }
+}
+
+test("Search chats scopes results, opens a hit on a second server and names a disconnected machine", async () => {
+  const info = test.info()
+  test.setTimeout(120000)
+  const here = join(rootDir, "Observatory")
+  const other = join(rootDir, "Archive")
+  const there = join(rootDir, "Weather")
+  await gitRepo(here, "notes.md")
+  await gitRepo(other, "notes.md")
+  await gitRepo(there, "notes.md")
+  const remote = connectServer(remoteData)
+  const remoteProject = await remote.client.projects.open.mutate({ path: there })
+  remote.close()
+  await saveSearchChat(remoteData, remoteProject.id, "Cloud samples at dawn")
+  const page = await launch({ PI_LAB_TEST_OPEN_PROJECT: here })
+  if (!sshd) throw Error("Missing test sshd")
+  const local = connectServer(localData)
+  const home = await local.client.projects.open.mutate({ path: here })
+  const archive = await local.client.projects.open.mutate({ path: other })
+  local.close()
+  await saveSearchChat(localData, home.id, "Cloud samples at midday")
+  await saveSearchChat(localData, archive.id, "Cloud samples at sunset")
+  await addMachine(page, sshd.host, "Lab server")
+  const machineId = (await storedMachines())[0]?.machineId
+  if (!machineId) throw Error("No connected machine")
+  await page.getByTestId("settings-back").click()
+  await expect(page.getByTestId("remote-project-item")).toContainText("Weather", { timeout: 30000 })
+  const localItem = page.getByTestId("project-item").filter({ hasText: "Observatory" })
+  await localCards(page).filter({ hasText: "Observatory" }).getByTestId("project-card-open").click()
+  await expect(localItem).toHaveAttribute("data-active", "true")
+  await page.getByTestId("central-add-menu").click()
+  await page.getByTestId("central-add-past-sessions").click()
+  const input = page.locator('[data-testid="chat-search-input"]:visible')
+  await expect(input).toBeVisible()
+  await input.fill("cloud")
+  const hits = page.locator('[data-testid="chat-search-hit"]:visible')
+  await expect(hits.first()).toContainText("midday")
+  await expect(hits.filter({ hasText: "dawn" })).toHaveCount(0)
+  await expect(hits.filter({ hasText: "sunset" })).toHaveCount(0)
+  const all = page.locator('[data-testid="chat-search-all"]:visible')
+  await all.click()
+  await expect(hits.filter({ hasText: "Archive" }).first()).toContainText("sunset")
+  const remoteHit = hits.filter({ hasText: "Weather" }).first()
+  await expect(remoteHit).toContainText("dawn")
+  await expect(remoteHit).toContainText("Lab server")
+  await page
+    .locator('[data-testid="central-panel"]:visible')
+    .screenshot({ path: info.outputPath("search-all-projects.png") })
+  await remoteHit.click()
+  await expect(page).toHaveURL(new RegExp(`#/m/${machineId}/projects/${remoteProject.id}`))
+  await expect(page.locator('[data-testid="saved-chat"]:visible')).toContainText(
+    "Cloud samples at dawn",
+  )
+  await expect(page.locator('[data-chat-match="true"]:visible')).toContainText("dawn")
+  await expect(page.getByTestId("terminal")).toHaveCount(0)
+  await page.getByTestId("central-add-menu").click()
+  await page.getByTestId("central-add-past-sessions").click()
+  await input.fill("cloud")
+  await expect(hits.first()).toContainText("dawn")
+  await expect(hits.filter({ hasText: "midday" })).toHaveCount(0)
+  await all.click()
+  await hits.filter({ hasText: "midday" }).first().click()
+  await expect(page).toHaveURL(new RegExp(`#/projects/${home.id}`))
+  await expect(localItem).toHaveAttribute("data-active", "true")
+  await expect(page.locator('[data-chat-match="true"]:visible')).toContainText("midday")
+  await page.getByTestId("central-add-menu").click()
+  await page.getByTestId("central-add-past-sessions").click()
+  await setMachineStopped(machineId, true)
+  await expect(page.getByTestId("remote-project-item")).toHaveAttribute("data-offline", "true", {
+    timeout: 30000,
+  })
+  await all.click()
+  await input.fill("samples")
+  await expect(page.locator('[data-testid="chat-search-error"]:visible').first()).toContainText(
+    "Lab server",
+    { timeout: 20000 },
+  )
+  await expect(hits.filter({ hasText: "Observatory" }).first()).toBeVisible()
+  await expect(hits.filter({ hasText: "Weather" })).toHaveCount(0)
+  await page
+    .locator('[data-testid="central-panel"]:visible')
+    .screenshot({ path: info.outputPath("search-offline.png") })
+  await page.locator('[data-testid="chat-search-project"]:visible').click()
+  await expect(hits.filter({ hasText: "Observatory" }).first()).toContainText("midday")
+  await expect(hits.filter({ hasText: "Archive" })).toHaveCount(0)
+  await expect(page.locator('[data-testid="chat-search-error"]:visible')).toHaveCount(0)
+})
+
+test("Chat storage cleans only the machine selected in Settings", async () => {
+  test.setTimeout(120_000)
+  if (!sshd) throw Error("Missing test sshd")
+  const here = join(rootDir, "Observatory")
+  const there = join(rootDir, "Archive")
+  await gitRepo(here, "notes.md")
+  await gitRepo(there, "notes.md")
+  const page = await launch({ PI_LAB_TEST_OPEN_PROJECT: here })
+  const local = connectServer(localData)
+  const remote = connectServer(remoteData)
+  try {
+    const storage = createRequire(join(DESKTOP_DIR, "package.json"))("better-sqlite3")
+    for (const [connection, folder, dir] of [
+      [local, here, localData],
+      [remote, there, remoteData],
+    ] as const) {
+      const project = await connection.client.projects.open.mutate({ path: folder })
+      await saveSearchChat(dir, project.id, "Measure cloud cover")
+      const db = new storage(join(dir, "chats.db"))
+      db.prepare("UPDATE chats SET last_activity=1").run()
+      db.close()
+    }
+    await addMachine(page, sshd.host, "Lab server")
+    await page.getByTestId("settings-nav-agents").click()
+    const machine = page.getByTestId("settings-chat-machine")
+    const cleanup = page.getByTestId("settings-chat-cleanup")
+    const toggle = page.getByTestId("settings-limit-chat-output")
+    const chats = page.getByTestId("settings-chat-storage")
+    await expect(machine).toHaveValue("local")
+    await expect(chats).toContainText("This Mac")
+    await machine.selectOption({ label: "Lab server" })
+    await expect(chats).toContainText("Lab server")
+    await toggle.click()
+    await expect(toggle).toHaveAttribute("aria-checked", "true")
+    await cleanup.click()
+    await expect(cleanup).toBeDisabled()
+    await expect.poll(async () => (await remote.client.chat.storage.query()).eligibleCount).toBe(0)
+    expect((await local.client.chat.storage.query()).eligibleCount).toBe(1)
+    await machine.selectOption("local")
+    await expect(toggle).toHaveAttribute("aria-checked", "false")
+    await expect(cleanup).toBeEnabled()
+    await cleanup.click()
+    await expect.poll(async () => (await local.client.chat.storage.query()).eligibleCount).toBe(0)
+    expect((await remote.client.settings.get.query()).editor.limitChatToolOutput).toBe(true)
+  } finally {
+    local.close()
+    remote.close()
+  }
+})
+
+/** Never scan installed agent profiles during a machine test. */
+function agentHomes(folder: string) {
+  return {
+    CLAUDE_CONFIG_DIR: join(folder, "claude"),
+    CODEX_HOME: join(folder, "codex"),
+    GEMINI_HOME: join(folder, "gemini"),
+    OPENCODE_DB: join(folder, "opencode.db"),
+  }
+}
+
+test("A remote import and Delete in No project affect only the selected server and refresh All projects", async () => {
+  test.setTimeout(120_000)
+  if (!sshd) throw Error("Missing test sshd")
+  const here = join(rootDir, "Observatory")
+  await gitRepo(here, "notes.md")
+  const page = await launch({ ...agentHomes(localData), PI_LAB_TEST_OPEN_PROJECT: here })
+  const remote = connectServer(remoteData)
+  const local = connectServer(localData)
+  try {
+    for (const [dir, word] of [
+      [localData, "Local"],
+      [remoteData, "Remote"],
+    ] as const) {
+      const folder = join(dir, "claude", "projects", "scratch")
+      await mkdir(folder, { recursive: true })
+      const record = {
+        type: "user",
+        sessionId: "outside",
+        uuid: "q",
+        entrypoint: "claude-desktop",
+        cwd: join(rootDir, "scratch"),
+        message: { content: `${word} observations` },
+      }
+      await writeFile(join(folder, "outside.jsonl"), `${JSON.stringify(record)}\n`)
+    }
+    await addMachine(page, sshd.host, "Lab server")
+    await page.getByTestId("settings-nav-agents").click()
+    await page.getByTestId("settings-chat-machine").selectOption({ label: "Lab server" })
+    await expect(page.getByTestId("chat-import")).toContainText("Lab server")
+    await page.getByTestId("chat-import-scan").click()
+    await expect(page.getByTestId("chat-import-source")).toContainText("Claude desktop app")
+    await page.getByTestId("chat-import-confirm").click()
+    await expect(page.getByTestId("chat-import-result")).toContainText("Imported 1")
+    expect(await local.client.chat.unassigned.query()).toEqual([])
+    expect(await remote.client.chat.unassigned.query()).toMatchObject([
+      { title: "Remote observations" },
+    ])
+    await page.getByTestId("settings-back").click()
+    await page.keyboard.press("ControlOrMeta+p")
+    await page.getByTestId("command-palette-input").fill("Search chats")
+    await page.locator('[data-command-id="search-chats"]').click()
+    const row = page.getByTestId("unassigned-chat")
+    await expect(row).toContainText("Remote observations")
+    await row.click()
+    await expect(page.getByTestId("saved-chat")).toContainText("Remote observations")
+    await page.getByTestId("past-chat-delete").click()
+    await page.getByTestId("past-chat-confirm").click()
+    await expect(page.getByTestId("unassigned-chat-view")).toHaveCount(0)
+    expect(await remote.client.chat.unassigned.query()).toEqual([])
+    await expect(row).toHaveCount(0)
+  } finally {
+    local.close()
+    remote.close()
+  }
 })

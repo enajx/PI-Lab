@@ -15,13 +15,15 @@ import { ProjectPalette } from "./ProjectPalette"
  * shared `activeId` state — mirroring `$projectId.tsx` — and drive the palette through
  * its real keyboard trigger and the shared QuickFind/QuickOpen overlays. Covers: the
  * shortcut opening the palette (and being inert when the palette isn't mounted, e.g.
- * on the Dashboard), the four action kinds invoking the controller, and switching a
+ * on the Dashboard), the project actions invoking the controller, and switching a
  * right-sidebar panel actually changing the active tab.
  */
 
 function makeController(): CentralPanelController {
   return {
     openAgentChooser: vi.fn(),
+    showPastSessions: true,
+    openPastSessions: vi.fn(),
     openTerminal: vi.fn(),
     openFile: vi.fn(),
   } as unknown as CentralPanelController
@@ -171,4 +173,31 @@ describe("ProjectPalette", () => {
     expect(screen.getByTestId("panel-tab-todos").getAttribute("data-active")).toBe("true")
     expect(screen.getByTestId("panel-tab-files").getAttribute("data-active")).toBe("false")
   })
+})
+
+test("⌘P opens past sessions for this project", () => {
+  const controller = makeController()
+  renderHarness(controller)
+  pressPalette()
+  fireEvent.click(screen.getByText("Past sessions"))
+  expect(controller.openPastSessions).toHaveBeenCalledTimes(1)
+})
+
+test("older servers hide Past sessions in the project palette", () => {
+  const controller = makeController()
+  controller.showPastSessions = false
+  renderHarness(controller)
+  pressPalette()
+  expect(screen.getByText("Open agent")).toBeTruthy()
+  expect(screen.queryByText("Past sessions")).toBeNull()
+})
+
+test("chat search in the project palette opens the focused project search", () => {
+  const controller = makeController()
+  controller.showChatSearch = true
+  controller.openChatSearch = vi.fn()
+  renderHarness(controller)
+  pressPalette()
+  fireEvent.click(screen.getByText("Search chats"))
+  expect(controller.openChatSearch).toHaveBeenCalledOnce()
 })

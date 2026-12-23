@@ -6,7 +6,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig, externalizeDepsPlugin } from "electron-vite"
 import { type Plugin, build as viteBuild } from "vite"
-import { copyRuntimeMigrations } from "./scripts/copy-migrations"
+import { copyAllRuntimeMigrations } from "./scripts/copy-migrations"
 import { validateLocaleFiles } from "./scripts/validate-locales"
 import { writeDaemonFingerprint } from "./src/main/terminal/daemonFingerprint"
 
@@ -56,18 +56,18 @@ function pdfAssetsPlugin(): Plugin {
 
 /**
  * Copy the generated Drizzle migrations next to the compiled main bundle so the
- * packaged app can find them at `out/main/drizzle`. They live in the bundled
+ * packaged app can find them under `out/main`. They live in the bundled
  * `@pi-lab/local-db`, whose source path no longer points anywhere useful once
  * inlined (see src/main/db/migrationsDir.ts).
  */
 function copyMigrationsPlugin(): Plugin {
-  const from = resolve(__dirname, "..", "..", "packages", "local-db", "drizzle")
-  const to = resolve(__dirname, "out", "main", "drizzle")
+  const from = resolve(__dirname, "..", "..", "packages", "local-db")
+  const to = resolve(__dirname, "out", "main")
   return {
     name: "pi-lab:copy-migrations",
     apply: "build",
     closeBundle() {
-      copyRuntimeMigrations(from, to)
+      copyAllRuntimeMigrations(from, to)
     },
   }
 }
@@ -184,7 +184,7 @@ const WORKSPACE_PACKAGES = [
  * Analysis. `h5wasm` stays external: its 4 MB Node build embeds the WASM and is
  * loaded with `import()` (see `analysis/hdf5.ts`).
  */
-const BUNDLED_MAIN_DEPS = ["hyparquet", "@anthropic-ai/claude-agent-sdk"]
+const BUNDLED_MAIN_DEPS = ["hyparquet", "@modelcontextprotocol/server", "@anthropic-ai/claude-agent-sdk"]
 /** Native `.node` addons that must stay runtime `require`s, never inlined. */
 const NATIVE_DEPS = ["better-sqlite3", "node-pty", "@pi-lab/pty-termios"]
 /** Native addons the daemon bundle must `require` from disk, never inline. */
@@ -208,6 +208,7 @@ export default defineConfig({
           server: resolve(__dirname, "src/server/index.ts"),
           // `pi-lab-server enroll`: asks the running server for a device token.
           enroll: resolve(__dirname, "src/server/enroll.ts"),
+          chatImportWorker: resolve(__dirname, "src/main/chat/chatImportWorker.ts"),
           // The Analysis preview worker thread (`previewWorker.ts` starts it).
           analysisPreviewWorker: resolve(
             __dirname,

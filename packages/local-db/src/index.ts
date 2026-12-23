@@ -1,3 +1,10 @@
+export {
+  chatCommandLine,
+  chatSearchQuery,
+  chatSearchSnippet,
+  registerChatSearch,
+} from "./chatSearch"
+export * from "./chatTables"
 export * from "./editorSettings"
 export * from "./editorThemeImport"
 export * from "./migrate"

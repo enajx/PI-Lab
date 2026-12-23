@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   CircleHelp,
   FileText,
+  History,
   MessageSquare,
   NotebookPen,
   PanelLeft,
@@ -18,7 +19,10 @@ import {
   X,
 } from "lucide-react"
 import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
+import type { PastSession, StartSessionResult } from "../../../../../../shared/clientApi"
 import { AgentSessionView } from "../../../../../Chat/AgentSessionView"
+import { ContinueWithDialog } from "../../../../../Chat/ContinueWithDialog"
+import { PastSessions, SavedChatView } from "../../../../../Chat/PastSessions"
 import { ShowInTasksButton } from "../../../../../Chat/ShowInTasksButton"
 import { AgentStart } from "../../../../../components/AgentStart"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
@@ -182,6 +186,27 @@ export function CentralPanel({
   const t = useTranslate()
   const onAnotherMachine = useMachineScope() !== null
   const { editor, sessions, active } = controller
+  const [handoff, setHandoff] = useState<PastSession | null>(null)
+  const continueWith = controller.showChatHandoff ? setHandoff : undefined
+  const attach = (
+    { agentId, agentLabel }: Pick<PastSession, "agentId" | "agentLabel">,
+    result: StartSessionResult,
+  ) =>
+    controller.attachSession(
+      {
+        kind: "agent",
+        sessionId: result.sessionId,
+        label: agentLabel,
+        wsKind: result.kind,
+        launch: {
+          type: "agent",
+          agentId,
+          workspaceMode: result.kind === "worktree" ? "worktree" : "main",
+        },
+      },
+      { agentId, warning: result.warning, shellKeyWarning: result.shellKeyWarning },
+    )
+
   const [quickOpen, setQuickOpen] = useState(false)
   const [addMenuOpen, setAddMenuOpen] = useState(false)
   const addMenuRef = useRef<HTMLDivElement | null>(null)
@@ -238,6 +263,10 @@ export function CentralPanel({
     }
     if (active?.type === "file") {
       closeFilePrompt.requestClose(active.relPath)
+      return true
+    }
+    if (active?.type === "history") {
+      controller.closeHistory(active.id)
       return true
     }
     if (active?.type === "notebook") {
@@ -423,6 +452,8 @@ export function CentralPanel({
                 client={client}
                 sessionId={session.sessionId}
                 visible={visible}
+                onContinueWith={continueWith}
+                onOpen={controller.openSavedChat}
                 actions={<ShowInTasksButton sessionId={session.sessionId} />}
               />
             ) : (
@@ -451,6 +482,44 @@ export function CentralPanel({
           />
         ),
         content: () => <NotebookSurface pane={notebook} workspaceId={workspaceId} />,
+      }),
+    ),
+    ...controller.historyTabs.map(
+      ({ id, chat, focusSearch, match }): DockItem => ({
+        id: `history:${id}`,
+        tab: ({ visible, activate }) => (
+          <CentralTab
+            kind="history"
+            label={chat?.title ?? t("Past sessions")}
+            active={visible}
+            onSelect={activate}
+            onClose={() => controller.closeHistory(id)}
+          />
+        ),
+        content: ({ visible }) =>
+          chat ? (
+            <SavedChatView
+              chatId={chat.chatId}
+              match={match}
+              visible={visible && !hidden}
+              onContinue={attach}
+              onContinueWith={continueWith}
+              onOpen={controller.openSavedChat}
+              onDelete={() => {
+                controller.closeHistory(id)
+                controller.openPastSessions()
+              }}
+            />
+          ) : (
+            <PastSessions
+              projectId={controller.projectId}
+              visible={visible && !hidden}
+              onOpen={controller.openSavedChat}
+              onContinueWith={continueWith}
+              showSearch={controller.showChatSearch}
+              focusSearch={focusSearch}
+            />
+          ),
       }),
     ),
     ...editor.tabs.map(
@@ -609,15 +678,14 @@ export function CentralPanel({
       ? runItemId(belowEditorRun.sessionId)
       : active?.type === "file"
         ? fileItemId(active.relPath)
-        : active?.type === "session"
-          ? `session:${active.id}`
-          : active?.type === "notebook"
-            ? `notebook:${active.id}`
-            : null
+        : active
+          ? `${active.type}:${active.id}`
+          : null
   const activateDockItem = (id: string): void => {
     setRunFocused(id.startsWith("run:"))
     if (id.startsWith("file:")) controller.selectFile(id.slice("file:".length))
     else if (id.startsWith("session:")) controller.selectSession(id.slice("session:".length))
+    else if (id.startsWith("history:")) controller.selectHistory(id.slice("history:".length))
     else if (id.startsWith("notebook:")) controller.selectNotebook(id.slice("notebook:".length))
   }
   // Run output opens below the split showing the file that ran.
@@ -786,7 +854,7 @@ export function CentralPanel({
               <div
                 data-testid="central-add-menu-options"
                 role="menu"
-                className="absolute top-8 end-0 z-30 w-36 rounded-md border border-border bg-popover p-1 shadow-lg"
+                className="absolute top-8 end-0 z-30 w-max min-w-36 rounded-md border border-border bg-popover p-1 shadow-lg"
               >
                 <AddMenuButton
                   testId="central-add-agent"
@@ -815,6 +883,17 @@ export function CentralPanel({
                     controller.openNewMarkdown()
                   }}
                 />
+                {controller.showPastSessions ? (
+                  <AddMenuButton
+                    testId="central-add-past-sessions"
+                    label="Past sessions"
+                    icon={<History className="size-3.5" aria-hidden />}
+                    onClick={() => {
+                      setAddMenuOpen(false)
+                      controller.openPastSessions()
+                    }}
+                  />
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -1040,6 +1119,21 @@ export function CentralPanel({
           onClose={() => setQuickOpen(false)}
         />
       ) : null}
+      {handoff && (
+        <ContinueWithDialog
+          source={handoff}
+          origin={controller.handoffOrigin}
+          agents={controller.agentOptions}
+          gitAvailable={gitAvailable !== false}
+          onClose={() => setHandoff(null)}
+          onStarted={(agentId, result) => {
+            setHandoff(null)
+            const agentLabel =
+              controller.agentOptions.find((agent) => agent.id === agentId)?.label ?? agentId
+            attach({ agentId, agentLabel }, result)
+          }}
+        />
+      )}
       {controller.agentChooserOpen ? (
         <NewAgentDialog
           projectId={controller.projectId}
@@ -1425,7 +1519,7 @@ function isMarkdownPath(relPath: string): boolean {
 }
 
 export interface CentralTabProps {
-  kind: SessionPane["kind"] | "file" | "notebook"
+  kind: SessionPane["kind"] | "file" | "notebook" | "history"
   label: string
   active: boolean
   dirty?: boolean
@@ -1456,7 +1550,9 @@ export function CentralTab({
         ? TerminalSquare
         : kind === "notebook"
           ? NotebookPen
-          : FileText
+          : kind === "history"
+            ? History
+            : FileText
   const description =
     kind === "agent"
       ? t("Switch to this coding agent session.")
@@ -1464,7 +1560,9 @@ export function CentralTab({
         ? t("Switch to this interactive shell terminal.")
         : kind === "notebook"
           ? t("Switch to this live notebook.")
-          : t("Switch to this open file in the built-in editor.")
+          : kind === "history"
+            ? t("Past sessions")
+            : t("Switch to this open file in the built-in editor.")
   return (
     <div
       data-testid="central-tab"
@@ -1514,7 +1612,9 @@ export function CentralTab({
               ? "Close this agent session tab"
               : kind === "notebook"
                 ? "Close this notebook tab and stop its server"
-                : "Close this terminal session tab",
+                : kind === "history"
+                  ? "Close tab"
+                  : "Close this terminal session tab",
         )}
         onClick={onClose}
         className="flex size-4 items-center justify-center rounded text-muted-foreground/60 hover:bg-accent hover:text-foreground"

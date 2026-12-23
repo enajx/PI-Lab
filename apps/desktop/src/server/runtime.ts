@@ -7,6 +7,8 @@ import {
   getAgentSettingsOrDefaults,
   getSettingsOrDefaults,
   projects,
+  resolveChatDbPath,
+  runChatMigrations,
   serviceCredentials,
   worktrees,
 } from "@pi-lab/local-db"
@@ -34,9 +36,11 @@ import { projectLastActivity } from "../main/background/projectActivity"
 import { trayProjectSnapshot } from "../main/background/projectSnapshot"
 import { CaffeineController } from "../main/caffeine"
 import { agyHomeDir } from "../main/chat/agyHooks"
+import { ChatRecorder } from "../main/chat/chatRecorder"
 import { ChatService } from "../main/chat/chatService"
 import { opencodeDatabasePath } from "../main/chat/opencodeTranscript"
 import { getDb, initDatabase } from "../main/db/db"
+import { resolveBundledChatMigrationsDir } from "../main/db/migrationsDir"
 import { DICTATION_MODELS, type DictationModel, withTestPins } from "../main/dictation/catalog"
 import { resolveWhisperServer, WhisperServerEngine } from "../main/dictation/engine"
 import type { MicrophonePort } from "../main/dictation/service"
@@ -94,6 +98,7 @@ import { hasRunningProjectWorkflow, restoreProjectWorkflow } from "../main/trpc/
 import type { QuitWork } from "../main/window/userQuit"
 import type { BackgroundTraySnapshot } from "../shared/backgroundTray"
 import { ensureMachineId } from "./access"
+import { AgentChatSearch } from "./agentChatSearch"
 import { caffeinateAdapter } from "./caffeinate"
 import type { ServerConfig } from "./config"
 import { DeviceRegistry } from "./devices"
@@ -156,6 +161,9 @@ export class ServerRuntime {
     clock: systemActivityClock,
     scheduler: systemActivityScheduler,
   })
+  private readonly agentChatSearch = new AgentChatSearch(this.activityRegistry, () =>
+    this.createAppContext(),
+  )
   readonly secrets: SecretStore
   readonly devices: DeviceRegistry
   /** Stable id of this machine, from `machine-id` in the data folder. */
@@ -172,6 +180,13 @@ export class ServerRuntime {
   private caffeineController: CaffeineController | null = null
   private automationScheduler: AutomationScheduler | null = null
   private dictation: DictationService | null = null
+  private recorder: ChatRecorder | null = null
+
+  /** The server remains usable even if its optional conversation store failed. */
+  chatSavingFailed(): boolean {
+    return this.recorder?.failed ?? true
+  }
+
   private chat: ChatService | null = null
   /** Stops putting tasks in review when their agent ends a turn (see `watchTaskReviews`). */
   private stopTaskReviews: (() => void) | null = null
@@ -261,8 +276,24 @@ export class ServerRuntime {
       },
       logger: { warn: (message) => console.warn(message) },
     })
-    this.chat.start()
     const chat = this.chat
+    try {
+      const store = runChatMigrations(
+        resolveChatDbPath(),
+        resolveBundledChatMigrationsDir(),
+        this.config.build,
+      )
+      dbStatus.compatibility.chatMigrations = store.history
+      this.recorder = new ChatRecorder(
+        getDb(),
+        store.sqlite,
+        () => getSettingsOrDefaults(getDb()).editor.saveAgentChats,
+        chat.locate.bind(chat),
+      )
+    } catch (error) {
+      console.warn("[pi-lab] Could not open chats.db", error)
+    }
+    chat.start(this.recorder)
     this.stopTaskReviews = watchTaskReviews({
       registry: this.activityRegistry,
       db: getDb(),
@@ -591,6 +622,7 @@ export class ServerRuntime {
     this.automationScheduler?.stop()
     this.caffeineController?.dispose()
     this.dictation?.dispose()
+    this.agentChatSearch.dispose()
     this.chat?.dispose()
     this.stopTaskReviews?.()
     this.stopAutoSpecChecks?.()
@@ -679,6 +711,7 @@ export class ServerRuntime {
       activityStatus: this.activityStatus,
       activityMonitor: this.activityMonitor,
       chat: this.chat ?? undefined,
+      agentChatSearch: this.agentChatSearch,
       notificationService: this.notifications,
       caffeine: this.caffeineController,
     }

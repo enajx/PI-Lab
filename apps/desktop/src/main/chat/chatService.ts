@@ -1,17 +1,20 @@
-import { existsSync, readdirSync } from "node:fs"
+import { existsSync, readdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { agentSessions, type PiLabDatabase } from "@pi-lab/local-db"
 import type { DaemonApi } from "@pi-lab/pty-daemon"
-import { eq } from "drizzle-orm"
+import type Database from "better-sqlite3"
+import { eq, ne } from "drizzle-orm"
 import type { ChatItem, ChatView, TerminalMenu } from "../../shared/clientApi"
 import type { ActivityRegistry } from "../activity/registry"
 import { parseTerminalMenu } from "../activity/terminalMenu"
 import { agyTranscriptPath } from "./agyHooks"
 import { createAgyTranscriptParser } from "./agyTranscript"
 import { ChatBuilder, type Wait } from "./build"
+import type { ChatRecorder } from "./chatRecorder"
 import { createClaudeTranscriptParser } from "./claudeTranscript"
 import { createCodexTranscriptParser } from "./codexTranscript"
 import type { TranscriptParser } from "./events"
+import type { HandoffFiles } from "./handoffFiles"
 import { readHookEvent } from "./hookEvents"
 import { HOOK_DIR_VARIABLE, hookLaunchArgs } from "./hookLaunch"
 import { type HookPayload, HookSpool } from "./hookSpool"
@@ -41,7 +44,7 @@ const LANDED_MAX_WAIT_MS = 5_000
 const SUBMITTED_MAX_WAIT_MS = 3_000
 
 /** A transcript parser per agent: only these agents have a chat view. */
-const PARSERS: Record<string, () => TranscriptParser> = {
+export const PARSERS: Record<string, () => TranscriptParser> = {
   "claude-code": createClaudeTranscriptParser,
   codex: createCodexTranscriptParser,
   gemini: createAgyTranscriptParser,
@@ -130,27 +133,101 @@ export class ChatService {
 
   #unsubscribe: (() => void) | null = null
 
-  /** Read hook folders; remove a session's folder once it has exited. */
-  start(): void {
+  #recorder: ChatRecorder | null = null
+  readonly #finishing = new Set<string>()
+  readonly #historyListeners = new Set<() => void>()
+
+  /** Watch link and stop changes even when the terminal is shown. No transcript polling. */
+  onHistoryChange(listener: () => void): () => void {
+    this.#historyListeners.add(listener)
+    return () => this.#historyListeners.delete(listener)
+  }
+
+  /** A new link can change both the source and the target. */
+  historyChanged(): void {
+    for (const listener of this.#historyListeners) listener()
+  }
+
+  /** An agent attached to a task may never write another transcript line. */
+  async attachTask(sessionId: string, task: { relPath: string; id: string }): Promise<void> {
+    const recorder = this.#recorder
+    if (!recorder) return
+    await recorder
+      .attachTask(sessionId, this.currentConversation(sessionId), task)
+      .catch((error) => recorder.fail(error))
+    this.historyChanged()
+  }
+
+  /** The flag stays with the terminal across a PI Lab restart. */
+  usageLimit(sessionId: string): boolean {
+    return this.#spool.recall(sessionId, "usage-limit") === "1"
+  }
+
+  /** Read the same private database the server writes, even when saving is switched off. */
+  get database(): Database.Database | null {
+    return this.#recorder?.sqlite ?? null
+  }
+
+  /** A terminal can switch conversations after launch, for example with /clear. */
+  currentConversation(sessionId: string): string | null {
+    return this.#spool.recall(sessionId, "conversation") ?? this.#conversationOf(sessionId)
+  }
+
+  /** Drain the last hook events before throwing away the transcript location. */
+  start(recorder: ChatRecorder | null): void {
+    this.#recorder = recorder
+    const active = this.#options.db
+      .select({ id: agentSessions.sessionId })
+      .from(agentSessions)
+      .where(ne(agentSessions.state, "exited"))
+      .all()
+      .map((row) => row.id)
+    if (recorder)
+      void recorder
+        .start(this.#spool, active)
+        .then(() => this.historyChanged())
+        .catch((error) => recorder.fail(error))
     this.#spool.start()
+    this.#spool.cleanLaunchFiles(new Set(active))
     this.#unsubscribe = this.#options.registry.subscribe(({ snapshot }) => {
       for (const record of snapshot.sessions) {
-        if (record.state !== "exited") continue
-        this.#spool.forget(record.sessionId)
-        this.#drafts.delete(record.sessionId)
-        this.#hooked.delete(record.sessionId)
-        this.#unsent.delete(record.sessionId)
-        this.#idleLine.delete(record.sessionId)
-        this.#turnStartedAt.delete(record.sessionId)
-        this.#sending.delete(record.sessionId)
-        this.#waits.delete(record.sessionId)
+        if (record.state === "exited") this.#finish(record.sessionId)
       }
     })
   }
 
+  /** Flush a stopped session once, including a CLI that exited while the daemon attached. */
+  #finish(id: string): void {
+    const recorder = this.#recorder
+    if (this.#finishing.has(id) || !this.#spool.has(id)) return
+    this.#finishing.add(id)
+    this.#spool.scan()
+    const finish = () => {
+      this.#finishing.delete(id)
+      this.#spool.forget(id)
+      this.historyChanged()
+    }
+    if (recorder)
+      void recorder
+        .record(id, this.#spool.recall(id, "conversation"), null, true)
+        .then(() => recorder.finished(id))
+        .catch((error) => recorder.fail(error))
+        .finally(finish)
+    else finish()
+    this.#drafts.delete(id)
+    this.#hooked.delete(id)
+    this.#unsent.delete(id)
+    this.#idleLine.delete(id)
+    this.#turnStartedAt.delete(id)
+    this.#sending.delete(id)
+    this.#waits.delete(id)
+  }
+
   dispose(): void {
     this.#unsubscribe?.()
+    this.#recorder?.close()
     this.#spool.dispose()
+    this.#historyListeners.clear()
     for (const session of this.#sessions.values()) if (session.timer) clearInterval(session.timer)
     this.#sessions.clear()
   }
@@ -161,15 +238,31 @@ export class ChatService {
    */
   prepareLaunch(
     agentId: string,
-  ): { key: string; args: string[]; env: Record<string, string> } | null {
+    history?: string,
+  ): { key: string; args: string[]; env: Record<string, string>; historyPath?: string } | null {
     const args = hookLaunchArgs(agentId)
     if (args.length === 0 && !HOOKS_OUTSIDE_ARGV.has(agentId)) return null
     const { key, dir } = this.#spool.prepare()
+    if (history !== undefined) {
+      const historyPath = join(dir, "history.txt")
+      writeFileSync(historyPath, history, { mode: 0o600, flag: "wx" })
+      return { key, args, env: { [HOOK_DIR_VARIABLE]: dir }, historyPath }
+    }
     return { key, args, env: { [HOOK_DIR_VARIABLE]: dir } }
   }
 
-  launched(key: string, sessionId: string): void {
+  launched(key: string, sessionId: string, workingDir: string, handoff?: HandoffFiles): void {
     this.#spool.launched(key, sessionId)
+    this.#spool.remember(sessionId, "working-dir", workingDir)
+    const recorder = this.#recorder
+    if (recorder) void recorder.launched(sessionId, handoff).catch((error) => recorder.fail(error))
+    // The activity monitor can retire an exited PTY before this folder was bound to it.
+    const status = this.#options.db
+      .select({ state: agentSessions.state })
+      .from(agentSessions)
+      .where(eq(agentSessions.sessionId, sessionId))
+      .get()
+    if (status?.state === "exited") this.#finish(sessionId)
   }
 
   /** Follow what the user types in the terminal, to know when it holds an unsent draft. */
@@ -352,6 +445,51 @@ export class ChatService {
     // OpenCode's plugin sees every session of its server, also the child
     // sessions of subagents: only the launched conversation counts.
     if (agentId === "opencode" && facts.conversationId !== this.#conversationOf(sessionId)) return
+    if (payload.agent_id || facts.transcriptPath?.includes("/subagents/")) return
+    if (
+      agentId === "gemini" &&
+      payload.rootConversationId &&
+      payload.rootConversationId !== facts.conversationId
+    )
+      return
+    if (agentId === "codex" && payload.thread_id && payload.thread_id !== facts.conversationId)
+      return
+    const changed =
+      facts.conversationId && facts.conversationId !== this.#spool.recall(sessionId, "conversation")
+    if (facts.usageLimit) this.#spool.remember(sessionId, "usage-limit", "1")
+    else if (
+      (changed || facts.turnStarted || facts.state?.state === "done") &&
+      this.usageLimit(sessionId)
+    )
+      this.#spool.remember(sessionId, "usage-limit", "")
+    if (changed && facts.conversationId) {
+      // A reset can report its id before it reports the new file.
+      this.#spool.remember(sessionId, "transcript", "")
+      this.#spool.remember(sessionId, "conversation", facts.conversationId)
+      // The agent can record this in EXPERIMENTS.md. It changes with /clear.
+      this.#spool.remember(sessionId, "chat-reference", `${agentId}:${facts.conversationId}`)
+      const view = this.#sessions.get(sessionId)
+      if (view) {
+        view.tail = null
+        view.builder = new ChatBuilder()
+        view.parser = (PARSERS[agentId] ?? createClaudeTranscriptParser)()
+      }
+    }
+    if (typeof payload.cwd === "string" && !this.#spool.recall(sessionId, "working-dir")) {
+      this.#spool.remember(sessionId, "working-dir", payload.cwd)
+    }
+    void this.#recorder
+      ?.record(
+        sessionId,
+        facts.conversationId ?? this.#spool.recall(sessionId, "conversation"),
+        agentId === "gemini" ? null : facts.transcriptPath,
+        false,
+        facts.turnStarted || payload.source === "resume",
+      )
+      .then(() => this.historyChanged())
+    if (facts.state?.state === "done") {
+      this.#recorder?.afterStop(sessionId, () => this.historyChanged())
+    }
     this.#hooked.add(sessionId)
     if (facts.turnStarted) this.#turnStartedAt.set(sessionId, Date.now())
     if (facts.state) {
@@ -424,10 +562,25 @@ export class ChatService {
     return row?.conversationId ?? null
   }
 
+  /** Find the source after restart, including sessions that have no view. */
+  async locate(sessionId: string, agentId: string, conversationId: string): Promise<string | null> {
+    if (agentId === "opencode") return this.#opencodeDatabase()
+    if (agentId === "gemini")
+      return agyTranscriptPath(await this.#options.agyHomeDir(), conversationId)
+    const path = this.#spool.recall(sessionId, "transcript")
+    if (path && this.#spool.recall(sessionId, "conversation") === conversationId) return path
+    return agentId === "claude-code" ? this.#findClaudeTranscript(conversationId) : null
+  }
+
   /** The Claude Code transcript of the session's conversation id, when there is one. */
   async #claudeTranscript(sessionId: string): Promise<string | null> {
-    const conversationId = this.#conversationOf(sessionId)
+    const conversationId =
+      this.#spool.recall(sessionId, "conversation") ?? this.#conversationOf(sessionId)
     if (!conversationId) return null
+    return this.#findClaudeTranscript(conversationId)
+  }
+
+  async #findClaudeTranscript(conversationId: string): Promise<string | null> {
     const projects = join(await this.#options.claudeConfigDir(), "projects")
     if (!existsSync(projects)) return null
     for (const entry of readdirSync(projects, { withFileTypes: true })) {

@@ -31,8 +31,20 @@ let lastBufferProps: {
 } = {}
 
 vi.mock("../../../../../Terminal", () => ({
-  Terminal: ({ inputKind, sessionId }: { inputKind: "agent" | "terminal"; sessionId?: string }) => (
-    <div data-testid="terminal" data-input-kind={inputKind} data-session-id={sessionId} />
+  Terminal: ({
+    inputKind,
+    sessionId,
+    onExit,
+  }: {
+    inputKind: "agent" | "terminal"
+    sessionId?: string
+    onExit?: (code: number) => void
+  }) => (
+    <div data-testid="terminal" data-input-kind={inputKind} data-session-id={sessionId}>
+      <button type="button" data-testid="end-session" onClick={() => onExit?.(0)}>
+        End
+      </button>
+    </div>
   ),
 }))
 
@@ -102,6 +114,11 @@ const DEFAULT_SETTINGS: EditorSettings = {
   customEditorThemes: [],
   pythonRunDestination: "central",
   chatPromptStyle: "cards",
+  saveAgentChats: true,
+  agentChatSearchEnabled: false,
+  agentChatSearchScope: "project",
+  limitChatToolOutput: false,
+  chatCleanupPeriod: "month",
   latexProvider: "bundled",
   latexOutputDir: "build",
   showHiddenFiles: true,
@@ -2299,4 +2316,242 @@ test.each([
     await waitFor(() => expect(screen.getByText(/Could not save main.py/)).toBeTruthy())
   else expect(screen.getByTestId("central-tab-dirty")).toBeTruthy()
   expect(run).not.toHaveBeenCalled()
+})
+
+describe("past sessions", () => {
+  test("older servers with chat view alone hide Past sessions", async () => {
+    const hello = vi.fn(() => ({ capabilities: ["chat-view"] }))
+    renderPanel(baseHandlers("main.py", { "server.hello": hello }))
+    await waitFor(() => expect(hello).toHaveBeenCalled())
+    fireEvent.click(screen.getByTestId("central-add-menu"))
+    expect(screen.getByTestId("central-add-agent")).toBeTruthy()
+    expect(screen.queryByTestId("central-add-past-sessions")).toBeNull()
+  })
+
+  const chat = {
+    chatId: "past-1",
+    projectId: "p-1",
+    title: "Earlier work",
+    agentId: "claude",
+    agentLabel: "Claude Code",
+    lastActivity: Date.now(),
+    savedSize: 2048,
+    items: [{ id: "a", kind: "user", text: "A saved message" }],
+    running: false,
+  }
+  async function open(overrides: FakeHandlers) {
+    renderPanel(
+      baseHandlers("main.py", {
+        "server.hello": () => ({ capabilities: ["past-sessions"] }),
+        "chat.pastSessions": () => [chat],
+        "chat.saved": () => chat,
+        ...overrides,
+      }),
+    )
+    fireEvent.click(screen.getByTestId("central-add-menu"))
+    fireEvent.click(await screen.findByTestId("central-add-past-sessions"))
+    const row = await screen.findByTestId("past-chat-row")
+    expect(row.textContent).toContain("2 KB")
+    fireEvent.click(row)
+    await screen.findByText("A saved message")
+    expect(screen.queryByTestId("terminal")).toBeNull()
+    expect(screen.queryByTestId("chat-input")).toBeNull()
+  }
+
+  test("an agent exit refreshes a visible list", async () => {
+    let running = true
+    renderPanel(
+      baseHandlers("main.py", {
+        "server.hello": () => ({ capabilities: ["past-sessions"] }),
+        "chat.pastSessions": () => (running ? [] : [chat]),
+      }),
+      DEFAULT_SETTINGS,
+      undefined,
+      { kind: "agent", sessionId: "live-1", label: chat.agentLabel, wsKind: "branch" },
+    )
+    fireEvent.click(screen.getByTestId("central-add-menu"))
+    fireEvent.click(await screen.findByTestId("central-add-past-sessions"))
+    expect(await screen.findByText("No past sessions.")).toBeTruthy()
+    running = false
+    fireEvent.click(screen.getByTestId("end-session"))
+    expect((await screen.findByTestId("past-chat-row")).textContent).toContain(chat.title)
+  })
+
+  test("reopening the active list shows a session that just ended", async () => {
+    let running = true
+    renderPanel(
+      baseHandlers("main.py", {
+        "server.hello": () => ({ capabilities: ["past-sessions"] }),
+        "chat.pastSessions": () => (running ? [] : [chat]),
+      }),
+    )
+    const showList = async () => {
+      fireEvent.click(screen.getByTestId("central-add-menu"))
+      fireEvent.click(await screen.findByTestId("central-add-past-sessions"))
+    }
+    await showList()
+    expect(await screen.findByText("No past sessions.")).toBeTruthy()
+    running = false
+    await showList()
+    expect((await screen.findByTestId("past-chat-row")).textContent).toContain(chat.title)
+    expect(screen.getAllByTestId("central-tab")).toHaveLength(1)
+  })
+
+  test("continue checks again before switching from resume to a new session", async () => {
+    const resume = vi
+      .fn()
+      .mockReturnValueOnce({ status: "confirm", mode: "resume" })
+      .mockReturnValueOnce({ status: "confirm", mode: "new" })
+      .mockReturnValue({ status: "started", sessionId: "live-1", kind: "branch" })
+    await open({ "chat.continueSaved": resume })
+    fireEvent.click(screen.getByTestId("past-chat-continue"))
+    expect((await screen.findByTestId("past-chat-dialog")).textContent).toContain("outside PI Lab")
+    fireEvent.click(screen.getByTestId("past-chat-confirm"))
+    await waitFor(() =>
+      expect(screen.getByTestId("past-chat-dialog").textContent).toContain("new session"),
+    )
+    expect(screen.queryByTestId("terminal")).toBeNull()
+    fireEvent.click(screen.getByTestId("past-chat-confirm"))
+    expect((await screen.findByTestId("terminal")).dataset.sessionId).toBe("live-1")
+    expect(resume.mock.calls[2]?.[0]).toMatchObject({
+      chatId: chat.chatId,
+      confirm: true,
+      confirmedMode: "new",
+      launchId: expect.any(String),
+    })
+  })
+
+  test("cancel keeps the saved copy, delete returns to the list", async () => {
+    const remove = vi.fn()
+    await open({
+      "chat.deleteSaved": remove,
+      "chat.pastSessions": () => (remove.mock.calls.length ? [] : [chat]),
+    })
+    fireEvent.click(screen.getByTestId("past-chat-delete"))
+    fireEvent.click(within(screen.getByTestId("past-chat-dialog")).getByText("Cancel"))
+    expect(remove).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId("past-chat-delete"))
+    fireEvent.click(screen.getByTestId("past-chat-confirm"))
+    await waitFor(() => expect(screen.queryByTestId("saved-chat")).toBeNull())
+    expect(remove.mock.calls[0]?.[0]).toEqual({ chatId: chat.chatId })
+    expect(await screen.findByText("No past sessions.")).toBeTruthy()
+  })
+
+  test("continue attaches a running session without asking to start another one", async () => {
+    const resume = vi.fn().mockReturnValue({ status: "live", sessionId: "live-1", kind: "branch" })
+    await open({ "chat.continueSaved": resume, "chat.saved": () => ({ ...chat, running: true }) })
+    expect((screen.getByTestId("past-chat-delete") as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByTestId("past-chat-continue"))
+    expect((await screen.findByTestId("terminal")).dataset.sessionId).toBe("live-1")
+    expect(screen.queryByTestId("past-chat-dialog")).toBeNull()
+    expect(resume).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("chat search", () => {
+  const hit = {
+    title: "Run tests",
+    chatId: "c1",
+    projectId: "p-1",
+    projectName: "Sample",
+    agentId: "codex",
+    agentLabel: "Codex",
+    itemId: "step",
+    at: 1234,
+    kind: "tool-call",
+    snippet: "echo testing",
+  }
+  async function open(search: FakeHandlers[string], commandSummary?: string) {
+    renderPanel(
+      baseHandlers("main.py", {
+        "server.hello": () => ({ capabilities: ["past-sessions", "chat-search"] }),
+        "chat.pastSessions": () => [],
+        "chat.search": search,
+        "chat.saved": () => ({
+          ...hit,
+          running: false,
+          items: [
+            { kind: "user", id: "intro", text: "Introduction", at: 100 },
+            {
+              kind: "work",
+              id: "group",
+              workedMs: 100,
+              steps: [
+                {
+                  kind: "tool",
+                  id: "step",
+                  summary: commandSummary ?? "echo testing",
+                  result: "output",
+                },
+              ],
+            },
+          ],
+        }),
+      }),
+    )
+    fireEvent.click(screen.getByTestId("central-add-menu"))
+    fireEvent.click(await screen.findByTestId("central-add-past-sessions"))
+    return screen.findByTestId("chat-search-input")
+  }
+
+  test("search scopes the request, opens the exact command again and never starts a terminal", async () => {
+    const search = vi.fn((_input: unknown) => [hit])
+    const input = await open(search)
+    fireEvent.change(input, { target: { value: "testing" } })
+    fireEvent.click(await screen.findByTestId("chat-search-hit"))
+    expect(search.mock.calls[0]?.[0]).toMatchObject({ query: "testing", projectId: "p-1" })
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("saved-chat").querySelector('[data-chat-match="true"]')?.textContent,
+      ).toContain("echo testing"),
+    )
+    expect(within(screen.getByTestId("chat-work")).getAllByText("echo testing")).toHaveLength(1)
+    fireEvent.click(await within(screen.getByTestId("chat-work")).findByRole("button"))
+    expect(screen.queryByText("echo testing")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Past sessions" }))
+    fireEvent.click(await screen.findByTestId("chat-search-hit"))
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("saved-chat").querySelector('[data-chat-match="true"]')?.textContent,
+      ).toContain("echo testing"),
+    )
+    expect(screen.queryByTestId("terminal")).toBeNull()
+    expect(screen.getAllByTestId("saved-chat")).toHaveLength(1)
+  })
+
+  test("a match beyond the command preview is visible at the selected work step", async () => {
+    const summary = `shell: printf ${"a".repeat(180)}…`
+    const snippet = "…aaaa && echo oldmeasurements"
+    const input = await open(() => [{ ...hit, snippet }], summary)
+    fireEvent.change(input, { target: { value: "oldmeasurements" } })
+    fireEvent.click(await screen.findByTestId("chat-search-hit"))
+    const work = await screen.findByTestId("chat-work")
+    const selected = work.querySelector('[data-chat-match="true"]')
+    expect(selected?.textContent).toContain(summary)
+    expect(selected?.textContent).toContain(snippet)
+    expect(JSON.stringify(window.localStorage)).not.toContain("oldmeasurements")
+  })
+
+  test("All projects excludes the project id and reaches an older page", async () => {
+    const search = vi.fn((value: unknown) => {
+      if ((value as { projectId?: string }).projectId) return []
+      const offset = (value as { offset?: number }).offset ?? 0
+      return Array.from({ length: offset === 0 ? 51 : 1 }, (_, i) => ({
+        ...hit,
+        itemId: String(i + offset),
+        at: 2000 - i - offset,
+        snippet: `Query ${i + offset}`,
+      }))
+    })
+    const input = await open(search)
+    fireEvent.change(input, { target: { value: "Query" } })
+    expect(await screen.findByTestId("chat-search-empty")).toBeTruthy()
+    fireEvent.click(screen.getByTestId("chat-search-all"))
+    fireEvent.click(await screen.findByTestId("chat-search-more"))
+    expect(await screen.findByText("Query 50")).toBeTruthy()
+    expect(screen.getAllByTestId("chat-search-hit")).toHaveLength(51)
+    expect(screen.queryByTestId("chat-search-more")).toBeNull()
+    expect(search.mock.calls.at(-1)?.[0]).toMatchObject({ offset: 50, query: "Query" })
+    expect(search.mock.calls.at(-1)?.[0]).not.toHaveProperty("projectId")
+  })
 })

@@ -214,6 +214,93 @@ export const chatItemSchema = z.discriminatedUnion("kind", [
 
 export type ChatItem = z.infer<typeof chatItemSchema>
 
+/** A saved chat in the project's past sessions list. */
+export const pastSessionSchema = z.strictObject({
+  chatId: z.string(),
+  projectId: z.string(),
+  sourceApp: z.string().optional(),
+  title: z.string(),
+  agentId: z.string(),
+  agentLabel: z.string(),
+  lastActivity: z.number(),
+  savedSize: z.number(),
+})
+export type PastSession = z.infer<typeof pastSessionSchema>
+
+/** The server keeps the file list. The client selects apps from that preview only. */
+export const chatImportPreviewSchema = z.strictObject({
+  token: z.string(),
+  sources: z.array(
+    z.strictObject({
+      app: z.string(),
+      count: z.number(),
+      bytes: z.number(),
+      headlessCount: z.number(),
+      headlessBytes: z.number(),
+    }),
+  ),
+  unreadable: z.number(),
+})
+export type ChatImportPreview = z.infer<typeof chatImportPreviewSchema>
+
+export const chatImportResultSchema = z.strictObject({
+  imported: z.number(),
+  skipped: z.number(),
+  unreadable: z.number(),
+})
+export type ChatImportResult = z.infer<typeof chatImportResultSchema>
+
+/** Settings and the monthly clean up offer describe one server's copy. */
+export const chatCleanupPeriodSchema = z.enum(["week", "month", "quarter", "half-year", "year"])
+export const chatStorageSchema = z.strictObject({
+  bytes: z.number(),
+  eligibleBytes: z.number(),
+  eligibleCount: z.number(),
+  removedCount: z.number(),
+  reclaimPending: z.boolean(),
+  period: chatCleanupPeriodSchema,
+})
+export type ChatStorage = z.infer<typeof chatStorageSchema>
+
+export const removedChatSchema = pastSessionSchema
+  .omit({ projectId: true, agentId: true })
+  .extend({ folder: z.string() })
+export type RemovedChat = z.infer<typeof removedChatSchema>
+
+/** A message or command in a saved chat. The item id also identifies a step inside a work group. */
+export const chatSearchHitSchema = z.strictObject({
+  chatId: z.string(),
+  sourceApp: z.string().optional(),
+  title: z.string(),
+  projectId: z.string(),
+  projectName: z.string(),
+  agentId: z.string(),
+  agentLabel: z.string(),
+  itemId: z.string(),
+  at: z.number(),
+  snippet: z.string(),
+  kind: z.enum(["user", "assistant", "tool-call"]),
+})
+export type ChatSearchHit = z.infer<typeof chatSearchHitSchema>
+
+/** A read-only chat has no terminal or prompt controls. */
+export const savedChatSchema = pastSessionSchema.extend({
+  items: z.array(chatItemSchema),
+  running: z.boolean(),
+  continuedFrom: pastSessionSchema.nullable().optional(),
+  continuedTo: z.array(pastSessionSchema).optional(),
+})
+export type SavedChat = z.infer<typeof savedChatSchema>
+
+/** Enough information for a live session to link its chats without reading the messages. */
+export const sessionHistorySchema = z.strictObject({
+  chat: pastSessionSchema,
+  continuedFrom: pastSessionSchema.nullable(),
+  continuedTo: z.array(pastSessionSchema),
+  usageLimit: z.boolean(),
+})
+export type SessionHistory = z.infer<typeof sessionHistorySchema>
+
 /**
  * What the agent asks the user, shown as a card or in the bar above the input
  * box. `permission`: a tool needs approval. `question`: a question with
@@ -284,6 +371,13 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  * - `old-sessions`: `terminal.oldSessions` (sessions on an older PTY daemon,
  *   and where "Restart them" moved them) and `terminal.restartOldSessions`.
  * - `chat-view`: `chat.view`, `chat.send` (a chat view of a terminal agent session).
+ * - `past-sessions`: list, read, continue and delete the server's saved chats.
+ * - `agent-chat-search`: optional, per-launch tools for an agent to read saved chats.
+ * - `chat-cleanup`: manage this machine’s stored chats in Settings.
+ * - `chat-import`: preview and copy sessions started outside PI Lab on this server.
+ * - `chat-links`: open saved chats from the tasks and experiments they worked on.
+ * - `chat-handoff`: continue a saved or running chat with a different agent.
+ * - `chat-search`: search saved messages and commands in this server's projects.
  */
 export const SERVER_CAPABILITIES = [
   "devices",
@@ -295,6 +389,13 @@ export const SERVER_CAPABILITIES = [
   "agent-resume",
   "old-sessions",
   "chat-view",
+  "past-sessions",
+  "chat-search",
+  "agent-chat-search",
+  "chat-handoff",
+  "chat-links",
+  "chat-cleanup",
+  "chat-import",
 ] as const
 
 /**
@@ -411,6 +512,7 @@ export const publicUpdateChannelSchema = z.enum(["stable", "beta"])
 
 /** The data format of the server's database, for the desktop updater. */
 export const dataCompatibilitySchema = z.strictObject({
+  chatMigrations: z.array(z.strictObject({ hash: z.string(), createdAt: z.number() })).optional(),
   formatVersion: z.number().int(),
   migrations: z.array(z.strictObject({ hash: z.string(), createdAt: z.number() })),
 })
@@ -649,8 +751,16 @@ export const startSessionResultSchema = z.strictObject({
   /** Names (never values) of shell key variables removed on a Subscription start; null when none. */
   shellKeyWarning: z.array(z.string()).nullable(),
 })
+export type StartSessionResult = z.infer<typeof startSessionResultSchema>
 
 const workspaceKindSchema = z.enum(["branch", "worktree"]).nullable()
+
+/** Continue asks before launching anything. A running chat opens directly. */
+export const continueSavedResultSchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("confirm"), mode: z.enum(["new", "resume"]) }),
+  startSessionResultSchema.extend({ status: z.enum(["live", "started"]) }),
+])
+export type ContinueSavedResult = z.infer<typeof continueSavedResultSchema>
 
 /**
  * `sessions.restored`: what became of an agent tab's session after a restart.

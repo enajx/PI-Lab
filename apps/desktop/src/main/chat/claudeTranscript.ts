@@ -1,6 +1,7 @@
 import {
   asRecord,
   asString,
+  createLineId,
   jsonObject,
   type TranscriptEvent,
   type TranscriptParser,
@@ -25,19 +26,27 @@ import {
  * commands, system reminders).
  */
 export function createClaudeTranscriptParser(): TranscriptParser {
+  const lineId = createLineId()
+  let custom: string | null = null
+  let generated: string | null = null
   return {
+    get title() {
+      return custom || generated
+    },
     parseLine(line: string): TranscriptEvent[] {
       const record = jsonObject(line)
       if (record === null) return []
       const at = timeOf(record.timestamp, Date.now())
       const type = record.type
+      if (type === "custom-title") custom = asString(record.customTitle)
+      if (type === "ai-title") generated = asString(record.aiTitle)
       if (type === "system") {
         return record.subtype === "turn_duration" ? [{ type: "turn-end", at }] : []
       }
       if ((type !== "user" && type !== "assistant") || record.isSidechain === true) return []
       const message = asRecord(record.message)
       if (message === null) return []
-      const id = asString(record.uuid) ?? asString(message.id) ?? String(at)
+      const id = asString(record.uuid) ?? asString(message.id) ?? lineId(line)
       const content = message.content
       const injected =
         record.isMeta === true ||
@@ -125,7 +134,10 @@ function resultText(content: unknown): string {
   if (typeof content === "string") return content
   if (!Array.isArray(content)) return ""
   return content
-    .map((part) => asString(asRecord(part)?.text) ?? "")
+    .map((part) => {
+      const block = asRecord(part)
+      return asString(block?.type === "tool_reference" ? block.tool_name : block?.text) ?? ""
+    })
     .filter((text) => text.length > 0)
     .join("\n")
 }

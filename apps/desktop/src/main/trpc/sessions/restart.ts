@@ -17,8 +17,13 @@ import {
 } from "@pi-lab/shared"
 import { and, eq, isNull, or } from "drizzle-orm"
 import type { z } from "zod"
+import { spawnWithChatSearch } from "../../../server/agentChatSearch"
 import type { restoredSessionSchema } from "../../../shared/clientApi"
-import { claudeConversationExists, recordLaunch } from "../../agents/conversations"
+import {
+  claudeConversationExists,
+  recordLaunch,
+  withConversation,
+} from "../../agents/conversations"
 import { opencodeDatabasePath, opencodeSessionExists } from "../../chat/opencodeTranscript"
 import { isGitRepo } from "../../git"
 import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
@@ -147,7 +152,11 @@ export const agentRestarts = new AgentRestarts()
  * Nothing starts while a session of its conversation may still run.
  */
 export function restartAgentRecorded(ctx: AppContext, row: AgentSession): Promise<void> {
-  return restartAgent(ctx, row).catch((error: unknown) => {
+  const restart = () => restartAgent(ctx, row)
+  const result = row.conversationId
+    ? withConversation(row.agentId, row.conversationId, restart)
+    : restart()
+  return result.catch((error: unknown) => {
     // The tab shows why; the server log keeps it too.
     console.warn(`[pi-lab] agent ${row.sessionId} could not be restarted: ${String(error)}`)
     recordOutcome(ctx.db, row.sessionId, {
@@ -226,7 +235,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
       const client = await ctx.getDaemonClient()
       // The agent's hooks report its state and transcript (see chat/hookLaunch.ts).
       const hooks = ctx.chat?.prepareLaunch(agent.id) ?? null
-      const session = await client.spawn({
+      const session = await spawnWithChatSearch(ctx, client, agent.id, project.id, {
         command,
         args: [...(hooks?.args ?? []), ...args],
         cwd: dir,
@@ -249,7 +258,6 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
         cols: 80,
         rows: 24,
       })
-      if (hooks) ctx.chat?.launched(hooks.key, session.id)
       recordLaunch(ctx.db, session.id, {
         launchChoices: row.launchChoices,
         conversationId: conversation?.id ?? null,
@@ -265,6 +273,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
           row.taskBaseCommit,
         )
       }
+      if (hooks) ctx.chat?.launched(hooks.key, session.id, dir)
       return { client, sessionId: session.id }
     },
   })

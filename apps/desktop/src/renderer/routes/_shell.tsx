@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
 import { FolderGit2 } from "lucide-react"
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { ChatCleanupNotices } from "../Chat/ChatCleanup"
+import { ChatSearchProvider } from "../Chat/ChatSearch"
 import { DictationController } from "../dictation/DictationController"
 import { useTranslate } from "../i18n/language"
 import { localServerOff } from "../machines/localServer"
@@ -175,39 +177,42 @@ function ShellLayout() {
   )
 
   return (
-    <ProjectActivityProvider>
-      <AddProjectControllerProvider>
-        <NewFileControllerProvider>
-          <WorkspaceRecoveryController />
-          {/* Notification clicks open their target in the main window only. */}
-          {isTasksWindow() ? null : <NotificationBridge />}
-          <DictationController />
-          <AgentShortcuts pathname={location.pathname} search={location.search} />
-          {redirectToSetup || awaitingSetupDecision ? (
-            <div
-              data-testid="setup-gate-loading"
-              className="flex h-screen w-screen bg-background text-foreground"
-            />
-          ) : (
-            <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
-              <div className="flex min-h-0 flex-1 overflow-hidden">
-                {isFullScreen ? null : <Sidebar />}
-                {content}
+    <ChatSearchProvider>
+      <ProjectActivityProvider>
+        <AddProjectControllerProvider>
+          <NewFileControllerProvider>
+            <WorkspaceRecoveryController />
+            {/* Notification clicks open their target in the main window only. */}
+            {isTasksWindow() ? null : <NotificationBridge />}
+            <DictationController />
+            <AgentShortcuts pathname={location.pathname} search={location.search} />
+            {redirectToSetup || awaitingSetupDecision ? (
+              <div
+                data-testid="setup-gate-loading"
+                className="flex h-screen w-screen bg-background text-foreground"
+              />
+            ) : (
+              <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
+                <div className="flex min-h-0 flex-1 overflow-hidden">
+                  {isFullScreen ? null : <Sidebar />}
+                  {content}
+                </div>
+                {showStatusBar && !isSetup && !redirectToSetup ? <StatusBar /> : null}
+                {!isSetup && !isTasksWindow() && <ChatCleanupNotices />}
               </div>
-              {showStatusBar && !isSetup && !redirectToSetup ? <StatusBar /> : null}
-            </div>
-          )}
-          {settings.data === undefined && settings.isPending ? <ServerStartingNotice /> : null}
-          {paletteOpen ? (
-            <Suspense fallback={null}>
-              <CommandPalette onClose={() => setPaletteOpen(false)} />
-            </Suspense>
-          ) : null}
-          {findProjectsOpen ? <ProjectsFind onClose={() => setFindProjectsOpen(false)} /> : null}
-          <QuickAddTodo />
-        </NewFileControllerProvider>
-      </AddProjectControllerProvider>
-    </ProjectActivityProvider>
+            )}
+            {settings.data === undefined && settings.isPending ? <ServerStartingNotice /> : null}
+            {paletteOpen ? (
+              <Suspense fallback={null}>
+                <CommandPalette onClose={() => setPaletteOpen(false)} />
+              </Suspense>
+            ) : null}
+            {findProjectsOpen ? <ProjectsFind onClose={() => setFindProjectsOpen(false)} /> : null}
+            <QuickAddTodo />
+          </NewFileControllerProvider>
+        </AddProjectControllerProvider>
+      </ProjectActivityProvider>
+    </ChatSearchProvider>
   )
 }
 
