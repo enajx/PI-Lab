@@ -380,6 +380,7 @@ test("An import uses the project of the worktree and the original nested folder 
   profile,
 }) => {
   const page = await profile.launch()
+  await expect(page.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
   const connection = connectServer(profile.dir)
   try {
     const [project] = await connection.client.projects.list.query()
