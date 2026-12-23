@@ -15,6 +15,7 @@ const SETTINGS_SECTION_IDS = [
   "agents",
   "terminal",
   "notifications",
+  "triggers",
   "caffeine",
   "project-template",
   "library",

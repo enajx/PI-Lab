@@ -16,18 +16,7 @@ import { AutomationRow } from "./components/AutomationRow"
 import { AutomationsEmptyState } from "./components/AutomationsEmptyState"
 import { CreateAutomationForm } from "./components/CreateAutomationForm"
 
-/**
- * Automations / Workflows view.
- * Lists every automation (name, cadence summary, next run, enabled toggle),
- * offers a create form, and per-row run-now / enable-disable / delete plus an
- * expandable run history. A workflow can either open an interactive agent
- * terminal or invoke the supported harness in one-shot run-to-completion mode;
- * external communications remain intentionally absent.
- *
- * The body owns its own scroll via a bounded `min-h-0 overflow-y-auto` child.
- * All assertion-worthy
- * elements carry stable `data-testid`s.
- */
+/** One page for timed and event-driven routines, including missed events. */
 export function AutomationsView({
   activation,
 }: {
@@ -41,6 +30,9 @@ export function AutomationsView({
   const [collapsed] = useSidebarCollapsed()
 
   const listQuery = useQuery(trpc.automations.list.queryOptions(undefined, { staleTime: 0 }))
+  const states = useQuery(
+    trpc.automations.triggerState.queryOptions(undefined, { refetchInterval: 5000 }),
+  )
   const projectsQuery = useQuery(trpc.projects.list.queryOptions())
   const agentsQuery = useQuery(trpc.agents.list.queryOptions(undefined, { staleTime: 0 }))
 
@@ -59,7 +51,7 @@ export function AutomationsView({
   const automations = listQuery.data ?? []
   const projects = projectsQuery.data ?? []
   const agents = agentsQuery.data ?? []
-  const canCreate = projects.length > 0 && agents.length > 0
+  const canCreate = projects.length > 0
   const findItems = useMemo<QuickFindItem[]>(
     () =>
       automations.map((automation) => ({
@@ -94,7 +86,7 @@ export function AutomationsView({
           <div className="flex min-w-0 flex-col gap-0.5">
             <h1 className="truncate text-foreground text-sm tracking-tight">{t("Routines")}</h1>
             <p className="truncate text-muted-foreground text-xs">
-              {t("Scheduled & looping agent runs")}
+              {t("Run an action on a schedule or when something changes")}
             </p>
           </div>
         </div>
@@ -105,9 +97,7 @@ export function AutomationsView({
             disabled={!canCreate || creating}
             onClick={() => setCreating(true)}
             title={canCreate ? undefined : t("Open a project first")}
-            data-feature-help={t(
-              "Create a recurring agent run for a project, prompt, and schedule",
-            )}
+            data-feature-help={t("Choose a project, trigger and action")}
           >
             <Plus aria-hidden />
             {t("New routine")}
@@ -117,6 +107,7 @@ export function AutomationsView({
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6">
+        {states.error && <p role="alert">{states.error.message}</p>}
         {creating ? (
           <CreateAutomationForm
             projects={projects}
@@ -136,6 +127,9 @@ export function AutomationsView({
               <AutomationRow
                 key={automation.id}
                 automation={automation}
+                projects={projects}
+                agents={agents}
+                state={states.data?.find((s) => s.id === automation.id)}
                 projectName={projects.find((p) => p.id === automation.projectId)?.name}
                 onChanged={() => void invalidateList()}
                 targetRunId={

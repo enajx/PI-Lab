@@ -1,8 +1,10 @@
 import { Button, Input, Label } from "@pi-lab/ui"
 import { useState } from "react"
+import type { Trigger } from "../../../../../../../../shared/triggers"
 import { useTranslate } from "../../../../../../../i18n/language"
 import type { AgentOption, ProjectListItem } from "../../../../../../../trpc/types"
 import { ScheduleBuilder } from "../ScheduleBuilder"
+import { initialTrigger, TriggerFields } from "./TriggerFields"
 
 export interface CreateAutomationValues {
   projectId: string
@@ -12,11 +14,13 @@ export interface CreateAutomationValues {
   prompt: string
   recurrenceRule: string
   timezone: string
+  trigger?: Trigger
 }
 
 type ProjectOption = Pick<ProjectListItem, "id" | "name">
 
 interface CreateAutomationFormProps {
+  initial?: CreateAutomationValues
   projects: ProjectOption[]
   agents: AgentOption[]
   isPending?: boolean
@@ -36,6 +40,7 @@ function localTimezone(): string {
 }
 
 export function CreateAutomationForm({
+  initial,
   projects,
   agents,
   isPending,
@@ -44,20 +49,32 @@ export function CreateAutomationForm({
   onCancel,
 }: CreateAutomationFormProps) {
   const t = useTranslate()
-  const [name, setName] = useState("")
-  const [projectId, setProjectId] = useState(projects[0]?.id ?? "")
-  const [agentId, setAgentId] = useState(agents[0]?.id ?? "")
+  const [name, setName] = useState(initial?.name ?? "")
+  const [projectId, setProjectId] = useState(initial?.projectId ?? projects[0]?.id ?? "")
+  const [chosenAgent, setAgentId] = useState(initial?.agentId)
+  const agentId = agents.find((a) => a.id === chosenAgent)?.id ?? agents[0]?.id ?? ""
   const [executionMode, setExecutionMode] = useState<"interactive" | "noninteractive">(
-    "interactive",
+    initial?.executionMode ?? "interactive",
   )
-  const [prompt, setPrompt] = useState("")
-  const [recurrenceRule, setRecurrenceRule] = useState(DEFAULT_RRULE)
-  const [timezone] = useState(localTimezone())
+  const [prompt, setPrompt] = useState(initial?.prompt ?? "")
+  const [recurrenceRule, setRecurrenceRule] = useState(initial?.recurrenceRule ?? DEFAULT_RRULE)
+  const [timezone] = useState(initial?.timezone ?? localTimezone())
 
+  const [trigger, setTrigger] = useState(initial?.trigger ?? initialTrigger)
+  const change = (patch: Partial<Trigger>) => setTrigger((old) => ({ ...old, ...patch }))
+  const agent = trigger.action === "agent" || trigger.action === "skill"
+  const promptLabel = {
+    agent: "Prompt",
+    skill: "Additional instructions",
+    message: "Message",
+    todo: "Task title and details",
+    script: "Shell command",
+    notification: "Notification",
+  }[trigger.action]
   const canSubmit =
     name.trim().length > 0 &&
     projectId.length > 0 &&
-    agentId.length > 0 &&
+    (!agent || agentId.length > 0) &&
     recurrenceRule.trim().length > 0
 
   const submit = () => {
@@ -65,7 +82,11 @@ export function CreateAutomationForm({
     onSubmit({
       name: name.trim(),
       projectId,
-      agentId,
+      agentId: agentId || "none",
+      trigger:
+        initial && !initial.trigger && trigger === initialTrigger
+          ? undefined
+          : { ...trigger, cwd: executionMode === "interactive" ? trigger.cwd : "main" },
       executionMode,
       prompt: prompt.trim(),
       recurrenceRule: recurrenceRule.trim(),
@@ -105,7 +126,10 @@ export function CreateAutomationForm({
             id="automation-project"
             data-testid="automation-project"
             value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
+            onChange={(e) => {
+              setProjectId(e.target.value)
+              change({ target: "", ...(trigger.source === "zotero" ? { watch: "" } : {}) })
+            }}
             className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {projects.map((p) => (
@@ -116,65 +140,93 @@ export function CreateAutomationForm({
           </select>
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="automation-agent" className="text-muted-foreground text-xs">
-            {t("Agent")} <span className="text-destructive">*</span>
-          </Label>
-          <select
-            id="automation-agent"
-            data-testid="automation-agent"
-            value={agentId}
-            onChange={(e) => setAgentId(e.target.value)}
-            className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            {agents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        <TriggerFields projectId={projectId} value={trigger} change={change} agents={agents} />
+        {agent && (
+          <>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="automation-agent" className="text-muted-foreground text-xs">
+                {t("Agent")} <span className="text-destructive">*</span>
+              </Label>
+              <select
+                id="automation-agent"
+                data-testid="automation-agent"
+                value={agentId}
+                onChange={(e) => setAgentId(e.target.value)}
+                className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                {agents.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-        <div className="flex flex-col gap-1.5 sm:col-span-2">
-          <Label htmlFor="automation-execution-mode" className="text-muted-foreground text-xs">
-            {t("Execution")}
-          </Label>
-          <select
-            id="automation-execution-mode"
-            data-testid="automation-execution-mode"
-            value={executionMode}
-            onChange={(event) =>
-              setExecutionMode(event.target.value as "interactive" | "noninteractive")
-            }
-            className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            <option value="interactive">{t("Interactive session")}</option>
-            <option value="noninteractive">{t("Run to completion")}</option>
-          </select>
-          <p className="text-muted-foreground text-xs">
-            {t(
-              "Interactive opens an agent terminal. Run to completion uses the harness one-shot mode and finishes from its exit status.",
-            )}
-          </p>
-        </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="automation-execution-mode" className="text-muted-foreground text-xs">
+                {t("Execution")}
+              </Label>
+              <select
+                id="automation-execution-mode"
+                data-testid="automation-execution-mode"
+                value={executionMode}
+                onChange={(event) =>
+                  setExecutionMode(event.target.value as "interactive" | "noninteractive")
+                }
+                className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <option value="interactive">{t("Interactive session")}</option>
+                <option value="noninteractive">{t("Run to completion")}</option>
+              </select>
+              <p className="text-muted-foreground text-xs">
+                {t(
+                  "Interactive opens an agent terminal. Run to completion uses the harness one-shot mode and finishes from its exit status.",
+                )}
+              </p>
+            </div>
+
+            <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+              Working directory
+              <select
+                data-testid="automation-cwd"
+                className="rounded-md h-9 bg-background text-sm border px-3"
+                disabled={executionMode === "noninteractive"}
+                value={executionMode === "noninteractive" ? "main" : trigger.cwd}
+                onChange={(e) => change({ cwd: e.target.value })}
+              >
+                <option value="policy">Follow project policy</option>
+                <option value="main">Project folder</option>
+                <option value="worktree">New worktree</option>
+              </select>
+            </label>
+          </>
+        )}
       </div>
 
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="automation-prompt" className="text-muted-foreground text-xs">
-          {t("Prompt")}
+          {t(promptLabel)}
         </Label>
         <textarea
           id="automation-prompt"
           data-testid="automation-prompt"
           value={prompt}
           rows={3}
-          placeholder={t("What should the agent do each run?")}
+          required={!agent}
+          placeholder={t(promptLabel)}
           onChange={(e) => setPrompt(e.target.value)}
           className="resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
         />
       </div>
 
-      <ScheduleBuilder value={recurrenceRule} onChange={setRecurrenceRule} timezone={timezone} />
+      <p className="text-muted-foreground text-xs">
+        {trigger.action === "script"
+          ? "Use PI_LAB_EVENTS for the JSON array or PI_LAB_TITLE and PI_LAB_DOI for fields. Quote shell variables."
+          : "Use {{title}}, {{doi}} or {{events}} for event details. Grouped events repeat the text for each event."}
+      </p>
+      {trigger.source === "time" && (
+        <ScheduleBuilder value={recurrenceRule} onChange={setRecurrenceRule} timezone={timezone} />
+      )}
 
       {error ? <p className="cursor-text select-text text-destructive text-xs">{error}</p> : null}
 
@@ -188,7 +240,7 @@ export function CreateAutomationForm({
           data-testid="create-automation-submit"
           disabled={isPending || !canSubmit}
         >
-          {t("Create routine")}
+          {t(initial ? "Save routine" : "Create routine")}
         </Button>
       </div>
     </form>

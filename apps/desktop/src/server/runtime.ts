@@ -25,13 +25,10 @@ import { readBootId } from "../main/agents/bootId"
 import { classifyMissingAgent, recordUserStop } from "../main/agents/conversations"
 import { agentLaunchLifecycle } from "../main/agents/launchLifecycle"
 import { SHUTDOWN_EXIT_WINDOW_MS, ShutdownWatch } from "../main/agents/shutdownWatch"
-import {
-  dispatchAutomation,
-  hasRunningProjectAutomation,
-  restoreAutomationProcess,
-} from "../main/automations/dispatch"
+import { hasRunningProjectAutomation, restoreAutomationProcess } from "../main/automations/dispatch"
 import { ManagedProcesses } from "../main/automations/managedProcesses"
 import { AutomationScheduler } from "../main/automations/scheduler"
+import { fireRoutine, missedTimes, pollTriggers } from "../main/automations/triggers"
 import { projectLastActivity } from "../main/background/projectActivity"
 import { trayProjectSnapshot } from "../main/background/projectSnapshot"
 import { CaffeineController } from "../main/caffeine"
@@ -640,8 +637,19 @@ export class ServerRuntime {
       : Number.NaN
     this.automationScheduler = new AutomationScheduler({
       db: getDb(),
-      fire: (args) => dispatchAutomation(this.createAppContext(), args),
-      onTick: () => startDueSignals(this.createAppContext()),
+      fire: (args) => fireRoutine(this.createAppContext(), args, false),
+      onMissed: (automation, now) => {
+        void missedTimes(this.createAppContext(), automation, now).catch((error) =>
+          console.warn("[pi-lab] missed time check failed", error),
+        )
+      },
+      onTick: () => {
+        const ctx = this.createAppContext()
+        startDueSignals(ctx)
+        void pollTriggers(ctx, testInterval > 0 ? testInterval : 60000).catch((error) =>
+          console.warn("[pi-lab] trigger check failed", error),
+        )
+      },
       ...(Number.isFinite(testInterval) && testInterval > 0 ? { intervalMs: testInterval } : {}),
     })
     this.automationScheduler.start()

@@ -1,14 +1,24 @@
 import { Badge, Button, cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronDown, ChevronRight, Play, Trash2 } from "lucide-react"
+import { ChevronDown, ChevronRight, Pencil, Play, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
+import { actionLabels, sourceLabels } from "../../../../../../../triggerLabels"
 import { useTRPC } from "../../../../../../../trpc/react"
-import type { AutomationListItem } from "../../../../../../../trpc/types"
+import type {
+  AgentOption,
+  AutomationListItem,
+  ProjectListItem,
+} from "../../../../../../../trpc/types"
+import { CreateAutomationForm } from "../CreateAutomationForm"
 import { RunsHistory } from "../RunsHistory"
+import { type TriggerState, TriggerStatus } from "./TriggerStatus"
 
 interface AutomationRowProps {
   automation: AutomationListItem
+  projects: ProjectListItem[]
+  agents: AgentOption[]
+  state?: TriggerState
   /** Resolved display name of the target project, when known. */
   projectName?: string
   /** Called after any mutation that changes the list (toggle / delete / run). */
@@ -35,6 +45,9 @@ function formatNextRun(nextRunAt: number | null, language: string): string {
  */
 export function AutomationRow({
   automation,
+  projects,
+  agents,
+  state,
   projectName,
   onChanged,
   targetRunId,
@@ -44,6 +57,25 @@ export function AutomationRow({
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const [expanded, setExpanded] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const detail = useQuery(
+    trpc.automations.get.queryOptions(
+      { id: automation.id },
+      { enabled: editing, staleTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false },
+    ),
+  )
+  const edit = useMutation(
+    trpc.automations.update.mutationOptions({
+      onSuccess: () => {
+        setEditing(false)
+        onChanged()
+        queryClient.removeQueries({
+          queryKey: trpc.automations.get.queryKey({ id: automation.id }),
+        })
+      },
+    }),
+  )
+  const trigger = automation.trigger
   const rowRef = useRef<HTMLLIElement>(null)
   useEffect(() => {
     if (!targetRunId) return
@@ -77,7 +109,7 @@ export function AutomationRow({
   const runsQuery = useQuery(
     trpc.automations.listRuns.queryOptions(
       { automationId: automation.id, limit: 1 },
-      { staleTime: 0 },
+      { staleTime: 0, refetchInterval: 5000 },
     ),
   )
   const latest = runsQuery.data?.[0]
@@ -105,7 +137,6 @@ export function AutomationRow({
         >
           {expanded ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
         </button>
-
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex items-center gap-2">
             <span
@@ -125,50 +156,75 @@ export function AutomationRow({
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground text-xs">
-            <span data-testid="schedule-summary">{automation.scheduleSummary}</span>
-            {projectName ? <span className="truncate">· {projectName}</span> : null}
-            <label className="flex items-center gap-1">
-              <span>· {t("Execution:")}</span>
-              <select
-                data-testid="automation-row-execution-mode"
-                aria-label={`${t("Execution mode for")} ${automation.name}`}
-                data-feature-help={t(
-                  "Interactive opens a session you can follow. Run to completion works in the background.",
-                )}
-                value={automation.executionMode}
-                disabled={setExecutionMode.isPending}
-                onChange={(event) =>
-                  setExecutionMode.mutate({
-                    id: automation.id,
-                    executionMode: event.target.value as "interactive" | "noninteractive",
-                  })
-                }
-                className="rounded border border-input bg-transparent px-1 py-0.5 text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
-              >
-                <option value="interactive">{t("Interactive")}</option>
-                <option value="noninteractive">{t("Run to completion")}</option>
-              </select>
-            </label>
-            <span data-testid="next-run">
-              · {t("Next:")}{" "}
-              {automation.enabled ? formatNextRun(automation.nextRunAt, language) : t("paused")}
+            <span data-testid="schedule-summary">
+              {trigger && trigger.source !== "time"
+                ? t(sourceLabels[trigger.source])
+                : automation.scheduleSummary}
             </span>
+            {projectName ? <span className="truncate">· {projectName}</span> : null}
+            {trigger && <span>{t(actionLabels[trigger.action])}</span>}
+            {(!trigger || trigger.action === "agent" || trigger.action === "skill") && (
+              <label className="flex items-center gap-1">
+                <span>· {t("Execution:")}</span>
+                <select
+                  data-testid="automation-row-execution-mode"
+                  aria-label={`${t("Execution mode for")} ${automation.name}`}
+                  data-feature-help={t(
+                    "Interactive opens a session you can follow. Run to completion works in the background.",
+                  )}
+                  value={automation.executionMode}
+                  disabled={setExecutionMode.isPending}
+                  onChange={(event) =>
+                    setExecutionMode.mutate({
+                      id: automation.id,
+                      executionMode: event.target.value as "interactive" | "noninteractive",
+                    })
+                  }
+                  className="rounded border border-input bg-transparent px-1 py-0.5 text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
+                >
+                  <option value="interactive">{t("Interactive")}</option>
+                  <option value="noninteractive" disabled={trigger?.cwd === "worktree"}>
+                    {t("Run to completion")}
+                  </option>
+                </select>
+              </label>
+            )}
+            {trigger && trigger.source !== "time" ? (
+              <span>
+                {automation.enabled ? `Check every ${trigger.intervalMinutes} min` : t("paused")}
+              </span>
+            ) : (
+              <span data-testid="next-run">
+                · {t("Next:")}{" "}
+                {automation.enabled ? formatNextRun(automation.nextRunAt, language) : t("paused")}
+              </span>
+            )}
           </div>
         </div>
-
         <Button
           type="button"
-          data-testid="run-now"
-          variant="ghost"
           size="sm"
-          disabled={runNow.isPending}
-          onClick={() => runNow.mutate({ id: automation.id })}
-          title={t("Run now")}
-          data-feature-help={t("Start one run immediately without changing the routine schedule")}
+          variant="ghost"
+          data-testid="edit-automation"
+          title={t("Edit routine")}
+          onClick={() => setEditing(!editing)}
         >
-          <Play aria-hidden />
+          <Pencil aria-hidden />
         </Button>
-
+        {(!trigger || trigger.source === "time") && (
+          <Button
+            type="button"
+            data-testid="run-now"
+            variant="ghost"
+            size="sm"
+            disabled={runNow.isPending}
+            onClick={() => runNow.mutate({ id: automation.id })}
+            title={t("Run now")}
+            data-feature-help={t("Start one run immediately without changing the routine schedule")}
+          >
+            <Play aria-hidden />
+          </Button>
+        )}{" "}
         <label
           data-testid="enabled-toggle"
           className="flex cursor-pointer select-none items-center gap-1.5 text-muted-foreground text-xs"
@@ -185,7 +241,6 @@ export function AutomationRow({
           />
           {t(automation.enabled ? "On" : "Off")}
         </label>
-
         <Button
           type="button"
           data-testid="delete-automation"
@@ -200,6 +255,28 @@ export function AutomationRow({
         </Button>
       </div>
 
+      {(setExecutionMode.error || setEnabled.error || runNow.error || remove.error) && (
+        <p role="alert" className="px-4 pb-3 text-xs text-destructive">
+          {(setExecutionMode.error ?? setEnabled.error ?? runNow.error ?? remove.error)?.message}
+        </p>
+      )}
+      {state && <TriggerStatus state={state} />}
+      {editing &&
+        (detail.error ? (
+          <p role="alert">{detail.error.message}</p>
+        ) : detail.data && !detail.isFetching ? (
+          <CreateAutomationForm
+            initial={{ ...detail.data, trigger: detail.data.trigger ?? undefined }}
+            agents={agents}
+            projects={projects}
+            error={edit.error?.message}
+            isPending={edit.isPending}
+            onCancel={() => setEditing(false)}
+            onSubmit={(values) => edit.mutate({ ...values, id: automation.id })}
+          />
+        ) : (
+          <p>Loading…</p>
+        ))}
       {expanded ? (
         <div className="border-border border-t px-4 py-3">
           <RunsHistory

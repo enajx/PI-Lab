@@ -3,10 +3,12 @@ import { useLayoutEffect, useRef } from "react"
 import { isProjectPath } from "../../machines/projectRoute"
 import { notesActionSearch } from "../../Notes/noteState"
 import { escapeIsFree } from "../../shortcuts/keyGuards"
-import { eventMatchesShortcut, paletteForKeydown } from "../../shortcuts/shortcuts"
+import { eventMatchesShortcut, matchesBinding, paletteForKeydown } from "../../shortcuts/shortcuts"
 import { rememberSettingsReturnRoute } from "./-settingsReturnRoute"
 
 /**
+ * Tab opens Decisions mode, Next decision advances, and Shift+Tab restores the previous route.
+ * These keys use the same focus rules as the Dashboard shortcut.
  * App-global keyboard shortcuts. ⌘, (rebindable) opens Settings; ⇧⌘P (rebindable) opens the
  * command palette, and so does ⌘P outside a project view (inside one, ⌘P opens the project
  * palette). ⌘Escape (rebindable) opens the Projects Dashboard, but only when Escape is free
@@ -16,17 +18,43 @@ import { rememberSettingsReturnRoute } from "./-settingsReturnRoute"
  */
 export function useGlobalShortcuts(
   pathname: string,
-  search: unknown,
+  search: object,
   onCommandPalette: () => void,
 ): void {
   const navigate = useNavigate()
   const paletteRef = useRef(onCommandPalette)
   paletteRef.current = onCommandPalette
   const routeRef = useRef({ pathname, search })
+  const beforeDecisions = useRef<typeof routeRef.current>({ pathname: "/", search: {} })
   routeRef.current = { pathname, search }
   useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (document.querySelector('[data-shortcut-recording="true"]')) return
+      const route = routeRef.current
+      const inDecisions =
+        route.pathname === "/attention" &&
+        "decisions" in route.search &&
+        route.search.decisions === true
+      if (inDecisions && eventMatchesShortcut(event, "leave-decisions")) {
+        if (!escapeIsFree(event)) return
+        event.preventDefault()
+        const previous = beforeDecisions.current
+        void navigate({ to: previous.pathname as never, search: previous.search as never })
+        return
+      }
+      if (
+        inDecisions ? eventMatchesShortcut(event, "next-decision") : matchesBinding(event, "Tab")
+      ) {
+        if (!escapeIsFree(event)) return
+        event.preventDefault()
+        if (inDecisions) {
+          window.dispatchEvent(new Event("next-decision"))
+        } else {
+          beforeDecisions.current = route
+          void navigate({ to: "/attention", search: { decisions: true } })
+        }
+        return
+      }
       const palette = paletteForKeydown(event)
       if (palette === "global") {
         event.preventDefault()
