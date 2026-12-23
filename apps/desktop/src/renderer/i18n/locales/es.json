@@ -1,4 +1,10 @@
 {
+  "Let agents search past chats": "Permitir que los agentes busquen en chats anteriores",
+  "Agents can read entire chats. Results go to the searching agent’s provider, which may differ from the original chat’s provider. Chats can contain secrets.": "Los agentes pueden leer chats enteros. El proveedor del agente que busca recibe los resultados y puede ser distinto del proveedor del chat original. Los chats pueden contener secretos.",
+  "Projects agents can search": "Proyectos en los que pueden buscar los agentes",
+  "New agents use these settings. Turning search off immediately stops access for running agents too.": "Los agentes nuevos usan estos ajustes. Al desactivar la búsqueda, los agentes en ejecución también pierden el acceso de inmediato.",
+  "Agent’s own project": "Solo el proyecto del agente",
+  "All projects on this machine": "Todos los proyectos de este equipo",
   "Search chats": "Buscar en chats",
   "This project": "Este proyecto",
   "Searching…": "Buscando…",

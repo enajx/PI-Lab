@@ -79,6 +79,7 @@ export const alphaTestingRouter = router({
         })
         .run()
     })
+    ctx.agentChatSearch?.revokeAll()
     ctx.caffeine.configure(DEFAULT_CAFFEINE_SETTINGS)
     return { ok: true }
   }),

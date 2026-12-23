@@ -1,6 +1,7 @@
 import type { PiLabDatabase } from "@pi-lab/local-db"
 import type { DaemonApi, SessionInfo } from "@pi-lab/pty-daemon"
 import { BUILTIN_AGENTS, type TerminalAgent } from "@pi-lab/shared"
+import type { AgentChatSearch } from "../../server/agentChatSearch"
 import type { ServerControlPort } from "../../server/controlRouter"
 import type { ActivityMonitorPort } from "../activity"
 import type { ActivityStatusFeed } from "../activity/statusFeed"
@@ -106,6 +107,7 @@ export interface AppContext {
   activityMonitor: ActivityMonitorPort
   /** Chat views of terminal agent sessions; absent in router tests that do not need them. */
   chat?: ChatService
+  agentChatSearch?: AgentChatSearch
   notificationService: NotificationSink
   caffeine: CaffeineControllerPort
   thumbnailImageProcessor: ThumbnailImageProcessor

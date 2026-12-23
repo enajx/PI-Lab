@@ -495,6 +495,56 @@ describe("Settings sections", () => {
     expect(window.localStorage.getItem("pi-lab.projectView.restoreTabs")).toBe("false")
   })
 
+  test("agent chat search warns about sharing and enables project scope only after opt-in", async () => {
+    let editor = { agentChatSearchEnabled: false, agentChatSearchScope: "project" }
+    const update = vi.fn((input: unknown) => {
+      editor = { ...editor, ...(input as Partial<typeof editor>) }
+      return editor
+    })
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["agent-chat-search"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor }),
+      "settings.updateEditor": update,
+      "settings.chatSavingFailed": () => false,
+    })
+    const toggle = await screen.findByTestId<HTMLButtonElement>("settings-agent-chat-search")
+    const scope = screen.getByTestId<HTMLSelectElement>("settings-agent-chat-search-scope")
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+    expect(scope.disabled).toBe(true)
+    expect(scope.value).toBe("project")
+    expect(screen.getByText(/provider.*secrets/i)).toBeTruthy()
+    expect(screen.getByText(/new agents.*immediately/i)).toBeTruthy()
+    fireEvent.click(toggle)
+    await waitFor(() => expect(scope.disabled).toBe(false))
+    fireEvent.change(scope, { target: { value: "all" } })
+    await waitFor(() => expect(scope.value).toBe("all"))
+    await waitFor(() => expect(toggle.disabled).toBe(false))
+    fireEvent.click(toggle)
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"))
+    expect(scope.disabled).toBe(true)
+    expect(update.mock.calls.map(([patch]) => patch)).toEqual([
+      { agentChatSearchEnabled: true },
+      { agentChatSearchScope: "all" },
+      { agentChatSearchEnabled: false },
+    ])
+  })
+
+  test("older servers hide both agent chat search controls", async () => {
+    renderSection(<AgentsSection />, {
+      "server.hello": () => ({ capabilities: ["past-sessions", "chat-search"] }),
+      "agents.list": () => [],
+      "settings.get": () => ({ editor: { agentChatSearchEnabled: true } }),
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId<HTMLButtonElement>("settings-save-agent-chats").disabled).toBe(
+        false,
+      ),
+    )
+    expect(screen.queryByTestId("settings-agent-chat-search")).toBeNull()
+    expect(screen.queryByTestId("settings-agent-chat-search-scope")).toBeNull()
+  })
+
   test("Agents shows when saving agent chats failed and lets the user turn saving off", async () => {
     let editor = { saveAgentChats: true }
     renderSection(<AgentsSection />, {

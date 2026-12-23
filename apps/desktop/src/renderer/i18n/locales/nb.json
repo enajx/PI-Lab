@@ -1,4 +1,10 @@
 {
+  "Let agents search past chats": "La agenter søke i tidligere chatter",
+  "Agents can read entire chats. Results go to the searching agent’s provider, which may differ from the original chat’s provider. Chats can contain secrets.": "Agenter kan lese hele chatter. Resultatene går til leverandøren av agenten som søker. Det kan være en annen leverandør enn i den opprinnelige chatten. Chatter kan inneholde hemmeligheter.",
+  "Projects agents can search": "Prosjekter agentene kan søke i",
+  "New agents use these settings. Turning search off immediately stops access for running agents too.": "Innstillingene gjelder nye agenter. Slår du av søk, mister også agenter som allerede kjører tilgangen med en gang.",
+  "Agent’s own project": "Bare agentens eget prosjekt",
+  "All projects on this machine": "Alle prosjekter på denne maskinen",
   "Search chats": "Søk i chatter",
   "This project": "Dette prosjektet",
   "Searching…": "Søker…",

@@ -109,6 +109,10 @@ export interface EditorSettings {
   chatPromptStyle: ChatPromptStyle
   /** Keep a local copy of terminal agent chats on the server. */
   saveAgentChats: boolean
+  /** Allow new agents to search this server's saved chats. */
+  agentChatSearchEnabled: boolean
+  /** Which projects on this machine an agent may search. */
+  agentChatSearchScope: "project" | "all"
   /** LaTeX compiler used for every project; "auto" uses system LaTeX when found, else bundled Tectonic. */
   latexProvider: LatexProvider
   /**
@@ -264,6 +268,8 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   pythonRunDestination: "central",
   chatPromptStyle: "cards",
   saveAgentChats: true,
+  agentChatSearchEnabled: false,
+  agentChatSearchScope: "project",
   latexProvider: "auto",
   latexOutputDir: "build",
   showHiddenFiles: true,

@@ -155,7 +155,7 @@ export class ChatService {
       .from(agentSessions)
       .where(ne(agentSessions.state, "exited"))
       .all()
-    this.#spool.cleanHistories(new Set(active.map((row) => row.id)))
+    this.#spool.cleanLaunchFiles(new Set(active.map((row) => row.id)))
     this.#unsubscribe = this.#options.registry.subscribe(({ snapshot }) => {
       for (const record of snapshot.sessions) {
         if (record.state !== "exited") continue

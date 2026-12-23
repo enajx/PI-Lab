@@ -91,6 +91,7 @@ import {
   useShortcutBindings,
 } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
+import { RequiresCapability } from "../../../../trpc/serverCapabilities"
 import { useProjectCardButtons } from "../../../../trpc/useProjectCardButtons"
 import { requestUpdateCheck } from "../../../../updates/UpdateFeedback"
 import { ProjectSetupWizard } from "../../components/ProjectSetupWizard"
@@ -984,11 +985,13 @@ export function AgentsSection() {
   const agentsQuery = useQuery(trpc.agents.list.queryOptions(undefined, { staleTime: 0 }))
   const settingsQuery = useQuery(trpc.settings.get.queryOptions())
   const savingFailure = useChatSavingFailure()
-  const updateSaving = useMutation(
+  const updateChatSettings = useMutation(
     trpc.settings.updateEditor.mutationOptions({
       onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
     }),
   )
+  const chatSettingsDisabled = !settingsQuery.data || updateChatSettings.isPending
+  const searchEnabled = settingsQuery.data?.editor?.agentChatSearchEnabled ?? false
   const [defaultAgent, setDefaultAgent, defaultAgentError] = useDefaultAgentId()
   const updateGeneral = useMutation(
     trpc.settings.updateGeneral.mutationOptions({
@@ -1040,12 +1043,42 @@ export function AgentsSection() {
         label="Save a local copy of agent chats"
         description="Chats are saved on this machine only, not synced anywhere"
         checked={settingsQuery.data?.editor?.saveAgentChats ?? true}
-        disabled={!settingsQuery.data || updateSaving.isPending}
-        onChange={(saveAgentChats) => updateSaving.mutate({ saveAgentChats })}
+        disabled={chatSettingsDisabled}
+        onChange={(saveAgentChats) => updateChatSettings.mutate({ saveAgentChats })}
       />
-      {savingFailure || updateSaving.error || settingsQuery.error ? (
+      <RequiresCapability capability="agent-chat-search">
+        <div data-testid="settings-chat-access" className="divide-y divide-border">
+          <ToggleField
+            testId="settings-agent-chat-search"
+            label="Let agents search past chats"
+            description="Agents can read entire chats. Results go to the searching agent’s provider, which may differ from the original chat’s provider. Chats can contain secrets."
+            checked={searchEnabled}
+            disabled={chatSettingsDisabled}
+            onChange={(agentChatSearchEnabled) =>
+              updateChatSettings.mutate({ agentChatSearchEnabled })
+            }
+          />
+          <SelectField
+            testId="settings-agent-chat-search-scope"
+            label="Projects agents can search"
+            description="New agents use these settings. Turning search off immediately stops access for running agents too."
+            value={settingsQuery.data?.editor?.agentChatSearchScope ?? "project"}
+            disabled={chatSettingsDisabled || !searchEnabled}
+            options={[
+              { value: "project", label: "Agent’s own project" },
+              { value: "all", label: "All projects on this machine" },
+            ]}
+            onChange={(value) =>
+              updateChatSettings.mutate({
+                agentChatSearchScope: value === "all" ? "all" : "project",
+              })
+            }
+          />
+        </div>
+      </RequiresCapability>
+      {savingFailure || updateChatSettings.error || settingsQuery.error ? (
         <p role="alert" className="px-4 py-2 text-destructive text-sm">
-          {updateSaving.error?.message ?? settingsQuery.error?.message ?? savingFailure}
+          {updateChatSettings.error?.message ?? settingsQuery.error?.message ?? savingFailure}
         </p>
       ) : null}
       <SelectField

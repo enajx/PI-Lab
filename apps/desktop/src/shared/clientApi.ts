@@ -320,6 +320,7 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  *   and where "Restart them" moved them) and `terminal.restartOldSessions`.
  * - `chat-view`: `chat.view`, `chat.send` (a chat view of a terminal agent session).
  * - `past-sessions`: list, read, continue and delete the server's saved chats.
+ * - `agent-chat-search`: optional, per-launch tools for an agent to read saved chats.
  * - `chat-search`: search saved messages and commands in this server's projects.
  */
 export const SERVER_CAPABILITIES = [
@@ -334,6 +335,7 @@ export const SERVER_CAPABILITIES = [
   "chat-view",
   "past-sessions",
   "chat-search",
+  "agent-chat-search",
 ] as const
 
 /**

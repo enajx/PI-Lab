@@ -1,4 +1,10 @@
 {
+  "Let agents search past chats": "에이전트가 이전 채팅을 검색하도록 허용",
+  "Agents can read entire chats. Results go to the searching agent’s provider, which may differ from the original chat’s provider. Chats can contain secrets.": "에이전트는 채팅 전체를 읽을 수 있습니다. 결과는 검색하는 에이전트의 제공자에게 전송되며, 이 제공자는 원래 채팅의 제공자와 다를 수 있습니다. 채팅에 기밀 정보가 포함되어 있을 수 있습니다.",
+  "Projects agents can search": "에이전트가 검색할 수 있는 프로젝트",
+  "New agents use these settings. Turning search off immediately stops access for running agents too.": "이 설정은 새로 시작하는 에이전트에 적용됩니다. 검색을 끄면 실행 중인 에이전트의 접근 권한도 즉시 해제됩니다.",
+  "Agent’s own project": "에이전트의 프로젝트만",
+  "All projects on this machine": "이 컴퓨터의 모든 프로젝트",
   "Search chats": "채팅 검색",
   "This project": "이 프로젝트",
   "Searching…": "검색 중…",

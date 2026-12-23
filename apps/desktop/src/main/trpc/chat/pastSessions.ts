@@ -38,13 +38,13 @@ function store(ctx: AppContext): Database.Database {
 }
 
 /** A project's chats become accessible again when the same folder is added back. */
-function lookup(ctx: AppContext, chatId: string) {
+export function lookup(ctx: AppContext, chatId: string) {
   const db = store(ctx)
   const chat = storedChat(db, chatId)
   const project =
     chat &&
     ctx.db
-      .select({ id: projects.id })
+      .select({ id: projects.id, name: projects.name })
       .from(projects)
       .where(eq(projects.repoPath, chat.projectPath))
       .get()
@@ -53,7 +53,7 @@ function lookup(ctx: AppContext, chatId: string) {
       code: "NOT_FOUND",
       message: "The saved chat or its project is no longer available.",
     })
-  return { db, chat, projectId: project.id }
+  return { db, chat, projectId: project.id, projectName: project.name }
 }
 
 /** Pass only display fields to the client. */
@@ -115,10 +115,23 @@ export function pastSessions(ctx: AppContext, projectId: string): PastSession[] 
     .map((chat) => summary(ctx, chat, projectId))
 }
 
+/** Keep current conversations, including the caller’s own prompt, out of agent history. */
+export function activeChats(ctx: AppContext): string[] {
+  const find = store(ctx).prepare<[string, string], { id: string }>(
+    "SELECT id FROM chats WHERE agent_id=? AND conversation_id=?",
+  )
+  return activeSessions(ctx).flatMap((row) => {
+    if (!row.conversationId) return []
+    const chat = find.get(row.agentId, row.conversationId)
+    return chat ? [chat.id] : []
+  })
+}
+
 /** A removed project's chats stay private until its folder is added back to this server. */
 export function search(
   ctx: AppContext,
   input: { query: string; projectId?: string; limit?: number; offset?: number },
+  excluded?: string[],
 ): ChatSearchHit[] {
   const rows = ctx.db
     .select({ id: projects.id, name: projects.name, path: projects.repoPath })
@@ -132,6 +145,7 @@ export function search(
     [...byPath.keys()],
     input.limit ?? 50,
     input.offset ?? 0,
+    excluded,
   )
   return hits.map(({ projectPath, ...hit }) => {
     const project = byPath.get(projectPath)

@@ -26,6 +26,16 @@ function parseNullEnvironment(stdout: string): Record<string, string> {
   return result
 }
 
+/** A PI Lab instance started from an agent must not reuse that agent's private launch state. */
+function launchEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
+  const clean = { ...env }
+  delete clean.PI_LAB_CHAT_TOKEN
+  delete clean.PI_LAB_HOOK_DIR
+  return Object.fromEntries(
+    Object.entries(clean).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  )
+}
+
 /**
  * Capture the user's login-shell environment once. Plain project terminals
  * start that same login shell; passing this environment to direct agent PTYs
@@ -33,13 +43,7 @@ function parseNullEnvironment(stdout: string): Record<string, string> {
  */
 export const liveAgentLaunchEnvironment: AgentLaunchEnvironmentResolver = () => {
   if (process.platform === "win32") {
-    return Promise.resolve(
-      Object.fromEntries(
-        Object.entries(process.env).filter(
-          (entry): entry is [string, string] => entry[1] !== undefined,
-        ),
-      ),
-    )
+    return Promise.resolve(launchEnvironment(process.env))
   }
   if (!loginEnvironment) {
     const shell = process.env.SHELL?.trim() || "/bin/bash"
@@ -47,10 +51,7 @@ export const liveAgentLaunchEnvironment: AgentLaunchEnvironmentResolver = () => 
       env: process.env,
       maxBuffer: 2 * 1024 * 1024,
       timeout: LOGIN_SHELL_TIMEOUT_MS,
-    }).then(
-      ({ stdout }) =>
-        ({ ...process.env, ...parseNullEnvironment(stdout) }) as Record<string, string>,
-    )
+    }).then(({ stdout }) => launchEnvironment({ ...process.env, ...parseNullEnvironment(stdout) }))
     const cached = probe.catch((error: unknown) => {
       if (loginEnvironment === cached) loginEnvironment = null
       throw error

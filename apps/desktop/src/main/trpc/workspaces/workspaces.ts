@@ -14,6 +14,8 @@ import { buildLaunchArgv, getAgent } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { and, eq, ne } from "drizzle-orm"
 import { z } from "zod"
+import { spawnWithChatSearch } from "../../../server/agentChatSearch"
+import { HOOK_DIR_VARIABLE } from "../../chat/hookLaunch"
 import { addWorktree, type GitChange, GitError, isGitRepo, removeWorktree, status } from "../../git"
 import { apiKeyLaunchEnvironment, applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
@@ -420,12 +422,15 @@ export const workspacesRouter = router({
           }
           const client = await ctx.getDaemonClient()
           const launchEnvironment = await ctx.getAgentLaunchEnvironment()
-          const spawned = await client.spawn({
+          const env = applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth)
+          // Unlike sessions.start, this launch has no hook folder of its own yet.
+          delete env[HOOK_DIR_VARIABLE]
+          const spawned = await spawnWithChatSearch(ctx, client, agent.id, workspace.projectId, {
             command,
             args,
             cwd: dir,
             // Removed here too, so an older daemon that ignores `unsetEnv` still gets no shell keys.
-            env: applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),
+            env,
             unsetEnv: auth.unset,
             cols: input.cols,
             rows: input.rows,
