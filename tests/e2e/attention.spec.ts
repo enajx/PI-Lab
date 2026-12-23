@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -49,6 +49,8 @@ test.beforeEach(async () => {
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
+      CLAUDE_CONFIG_DIR: join(dataDir, "claude-config"),
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: join(dataDir, "alpha"),
@@ -125,4 +127,124 @@ test("Action needed lists every project's items; filter, group, dismiss, snooze 
   await item("Urgent review").getByTestId("attention-item-open").click()
   await expect(window.getByTestId("science-tasks")).toBeVisible({ timeout: 30_000 })
   await expect(window).toHaveURL(/projectId=/)
+})
+
+test("Decisions follows the filtered inbox and advances after keyboard and mouse answers", async () => {
+  const page = await app.firstWindow()
+  const previous = page.getByTestId("dashboard")
+  await expect(previous).toBeVisible()
+  await page.keyboard.press("Tab")
+  const decision = page.getByTestId("decision")
+  await expect(decision).toContainText("Urgent review")
+  await expect(decision).toBeFocused()
+  await page.keyboard.press("Tab")
+  await expect(decision).toContainText("Write intro")
+  await page.keyboard.press("2")
+  await expect(decision).toContainText("Second review")
+  await page.keyboard.press("ArrowDown")
+  await page.keyboard.press("ArrowDown")
+  await page.keyboard.press("Enter")
+  await expect(decision).toContainText("Urgent review")
+  await decision.getByRole("button", { name: /Dismiss/ }).click()
+  await expect(page.getByTestId("attention-triaged-tab")).toContainText("3")
+  await expect(decision).toHaveCount(0)
+  await page.keyboard.press("Shift+Tab")
+  await expect(previous).toBeVisible()
+  await page.locator('[data-science-tab="attention"]').click()
+  await page.getByTestId("attention-triaged-tab").click()
+  await expect(page.getByTestId("attention-item")).toHaveCount(3)
+})
+
+test("Next decision can be rebound in Settings and respects Action needed search", async () => {
+  const page = await app.firstWindow()
+  await page.getByTestId("nav-settings").click()
+  await page.getByTestId("settings-nav-shortcuts").click()
+  await page.getByTestId("shortcut-next-decision-rebind").click()
+  await page.keyboard.press("n")
+  await expect(page.getByTestId("shortcut-next-decision")).toHaveText("N")
+  await page.getByTestId("settings-back").click()
+  await page.locator('[data-testid="science-nav-item"][data-science-tab="attention"]').click()
+  await page.getByTestId("attention-search").fill("review")
+  await page.getByTestId("attention-inbox-tab").click()
+  await page.keyboard.press("Tab")
+  const decision = page.getByTestId("decision")
+  await expect(decision).toContainText("Urgent review")
+  await page.keyboard.press("n")
+  await expect(decision).toContainText("Second review")
+  await page.keyboard.press("n")
+  await expect(decision).toContainText("Urgent review")
+  await page.keyboard.press("Shift+Tab")
+  await expect(page.getByTestId("attention-item")).toHaveCount(2)
+})
+
+test("Decisions sends numbered, arrow and mouse answers to the Claude terminal stand-in", async () => {
+  test.skip(process.platform === "win32", "POSIX stand-in launcher")
+  test.setTimeout(90000)
+  const page = await app.firstWindow()
+  const executable = join(dataDir, "stand-in")
+  await writeFile(
+    executable,
+    `#!/bin/sh\nexec '${process.execPath}' '${join(HERE, "fixtures", "chatStandIn.cjs")}' claude "$@"\n`,
+  )
+  await chmod(executable, 0o755)
+  const server = connectServer(dataDir)
+  await server.client.settings.updateAgents.mutate({
+    executableOverrides: { "claude-code": executable },
+  })
+  server.close()
+  await page.getByTestId("project-item").filter({ hasText: "alpha" }).click()
+  await page.getByTestId("central-add-menu").click()
+  await page.getByTestId("central-add-agent").click()
+  const chooser = page.getByTestId("new-agent-dialog")
+  await chooser.getByLabel("Claude Code").locator("..").click()
+  await chooser.getByRole("button", { name: "Start agent" }).click()
+  await expect(page.locator('[data-testid="terminal"]:visible')).toContainText(
+    "Claude Code stand-in",
+    { timeout: 20000 },
+  )
+  await page.getByTestId("session-view-chat").click()
+  const decision = page.getByTestId("decision")
+  for (const method of ["number", "arrows", "mouse"]) {
+    const input = page.getByTestId("chat-input")
+    await input.fill("run tool")
+    await input.press("Enter")
+    await expect(page.getByTestId("chat-prompt-card")).toContainText("Allow Bash?")
+    await page.getByTestId("chat-state").click()
+    await page.keyboard.press("Tab")
+    await expect(decision).toContainText("Urgent review")
+    await expect(page.getByTestId("attention-inbox-tab")).toContainText("4", { timeout: 12000 })
+    await page.keyboard.press("Tab")
+    if ((await decision.textContent())?.includes("Write intro")) await page.keyboard.press("Tab")
+    await expect(decision).toContainText("touch build.log")
+    await expect(decision.getByRole("button").first()).toContainText("Yes")
+    await expect(decision.getByRole("button", { name: /Dismiss/ })).toBeVisible()
+    await expect(decision.getByRole("button", { name: /Snooze until tomorrow/ })).toBeVisible()
+    if (method === "number") await page.keyboard.press("1")
+    else if (method === "arrows") {
+      await page.keyboard.press("ArrowUp")
+      await page.keyboard.press("Enter")
+    } else await decision.getByRole("button").first().click()
+    await expect(decision).toContainText(/Write intro|Second review/)
+    await page.keyboard.press("Shift+Tab")
+    await expect(page.getByTestId("chat-assistant").last()).toHaveText(
+      method === "arrows" ? "Command not run" : "Command done",
+      { timeout: 10000 },
+    )
+  }
+})
+
+test("Decisions keeps the current item when an earlier project arrives on refresh", async () => {
+  const page = await app.firstWindow()
+  await page.keyboard.press("Tab")
+  const decision = page.getByTestId("decision")
+  await expect(decision).toContainText("Urgent review")
+  const path = join(dataDir, "aardvark")
+  await repo(path, ["# TODO", "- [~] New review #status/review"])
+  const server = connectServer(dataDir)
+  await server.client.projects.open.mutate({ path })
+  server.close()
+  await expect(page.getByTestId("attention-inbox-tab")).toContainText("4", { timeout: 12000 })
+  await expect(decision).toContainText("Urgent review")
+  await page.keyboard.press("Tab")
+  await expect(decision).toContainText("Write intro")
 })

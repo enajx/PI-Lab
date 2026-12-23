@@ -46,6 +46,7 @@ import { publicProcedure, router } from "../trpc"
 import { findSkill, notLinkedMessage } from "../workflows/planResearchSkill"
 import { runningProjectWorkflowTasks } from "../workflows/running"
 import { createWorkspace, workspaceWorkingDir } from "../workspaces"
+import { externalAgents } from "./externalAgents"
 import { launches, launchIdSchema } from "./launchIds"
 import { agentLaunchSetup, paperExtraDirs } from "./launchSetup"
 import { agentRestarts, type RestoredSession } from "./restart"
@@ -711,7 +712,10 @@ export const sessionsRouter = router({
   projectAgents: publicProcedure
     .input(z.object({ projectId: z.string().min(1) }))
     .output(z.array(projectAgentRowSchema))
-    .query(({ ctx, input }): ProjectAgentRow[] => listProjectAgents(ctx, input.projectId)),
+    .query(async ({ ctx, input }): Promise<ProjectAgentRow[]> => {
+      const external = await externalAgents(ctx, input.projectId)
+      return [...listProjectAgents(ctx, input.projectId), ...external]
+    }),
   /** The newest agent session of each TODO item that had one (see {@link listTaskSessions}). */
   taskSessions: publicProcedure
     .output(z.array(taskSessionSchema))

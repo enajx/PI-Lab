@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
 import { type AnalysisFormat, DEFAULT_EDITOR_SETTINGS, type EditorSettings } from "./editorSettings"
 
 export { DEFAULT_EDITOR_SETTINGS, type EditorSettings } from "./editorSettings"
@@ -1385,3 +1385,48 @@ export type NewAutomationPromptVersion = typeof automationPromptVersions.$inferI
 export type ProjectWorkflowRun = typeof projectWorkflowRuns.$inferSelect
 export type NewProjectWorkflowRun = typeof projectWorkflowRuns.$inferInsert
 export type DictationHistoryEntry = typeof dictationHistory.$inferSelect
+
+/** Agent turn completions survive a later turn starting between two checks. */
+export const routineTurns = sqliteTable(
+  "routine_turns",
+  {
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => agentSessions.sessionId, { onDelete: "cascade" }),
+    finishedAt: integer("finished_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.sessionId, t.finishedAt] })],
+)
+
+/** Jobs can outlive the agent or terminal that submitted them. */
+export const routineJobs = sqliteTable(
+  "routine_jobs",
+  {
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    jobKey: text("job_key").notNull(),
+    data: text("data").notNull(),
+    outcome: text("outcome"),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.jobKey] })],
+)
+
+/** Only routines configured in the trigger editor have a row. */
+export const routineTriggers = sqliteTable("routine_triggers", {
+  id: text("id")
+    .primaryKey()
+    .references(() => automations.id, { onDelete: "cascade" }),
+  config: text("config").notNull(),
+  state: text("state").notNull(),
+})
+export const routinePermissions = sqliteTable("routine_permissions", {
+  source: text("source").primaryKey(),
+  allowed: integer("allowed", { mode: "boolean" }).notNull(),
+})
+export const routineCollections = sqliteTable("routine_collections", {
+  projectId: text("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  keys: text("keys", { mode: "json" }).$type<string[]>().notNull(),
+})
