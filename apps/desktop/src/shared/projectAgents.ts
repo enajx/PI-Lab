@@ -4,12 +4,16 @@ import type { WaitingReason } from "../main/activity/types"
 /** What the Project Agents box shows for one row. */
 export type ProjectAgentStatus = "working" | "waiting" | "done" | "failed"
 
-/**
- * One row of a project's "Project Agents" box: a live agent started outside the
- * Project view, or one the server restarted after a restart, or a background
- * workflow run that is running.
- */
+/** Read-only discovery result. A running process alone tells us nothing about activity. */
+export type ExternalAgentRow = {
+  kind: "external"
+  pid: number
+  name: "Claude Code" | "Claude Desktop" | "Codex"
+  status: "busy" | "idle" | "running"
+}
+
 export type ProjectAgentRow =
+  | ExternalAgentRow
   | {
       kind: "agent"
       sessionId: string

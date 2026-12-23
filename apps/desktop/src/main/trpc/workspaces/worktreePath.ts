@@ -1,4 +1,5 @@
-import { join } from "node:path"
+import { existsSync } from "node:fs"
+import { dirname, join, relative } from "node:path"
 import { resolveDataDir } from "@pi-lab/local-db"
 import { slugify } from "@pi-lab/shared"
 
@@ -17,4 +18,18 @@ export function managedWorktreePath(projectId: string, branch: string, dataDir?:
   const root = dataDir ?? resolveDataDir()
   const slug = slugify(branch, { fallback: "workspace" })
   return join(root, "worktrees", projectId, slug)
+}
+
+/** Preserve the selected project folder inside a checkout of its enclosing repository. */
+export function projectDirectoryInWorktree(
+  projectPath: string,
+  worktreePath: string,
+): string | null {
+  let root = projectPath
+  while (!existsSync(join(root, ".git"))) {
+    const parent = dirname(root)
+    if (parent === root) return null
+    root = parent
+  }
+  return join(worktreePath, relative(root, projectPath))
 }

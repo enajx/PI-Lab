@@ -20,7 +20,6 @@ import {
   RotateCcw,
   Search,
   Waypoints,
-  X,
 } from "lucide-react"
 import { type KeyboardEvent, useMemo, useRef, useState } from "react"
 import { ATTENTION_KINDS, type AttentionKind } from "../../shared/attention"
@@ -47,10 +46,10 @@ import {
   projectScopeId,
   sortItems,
 } from "./attentionList"
+import { Decision } from "./Decision"
 import { SignalsPanel } from "./SignalsPanel"
+import { snooze, TriageButtons } from "./TriageButtons"
 import { type TriageAction, useAttentionItems } from "./useAttentionItems"
-
-const DAY_MS = 86_400_000
 
 /** English name and icon of each kind (translated where shown). */
 const KIND: Record<AttentionKind, { label: string; icon: LucideIcon; className: string }> = {
@@ -144,7 +143,7 @@ function itemDetail(item: MachineItem, t: (english: string) => string): string {
  * priority and words; group by project or kind; dismiss an item until it
  * changes or snooze it. Keys: j/k move, Enter opens, e dismisses, s snoozes a day.
  */
-export function AttentionView() {
+export function AttentionView({ decisions }: { decisions: boolean }) {
   const t = useTranslate()
   const trpc = useTRPC()
   const navigate = useNavigate()
@@ -155,7 +154,14 @@ export function AttentionView() {
   const [grouping, setGrouping] = useAttentionGrouping()
   const [kind, setKind] = useState("")
   const [search, setSearch] = useState("")
-  const [triaged, setTriaged] = useState(false)
+  const [showTriaged, setTriaged] = useState(false)
+  const triaged = !decisions && showTriaged
+  const [focused, setFocused] = useState<string | null>(null)
+  const [answered, setAnswered] = useState<string[]>([])
+  if (!decisions && (focused !== null || answered.length)) {
+    setFocused(null)
+    setAnswered([])
+  }
   const [selected, setSelected] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [signalsOpen, setSignalsOpen] = useState(false)
@@ -180,9 +186,24 @@ export function AttentionView() {
   }
   const shown = sortItems(filterItems(items, filter), format)
   const groups = groupItems(shown, grouping)
+  const pile = decisions
+    ? groups.flatMap((group) => group.items).filter((item) => !answered.includes(decisionId(item)))
+    : []
+  const position = Math.max(
+    0,
+    pile.findIndex((item) => rowId(item) === focused),
+  )
+  const current = pile[position]
+  // Keep the same question under the user's fingers when a refresh adds earlier items.
+  if (current && focused !== rowId(current)) setFocused(rowId(current))
   const inboxCount = filterItems(items, { ...filter, triaged: false }).length
   const triagedCount = filterItems(items, { ...filter, triaged: true }).length
   const selectedItem = shown.find((item) => rowId(item) === selected) ?? shown[0] ?? null
+
+  const showList = (dismissed: boolean) => {
+    setTriaged(dismissed)
+    if (decisions) void navigate({ to: "/attention", search: {} })
+  }
 
   const open = (item: MachineItem) => {
     const { link } = item
@@ -244,7 +265,7 @@ export function AttentionView() {
     else if (event.key === "e" && selectedItem) {
       act(selectedItem, triaged ? { action: "restore" } : { action: "dismiss" })
     } else if (event.key === "s" && selectedItem && !triaged) {
-      act(selectedItem, { action: "snooze", until: Date.now() + DAY_MS })
+      act(selectedItem, snooze(1))
     } else return
     event.preventDefault()
   }
@@ -262,14 +283,23 @@ export function AttentionView() {
         <Inbox aria-hidden className="size-4 text-muted-foreground" />
         <h1 className="font-semibold text-sm">{t("Action needed")}</h1>
         <div className="ml-4 flex rounded-md border border-border p-0.5 text-xs">
-          <ViewTab active={!triaged} onClick={() => setTriaged(false)} testId="attention-inbox-tab">
+          <ViewTab
+            active={!decisions && !triaged}
+            onClick={() => showList(false)}
+            testId="attention-inbox-tab"
+          >
             {t("Inbox")} <span className="text-muted-foreground">{inboxCount}</span>
           </ViewTab>
-          <ViewTab active={triaged} onClick={() => setTriaged(true)} testId="attention-triaged-tab">
+          <ViewTab active={triaged} onClick={() => showList(true)} testId="attention-triaged-tab">
             {t("Dismissed and snoozed")}{" "}
             <span className="text-muted-foreground">{triagedCount}</span>
           </ViewTab>
         </div>
+        {decisions && (
+          <span data-testid="decisions-mode" className="text-sm font-medium">
+            {t("Decisions")}
+          </span>
+        )}
         <Button
           variant={signalsOpen ? "secondary" : "ghost"}
           size="sm"
@@ -339,11 +369,27 @@ export function AttentionView() {
         ref={listRef}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: focusable for its keyboard shortcuts
         tabIndex={0}
-        onKeyDown={onKeyDown}
+        onKeyDown={decisions ? undefined : onKeyDown}
         data-testid="attention-list"
         className="min-h-0 flex-1 overflow-y-auto outline-none"
       >
-        {groups.length === 0 ? (
+        {decisions && current ? (
+          <Decision
+            key={decisionId(current)}
+            item={current}
+            title={itemTitle(current, t)}
+            detail={itemDetail(current, t)}
+            position={position + 1}
+            total={pile.length}
+            open={() => open(current)}
+            act={(change) => triage(current, change)}
+            advance={(completed) => {
+              if (completed) setAnswered((previous) => [...previous, decisionId(current)])
+              const next = pile[(position + 1) % pile.length]
+              if (next) setFocused(rowId(next))
+            }}
+          />
+        ) : decisions || groups.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground text-sm">
             <Inbox aria-hidden className="size-8 opacity-50" />
             {sources.some((source) => source.loading)
@@ -394,6 +440,11 @@ export function AttentionView() {
 /** A row's id across machines. */
 function rowId(item: MachineItem): string {
   return `${item.machineId ?? "local"}\u0000${item.key}`
+}
+
+/** A new question in the same agent session is a new decision. */
+function decisionId(item: MachineItem): string {
+  return JSON.stringify([rowId(item), item.fingerprint])
 }
 
 function ViewTab({
@@ -529,38 +580,7 @@ function ItemRow({
             <RotateCcw className="size-3.5" />
           </Button>
         ) : (
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid="attention-snooze-day"
-              title={t("Snooze until tomorrow (s)")}
-              aria-label={t("Snooze until tomorrow (s)")}
-              onClick={() => onAction({ action: "snooze", until: Date.now() + DAY_MS })}
-            >
-              <AlarmClock className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid="attention-snooze-week"
-              title={t("Snooze for a week")}
-              aria-label={t("Snooze for a week")}
-              onClick={() => onAction({ action: "snooze", until: Date.now() + 7 * DAY_MS })}
-            >
-              <span className="text-[10px]">7d</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid="attention-dismiss"
-              title={t("Dismiss until it changes (e)")}
-              aria-label={t("Dismiss until it changes (e)")}
-              onClick={() => onAction({ action: "dismiss" })}
-            >
-              <X className="size-3.5" />
-            </Button>
-          </>
+          <TriageButtons onAction={onAction} disabled={false} />
         )}
       </div>
     </div>
