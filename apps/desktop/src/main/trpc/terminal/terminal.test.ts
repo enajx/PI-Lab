@@ -105,6 +105,7 @@ beforeEach(async () => {
     activityStatus: { subscribe: () => () => {}, projectsChanged: () => {} },
     activityMonitor: {
       track: async () => {},
+      structuredState: () => {},
       trackTerminal: async () => {},
       reconcile: async () => {},
       liveAgentCount: () => 0,

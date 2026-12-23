@@ -8,6 +8,7 @@ import { currentBranch, isGitRepo, localBranches } from "../../git"
 import type { AppContext } from "../context"
 import { providersRouter } from "../providers"
 import { decideSessionKind } from "../sessions/sessions"
+import { structuredModes } from "../sessions/structuredLaunch"
 
 /** Use the agent's noninteractive list command when it has one. */
 async function cliModels(
@@ -79,14 +80,16 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
   })
   const dir = project.repoPath
   const gitAvailable = await isGitRepo(dir)
+  const appSettings = getSettingsOrDefaults(ctx.db)
   const kind = decideSessionKind(
-    getSettingsOrDefaults(ctx.db).worktreePerAgent,
+    appSettings.worktreePerAgent,
     ctx.activityMonitor.liveAgentCount(project.id),
   )
   const workspaceMode: "main" | "worktree" =
     gitAvailable && kind === "worktree" ? "worktree" : "main"
   return {
     gitAvailable,
+    structuredModes: appSettings.editor.structuredChat ? structuredModes[agent.id] : undefined,
     workspaceMode,
     model: defaults?.model ?? null,
     effort: defaults?.effort ?? null,

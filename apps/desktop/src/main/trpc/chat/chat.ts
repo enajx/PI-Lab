@@ -15,9 +15,12 @@ import {
   startSessionResultSchema,
 } from "../../../shared/clientApi"
 import type { ChatService } from "../../chat/chatService"
+import { commandSchema } from "../../chat/structured/commands"
+import type { Update } from "../../chat/structured/service"
 import type { AppContext } from "../context"
 import { launches, launchIdSchema } from "../sessions/launchIds"
 import { startChoices } from "../sessions/sessions"
+import { switchChatMode } from "../sessions/switchChat"
 import { publicProcedure, router } from "../trpc"
 import { chatCleanup } from "./chatCleanup"
 import { chatImport } from "./chatImport"
@@ -46,6 +49,15 @@ function chatOf(ctx: AppContext): ChatService {
     throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Chat views are not available." })
   }
   return ctx.chat
+}
+
+function structured(ctx: AppContext) {
+  if (!ctx.structured)
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "Structured chat is not available on this server.",
+    })
+  return ctx.structured
 }
 
 const target = z.object({
@@ -145,6 +157,21 @@ export const chatRouter = router({
       }),
     ),
 
+  switchMode: publicProcedure
+    .input(z.object({ sessionId: z.string().min(1) }))
+    .mutation(({ ctx, input }) => switchChatMode(ctx, input.sessionId)),
+  structuredView: publicProcedure
+    .input(
+      z.object({ sessionId: z.string().min(1), cursor: z.number().int().nonnegative().nullable() }),
+    )
+    .subscription(({ ctx, input }) =>
+      observable<Update>((emit) =>
+        structured(ctx).subscribe(input.sessionId, input.cursor, (update) => emit.next(update)),
+      ),
+    ),
+  structuredCommand: publicProcedure
+    .input(z.object({ sessionId: z.string().min(1), command: commandSchema }))
+    .mutation(({ ctx, input }) => structured(ctx).command(input.sessionId, input.command)),
   /** The session's chat view, sent again on every change. */
   view: publicProcedure
     .input(z.object({ sessionId: z.string().min(1) }))

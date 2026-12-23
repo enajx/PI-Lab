@@ -399,3 +399,20 @@ test("only explicit resume uses a known conversation on Codex and agy", () => {
     expect(buildLaunchArgv(agent, {})).not.toContain(flag)
   }
 })
+
+test("switching chat resumes the exact conversation with each native CLI", () => {
+  for (const [id, argv] of [
+    ["codex", ["resume", "thread"]],
+    ["gemini", ["--conversation", "thread"]],
+    ["claude-code", ["--resume", "thread"]],
+  ] as const) {
+    const agent = getAgent(id)
+    if (!agent) throw Error("Missing agent")
+    expect(
+      buildLaunchArgv(agent, {
+        permissionMode: "default",
+        conversation: { id: "thread", resume: true },
+      }),
+    ).toEqual([agent.command, ...argv])
+  }
+})

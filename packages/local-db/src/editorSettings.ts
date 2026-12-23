@@ -117,6 +117,8 @@ export interface EditorSettings {
   agentChatSearchEnabled: boolean
   /** Which projects on this machine an agent may search. */
   agentChatSearchScope: "project" | "all"
+  /** New chats use the provider protocol on agents that support it. */
+  structuredChat: boolean
   /** LaTeX compiler used for every project; "auto" uses system LaTeX when found, else bundled Tectonic. */
   latexProvider: LatexProvider
   /**
@@ -276,6 +278,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   chatCleanupPeriod: "month",
   agentChatSearchEnabled: false,
   agentChatSearchScope: "project",
+  structuredChat: false,
   latexProvider: "auto",
   latexOutputDir: "build",
   showHiddenFiles: true,

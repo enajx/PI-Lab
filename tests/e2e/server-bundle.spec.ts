@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { startHeadlessServer } from "./fixtures/headlessServer"
 import { expect, test } from "./fixtures/playwright"
-import { connectServer } from "./fixtures/serverClient"
+import { connectServer, readServerDiscovery } from "./fixtures/serverClient"
 import { stopServerIn } from "./fixtures/stopServer"
 
 /**
@@ -67,25 +67,26 @@ async function processTree(pid: number): Promise<string[]> {
   return rows.filter((row) => tree.has(row.pid)).map((row) => row.command)
 }
 
-test("the unpacked server bundle runs the server with its own Node, no Electron", async () => {
-  test.setTimeout(600_000)
-  const { stdout } = await execFileAsync(process.execPath, [SCRIPT, VERSION], {
+/** Install a release tarball outside the checkout, with the shipped runtime. */
+async function unpack(version: string): Promise<string> {
+  const { stdout } = await execFileAsync(process.execPath, [SCRIPT, version], {
     maxBuffer: 16 * 1024 * 1024,
   })
   const tarball = stdout.trim().split("\n").at(-1) ?? ""
-  expect(tarball).toMatch(new RegExp(`pi-lab-server-${VERSION}-darwin-${process.arch}\\.tar\\.gz$`))
+  expect(tarball).toMatch(new RegExp(`pi-lab-server-${version}-darwin-${process.arch}\\.tar\\.gz$`))
   const sum = createHash("sha256").update(readFileSync(tarball)).digest("hex")
   expect((await readFile(`${tarball}.sha256`, "utf8")).split(/\s+/)[0]).toBe(sum)
 
-  const unpackDir = join(rootDir, "unpacked")
+  const unpackDir = join(rootDir, version)
   await mkdir(unpackDir)
   await execFileAsync("/usr/bin/tar", ["-xzf", tarball, "-C", unpackDir])
-  const bundleDir = join(unpackDir, `pi-lab-server-${VERSION}-darwin-${process.arch}`)
-  const launcher = join(bundleDir, "bin", "pi-lab-server")
-  const spawnHelper = join(bundleDir, "app", "node_modules", "node-pty", "build", "Release")
-  expect(statSync(join(spawnHelper, "spawn-helper")).mode & 0o111).toBe(0o111)
+  const bundleDir = join(unpackDir, `pi-lab-server-${version}-darwin-${process.arch}`)
+  return bundleDir
+}
 
-  const env = {
+/** Isolate the released server and its agent CLIs from local data and credentials. */
+function environment() {
+  return {
     PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
     HOME: rootDir,
     CLAUDE_CONFIG_DIR: join(rootDir, "claude"),
@@ -96,6 +97,16 @@ test("the unpacked server bundle runs the server with its own Node, no Electron"
     PI_LAB_TEST_MODE: "1",
     PI_LAB_DATA_DIR: dataDir,
   }
+}
+
+test("the unpacked server bundle runs the server with its own Node, no Electron", async () => {
+  test.setTimeout(600_000)
+  const bundleDir = await unpack(VERSION)
+  const launcher = join(bundleDir, "bin", "pi-lab-server")
+  const spawnHelper = join(bundleDir, "app", "node_modules", "node-pty", "build", "Release")
+  expect(statSync(join(spawnHelper, "spawn-helper")).mode & 0o111).toBe(0o111)
+
+  const env = environment()
   server = await startHeadlessServer(launcher, ["serve"], env, dataDir)
   expect(statSync(join(dataDir, "chats.db")).mode & 0o777).toBe(0o600)
   const client = connectServer(dataDir)
@@ -155,4 +166,115 @@ test("the unpacked server bundle runs the server with its own Node, no Electron"
   const device = JSON.parse(enrolled.stdout) as { machineId: string; token: string }
   expect(device.machineId).toBe(hello.machineId)
   client.close()
+})
+
+/** Same source packaged with two versions. Exercise SIGTERM and replacement without a network updater. */
+test("replacing the headless server bundle resumes a pending ACP request and its queue once", async () => {
+  test.setTimeout(600_000)
+  const nextVersion = "0.0.1-bundle-test"
+  const first = await unpack(VERSION)
+  const second = await unpack(nextVersion)
+  const env = environment()
+  const executable = join(rootDir, "agy")
+  const log = join(rootDir, "sent")
+  const gate = join(rootDir, "continue")
+  await writeFile(
+    executable,
+    `#!/bin/sh\nexec '${process.execPath}' '${join(HERE, "fixtures", "structuredStandIn.cjs")}' '${log}' '${gate}' "$@"\n`,
+    { mode: 0o700 },
+  )
+  server = await startHeadlessServer(join(first, "bin", "pi-lab-server"), ["serve"], env, dataDir)
+  const original = connectServer(dataDir)
+  const { client } = original
+  let sessionId: string
+  let request: string | undefined
+  let cursor: number | null = null
+  try {
+    expect((await client.server.hello.query()).version).toBe(VERSION)
+    const path = join(rootDir, "project")
+    await mkdir(path)
+    const project = await client.projects.open.mutate({ path })
+    await client.settings.updateAgents.mutate({ executableOverrides: { gemini: executable } })
+    await client.settings.updateEditor.mutate({ structuredChat: true })
+    sessionId = (
+      await client.sessions.start.mutate({
+        projectId: project.id,
+        agentId: "gemini",
+        origin: "project",
+      })
+    ).sessionId
+    await client.chat.structuredCommand.mutate({
+      sessionId,
+      command: { type: "configure", controls: { mode: "plan" } },
+    })
+    let reading = false
+    const observation = client.chat.structuredView.subscribe(
+      { sessionId, cursor: null },
+      {
+        onData: (update) => {
+          if (
+            update.page.items.some((item) =>
+              item.events.some((event) => event.type === "assistant" && event.text === "Reading"),
+            )
+          )
+            reading = true
+          request = update.prompts[0]?.id
+          cursor = update.page.cursor
+        },
+      },
+    )
+    await client.chat.structuredCommand.mutate({
+      sessionId,
+      command: { type: "send", delivery: "queue", message: { id: "one", text: "First" } },
+    })
+    await expect.poll(() => reading).toBe(true)
+    await writeFile(gate, "continue")
+    await expect.poll(() => request).toBeTruthy()
+    await client.chat.structuredCommand.mutate({
+      sessionId,
+      command: { type: "send", delivery: "queue", message: { id: "two", text: "Second" } },
+    })
+    observation.unsubscribe()
+    expect(await readFile(log, "utf8")).toBe("First\n")
+  } finally {
+    original.close()
+  }
+  server.kill("SIGTERM")
+  await expect.poll(() => server?.exitCode, { timeout: 15000 }).toBe(0)
+  expect(readServerDiscovery(dataDir)).toBeNull()
+  server = await startHeadlessServer(join(second, "bin", "pi-lab-server"), ["serve"], env, dataDir)
+  const replacement = connectServer(dataDir)
+  try {
+    expect((await replacement.client.server.hello.query()).version).toBe(nextVersion)
+    let fresh: string | undefined
+    const replies: string[] = []
+    const sub = replacement.client.chat.structuredView.subscribe(
+      { sessionId, cursor },
+      {
+        onData: (update) => {
+          if (update.interrupted[0]?.id === request && update.queued[0]?.id === "two")
+            fresh = update.prompts[0]?.id
+          for (const item of update.page.items)
+            for (const event of item.events)
+              if (event.type === "assistant") replies.push(event.text)
+        },
+      },
+    )
+    await expect.poll(() => fresh).toBeTruthy()
+    if (!fresh || !request) throw Error("Missing permission request")
+    expect(fresh).not.toBe(request)
+    const answer = (id: string) =>
+      replacement.client.chat.structuredCommand.mutate({
+        sessionId,
+        command: { type: "answer", id, answer: { choice: "once" } },
+      })
+    await expect(answer(request)).rejects.toThrow(/no longer open/i)
+    await answer(fresh)
+    await expect.poll(() => replies).toEqual(["Allowed", "Queued reply"])
+    expect(await readFile(log, "utf8")).toBe("First\nResume\nSecond\n")
+    sub.unsubscribe()
+    await replacement.client.terminal.kill.mutate({ sessionId })
+  } finally {
+    replacement.close()
+  }
 })

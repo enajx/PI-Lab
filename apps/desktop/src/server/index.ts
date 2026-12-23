@@ -61,10 +61,9 @@ async function main(): Promise<void> {
     void server
       .close()
       .catch((error: unknown) => console.error("[pi-lab server] close failed:", error))
-      .finally(() => {
-        runtime.dispose()
-        process.exit(code)
-      })
+      .then(() => runtime.dispose())
+      .catch((error: unknown) => console.error("[pi-lab server] dispose failed:", error))
+      .finally(() => process.exit(code))
   }
 
   const serverId = newServerId()

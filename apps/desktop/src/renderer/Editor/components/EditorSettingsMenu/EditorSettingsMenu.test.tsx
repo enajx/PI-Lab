@@ -34,6 +34,7 @@ const SETTINGS: EditorSettings = {
   agentChatSearchScope: "project",
   limitChatToolOutput: false,
   chatCleanupPeriod: "month",
+  structuredChat: false,
   latexProvider: "bundled",
   latexOutputDir: "build",
   showHiddenFiles: true,

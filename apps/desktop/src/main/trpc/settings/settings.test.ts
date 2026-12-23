@@ -73,6 +73,7 @@ describe("settings.get", () => {
       chatCleanupPeriod: "month",
       agentChatSearchEnabled: false,
       agentChatSearchScope: "project",
+      structuredChat: false,
       latexProvider: "auto",
       latexOutputDir: "build",
       showHiddenFiles: true,
@@ -260,6 +261,7 @@ describe("settings.updateEditor", () => {
       chatCleanupPeriod: "month",
       agentChatSearchEnabled: false,
       agentChatSearchScope: "project",
+      structuredChat: false,
       latexProvider: "auto",
       latexOutputDir: "build",
       showHiddenFiles: true,
@@ -380,6 +382,7 @@ describe("settings.updateEditor", () => {
       chatCleanupPeriod: "month",
       agentChatSearchEnabled: false,
       agentChatSearchScope: "project",
+      structuredChat: false,
       latexProvider: "auto",
       latexOutputDir: "build",
       showHiddenFiles: true,
@@ -501,6 +504,27 @@ describe("settings.updateEditor", () => {
     expect((await api.get()).editor.saveAgentChats).toBe(false)
   })
 
+  it("uses terminal-based chat by default and persists the structured chat choice", async () => {
+    const api = harness.caller.settings
+    expect((await api.get()).editor.structuredChat).toBe(false)
+    await api.updateEditor({ structuredChat: true })
+    await api.updateEditor({ chatPromptStyle: "bar" })
+    expect((await api.get()).editor.structuredChat).toBe(true)
+  })
+  it("blocks enabling structured chat when saving is off", async () => {
+    await expect(
+      harness.caller.settings.updateEditor({ structuredChat: true, saveAgentChats: false }),
+    ).rejects.toThrow(/saving/i)
+    const editor = { ...DEFAULT_EDITOR_SETTINGS, saveAgentChats: false }
+    harness.db
+      .insert(settings)
+      .values({ id: 1, editor, updatedAt: 1 })
+      .onConflictDoUpdate({ target: settings.id, set: { editor } })
+      .run()
+    await expect(harness.caller.settings.updateEditor({ structuredChat: true })).rejects.toThrow(
+      /saving/i,
+    )
+  })
   it("keeps where chat views show prompts on the server, cards by default", async () => {
     expect((await harness.caller.settings.get()).editor.chatPromptStyle).toBe("cards")
     await harness.caller.settings.updateEditor({ chatPromptStyle: "bar" })

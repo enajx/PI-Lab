@@ -398,6 +398,7 @@ export const SERVER_CAPABILITIES = [
   "chat-links",
   "chat-cleanup",
   "chat-import",
+  "structured-chat",
 ] as const
 
 /**

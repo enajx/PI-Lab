@@ -80,7 +80,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server?.close()
-  runtime?.dispose()
+  await runtime?.dispose()
   await daemonServer?.close()
   rmSync(dataDir, { recursive: true, force: true })
 })
@@ -120,6 +120,7 @@ test("a client with the local token gets the hello and project data over loopbac
     "chat-links",
     "chat-cleanup",
     "chat-import",
+    "structured-chat",
   ])
   expect(await client.projects.list.query()).toEqual([])
   close()
@@ -847,4 +848,147 @@ test("an interrupted upload leaves the old file intact; calls stay responsive du
   )
   expect(readFileSync(join(dir, "notes.txt"), "utf8")).toBe("old notes\n")
   close()
+})
+
+test("a connected client starts a structured agent, reconnects after a reply and closes without a PTY", async ({
+  onTestFinished,
+}) => {
+  const { writeFileSync, mkdirSync } = await import("node:fs")
+  const executable = join(dataDir, "stand-in")
+  writeFileSync(
+    executable,
+    `#!/usr/bin/env node
+ if(process.argv[2]!=="acp"||process.stdin.isTTY)process.exit(1)
+ const send=data=>console.log(JSON.stringify({jsonrpc:"2.0",...data}))
+ require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+ const {method,id,params}=JSON.parse(line)
+ const reply=result=>send({id,result})
+ if(method==="initialize")reply({protocolVersion:1,agentCapabilities:{sessionCapabilities:{resume:{}}}})
+ else if(method==="session/new")reply({sessionId:"example"})
+ else if(method==="session/prompt"){
+ send({method:"session/update",params:{sessionId:"example",update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"reply"}}}})
+ reply({stopReason:"end_turn"})
+ }else throw Error(method)
+ })`,
+    { mode: 0o700 },
+  )
+  const one = connect(token)
+  onTestFinished(() => one.close())
+  const cwd = join(dataDir, "example")
+  mkdirSync(cwd)
+  const project = await one.client.projects.open.mutate({ path: cwd })
+  await one.client.settings.updateAgents.mutate({ executableOverrides: { gemini: executable } })
+  await one.client.settings.updateEditor.mutate({ structuredChat: true })
+  const { sessionId } = await one.client.sessions.start.mutate({
+    projectId: project.id,
+    agentId: "gemini",
+    origin: "project",
+  })
+  expect(sessionId).toMatch(/^structured:/)
+  const pages: number[] = []
+  const first = one.client.chat.structuredView.subscribe(
+    { sessionId, cursor: null },
+    { onData: (update) => pages.push(update.page.cursor) },
+  )
+  await expect.poll(() => pages.length).toBeGreaterThan(0)
+  first.unsubscribe()
+  one.close()
+  const two = connect(token)
+  onTestFinished(() => two.close())
+  const command = {
+    type: "send",
+    message: { id: "retry", text: "hello" },
+    delivery: "queue",
+  } as const
+  await two.client.chat.structuredCommand.mutate({ sessionId, command })
+  await two.client.chat.structuredCommand.mutate({ sessionId, command })
+  const items = new Map<string, string>()
+  const sub = two.client.chat.structuredView.subscribe(
+    { sessionId, cursor: pages[0] ?? null },
+    {
+      onData: (update) => {
+        for (const item of update.page.items)
+          for (const event of item.events)
+            if (event.type === "user" || event.type === "assistant") items.set(item.id, event.text)
+      },
+    },
+  )
+  await expect.poll(() => [...items.values()]).toEqual(["hello", "reply"])
+  sub.unsubscribe()
+  const chats = await two.client.chat.search.query({ projectId: project.id, query: "hello" })
+  const chat = chats[0]
+  if (!chat) throw Error("No saved structured chat")
+  expect((await two.client.server.quitWork.query()).agents).toBeGreaterThan(0)
+  await expect(two.client.chat.deleteSaved.mutate({ chatId: chat.chatId })).rejects.toThrow(
+    /running/,
+  )
+  await two.client.terminal.kill.mutate({ sessionId })
+  await two.client.settings.updateEditor.mutate({ structuredChat: false })
+  await two.client.projects.remove.mutate({ id: project.id })
+})
+
+/** A lost acknowledgement must leave the chat available to inspect, including on first launch. */
+test("uncertain first delivery opens the structured chat for review without launching twice", async ({
+  onTestFinished,
+}) => {
+  const { writeFileSync, mkdirSync } = await import("node:fs")
+  const executable = join(dataDir, "lost-ack")
+  writeFileSync(
+    executable,
+    `#!/usr/bin/env node
+ require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+  const {method,id}=JSON.parse(line)
+  const reply=result=>console.log(JSON.stringify({id,result}))
+  if(method==="initialize")reply({})
+  else if(method==="initialized")return
+  else if(method==="account/read")reply({account:{type:"chatgpt"}})
+  else if(method==="thread/start")reply({thread:{id:"lost-ack"},model:"model",modelProvider:"openai"})
+  else if(method==="model/list")reply({data:[]})
+  else if(method==="thread/goal/get")reply({goal:null})
+  else if(method==="turn/start")process.exit(1)
+  else throw Error(method)
+ })`,
+    { mode: 0o700 },
+  )
+  const { client, close } = connect(token)
+  onTestFinished(() => close())
+  const path = join(dataDir, "lost-ack-project")
+  mkdirSync(path)
+  const project = await client.projects.open.mutate({ path })
+  await client.settings.updateAgents.mutate({ executableOverrides: { codex: executable } })
+  await client.settings.updateEditor.mutate({ structuredChat: true })
+  const input = {
+    projectId: project.id,
+    agentId: "codex",
+    origin: "project",
+    prompt: "hello",
+    launchId: "11111111-1111-4111-8111-111111111111",
+  } as const
+  const { sessionId } = await client.sessions.start.mutate(input)
+  expect((await client.sessions.start.mutate(input)).sessionId).toBe(sessionId)
+  const state: string[] = []
+  const sub = client.chat.structuredView.subscribe(
+    { sessionId, cursor: null },
+    {
+      onData: (update) => {
+        if (update.uncertain) state.push(update.uncertain)
+      },
+    },
+  )
+  await expect.poll(() => state.length).toBeGreaterThan(0)
+  sub.unsubscribe()
+  // A provider exit is not a user stop. Keep the row eligible for restart recovery.
+  const context = runtime.createAppContext()
+  const { agentSessions } = await import("@pi-lab/local-db")
+  const { eq } = await import("drizzle-orm")
+  const saved = context.db
+    .select()
+    .from(agentSessions)
+    .where(eq(agentSessions.sessionId, sessionId))
+    .get()
+  expect(saved?.endReason).toBeNull()
+  expect(await context.sessionState(sessionId)).toBe("unknown")
+  await client.terminal.kill.mutate({ sessionId })
+  await client.settings.updateEditor.mutate({ structuredChat: false })
+  await client.projects.remove.mutate({ id: project.id })
 })
