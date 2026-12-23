@@ -103,3 +103,22 @@ describe("agent and dashboard shortcuts", () => {
     window.localStorage.clear()
   })
 })
+
+test("Decisions reserves Tab for entry and keeps the answer and return keys available", () => {
+  const rebound = (id: string) => (id === "next-decision" ? "n" : defaults(id))
+  expect(findShortcutConflict("open-settings", "Tab", rebound)?.label).toBe("Open Decisions mode")
+  expect(findShortcutConflict("next-decision", "Tab", rebound)).toBeNull()
+  for (const key of [
+    "1",
+    "9",
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "Enter",
+    "Shift+Tab",
+  ]) {
+    expect(findShortcutConflict("next-decision", key, rebound)).not.toBeNull()
+  }
+  expect(findShortcutConflict("next-decision", "Alt+ArrowRight", rebound)).toBeNull()
+})

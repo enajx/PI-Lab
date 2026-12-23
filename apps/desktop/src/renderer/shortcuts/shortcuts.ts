@@ -89,6 +89,20 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
     editable: true,
   },
   {
+    id: "next-decision",
+    label: "Next decision",
+    description: "Move to the next item in Decisions mode",
+    defaultBinding: "Tab",
+    editable: true,
+  },
+  {
+    id: "leave-decisions",
+    label: "Leave Decisions mode",
+    description: "Return to the previous project or page",
+    defaultBinding: "Shift+Tab",
+    editable: false,
+  },
+  {
     id: "next-waiting-agent",
     label: "Next waiting agent",
     description: "Go to the next agent waiting for your input, in any project",
@@ -236,7 +250,17 @@ export function findShortcutConflict(
   shortcutId: string,
   binding: string,
   bindingFor: (id: string) => string,
-): ShortcutDef | null {
+): Pick<ShortcutDef, "id" | "label"> | null {
+  // Entry stays on Tab even after Next decision is rebound.
+  if (binding === "Tab" && shortcutId !== "next-decision") {
+    return { id: "open-decisions", label: "Open Decisions mode" }
+  }
+  if (
+    shortcutId === "next-decision" &&
+    /^(?:[1-9]|Enter|Arrow(?:Up|Down|Left|Right))$/u.test(binding)
+  ) {
+    return { id: "answer-decision", label: "Answer a decision" }
+  }
   return (
     SHORTCUTS.find(
       (shortcut) =>
