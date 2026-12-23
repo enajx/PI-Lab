@@ -51,6 +51,15 @@ export async function dispatchAutomation(
 ): Promise<AutomationRun | null> {
   const { automation, scheduledFor } = args
 
+  const run = claimAutomationRun(ctx, automation, scheduledFor)
+  return run ? launchRoutineAgent(ctx, automation, run, "policy") : null
+}
+
+export function claimAutomationRun(
+  ctx: AppContext,
+  automation: Automation,
+  scheduledFor: number,
+): AutomationRun | null {
   // Claim the occurrence: insert a pending run, no-op on conflict (overlap guard).
   const claimed = ctx.db
     .insert(automationRuns)
@@ -61,9 +70,16 @@ export async function dispatchAutomation(
     .returning()
     .all()
 
-  const run = claimed[0]
-  if (!run) return null // Already claimed by a concurrent fire.
+  return claimed[0] ?? null
+}
 
+/** After claiming a run, start its agent with the chosen workspace policy. */
+export async function launchRoutineAgent(
+  ctx: AppContext,
+  automation: Automation,
+  run: AutomationRun,
+  workspaceMode: "main" | "policy" | "worktree",
+): Promise<AutomationRun> {
   if (automation.executionMode === "noninteractive") {
     return dispatchNonInteractiveAutomation(ctx, automation, run)
   }
@@ -75,6 +91,7 @@ export async function dispatchAutomation(
       prompt: automation.prompt,
       name: automation.name,
       workflowRunId: run.id,
+      workspaceMode,
       origin: "routine",
     })
     // The activity monitor records the pending-to-running transition during
@@ -82,22 +99,31 @@ export async function dispatchAutomation(
     const updated = ctx.db.select().from(automationRuns).where(eq(automationRuns.id, run.id)).get()
     return updated ?? run
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to launch session"
-    const updated = ctx.db
-      .update(automationRuns)
-      .set({ state: "failed", error: message, completedAt: Date.now() })
-      .where(eq(automationRuns.id, run.id))
-      .returning()
-      .get()
-    const failed = updated ?? run
-    ctx.notificationService.notify({
-      eventType: "workflowFailure",
-      title: nativeText("Routine failed"),
-      body: message,
-      target: { type: "workflow", workflowId: automation.id, runId: run.id },
-    })
-    return failed
+    return failAutomationRun(ctx, automation, run, error)
   }
+}
+
+export function failAutomationRun(
+  ctx: AppContext,
+  automation: Automation,
+  run: AutomationRun,
+  error: unknown,
+): AutomationRun {
+  const message = error instanceof Error ? error.message : "Failed to run routine"
+  const updated = ctx.db
+    .update(automationRuns)
+    .set({ state: "failed", error: message, completedAt: Date.now() })
+    .where(eq(automationRuns.id, run.id))
+    .returning()
+    .get()
+  const failed = updated ?? run
+  ctx.notificationService.notify({
+    eventType: "workflowFailure",
+    title: nativeText("Routine failed"),
+    body: message,
+    target: { type: "workflow", workflowId: automation.id, runId: run.id },
+  })
+  return failed
 }
 
 async function dispatchNonInteractiveAutomation(
