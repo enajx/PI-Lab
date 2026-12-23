@@ -1,10 +1,13 @@
 import { Button } from "@pi-lab/ui"
 import { useQueryClient } from "@tanstack/react-query"
 import { X } from "lucide-react"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react"
 import { useTranslate } from "../../i18n/language"
-import { Terminal } from "../../Terminal/Terminal"
 import { useTRPC, useTRPCClient } from "../../trpc/react"
+
+const Terminal = lazy(async () => ({
+  default: (await import("../../Terminal/Terminal")).Terminal,
+}))
 
 /** The agents PI Lab can sign in to and install (the setup wizard's agents). */
 export type SetupAgentId = "claude-code" | "codex" | "gemini" | "opencode"
@@ -240,14 +243,16 @@ function AgentRunDialog({
         <div className="min-h-0 flex-1 p-3">
           {run.sessionId ? (
             <div className="h-full overflow-hidden rounded-md border border-border">
-              <Terminal
-                key={run.sessionId}
-                sessionId={run.sessionId}
-                inputKind="terminal"
-                visible
-                takesPaneSize
-                onExit={() => onCheck(run)}
-              />
+              <Suspense fallback={<p>{t("Loading terminal…")}</p>}>
+                <Terminal
+                  key={run.sessionId}
+                  sessionId={run.sessionId}
+                  inputKind="terminal"
+                  visible
+                  takesPaneSize
+                  onExit={() => onCheck(run)}
+                />
+              </Suspense>
             </div>
           ) : null}
         </div>

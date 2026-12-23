@@ -128,6 +128,36 @@ describe("Sidebar", () => {
     expect(screen.queryByTestId("add-project-folder")).toBeNull()
   })
 
+  test.each([
+    "/tmp/chosen",
+    "",
+  ])("late defaults preserve the edited template location %j", async (path) => {
+    let finish!: () => void
+    const loading = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    renderSidebar({
+      "template.list": async () => {
+        await loading
+        return [{ name: "TODO.md", relPath: "TODO.md", kind: "file" }]
+      },
+      "settings.get": () => ({
+        projectTemplate: {
+          initializationMarkdownFiles: ["TODO.md"],
+          defaultTemplateParentPath: "/tmp/default",
+        },
+      }),
+    })
+    fireEvent.click(await screen.findByTestId("add-project"))
+    fireEvent.click(screen.getByTestId("add-project-template"))
+    const location = screen.getByTestId<HTMLInputElement>("add-project-template-location")
+    fireEvent.change(location, { target: { value: "/tmp/chosen" } })
+    if (!path) fireEvent.change(location, { target: { value: "" } })
+    finish()
+    await screen.findByText("TODO.md")
+    expect(location.value).toBe(path)
+  })
+
   test("the template item collects a name, location, and selected Markdown files", async () => {
     let templateInput: unknown
     renderSidebar({

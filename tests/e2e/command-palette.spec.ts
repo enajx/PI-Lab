@@ -175,6 +175,7 @@ test("New file chooses a project and path, then opens the created file in that p
   const sameProjectDialog = window.getByTestId("new-file-dialog")
   await expect(sameProjectDialog).toHaveCount(0)
   await expect(window.getByTestId("central-tab").filter({ hasText: "untitled.md" })).toBeVisible()
+  await expect(window.getByTestId("editor-buffer").locator(".cm-content:visible")).toBeFocused()
   await window.keyboard.press("ControlOrMeta+s")
   await expect(sameProjectDialog).toBeVisible()
   await expect(sameProjectDialog.getByLabel("Project")).toHaveValue(/.+/)

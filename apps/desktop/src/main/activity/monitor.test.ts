@@ -7,6 +7,7 @@ import {
   automations,
   type PiLabDatabase,
   projects,
+  routineTurns,
   runMigrations,
   workspaces,
 } from "@pi-lab/local-db"
@@ -496,9 +497,13 @@ describe("ActivityMonitor agent completion notifications", () => {
     fixture.time.setNowStep(1)
     fixture.time.advance(WAITING_CONFIRMATION_MS)
     fixture.time.setNowStep(0)
-    expect(fixture.writeCount() - beforeOutput).toBe(3)
+    // SQLite counts both the session update and the routine_turn_complete trigger insert.
+    expect(
+      fixture.db.select({ sessionId: routineTurns.sessionId }).from(routineTurns).all(),
+    ).toEqual([{ sessionId: "active-1" }])
+    expect(fixture.writeCount() - beforeOutput).toBe(4)
     fixture.time.advance(1_000)
-    expect(fixture.writeCount() - beforeOutput).toBe(3)
+    expect(fixture.writeCount() - beforeOutput).toBe(4)
     expect(
       fixture.db
         .select({ state: agentSessions.state, turnArmed: agentSessions.turnArmed })

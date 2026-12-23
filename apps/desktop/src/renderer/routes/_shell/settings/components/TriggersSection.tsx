@@ -2,12 +2,14 @@ import { Button, Input } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { sources } from "../../../../../shared/triggers"
+import { useTranslate } from "../../../../i18n/language"
 import { sourceLabels } from "../../../../triggerLabels"
 import { useTRPC } from "../../../../trpc/react"
 import { SettingsSection, ToggleField } from "./SettingsControls"
 
 /** Each permission belongs to this server and applies across projects. */
 export function TriggersSection() {
+  const t = useTranslate()
   const trpc = useTRPC()
   const client = useQueryClient()
   const settings = useQuery(trpc.automations.triggerSettings.queryOptions())
@@ -47,7 +49,7 @@ export function TriggersSection() {
           {projectId && settings.data ? (
             <>
               <label>
-                Project
+                {t("Project")}
                 <select
                   className="ml-3 rounded border bg-background p-1"
                   value={projectId}
@@ -68,7 +70,7 @@ export function TriggersSection() {
               />
             </>
           ) : (
-            projects.data?.length === 0 && "Open a project first."
+            projects.data?.length === 0 && t("Open a project first.")
           )}
         </div>
       </SettingsSection>
@@ -86,6 +88,7 @@ function Collections({
   linked: string[]
   refresh: () => Promise<void>
 }) {
+  const t = useTranslate()
   const trpc = useTRPC()
   const [value, setValue] = useState(linked.join(", "))
   const [trail, setTrail] = useState<string[]>([])
@@ -100,12 +103,12 @@ function Collections({
   return (
     <>
       <label htmlFor="collection-keys" className="flex flex-col gap-1">
-        Collection keys, separated by commas
+        {t("Collection keys, separated by commas")}
         <Input
           id="collection-keys"
           data-testid="project-collections"
           value={value}
-          placeholder="ABCD1234, EFGH5678"
+          placeholder={t("ABCD1234, EFGH5678")}
           onChange={(e) => setValue(e.target.value)}
         />
       </label>
@@ -113,7 +116,7 @@ function Collections({
         <div className="max-h-52 overflow-y-auto">
           {trail.length > 0 && (
             <Button size="sm" variant="ghost" onClick={() => setTrail(trail.slice(0, -1))}>
-              Back
+              {t("Back")}
             </Button>
           )}
           {list.data?.ok
@@ -135,7 +138,7 @@ function Collections({
                     {c.name} · {c.key}
                   </label>
                   <Button size="sm" variant="ghost" onClick={() => setTrail([...trail, c.key])}>
-                    Subcollections
+                    {t("Subcollections")}
                   </Button>
                 </div>
               ))
@@ -157,7 +160,7 @@ function Collections({
         disabled={save.isPending || keys.join(",") === linked.join(",")}
         onClick={() => save.mutate({ projectId, collections: keys })}
       >
-        Save collections
+        {t("Save collections")}
       </Button>
     </>
   )
