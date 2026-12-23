@@ -196,6 +196,7 @@ export type ChatWorkStep = z.infer<typeof chatWorkStepSchema>
  * answers). Times are epoch milliseconds.
  */
 export const chatItemSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("compact"), id: z.string(), at: z.number(), text: z.string() }),
   z.strictObject({ kind: z.literal("user"), id: z.string(), text: z.string(), at: z.number() }),
   z.strictObject({
     kind: z.literal("assistant"),

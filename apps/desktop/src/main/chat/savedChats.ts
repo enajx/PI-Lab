@@ -76,7 +76,7 @@ export function searchStoredChats(
 }
 
 interface StoredItem {
-  kind: "user" | "assistant" | "thinking" | "tool-call"
+  kind: "user" | "assistant" | "thinking" | "tool-call" | "usage" | "compact"
   id: string
   at: number
   text: string | null
@@ -96,6 +96,7 @@ export function storedItems(db: Database.Database, chatId: string): IterableIter
 /** Share the complete saved text, one item at a time, with the file and agent search. */
 export function* storedLines(db: Database.Database, chatId: string): IterableIterator<string> {
   for (const row of storedItems(db, chatId)) {
+    if (row.kind === "usage") continue
     const body =
       row.kind === "tool-call"
         ? [
@@ -111,10 +112,15 @@ export function* storedLines(db: Database.Database, chatId: string): IterableIte
 
 /** Reuse the live view's grouping and short display of results. The database keeps the full text. */
 export function savedItems(db: Database.Database, chatId: string): ChatItem[] {
-  const builder = new ChatBuilder()
+  let builder = new ChatBuilder()
+  const items: ChatItem[] = []
   for (const row of storedItems(db, chatId)) {
     const { id, kind, at } = row
-    if (kind === "tool-call") {
+    if (kind === "usage") continue
+    if (kind === "compact") {
+      items.push(...builder.items([]), { kind, id, at, text: "Context compacted" })
+      builder = new ChatBuilder()
+    } else if (kind === "tool-call") {
       const input: unknown = row.input ? JSON.parse(gunzipSync(row.input).toString()) : null
       builder.add([{ type: "tool-call", id, at, name: row.name ?? "tool", input }])
       if (row.result)
@@ -131,7 +137,7 @@ export function savedItems(db: Database.Database, chatId: string): ChatItem[] {
       builder.add([{ type: kind, id, at, text: row.text ?? "" }])
     }
   }
-  return builder.items([])
+  return [...items, ...builder.items([])]
 }
 
 /** A fresh session gets the conversation text, without tool output or private reasoning. */

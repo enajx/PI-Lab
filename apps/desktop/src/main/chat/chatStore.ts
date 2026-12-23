@@ -37,18 +37,18 @@ function toolResult(text: string, limit: number | null): Buffer {
   return gzipSync(data.subarray(0, end))
 }
 
-function compress(event: TranscriptEvent, limit: number | null): Buffer | null {
+type SavedEvent =
+  | TranscriptEvent
+  | { type: "compact" | "usage"; id: string; at: number; details: string }
+
+function compress(event: SavedEvent, limit: number | null): Buffer | null {
   if (event.type === "tool-call") return gzipSync(JSON.stringify(event.input ?? null))
   if (event.type === "tool-result") return toolResult(event.text, limit)
   return null
 }
 
 /** Save one batch atomically. A result amends its call, even across batches. */
-export function saveEvents(
-  db: Database.Database,
-  origin: ChatOrigin,
-  events: TranscriptEvent[],
-): void {
+export function saveEvents(db: Database.Database, origin: ChatOrigin, events: SavedEvent[]): void {
   const items = events.filter((event) => event.type !== "turn-end")
   const first = items[0]
   if (!first) return
@@ -90,7 +90,7 @@ export function saveEvents(
       ON CONFLICT(agent_id,conversation_id) DO UPDATE SET
         title=CASE WHEN chats.title='' THEN excluded.title ELSE chats.title END,
         working_dir=coalesce(chats.working_dir,excluded.working_dir),
-        transcript_path=excluded.transcript_path, task_id=coalesce(chats.task_id,excluded.task_id)
+        transcript_path=coalesce(nullif(excluded.transcript_path,''),chats.transcript_path), task_id=coalesce(chats.task_id,excluded.task_id)
       RETURNING id,tool_limit_bytes AS toolLimitBytes`)
       .get({
         ...origin,
@@ -117,10 +117,10 @@ export function saveEvents(
       "SELECT position,size,length(tool_input) AS input,length(tool_result) AS result FROM chat_items WHERE chat_id=? AND id=?",
     )
     const insert = db.prepare(`INSERT INTO chat_items
-      (chat_id,id,position,kind,at,text,tool_name,tool_input,tool_result,failed,size)
-      VALUES (@chatId,@id,@position,@kind,@at,@text,@name,@input,@result,@failed,@size)
+      (chat_id,id,position,kind,at,text,tool_name,tool_input,tool_result,failed,details,size)
+      VALUES (@chatId,@id,@position,@kind,@at,@text,@name,@input,@result,@failed,@details,@size)
       ON CONFLICT(chat_id,id) DO UPDATE SET
-      text=excluded.text,tool_name=coalesce(excluded.tool_name,tool_name),
+      text=excluded.text,details=excluded.details,tool_name=coalesce(excluded.tool_name,tool_name),
       tool_input=coalesce(excluded.tool_input,tool_input),
       tool_result=coalesce(excluded.tool_result,tool_result),
       failed=CASE WHEN excluded.tool_result IS NULL THEN failed ELSE excluded.failed END,
@@ -144,9 +144,10 @@ export function saveEvents(
         prepared && limit === toolLimitBytes ? prepared[index] : compress(item, toolLimitBytes)
       const input = item.type === "tool-call" ? data : null
       const result = item.type === "tool-result" ? data : null
-      const text = item.type === "tool-result" || item.type === "tool-call" ? null : item.text
+      const text = "text" in item && item.type !== "tool-result" ? item.text : null
+      const details = "details" in item ? item.details : null
       const size =
-        Buffer.byteLength(text ?? "") +
+        Buffer.byteLength(text ?? details ?? "") +
         (input?.length ?? old?.input ?? 0) +
         (result?.length ?? old?.result ?? 0)
       insert.run({
@@ -156,6 +157,7 @@ export function saveEvents(
         kind,
         at: item.at,
         text,
+        details,
         name: item.type === "tool-call" ? item.name : null,
         input,
         result,
