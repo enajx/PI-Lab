@@ -48,7 +48,10 @@ export function store(ctx: AppContext): Database.Database {
 }
 
 /** A project's chats become accessible again when the same folder is added back. */
-export function lookup(ctx: AppContext, chatId: string) {
+export function lookup(
+  ctx: AppContext,
+  chatId: string,
+): { db: Database.Database; chat: StoredChat; projectId: string; projectName: string } {
   const db = store(ctx)
   const chat = storedChat(db, chatId)
   // An empty path means no project matched the import. Removed projects keep their path.
