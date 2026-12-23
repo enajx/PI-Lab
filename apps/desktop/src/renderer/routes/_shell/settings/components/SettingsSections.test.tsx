@@ -1223,3 +1223,25 @@ describe("Settings sections", () => {
     )
   })
 })
+
+import { TriggersSection } from "./TriggersSection"
+
+test("changes one permission and links several Zotero collections to a project", async () => {
+  const allow = vi.fn(() => ({ ok: true })),
+    save = vi.fn(() => ({ ok: true }))
+  renderSection(<TriggersSection />, {
+    "projects.list": () => [{ id: "p", name: "Paper" }],
+    "automations.triggerSettings": () => ({ permissions: {}, collections: {} }),
+    "automations.setPermission": allow,
+    "automations.setCollections": save,
+  })
+  fireEvent.click(await screen.findByTestId("permission-zotero"))
+  await waitFor(() => expect(allow).toHaveBeenCalledWith({ source: "zotero", allowed: true }))
+  fireEvent.change(await screen.findByTestId("project-collections"), {
+    target: { value: "ABCD0001, ABCD0002" },
+  })
+  fireEvent.click(screen.getByTestId("save-collections"))
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith({ projectId: "p", collections: ["ABCD0001", "ABCD0002"] }),
+  )
+})

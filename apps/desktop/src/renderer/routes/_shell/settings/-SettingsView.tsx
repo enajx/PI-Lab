@@ -33,6 +33,7 @@ import {
   TerminalSection,
 } from "./components/SettingsSections"
 import { TasksSection } from "./components/TasksSection"
+import { TriggersSection } from "./components/TriggersSection"
 
 /**
  * Settings (plan "Settings panel, project-view rework"). A local-only preferences
@@ -123,6 +124,12 @@ const SECTIONS = [
     label: "Terminal",
     description: "Choose how typed characters show on slow connections.",
     render: () => <TerminalSection />,
+  },
+  {
+    id: "triggers",
+    label: "Triggers",
+    description: "Choose which sources can start routines.",
+    render: () => <TriggersSection />,
   },
   {
     id: "notifications",

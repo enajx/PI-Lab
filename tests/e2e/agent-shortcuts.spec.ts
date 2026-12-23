@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -345,4 +345,90 @@ test("an Analysis agent shows in the Project Agents box and opens back in Analys
   await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
   await expect(focusedAgent).toBeVisible()
   await expect(window.getByTestId("project-view")).toHaveCount(0)
+})
+
+test("Project Agents lists external PTY stand-ins once and drops them on exit", async () => {
+  test.skip(process.platform !== "darwin" && process.platform !== "linux", "Unix PTYs")
+  test.setTimeout(60_000)
+  const pty = createRequire(join(DESKTOP_DIR, "package.json"))(
+    "node-pty",
+  ) as typeof import("node-pty")
+  const cwd = join(dataDir, "repo")
+  const sessions = join(dataDir, "claude-config", "sessions")
+  await mkdir(sessions, { recursive: true })
+  // Use real process names and terminals without invoking a model or reading user sessions.
+  const claude = join(dataDir, "claude")
+  const codex = join(dataDir, "codex")
+  for (const path of [claude, codex]) {
+    await copyFile("/bin/sleep", path)
+    if (process.platform === "darwin") await execFileAsync("codesign", ["-fs", "-", path])
+  }
+  const server = connectServer(dataDir)
+  const terminals: ReturnType<typeof pty.spawn>[] = []
+  const exits: Promise<void>[] = []
+  function start(path: string): number {
+    const terminal = pty.spawn(path, ["90"], { cwd })
+    terminals.push(terminal)
+    exits.push(
+      new Promise<void>((resolve) => {
+        terminal.onExit(() => resolve())
+      }),
+    )
+    return terminal.pid
+  }
+  const window = await app.firstWindow()
+  // Keep the one-second refresh active when another app covers the test window.
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.setBackgroundThrottling(false)
+  })
+  const external = window.locator('[data-testid="project-agent-row"][data-origin="external"]')
+  try {
+    const managed = join(dataDir, "managed")
+    await writeFile(managed, `#!/bin/sh\nexec '${codex}' 90\n`, { mode: 0o755 })
+    await server.client.settings.updateAgents.mutate({ executableOverrides: { codex: managed } })
+    const [project] = await server.client.projects.list.query()
+    if (!project) throw new Error("Missing fixture project")
+    await server.client.sessions.start.mutate({
+      projectId: project.id,
+      agentId: "codex",
+      origin: "analysis",
+      workspaceMode: "main",
+    })
+    start(codex)
+    for (const [entrypoint, status] of [
+      ["cli", "busy"],
+      ["claude-desktop", "idle"],
+    ]) {
+      const pid = start(claude)
+      await writeFile(
+        join(sessions, `${pid}.json`),
+        JSON.stringify({
+          pid,
+          sessionId: String(pid),
+          cwd,
+          kind: "interactive",
+          entrypoint,
+          status,
+        }),
+      )
+    }
+    await openProject(window)
+    await expect(
+      window.locator('[data-testid="project-agent-row"][data-origin="analysis"]'),
+    ).toContainText("Codex")
+    await expect(external).toHaveCount(3, { timeout: 12_000 })
+    await expect(external.filter({ hasText: "Claude Code" })).toContainText("busy")
+    await expect(external.filter({ hasText: "Claude Desktop" })).toContainText("idle")
+    await expect(external.filter({ hasText: "Codex" })).toContainText("running")
+    await expect(external.getByRole("button")).toHaveCount(0)
+  } finally {
+    for (const terminal of terminals) terminal.kill("SIGTERM")
+    await Promise.all(exits)
+    server.close()
+  }
+  // The Claude files remain on disk, and the managed Codex is still alive.
+  await expect(external).toHaveCount(0, { timeout: 12_000 })
+  await expect(
+    window.locator('[data-testid="project-agent-row"][data-origin="analysis"]'),
+  ).toContainText("Codex")
 })

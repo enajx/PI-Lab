@@ -136,3 +136,46 @@ describe("CreateAutomationForm", () => {
     })
   })
 })
+
+test("configures an event and action on the same page, without an agent", async () => {
+  const { onSubmit } = renderForm(validPreview)
+  const change = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  fireEvent.change(screen.getByTestId("automation-name-input"), { target: { value: "New data" } })
+  change("Trigger", "file")
+  expect(screen.queryByTestId("schedule-builder")).toBeNull()
+  change("Folder", "data")
+  change("File pattern", "*.json")
+  change("Action", "notification")
+  expect(screen.queryByTestId("automation-agent")).toBeNull()
+  change("Check every (minutes)", "10")
+  change("Notification", "New {{title}}")
+  fireEvent.click(screen.getByTestId("create-automation-submit"))
+  await waitFor(() =>
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: "New {{title}}",
+        trigger: expect.objectContaining({
+          source: "file",
+          action: "notification",
+          watch: "data",
+          pattern: "*.json",
+          intervalMinutes: 10,
+        }),
+      }),
+    ),
+  )
+})
+
+test("offers skills from the selected project on a time trigger", async () => {
+  renderForm({
+    ...validPreview,
+    "science.skills.list": () => ({
+      skills: [{ name: "Summarize", path: "/example/SKILL.md" }],
+      roots: [],
+    }),
+  })
+  fireEvent.change(screen.getByLabelText("Action"), { target: { value: "skill" } })
+  expect(await screen.findByRole("option", { name: /Summarize/ })).toBeTruthy()
+  expect(screen.getByTestId("schedule-builder")).toBeTruthy()
+})

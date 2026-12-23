@@ -24,7 +24,7 @@ export function AutomationsEmptyState({ canCreate, onCreate }: AutomationsEmptyS
       <p className="font-medium text-foreground text-sm">{t("No routines yet")}</p>
       <p className="max-w-sm text-muted-foreground text-xs leading-relaxed">
         {t(
-          "Routines run an agent on a project on a schedule — nightly checks, recurring sweeps, or a looping research task.",
+          "Choose what starts a routine and what it does. For example, create a task when a paper is added to Zotero.",
         )}
       </p>
       {canCreate ? (
