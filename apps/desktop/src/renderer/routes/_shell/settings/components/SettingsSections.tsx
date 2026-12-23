@@ -90,6 +90,7 @@ import {
   useShortcutBindings,
 } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
+import { RequiresCapability } from "../../../../trpc/serverCapabilities"
 import { useProjectCardButtons } from "../../../../trpc/useProjectCardButtons"
 import { requestUpdateCheck } from "../../../../updates/UpdateFeedback"
 import { ProjectSetupWizard } from "../../components/ProjectSetupWizard"
@@ -103,7 +104,7 @@ import { PALETTES } from "../../science/components/ScienceAnalysis/components/Me
 import { LibrarySourceChooser } from "../../science/components/ScienceLibrary/components/LibrarySourceChooser"
 import { AlphaTestingResets } from "./AlphaTestingResets"
 import { AppThemeGallery } from "./AppThemeGallery"
-import { ChatSettings } from "./ChatSettings"
+import { ChatMode, ChatSettings } from "./ChatSettings"
 import {
   FieldLabel,
   SelectField,
@@ -2243,7 +2244,8 @@ export function TerminalSection() {
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const settingsQuery = useQuery(trpc.settings.get.queryOptions())
-  const chatPrompts = settingsQuery.data?.editor.chatPromptStyle ?? "cards"
+  const editor = settingsQuery.data?.editor
+  const chatPrompts = editor?.chatPromptStyle ?? "cards"
   const updateEditor = useMutation(
     trpc.settings.updateEditor.mutationOptions({
       onSuccess: () =>
@@ -2279,6 +2281,9 @@ export function TerminalSection() {
           <option value="off">{t("Off")}</option>
         </select>
       </div>
+      <RequiresCapability capability="structured-chat">
+        <ChatMode />
+      </RequiresCapability>
       <div className="flex items-center justify-between gap-4 px-4 py-3">
         <div className="flex min-w-0 flex-col">
           <label htmlFor="settings-chat-prompts" className="text-foreground text-sm">

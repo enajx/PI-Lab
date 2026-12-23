@@ -82,6 +82,9 @@ function MachineChatSettings({ name }: { name: string }) {
   return (
     <>
       <div data-testid="settings-chat-copy" className="divide-y divide-border">
+        <RequiresCapability capability="structured-chat">
+          <ChatMode warn />
+        </RequiresCapability>
         <ToggleField
           testId="settings-save-agent-chats"
           label="Save a local copy of agent chats"
@@ -255,5 +258,64 @@ function Storage({
         </div>
       )}
     </div>
+  )
+}
+
+/** Set the launch preference for the selected server without changing existing sessions. */
+export function ChatMode({ warn }: { warn?: boolean }) {
+  const t = useTranslate()
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
+  const editor = useQuery(trpc.settings.get.queryOptions()).data?.editor
+  const savingOff = editor?.saveAgentChats === false
+  const updateEditor = useMutation(
+    trpc.settings.updateEditor.mutationOptions({
+      onSuccess: () =>
+        void queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
+    }),
+  )
+  return (
+    <>
+      <div className="flex items-center justify-between gap-4 px-4 py-3">
+        <div className="flex min-w-0 flex-col">
+          <label htmlFor="settings-chat-mode" className="text-foreground text-sm">
+            {t("New chats")}
+          </label>
+          <span id="settings-chat-mode-info" className="text-muted-foreground text-xs">
+            {savingOff
+              ? t("Turn on chat saving in Agents & worktrees to use structured chat.")
+              : t("Structured chat runs Codex, Claude Code or Antigravity without a terminal.")}
+          </span>
+          {updateEditor.error && (
+            <span role="alert" className="text-destructive text-xs">
+              {updateEditor.error.message}
+            </span>
+          )}
+        </div>
+        <select
+          id="settings-chat-mode"
+          data-testid="settings-chat-mode"
+          aria-describedby="settings-chat-mode-info"
+          disabled={!editor || updateEditor.isPending}
+          value={editor?.structuredChat ? "structured" : "terminal"}
+          onChange={(event) =>
+            updateEditor.mutate({ structuredChat: event.target.value === "structured" })
+          }
+          className="rounded-md border border-border bg-background px-2 py-1 text-foreground text-sm outline-none"
+        >
+          <option value="terminal">{t("Terminal-based chat")}</option>
+          <option value="structured" disabled={savingOff}>
+            {t("Structured chat")}
+          </option>
+        </select>
+      </div>
+      {warn && editor?.saveAgentChats === true && (
+        <p role="note" className="px-4 py-2 text-sm">
+          {t(
+            "Turning off chat saving blocks new structured chats. Open structured chats keep saving until you close them.",
+          )}
+        </p>
+      )}
+    </>
   )
 }

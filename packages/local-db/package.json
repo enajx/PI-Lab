@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./editor-settings": "./src/editorSettings.ts",
+    "./chat-command-line": "./src/chatCommandLine.ts",
     "./paths": "./src/paths.ts"
   },
   "scripts": {

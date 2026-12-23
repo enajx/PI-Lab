@@ -16,6 +16,7 @@ import {
   ProjectViewSection,
   SectionsSection,
   ShortcutsSection,
+  TerminalSection,
 } from "./SettingsSections"
 
 /**
@@ -51,6 +52,47 @@ vi.mock("../../../../Terminal/Terminal", () => ({
 }))
 
 describe("Settings sections", () => {
+  test("Terminal hides structured chat settings on old servers", async () => {
+    renderSection(<TerminalSection />, {
+      "server.hello": () => ({ capabilities: ["chat-view"] }),
+      "settings.get": () => ({ editor: { chatPromptStyle: "bar" } }),
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId<HTMLSelectElement>("settings-chat-prompts").value).toBe("bar"),
+    )
+    expect(screen.queryByTestId("settings-chat-mode")).toBeNull()
+  })
+
+  test("Terminal lets users choose structured chat or terminal-based chat for new chats", async () => {
+    let editor = { structuredChat: false }
+    renderSection(<TerminalSection />, {
+      "server.hello": () => ({ capabilities: ["structured-chat"] }),
+      "settings.get": () => ({ editor }),
+      "settings.updateEditor": (input) => {
+        editor = { ...editor, ...(input as typeof editor) }
+        return editor
+      },
+    })
+    const mode = await screen.findByLabelText<HTMLSelectElement>("New chats")
+    await waitFor(() => expect(mode.disabled).toBe(false))
+    expect(mode.value).toBe("terminal")
+    fireEvent.change(mode, { target: { value: "structured" } })
+    await waitFor(() => expect(mode.value).toBe("structured"))
+    fireEvent.change(mode, { target: { value: "terminal" } })
+    await waitFor(() => expect(mode.value).toBe("terminal"))
+  })
+  test("Terminal explains why structured chat is unavailable when saving is off", async () => {
+    renderSection(<TerminalSection />, {
+      "server.hello": () => ({ capabilities: ["structured-chat"] }),
+      "settings.get": () => ({ editor: { saveAgentChats: false } }),
+    })
+    expect(
+      await screen.findByText("Turn on chat saving in Agents & worktrees to use structured chat."),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole<HTMLOptionElement>("option", { name: "Structured chat" }).disabled,
+    ).toBe(true)
+  })
   test("Dashboard shows the default card buttons and saves a changed list", async () => {
     const saved: unknown[] = []
     renderSection(<DashboardSection />, {
@@ -1063,6 +1105,20 @@ describe("Settings sections", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("true")
     fireEvent.click(toggle)
     await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"))
+  })
+
+  test("Agents warns before disabling saving for structured chats", async () => {
+    renderSection(<AgentsSection />, {
+      "agents.list": () => [],
+      "server.hello": () => ({ capabilities: ["structured-chat"] }),
+      "settings.get": () => ({ editor: { saveAgentChats: true, structuredChat: false } }),
+    })
+    expect(await screen.findByTestId("settings-chat-mode")).toBeTruthy()
+    expect(
+      await screen.findByText(
+        "Turning off chat saving blocks new structured chats. Open structured chats keep saving until you close them.",
+      ),
+    ).toBeTruthy()
   })
 
   test("Agents section persists config storage and executable overrides", async () => {

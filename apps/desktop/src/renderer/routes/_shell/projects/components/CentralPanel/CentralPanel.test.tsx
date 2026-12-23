@@ -463,6 +463,37 @@ describe("CentralPanel — panel", () => {
     expect(rememberedAgentId).toBe("codex")
   })
 
+  test("structured picker hides unsupported terminal options on the selected server", async () => {
+    rememberedAgentId = "codex"
+    renderPanel(
+      baseHandlers("main.py", {
+        "agents.list": () => [
+          { id: "codex", label: "Codex", available: true, executable: "/usr/bin/codex" },
+        ],
+        "agents.startOptions": () => ({
+          models: [],
+          branches: ["main"],
+          currentBranch: "main",
+          gitAvailable: true,
+          workspaceMode: "main",
+          model: null,
+          effort: "high",
+          structuredModes: ["default"],
+        }),
+      }),
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("central-new-agent").hasAttribute("disabled")).toBe(false),
+    )
+    fireEvent.click(screen.getByTestId("central-new-agent"))
+    await screen.findByTestId("start-branch")
+    fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "default" } })
+    expect(screen.queryByTestId("start-effort")).toBeNull()
+    for (const name of ["never", "danger-full-access", "approve-for-me"])
+      expect(screen.queryByRole("option", { name })).toBeNull()
+    expect(screen.getByRole("option", { name: "read-only" })).toBeTruthy()
+  })
+
   test("robot preselects the remembered harness while plus Agent reopens the chooser", async () => {
     rememberedAgentId = "claude-code"
     renderPanel(
@@ -2555,4 +2586,146 @@ describe("chat search", () => {
     expect(search.mock.calls.at(-1)?.[0]).toMatchObject({ offset: 50, query: "Query" })
     expect(search.mock.calls.at(-1)?.[0]).not.toHaveProperty("projectId")
   })
+})
+
+const switchHandlers: FakeHandlers = {
+  "chat.structuredView": () => ({
+    page: { items: [], cursor: 0, reset: true },
+    agentId: "codex",
+    working: false,
+    closed: false,
+    queued: [],
+    controls: { type: "controls", current: {} },
+    goal: null,
+    prompts: [],
+    interrupted: [],
+    error: null,
+    uncertain: null,
+  }),
+  "settings.get": () => ({
+    agents: { defaultAgentId: "claude-code" },
+    editor: DEFAULT_SETTINGS,
+  }),
+}
+
+test("explicit agent mode switch preserves the pane, reports busy turns, and closes the replacement", async () => {
+  const switches: string[] = []
+  const killed: string[] = []
+  renderPanel(
+    baseHandlers("main.py", {
+      "server.hello": () => ({ capabilities: ["structured-chat", "chat-view"] }),
+      ...switchHandlers,
+      "chat.switchMode": async (input) => {
+        switches.push((input as { sessionId: string }).sessionId)
+        if (switches.length === 1) throw new Error("Switch when the agent is idle.")
+        return { sessionId: switches.length === 2 ? "structured:replacement" : "resumed-terminal" }
+      },
+
+      "terminal.kill": (input) => {
+        killed.push((input as { sessionId: string }).sessionId)
+        return { ok: true }
+      },
+    }),
+    DEFAULT_SETTINGS,
+    () => {},
+    { kind: "agent", sessionId: "original", label: "Test agent", wsKind: "branch" },
+  )
+  const switchToChat = await screen.findByRole("button", { name: "Switch to structured chat" })
+  expect(screen.getByTestId("session-view-chat")).toBeTruthy()
+  expect(switches).toEqual([])
+  fireEvent.click(switchToChat)
+  expect(await screen.findByText("Switch when the agent is idle.")).toBeTruthy()
+  expect(screen.getByTestId("terminal").getAttribute("data-session-id")).toBe("original")
+  fireEvent.click(switchToChat)
+  await screen.findByTestId("chat-input")
+  expect(screen.queryByTestId("terminal")).toBeNull()
+  expect(screen.getAllByTestId("central-tab")).toHaveLength(1)
+  expect(screen.getByTestId("central-tab").textContent).toContain("Test agent")
+  expect(screen.getByTestId("session-restore-outcome").getAttribute("data-outcome")).toBe("resumed")
+  fireEvent.click(screen.getByRole("button", { name: "Switch to terminal mode" }))
+  expect((await screen.findByTestId("terminal")).getAttribute("data-session-id")).toBe(
+    "resumed-terminal",
+  )
+  expect(switches).toEqual(["original", "original", "structured:replacement"])
+  expect(killed).toEqual([])
+  expect(pressCmdW()).toBe(true)
+  fireEvent.click(
+    within(await screen.findByTestId("close-session-prompt")).getByRole("button", {
+      name: "Stop agent",
+    }),
+  )
+  await waitFor(() => expect(killed).toEqual(["resumed-terminal"]))
+})
+
+test("explicit agent mode switch restores a task pane without launch settings through its server mapping", async () => {
+  const restored = vi.fn(() => ({
+    outcome: "resumed",
+    sessionId: "resumed-terminal",
+    kind: "branch",
+  }))
+  renderPanel(
+    baseHandlers("main.py", {
+      "server.hello": () => ({ capabilities: ["agent-resume", "structured-chat"] }),
+      "sessions.restored": restored,
+      ...switchHandlers,
+    }),
+    DEFAULT_SETTINGS,
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    {
+      buffers: [],
+      activeRelPath: null,
+      sessions: [
+        {
+          id: "pane-1",
+          kind: "agent",
+          sessionId: "structured:original",
+          label: "Task agent",
+          wsKind: "branch",
+        },
+      ],
+      active: { type: "session", id: "pane-1" },
+      belowEditorRun: null,
+    },
+  )
+  expect((await screen.findByTestId("terminal")).getAttribute("data-session-id")).toBe(
+    "resumed-terminal",
+  )
+  expect(restored).toHaveBeenCalledWith({ sessionId: "structured:original" })
+  expect(launchedAgents).toEqual([])
+})
+
+test("explicit agent mode switch closes an unclaimed replacement if the pane closes mid-switch", async () => {
+  const killed: string[] = []
+  let finish!: (value: { sessionId: string }) => void
+  const result = new Promise<{ sessionId: string }>((resolve) => {
+    finish = resolve
+  })
+  renderPanel(
+    baseHandlers("main.py", {
+      ...switchHandlers,
+      "server.hello": () => ({ capabilities: ["structured-chat"] }),
+      "chat.switchMode": () => result,
+      "terminal.kill": (input) => {
+        killed.push((input as { sessionId: string }).sessionId)
+        return { ok: true }
+      },
+    }),
+    DEFAULT_SETTINGS,
+    () => {},
+    { kind: "agent", sessionId: "original", label: "Test agent", wsKind: "branch" },
+  )
+  fireEvent.click(await screen.findByText("Switch to structured chat"))
+  expect(pressCmdW()).toBe(true)
+  fireEvent.click(
+    within(await screen.findByTestId("close-session-prompt")).getByRole("button", {
+      name: "Stop agent",
+    }),
+  )
+  await screen.findByTestId("central-launcher")
+  finish({ sessionId: "structured:replacement" })
+  await waitFor(() => expect(killed).toContain("structured:replacement"))
+  expect(screen.queryByTestId("central-session")).toBeNull()
 })

@@ -454,6 +454,12 @@ export function CentralPanel({
                 visible={visible}
                 onContinueWith={continueWith}
                 onOpen={controller.openSavedChat}
+                onSwitchMode={
+                  session.launch?.type === "agent" &&
+                  !["codex", "claude-code", "gemini"].includes(session.launch.agentId)
+                    ? undefined
+                    : () => controller.switchSessionMode(session.sessionId)
+                }
                 actions={<ShowInTasksButton sessionId={session.sessionId} />}
               />
             ) : (

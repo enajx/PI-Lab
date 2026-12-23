@@ -1,0 +1,192 @@
+import { execFile, spawn } from "node:child_process"
+import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
+import {
+  type ElectronApplication,
+  _electron as electron,
+  expect,
+  test,
+} from "./fixtures/playwright"
+import { connectServer, processAlive, readServerDiscovery } from "./fixtures/serverClient"
+
+const here = dirname(fileURLToPath(import.meta.url))
+const desktop = join(here, "..", "..", "apps", "desktop")
+const electronPath = createRequire(join(desktop, "package.json"))("electron") as string
+// biome-ignore lint/suspicious/noUndeclaredEnvVars: Optional packaged Alpha verification.
+const packagedBinary = process.env.PI_LAB_PACKAGED_BINARY
+const script = join(here, "fixtures", "structuredStandIn.cjs")
+
+/** Hidden Electron, the real server and chat database, and a local ACP stand-in over pipes. */
+for (const restart of [false, true])
+  test(
+    restart
+      ? "Structured chat recovers an unanswered request and queue after server crash"
+      : "Structured chat streams and queues through agy ACP without a PTY",
+    async () => {
+      test.skip(process.platform === "win32", "The stand-in uses a POSIX executable")
+      test.setTimeout(120_000)
+      const root = await realpath(await mkdtemp(join(tmpdir(), "pi-lab-sc-")))
+      const dataDir = join(root, "data")
+      await mkdir(dataDir)
+      const repo = join(root, "repo")
+      const standIn = join(root, "agy")
+      const log = join(dataDir, "messages")
+      const gate = join(dataDir, "continue")
+      let replacement: ReturnType<typeof spawn> | undefined
+      let app: ElectronApplication | null = null
+      let server: ReturnType<typeof connectServer> | undefined
+      try {
+        await promisify(execFile)("git", ["init", "-b", "main", repo])
+        await writeFile(join(repo, "notes.md"), "# Notes\n")
+        await writeFile(
+          standIn,
+          `#!/bin/sh\nexec '${process.execPath}' '${script}' '${log}' '${gate}' "$@"\n`,
+          { mode: 0o755 },
+        )
+        app = await electron.launch({
+          executablePath: packagedBinary ?? electronPath,
+          args: packagedBinary ? [] : [join(desktop, "out", "main", "index.js")],
+          env: {
+            ...process.env,
+            PI_LAB_TEST_MODE: "1",
+            PI_LAB_TEST_HIDE_WINDOWS: "1",
+            PI_LAB_DATA_DIR: dataDir,
+            PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
+            PI_LAB_TEST_OPEN_PROJECT: repo,
+            GEMINI_HOME: join(dataDir, "gemini"),
+            CODEX_HOME: join(dataDir, "codex"),
+            CLAUDE_CONFIG_DIR: join(dataDir, "claude"),
+          },
+        })
+        const window = await app.firstWindow()
+        await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30000 })
+        server = connectServer(dataDir)
+        const { client } = server
+        await client.settings.updateAgents.mutate({ executableOverrides: { gemini: standIn } })
+        await window.getByTestId("nav-settings").click()
+        await window.getByTestId("settings-nav-terminal").click()
+        const mode = window.getByTestId("settings-chat-mode")
+        await expect(mode).toHaveValue("terminal")
+        await mode.selectOption("structured")
+        await expect
+          .poll(async () => (await client.settings.get.query()).editor.structuredChat)
+          .toBe(true)
+        await window.getByTestId("settings-back").click()
+        await window.getByTestId("project-item").click()
+        await window.getByTestId("central-add-menu").click()
+        await window.getByTestId("central-add-agent").click()
+        const chooser = window.getByTestId("new-agent-dialog")
+        await chooser.getByLabel("Gemini").locator("..").click()
+        await chooser.getByRole("button", { name: "Start agent" }).click()
+        const chat = window.getByTestId("chat-view")
+        await expect(chat).toBeVisible({ timeout: 20000 })
+        await expect(window.getByTestId("terminal")).toHaveCount(0)
+        expect(await client.terminal.list.query()).toHaveLength(0)
+        const selector = chat.getByRole("combobox", { name: "Mode", exact: true })
+        await selector.selectOption("plan")
+        await expect(selector).toHaveValue("plan")
+        const input = chat.getByTestId("chat-input")
+        await input.fill("First")
+        await input.press("Enter")
+        const replies = chat.getByTestId("chat-assistant")
+        await expect(replies).toHaveText(["Reading"])
+        await writeFile(gate, "resume")
+        await expect(replies).toHaveText(["Reading notes"])
+        const card = chat.getByTestId("chat-prompt-card")
+        await expect(card).toContainText("Read notes?")
+        await input.fill("Second")
+        await chat.getByRole("button", { name: "Queue", exact: true }).click()
+        await expect(chat.getByRole("list", { name: "Queued messages" })).toHaveText("Second")
+        expect(await readFile(log, "utf8")).toBe("First\n")
+        if (restart) {
+          server.close()
+          const before = readServerDiscovery(dataDir)
+          if (!before) throw new Error("no server.json")
+
+          // A crash, then a restart as launchd would do it (same environment, new port).
+          process.kill(before.pid, "SIGKILL")
+          await expect.poll(() => processAlive(before.pid), { timeout: 10_000 }).toBe(false)
+          const serverEntry = join(desktop, "out", "main", "server.js")
+          replacement = spawn(electronPath, [serverEntry], {
+            detached: false,
+            stdio: ["ignore", "ignore", "inherit"],
+            env: {
+              ...process.env,
+              ELECTRON_RUN_AS_NODE: "1",
+              PI_LAB_TEST_MODE: "1",
+              PI_LAB_CHANNEL: "alpha",
+              PI_LAB_DATA_DIR: dataDir,
+              PI_LAB_PROFILE_DIR: dataDir,
+              PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
+              PI_LAB_PACKAGED: "0",
+              PI_LAB_RESOURCES_DIR: join(desktop, "resources"),
+              PI_LAB_BUILD: createHash("sha256")
+                .update(readFileSync(serverEntry))
+                .digest("hex")
+                .slice(0, 16),
+              PI_LAB_VERSION: "0.0.0",
+              PI_LAB_SERVER_PORT: "0",
+            },
+          })
+
+          await expect
+            .poll(() => readServerDiscovery(dataDir)?.pid, { timeout: 15000 })
+            .toBe(replacement.pid)
+          server = connectServer(dataDir)
+          await expect(chat).toContainText("PI Lab restarted before you answered", {
+            timeout: 20000,
+          })
+          await expect(card).toContainText("Read notes again?")
+          await expect(chat.getByRole("list", { name: "Queued messages" })).toHaveText("Second")
+        }
+        if (!restart) {
+          await client.settings.updateEditor.mutate({ saveAgentChats: false })
+          const [project] = await client.projects.list.query()
+          if (!project) throw Error("Missing test project")
+          await expect(
+            client.sessions.start.mutate({
+              agentId: "gemini",
+              projectId: project.id,
+              origin: "project",
+            }),
+          ).rejects.toThrow(/requires chat saving/)
+        }
+        await card.getByRole("button", { name: "Allow once" }).click()
+        await expect(replies).toHaveText(["Reading notes", "Allowed", "Queued reply"])
+        await expect(chat.getByTestId("chat-user")).toHaveText(
+          restart ? ["First", /PI Lab restarted during/, "Second"] : ["First", "Second"],
+        )
+        await expect(chat.getByTestId("chat-state")).toHaveText("Ready")
+        await expect(card).toHaveCount(0)
+        await expect(chat.getByRole("list", { name: "Queued messages" })).toHaveCount(0)
+        expect(await readFile(log, "utf8")).toBe(
+          restart ? "First\nResume\nSecond\n" : "First\nSecond\n",
+        )
+        expect(await server.client.terminal.list.query()).toHaveLength(0)
+        if (!restart) {
+          await client.settings.updateEditor.mutate({ saveAgentChats: true })
+          await window.getByRole("button", { name: "Switch to terminal mode" }).click()
+          await expect(window.getByTestId("terminal")).toBeVisible()
+          await expect
+            .poll(async () => readFile(log, "utf8"))
+            .toContain("Terminal synthetic-session")
+          await expect.poll(async () => (await client.terminal.list.query()).length).toBe(1)
+          await window.getByRole("button", { name: "Switch to structured chat" }).click()
+          await expect(replies).toHaveText(["Reading notes", "Allowed", "Queued reply"])
+          await expect(chat.getByTestId("chat-user")).toHaveText(["First", "Second"])
+          expect((await client.terminal.list.query()).filter((s) => s.alive)).toHaveLength(0)
+        }
+      } finally {
+        await server?.close()
+        await app?.close()
+        if (replacement?.exitCode === null) replacement.kill()
+        await rm(root, { recursive: true, force: true })
+      }
+    },
+  )

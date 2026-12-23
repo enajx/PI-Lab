@@ -153,6 +153,7 @@ export interface CentralPanelController {
   openFile: (relPath: string) => void
   closeFile: (relPath: string) => void
   closeSession: (id: string) => void
+  switchSessionMode: (sessionId: string) => Promise<void>
   /** Close whichever tab is currently active (Ctrl+W); a no-op when none is. */
   closeActiveTab: () => void
   openAgent: () => void
@@ -389,6 +390,26 @@ export function useCentralPanel({
     }
   }, [moved, updateSessions])
 
+  /** Keep the dock tab and replace only the session, as for a resumed agent. */
+  const switchSessionMode = useCallback(
+    async (sessionId: string) => {
+      const result = await client.chat.switchMode.mutate({ sessionId })
+      if (!sessionsRef.current.some((pane) => pane.sessionId === sessionId)) {
+        // The user closed the tab before the switch completed.
+        if (!sessionsRef.current.some((pane) => pane.sessionId === result.sessionId))
+          killTerminal.mutate({ sessionId: result.sessionId })
+        return
+      }
+      updateSessions((previous) =>
+        previous.map((pane) =>
+          pane.sessionId === sessionId
+            ? { ...pane, sessionId: result.sessionId, restore: { outcome: "resumed" } }
+            : pane,
+        ),
+      )
+    },
+    [client, killTerminal, updateSessions],
+  )
   const restorationGeneration = useRef(0)
   useEffect(() => {
     const panes = initialState?.sessions ?? []
@@ -467,6 +488,8 @@ export function useCentralPanel({
           const to = movedTo.get(pane.sessionId)
           if (to !== undefined && liveIds.has(to)) return { ...pane, sessionId: to }
           if (!pane.launch) {
+            // A session attached from Tasks has no local launch settings. The server owns the replacement id.
+            if (pane.kind === "agent" && (await serverRestarts())) return restoredAgent(pane)
             reportError(
               `Could not restore ${pane.label}: its saved launch configuration is unavailable.`,
             )
@@ -925,6 +948,7 @@ export function useCentralPanel({
     openFile,
     closeFile,
     closeSession,
+    switchSessionMode,
     closeActiveTab,
     projectId,
     openAgent: openAgentChooser,

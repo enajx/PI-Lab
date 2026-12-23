@@ -1,0 +1,413 @@
+import { useRef, useState } from "react"
+import type {
+  Answer,
+  Controls,
+  Event,
+  Goal,
+  GoalCommand,
+  Message,
+  Prompt,
+  Question,
+} from "../../main/chat/structured/protocol"
+import { useTranslate } from "../i18n/language"
+import { Markdown } from "../routes/_shell/projects/components/RightSidebar/components/Markdown"
+
+const button =
+  "rounded-md border border-border bg-background px-2.5 py-1 text-foreground text-xs hover:bg-muted disabled:opacity-50"
+const input =
+  "min-w-0 rounded-md border border-border bg-background px-2 py-1 text-foreground text-sm"
+
+/** Disable the submitting control until the server responds. Keep the draft visible on failure. */
+function useRequest() {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  function run(action: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError("")
+    void action()
+      .catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)))
+      .finally(() => setBusy(false))
+  }
+  return {
+    busy,
+    run,
+    error: error ? (
+      <p role="alert" className="text-destructive text-xs">
+        {error}
+      </p>
+    ) : null,
+  }
+}
+
+export interface StructuredPromptProps {
+  prompt: Prompt
+  style: "cards" | "bar"
+  onAnswer: (id: string, answer: Answer) => Promise<void>
+}
+
+/** Place a card in the history or a bar above the composer, as in ChatView. */
+export function StructuredPrompt(props: StructuredPromptProps) {
+  return <PromptForm key={props.prompt.id} {...props} />
+}
+
+/** Render a provider's choices with their own labels, sending only the original ids. */
+function PromptForm({ prompt, style, onAnswer }: StructuredPromptProps) {
+  const t = useTranslate()
+  const { busy, error, run } = useRequest()
+  const [sent, setSent] = useState(false)
+  const [answers, setAnswers] = useState<Record<string, string[]>>({})
+  const [feedback, setFeedback] = useState("")
+  const cards = style === "cards"
+  const canComment =
+    prompt.kind === "plan" && prompt.options.some((o) => o.id === "keep" || o.id === "reject")
+  const submit = (answer: Answer) =>
+    run(async () => {
+      await onAnswer(prompt.id, answer)
+      setSent(true)
+    })
+  return (
+    <fieldset
+      disabled={busy || sent}
+      data-testid={cards ? "chat-prompt-card" : "chat-prompt-bar"}
+      data-prompt-kind={prompt.kind}
+      className={
+        cards
+          ? "min-w-0 rounded-md border border-border bg-muted/30 p-3"
+          : "max-h-64 min-w-0 overflow-auto border-border border-t bg-muted/30 px-4 py-2"
+      }
+    >
+      <p className="break-words font-medium text-foreground text-sm">{t(prompt.title)}</p>
+      {prompt.detail &&
+        (prompt.kind === "plan" ? (
+          <div className="mt-2 max-h-64 overflow-y-auto">
+            <Markdown content={prompt.detail} />
+          </div>
+        ) : (
+          <pre className="mt-1 max-h-64 cursor-text select-text overflow-auto whitespace-pre-wrap font-mono text-muted-foreground text-xs">
+            {prompt.detail}
+          </pre>
+        ))}
+      {prompt.questions?.map((q) => (
+        <QuestionField
+          key={q.id}
+          question={q}
+          change={(values) => setAnswers((old) => ({ ...old, [q.id]: values }))}
+        />
+      ))}
+      {canComment && (
+        <input
+          className={`${input} mt-2 w-full`}
+          aria-label={t("Feedback")}
+          placeholder={t("Feedback")}
+          value={feedback}
+          onChange={(e) => setFeedback(e.target.value)}
+        />
+      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {prompt.questions && (
+          <button type="button" className={button} onClick={() => submit({ answers })}>
+            {t("Send")}
+          </button>
+        )}
+        {prompt.options.map(({ id, label, description }) => (
+          <button
+            key={id}
+            type="button"
+            title={description}
+            className={button}
+            disabled={canComment && id === "approve" && !!feedback.trim()}
+            onClick={() =>
+              submit({ choice: id, ...(canComment && feedback.trim() ? { feedback } : {}) })
+            }
+          >
+            {t(label)}
+          </button>
+        ))}
+      </div>
+      {error}
+    </fieldset>
+  )
+}
+
+/** A free answer replaces a single choice, or joins the checked options. */
+function QuestionField({
+  question: q,
+  change,
+}: {
+  question: Question
+  change: (values: string[]) => void
+}) {
+  const t = useTranslate()
+  const [selected, setSelected] = useState<string[]>([])
+  const [text, setText] = useState("")
+  const update = (ids: string[], value: string) => {
+    setSelected(ids)
+    setText(value)
+    change(value.trim() ? [...ids, value] : ids)
+  }
+  return (
+    <fieldset className="mt-3 flex min-w-0 flex-col gap-1 text-sm">
+      <legend className="mb-1 font-medium">{q.text}</legend>
+      {q.options.map((o) => (
+        <label key={o.id} className="flex items-baseline gap-2">
+          <input
+            type={q.multiple ? "checkbox" : "radio"}
+            checked={selected.includes(o.id)}
+            onChange={(e) =>
+              update(
+                q.multiple
+                  ? e.target.checked
+                    ? [...selected, o.id]
+                    : selected.filter((i) => i !== o.id)
+                  : [o.id],
+                q.multiple ? text : "",
+              )
+            }
+          />
+          <span>
+            {o.label}
+            {o.description && (
+              <span className="ml-2 text-muted-foreground text-xs">{o.description}</span>
+            )}
+          </span>
+        </label>
+      ))}
+      {q.freeText !== false && (
+        <input
+          className={input}
+          aria-label={q.text}
+          placeholder={q.options.length ? t("Other") : t("Your answer")}
+          type={q.secret ? "password" : "text"}
+          autoComplete="off"
+          value={text}
+          onChange={(e) => update(q.multiple ? selected : [], e.target.value)}
+        />
+      )}
+    </fieldset>
+  )
+}
+
+export interface StructuredComposerProps {
+  controls: Extract<Event, { type: "controls" }>
+  queued: Message[]
+  working: boolean
+  disabled?: boolean
+  onSend: (message: Message, delivery: "queue" | "steer") => Promise<void>
+  onInterrupt: () => Promise<void>
+  onConfigure: (changes: Controls) => Promise<void>
+  goal?: Goal | null
+  onGoal?: (command: GoalCommand) => Promise<void>
+}
+
+/** The server owns the queue. A retry of the same draft keeps its original message id. */
+export function StructuredComposer({
+  controls,
+  queued,
+  working,
+  disabled,
+  onSend,
+  onInterrupt,
+  onConfigure,
+  goal,
+  onGoal,
+}: StructuredComposerProps) {
+  const t = useTranslate()
+  const { busy, run, error } = useRequest()
+  const [text, setText] = useState("")
+  const stop = useRequest()
+  const draft = useRef<Message | null>(null)
+  const send = (delivery: "steer" | "queue") => {
+    if (!text.trim() || disabled) return
+    run(async () => {
+      if (draft.current?.text !== text) draft.current = { id: crypto.randomUUID(), text }
+      await onSend(draft.current, delivery)
+      draft.current = null
+      setText("")
+    })
+  }
+  const menus = [
+    ["model", "Model", controls.models],
+    ["mode", "Mode", controls.modes],
+    ["permission", "Permissions", controls.permissions],
+  ] as const
+  return (
+    <div className="border-border border-t px-4 py-2">
+      <fieldset disabled={disabled} className="mx-auto flex min-w-0 max-w-3xl flex-col gap-2">
+        {onGoal && (
+          <fieldset disabled={busy}>
+            <GoalPanel goal={goal ?? null} command={(command) => run(() => onGoal(command))} />
+          </fieldset>
+        )}
+        {queued.length > 0 && (
+          <ol
+            aria-label={t("Queued messages")}
+            className="max-h-24 overflow-auto text-muted-foreground text-xs"
+          >
+            {queued.map((m) => (
+              <li key={m.id} className="break-words whitespace-pre-wrap">
+                {m.text}
+              </li>
+            ))}
+          </ol>
+        )}
+        <textarea
+          data-testid="chat-input"
+          readOnly={busy}
+          aria-label={t("Message the agent")}
+          rows={2}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              send("queue")
+            }
+          }}
+          placeholder={t("Message the agent (Enter sends, Shift+Enter adds a line)")}
+          className="w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-foreground text-sm outline-none focus:border-foreground/40"
+        />
+        <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+          {menus.map(([key, label, items]) => {
+            if (!items?.length) return null
+            const value = controls.current[key] ?? ""
+            return (
+              <select
+                key={key}
+                className="max-w-44 rounded bg-background py-1 text-foreground"
+                aria-label={t(label)}
+                disabled={busy}
+                title={t(label)}
+                value={value}
+                onChange={(e) => run(() => onConfigure({ [key]: e.target.value }))}
+              >
+                {!items.some((i) => i.id === value) && (
+                  <option disabled value={value}>
+                    {value || t(label)}
+                  </option>
+                )}
+                {items.map((o) => (
+                  <option key={o.id} value={o.id} title={o.description}>
+                    {t(o.label)}
+                  </option>
+                ))}
+              </select>
+            )
+          })}
+          <div className="ml-auto flex flex-wrap gap-2">
+            {working && (
+              <>
+                <button
+                  type="button"
+                  className={button}
+                  disabled={stop.busy}
+                  onClick={() => stop.run(onInterrupt)}
+                >
+                  {t("Interrupt")}
+                </button>
+                <button
+                  type="button"
+                  className={button}
+                  disabled={busy || !text.trim()}
+                  onClick={() => send("steer")}
+                >
+                  {t("Steer")}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className={button}
+              disabled={busy || !text.trim()}
+              onClick={() => send("queue")}
+            >
+              {working ? t("Queue") : t("Send")}
+            </button>
+          </div>
+        </div>
+        {error}
+        {stop.error}
+      </fieldset>
+    </div>
+  )
+}
+
+/** Only providers with native goals receive this control. */
+function GoalPanel({
+  goal,
+  command,
+}: {
+  goal: Goal | null
+  command: (command: GoalCommand) => void
+}) {
+  const t = useTranslate()
+  const [open, setOpen] = useState(false)
+  if (goal)
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/30 p-2 text-xs">
+        <span className="flex-1 break-words">{goal.objective}</span>
+        <span className="text-muted-foreground">
+          {t(goal.status)} · {goal.tokensUsed}
+          {goal.tokenBudget ? `/${goal.tokenBudget}` : ""} {t("tokens")} · {goal.timeUsedSeconds}s
+        </span>
+        {goal.status === "active" && (
+          <button type="button" className={button} onClick={() => command({ action: "pause" })}>
+            {t("Pause")}
+          </button>
+        )}
+        {goal.status === "paused" && (
+          <button type="button" className={button} onClick={() => command({ action: "resume" })}>
+            {t("Resume")}
+          </button>
+        )}
+        <button type="button" className={button} onClick={() => command({ action: "clear" })}>
+          {t("Clear")}
+        </button>
+      </div>
+    )
+  return (
+    <div>
+      <button type="button" aria-expanded={open} className={button} onClick={() => setOpen(!open)}>
+        {t("Goal Mode")}
+      </button>
+      {open && (
+        <form
+          className="mt-2 flex flex-wrap gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const data = new FormData(e.currentTarget)
+            const objective = String(data.get("objective")).trim()
+            const budget = data.get("budget")
+            if (objective)
+              command({
+                action: "set",
+                objective,
+                ...(budget ? { tokenBudget: Number(budget) } : {}),
+              })
+          }}
+        >
+          <input
+            className={`${input} flex-1`}
+            required
+            name="objective"
+            aria-label={t("Objective")}
+            placeholder={t("Objective")}
+          />
+          <input
+            className={`${input} w-32`}
+            name="budget"
+            type="number"
+            min="1"
+            step="1"
+            max={Number.MAX_SAFE_INTEGER}
+            aria-label={t("Token budget")}
+            placeholder={t("Token budget")}
+          />
+          <button type="submit" className={button}>
+            {t("Set goal")}
+          </button>
+        </form>
+      )}
+    </div>
+  )
+}

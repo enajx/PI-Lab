@@ -1377,3 +1377,73 @@ test("A remote import and Delete in No project affect only the selected server a
     remote.close()
   }
 })
+
+/** Two actual servers over SSH. Only the remote server has the ACP stand-in. */
+test("Structured chat runs only on the machine selected in Settings", async () => {
+  test.setTimeout(120_000)
+  if (!sshd) throw Error("Missing test sshd")
+  const here = join(rootDir, "here")
+  const there = join(rootDir, "there")
+  await gitRepo(here, "notes.md")
+  await gitRepo(there, "notes.md")
+  const exe = join(rootDir, "bin", "agy")
+  const log = join(remoteData, "sent")
+  const gate = join(remoteData, "proceed")
+  await writeFile(
+    exe,
+    `#!/bin/sh
+case "$1" in
+  models) echo gemini; exit 0 ;;
+  --version) echo '1.6.2'; exit 0 ;;
+  --help) exit 0 ;;
+esac
+exec ${quote(process.execPath)} ${quote(join(HERE, "fixtures", "structuredStandIn.cjs"))} ${quote(log)} ${quote(gate)} "$@"
+`,
+    { mode: 0o755 },
+  )
+  const remote = connectServer(remoteData)
+  const page = await launch({ PI_LAB_TEST_OPEN_PROJECT: here, ...agentHomes(localData) })
+  const local = connectServer(localData)
+  try {
+    await remote.client.projects.open.mutate({ path: there })
+    await remote.client.settings.updateAgents.mutate({ executableOverrides: { gemini: exe } })
+    await addMachine(page, sshd.host, "Lab server")
+    await page.getByTestId("settings-nav-agents").click()
+    await page.getByTestId("settings-chat-machine").selectOption({ label: "Lab server" })
+    await expect(page.getByTestId("settings-chat-storage")).toContainText("Lab server")
+    const mode = page.getByTestId("settings-chat-mode")
+    await expect(mode).toHaveValue("terminal")
+    await mode.selectOption("structured")
+    await expect
+      .poll(async () => (await remote.client.settings.get.query()).editor.structuredChat)
+      .toBe(true)
+    expect((await local.client.settings.get.query()).editor.structuredChat).toBe(false)
+    await page.getByTestId("settings-back").click()
+    await page.getByTestId("remote-project-item").click()
+    await page.getByTestId("central-add-menu").click()
+    await page.getByTestId("central-add-agent").click()
+    const chooser = page.getByTestId("new-agent-dialog")
+    await chooser.getByLabel("Gemini").locator("..").click()
+    await chooser.getByRole("button", { name: "Start agent" }).click()
+    const chat = page.getByTestId("chat-view")
+    await expect(chat).toBeVisible({ timeout: 15000 })
+    const selector = chat.getByRole("combobox", { name: "Mode", exact: true })
+    await selector.selectOption("plan")
+    await expect(selector).toHaveValue("plan")
+    const input = chat.getByTestId("chat-input")
+    await input.fill("First")
+    await input.press("Enter")
+    await expect(chat.getByTestId("chat-assistant")).toHaveText("Reading")
+    await writeFile(gate, "resume")
+    await chat.getByRole("button", { name: "Allow once" }).click()
+    await expect(chat.getByTestId("chat-assistant")).toHaveText(["Reading notes", "Allowed"])
+    expect(await readFile(log, "utf8")).toBe("First\n")
+    expect(await remote.client.chat.search.query({ query: "Allowed" })).toHaveLength(1)
+    expect(await local.client.chat.search.query({ query: "Allowed" })).toEqual([])
+    expect(await remote.client.terminal.list.query()).toEqual([])
+    expect(await local.client.terminal.list.query()).toEqual([])
+  } finally {
+    local.close()
+    remote.close()
+  }
+})

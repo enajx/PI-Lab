@@ -1,6 +1,7 @@
-import { chatCommandLine } from "@pi-lab/local-db"
+import { chatCommandLine } from "@pi-lab/local-db/chat-command-line"
+import { asRecord, asString } from "../../shared/chatValues"
 import type { ChatItem, ChatWorkStep } from "../../shared/clientApi"
-import { asRecord, asString, type TranscriptEvent } from "./events"
+import type { TranscriptEvent } from "./events"
 
 /** Longest tool result kept per step (the chat shows a short result, not whole files). */
 const RESULT_LIMIT = 2_000
