@@ -1,6 +1,7 @@
 import { gunzipSync } from "node:zlib"
+import { chatSearchQuery, chatSearchSnippet } from "@pi-lab/local-db"
 import type Database from "better-sqlite3"
-import type { ChatItem } from "../../shared/clientApi"
+import type { ChatItem, ChatSearchHit } from "../../shared/clientApi"
 import { ChatBuilder } from "./build"
 
 export interface StoredChat {
@@ -31,6 +32,43 @@ export function storedChats(db: Database.Database, projectPath: string): StoredC
 /** The server looks up agent and conversation ids itself, never from a client-supplied command. */
 export function storedChat(db: Database.Database, chatId: string): StoredChat | undefined {
   return db.prepare<[string], StoredChat>(`SELECT ${columns} FROM chats WHERE id=?`).get(chatId)
+}
+
+type Match = Omit<ChatSearchHit, "projectId" | "projectName" | "agentLabel"> & {
+  projectPath: string
+}
+
+/** Filter to current projects before paging. The stored ids are the ones used by savedItems. */
+export function searchStoredChats(
+  db: Database.Database,
+  query: string,
+  paths: string[],
+  limit: number,
+  offset: number,
+): Match[] {
+  const terms = chatSearchQuery(query)
+  if (!terms || !paths.length) return []
+  // Only fetch the text (and decompress any command) for the selected page.
+  // CROSS JOIN keeps the page on the left, so FTS looks up each hit by rowid.
+  return db
+    .prepare<[string, string, number, number, string], Match>(`
+    WITH page AS MATERIALIZED (
+      SELECT i.rowid AS doc, i.chat_id AS chatId, c.title, c.project_path AS projectPath,
+        c.agent_id AS agentId, i.id AS itemId, i.at, i.kind
+      FROM chat_search
+      JOIN chat_items i ON i.rowid=chat_search.rowid
+      JOIN chats c ON c.id=i.chat_id
+      WHERE chat_search MATCH ? AND c.project_path IN (SELECT value FROM json_each(?))
+      ORDER BY i.at DESC, i.chat_id, i.id LIMIT ? OFFSET ?
+    )
+    SELECT chatId, title, projectPath, agentId, itemId, at, kind,
+      snippet(chat_search, 0, char(30), '', '…', 32) AS snippet
+    FROM page CROSS JOIN chat_search
+    WHERE chat_search.rowid=page.doc AND chat_search MATCH ?
+    ORDER BY at DESC, chatId, itemId
+  `)
+    .all(terms, JSON.stringify(paths), limit, offset, terms)
+    .map((row) => ({ ...row, snippet: chatSearchSnippet(row.snippet) }))
 }
 
 interface StoredItem {

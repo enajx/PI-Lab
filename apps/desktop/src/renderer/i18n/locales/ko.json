@@ -1,4 +1,11 @@
 {
+  "Search chats": "채팅 검색",
+  "This project": "이 프로젝트",
+  "Searching…": "검색 중…",
+  "No matching chats.": "일치하는 채팅이 없습니다.",
+  "Show more": "더 보기",
+  "This server does not support chat search.": "이 서버는 채팅 검색을 지원하지 않습니다.",
+  "Search timed out.": "검색 시간이 초과되었습니다.",
   "Past sessions": "이전 세션",
   "Date": "날짜",
   "No past sessions.": "이전 세션이 없습니다.",

@@ -1,4 +1,11 @@
 {
+  "Search chats": "Buscar en chats",
+  "This project": "Este proyecto",
+  "Searching…": "Buscando…",
+  "No matching chats.": "No hay chats coincidentes.",
+  "Show more": "Mostrar más",
+  "This server does not support chat search.": "Este servidor no permite buscar en chats.",
+  "Search timed out.": "Se agotó el tiempo de búsqueda.",
   "Past sessions": "Sesiones anteriores",
   "Date": "Fecha",
   "No past sessions.": "No hay sesiones anteriores.",

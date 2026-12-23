@@ -460,7 +460,7 @@ export function CentralPanel({
       }),
     ),
     ...controller.historyTabs.map(
-      ({ id, chat }): DockItem => ({
+      ({ id, chat, focusSearch, match }): DockItem => ({
         id: `history:${id}`,
         tab: ({ visible, activate }) => (
           <CentralTab
@@ -475,6 +475,7 @@ export function CentralPanel({
           chat ? (
             <SavedChatView
               chatId={chat.chatId}
+              match={match}
               visible={visible && !hidden}
               onContinue={({ agentId, agentLabel }, result) =>
                 controller.attachSession(
@@ -502,6 +503,8 @@ export function CentralPanel({
               projectId={controller.projectId}
               visible={visible && !hidden}
               onOpen={controller.openSavedChat}
+              showSearch={controller.showChatSearch}
+              focusSearch={focusSearch}
             />
           ),
       }),

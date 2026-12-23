@@ -1,3 +1,4 @@
+import { chatCommandLine } from "@pi-lab/local-db"
 import {
   asRecord,
   asString,
@@ -190,9 +191,7 @@ export function createCodexTranscriptParser(): TranscriptParser {
 
 /** A completed command may wrap the original script in a shell invocation. */
 function shellScript(command: unknown): string | null {
-  if (!Array.isArray(command)) return asString(command)
-  if (command.length === 3 && ["-lc", "-c"].includes(command[1])) return asString(command[2])
-  return command.join(" ")
+  return Array.isArray(command) ? chatCommandLine(command) : asString(command)
 }
 
 /** A Codex tool call's input: `arguments` (a JSON string), `input` (text) or `action`. */

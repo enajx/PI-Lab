@@ -24,6 +24,7 @@ import { agyTranscriptPath } from "../../chat/agyHooks"
 import { ChatRecorder } from "../../chat/chatRecorder"
 import { ChatService } from "../../chat/chatService"
 import { type ChatOrigin, saveEvents } from "../../chat/chatStore"
+import { createCodexTranscriptParser } from "../../chat/codexTranscript"
 import { agentRestarts, restartAgentRecorded } from "../sessions/restart"
 import { getOrCreateBranchWorkspace } from "../sessions/sessions"
 import { createHarness, type Harness } from "../testHarness"
@@ -156,6 +157,225 @@ function example(agentId: string): { chatId: string; origin: ChatOrigin } {
     origin,
   }
 }
+
+test("chat search opens the matching message or command after the original is gone", async () => {
+  const { chatId, origin } = example("codex")
+  unlinkSync(origin.transcriptPath)
+  saveEvents(db, origin, [
+    { type: "thinking", id: "private", text: "privateprobe", at: 5 },
+    {
+      type: "tool-call",
+      id: "command",
+      name: "shell",
+      input: { command: ["bash", "-lc", "printf orchardprobe"], description: "hiddenprobe" },
+      at: 6,
+    },
+    { type: "tool-result", id: "command", text: "resultprobe", at: 7, failed: false },
+    {
+      type: "assistant",
+      id: "reply",
+      text: "Adjust the learning rate. 模型学习率太高。学習率を調整します。",
+      at: 8,
+    },
+  ])
+  const api = h.caller.chat
+  const chat = await api.saved({ chatId })
+  const work = chat.items.find(
+    (item) =>
+      item.kind === "work" &&
+      item.steps.some((step) => step.kind === "tool" && step.summary.includes("orchardprobe")),
+  )
+  if (work?.kind !== "work") throw Error("Expected a tool call in the saved chat")
+  const step = work.steps.find((step) => step.kind === "tool")
+  expect(await api.search({ query: "orchardprobe" })).toEqual([
+    expect.objectContaining({
+      chatId,
+      itemId: step?.id,
+      at: 6,
+      kind: "tool-call",
+      snippet: "printf orchardprobe",
+    }),
+  ])
+  for (const query of ["learning RATE", "学习率", "学習率", "模型", "习", "し", "ます"]) {
+    expect(await api.search({ query })).toEqual([
+      expect.objectContaining({
+        chatId,
+        itemId: chat.items.at(-1)?.id,
+        kind: "assistant",
+        agentLabel: "Codex",
+        at: 8,
+        title: chat.title,
+        projectId,
+        snippet: expect.stringContaining("学习率太高。学習率"),
+      }),
+    ])
+  }
+  for (const query of [
+    "privateprobe",
+    "resultprobe",
+    "hiddenprobe",
+    "学习高",
+    "   ",
+    "***",
+    '" OR *',
+  ]) {
+    expect(await api.search({ query })).toEqual([])
+  }
+  expect(await api.search({ query: "date" })).toHaveLength(1)
+  saveEvents(db, origin, [
+    { type: "tool-call", id: "two", name: "shell", input: { cmd: "newcommand" }, at: 9 },
+    { type: "assistant", id: "reply", text: "Updated reply", at: 10 },
+  ])
+  expect(await api.search({ query: "date" })).toEqual([])
+  expect(await api.search({ query: "learning" })).toEqual([])
+  expect(await api.search({ query: "newcommand" })).toHaveLength(1)
+  await api.deleteSaved({ chatId })
+  expect(await api.search({ query: "newcommand" })).toEqual([])
+  expect(calls).toHaveLength(0)
+})
+
+test.each([
+  ["python3", "-c", "print(1234)", "python3", "python3 -c print(1234)"],
+  ["customtool", "-lc", "run", "customtool", "customtool -lc run"],
+  ["/bin/sh", "-c", "echo result", "result", "echo result"],
+  ["/bin/zsh", "-lc", "echo found", "found", "echo found"],
+])("chat search shows the same Codex command for %s %s as the saved chat", async (program, flag, script, query, expected) => {
+  const { chatId, origin } = example("codex")
+  const parser = createCodexTranscriptParser()
+  const item = {
+    type: "CommandExecution",
+    id: "run",
+    command: [program, flag, script],
+    exit_code: 0,
+  }
+  const records = [
+    {
+      type: "event_msg",
+      payload: {
+        type: "item_completed",
+        item: { type: "UserMessage", id: "prompt", content: [{ text: "run" }] },
+      },
+    },
+    {
+      type: "response_item",
+      payload: {
+        type: "function_call",
+        call_id: "started",
+        name: "exec_command",
+        arguments: JSON.stringify({ cmd: expected }),
+      },
+    },
+    { type: "event_msg", payload: { type: "item_completed", item } },
+    { type: "event_msg", payload: { type: "task_complete" } },
+  ]
+  saveEvents(
+    db,
+    origin,
+    records.flatMap((record) => parser.parseLine(JSON.stringify(record))),
+  )
+  const chat = await h.caller.chat.saved({ chatId })
+  const steps = chat.items.flatMap((item) => (item.kind === "work" ? item.steps : []))
+  const step = steps.find((step) => step.id === "tool-call:run")
+  expect(steps.some((step) => step.id === "tool-call:started")).toBe(false)
+  expect(step).toMatchObject({ summary: `shell: ${expected}` })
+  expect(await h.caller.chat.search({ query })).toEqual([
+    expect.objectContaining({ chatId, itemId: step?.id, snippet: expected }),
+  ])
+})
+
+test("chat search limits long command snippets to the actual match and skips non-command tool inputs", async () => {
+  const { origin } = example("codex")
+  saveEvents(db, origin, [
+    {
+      type: "tool-call",
+      id: "command",
+      name: "shell_command",
+      input: `printf ${"x".repeat(12000)} && echo lastword`,
+      at: 10,
+    },
+    { type: "tool-call", id: "patch", name: "apply_patch", input: "filebody", at: 11 },
+    {
+      type: "tool-call",
+      id: "write",
+      name: "Write",
+      input: { path: "notes", content: "filebody" },
+      at: 12,
+    },
+  ])
+  const results = await h.caller.chat.search({ query: "lastword" })
+  expect(results).toHaveLength(1)
+  expect(results[0]?.snippet).toContain("lastword")
+  expect(results[0]?.snippet.length).toBeLessThanOrEqual(512)
+  expect(await h.caller.chat.search({ query: "filebody" })).toEqual([])
+})
+
+test("chat search applies project scope before limiting matches and follows re-added folders", async () => {
+  const { chatId, origin } = example("claude-code")
+  const other = h.db
+    .insert(projects)
+    .values({ name: "Other", repoPath: join(h.dataDir, "other") })
+    .returning()
+    .get()
+  saveEvents(
+    db,
+    {
+      ...origin,
+      agentId: "codex",
+      conversationId: randomUUID(),
+      projectId: other.id,
+      projectPath: other.repoPath,
+    },
+    [{ type: "user", id: "first", text: "A matching message", at: 9 }],
+  )
+  const api = h.caller.chat
+  expect(await api.search({ query: "message" })).toEqual([
+    expect.objectContaining({ agentId: "codex", projectName: "Other", projectId: other.id }),
+    expect.objectContaining({ agentId: "claude-code", chatId, projectId }),
+  ])
+  expect(await api.search({ query: "message", projectId, limit: 1 })).toEqual([
+    expect.objectContaining({ chatId, projectId, itemId: "user:one" }),
+  ])
+  expect(await api.search({ query: "message", offset: 1, limit: 1 })).toEqual([
+    expect.objectContaining({ chatId, projectId, itemId: "user:one" }),
+  ])
+  h.db.delete(projects).where(eq(projects.id, other.id)).run()
+  expect(await api.search({ query: "message", limit: 1 })).toEqual([
+    expect.objectContaining({ chatId, projectId }),
+  ])
+  expect(await api.search({ query: "message", projectId: other.id })).toEqual([])
+  const replacement = h.db
+    .insert(projects)
+    .values({ name: "Back", repoPath: other.repoPath })
+    .returning()
+    .get()
+  expect(await api.search({ query: "message", limit: 1 })).toEqual([
+    expect.objectContaining({ agentId: "codex", projectId: replacement.id, projectName: "Back" }),
+  ])
+})
+
+test("chat search reads only one page of message bodies for a common word", async () => {
+  const { origin } = example("claude-code")
+  saveEvents(
+    db,
+    origin,
+    Array.from({ length: 200 }, (_, i) => ({
+      type: "user",
+      id: `entry-${i}`,
+      text: "Measure the learning rate",
+      at: 100 + i,
+    })),
+  )
+  // Count content reads, including snippets. These synthetic messages need no decoding.
+  let reads = 0
+  db.function("chat_search_text", (_kind: string, text: string, _name: string, _input: Buffer) => {
+    reads++
+    return text
+  })
+  const results = await h.caller.chat.search({ query: "measure", offset: 100 })
+  expect(results).toHaveLength(50)
+  expect(results[0]?.at).toBe(199)
+  expect(reads).toBeLessThanOrEqual(50)
+})
 
 test("past sessions read the saved chat without a transcript, including work, and follow a re-added project", async () => {
   const { chatId, origin } = example("claude-code")

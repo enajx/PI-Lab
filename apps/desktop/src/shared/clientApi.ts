@@ -227,6 +227,21 @@ export const pastSessionSchema = z.strictObject({
 })
 export type PastSession = z.infer<typeof pastSessionSchema>
 
+/** A message or command in a saved chat. The item id also identifies a step inside a work group. */
+export const chatSearchHitSchema = z.strictObject({
+  chatId: z.string(),
+  title: z.string(),
+  projectId: z.string(),
+  projectName: z.string(),
+  agentId: z.string(),
+  agentLabel: z.string(),
+  itemId: z.string(),
+  at: z.number(),
+  snippet: z.string(),
+  kind: z.enum(["user", "assistant", "tool-call"]),
+})
+export type ChatSearchHit = z.infer<typeof chatSearchHitSchema>
+
 /** A read-only chat has no terminal or prompt controls. */
 export const savedChatSchema = pastSessionSchema.extend({
   items: z.array(chatItemSchema),
@@ -305,6 +320,7 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  *   and where "Restart them" moved them) and `terminal.restartOldSessions`.
  * - `chat-view`: `chat.view`, `chat.send` (a chat view of a terminal agent session).
  * - `past-sessions`: list, read, continue and delete the server's saved chats.
+ * - `chat-search`: search saved messages and commands in this server's projects.
  */
 export const SERVER_CAPABILITIES = [
   "devices",
@@ -317,6 +333,7 @@ export const SERVER_CAPABILITIES = [
   "old-sessions",
   "chat-view",
   "past-sessions",
+  "chat-search",
 ] as const
 
 /**

@@ -191,3 +191,13 @@ test("older servers hide Past sessions in the project palette", () => {
   expect(screen.getByText("Open agent")).toBeTruthy()
   expect(screen.queryByText("Past sessions")).toBeNull()
 })
+
+test("chat search in the project palette opens the focused project search", () => {
+  const controller = makeController()
+  controller.showChatSearch = true
+  controller.openChatSearch = vi.fn()
+  renderHarness(controller)
+  pressPalette()
+  fireEvent.click(screen.getByText("Search chats"))
+  expect(controller.openChatSearch).toHaveBeenCalledOnce()
+})

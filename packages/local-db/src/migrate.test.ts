@@ -11,6 +11,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { gzipSync } from "node:zlib"
 import Database from "better-sqlite3"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
@@ -620,6 +621,43 @@ describe("0036 settings editor default", () => {
   })
 })
 
+it("backfills chat search for older messages and compressed commands without indexing results", () => {
+  const path = join(dataDir, "chats.db")
+  const folder = resolveChatMigrationsDir()
+  const previous = join(dataDir, "previous")
+  cpSync(folder, previous, { recursive: true })
+  const journalPath = join(previous, "meta", "_journal.json")
+  const journal = JSON.parse(readFileSync(journalPath, "utf8"))
+  journal.entries = journal.entries.slice(0, 2)
+  writeFileSync(journalPath, JSON.stringify(journal))
+  const old = runChatMigrations(path, previous, null)
+  old.sqlite.exec(`INSERT INTO chats(id,agent_id,conversation_id,project_path,source,title,created_at,last_activity)
+    VALUES('chat','codex','session','/demo','pi-lab','An older conversation',1,3);
+    INSERT INTO chat_items(chat_id,id,position,kind,at,text) VALUES
+    ('chat','user:one',0,'user',1,'messageprobe'),
+    ('chat','thinking:two',1,'thinking',2,'privateprobe')`)
+  old.sqlite
+    .prepare(`INSERT INTO chat_items(chat_id,id,position,kind,at,tool_input,tool_result)
+    VALUES('chat','tool-call:three',2,'tool-call',3,?,?)`)
+    .run(gzipSync('{"cmd":"echo commandprobe"}'), gzipSync("resultprobe"))
+  old.sqlite.close()
+  const upgraded = runChatMigrations(path, folder, "search")
+  const { sqlite } = upgraded
+  try {
+    const found = sqlite
+      .prepare("SELECT count(*) FROM chat_search WHERE chat_search MATCH ?")
+      .pluck()
+    expect(found.get("messageprobe")).toBe(1)
+    expect(found.get("commandprobe")).toBe(1)
+    expect(found.get("privateprobe OR resultprobe")).toBe(0)
+    expect(statSync(preMigrationCopyPath(path, "search")).mode & 0o777).toBe(0o600)
+    sqlite.exec("DELETE FROM chats WHERE id='chat'")
+    expect(found.get("messageprobe OR commandprobe")).toBe(0)
+  } finally {
+    sqlite.close()
+  }
+})
+
 it("keeps chat data private, independent of local.db and protected by its own journal", () => {
   const path = join(dataDir, "chats.db")
   const folder = resolveChatMigrationsDir()
@@ -636,6 +674,11 @@ it("keeps chat data private, independent of local.db and protected by its own jo
       "chat_tasks",
       "chat_experiments",
       "chat_handoffs",
+      "chat_search",
+      "chat_search_config",
+      "chat_search_data",
+      "chat_search_idx",
+      "chat_search_docsize",
       "__drizzle_migrations",
     ]),
   )

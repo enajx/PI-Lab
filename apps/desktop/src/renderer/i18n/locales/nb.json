@@ -1,4 +1,11 @@
 {
+  "Search chats": "Søk i chatter",
+  "This project": "Dette prosjektet",
+  "Searching…": "Søker…",
+  "No matching chats.": "Ingen chatter samsvarer med søket.",
+  "Show more": "Vis flere",
+  "This server does not support chat search.": "Denne serveren støtter ikke søk i chatter.",
+  "Search timed out.": "Tidsavbrudd for søket.",
   "Past sessions": "Tidligere økter",
   "Date": "Dato",
   "No past sessions.": "Ingen tidligere økter.",

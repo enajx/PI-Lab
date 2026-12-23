@@ -31,6 +31,7 @@ import {
   Waypoints,
 } from "lucide-react"
 import type { ComponentType } from "react"
+import { useGlobalChatSearch } from "../Chat/ChatSearch"
 import { openDictationHistory } from "../dictation/historyPicker"
 import { useTranslate } from "../i18n/language"
 import { ISSUE_ACTION_LABELS, useOpenIssueForm } from "../issueReport/issueForms"
@@ -158,6 +159,7 @@ export function createNewFileCommand(
 export function usePaletteCommands(): PaletteCommand[] {
   const t = useTranslate()
   const navigate = useNavigate()
+  const openChatSearch = useGlobalChatSearch()
   const { location } = useRouterState()
   const { openAddProject } = useAddProjectController()
   const { openNewFile } = useNewFileController()
@@ -376,6 +378,17 @@ export function usePaletteCommands(): PaletteCommand[] {
     addProjectCommand,
     newFileCommand,
     addTodoCommand,
+    ...(openChatSearch
+      ? [
+          {
+            id: "search-chats",
+            label: "Search chats",
+            group: "Projects" as const,
+            icon: ScanSearch,
+            run: openChatSearch,
+          },
+        ]
+      : []),
     ...projectCommands,
   ].map((command) =>
     command.id.startsWith("project-") ? command : { ...command, label: t(command.label) },

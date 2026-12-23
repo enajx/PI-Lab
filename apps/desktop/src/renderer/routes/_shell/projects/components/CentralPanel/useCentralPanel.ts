@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { SerializedDockview } from "dockview-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { BuildResult } from "../../../../../../main/trpc/pdf/pdf"
-import type { PastSession } from "../../../../../../shared/clientApi"
+import type { ChatMatch, SavedChatTarget } from "../../../../../Chat/ChatSearch"
 import type { BuildPlace, LaunchChoice } from "../../../../../components/AgentStart"
 import type { PdfBuildState } from "../../../../../Editor/components/PdfViewer/PdfViewer"
 import {
@@ -33,10 +33,12 @@ export type ActiveRef =
   | { type: "notebook"; id: string }
   | { type: "history"; id: string }
 
-/** A list or a read-only chat. Only the tab label and id stay in memory. */
+/** Temporary tabs. Chat labels and selected matches stay in memory only. */
 interface HistoryPane {
   id: string
-  chat: Pick<PastSession, "chatId" | "title"> | null
+  chat: SavedChatTarget | null
+  focusSearch?: number
+  match?: ChatMatch
 }
 
 interface SessionWarnings {
@@ -136,9 +138,11 @@ export interface CentralPanelController {
   closeNotebook: (id: string) => void
   /** The Past sessions list is available from the project view. */
   showPastSessions: boolean
+  showChatSearch: boolean
+  openChatSearch: () => void
   historyTabs: HistoryPane[]
   openPastSessions: () => void
-  openSavedChat: (chat: Pick<PastSession, "chatId" | "title">) => void
+  openSavedChat: (chat: SavedChatTarget) => void
   selectHistory: (id: string) => void
   closeHistory: (id: string) => void
   /** Attach or select an existing live session targeted outside this view. */
@@ -349,6 +353,7 @@ export function useCentralPanel({
   // an open tab of a moved session attaches to the new session in place.
   const oldSessionsSupported = useServerCapability("old-sessions")
   const pastSessionsSupported = useServerCapability("past-sessions")
+  const chatSearchSupported = useServerCapability("chat-search")
   const oldSessions = useQuery(
     trpc.terminal.oldSessions.queryOptions(undefined, {
       enabled: oldSessionsSupported,
@@ -674,11 +679,16 @@ export function useCentralPanel({
     [closeNotebookTab],
   )
 
+  const historyRequest = useRef(0)
   const [historyTabs, setHistoryTabs] = useState<HistoryPane[]>([])
   const selectHistory = useCallback((id: string) => setActive({ type: "history", id }), [])
   const openHistory = useCallback(
     (pane: HistoryPane) => {
-      setHistoryTabs((tabs) => (tabs.some((tab) => tab.id === pane.id) ? tabs : [...tabs, pane]))
+      setHistoryTabs((tabs) =>
+        tabs.some((tab) => tab.id === pane.id)
+          ? tabs.map((tab) => (tab.id === pane.id ? pane : tab))
+          : [...tabs, pane],
+      )
       selectHistory(pane.id)
     },
     [selectHistory],
@@ -688,9 +698,16 @@ export function useCentralPanel({
     void queryClient.invalidateQueries({ queryKey: trpc.chat.pastSessions.queryKey({ projectId }) })
     openHistory({ id: "list", chat: null })
   }, [openHistory, projectId, queryClient, trpc])
+  const openChatSearch = useCallback(() => {
+    openHistory({ id: "list", chat: null, focusSearch: ++historyRequest.current })
+  }, [openHistory])
   const openSavedChat = useCallback(
-    ({ chatId, title }: Pick<PastSession, "chatId" | "title">) =>
-      openHistory({ id: `chat:${chatId}`, chat: { chatId, title } }),
+    ({ chatId, title, itemId, commandSnippet }: SavedChatTarget) =>
+      openHistory({
+        id: `chat:${chatId}`,
+        chat: { chatId, title },
+        match: itemId ? { itemId, commandSnippet, request: ++historyRequest.current } : undefined,
+      }),
     [openHistory],
   )
   const closeHistory = useCallback((id: string) => {
@@ -892,6 +909,8 @@ export function useCentralPanel({
     selectNotebook,
     closeNotebook,
     showPastSessions: origin === "project" && pastSessionsSupported,
+    showChatSearch: origin === "project" && pastSessionsSupported && chatSearchSupported,
+    openChatSearch,
     historyTabs,
     openPastSessions,
     openSavedChat,

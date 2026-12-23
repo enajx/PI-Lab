@@ -4,7 +4,12 @@ import { getAgent } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import type Database from "better-sqlite3"
 import { and, eq, ne } from "drizzle-orm"
-import type { ContinueSavedResult, PastSession, SavedChat } from "../../../shared/clientApi"
+import type {
+  ChatSearchHit,
+  ContinueSavedResult,
+  PastSession,
+  SavedChat,
+} from "../../../shared/clientApi"
 import { claudeSessionRunning } from "../../agents/claudeSessionRunning"
 import { withConversation } from "../../agents/conversations"
 import { opencodeSessionExists } from "../../chat/opencodeTranscript"
@@ -13,6 +18,7 @@ import {
   type StoredChat,
   savedHistory,
   savedItems,
+  searchStoredChats,
   storedChat,
   storedChats,
 } from "../../chat/savedChats"
@@ -107,6 +113,38 @@ export function pastSessions(ctx: AppContext, projectId: string): PastSession[] 
         ),
     )
     .map((chat) => summary(ctx, chat, projectId))
+}
+
+/** A removed project's chats stay private until its folder is added back to this server. */
+export function search(
+  ctx: AppContext,
+  input: { query: string; projectId?: string; limit?: number; offset?: number },
+): ChatSearchHit[] {
+  const rows = ctx.db
+    .select({ id: projects.id, name: projects.name, path: projects.repoPath })
+    .from(projects)
+    .where(input.projectId ? eq(projects.id, input.projectId) : undefined)
+    .all()
+  const byPath = new Map(rows.map((row) => [row.path, row]))
+  const hits = searchStoredChats(
+    store(ctx),
+    input.query,
+    [...byPath.keys()],
+    input.limit ?? 50,
+    input.offset ?? 0,
+  )
+  return hits.map(({ projectPath, ...hit }) => {
+    const project = byPath.get(projectPath)
+    if (!project) throw new Error("A search result belongs to an unavailable project.")
+    const agentLabel = getAgent(hit.agentId, ctx.agentCatalog)?.label ?? hit.agentId
+    return {
+      ...hit,
+      title: hit.title || agentLabel,
+      projectId: project.id,
+      projectName: project.name,
+      agentLabel,
+    }
+  })
 }
 
 /** The same chat can open read-only while its session is already running. */
