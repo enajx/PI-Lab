@@ -104,6 +104,8 @@ export async function openAcp(
 ): Promise<Adapter> {
   let sessionId = launch.resume
   let turn: string | undefined
+  let steering = 0
+  let deferred: Fields | undefined
   let block: { type: "assistant" | "thinking"; text: string; id: string; at: number } | undefined
   const pending = new Map<string, Pending>()
   const output = new Map<string, string>()
@@ -248,8 +250,13 @@ export async function openAcp(
     if (id !== turn) throw Error("This turn is no longer active")
   }
 
-  /** The original prompt owns turn completion. A steering response never advances the queue. */
+  /** agy can finish the original prompt first. Keep the turn interruptible until every prompt settles. */
   function finish(turnId: string, result: Fields): void {
+    if (steering) {
+      deferred = result
+      return
+    }
+    deferred = undefined
     turn = undefined
     block = undefined
     output.clear()
@@ -337,9 +344,16 @@ export async function openAcp(
       requireTurn(id)
       if (!options.steer) throw Error("This ACP agent does not support steering")
       block = undefined
-      const result = await prompt(message)
-      if (result.stopReason !== "end_turn")
-        throw Error(`ACP steer ${message.id} stopped: ${String(result.stopReason)}`)
+      steering++
+      try {
+        const result = await prompt(message)
+        if (deferred) deferred = result
+        if (result.stopReason !== "end_turn")
+          throw Error(`ACP steer ${message.id} stopped: ${String(result.stopReason)}`)
+      } finally {
+        steering--
+        if (!steering && deferred) finish(id, deferred)
+      }
     },
     async interrupt(id) {
       requireTurn(id)

@@ -56,7 +56,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
  assert.equal(p.sessionId,"s")
  }else if(id==="plan"){
  assert.deepEqual(result,{outcome:{outcome:"cancelled"}})
- send({id:first,result:{stopReason:"cancelled"}})
+ if(first!==undefined)send({id:first,result:{stopReason:"cancelled"}})
  }else throw Error(method)
 })
 `
@@ -132,11 +132,17 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
  const text=p.prompt[0].text
  if(text==="start")first=id
  else if(text==="pending")pending=id
+ else if(text==="replace"){
+   pending=id
+   send({id:first,result:{stopReason:"end_turn"}})
+   first=undefined
+   send({method:"session/update",params:{sessionId:"s",update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"still running"}}}})
+ }
  else if(text==="refuse")send({id,error:{code:-32001,message:"steer refused"}})
  else send({id,result:{stopReason:"end_turn"}})
  }else if(method==="session/cancel"){
  send({id:pending,result:{stopReason:"cancelled"}})
- send({id:first,result:{stopReason:"cancelled"}})
+ if(first!==undefined)send({id:first,result:{stopReason:"cancelled"}})
  }else throw Error(method)
 })`,
     { mode: 0o700 },
@@ -166,4 +172,13 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   await expect
     .poll(() => events.at(-1))
     .toMatchObject({ type: "ended", reason: "interrupted", turnId: turn })
+  const next = await agent.start({ id: "5", text: "start" })
+  const replacement = agent.steer(next, { id: "6", text: "replace" }).then(() => "ok", String)
+  await expect
+    .poll(() => events.some((e) => e.type === "assistant" && e.text === "still running"))
+    .toBe(true)
+  expect(events.some((e) => e.type === "ended" && e.turnId === next)).toBe(false)
+  await agent.interrupt(next)
+  expect(await replacement).toContain("cancelled")
+  expect(events.at(-1)).toMatchObject({ type: "ended", turnId: next, reason: "interrupted" })
 })
