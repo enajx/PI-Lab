@@ -8,7 +8,7 @@ import { useInterfaceLanguage, useTranslate } from "../i18n/language"
 import { startOnce } from "../trpc/launch"
 import { useTRPC, useTRPCClient } from "../trpc/react"
 import { ChatLinks } from "./ChatLinks"
-import { type ChatMatch, ChatSearch, type SavedChatTarget } from "./ChatSearch"
+import { type ChatMatch, ChatSearch, chatSource, type SavedChatTarget } from "./ChatSearch"
 import { ChatMessages } from "./ChatView"
 import { CHAT_SEARCH_KEY } from "./useChatResults"
 
@@ -102,8 +102,11 @@ export function PastSessions({
                   <span className="truncate text-foreground" title={chat.title}>
                     {chat.title}
                   </span>
-                  <span className="truncate" title={chat.agentLabel}>
-                    {chat.agentLabel}
+                  <span
+                    className="min-w-0 wrap-anywhere whitespace-normal"
+                    title={chatSource(chat)}
+                  >
+                    {chatSource(chat)}
                   </span>
                   <time
                     dateTime={date.toISOString()}
@@ -156,6 +159,7 @@ type Confirmation = "resume" | "new" | "delete"
 export function SavedChatView({
   chatId,
   match,
+  destinationProjectId,
   visible,
   onContinue,
   onContinueWith,
@@ -163,6 +167,7 @@ export function SavedChatView({
   onDelete,
 }: {
   chatId: string
+  destinationProjectId?: string
   match?: ChatMatch
   visible: boolean
   onContinueWith?: (chat: PastSession) => void
@@ -182,6 +187,8 @@ export function SavedChatView({
     trpc.chat.saved.queryOptions({ chatId }, { enabled: visible, staleTime: 0, gcTime: 0 }),
   )
   const chat = query.data
+  const destination = destinationProjectId ? { destinationProjectId } : {}
+  const needsProject = chat?.projectId === "" && !destinationProjectId
   const messages = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (visible && match && chat?.items)
@@ -210,9 +217,15 @@ export function SavedChatView({
     mutationFn: (confirmedMode: "resume" | "new" | undefined) =>
       confirmedMode
         ? startOnce((launchId) =>
-            client.chat.continueSaved.mutate({ chatId, confirm: true, confirmedMode, launchId }),
+            client.chat.continueSaved.mutate({
+              chatId,
+              ...destination,
+              confirm: true,
+              confirmedMode,
+              launchId,
+            }),
           )
-        : client.chat.continueSaved.mutate({ chatId }),
+        : client.chat.continueSaved.mutate({ chatId, ...destination }),
     onSuccess: (result) => {
       if (result.status === "confirm") {
         setDialog(result.mode)
@@ -231,7 +244,7 @@ export function SavedChatView({
       {chat ? (
         <div className="flex flex-wrap items-center gap-2 border-border border-b px-4 py-2">
           <span className="me-auto truncate text-muted-foreground text-xs">
-            {chat.agentLabel} · {t("Read only")}
+            {chatSource(chat)} · {t("Read only")}
           </span>
           {onOpen && <ChatLinks history={chat} onOpen={onOpen} visible={visible} />}
           <Button
@@ -253,7 +266,7 @@ export function SavedChatView({
               size="sm"
               variant="outline"
               data-testid="past-chat-continue-with"
-              disabled={pending}
+              disabled={pending || needsProject}
               onClick={() => onContinueWith(chat)}
             >
               {t("Continue with…")}
@@ -262,7 +275,7 @@ export function SavedChatView({
           <Button
             size="sm"
             data-testid="past-chat-continue"
-            disabled={pending}
+            disabled={pending || needsProject}
             onClick={() => {
               remove.reset()
               resume.mutate(undefined)

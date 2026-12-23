@@ -10,10 +10,17 @@ export type TranscriptEvent =
   | { type: "user"; id: string; text: string; at: number }
   /** A text reply of the agent. */
   | { type: "assistant"; id: string; text: string; at: number }
-  /** A tool call; `input` is the tool's own input object. */
-  | { type: "tool-call"; id: string; name: string; input: unknown; at: number }
+  /** A tool call. A status alone may precede the actual input and result. */
+  | { type: "tool-call"; id: string; name: string; input: unknown; at: number; statusOnly?: true }
   /** The result of the tool call `id`. */
-  | { type: "tool-result"; id: string; text: string; failed: boolean; at: number }
+  | {
+      type: "tool-result"
+      id: string
+      text: string
+      failed: boolean
+      at: number
+      statusOnly?: true
+    }
   | { type: "thinking"; id: string; text: string; at: number }
   /** The agent's turn ended (finished or interrupted). */
   | { type: "turn-end"; at: number }

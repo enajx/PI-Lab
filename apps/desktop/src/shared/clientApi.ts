@@ -219,6 +219,7 @@ export type ChatItem = z.infer<typeof chatItemSchema>
 export const pastSessionSchema = z.strictObject({
   chatId: z.string(),
   projectId: z.string(),
+  sourceApp: z.string().optional(),
   title: z.string(),
   agentId: z.string(),
   agentLabel: z.string(),
@@ -226,6 +227,29 @@ export const pastSessionSchema = z.strictObject({
   savedSize: z.number(),
 })
 export type PastSession = z.infer<typeof pastSessionSchema>
+
+/** The server keeps the file list. The client selects apps from that preview only. */
+export const chatImportPreviewSchema = z.strictObject({
+  token: z.string(),
+  sources: z.array(
+    z.strictObject({
+      app: z.string(),
+      count: z.number(),
+      bytes: z.number(),
+      headlessCount: z.number(),
+      headlessBytes: z.number(),
+    }),
+  ),
+  unreadable: z.number(),
+})
+export type ChatImportPreview = z.infer<typeof chatImportPreviewSchema>
+
+export const chatImportResultSchema = z.strictObject({
+  imported: z.number(),
+  skipped: z.number(),
+  unreadable: z.number(),
+})
+export type ChatImportResult = z.infer<typeof chatImportResultSchema>
 
 /** Settings and the monthly clean up offer describe one server's copy. */
 export const chatCleanupPeriodSchema = z.enum(["week", "month", "quarter", "half-year", "year"])
@@ -247,6 +271,7 @@ export type RemovedChat = z.infer<typeof removedChatSchema>
 /** A message or command in a saved chat. The item id also identifies a step inside a work group. */
 export const chatSearchHitSchema = z.strictObject({
   chatId: z.string(),
+  sourceApp: z.string().optional(),
   title: z.string(),
   projectId: z.string(),
   projectName: z.string(),
@@ -350,6 +375,7 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  * - `past-sessions`: list, read, continue and delete the server's saved chats.
  * - `agent-chat-search`: optional, per-launch tools for an agent to read saved chats.
  * - `chat-cleanup`: manage this machine’s stored chats in Settings.
+ * - `chat-import`: preview and copy sessions started outside PI Lab on this server.
  * - `chat-links`: open saved chats from the tasks and experiments they worked on.
  * - `chat-handoff`: continue a saved or running chat with a different agent.
  * - `chat-search`: search saved messages and commands in this server's projects.
@@ -370,6 +396,7 @@ export const SERVER_CAPABILITIES = [
   "chat-handoff",
   "chat-links",
   "chat-cleanup",
+  "chat-import",
 ] as const
 
 /**

@@ -1,7 +1,7 @@
 import { type ChildProcess, execFile } from "node:child_process"
 import { createHash } from "node:crypto"
 import { readFileSync, statSync } from "node:fs"
-import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -87,7 +87,11 @@ test("the unpacked server bundle runs the server with its own Node, no Electron"
 
   const env = {
     PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
-    HOME: process.env.HOME,
+    HOME: rootDir,
+    CLAUDE_CONFIG_DIR: join(rootDir, "claude"),
+    CODEX_HOME: join(rootDir, "codex"),
+    GEMINI_HOME: join(rootDir, "gemini"),
+    OPENCODE_DB: join(rootDir, "opencode.db"),
     SHELL: "/bin/zsh",
     PI_LAB_TEST_MODE: "1",
     PI_LAB_DATA_DIR: dataDir,
@@ -98,6 +102,31 @@ test("the unpacked server bundle runs the server with its own Node, no Electron"
   const hello = await client.client.server.hello.query()
   expect(hello.version).toBe(VERSION)
   expect(hello.capabilities).toContain("machines")
+
+  // The server's import worker must also run without the checkout and its dependencies.
+  const folder = join(env.CLAUDE_CONFIG_DIR, "projects", "example")
+  await mkdir(folder, { recursive: true })
+  await writeFile(
+    join(folder, "sample.jsonl"),
+    JSON.stringify({
+      type: "user",
+      sessionId: "sample",
+      uuid: "q",
+      entrypoint: "cli",
+      message: { content: "How much rain fell?" },
+    }),
+  )
+  const scan = await client.client.chat.previewImport.mutate()
+  expect(scan.sources).toMatchObject([{ app: "Claude Code", count: 1 }])
+  const copied = await client.client.chat.importChats.mutate({
+    token: scan.token,
+    apps: ["Claude Code"],
+    includeHeadless: false,
+  })
+  expect(copied).toEqual({ imported: 1, skipped: 0, unreadable: 0 })
+  expect(await client.client.chat.unassigned.query()).toMatchObject([
+    { title: "How much rain fell?" },
+  ])
 
   // A terminal: spawn a shell, type a line, read it back.
   const term = await client.client.terminal.spawn.mutate({

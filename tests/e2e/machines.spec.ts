@@ -85,6 +85,7 @@ test.beforeEach(async () => {
       resourcesDir: join(DESKTOP_DIR, "resources"),
       serverEntry: SERVER_ENTRY,
     }),
+    ...agentHomes(remoteData),
     PI_LAB_TEST_STAND_IN_DIR: binDir,
     PATH: `${binDir}:${process.env.PATH ?? ""}`,
   }
@@ -1305,6 +1306,72 @@ test("Chat storage cleans only the machine selected in Settings", async () => {
     await cleanup.click()
     await expect.poll(async () => (await local.client.chat.storage.query()).eligibleCount).toBe(0)
     expect((await remote.client.settings.get.query()).editor.limitChatToolOutput).toBe(true)
+  } finally {
+    local.close()
+    remote.close()
+  }
+})
+
+/** Never scan installed agent profiles during a machine test. */
+function agentHomes(folder: string) {
+  return {
+    CLAUDE_CONFIG_DIR: join(folder, "claude"),
+    CODEX_HOME: join(folder, "codex"),
+    GEMINI_HOME: join(folder, "gemini"),
+    OPENCODE_DB: join(folder, "opencode.db"),
+  }
+}
+
+test("A remote import and Delete in No project affect only the selected server and refresh All projects", async () => {
+  test.setTimeout(120_000)
+  if (!sshd) throw Error("Missing test sshd")
+  const here = join(rootDir, "Observatory")
+  await gitRepo(here, "notes.md")
+  const page = await launch({ ...agentHomes(localData), PI_LAB_TEST_OPEN_PROJECT: here })
+  const remote = connectServer(remoteData)
+  const local = connectServer(localData)
+  try {
+    for (const [dir, word] of [
+      [localData, "Local"],
+      [remoteData, "Remote"],
+    ] as const) {
+      const folder = join(dir, "claude", "projects", "scratch")
+      await mkdir(folder, { recursive: true })
+      const record = {
+        type: "user",
+        sessionId: "outside",
+        uuid: "q",
+        entrypoint: "claude-desktop",
+        cwd: join(rootDir, "scratch"),
+        message: { content: `${word} observations` },
+      }
+      await writeFile(join(folder, "outside.jsonl"), `${JSON.stringify(record)}\n`)
+    }
+    await addMachine(page, sshd.host, "Lab server")
+    await page.getByTestId("settings-nav-agents").click()
+    await page.getByTestId("settings-chat-machine").selectOption({ label: "Lab server" })
+    await expect(page.getByTestId("chat-import")).toContainText("Lab server")
+    await page.getByTestId("chat-import-scan").click()
+    await expect(page.getByTestId("chat-import-source")).toContainText("Claude desktop app")
+    await page.getByTestId("chat-import-confirm").click()
+    await expect(page.getByTestId("chat-import-result")).toContainText("Imported 1")
+    expect(await local.client.chat.unassigned.query()).toEqual([])
+    expect(await remote.client.chat.unassigned.query()).toMatchObject([
+      { title: "Remote observations" },
+    ])
+    await page.getByTestId("settings-back").click()
+    await page.keyboard.press("ControlOrMeta+p")
+    await page.getByTestId("command-palette-input").fill("Search chats")
+    await page.locator('[data-command-id="search-chats"]').click()
+    const row = page.getByTestId("unassigned-chat")
+    await expect(row).toContainText("Remote observations")
+    await row.click()
+    await expect(page.getByTestId("saved-chat")).toContainText("Remote observations")
+    await page.getByTestId("past-chat-delete").click()
+    await page.getByTestId("past-chat-confirm").click()
+    await expect(page.getByTestId("unassigned-chat-view")).toHaveCount(0)
+    expect(await remote.client.chat.unassigned.query()).toEqual([])
+    await expect(row).toHaveCount(0)
   } finally {
     local.close()
     remote.close()

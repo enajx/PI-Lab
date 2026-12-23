@@ -11,6 +11,7 @@ import { Button, cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CheckCircle2, CircleAlert, CircleHelp, Loader2, Plus, RefreshCw } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { ChatImport } from "../Chat/ChatImport"
 import { useAgentRun } from "../components/AgentRun/AgentRun"
 import {
   ProviderFields,
@@ -23,6 +24,7 @@ import {
   useInterfaceLanguage,
   useTranslate,
 } from "../i18n/language"
+import { localServerOff } from "../machines/localServer"
 import {
   DEVICE_SETTINGS_QUERY_KEY,
   useDeviceMachineSettings,
@@ -534,6 +536,12 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                 </Button>
               )}
             </div>
+            {!localServerOff() && (
+              <ChatImport
+                machine={t("This Mac")}
+                className="-mx-3 -mb-3 mt-3 border-border border-t p-3"
+              />
+            )}
           </section>
 
           <section className="rounded-lg border border-border bg-card p-3">

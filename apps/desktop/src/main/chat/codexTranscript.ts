@@ -26,8 +26,8 @@ import {
  * (`content: [{text}]`) for texts, `CommandExecution` (`command`,
  * `aggregated_output`, `exit_code`) for commands, `Reasoning` for thinking.
  * Its `response_item` tool calls are code-mode scripts
- * (`text(await tools.exec_command({...}))`), so only plain function
- * calls are read alongside completed items.
+ * (`text(await tools.exec_command({...}))`). Keep a script when it is the
+ * step itself. If it ran tools, show their completed steps only.
  */
 export function createCodexTranscriptParser(): TranscriptParser {
   const lineId = createLineId()
@@ -38,6 +38,7 @@ export function createCodexTranscriptParser(): TranscriptParser {
   const completed = new Set<string>()
   // Modern rollouts can give a command and its wrapper different ids.
   const commands = new Map<string, Extract<TranscriptEvent, { type: "tool-call" }>>()
+  const scripts = new Map<string, Extract<TranscriptEvent, { type: "tool-call" }>>()
   const incomplete = new Set<string>()
   let title: string | null = null
   return {
@@ -58,6 +59,9 @@ export function createCodexTranscriptParser(): TranscriptParser {
         const events = completedItem(item, asString(item?.id) ?? lineId(text), at)
         const first = events[0]
         if (first?.type === "tool-call") {
+          // Calls nested in one code-mode script have their own ids. Its output
+          // repeats those steps and can include replies from child sessions.
+          scripts.clear()
           if (completed.has(first.id)) return []
           if (item?.type === "CommandExecution") {
             const command = shellScript(item.command)
@@ -72,8 +76,12 @@ export function createCodexTranscriptParser(): TranscriptParser {
               break
             }
           }
-          if (item?.type === "Extension" && item.input == null && item.output == null)
+          if (item?.type === "Extension" && item.input == null && item.output == null) {
             incomplete.add(first.id)
+            first.statusOnly = true
+            const result = events[1]
+            if (result?.type === "tool-result") result.statusOnly = true
+          }
           if (pending.has(first.id)) {
             // A status-only activity still needs the plain function's output.
             const result = events[1]
@@ -99,8 +107,9 @@ export function createCodexTranscriptParser(): TranscriptParser {
             : []
         }
         if (payload.type === "task_complete" || payload.type === "turn_aborted") {
-          const interrupted = [...commands.values()]
+          const interrupted = [...commands.values(), ...scripts.values()]
           commands.clear()
+          scripts.clear()
           return [...interrupted, { type: "turn-end", at }]
         }
         return []
@@ -108,8 +117,20 @@ export function createCodexTranscriptParser(): TranscriptParser {
       if (record.type !== "response_item") return []
       const callId = asString(payload.call_id) ?? asString(payload.id) ?? lineId(text)
       if (items) {
+        if (payload.type === "custom_tool_call") {
+          if (!completed.has(callId))
+            scripts.set(callId, {
+              type: "tool-call",
+              id: callId,
+              name: asString(payload.name) ?? "exec",
+              input: toolInput(payload),
+              at,
+            })
+          return []
+        }
         if (
           payload.type !== "function_call" &&
+          (payload.type !== "custom_tool_call_output" || !scripts.has(callId)) &&
           (payload.type !== "function_call_output" || !pending.has(callId))
         )
           return []
@@ -147,8 +168,9 @@ export function createCodexTranscriptParser(): TranscriptParser {
           ]
         case "function_call_output":
         case "custom_tool_call_output": {
-          const command = commands.get(callId)
+          const command = commands.get(callId) ?? scripts.get(callId)
           commands.delete(callId)
+          if (scripts.delete(callId)) completed.add(callId)
           const output = payload.output
           const record = asRecord(output)
           const result =

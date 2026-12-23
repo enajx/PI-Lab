@@ -19,12 +19,12 @@ import { diskSize, pendingBytes, reclaimSpace } from "../../chat/chatSpace"
 import { deleteStoredChat, savedItems, storedChat } from "../../chat/savedChats"
 import type { AppContext } from "../context"
 import { publicProcedure } from "../trpc"
+import { chatOperations } from "./chatOperations"
 import { activeChats, running, runningState, store } from "./pastSessions"
 
 type Period = ChatStorage["period"]
 const months = { month: 1, quarter: 3, "half-year": 6, year: 12 }
 const offerThreshold = 500_000_000
-const cleaning = new WeakSet<Database.Database>()
 
 /** Keep the same local time, clamping the day to the last day of a shorter month. */
 function shiftMonths(time: number, count: number): number {
@@ -54,7 +54,7 @@ function paths(ctx: AppContext): string {
   )
 }
 
-const removed = "project_path NOT IN (SELECT value FROM json_each(?))"
+const removed = "project_path <> '' AND project_path NOT IN (SELECT value FROM json_each(?))"
 const inactive = "last_activity < ? AND id NOT IN (SELECT value FROM json_each(?))"
 
 /** Count stored payload bytes separately from SQLite's actual disk use. Never read message bodies. */
@@ -138,7 +138,7 @@ function due(db: Database.Database): boolean {
 /** A reminder never deletes. Claim it on this server before showing it in one window. */
 async function offer(ctx: AppContext): Promise<ChatStorage | null> {
   const db = ctx.chat?.database
-  if (!db || !due(db) || cleaning.has(db)) return null
+  if (!db || !due(db) || chatOperations.has(db)) return null
   const status = storage(ctx, null)
   if (status.eligibleBytes < offerThreshold) return null
   const until = cutoff(status.period)
@@ -148,7 +148,7 @@ async function offer(ctx: AppContext): Promise<ChatStorage | null> {
   for (const [index, row] of rows.entries()) {
     if (index % 50 === 0) {
       await setImmediate()
-      if (!due(db) || cleaning.has(db)) return null
+      if (!due(db) || chatOperations.has(db)) return null
     }
     if (external.has(row.id)) continue
     if (!row.linked || (await stillInactive(ctx, row.id, until))) checked.push(row.id)
@@ -159,7 +159,7 @@ async function offer(ctx: AppContext): Promise<ChatStorage | null> {
     current.period !== status.period ||
     current.eligibleBytes < offerThreshold ||
     !due(db) ||
-    cleaning.has(db)
+    chatOperations.has(db)
   )
     return null
   db.prepare("INSERT OR REPLACE INTO chat_meta VALUES ('cleanup-last-offer',?)").run(
@@ -171,7 +171,12 @@ async function offer(ctx: AppContext): Promise<ChatStorage | null> {
 /** Only the explicit Clean up button reaches this path. Recheck every chat under its resume lock. */
 async function cleanUp(ctx: AppContext, period: Period) {
   const db = store(ctx)
-  if (cleaning.has(db))
+  if (chatOperations.get(db) === "copy")
+    throw new TRPCError({
+      code: "CONFLICT",
+      message: "Wait for chat import to finish before cleaning up.",
+    })
+  if (chatOperations.has(db))
     throw new TRPCError({ code: "CONFLICT", message: "Chat clean up is already running." })
   if (getSettingsOrDefaults(ctx.db).editor.chatCleanupPeriod !== period) {
     throw new TRPCError({
@@ -183,7 +188,7 @@ async function cleanUp(ctx: AppContext, period: Period) {
   const until = cutoff(period)
   const rows = candidates(ctx, until)
   let deleted = 0
-  cleaning.add(db)
+  chatOperations.set(db, "cleanUp")
   try {
     const external = await outsideChats(ctx, rows)
     for (const { id, agentId, conversationId } of rows) {
@@ -203,7 +208,7 @@ async function cleanUp(ctx: AppContext, period: Period) {
       freedBytes: Math.max(0, before - diskSize(db)),
     }
   } finally {
-    cleaning.delete(db)
+    chatOperations.delete(db)
     if (deleted) ctx.chat?.historyChanged()
   }
 }

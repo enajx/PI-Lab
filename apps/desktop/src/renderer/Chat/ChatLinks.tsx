@@ -7,6 +7,7 @@ import { useMachineScope } from "../machines/machines"
 import { useShowAnalysisSection } from "../preferences/preferences"
 import { useTRPC } from "../trpc/react"
 import { RequiresCapability } from "../trpc/serverCapabilities"
+import { useOpenSavedChat } from "./ChatSearch"
 import { useExperimentChats, useResultsFiles } from "./useExperimentChats"
 
 const linkStyle =
@@ -89,13 +90,17 @@ export function ChatLinks({
   visible: boolean
 }) {
   const t = useTranslate()
+  const openLinked = useOpenSavedChat()
+  const current = "chat" in history ? history.chat : history
   const link = (chat: PastSession, from: boolean) => (
     <button
       key={chat.chatId}
       type="button"
       data-testid={from ? "continued-from" : "continued-to"}
       className={linkStyle}
-      onClick={() => onOpen(chat)}
+      onClick={() =>
+        (chat.projectId === current.projectId || !openLinked ? onOpen : openLinked)(chat)
+      }
       title={chat.title}
     >
       {(from ? t("From {agent}") : t("Continued in {agent}")).replace("{agent}", chat.agentLabel)}
@@ -105,9 +110,9 @@ export function ChatLinks({
     <>
       {history.continuedFrom && link(history.continuedFrom, true)}
       {history.continuedTo?.map((chat) => link(chat, false))}
-      {visible && (
+      {visible && current.projectId && (
         <RequiresCapability capability="chat-links">
-          <WorkLinks chat={"chat" in history ? history.chat : history} />
+          <WorkLinks chat={current} />
         </RequiresCapability>
       )}
     </>

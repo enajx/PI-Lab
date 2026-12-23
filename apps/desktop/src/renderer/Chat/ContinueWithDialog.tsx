@@ -11,6 +11,7 @@ import { useTRPCClient } from "../trpc/react"
 
 interface Props {
   source: PastSession
+  destinationProjectId?: string
   origin?: "project" | "latex" | "analysis" | "tasks"
   agents: readonly { id: string; label: string; available: boolean }[]
   gitAvailable: boolean
@@ -21,6 +22,7 @@ interface Props {
 /** Preview the saved conversation on its own machine. Edits live only in this dialog. */
 export function ContinueWithDialog({
   source,
+  destinationProjectId,
   origin,
   agents,
   gitAvailable,
@@ -67,6 +69,7 @@ export function ContinueWithDialog({
       startOnce((launchId) =>
         client.chat.continueWith.mutate({
           chatId,
+          ...(destinationProjectId && { destinationProjectId }),
           agentId,
           workspaceMode,
           origin,
@@ -185,7 +188,7 @@ export function ContinueWithDialog({
             )}
             <AgentStart
               currentMachineOnly
-              projectId={source.projectId}
+              projectId={destinationProjectId ?? source.projectId}
               agentId={agentId}
               autonomous={false}
               dialog

@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { AppProviders } from "../providers/AppProviders"
 import { createFakeTrpcClient } from "../test/fakeTrpcClient"
@@ -52,6 +52,29 @@ function renderSetup(
 beforeEach(() => window.localStorage.clear())
 
 describe("FirstRunSetup", () => {
+  test("chat import waits for a request and skipping setup never copies the preview", async () => {
+    const preview = vi.fn(() => ({
+      token: "setup",
+      sources: [{ app: "Codex", count: 1, bytes: 1500, headlessCount: 0, headlessBytes: 0 }],
+      unreadable: 0,
+    }))
+    const copy = vi.fn()
+    const { onClose } = renderSetup({
+      "server.hello": () => ({ capabilities: ["chat-import"] }),
+      "chat.previewImport": preview,
+      "chat.importChats": copy,
+      "setup.skip": () => undefined,
+    })
+    const scan = await screen.findByTestId("chat-import-scan")
+    expect(preview).not.toHaveBeenCalled()
+    fireEvent.click(scan)
+    expect((await screen.findByTestId("chat-import-source")).textContent).toContain("1.5 KB")
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Skip setup" }))
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(preview).toHaveBeenCalledOnce()
+    expect(copy).not.toHaveBeenCalled()
+  })
+
   test("keeps the initialized Beta choice and saves a Stable choice for future updates", async () => {
     const previous = window.piLab
     window.piLab = {

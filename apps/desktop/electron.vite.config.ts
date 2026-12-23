@@ -208,6 +208,7 @@ export default defineConfig({
           server: resolve(__dirname, "src/server/index.ts"),
           // `pi-lab-server enroll`: asks the running server for a device token.
           enroll: resolve(__dirname, "src/server/enroll.ts"),
+          chatImportWorker: resolve(__dirname, "src/main/chat/chatImportWorker.ts"),
           // The Analysis preview worker thread (`previewWorker.ts` starts it).
           analysisPreviewWorker: resolve(
             __dirname,
