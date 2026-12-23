@@ -841,3 +841,50 @@ describe("ActivityMonitor terminal command lifecycle", () => {
     registry.dispose()
   })
 })
+
+test("structured activity follows provider events across recovery without a PTY or idle timeout", async () => {
+  const fixture = setupAgentMonitor()
+  onTestFinished(fixture.dispose)
+  const { monitor, db, time, daemon, registry, deliveries } = fixture
+  const attached: string[] = []
+  daemon.afterReplay = (id) => attached.push(id)
+  const sessionId = "structured:one"
+  const input = {
+    sessionId,
+    projectId: "project-1",
+    workspaceId: "workspace-1",
+    agentId: "codex",
+    workflowRunId: null,
+    origin: "project",
+    turnArmed: true,
+    cols: 80,
+    rows: 24,
+  } as const
+  const saved = () =>
+    db.select().from(agentSessions).where(eq(agentSessions.sessionId, sessionId)).get()
+  await monitor.track(input)
+  expect(attached).toEqual([])
+  monitor.structuredState(sessionId, { state: "working" })
+  daemon.emitSessionScreen(sessionId, "Allow this command?")
+  time.advance(600_000)
+  expect(registry.get(sessionId)?.state).toBe("working")
+  monitor.structuredState(sessionId, { state: "waiting", reason: "permission" })
+  monitor.userInput(sessionId, "\r")
+  expect(saved()?.waitingReason).toBe("permission")
+  monitor.dispose()
+  const recovered = fixture.createMonitor(fixture.createRegistry())
+  await recovered.track(input)
+  expect(recovered.liveAgents(input.projectId)[0]?.waitingReason).toBe("permission")
+  await recovered.track({ ...input, sessionId: "terminal-1" })
+  await recovered.reconcile()
+  expect(attached).toEqual(["terminal-1"])
+  expect(saved()?.state).toBe("waiting")
+  expect(deliveries).toHaveLength(1)
+  expect(() => recovered.structuredState("terminal-1", { state: "exited" })).toThrow()
+  recovered.structuredState(sessionId, { state: "working" })
+  recovered.structuredState(sessionId, { state: "done" })
+  expect(saved()?.waitingReason).toBe("turn-complete")
+  recovered.structuredState(sessionId, { state: "exited" })
+  expect(saved()).toMatchObject({ state: "exited", endReason: "exited" })
+  expect(recovered.liveAgents(input.projectId).map((s) => s.sessionId)).toEqual(["terminal-1"])
+})

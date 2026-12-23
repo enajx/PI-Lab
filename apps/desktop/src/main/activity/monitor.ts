@@ -16,7 +16,7 @@ import { eq, ne } from "drizzle-orm"
 import { exitedByItself, recordAgentEnd } from "../agents/conversations"
 import { nativeNotificationBody, nativeText } from "../i18n/nativeLanguage"
 import type { NotificationSink } from "../notifications"
-import type { ActivityRegistry } from "./registry"
+import type { ActivityRegistry, HookState } from "./registry"
 import {
   createHeadlessRenderedTerminal,
   type RenderedTerminal,
@@ -60,7 +60,15 @@ export interface TrackTerminalSession {
   rows: number
 }
 
+/** A structured session has no PTY. Its provider is the authority on activity and exit. */
+export function isStructuredSession(sessionId: string): boolean {
+  return sessionId.startsWith("structured:")
+}
+
+type StructuredState = HookState | { state: "exited"; error?: string }
+
 export interface ActivityMonitorPort {
+  structuredState: (sessionId: string, event: StructuredState) => void
   track: (input: TrackAgentSession) => Promise<void>
   trackTerminal: (input: TrackTerminalSession) => Promise<void>
   reconcile: () => Promise<void>
@@ -174,6 +182,17 @@ export class ActivityMonitor implements ActivityMonitorPort {
   }
 
   async track(input: TrackAgentSession): Promise<void> {
+    if (isStructuredSession(input.sessionId)) {
+      const existing = this.options.db
+        .select()
+        .from(agentSessions)
+        .where(eq(agentSessions.sessionId, input.sessionId))
+        .get()
+      if (existing && existing.state !== "exited") {
+        this.options.registry.restore(this.toActivityRecord(existing))
+        return
+      }
+    }
     const at = this.options.clock?.now() ?? Date.now()
     this.options.db
       .insert(agentSessions)
@@ -208,10 +227,23 @@ export class ActivityMonitor implements ActivityMonitorPort {
 
     this.options.registry.register(input)
     if (input.workflowRunId) this.options.registry.markWorkflowRunning(input.sessionId)
-    await this.attach(input.sessionId, input.cols, input.rows, "agent")
+    if (!isStructuredSession(input.sessionId))
+      await this.attach(input.sessionId, input.cols, input.rows, "agent")
+  }
+
+  /** Apply explicit provider transitions immediately, using the same state as terminal hooks. */
+  structuredState(sessionId: string, event: StructuredState): void {
+    if (!isStructuredSession(sessionId)) throw Error("Expected a structured session")
+    if (event.state === "exited") {
+      recordAgentEnd(this.options.db, sessionId, "exited")
+      this.options.registry.processExited(sessionId, event.error ?? null)
+    } else if (!this.options.registry.observeHook(sessionId, event)) {
+      throw Error("Structured session is not tracked")
+    }
   }
 
   async trackTerminal(input: TrackTerminalSession): Promise<void> {
+    if (isStructuredSession(input.sessionId)) throw Error("Structured sessions have no terminal")
     if (this.terminalCommands.has(input.sessionId)) return
     this.terminalCommands.set(input.sessionId, {
       projectId: input.projectId,
@@ -237,6 +269,7 @@ export class ActivityMonitor implements ActivityMonitorPort {
       .from(agentSessions)
       .where(ne(agentSessions.state, "exited"))
       .all()
+      .filter((row) => !isStructuredSession(row.sessionId))
     if (durable.length === 0 && this.terminalCommands.size === 0) {
       this.options.onReconciled?.()
       return
@@ -283,6 +316,7 @@ export class ActivityMonitor implements ActivityMonitorPort {
   }
 
   userInput(sessionId: string, data: string): void {
+    if (isStructuredSession(sessionId)) return
     const terminal = this.terminalCommands.get(sessionId)
     if (terminal) {
       this.observeTerminalInput(terminal, data)
@@ -404,6 +438,7 @@ export class ActivityMonitor implements ActivityMonitorPort {
   }
 
   private handleExit(event: ExitEvent): void {
+    if (isStructuredSession(event.sessionId)) return
     const monitored = this.terminals.get(event.sessionId)
     monitored?.terminal.dispose()
     this.terminals.delete(event.sessionId)

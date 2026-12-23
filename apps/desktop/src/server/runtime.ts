@@ -20,6 +20,7 @@ import {
   systemActivityClock,
   systemActivityScheduler,
 } from "../main/activity"
+import { isStructuredSession } from "../main/activity/monitor"
 import { ActivityStatusFeed } from "../main/activity/statusFeed"
 import { readBootId } from "../main/agents/bootId"
 import { classifyMissingAgent, recordUserStop } from "../main/agents/conversations"
@@ -36,6 +37,7 @@ import { agyHomeDir } from "../main/chat/agyHooks"
 import { ChatRecorder } from "../main/chat/chatRecorder"
 import { ChatService } from "../main/chat/chatService"
 import { opencodeDatabasePath } from "../main/chat/opencodeTranscript"
+import { StructuredChats } from "../main/chat/structured/service"
 import { getDb, initDatabase } from "../main/db/db"
 import { resolveBundledChatMigrationsDir } from "../main/db/migrationsDir"
 import { DICTATION_MODELS, type DictationModel, withTestPins } from "../main/dictation/catalog"
@@ -90,6 +92,7 @@ import { watchAutoSpecChecks } from "../main/trpc/science/tasks/autoChecks"
 import { watchIssueSync } from "../main/trpc/science/tasks/issues"
 import { watchTaskReviews } from "../main/trpc/science/tasks/review"
 import { agentRestarts } from "../main/trpc/sessions/restart"
+import { restoreStructured } from "../main/trpc/sessions/restoreStructured"
 import { seedWritableTemplate } from "../main/trpc/template"
 import { hasRunningProjectWorkflow, restoreProjectWorkflow } from "../main/trpc/workflows/workflows"
 import type { QuitWork } from "../main/window/userQuit"
@@ -184,6 +187,7 @@ export class ServerRuntime {
     return this.recorder?.failed ?? true
   }
 
+  private structured?: StructuredChats
   private chat: ChatService | null = null
   /** Stops putting tasks in review when their agent ends a turn (see `watchTaskReviews`). */
   private stopTaskReviews: (() => void) | null = null
@@ -330,6 +334,34 @@ export class ServerRuntime {
     void this.dictation.start().catch((error) => {
       console.warn(`[pi-lab server] dictation cleanup failed: ${String(error)}`)
     })
+    if (this.recorder) {
+      const monitor = this.activityMonitor
+      this.structured = new StructuredChats(
+        this.recorder.sqlite,
+        (sessionId, state) => {
+          const prompt = state.prompts[0]
+          monitor.structuredState(
+            sessionId,
+            // Only an explicit stop ends the session. A provider crash needs recovery.
+            state.closed
+              ? { state: "done" }
+              : prompt
+                ? {
+                    state: "waiting",
+                    reason: prompt.kind === "permission" ? "permission" : "question",
+                  }
+                : state.turnId
+                  ? { state: "working" }
+                  : { state: "done" },
+          )
+          if (state.closed || state.idle) chat.historyChanged()
+        },
+        (id, agent, conversation) => chat.markStructuredEnd(id, agent, conversation),
+      )
+      await restoreStructured(this.createAppContext()).catch((error) =>
+        console.warn("[pi-lab] Structured session recovery failed", error),
+      )
+    }
     onStep("reconciling")
     await this.ensureAgentRecovery().catch((error) => {
       console.warn(`[pi-lab server] activity reconciliation skipped: ${String(error)}`)
@@ -496,7 +528,9 @@ export class ServerRuntime {
     await this.ensureAgentRecovery()
     await this.recoverBackgroundAgents()
     const agents =
-      (await this.liveTerminalAgents()).length + (await this.managedProcesses.runningCount())
+      (this.structured?.size ?? 0) +
+      (await this.liveTerminalAgents()).length +
+      (await this.managedProcesses.runningCount())
     const db = getDb()
     const roots = [
       ...db.select({ project: projects.name, path: projects.repoPath }).from(projects).all(),
@@ -525,6 +559,7 @@ export class ServerRuntime {
     try {
       await this.recoverBackgroundAgents()
       await Promise.all([
+        this.structured?.stopAll(),
         this.stopTerminalAgents(),
         this.managedProcesses.stopAll(),
         this.notebookServers.stopAll(),
@@ -614,12 +649,15 @@ export class ServerRuntime {
   }
 
   /** Close process-owned services when the server exits. */
-  dispose(): void {
+  async dispose(): Promise<void> {
     this.shutdownWatch.dispose()
     this.automationScheduler?.stop()
     this.caffeineController?.dispose()
     this.dictation?.dispose()
     this.agentChatSearch.dispose()
+    await this.structured
+      ?.shutdown()
+      .catch((error) => console.warn("[pi-lab] Structured shutdown failed", error))
     this.chat?.dispose()
     this.stopTaskReviews?.()
     this.stopAutoSpecChecks?.()
@@ -682,7 +720,19 @@ export class ServerRuntime {
       dictation: this.dictation ?? undefined,
       bundledSkillsDir: join(resources, "skills"),
       getDaemonClient: () => this.terminalSupervisor.ensureClient(),
-      sessionState: (sessionId) => this.terminalSupervisor.sessionState(sessionId),
+      sessionState: async (sessionId) => {
+        if (!isStructuredSession(sessionId)) return this.terminalSupervisor.sessionState(sessionId)
+        if (this.structured?.has(sessionId)) return "alive"
+        // Keep a failed or incomplete recovery safe from deletion and competing resumes.
+        if (
+          !this.recorder ||
+          this.recorder.sqlite
+            .prepare("SELECT 1 FROM structured_sessions WHERE session_id=?")
+            .get(sessionId)
+        )
+          return "unknown"
+        return "gone"
+      },
       drainingSessions: () => this.terminalSupervisor.drainingSessions(),
       daemonInstanceOf: (sessionId) => {
         const socketPath = this.terminalSupervisor.sessionSocket(sessionId)
@@ -720,6 +770,7 @@ export class ServerRuntime {
       activityMonitor: this.activityMonitor,
       chat: this.chat ?? undefined,
       agentChatSearch: this.agentChatSearch,
+      structured: this.structured,
       notificationService: this.notifications,
       caffeine: this.caffeineController,
     }

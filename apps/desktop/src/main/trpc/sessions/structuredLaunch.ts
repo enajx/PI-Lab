@@ -1,0 +1,65 @@
+import type { LaunchOptions, TerminalAgent } from "@pi-lab/shared"
+import type { Controls, Launch } from "../../chat/structured/protocol"
+import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
+import type { AppContext } from "../context"
+import { agentLaunchSetup } from "./launchSetup"
+
+/** Resolve credentials and CLI on the machine running the agent. Keep this result on the server. */
+export async function structuredLaunch(
+  ctx: AppContext,
+  agent: TerminalAgent,
+  cwd: string,
+  controls: Controls,
+  resume: string | undefined,
+): Promise<Launch> {
+  const { agentSettings, command, auth } = await agentLaunchSetup(ctx, agent, controls.model)
+  const defaults = agentSettings.launchDefaults[agent.id]
+  const method = defaults?.authMethod ?? "subscription"
+  // The shell choice can refresh the cached login environment during setup.
+  const shell = await ctx.getAgentLaunchEnvironment()
+  const model = controls.model ?? defaults?.model
+  return {
+    executable: command,
+    cwd,
+    env: applyAuthEnvironment({ ...shell, ...agent.env }, auth),
+    auth: method === "shell-key" ? "shell" : method,
+    ...(method === "other-provider"
+      ? { provider: defaults?.provider, providerUrl: defaults?.providerUrl }
+      : {}),
+    controls: {
+      ...(controls.mode ? { mode: controls.mode } : {}),
+      ...(controls.permission ? { permission: controls.permission } : {}),
+      ...(model ? { model } : {}),
+    },
+    resume,
+  }
+}
+
+/** Advertise the supported launch controls from the server that will run the agent. */
+export const structuredModes: Partial<Record<string, string[]>> = {
+  codex: ["default"],
+  "claude-code": ["default", "acceptEdits", "plan"],
+  gemini: ["default", "accept-edits", "auto", "plan"],
+}
+
+/** Reject terminal-only controls before switching branches or creating a worktree. */
+export function structuredControls(agentId: string, choices: LaunchOptions): Controls {
+  const { permissionMode: mode, sandbox, approvalPolicy, model } = choices
+  if (
+    choices.effort ||
+    (mode && mode !== "full" && !structuredModes[agentId]?.includes(mode)) ||
+    (sandbox && !["workspace-write", "read-only"].includes(sandbox)) ||
+    (approvalPolicy && (approvalPolicy !== "on-request" || !sandbox))
+  )
+    throw Error(
+      "This launch setting is not supported in structured chat. Choose another setting or use a terminal.",
+    )
+  if (agentId === "gemini") return { model, mode: mode === "full" ? "auto" : mode }
+  if (agentId === "claude-code")
+    return {
+      model,
+      mode: mode === "plan" ? "plan" : "default",
+      permission: mode === "full" ? "bypassPermissions" : mode === "plan" ? undefined : mode,
+    }
+  return { model, permission: sandbox ?? mode }
+}

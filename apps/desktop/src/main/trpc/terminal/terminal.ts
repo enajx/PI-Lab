@@ -568,6 +568,13 @@ export const terminalRouter = router({
    * started again.
    */
   kill: publicProcedure.input(sessionIdInput).mutation(async ({ ctx, input }) => {
+    if (input.sessionId.startsWith("structured:")) {
+      if (!ctx.structured) throw new Error("Structured chat unavailable")
+      await ctx.structured.finish(input.sessionId, false)
+      recordTabClosed(ctx.db, input.sessionId)
+      ctx.activityMonitor.structuredState(input.sessionId, { state: "exited" })
+      return { ok: true as const }
+    }
     recordTabClosed(ctx.db, input.sessionId)
     const client = await ctx.getDaemonClient()
     await client.kill(input.sessionId)

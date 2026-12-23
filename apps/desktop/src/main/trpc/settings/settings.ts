@@ -113,6 +113,7 @@ const editorPatch = z.object({
   editorTheme: z.string().optional(),
   customEditorThemes: z.array(importedTheme).max(100).optional(),
   pythonRunDestination: z.enum(["central", "below-editor"]).optional(),
+  structuredChat: z.boolean().optional(),
   chatPromptStyle: z.enum(["cards", "bar"]).optional(),
   latexProvider: z.enum(["auto", "bundled", "system"]).optional(),
   latexOutputDir: z.string().max(512).optional(),
@@ -229,6 +230,12 @@ function editorSettingsPatch(
   current: EditorSettings,
   input: z.infer<typeof editorPatch>,
 ): Partial<EditorSettings> {
+  if (input.structuredChat && !(input.saveAgentChats ?? current.saveAgentChats)) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "Turn on chat saving in Agents & worktrees to use structured chat.",
+    })
+  }
   const { taskDisplayFieldsForProject: forProject, ...patch } = input
   if (!forProject) return patch
   const { [forProject.projectId]: _replaced, ...others } = current.taskDisplayFieldsByProject ?? {}

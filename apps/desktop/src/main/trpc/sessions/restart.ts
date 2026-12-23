@@ -15,10 +15,11 @@ import {
   launchesWithConversationId,
   newConversationId,
 } from "@pi-lab/shared"
-import { and, eq, isNull, or } from "drizzle-orm"
+import { and, eq, isNull, notLike, or } from "drizzle-orm"
 import type { z } from "zod"
 import { spawnWithChatSearch } from "../../../server/agentChatSearch"
 import type { restoredSessionSchema } from "../../../shared/clientApi"
+import { isStructuredSession } from "../../activity/monitor"
 import {
   claudeConversationExists,
   recordLaunch,
@@ -65,6 +66,7 @@ export class AgentRestarts {
       .set({ endReason: "killed" })
       .where(
         and(
+          notLike(agentSessions.sessionId, "structured:%"),
           isNull(agentSessions.endReason),
           eq(agentSessions.state, "exited"),
           bootId === null
@@ -78,6 +80,7 @@ export class AgentRestarts {
       .from(agentSessions)
       .where(
         and(
+          notLike(agentSessions.sessionId, "structured:%"),
           isNull(agentSessions.restoreOutcome),
           isNull(agentSessions.workflowRunId),
           or(
@@ -107,7 +110,7 @@ export class AgentRestarts {
    */
   async outcome(ctx: AppContext, sessionId: string): Promise<RestoredSession> {
     await this.#pending.get(sessionId)
-    const state = await ctx.sessionState(sessionId)
+    const state = await sessionState(ctx, sessionId)
     if (state === "alive") return { outcome: "running", sessionId }
     if (state === "unknown") return { outcome: "pending" }
     const row = sessionRow(ctx.db, sessionId)
@@ -124,9 +127,10 @@ export class AgentRestarts {
         kind: kindOf(ctx.db, next.sessionId),
       }
     }
+    if (isStructuredSession(sessionId)) return { outcome: "none" }
     // The conversation may still run in another session (an older daemon).
     for (const other of conversationSessions(ctx.db, row)) {
-      const otherState = await ctx.sessionState(other)
+      const otherState = await sessionState(ctx, other)
       if (otherState === "alive") return { outcome: "running", sessionId: other }
       if (otherState === "unknown") return { outcome: "pending" }
     }
@@ -152,6 +156,7 @@ export const agentRestarts = new AgentRestarts()
  * Nothing starts while a session of its conversation may still run.
  */
 export function restartAgentRecorded(ctx: AppContext, row: AgentSession): Promise<void> {
+  if (isStructuredSession(row.sessionId)) return Promise.resolve()
   const restart = () => restartAgent(ctx, row)
   const result = row.conversationId
     ? withConversation(row.agentId, row.conversationId, restart)
@@ -191,7 +196,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
   // A daemon that does not answer may still run it: leave the outcome unset,
   // so the next reconcile tries again.
   for (const sessionId of [row.sessionId, ...conversationSessions(ctx.db, row)]) {
-    if ((await ctx.sessionState(sessionId)) !== "gone") return
+    if ((await sessionState(ctx, sessionId)) !== "gone") return
   }
   const agent = getAgent(row.agentId, ctx.agentCatalog)
   if (!agent) throw new Error(`PI Lab no longer has the agent "${row.agentId}".`)
@@ -309,6 +314,17 @@ function recordOutcome(
     })
     .where(eq(agentSessions.sessionId, sessionId))
     .run()
+}
+
+/** Only PTY sessions have a daemon to query. A structured session belongs to the server. */
+async function sessionState(
+  ctx: AppContext,
+  sessionId: string,
+): Promise<"alive" | "gone" | "unknown"> {
+  if (!isStructuredSession(sessionId)) return ctx.sessionState(sessionId)
+  if (ctx.structured?.has(sessionId)) return "alive"
+  const row = sessionRow(ctx.db, sessionId)
+  return row && row.state !== "exited" && !row.endReason ? "unknown" : "gone"
 }
 
 function sessionRow(db: PiLabDatabase, sessionId: string): AgentSession | undefined {
