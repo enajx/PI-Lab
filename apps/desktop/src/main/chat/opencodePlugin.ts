@@ -11,7 +11,7 @@
  * `PI_LAB_HOOK_DIR`, the same way the hook command does (written under a dot
  * name, then renamed to `*.json`). Without the variable (a run PI Lab did not
  * give a hook folder) it does nothing. Each file is
- * `{ hook_event_name, session_id, tool_name?, tool_input? }` with OpenCode's
+ * `{ hook_event_name, session_id, tool_name?, tool_input?, usage_limit? }` with OpenCode's
  * event type as the name (`hookEvents.ts` maps them to states).
  */
 
@@ -34,6 +34,13 @@ import { join } from "node:path"
 
 const TYPES = ${JSON.stringify(OPENCODE_STATE_EVENTS)}
 
+// Only the final execution failure counts. Keep the response body and message out of the spool.
+function usageLimit(error) {
+  if (error?.status != null) return error.status === 429
+  return ["rate_limit", "rate_limit_error", "rate_limit_exceeded", "usage_limit_reached",
+    "insufficient_quota", "quota_exceeded"].includes(error?.type)
+}
+
 function save(dir, payload) {
   const name = ".e." + Date.now() + "." + Math.random().toString(36).slice(2)
   const temporary = join(dir, name)
@@ -54,6 +61,7 @@ export default {
           save(dir, {
             hook_event_name: event.type,
             session_id: data.sessionID ?? null,
+            ...(event.type === "session.execution.failed" ? { usage_limit: usageLimit(data.error) } : {}),
             ...(event.type === "permission.asked"
               ? { tool_name: data.action, tool_input: { resources: data.resources ?? [] } }
               : {}),

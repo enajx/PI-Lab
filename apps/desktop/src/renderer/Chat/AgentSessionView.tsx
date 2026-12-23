@@ -1,13 +1,15 @@
 import { cn } from "@pi-lab/ui"
 import { useQueryClient } from "@tanstack/react-query"
 import { MessageSquare, TerminalSquare } from "lucide-react"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useEffect, useState } from "react"
+import type { PastSession, SessionHistory } from "../../shared/clientApi"
 import { useTranslate } from "../i18n/language"
 import { readSessionView, writeSessionView } from "../preferences/preferences"
 import { Terminal } from "../Terminal"
 import type { PiLabTrpcClient } from "../trpc/client"
 import { useTRPC } from "../trpc/react"
 import { useServerCapability } from "../trpc/serverCapabilities"
+import { ChatLinks } from "./ChatLinks"
 import { ChatView } from "./ChatView"
 
 interface AgentSessionViewProps {
@@ -16,6 +18,8 @@ interface AgentSessionViewProps {
   visible: boolean
   /** Buttons at the left of the bar above the session (e.g. Show in Tasks), or null. */
   actions: ReactNode
+  onContinueWith?: (chat: PastSession) => void
+  onOpen?: (chat: PastSession) => void
 }
 
 /**
@@ -23,22 +27,71 @@ interface AgentSessionViewProps {
  * view of the same session. The terminal stays mounted while the chat shows
  * (it only stops receiving output), so switching back shows the live session.
  */
-export function AgentSessionView({ client, sessionId, visible, actions }: AgentSessionViewProps) {
+export function AgentSessionView({
+  client,
+  sessionId,
+  visible,
+  actions,
+  onContinueWith,
+  onOpen,
+}: AgentSessionViewProps) {
   const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const chatAvailable = useServerCapability("chat-view")
   const [view, setView] = useState(() => readSessionView(sessionId))
+  const [history, setHistory] = useState<SessionHistory | null>(null)
+  const [historyError, setHistoryError] = useState<string | null>(null)
+  const follow = visible && !!onContinueWith && chatAvailable
+  useEffect(() => {
+    if (!follow) return
+    const subscription = client.chat.sessionHistory.subscribe(
+      { sessionId },
+      {
+        onData(next) {
+          setHistory(next)
+          setHistoryError(null)
+        },
+        onError(error) {
+          setHistory(null)
+          setHistoryError(error.message)
+        },
+      },
+    )
+    return () => {
+      subscription.unsubscribe()
+      setHistory(null)
+    }
+  }, [follow, client, sessionId])
   const shown = chatAvailable ? view : "terminal"
   const choose = (next: "terminal" | "chat"): void => {
     writeSessionView(sessionId, next)
     setView(next)
   }
+  const action =
+    history && onContinueWith ? (
+      <button
+        type="button"
+        data-testid="session-continue-with"
+        className={cn(
+          "shrink-0 rounded px-1.5 py-0.5 text-xs hover:bg-accent",
+          history.usageLimit &&
+            "border border-border bg-background px-2 py-1 font-medium shadow-xs",
+        )}
+        onClick={() => onContinueWith(history.chat)}
+      >
+        {t("Continue with…")}
+      </button>
+    ) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {chatAvailable || actions ? (
         <div className="flex h-7 shrink-0 items-center justify-end gap-0.5 border-border border-b px-2">
-          <div className="flex min-w-0 flex-1 items-center">{actions}</div>
+          <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
+            {actions}
+            {history && onOpen && <ChatLinks history={history} onOpen={onOpen} />}
+          </div>
+          {shown === "chat" && !history?.usageLimit && action}
           {chatAvailable ? (
             <>
               <ViewButton
@@ -59,6 +112,20 @@ export function AgentSessionView({ client, sessionId, visible, actions }: AgentS
           ) : null}
         </div>
       ) : null}
+      {historyError && (
+        <p role="alert" className="px-3 py-1 text-destructive text-xs">
+          {historyError}
+        </p>
+      )}
+      {history?.usageLimit && (
+        <div
+          role="status"
+          data-testid="chat-usage-limit"
+          className="flex shrink-0 items-center gap-2 border-border border-b bg-muted px-3 py-1 text-sm"
+        >
+          {t("Usage limit reached.")} {action}
+        </div>
+      )}
       {/* The terminal stays laid out under the chat (unseen), so the PTY keeps the pane's size. */}
       <div className="relative min-h-0 flex-1">
         <div

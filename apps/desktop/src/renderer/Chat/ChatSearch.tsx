@@ -35,7 +35,8 @@ export interface ChatMatch {
 }
 
 /** Keep only the matched command excerpt in memory. A saved message already has its full text. */
-function savedChatTarget(hit: ChatSearchHit): SavedChatTarget {
+function savedChatTarget(hit: ChatSearchHit | PastSession): SavedChatTarget {
+  if (!("itemId" in hit)) return { chatId: hit.chatId, title: hit.title }
   return {
     chatId: hit.chatId,
     title: hit.title,
@@ -48,7 +49,7 @@ interface SearchContext {
   local: PiLabTrpcClient | null
   machines: MachineSummary[]
   openGlobal: () => void
-  select: (machineId: string | null, hit: ChatSearchHit) => void
+  select: (machineId: string | null, hit: ChatSearchHit | PastSession) => void
   pending: { machineId: string | null; projectId: string; target: SavedChatTarget } | null
   clear: () => void
 }
@@ -64,7 +65,7 @@ export function ChatSearchProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<SearchContext["pending"]>(null)
   const panel = useRef<HTMLDivElement>(null)
   usePopupDismiss(open, [panel], () => setOpen(false))
-  const select = (machineId: string | null, hit: ChatSearchHit) => {
+  const select = (machineId: string | null, hit: ChatSearchHit | PastSession) => {
     setOpen(false)
     setPending({ machineId, projectId: hit.projectId, target: savedChatTarget(hit) })
     void navigate(projectRoute(machineId, hit.projectId))
@@ -123,7 +124,14 @@ export function useGlobalChatSearch(): (() => void) | null {
   return context && (supported || remotes.some((reply) => reply.data)) ? context.openGlobal : null
 }
 
-/** Consume a search selection only in its destination project, never in a same-id project elsewhere. */
+/** Open linked history in the project on the machine that owns the current session. */
+export function useOpenSavedChat(): ((chat: PastSession) => void) | undefined {
+  const context = useContext(SearchContext)
+  const machineId = useMachineScope()?.machineId ?? null
+  return context ? (chat) => context.select(machineId, chat) : undefined
+}
+
+/** Consume a selection only in its destination project, never in a same-id project elsewhere. */
 export function useSelectedChat(
   projectId: string,
   ready: boolean,

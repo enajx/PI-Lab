@@ -77,6 +77,7 @@ export class HookSpool {
       if (id && active.has(id)) continue
       const path = join(this.#root, entry.name, "history.txt")
       if (existsSync(path)) rmSync(path, { force: true })
+      rmSync(join(this.#root, entry.name, "handoff"), { recursive: true, force: true })
       rmSync(join(this.#root, entry.name, "agy"), { recursive: true, force: true })
     }
   }

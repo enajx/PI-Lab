@@ -689,3 +689,157 @@ test("launches cannot inherit chat access or reuse another workspace's private f
     expect(launch?.unsetEnv).toContain("PI_LAB_CHAT_TOKEN")
   }
 })
+
+test("Continue with checks the target and edited text, including when a start is retried", async () => {
+  const { chatId } = example("claude-code")
+  const target = { chatId, agentId: "codex", model: null }
+  const preview = await h.caller.chat.handoffPreview(target)
+  expect(preview.text).toContain("first message")
+  expect(preview.text).not.toContain("today")
+  const input = {
+    ...target,
+    workspaceMode: "main" as const,
+    text: "an edited excerpt",
+    launchId: randomUUID(),
+  }
+  await expect(h.caller.chat.continueWith({ ...input, agentId: "claude-code" })).rejects.toThrow(
+    /different agent/i,
+  )
+  await expect(
+    h.caller.chat.continueWith({ ...input, text: "x".repeat(preview.maxBytes + 1) }),
+  ).rejects.toThrow(/too long|shorten/i)
+  await expect(h.caller.chat.continueWith({ ...input, text: "  " })).rejects.toThrow()
+  expect(calls).toHaveLength(0)
+  const started = await h.caller.chat.continueWith(input)
+  expect(await h.caller.chat.continueWith(input)).toEqual(started)
+  expect(calls).toHaveLength(1)
+  expect(calls.flat().join(" ")).not.toContain(input.text)
+  const { context_path: path } = db
+    .prepare("SELECT context_path FROM chat_handoffs WHERE session_id=?")
+    .get(started.sessionId) as { context_path: string }
+  expect(readFileSync(path, "utf8")).toContain("today")
+  expect(readFileSync(path, "utf8")).toContain("first message")
+  const next = {
+    ...example("codex").origin,
+    conversationId: randomUUID(),
+    sessionId: started.sessionId,
+  }
+  saveEvents(db, next, [{ type: "user", id: "a", at: 6, text: "question" }])
+  const source = await h.caller.chat.saved({ chatId })
+  expect(source.continuedTo).toEqual([expect.objectContaining({ agentId: "codex" })])
+  const reset = { ...next, conversationId: randomUUID() }
+  saveEvents(db, reset, [{ type: "user", id: "b", at: 8, text: "after clear" }])
+  expect((await h.caller.chat.saved({ chatId })).continuedTo).toHaveLength(1)
+})
+
+test("A rejected Continue with launch leaves no text file or link", async () => {
+  const { chatId } = example("codex")
+  vi.mocked(h.client.spawn).mockRejectedValueOnce(new Error("test spawn failed"))
+  await expect(
+    h.caller.chat.continueWith({
+      chatId,
+      agentId: "claude-code",
+      text: "edited",
+      workspaceMode: "main",
+      launchId: randomUUID(),
+    }),
+  ).rejects.toThrow("test spawn failed")
+  expect(db.prepare("SELECT * FROM chat_handoffs").all()).toEqual([])
+  const folder = join(h.dataDir, "hooks")
+  expect(
+    readdirSync(folder, { recursive: true }).filter((file) => file.toString().endsWith(".txt")),
+  ).toEqual([])
+})
+
+test("A target that exits during attach leaves no private files or pending chat link", async () => {
+  const { chatId } = example("codex")
+  vi.mocked(h.activityMonitor.track).mockImplementationOnce(async (input) => {
+    h.db
+      .insert(agentSessions)
+      .values({
+        sessionId: input.sessionId,
+        projectId: input.projectId,
+        agentId: input.agentId,
+        workspaceId: input.workspaceId,
+        state: "exited",
+      })
+      .run()
+  })
+  const { sessionId } = await h.caller.chat.continueWith({
+    chatId,
+    agentId: "claude-code",
+    text: "private opening text",
+    workspaceMode: "main",
+    launchId: randomUUID(),
+  })
+  await expect
+    .poll(() =>
+      readdirSync(join(h.dataDir, "hooks"), { recursive: true }).filter((file) =>
+        file.toString().endsWith(".txt"),
+      ),
+    )
+    .toEqual([])
+  expect(
+    db.prepare("SELECT * FROM chat_handoffs WHERE session_id=?").get(sessionId),
+  ).toBeUndefined()
+})
+
+test("A first turn written after StopFailure still offers Continue with without a new hook", async () => {
+  const id = randomUUID()
+  const sessionId = "late"
+  const path = join(h.dataDir, `${id}.jsonl`)
+  writeFileSync(path, "")
+  h.db
+    .insert(agentSessions)
+    .values({ sessionId, projectId, agentId: "claude-code", conversationId: id })
+    .run()
+  const hooks = service.prepareLaunch("claude-code")
+  if (!hooks) throw Error("Missing hook")
+  const filename = join(h.dataDir, "hooks", hooks.key, "event.json")
+  writeFileSync(
+    filename,
+    JSON.stringify({
+      hook_event_name: "StopFailure",
+      error: "rate_limit",
+      session_id: id,
+      transcript_path: path,
+    }),
+  )
+  const seen: string[] = []
+  const stream = await h.caller.chat.sessionHistory({ sessionId })
+  const sub = stream.subscribe({
+    next: (history) => {
+      if (history?.usageLimit) seen.push(history.chat.title)
+    },
+  })
+  try {
+    service.launched(hooks.key, sessionId, h.repoDir)
+    await expect.poll(() => service.usageLimit(sessionId)).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    writeFileSync(
+      path,
+      `${JSON.stringify({ type: "user", message: { content: "Compare all groups" } })}\n`,
+    )
+    await expect.poll(() => seen, { timeout: 3000 }).toEqual(["Compare all groups"])
+  } finally {
+    sub.unsubscribe()
+  }
+})
+
+test("Continue with in the LaTeX editor keeps the launch view and paper folder", async () => {
+  const { chatId } = example("codex")
+  const dir = join(h.dataDir, "paper")
+  mkdirSync(dir)
+  writeFileSync(join(dir, "main.tex"), "\\documentclass{article}\n")
+  await h.caller.paper.link({ projectId, dir, rootChoice: null })
+  await h.caller.chat.continueWith({
+    chatId,
+    agentId: "claude-code",
+    origin: "latex",
+    text: "previous results",
+    workspaceMode: "main",
+    launchId: randomUUID(),
+  })
+  expect(h.activityMonitor.track).toHaveBeenCalledWith(expect.objectContaining({ origin: "latex" }))
+  expect(calls[0]).toContain(dir)
+})

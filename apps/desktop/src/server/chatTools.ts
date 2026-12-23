@@ -1,9 +1,8 @@
-import { gunzipSync } from "node:zlib"
 import { McpServer, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server"
 import { getAgent } from "@pi-lab/shared"
 import type Database from "better-sqlite3"
 import { z } from "zod"
-import { storedItems } from "../main/chat/savedChats"
+import { storedLines } from "../main/chat/savedChats"
 import { activeChats, lookup, search } from "../main/trpc/chat/pastSessions"
 import type { AppContext } from "../main/trpc/context"
 import type { ChatGrant } from "./agentChatSearch"
@@ -58,17 +57,7 @@ function unavailable() {
 function messages(db: Database.Database, chatId: string, start: number) {
   let skip = start
   let text = ""
-  for (const row of storedItems(db, chatId)) {
-    const body =
-      row.kind === "tool-call"
-        ? [
-            row.name,
-            row.input ? gunzipSync(row.input).toString() : "",
-            row.failed ? "Failed" : "Result",
-            row.result ? gunzipSync(row.result).toString() : "",
-          ].join("\n")
-        : row.text
-    const line = `[${new Date(row.at).toISOString()}] ${row.kind}: ${body ?? ""}\n\n`
+  for (const line of storedLines(db, chatId)) {
     if (skip >= line.length) {
       skip -= line.length
       continue

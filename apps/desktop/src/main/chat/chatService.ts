@@ -14,6 +14,7 @@ import type { ChatRecorder } from "./chatRecorder"
 import { createClaudeTranscriptParser } from "./claudeTranscript"
 import { createCodexTranscriptParser } from "./codexTranscript"
 import type { TranscriptParser } from "./events"
+import type { HandoffFiles } from "./handoffFiles"
 import { readHookEvent } from "./hookEvents"
 import { HOOK_DIR_VARIABLE, hookLaunchArgs } from "./hookLaunch"
 import { type HookPayload, HookSpool } from "./hookSpool"
@@ -134,6 +135,23 @@ export class ChatService {
 
   #recorder: ChatRecorder | null = null
   readonly #finishing = new Set<string>()
+  readonly #historyListeners = new Set<() => void>()
+
+  /** Watch link and stop changes even when the terminal is shown. No transcript polling. */
+  onHistoryChange(listener: () => void): () => void {
+    this.#historyListeners.add(listener)
+    return () => this.#historyListeners.delete(listener)
+  }
+
+  /** A new link can change both the source and the target. */
+  historyChanged(): void {
+    for (const listener of this.#historyListeners) listener()
+  }
+
+  /** The flag stays with the terminal across a PI Lab restart. */
+  usageLimit(sessionId: string): boolean {
+    return this.#spool.recall(sessionId, "usage-limit") === "1"
+  }
 
   /** Read the same private database the server writes, even when saving is switched off. */
   get database(): Database.Database | null {
@@ -148,43 +166,58 @@ export class ChatService {
   /** Drain the last hook events before throwing away the transcript location. */
   start(recorder: ChatRecorder | null): void {
     this.#recorder = recorder
-    if (recorder) void recorder.start(this.#spool).catch((error) => recorder.fail(error))
-    this.#spool.start()
     const active = this.#options.db
       .select({ id: agentSessions.sessionId })
       .from(agentSessions)
       .where(ne(agentSessions.state, "exited"))
       .all()
-    this.#spool.cleanLaunchFiles(new Set(active.map((row) => row.id)))
+      .map((row) => row.id)
+    if (recorder)
+      void recorder
+        .start(this.#spool, active)
+        .then(() => this.historyChanged())
+        .catch((error) => recorder.fail(error))
+    this.#spool.start()
+    this.#spool.cleanLaunchFiles(new Set(active))
     this.#unsubscribe = this.#options.registry.subscribe(({ snapshot }) => {
       for (const record of snapshot.sessions) {
-        if (record.state !== "exited") continue
-        const id = record.sessionId
-        if (this.#finishing.has(id) || !this.#spool.has(id)) continue
-        this.#finishing.add(id)
-        this.#spool.scan()
-        const finish = () => {
-          this.#finishing.delete(id)
-          this.#spool.forget(id)
-        }
-        if (recorder)
-          void recorder.record(id, this.#spool.recall(id, "conversation"), null, true).then(finish)
-        else finish()
-        this.#drafts.delete(record.sessionId)
-        this.#hooked.delete(record.sessionId)
-        this.#unsent.delete(record.sessionId)
-        this.#idleLine.delete(record.sessionId)
-        this.#turnStartedAt.delete(record.sessionId)
-        this.#sending.delete(record.sessionId)
-        this.#waits.delete(record.sessionId)
+        if (record.state === "exited") this.#finish(record.sessionId)
       }
     })
+  }
+
+  /** Flush a stopped session once, including a CLI that exited while the daemon attached. */
+  #finish(id: string): void {
+    const recorder = this.#recorder
+    if (this.#finishing.has(id) || !this.#spool.has(id)) return
+    this.#finishing.add(id)
+    this.#spool.scan()
+    const finish = () => {
+      this.#finishing.delete(id)
+      this.#spool.forget(id)
+      this.historyChanged()
+    }
+    if (recorder)
+      void recorder
+        .record(id, this.#spool.recall(id, "conversation"), null, true)
+        .then(() => recorder.finished(id))
+        .catch((error) => recorder.fail(error))
+        .finally(finish)
+    else finish()
+    this.#drafts.delete(id)
+    this.#hooked.delete(id)
+    this.#unsent.delete(id)
+    this.#idleLine.delete(id)
+    this.#turnStartedAt.delete(id)
+    this.#sending.delete(id)
+    this.#waits.delete(id)
   }
 
   dispose(): void {
     this.#unsubscribe?.()
     this.#recorder?.close()
     this.#spool.dispose()
+    this.#historyListeners.clear()
     for (const session of this.#sessions.values()) if (session.timer) clearInterval(session.timer)
     this.#sessions.clear()
   }
@@ -208,10 +241,18 @@ export class ChatService {
     return { key, args, env: { [HOOK_DIR_VARIABLE]: dir } }
   }
 
-  launched(key: string, sessionId: string, workingDir: string): void {
+  launched(key: string, sessionId: string, workingDir: string, handoff?: HandoffFiles): void {
     this.#spool.launched(key, sessionId)
     this.#spool.remember(sessionId, "working-dir", workingDir)
-    this.#recorder?.launched(sessionId)
+    const recorder = this.#recorder
+    if (recorder) void recorder.launched(sessionId, handoff).catch((error) => recorder.fail(error))
+    // The activity monitor can retire an exited PTY before this folder was bound to it.
+    const status = this.#options.db
+      .select({ state: agentSessions.state })
+      .from(agentSessions)
+      .where(eq(agentSessions.sessionId, sessionId))
+      .get()
+    if (status?.state === "exited") this.#finish(sessionId)
   }
 
   /** Follow what the user types in the terminal, to know when it holds an unsent draft. */
@@ -396,9 +437,22 @@ export class ChatService {
     if (agentId === "opencode" && facts.conversationId !== this.#conversationOf(sessionId)) return
     if (payload.agent_id || facts.transcriptPath?.includes("/subagents/")) return
     if (
-      facts.conversationId &&
-      facts.conversationId !== this.#spool.recall(sessionId, "conversation")
-    ) {
+      agentId === "gemini" &&
+      payload.rootConversationId &&
+      payload.rootConversationId !== facts.conversationId
+    )
+      return
+    if (agentId === "codex" && payload.thread_id && payload.thread_id !== facts.conversationId)
+      return
+    const changed =
+      facts.conversationId && facts.conversationId !== this.#spool.recall(sessionId, "conversation")
+    if (facts.usageLimit) this.#spool.remember(sessionId, "usage-limit", "1")
+    else if (
+      (changed || facts.turnStarted || facts.state?.state === "done") &&
+      this.usageLimit(sessionId)
+    )
+      this.#spool.remember(sessionId, "usage-limit", "")
+    if (changed && facts.conversationId) {
       // A reset can report its id before it reports the new file.
       this.#spool.remember(sessionId, "transcript", "")
       this.#spool.remember(sessionId, "conversation", facts.conversationId)
@@ -412,15 +466,17 @@ export class ChatService {
     if (typeof payload.cwd === "string" && !this.#spool.recall(sessionId, "working-dir")) {
       this.#spool.remember(sessionId, "working-dir", payload.cwd)
     }
-    void this.#recorder?.record(
-      sessionId,
-      facts.conversationId ?? this.#spool.recall(sessionId, "conversation"),
-      agentId === "gemini" ? null : facts.transcriptPath,
-      false,
-      facts.turnStarted || payload.source === "resume",
-    )
+    void this.#recorder
+      ?.record(
+        sessionId,
+        facts.conversationId ?? this.#spool.recall(sessionId, "conversation"),
+        agentId === "gemini" ? null : facts.transcriptPath,
+        false,
+        facts.turnStarted || payload.source === "resume",
+      )
+      .then(() => this.historyChanged())
     if (facts.state?.state === "done") {
-      this.#recorder?.afterStop(sessionId)
+      this.#recorder?.afterStop(sessionId, () => this.historyChanged())
     }
     this.#hooked.add(sessionId)
     if (facts.turnStarted) this.#turnStartedAt.set(sessionId, Date.now())

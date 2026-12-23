@@ -36,6 +36,8 @@ import {
 import type { ProjectAgentRow } from "../../../shared/projectAgents"
 import { recordLaunch } from "../../agents/conversations"
 import { readProjectAgentConfig } from "../../agents/projectConfig"
+import { type Handoff, handoffFiles } from "../../chat/handoffFiles"
+import { HOOK_DIR_VARIABLE } from "../../chat/hookLaunch"
 import { currentBranch, isGitRepo, localBranches, runGit } from "../../git"
 import { applyAuthEnvironment, shellCredentialVariables } from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
@@ -206,6 +208,7 @@ export interface StartAgentSessionInput extends StartChoices {
   /** Saved chat actions supply these on the server only, never from sessions.start input. */
   resume?: { conversationId: string; workspace: Workspace | null }
   history?: string
+  handoff?: Handoff
   /** Override the normal worktree policy for a source-file-bound launch. */
   workspaceMode?: "policy" | "main" | "worktree"
   /** The view the agent is started from, recorded with the session. */
@@ -341,6 +344,21 @@ export async function startAgentSession(
       const client = await ctx.getDaemonClient()
       const launchEnvironment = await ctx.getAgentLaunchEnvironment()
       const hooks = ctx.chat?.prepareLaunch(agent.id, input.history) ?? null
+      const hookDir = hooks?.env[HOOK_DIR_VARIABLE]
+      const handoff =
+        input.handoff && hookDir && ctx.chat?.database
+          ? handoffFiles(ctx.chat.database, hookDir, input.handoff)
+          : undefined
+      if (input.handoff && !handoff)
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "The saved chat cannot be passed to this agent.",
+        })
+      if (handoff) {
+        promptArgs.push(handoff.prompt)
+        // agy reads outside the workspace only when the directory was granted at launch.
+        if (agent.id === "gemini") extraDirs.push(handoff.dir)
+      }
       if (input.history !== undefined) {
         if (!hooks?.historyPath) {
           throw new TRPCError({
@@ -383,6 +401,7 @@ export async function startAgentSession(
         rows: input.rows ?? 24,
       }).catch((error: unknown) => {
         if (hooks?.historyPath) rmSync(hooks.historyPath, { force: true })
+        if (handoff) rmSync(handoff.dir, { recursive: true, force: true })
         throw error
       })
 
@@ -405,7 +424,7 @@ export async function startAgentSession(
         daemonInstance: ctx.daemonInstanceOf(spawned.id),
       })
       if (input.task) recordSessionTask(ctx.db, spawned.id, input.task, baseCommit)
-      if (hooks) ctx.chat?.launched(hooks.key, spawned.id, dir)
+      if (hooks) ctx.chat?.launched(hooks.key, spawned.id, dir, handoff)
       const session = spawned
 
       // Mark the workspace active so "recent" ordering reflects the launch.

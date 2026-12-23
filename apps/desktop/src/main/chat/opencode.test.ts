@@ -98,3 +98,37 @@ test("without a hook folder the plugin does nothing", async () => {
   delete process.env.PI_LAB_HOOK_DIR
   expect(await runPlugin(EVENTS)).toEqual([])
 })
+
+test("OpenCode marks terminal usage limits and omits the provider's response", async () => {
+  const seen: HookPayload[] = []
+  const spool = new HookSpool(dir, (_session, payload) => seen.push(payload), console)
+  const launch = spool.prepare()
+  spool.launched(launch.key, "pty-1")
+  process.env.PI_LAB_HOOK_DIR = launch.dir
+  const failures = [
+    { type: "APIError", status: 429 },
+    { type: "insufficient_quota" },
+    { type: "APIError", status: 503 },
+    { type: "APIError", status: 529 },
+    { type: "UnknownError" },
+  ]
+  const requested = await runPlugin(
+    failures.map((failure) => ({
+      type: "session.execution.failed",
+      data: {
+        sessionID: "ses_a",
+        error: { ...failure, message: "private error text", response: { body: "private body" } },
+      },
+    })),
+  )
+  expect(requested).not.toContain("session.step.failed")
+  spool.scan()
+  expect(JSON.stringify(seen)).not.toContain("private")
+  expect(seen.map((payload) => readHookEvent("opencode", payload).usageLimit)).toEqual([
+    true,
+    true,
+    false,
+    false,
+    false,
+  ])
+})

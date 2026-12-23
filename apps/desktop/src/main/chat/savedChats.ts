@@ -91,6 +91,22 @@ export function storedItems(db: Database.Database, chatId: string): IterableIter
   return rows.iterate(chatId)
 }
 
+/** Share the complete saved text, one item at a time, with the file and agent search. */
+export function* storedLines(db: Database.Database, chatId: string): IterableIterator<string> {
+  for (const row of storedItems(db, chatId)) {
+    const body =
+      row.kind === "tool-call"
+        ? [
+            row.name,
+            row.input ? gunzipSync(row.input).toString() : "",
+            row.failed ? "Failed" : "Result",
+            row.result ? gunzipSync(row.result).toString() : "",
+          ].join("\n")
+        : row.text
+    yield `[${new Date(row.at).toISOString()}] ${row.kind}: ${body ?? ""}\n\n`
+  }
+}
+
 /** Reuse the live view's grouping and short display of results. The database keeps the full text. */
 export function savedItems(db: Database.Database, chatId: string): ChatItem[] {
   const builder = new ChatBuilder()

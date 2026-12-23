@@ -1,7 +1,7 @@
 import { AGENT_EFFORT_LEVELS } from "@pi-lab/shared"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { type ReactNode, useEffect, useId, useState } from "react"
+import { type ReactNode, useEffect, useId, useLayoutEffect, useState } from "react"
 import { z } from "zod"
 import { useTranslate } from "../i18n/language"
 import { localServerOff } from "../machines/localServer"
@@ -39,11 +39,21 @@ type StartProps = {
   gitAvailable: boolean
   onStart: (place: BuildPlace, choice: LaunchChoice) => Promise<void>
   onMachineChange?: (away: boolean) => void
+  onModelChange?: (model: string | null) => void
   children: (start: () => void, disabled: boolean, remote?: boolean) => ReactNode
 }
 
+/** Saved chats belong to one machine. Never apply a remembered destination to them. */
+export function AgentStart(props: StartProps & { currentMachineOnly?: boolean }) {
+  return props.currentMachineOnly ? (
+    <PickerFields key={props.agentId} {...props} target={null} />
+  ) : (
+    <MachinePicker {...props} />
+  )
+}
+
 /** Keep the machine selected when the user changes agent in the same dialog. */
-export function AgentStart(props: StartProps) {
+function MachinePicker(props: StartProps) {
   const t = useTranslate()
   const source = useMachineScope()?.machineId ?? "local"
   const preference = `pi-lab.agentStart.${source}.${props.projectId}.machine`
@@ -342,6 +352,7 @@ function PickerFields({
   dialog,
   gitAvailable,
   onStart,
+  onModelChange,
   children,
 }: StartProps & { target: Target | null }) {
   const t = useTranslate()
@@ -386,6 +397,10 @@ function PickerFields({
     approvalPolicy: codex ? (draft.approvalPolicy ?? "on-request") : null,
     branch: git ? (draft.branch ?? null) : null,
   }
+  const model = choice.model ?? data?.model
+  useLayoutEffect(() => {
+    if (model !== undefined) onModelChange?.(model)
+  }, [model, onModelChange])
   const patch = (changes: Partial<LaunchChoice>) => setDraft((prev) => ({ ...prev, ...changes }))
   const missing = !!choice.branch && !!data && !data.branches.includes(choice.branch)
   const start = () => {

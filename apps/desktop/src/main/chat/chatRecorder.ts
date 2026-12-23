@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm"
 import { PARSERS } from "./chatService"
 import { type ChatOrigin, saveEvents } from "./chatStore"
 import type { TranscriptParser } from "./events"
+import type { HandoffFiles } from "./handoffFiles"
 import type { HookSpool } from "./hookSpool"
 import { OpencodeTranscript } from "./opencodeTranscript"
 import { TranscriptTail } from "./transcriptTail"
@@ -39,11 +40,14 @@ export class ChatRecorder {
   ) {}
 
   /** Import recognized old sessions once. Running sessions also need a fresh cursor after restart. */
-  async start(spool: HookSpool): Promise<void> {
+  async start(spool: HookSpool, active: string[]): Promise<void> {
     this.#spool = spool
     // Let the synchronous startup scan recover hook folders and pending events first.
     await Promise.resolve()
     if (this.#closed) return
+    this.sqlite
+      .prepare("DELETE FROM chat_handoffs WHERE session_id NOT IN (SELECT value FROM json_each(?))")
+      .run(JSON.stringify(active))
     if (!this.enabled()) {
       this.sqlite
         .prepare("INSERT OR IGNORE INTO chat_meta VALUES ('past-sessions','skipped')")
@@ -79,7 +83,7 @@ export class ChatRecorder {
   }
 
   /** Claude can flush its last reply just after Stop. Read once more, without polling. */
-  afterStop(sessionId: string): void {
+  afterStop(sessionId: string, onSaved?: () => void): void {
     // Queue behind this hook. A later /clear must not cancel the previous file's read.
     const work = this.#pending.get(sessionId) ?? Promise.resolve()
     void work
@@ -92,6 +96,7 @@ export class ChatRecorder {
           if (this.failed || this.#closed || !this.enabled()) return
           try {
             this.#save(reader)
+            onSaved?.()
           } catch (error) {
             this.fail(error)
           }
@@ -168,8 +173,20 @@ export class ChatRecorder {
   }
 
   /** A terminal can start before its first hook supplies the conversation id. */
-  launched(sessionId: string): void {
+  async launched(sessionId: string, handoff?: HandoffFiles): Promise<void> {
     if (!this.enabled()) void this.record(sessionId, null, null, false)
+    else if (handoff && !this.failed) {
+      // Bind the source before reading the new agent's first hook. Its own id may arrive later.
+      this.sqlite
+        .prepare("INSERT INTO chat_handoffs(session_id,source_chat_id,context_path) VALUES (?,?,?)")
+        .run(sessionId, handoff.chatId, handoff.contextPath)
+    }
+  }
+
+  /** Only the durable link between the chats survives a stopped agent. */
+  finished(sessionId: string): void {
+    if (!this.#closed && !this.failed)
+      this.sqlite.prepare("DELETE FROM chat_handoffs WHERE session_id=?").run(sessionId)
   }
 
   async #read(
