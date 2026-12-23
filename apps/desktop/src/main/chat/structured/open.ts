@@ -1,0 +1,29 @@
+import { openAgy } from "./acp"
+import { openClaude } from "./claude"
+import { openCodex } from "./codex"
+import type { Emit, Event, Launch } from "./protocol"
+import { StructuredSession } from "./session"
+
+const providers = { codex: openCodex, "claude-code": openClaude, gemini: openAgy }
+
+/** Open a provider with the server's resolved CLI, working directory and launch environment. */
+export async function openStructured(
+  agentId: keyof typeof providers,
+  launch: Launch,
+  emit: Emit,
+): Promise<StructuredSession> {
+  const initial: Event[] = []
+  let session: StructuredSession | undefined
+  const adapter = await providers[agentId](launch, (event) => {
+    if (session) session.receive(event)
+    else initial.push(event)
+  })
+  session = new StructuredSession(adapter, emit)
+  try {
+    for (const event of initial) session.receive(event)
+    return session
+  } catch (error) {
+    await session.close()
+    throw error
+  }
+}

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { triggerSchema } from "./triggers"
 
 /**
  * Wire schemas of the client API: what the PI Lab server sends to the desktop
@@ -674,6 +675,12 @@ const projectAgentStatusSchema = z.enum(["working", "waiting", "done", "failed"]
 /** One row of a project's "Project Agents" box; `lastActiveAt` is epoch ms. */
 export const projectAgentRowSchema = z.discriminatedUnion("kind", [
   z.strictObject({
+    kind: z.literal("external"),
+    pid: z.number().int().positive(),
+    name: z.enum(["Claude Code", "Claude Desktop", "Codex"]),
+    status: z.enum(["busy", "idle", "running"]),
+  }),
+  z.strictObject({
     kind: z.literal("agent"),
     sessionId: z.string(),
     agentId: z.string(),
@@ -773,6 +780,7 @@ const executionModeSchema = z.enum(["interactive", "noninteractive"])
 
 /** One automation in the list; times are epoch ms. */
 export const automationListItemSchema = z.strictObject({
+  trigger: triggerSchema.nullable().optional(),
   id: z.string(),
   name: z.string(),
   agentId: z.string(),

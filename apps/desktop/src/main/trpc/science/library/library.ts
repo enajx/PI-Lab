@@ -679,3 +679,23 @@ async function openZoteroItemTarget(
   if (!found.path) return { ok: false, reason: "no-local-file", message: NO_LOCAL_FILE_MESSAGE }
   return { ok: true, path: found.path }
 }
+
+/** Read a complete collection with the same credentials as the Library tab. */
+export async function routinePapers(db: AppContext["db"], key: string): Promise<LibraryPaper[]> {
+  const source = readSource(db)
+  if (source?.kind !== "zotero") throw Error("Connect Zotero in Library first.")
+  if (!/^[a-zA-Z0-9]+$/.test(key)) throw Error("Choose a Zotero collection key.")
+  const papers: LibraryPaper[] = []
+  const path = `${libraryBase(source)}/collections/${key}/items/top`
+  for (let start = 0; ; start += 100) {
+    const page = await zoteroGet(fetch, source, `${path}?limit=100&start=${start}`)
+    if (!page.ok) throw Error(page.message)
+    if (!Array.isArray(page.data)) throw Error("Expected a Zotero item list.")
+    papers.push(
+      ...parseZoteroItems(page.data).filter(
+        (item) => !["attachment", "note", "annotation"].includes(item.itemType ?? ""),
+      ),
+    )
+    if (page.data.length < 100) return papers
+  }
+}

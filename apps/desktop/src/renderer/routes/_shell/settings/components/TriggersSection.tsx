@@ -1,0 +1,164 @@
+import { Button, Input } from "@pi-lab/ui"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
+import { sources } from "../../../../../shared/triggers"
+import { sourceLabels } from "../../../../triggerLabels"
+import { useTRPC } from "../../../../trpc/react"
+import { SettingsSection, ToggleField } from "./SettingsControls"
+
+/** Each permission belongs to this server and applies across projects. */
+export function TriggersSection() {
+  const trpc = useTRPC()
+  const client = useQueryClient()
+  const settings = useQuery(trpc.automations.triggerSettings.queryOptions())
+  const projects = useQuery(trpc.projects.list.queryOptions())
+  const [selected, setSelected] = useState("")
+  const projectId = selected || projects.data?.[0]?.id
+  const refresh = () =>
+    client.invalidateQueries({ queryKey: trpc.automations.triggerSettings.queryKey() })
+  const allow = useMutation(trpc.automations.setPermission.mutationOptions({ onSuccess: refresh }))
+  const linked = projectId ? (settings.data?.collections[projectId] ?? []) : []
+  return (
+    <div className="flex flex-col gap-6">
+      <SettingsSection
+        title="Triggers"
+        description="Allow these sources to start routines on this server. Routines can run scripts and send event details to agents."
+      >
+        {settings.error && <p role="alert">{settings.error.message}</p>}
+        {settings.data &&
+          sources.map((source) => (
+            <ToggleField
+              key={source}
+              label={sourceLabels[source]}
+              testId={`permission-${source}`}
+              checked={settings.data?.permissions[source] ?? source === "time"}
+              disabled={allow.isPending}
+              onChange={(allowed) => allow.mutate({ source, allowed })}
+            />
+          ))}
+        {allow.error && <p role="alert">{allow.error.message}</p>}
+      </SettingsSection>
+      <SettingsSection
+        title="Zotero collections"
+        description="Link collections from the Zotero library connected in Library settings. Pick a linked collection in each routine."
+      >
+        <div className="flex flex-col gap-3 p-4 text-sm">
+          {projects.error && <p role="alert">{projects.error.message}</p>}
+          {projectId && settings.data ? (
+            <>
+              <label>
+                Project
+                <select
+                  className="ml-3 rounded border bg-background p-1"
+                  value={projectId}
+                  onChange={(e) => setSelected(e.target.value)}
+                >
+                  {projects.data?.map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Collections
+                key={JSON.stringify([projectId, linked])}
+                projectId={projectId}
+                linked={linked}
+                refresh={refresh}
+              />
+            </>
+          ) : (
+            projects.data?.length === 0 && "Open a project first."
+          )}
+        </div>
+      </SettingsSection>
+    </div>
+  )
+}
+
+/** Support nested collections and keys copied from Zotero URLs. */
+function Collections({
+  projectId,
+  linked,
+  refresh,
+}: {
+  projectId: string
+  linked: string[]
+  refresh: () => Promise<void>
+}) {
+  const trpc = useTRPC()
+  const [value, setValue] = useState(linked.join(", "))
+  const [trail, setTrail] = useState<string[]>([])
+  const keys = [...new Set(value.split(/[\s,]+/).filter(Boolean))]
+  const save = useMutation(trpc.automations.setCollections.mutationOptions({ onSuccess: refresh }))
+  const status = useQuery(trpc.science.library.getStatus.queryOptions())
+  const enabled = status.data?.kind === "zotero" && status.data.connected
+  const list = useQuery({
+    ...trpc.science.library.listCollections.queryOptions({ parentKey: trail.at(-1) }),
+    enabled: !!enabled,
+  })
+  return (
+    <>
+      <label htmlFor="collection-keys" className="flex flex-col gap-1">
+        Collection keys, separated by commas
+        <Input
+          id="collection-keys"
+          data-testid="project-collections"
+          value={value}
+          placeholder="ABCD1234, EFGH5678"
+          onChange={(e) => setValue(e.target.value)}
+        />
+      </label>
+      {enabled && (
+        <div className="max-h-52 overflow-y-auto">
+          {trail.length > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => setTrail(trail.slice(0, -1))}>
+              Back
+            </Button>
+          )}
+          {list.data?.ok
+            ? list.data.collections.map((c) => (
+                <div key={c.key} className="flex items-center justify-between gap-2">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={keys.includes(c.key)}
+                      onChange={(e) =>
+                        setValue(
+                          (e.target.checked
+                            ? [...keys, c.key]
+                            : keys.filter((key) => key !== c.key)
+                          ).join(", "),
+                        )
+                      }
+                    />{" "}
+                    {c.name} · {c.key}
+                  </label>
+                  <Button size="sm" variant="ghost" onClick={() => setTrail([...trail, c.key])}>
+                    Subcollections
+                  </Button>
+                </div>
+              ))
+            : list.data?.message}
+        </div>
+      )}
+      {[status.error, list.error, save.error].map(
+        (error) =>
+          error && (
+            <p key={error.message} role="alert">
+              {error.message}
+            </p>
+          ),
+      )}
+      <Button
+        className="self-start"
+        data-testid="save-collections"
+        size="sm"
+        disabled={save.isPending || keys.join(",") === linked.join(",")}
+        onClick={() => save.mutate({ projectId, collections: keys })}
+      >
+        Save collections
+      </Button>
+    </>
+  )
+}
