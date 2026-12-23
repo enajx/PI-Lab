@@ -117,6 +117,11 @@ async function sendMessage(
   ) {
     throw new Error("The selected agent is no longer running in this project.")
   }
+  const target = ctx.activityMonitor
+    .liveAgents(project.id)
+    .find((agent) => agent.sessionId === sessionId)
+  if (target?.waitingReason === "permission" || target?.waitingReason === "question")
+    throw Error("The agent is waiting for your answer. No routine message was sent.")
   // One compose-line submission. External fields cannot inject terminal controls or additional Enter presses.
   await terminalRouter.createCaller(ctx).sendMessage({
     sessionId,

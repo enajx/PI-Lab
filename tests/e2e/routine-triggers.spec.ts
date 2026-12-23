@@ -280,9 +280,11 @@ test("permission, frequency, filters, grouping and hourly cap", async () => {
   expect((await api.triggerSettings.query()).permissions.file).toBe(false)
   await api.setPermission.mutate({ source: "file", allowed: true })
   await expect.poll(async () => !!(await state(row.id))?.checkedAt).toBe(true)
+  const baseline = (await state(row.id))?.checkedAt ?? 0
   for (const file of ["good1.csv", "good2.csv", "badgood.csv", "other.csv", "good.txt"])
     await writeFile(join(repo, "data", file), "")
   await expect.poll(() => output("result")).toContain("good2")
+  expect(((await state(row.id))?.checkedAt ?? 0) - baseline).toBeGreaterThanOrEqual(500)
   expect(JSON.parse(await output("result"))).toHaveLength(2)
   await writeFile(join(repo, "data/good3.csv"), "")
   await expect.poll(async () => (await state(row.id))?.error).toMatch(/limit/i)
@@ -300,26 +302,20 @@ test("missed events wait for a grouped decision and respect its conditions", asy
   await offline(["one", "two"])
   await expect.poll(async () => (await state(id))?.missed.length).toBe(2)
   expect(await output("result")).toBe("")
-  await connection.client.automations.decide.mutate({
-    id,
-    run: true,
-    remember: true,
-    maxEvents: 1,
-    maxHours: 24,
-  })
+  const page = await app.firstWindow()
+  await page.getByTestId("nav-automations").click()
+  await page.getByTestId("missed-remember").check()
+  await page.getByLabel("Maximum events").fill("1")
+  await page.getByTestId("missed-run").click()
   await expect.poll(() => output("result")).toContain("two")
   expect(JSON.parse(await output("result"))).toHaveLength(2)
   await offline(["three"])
   await expect.poll(() => output("result")).toContain("three")
   await offline(["four", "five"])
   await expect.poll(async () => (await state(id))?.missed.length).toBe(2)
-  await connection.client.automations.decide.mutate({
-    id,
-    run: false,
-    remember: false,
-    maxEvents: 1,
-    maxHours: 24,
-  })
+  const restarted = await app.firstWindow()
+  await restarted.getByTestId("nav-automations").click()
+  await restarted.getByTestId("missed-skip").click()
   await expect.poll(async () => (await state(id))?.missed.length).toBe(0)
   expect(await output("result")).not.toContain("four")
 })
@@ -363,6 +359,44 @@ test("pausing and revoking permission do not queue changes", async () => {
   await expect.poll(() => output("result")).toContain("granted")
   expect(await output("result")).not.toContain("denied")
 })
+test("choose a trigger and action on Routines and grant access in Settings", async () => {
+  const page = await app.firstWindow()
+  const field = (key: string) => page.getByTestId(key)
+  await field("nav-settings").click()
+  await expect(field("settings-nav-triggers")).toBeVisible()
+  await field("settings-nav-triggers").click()
+  await field("permission-file").click()
+  await field("project-collections").fill("ABC, DEF")
+  await field("save-collections").click()
+  await expect
+    .poll(
+      async () =>
+        (await connection.client.automations.triggerSettings.query()).collections[projectId],
+    )
+    .toEqual(["ABC", "DEF"])
+  await field("settings-back").click()
+  await field("nav-automations").click()
+  await field("new-automation").click()
+  await field("automation-name-input").fill("Watch my data")
+  await field("automation-trigger").selectOption("zotero")
+  await expect(field("automation-interval")).toHaveValue("60")
+  await field("automation-watch").selectOption("DEF")
+  await field("automation-trigger").selectOption("file")
+  await field("automation-watch").fill("data")
+  await field("automation-pattern").fill("*.csv")
+  await field("automation-stopFile").fill("STOP")
+  await field("automation-action").selectOption("skill")
+  await field("automation-target").selectOption(join(root, ".agents/skills/survey/SKILL.md"))
+  await field("automation-cwd").selectOption("worktree")
+  await field("automation-action").selectOption("todo")
+  await field("automation-prompt").fill("Inspect {{title}}")
+  await field("create-automation-submit").click()
+  await expect(field("automation-row")).toContainText("Watch my data")
+  await writeFile(join(repo, "data/sample.csv"), "")
+  await expect.poll(() => output("TODO.md")).toContain("Inspect sample.csv")
+  await field("edit-automation").click()
+  await expect(field("automation-stopFile")).toHaveValue("STOP")
+})
 test("a time trigger can run a script with the scheduled instant", async () => {
   const api = connection.client.automations
   const row = await api.create.mutate({
@@ -388,16 +422,11 @@ test("a new timed routine asks about an occurrence missed while offline", async 
   connection.close()
   await app.close()
   await new Promise((resolve) => setTimeout(resolve, 2500))
-  await launch()
+  const window = await launch()
+  await window.getByTestId("nav-automations").click()
   await expect.poll(async () => (await state(row.id))?.missed.length).toBe(1)
   expect(await output("result")).toBe("")
-  await connection.client.automations.decide.mutate({
-    id: row.id,
-    run: true,
-    remember: false,
-    maxEvents: 1,
-    maxHours: 24,
-  })
+  await window.getByTestId("missed-run").click()
   await expect.poll(() => output("result")).toContain("scheduledFor")
 })
 test("registered and inferred experiment failures reach the routine", async () => {
@@ -473,4 +502,91 @@ test("linking a second collection keeps the first collection's pending additions
   await c.automations.setCollections.mutate({ projectId, collections: ["ABC", "DEF"] })
   expect((await state(id))?.checkedAt).toEqual(before)
   await expect.poll(() => output("result")).toContain("Pending paper")
+})
+
+test("GitHub pagination skips older labels when unrelated events move the page", async () => {
+  const rows = Array.from({ length: 101 }, (_, i) => ({
+    id: i,
+    event: i >= 99 ? "labeled" : "closed",
+    label: { name: "ready" },
+    issue: { number: i, title: "Old" },
+  }))
+  await writeFile(
+    join(root, "gh"),
+    `#!/bin/sh
+case "$*" in
+*page=2) cat "${root}/second";;
+*) cat "${root}/response";;
+esac
+`,
+  )
+  await writeFile(join(root, "response"), JSON.stringify(rows.slice(0, 100)))
+  await writeFile(join(root, "second"), JSON.stringify(rows.slice(98)))
+  const id = await start({ ...config("label"), watch: "org/repo", pattern: "ready" }, save)
+  const checked = (await state(id))?.checkedAt ?? 0
+  await writeFile(
+    join(root, "response"),
+    JSON.stringify([{ ...rows[0], id: 110 }, ...rows.slice(0, 99)]),
+  )
+  await expect.poll(async () => (await state(id))?.checkedAt).toBeGreaterThan(checked)
+  await writeFile(
+    join(root, "response"),
+    JSON.stringify([
+      { ...rows[99], id: 111, issue: { number: 111, title: "New" } },
+      { ...rows[0], id: 110 },
+      ...rows.slice(0, 98),
+    ]),
+  )
+  await expect.poll(() => output("result")).toContain("New")
+  expect(await output("result")).not.toContain("Old")
+})
+
+test("offline experiment still needs review when SSH recovers", async () => {
+  const ssh = join(root, "ssh")
+  await writeFile(ssh, "#!/bin/sh\necho RUNNING\n", { mode: 0o755 })
+  execFileSync(resolve("scripts/pilab"), ["experiment", "cluster", "slurm:1234", "/results"], {
+    cwd: repo,
+  })
+  const id = await start({ ...config("experiment"), watch: "cluster", pattern: "" }, save)
+  connection.close()
+  await app.close()
+  await writeFile(ssh, "#!/bin/sh\nexit 255\n")
+  await launch()
+  await expect.poll(async () => (await state(id))?.error).toContain("cluster")
+  await writeFile(join(repo, "EXPERIMENTS.md"), "|Run|Status|\n|---|---|\n|Online|COMPLETED|\n")
+  await expect.poll(() => output("result")).toContain("Online")
+  // SSH can recover before Slurm returns an accounting record.
+  await writeFile(ssh, "#!/bin/sh\nexit 0\n")
+  await expect.poll(async () => (await state(id))?.error).toContain("invalid status")
+  await writeFile(ssh, "#!/bin/sh\necho FAILED\n")
+  await expect.poll(async () => (await state(id))?.missed.length).toBe(1)
+  expect(await output("result")).not.toContain("1234")
+})
+
+test("a routine cannot answer an agent's pending permission prompt", async () => {
+  const c = connection.client
+  const { sessionId } = await c.sessions.start.mutate({
+    projectId,
+    agentId: "test-waiting",
+    origin: "routine",
+    workspaceMode: "main",
+  })
+  await expect
+    .poll(
+      async () =>
+        (await c.sessions.projectAgents.query({ projectId })).find(
+          (row) => row.kind === "agent" && row.sessionId === sessionId,
+        ),
+      { timeout: 12000 },
+    )
+    .toMatchObject({ waitingReason: expect.stringMatching(/permission|question/) })
+  const id = await start(
+    { ...config("file"), action: "message", target: sessionId },
+    "Check {{title}}",
+  )
+  await writeFile(join(repo, "data/approval.csv"), "")
+  await expect
+    .poll(async () => (await c.automations.listRuns.query({ automationId: id }))[0]?.error)
+    .toContain("waiting")
+  expect((await c.terminal.screenText.query({ sessionId })).text).not.toContain("approval.csv")
 })

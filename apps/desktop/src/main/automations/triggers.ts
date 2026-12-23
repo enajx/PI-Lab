@@ -35,6 +35,7 @@ interface State {
   instance: string
   checkedAt: number | null
   seen: Record<string, string>
+  offlineJobs?: Record<string, number>
   missed: EventDetails[]
   rule: Rule | null
   error: string | null
@@ -315,14 +316,31 @@ async function check(ctx: AppContext, automation: Automation, trigger: Trigger, 
         ? await ctx.getAgentLaunchEnvironment()
         : {}
     const warnings: string[] = []
-    const snapshot = await observe(db, project, trigger, environment, state.seen, (message) =>
-      warnings.push(message),
+    const seen: Record<string, string> = {}
+    // Only failed probes carry restart review forward. A running job clears its entry.
+    const offlineJobs: Record<string, number> = {}
+    const snapshot = await observe(
+      db,
+      project,
+      trigger,
+      environment,
+      state.seen,
+      (message, key) => {
+        warnings.push(message)
+        if (!key) return
+        const since = state.offlineJobs?.[key] ?? (restarted ? state.checkedAt : null)
+        if (since !== null) offlineJobs[key] = since
+      },
+      (id) => {
+        seen.issueCursor = id
+      },
     )
     // A poll may finish after a pause, a permission change or an edit.
     if (!current()) return
     checkAccess(db, automation, trigger)
     const changes: EventDetails[] = []
-    const seen: Record<string, string> = {}
+    const missed: EventDetails[] = []
+    let oldest = state.checkedAt ?? now
     for (const [key, event] of Object.entries(snapshot)) {
       seen[key] = event.status ?? ""
       const previous =
@@ -334,15 +352,21 @@ async function check(ctx: AppContext, automation: Automation, trigger: Trigger, 
         trigger.source === "task"
           ? previous !== undefined && previous !== trigger.watch && event.status === trigger.watch
           : previous === undefined
-      if (state.checkedAt !== null && changed && matches(trigger, event)) changes.push(event)
+      if (state.checkedAt === null || !changed || !matches(trigger, event)) continue
+      const since = state.offlineJobs?.[key]
+      if (restarted || since !== undefined) {
+        oldest = Math.min(oldest, since ?? oldest)
+        missed.push(event)
+      } else changes.push(event)
     }
-    const elapsed = now - (state.checkedAt ?? now)
+    const elapsed = now - oldest
     const rule = readState(db, id).rule
     const next: State = {
       ...initialState(),
       generation: state.generation,
       checkedAt: now,
       seen,
+      offlineJobs,
       rule,
       error: warnings.join(" ") || null,
     }
@@ -351,19 +375,20 @@ async function check(ctx: AppContext, automation: Automation, trigger: Trigger, 
       writeState(db, id, next)
       return
     }
-    let groups = trigger.group ? [changes] : changes.map((event) => [event])
-    if (restarted && changes.length) {
-      if (!rule || changes.length > rule.maxEvents || elapsed > rule.maxHours * hour) {
-        next.missed = changes
-      } else if (rule.run && remaining(db, id, trigger) <= 0) next.missed = changes
-      groups = rule?.run && !next.missed.length ? [changes] : []
+    const groups = trigger.group && changes.length ? [changes] : changes.map((event) => [event])
+    if (missed.length) {
+      if (!rule || missed.length > rule.maxEvents || elapsed > rule.maxHours * hour) {
+        next.missed = missed
+      } else if (rule.run) {
+        if (remaining(db, id, trigger) <= 0) next.missed = missed
+        else groups.unshift(missed)
+      }
     }
     // Persist the checkpoint before any side effects.
     const available = Math.max(0, remaining(db, id, trigger))
-    if (changes.length && groups.length > available)
+    if (groups.length > available)
       next.error = `Hourly run limit reached. Skipped ${groups.length - available} runs.`
     writeState(db, id, next)
-    if (!changes.length) return
     for (const [index, events] of groups.slice(0, available).entries()) {
       if (!current() || stopped(db, automation, trigger) || remaining(db, id, trigger) <= 0) return
       checkAccess(db, automation, trigger)
