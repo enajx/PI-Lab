@@ -121,7 +121,9 @@ export function ProjectStatusDialog({
     status?.fetchExperiments,
     status?.latexMerge,
   ].map((record) => record?.lastCheckedAt ?? 0)
-  const agentTimes = (agentsQuery.data ?? []).map((row) => row.lastActiveAt)
+  const agentTimes = (agentsQuery.data ?? []).flatMap((row) =>
+    row.kind === "external" ? [] : [row.lastActiveAt],
+  )
   const lastActivity = Math.max(
     lastOpenedAt,
     ...workflowTimes,

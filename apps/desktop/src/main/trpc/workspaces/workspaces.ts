@@ -1,6 +1,5 @@
-import { existsSync } from "node:fs"
 import { mkdir } from "node:fs/promises"
-import { dirname, join, relative } from "node:path"
+import { dirname } from "node:path"
 import {
   getAgentSettingsOrDefaults,
   type PiLabDatabase,
@@ -20,7 +19,7 @@ import { apiKeyLaunchEnvironment, applyAuthEnvironment } from "../../setup/apiKe
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import { getOrCreateBranchWorkspace } from "../sessions/sessions"
 import { publicProcedure, router } from "../trpc"
-import { managedWorktreePath } from "./worktreePath"
+import { managedWorktreePath, projectDirectoryInWorktree } from "./worktreePath"
 
 /**
  * Workspaces router — a workspace is an agent/editing context within a project,
@@ -207,22 +206,6 @@ export async function createWorkspace(
   )
 }
 
-/** Preserve the selected project folder inside a checkout of its enclosing repository. */
-function projectDirectoryInWorktree(projectPath: string, worktreePath: string): string {
-  let root = projectPath
-  while (!existsSync(join(root, ".git"))) {
-    const parent = dirname(root)
-    if (parent === root) {
-      throw new TRPCError({
-        code: "PRECONDITION_FAILED",
-        message: `Could not find the Git repository for ${projectPath}. Restore the project folder before opening its worktree.`,
-      })
-    }
-    root = parent
-  }
-  return join(worktreePath, relative(root, projectPath))
-}
-
 /** The working directory an agent/terminal should run in for a workspace. */
 export function workspaceWorkingDir(db: PiLabDatabase, workspace: Workspace): string {
   const project = db.select().from(projects).where(eq(projects.id, workspace.projectId)).get()
@@ -246,7 +229,13 @@ export function workspaceWorkingDir(db: PiLabDatabase, workspace: Workspace): st
         message: `Missing worktree ${workspace.worktreeId}`,
       })
     }
-    return projectDirectoryInWorktree(project.repoPath, wt.path)
+    const dir = projectDirectoryInWorktree(project.repoPath, wt.path)
+    if (!dir)
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: `Could not find the Git repository for ${project.repoPath}. Restore the project folder before opening its worktree.`,
+      })
+    return dir
   }
   if (workspace.kind === "paper") {
     // Paper workspaces run in the linked LaTeX paper folder, which may be outside the project.
