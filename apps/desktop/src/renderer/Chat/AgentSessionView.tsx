@@ -1,6 +1,6 @@
 import { cn } from "@pi-lab/ui"
 import { useQueryClient } from "@tanstack/react-query"
-import { MessageSquare, TerminalSquare } from "lucide-react"
+import { ArrowLeftRight, MessageSquare, TerminalSquare } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react"
 import type { PastSession, SessionHistory } from "../../shared/clientApi"
 import { useTranslate } from "../i18n/language"
@@ -11,6 +11,7 @@ import { useTRPC } from "../trpc/react"
 import { useServerCapability } from "../trpc/serverCapabilities"
 import { ChatLinks } from "./ChatLinks"
 import { ChatView } from "./ChatView"
+import { StructuredView } from "./StructuredView"
 
 interface AgentSessionViewProps {
   client: PiLabTrpcClient
@@ -20,12 +21,12 @@ interface AgentSessionViewProps {
   actions: ReactNode
   onContinueWith?: (chat: PastSession) => void
   onOpen?: (chat: PastSession) => void
+  onSwitchMode?: () => Promise<void>
 }
 
 /**
- * An agent session's pane with a toggle between its terminal and a chat
- * view of the same session. The terminal stays mounted while the chat shows
- * (it only stops receiving output), so switching back shows the live session.
+ * Terminal sessions can show their chat without stopping the PTY. Switching
+ * modes explicitly replaces the session and resumes its conversation.
  */
 export function AgentSessionView({
   client,
@@ -34,6 +35,7 @@ export function AgentSessionView({
   actions,
   onContinueWith,
   onOpen,
+  onSwitchMode,
 }: AgentSessionViewProps) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -82,7 +84,19 @@ export function AgentSessionView({
     }, 500)
     return () => clearTimeout(timer)
   }, [history, workLinks, queryClient, trpc])
-  const shown = chatAvailable ? view : "terminal"
+  const canSwitch = useServerCapability("structured-chat") && !!onSwitchMode
+  const structured = sessionId.startsWith("structured:")
+  const [switching, setSwitching] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  function switchMode(): void {
+    if (!onSwitchMode || switching) return
+    setSwitching(true)
+    setError(null)
+    void onSwitchMode()
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setSwitching(false))
+  }
+  const shown = structured ? "chat" : chatAvailable ? view : "terminal"
   const choose = (next: "terminal" | "chat"): void => {
     writeSessionView(sessionId, next)
     setView(next)
@@ -104,7 +118,7 @@ export function AgentSessionView({
     ) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {chatAvailable || actions ? (
+      {canSwitch || (!structured && chatAvailable) || actions ? (
         <div className="flex h-7 shrink-0 items-center justify-end gap-0.5 border-border border-b px-2">
           <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
             {actions}
@@ -113,7 +127,23 @@ export function AgentSessionView({
             )}
           </div>
           {shown === "chat" && !history?.usageLimit && action}
-          {chatAvailable ? (
+          {canSwitch && (
+            <button
+              type="button"
+              disabled={switching}
+              className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-muted-foreground text-xs hover:bg-muted hover:text-foreground disabled:opacity-50"
+              title={t("Stop this session and resume the same conversation in the other mode.")}
+              onClick={switchMode}
+            >
+              <ArrowLeftRight className="size-3.5" />
+              {switching
+                ? t("Switching…")
+                : structured
+                  ? t("Switch to terminal mode")
+                  : t("Switch to structured chat")}
+            </button>
+          )}
+          {!structured && chatAvailable ? (
             <>
               <ViewButton
                 testId="session-view-terminal"
@@ -147,36 +177,46 @@ export function AgentSessionView({
           {t("Usage limit reached.")} {action}
         </div>
       )}
-      {/* The terminal stays laid out under the chat (unseen), so the PTY keeps the pane's size. */}
-      <div className="relative min-h-0 flex-1">
-        <div
-          className={cn("absolute inset-0 flex flex-col", shown === "chat" && "invisible")}
-          aria-hidden={shown === "chat"}
-        >
-          <Terminal
-            client={client}
-            inputKind="agent"
-            onExit={() => {
-              void queryClient.invalidateQueries({ queryKey: trpc.chat.pastSessions.queryKey() })
-              void queryClient.invalidateQueries({ queryKey: trpc.chat.taskChats.queryKey() })
-              void queryClient.invalidateQueries({ queryKey: trpc.chat.experimentChats.queryKey() })
-              void queryClient.invalidateQueries({
-                queryKey: trpc.science.analysis.listFiles.queryKey(),
-              })
-            }}
-            sessionId={sessionId}
-            // Kept attached under the chat: the terminal answers the agent's
-            // queries (cursor position, ...), which agents wait on (Codex for 2 s).
-            visible={visible}
-            takesPaneSize={visible && shown === "chat"}
-          />
-        </div>
-        {shown === "chat" ? (
-          <div className="absolute inset-0 flex flex-col">
-            <ChatView client={client} sessionId={sessionId} visible={visible} />
+      {error && (
+        <p role="alert" className="px-2 py-1 text-destructive text-xs">
+          {error}
+        </p>
+      )}
+      {structured ? (
+        <StructuredView key={sessionId} sessionId={sessionId} visible={visible} client={client} />
+      ) : (
+        <div className="relative min-h-0 flex-1">
+          <div
+            className={cn("absolute inset-0 flex flex-col", shown === "chat" && "invisible")}
+            aria-hidden={shown === "chat"}
+          >
+            <Terminal
+              client={client}
+              inputKind="agent"
+              onExit={() => {
+                void queryClient.invalidateQueries({ queryKey: trpc.chat.pastSessions.queryKey() })
+                void queryClient.invalidateQueries({ queryKey: trpc.chat.taskChats.queryKey() })
+                void queryClient.invalidateQueries({
+                  queryKey: trpc.chat.experimentChats.queryKey(),
+                })
+                void queryClient.invalidateQueries({
+                  queryKey: trpc.science.analysis.listFiles.queryKey(),
+                })
+              }}
+              sessionId={sessionId}
+              // Kept attached under the chat: the terminal answers the agent's
+              // queries (cursor position, ...), which agents wait on (Codex for 2 s).
+              visible={visible}
+              takesPaneSize={visible && shown === "chat"}
+            />
           </div>
-        ) : null}
-      </div>
+          {shown === "chat" ? (
+            <div className="absolute inset-0 flex flex-col">
+              <ChatView client={client} sessionId={sessionId} visible={visible} />
+            </div>
+          ) : null}
+        </div>
+      )}
     </div>
   )
 }

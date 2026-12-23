@@ -1,3 +1,7 @@
+import { chatCommandLine } from "./chatCommandLine"
+
+export { chatCommandLine } from "./chatCommandLine"
+
 import { gunzipSync } from "node:zlib"
 import type Database from "better-sqlite3"
 
@@ -11,20 +15,6 @@ function searchable(text: string): string {
     /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}ー]/gu,
     `${separator}$&${separator}`,
   )
-}
-
-/** Use the same command for Codex event matching, display and search. Other programs also use -c. */
-export function chatCommandLine(command: readonly unknown[]): string {
-  const [program, flag, script] = command
-  if (
-    command.length === 3 &&
-    typeof program === "string" &&
-    /(?:^|[\\/])(?:bash|dash|fish|ksh|sh|zsh)(?:\.exe)?$/.test(program) &&
-    (flag === "-lc" || flag === "-c") &&
-    typeof script === "string"
-  )
-    return script
-  return command.filter((part) => typeof part === "string").join(" ")
 }
 
 /** Only the command itself is searchable. A tool can have other inputs, such as file contents. */

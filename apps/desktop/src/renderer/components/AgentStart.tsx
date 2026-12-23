@@ -1,7 +1,7 @@
 import { AGENT_EFFORT_LEVELS } from "@pi-lab/shared"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { type ReactNode, useEffect, useId, useLayoutEffect, useState } from "react"
+import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useState } from "react"
 import { z } from "zod"
 import { useTranslate } from "../i18n/language"
 import { localServerOff } from "../machines/localServer"
@@ -46,7 +46,7 @@ type StartProps = {
 /** Saved chats belong to one machine. Never apply a remembered destination to them. */
 export function AgentStart(props: StartProps & { currentMachineOnly?: boolean }) {
   return props.currentMachineOnly ? (
-    <PickerFields key={props.agentId} {...props} target={null} />
+    <PickerFields key={props.agentId} {...props} target={null} terminalHandoff />
   ) : (
     <MachinePicker {...props} />
   )
@@ -345,6 +345,7 @@ const MODES: Record<string, string[]> = {
 
 /** Pick launch settings for one project. Only a successful start updates the defaults. */
 function PickerFields({
+  terminalHandoff,
   target,
   projectId,
   agentId,
@@ -354,18 +355,13 @@ function PickerFields({
   onStart,
   onModelChange,
   children,
-}: StartProps & { target: Target | null }) {
+}: StartProps & { target: Target | null; terminalHandoff?: boolean }) {
   const t = useTranslate()
   const id = useId()
   const sourceClient = useTRPCClient()
   const scope = useMachineScope()
   const machineId = (target ? target.machineId : scope?.machineId) ?? "local"
   const prefix = `pi-lab.agentStart.${machineId}.${projectId}`
-  const key = `${prefix}.${agentId}`
-  const [draft, setDraft] = useState<Partial<LaunchChoice>>(() => ({
-    ...JSON.parse(localStorage.getItem(key) ?? "{}"),
-    branch: localStorage.getItem(`${prefix}.branch`),
-  }))
   const [place, setPlace] = useState<BuildPlace | null>(
     () => localStorage.getItem(prefix) as BuildPlace | null,
   )
@@ -386,15 +382,40 @@ function PickerFields({
     : git
       ? (place ?? data?.workspaceMode ?? "main")
       : "main"
-  const mode = draft.permissionMode ?? "full"
+  const structured = terminalHandoff ? undefined : data?.structuredModes
+  const modes = structured ?? MODES[agentId]
+  // Remember the two launch paths separately so terminal bypass flags cannot carry over.
+  const key = `${prefix}.${agentId}${structured ? ".structured" : ""}`
+  const savedDraft = useMemo<Partial<LaunchChoice>>(
+    () => ({
+      ...JSON.parse(localStorage.getItem(key) ?? "{}"),
+      branch: localStorage.getItem(`${prefix}.branch`),
+    }),
+    [key, prefix],
+  )
+  const [changes, setDraft] = useState<Partial<LaunchChoice>>({})
+  const draft = { ...savedDraft, ...changes }
+  const saved = draft.permissionMode
+  const mode =
+    structured && saved !== "full" && (!saved || !structured.includes(saved))
+      ? "default"
+      : (saved ?? "full")
   const codex = agentId === "codex" && mode === "default"
-  const levels = AGENT_EFFORT_LEVELS[agentId] ?? []
+  const levels = structured ? [] : (AGENT_EFFORT_LEVELS[agentId] ?? [])
   const choice: LaunchChoice = {
     model: draft.model === undefined ? (data?.model ?? null) : draft.model,
-    effort: draft.effort === undefined ? (data?.effort ?? null) : draft.effort,
+    effort: structured ? null : draft.effort === undefined ? (data?.effort ?? null) : draft.effort,
     permissionMode: mode,
-    sandbox: codex ? (draft.sandbox ?? "workspace-write") : null,
-    approvalPolicy: codex ? (draft.approvalPolicy ?? "on-request") : null,
+    sandbox: codex
+      ? structured && draft.sandbox === "danger-full-access"
+        ? "read-only"
+        : (draft.sandbox ?? "workspace-write")
+      : null,
+    approvalPolicy: codex
+      ? structured
+        ? "on-request"
+        : (draft.approvalPolicy ?? "on-request")
+      : null,
     branch: git ? (draft.branch ?? null) : null,
   }
   const model = choice.model ?? data?.model
@@ -420,7 +441,7 @@ function PickerFields({
   return (
     <>
       <div className="grid grid-cols-2 gap-2 text-xs">
-        {MODES[agentId] ? (
+        {modes ? (
           <>
             <label className={levels.length ? "min-w-0" : "col-span-2"}>
               {t("Model")}
@@ -465,7 +486,7 @@ function PickerFields({
                 onChange={(e) => patch({ permissionMode: e.target.value })}
               >
                 <option value="full">{t("Full access")}</option>
-                {MODES[agentId].map((value) => (
+                {modes.map((value) => (
                   <option key={value} value={value}>
                     {value === "default" && agentId === "codex"
                       ? t("Choose approval and sandbox")
@@ -483,7 +504,10 @@ function PickerFields({
                     value={choice.sandbox ?? ""}
                     onChange={(e) => patch({ sandbox: e.target.value })}
                   >
-                    {["read-only", "workspace-write", "danger-full-access"].map((x) => (
+                    {(structured
+                      ? ["read-only", "workspace-write"]
+                      : ["read-only", "workspace-write", "danger-full-access"]
+                    ).map((x) => (
                       <option key={x}>{x}</option>
                     ))}
                   </select>
@@ -496,7 +520,7 @@ function PickerFields({
                     onChange={(e) => patch({ approvalPolicy: e.target.value })}
                   >
                     <option>on-request</option>
-                    <option>never</option>
+                    {!structured && <option>never</option>}
                   </select>
                 </label>
               </>
