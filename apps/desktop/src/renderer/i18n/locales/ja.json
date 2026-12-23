@@ -1,4 +1,7 @@
 {
+  "Save a local copy of agent chats": "エージェントとのチャットのコピーをローカルに保存",
+  "Chats are saved on this machine only, not synced anywhere": "チャットはこのマシンにのみ保存され、同期されません",
+  "PI Lab stopped saving chats because it could not open or write to chats.db. Agents can keep running.": "chats.db を開けないか、書き込めないため、PI Lab はチャットの保存を停止しました。エージェントは引き続き実行できます。",
   "Who approves agent work": "エージェントの作業を承認する人",
   "When an agent started on a task ends its turn as Done, the task waits for this review. With no one, the task stays as it is.": "タスクで開始したエージェントがターンを完了で終えると、タスクはこのレビューを待ちます。誰も承認しない場合、タスクはそのままです。",
   "Choose who approves an agent's work on a task before the task is done, and what a review shows.": "タスクでのエージェントの作業を完了にする前に誰が承認するかと、レビューで表示する内容を選びます。",

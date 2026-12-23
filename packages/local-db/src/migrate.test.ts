@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -15,10 +16,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   MigrationFailure,
   preMigrationCopyPath,
+  runChatMigrations,
   runMigrations,
   runMigrationsWithCopy,
 } from "./migrate"
-import { resolveMigrationsDir } from "./paths"
+import { resolveChatMigrationsDir, resolveMigrationsDir } from "./paths"
 import { getSettingsOrDefaults } from "./settings"
 import { DEFAULT_CAFFEINE_SETTINGS, DEFAULT_NOTIFICATION_SETTINGS, settings } from "./tables"
 
@@ -616,4 +618,84 @@ describe("0036 settings editor default", () => {
       upgraded.sqlite.close()
     }
   })
+})
+
+it("keeps chat data private, independent of local.db and protected by its own journal", () => {
+  const path = join(dataDir, "chats.db")
+  const folder = resolveChatMigrationsDir()
+  const first = runChatMigrations(path, folder, "test")
+  first.sqlite.close()
+  expect(statSync(path).mode & 0o777).toBe(0o600)
+  expect(tableNames(path)).toEqual(
+    new Set([
+      "chats",
+      "chat_items",
+      "chat_sessions",
+      "deleted_chats",
+      "chat_meta",
+      "chat_tasks",
+      "chat_experiments",
+      "chat_handoffs",
+      "__drizzle_migrations",
+    ]),
+  )
+  chmodSync(path, 0o644)
+  const next = runChatMigrations(path, folder, "test")
+  expect(next.history).toEqual(first.history)
+  expect(statSync(path).mode & 0o777).toBe(0o600)
+  next.sqlite.exec("UPDATE __drizzle_migrations SET hash='unknown'")
+  next.sqlite.close()
+  expect(() => runChatMigrations(path, folder, "test")).toThrow(/journal/)
+  const backup = readdirSync(dataDir).find((name) => name.startsWith("chats.db.backup-"))
+  expect(statSync(join(dataDir, backup ?? "")).mode & 0o777).toBe(0o600)
+})
+
+it("refuses to override unreadable or unwritable chat data", () => {
+  const path = join(dataDir, "chats.db")
+  const folder = resolveChatMigrationsDir()
+  runChatMigrations(path, folder, null).sqlite.close()
+  for (const mode of [0o200, 0o400]) {
+    chmodSync(path, mode)
+    expect(() => runChatMigrations(path, folder, null)).toThrow(MigrationFailure)
+    expect(statSync(path).mode & 0o777).toBe(mode)
+  }
+})
+
+it("preserves linked chats, source labels and per-chat settings independently of the project", () => {
+  const path = join(dataDir, "chats.db")
+  const { sqlite } = runChatMigrations(path, resolveChatMigrationsDir(), null)
+  try {
+    sqlite.exec(`INSERT INTO chats(id,agent_id,conversation_id,project_path,source,source_app,title,created_at,last_activity,working_dir)
+ VALUES('a','codex','same','/example','import','Desktop','Example',1,2,'/example/sub');
+ INSERT INTO chats(id,agent_id,conversation_id,project_path,source,title,created_at,last_activity,continued_from,tool_limit_bytes)
+ VALUES('b','claude-code','same','/example','pi-lab','Next',3,4,'a',65536);
+ INSERT INTO chat_tasks(chat_id,task_rel_path,task_id) VALUES('a','tasks.md','one'),('a','other.md','one');
+ INSERT INTO chat_experiments(chat_id,experiment_id,source,removed) VALUES('a','run','found',1);
+ INSERT INTO chat_handoffs(session_id,source_chat_id,context_path) VALUES('terminal','a','/private/example.txt');`)
+    expect(
+      sqlite
+        .prepare(
+          "SELECT project_id,source_app,working_dir,tool_limit_bytes FROM chats WHERE id='a'",
+        )
+        .get(),
+    ).toEqual({
+      project_id: null,
+      source_app: "Desktop",
+      working_dir: "/example/sub",
+      tool_limit_bytes: null,
+    })
+    expect(sqlite.prepare("SELECT count(*) FROM chat_tasks").pluck().get()).toBe(2)
+    sqlite.exec("DELETE FROM chats WHERE id='a'")
+    expect(sqlite.prepare("SELECT continued_from,tool_limit_bytes FROM chats").get()).toEqual({
+      continued_from: null,
+      tool_limit_bytes: 65536,
+    })
+    expect(sqlite.prepare("SELECT count(*) FROM chat_tasks").pluck().get()).toBe(0)
+    expect(sqlite.prepare("SELECT count(*) FROM chat_experiments").pluck().get()).toBe(0)
+    expect(sqlite.prepare("SELECT context_path FROM chat_handoffs").pluck().get()).toBe(
+      "/private/example.txt",
+    )
+  } finally {
+    sqlite.close()
+  }
 })

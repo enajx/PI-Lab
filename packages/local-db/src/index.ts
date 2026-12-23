@@ -1,3 +1,4 @@
+export * from "./chatTables"
 export * from "./editorSettings"
 export * from "./editorThemeImport"
 export * from "./migrate"

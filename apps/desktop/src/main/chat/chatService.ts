@@ -9,6 +9,7 @@ import { parseTerminalMenu } from "../activity/terminalMenu"
 import { agyTranscriptPath } from "./agyHooks"
 import { createAgyTranscriptParser } from "./agyTranscript"
 import { ChatBuilder, type Wait } from "./build"
+import type { ChatRecorder } from "./chatRecorder"
 import { createClaudeTranscriptParser } from "./claudeTranscript"
 import { createCodexTranscriptParser } from "./codexTranscript"
 import type { TranscriptParser } from "./events"
@@ -41,7 +42,7 @@ const LANDED_MAX_WAIT_MS = 5_000
 const SUBMITTED_MAX_WAIT_MS = 3_000
 
 /** A transcript parser per agent: only these agents have a chat view. */
-const PARSERS: Record<string, () => TranscriptParser> = {
+export const PARSERS: Record<string, () => TranscriptParser> = {
   "claude-code": createClaudeTranscriptParser,
   codex: createCodexTranscriptParser,
   gemini: createAgyTranscriptParser,
@@ -130,13 +131,28 @@ export class ChatService {
 
   #unsubscribe: (() => void) | null = null
 
-  /** Read hook folders; remove a session's folder once it has exited. */
-  start(): void {
+  #recorder: ChatRecorder | null = null
+  readonly #finishing = new Set<string>()
+
+  /** Drain the last hook events before throwing away the transcript location. */
+  start(recorder: ChatRecorder | null): void {
+    this.#recorder = recorder
+    if (recorder) void recorder.start(this.#spool).catch((error) => recorder.fail(error))
     this.#spool.start()
     this.#unsubscribe = this.#options.registry.subscribe(({ snapshot }) => {
       for (const record of snapshot.sessions) {
         if (record.state !== "exited") continue
-        this.#spool.forget(record.sessionId)
+        const id = record.sessionId
+        if (this.#finishing.has(id) || !this.#spool.has(id)) continue
+        this.#finishing.add(id)
+        this.#spool.scan()
+        const finish = () => {
+          this.#finishing.delete(id)
+          this.#spool.forget(id)
+        }
+        if (recorder)
+          void recorder.record(id, this.#spool.recall(id, "conversation"), null, true).then(finish)
+        else finish()
         this.#drafts.delete(record.sessionId)
         this.#hooked.delete(record.sessionId)
         this.#unsent.delete(record.sessionId)
@@ -150,6 +166,7 @@ export class ChatService {
 
   dispose(): void {
     this.#unsubscribe?.()
+    this.#recorder?.close()
     this.#spool.dispose()
     for (const session of this.#sessions.values()) if (session.timer) clearInterval(session.timer)
     this.#sessions.clear()
@@ -168,8 +185,10 @@ export class ChatService {
     return { key, args, env: { [HOOK_DIR_VARIABLE]: dir } }
   }
 
-  launched(key: string, sessionId: string): void {
+  launched(key: string, sessionId: string, workingDir: string): void {
     this.#spool.launched(key, sessionId)
+    this.#spool.remember(sessionId, "working-dir", workingDir)
+    this.#recorder?.launched(sessionId)
   }
 
   /** Follow what the user types in the terminal, to know when it holds an unsent draft. */
@@ -352,6 +371,33 @@ export class ChatService {
     // OpenCode's plugin sees every session of its server, also the child
     // sessions of subagents: only the launched conversation counts.
     if (agentId === "opencode" && facts.conversationId !== this.#conversationOf(sessionId)) return
+    if (payload.agent_id || facts.transcriptPath?.includes("/subagents/")) return
+    if (
+      facts.conversationId &&
+      facts.conversationId !== this.#spool.recall(sessionId, "conversation")
+    ) {
+      // A reset can report its id before it reports the new file.
+      this.#spool.remember(sessionId, "transcript", "")
+      this.#spool.remember(sessionId, "conversation", facts.conversationId)
+      const view = this.#sessions.get(sessionId)
+      if (view) {
+        view.tail = null
+        view.builder = new ChatBuilder()
+        view.parser = (PARSERS[agentId] ?? createClaudeTranscriptParser)()
+      }
+    }
+    if (typeof payload.cwd === "string" && !this.#spool.recall(sessionId, "working-dir")) {
+      this.#spool.remember(sessionId, "working-dir", payload.cwd)
+    }
+    void this.#recorder?.record(
+      sessionId,
+      facts.conversationId ?? this.#spool.recall(sessionId, "conversation"),
+      agentId === "gemini" ? null : facts.transcriptPath,
+      false,
+    )
+    if (facts.state?.state === "done") {
+      this.#recorder?.afterStop(sessionId)
+    }
     this.#hooked.add(sessionId)
     if (facts.turnStarted) this.#turnStartedAt.set(sessionId, Date.now())
     if (facts.state) {
@@ -424,10 +470,25 @@ export class ChatService {
     return row?.conversationId ?? null
   }
 
+  /** Find the source after restart, including sessions that have no view. */
+  async locate(sessionId: string, agentId: string, conversationId: string): Promise<string | null> {
+    if (agentId === "opencode") return this.#opencodeDatabase()
+    if (agentId === "gemini")
+      return agyTranscriptPath(await this.#options.agyHomeDir(), conversationId)
+    const path = this.#spool.recall(sessionId, "transcript")
+    if (path && this.#spool.recall(sessionId, "conversation") === conversationId) return path
+    return agentId === "claude-code" ? this.#findClaudeTranscript(conversationId) : null
+  }
+
   /** The Claude Code transcript of the session's conversation id, when there is one. */
   async #claudeTranscript(sessionId: string): Promise<string | null> {
-    const conversationId = this.#conversationOf(sessionId)
+    const conversationId =
+      this.#spool.recall(sessionId, "conversation") ?? this.#conversationOf(sessionId)
     if (!conversationId) return null
+    return this.#findClaudeTranscript(conversationId)
+  }
+
+  async #findClaudeTranscript(conversationId: string): Promise<string | null> {
     const projects = join(await this.#options.claudeConfigDir(), "projects")
     if (!existsSync(projects)) return null
     for (const entry of readdirSync(projects, { withFileTypes: true })) {

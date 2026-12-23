@@ -23,6 +23,7 @@ import {
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useState } from "react"
+import { useChatSavingFailure } from "../../../../Chat/ChatSavingNotice"
 import { type CaffeineMode, type CaffeineScope, useCaffeine } from "../../../../caffeine"
 import { type SetupAgentId, useAgentRun } from "../../../../components/AgentRun/AgentRun"
 import { ProjectMarkdownChoice } from "../../../../components/ProjectMarkdownChoice"
@@ -982,6 +983,12 @@ export function AgentsSection() {
   const queryClient = useQueryClient()
   const agentsQuery = useQuery(trpc.agents.list.queryOptions(undefined, { staleTime: 0 }))
   const settingsQuery = useQuery(trpc.settings.get.queryOptions())
+  const savingFailure = useChatSavingFailure()
+  const updateSaving = useMutation(
+    trpc.settings.updateEditor.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
+    }),
+  )
   const [defaultAgent, setDefaultAgent, defaultAgentError] = useDefaultAgentId()
   const updateGeneral = useMutation(
     trpc.settings.updateGeneral.mutationOptions({
@@ -1028,6 +1035,19 @@ export function AgentsSection() {
       title="Agents & worktrees"
       description="Defaults for launching external CLI agents."
     >
+      <ToggleField
+        testId="settings-save-agent-chats"
+        label="Save a local copy of agent chats"
+        description="Chats are saved on this machine only, not synced anywhere"
+        checked={settingsQuery.data?.editor?.saveAgentChats ?? true}
+        disabled={!settingsQuery.data || updateSaving.isPending}
+        onChange={(saveAgentChats) => updateSaving.mutate({ saveAgentChats })}
+      />
+      {savingFailure || updateSaving.error || settingsQuery.error ? (
+        <p role="alert" className="px-4 py-2 text-destructive text-sm">
+          {updateSaving.error?.message ?? settingsQuery.error?.message ?? savingFailure}
+        </p>
+      ) : null}
       <SelectField
         testId="settings-default-agent"
         label="Default agent"

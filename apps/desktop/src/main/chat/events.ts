@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 /**
  * The neutral events a transcript parser produces, one provider-free shape
  * for every agent. `chat/build.ts` turns them into the chat items a client
@@ -57,4 +59,15 @@ export function asRecord(value: unknown): Record<string, unknown> | null {
 /** `value` as a string, or null. */
 export function asString(value: unknown): string | null {
   return typeof value === "string" ? value : null
+}
+
+/** Ids for legacy records survive a removed prefix. Equal lines are distinct within a file. */
+export function createLineId(): (line: string) => string {
+  const counts = new Map<string, number>()
+  return (line) => {
+    const hash = createHash("sha256").update(line).digest("hex")
+    const occurrence = (counts.get(hash) ?? 0) + 1
+    counts.set(hash, occurrence)
+    return `line-${hash}-${occurrence}`
+  }
 }

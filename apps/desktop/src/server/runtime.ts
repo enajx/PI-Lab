@@ -7,6 +7,8 @@ import {
   getAgentSettingsOrDefaults,
   getSettingsOrDefaults,
   projects,
+  resolveChatDbPath,
+  runChatMigrations,
   serviceCredentials,
   worktrees,
 } from "@pi-lab/local-db"
@@ -31,9 +33,11 @@ import { projectLastActivity } from "../main/background/projectActivity"
 import { trayProjectSnapshot } from "../main/background/projectSnapshot"
 import { CaffeineController } from "../main/caffeine"
 import { agyHomeDir } from "../main/chat/agyHooks"
+import { ChatRecorder } from "../main/chat/chatRecorder"
 import { ChatService } from "../main/chat/chatService"
 import { opencodeDatabasePath } from "../main/chat/opencodeTranscript"
 import { getDb, initDatabase } from "../main/db/db"
+import { resolveBundledChatMigrationsDir } from "../main/db/migrationsDir"
 import { DICTATION_MODELS, type DictationModel, withTestPins } from "../main/dictation/catalog"
 import { resolveWhisperServer, WhisperServerEngine } from "../main/dictation/engine"
 import type { MicrophonePort } from "../main/dictation/service"
@@ -169,6 +173,13 @@ export class ServerRuntime {
   private caffeineController: CaffeineController | null = null
   private automationScheduler: AutomationScheduler | null = null
   private dictation: DictationService | null = null
+  private recorder: ChatRecorder | null = null
+
+  /** The server remains usable even if its optional conversation store failed. */
+  chatSavingFailed(): boolean {
+    return this.recorder?.failed ?? true
+  }
+
   private chat: ChatService | null = null
   /** Stops putting tasks in review when their agent ends a turn (see `watchTaskReviews`). */
   private stopTaskReviews: (() => void) | null = null
@@ -258,8 +269,24 @@ export class ServerRuntime {
       },
       logger: { warn: (message) => console.warn(message) },
     })
-    this.chat.start()
     const chat = this.chat
+    try {
+      const store = runChatMigrations(
+        resolveChatDbPath(),
+        resolveBundledChatMigrationsDir(),
+        this.config.build,
+      )
+      dbStatus.compatibility.chatMigrations = store.history
+      this.recorder = new ChatRecorder(
+        getDb(),
+        store.sqlite,
+        () => getSettingsOrDefaults(getDb()).editor.saveAgentChats,
+        chat.locate.bind(chat),
+      )
+    } catch (error) {
+      console.warn("[pi-lab] Could not open chats.db", error)
+    }
+    chat.start(this.recorder)
     this.stopTaskReviews = watchTaskReviews({
       registry: this.activityRegistry,
       db: getDb(),

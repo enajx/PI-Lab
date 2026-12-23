@@ -1,4 +1,7 @@
 {
+  "Save a local copy of agent chats": "Lagre en lokal kopi av agentsamtaler",
+  "Chats are saved on this machine only, not synced anywhere": "Samtaler lagres bare på denne maskinen og synkroniseres ikke",
+  "PI Lab stopped saving chats because it could not open or write to chats.db. Agents can keep running.": "PI Lab sluttet å lagre samtaler fordi chats.db ikke kunne åpnes eller skrives til. Agenter kan fortsette å kjøre.",
   "Who approves agent work": "Hvem godkjenner agentarbeid",
   "When an agent started on a task ends its turn as Done, the task waits for this review. With no one, the task stays as it is.": "Når en agent startet på en oppgave avslutter turen som Ferdig, venter oppgaven på denne gjennomgangen. Med ingen forblir oppgaven som den er.",
   "Choose who approves an agent's work on a task before the task is done, and what a review shows.": "Velg hvem som godkjenner en agents arbeid på en oppgave før oppgaven er ferdig, og hva en gjennomgang viser.",

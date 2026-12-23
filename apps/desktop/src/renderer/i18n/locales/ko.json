@@ -1,4 +1,7 @@
 {
+  "Save a local copy of agent chats": "에이전트 채팅 사본을 로컬에 저장",
+  "Chats are saved on this machine only, not synced anywhere": "채팅은 이 기기에만 저장되며 다른 곳에 동기화되지 않습니다",
+  "PI Lab stopped saving chats because it could not open or write to chats.db. Agents can keep running.": "PI Lab이 chats.db를 열거나 쓸 수 없어 채팅 저장을 중지했습니다. 에이전트는 계속 실행할 수 있습니다.",
   "Who approves agent work": "에이전트 작업을 승인하는 사람",
   "When an agent started on a task ends its turn as Done, the task waits for this review. With no one, the task stays as it is.": "작업에서 시작한 에이전트가 턴을 완료로 끝내면 작업이 이 리뷰를 기다립니다. 승인하는 사람이 없으면 작업은 그대로 남습니다.",
   "Choose who approves an agent's work on a task before the task is done, and what a review shows.": "작업 완료 전에 에이전트의 작업을 누가 승인할지, 그리고 리뷰에 표시할 내용을 선택합니다.",

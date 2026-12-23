@@ -6,7 +6,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig, externalizeDepsPlugin } from "electron-vite"
 import { type Plugin, build as viteBuild } from "vite"
-import { copyRuntimeMigrations } from "./scripts/copy-migrations"
+import { copyAllRuntimeMigrations } from "./scripts/copy-migrations"
 import { validateLocaleFiles } from "./scripts/validate-locales"
 import { writeDaemonFingerprint } from "./src/main/terminal/daemonFingerprint"
 
@@ -56,18 +56,18 @@ function pdfAssetsPlugin(): Plugin {
 
 /**
  * Copy the generated Drizzle migrations next to the compiled main bundle so the
- * packaged app can find them at `out/main/drizzle`. They live in the bundled
+ * packaged app can find them under `out/main`. They live in the bundled
  * `@pi-lab/local-db`, whose source path no longer points anywhere useful once
  * inlined (see src/main/db/migrationsDir.ts).
  */
 function copyMigrationsPlugin(): Plugin {
-  const from = resolve(__dirname, "..", "..", "packages", "local-db", "drizzle")
-  const to = resolve(__dirname, "out", "main", "drizzle")
+  const from = resolve(__dirname, "..", "..", "packages", "local-db")
+  const to = resolve(__dirname, "out", "main")
   return {
     name: "pi-lab:copy-migrations",
     apply: "build",
     closeBundle() {
-      copyRuntimeMigrations(from, to)
+      copyAllRuntimeMigrations(from, to)
     },
   }
 }

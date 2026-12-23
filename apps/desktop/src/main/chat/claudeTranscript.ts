@@ -1,6 +1,7 @@
 import {
   asRecord,
   asString,
+  createLineId,
   jsonObject,
   type TranscriptEvent,
   type TranscriptParser,
@@ -25,6 +26,7 @@ import {
  * commands, system reminders).
  */
 export function createClaudeTranscriptParser(): TranscriptParser {
+  const lineId = createLineId()
   return {
     parseLine(line: string): TranscriptEvent[] {
       const record = jsonObject(line)
@@ -37,7 +39,7 @@ export function createClaudeTranscriptParser(): TranscriptParser {
       if ((type !== "user" && type !== "assistant") || record.isSidechain === true) return []
       const message = asRecord(record.message)
       if (message === null) return []
-      const id = asString(record.uuid) ?? asString(message.id) ?? String(at)
+      const id = asString(record.uuid) ?? asString(message.id) ?? lineId(line)
       const content = message.content
       const injected =
         record.isMeta === true ||

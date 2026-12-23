@@ -1,10 +1,22 @@
 import { execFile } from "node:child_process"
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { statSync } from "node:fs"
+import {
+  appendFile,
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { gunzipSync } from "node:zlib"
 import {
   type ElectronApplication,
   _electron as electron,
@@ -12,6 +24,7 @@ import {
   type Page,
   test,
 } from "./fixtures/playwright"
+import { savedItems } from "./fixtures/savedChat"
 import { connectServer } from "./fixtures/serverClient"
 
 const execFileAsync = promisify(execFile)
@@ -49,6 +62,128 @@ const PROVIDERS = [
  * real agent starts and no API key is used.
  */
 for (const provider of PROVIDERS) {
+  test(`${provider.label}: saves a terminal chat without opening the view`, async () => {
+    test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
+    test.setTimeout(240_000)
+    const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pl-cv-")))
+    const repoDir = join(dataDir, "repo")
+    const standIn = join(dataDir, "stand-in")
+    let app: ElectronApplication | null = null
+    try {
+      await execFileAsync("git", ["init", "-b", "main", repoDir])
+      await writeFile(join(repoDir, "notes.md"), "# Notes\n")
+      await execFileAsync("git", ["-C", repoDir, "add", "."])
+      await execFileAsync("git", [
+        "-C",
+        repoDir,
+        "-c",
+        "user.name=PI Lab Test",
+        "-c",
+        "user.email=test@pi-lab.local",
+        "commit",
+        "-m",
+        "fixture",
+      ])
+      await writeFile(
+        standIn,
+        `#!/bin/sh\nexec '${process.execPath}' '${standInScript}' ${provider.format} "$@"\n`,
+      )
+      await chmod(standIn, 0o755)
+
+      const launch = (retain: boolean) =>
+        electron.launch({
+          executablePath: electronPath,
+          args: [join(desktop, "out", "main", "index.js")],
+          env: {
+            ...process.env,
+            PI_LAB_TEST_MODE: "1",
+            PI_LAB_TEST_RETAIN_DAEMON: retain ? "1" : "0",
+            PI_LAB_TEST_HIDE_WINDOWS: "1",
+            PI_LAB_DATA_DIR: dataDir,
+            PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
+            PI_LAB_TEST_OPEN_PROJECT: repoDir,
+            CLAUDE_CONFIG_DIR: join(dataDir, "claude-config"),
+            CODEX_HOME: join(dataDir, "codex-home"),
+            STAND_IN_KEY_LOG: join(dataDir, "keys.log"),
+          },
+        })
+      app = await launch(true)
+      const window = await app.firstWindow()
+      await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+      const pinned = connectServer(dataDir)
+      await pinned.client.settings.updateAgents.mutate({
+        executableOverrides: { [provider.agentId]: standIn },
+      })
+      pinned.close()
+
+      await window.getByTestId("project-item").click()
+      await startAgent(window, provider.label)
+      const terminal = window.locator('[data-testid="terminal"]:visible')
+      await expect(terminal).toContainText(`${provider.label} stand-in`, { timeout: 20_000 })
+
+      const sessionId = (await terminal.getAttribute("data-session-id")) ?? ""
+      const connection = connectServer(dataDir)
+      await connection.client.terminal.write.mutate({ sessionId, data: "hello" })
+      await window.waitForTimeout(600)
+      await connection.client.terminal.write.mutate({ sessionId, data: "\r" })
+      connection.close()
+      await expect(terminal).toContainText("Hello from the stand-in")
+      const file = join(dataDir, "chats.db")
+      const saved = () => savedItems(dataDir)
+      expect(statSync(file).mode & 0o777).toBe(0o600)
+      await expect.poll(() => saved().length).toBe(4)
+      const items = saved()
+      expect(items.map((row: { kind: string }) => row.kind)).toEqual([
+        "user",
+        "thinking",
+        "tool-call",
+        "assistant",
+      ])
+      expect(items[0]?.text).toBe("hello")
+      expect(gunzipSync(items[2]?.tool_result ?? Buffer.alloc(0)).toString()).toBe(
+        "# Notes".repeat(12000),
+      )
+      expect(items[3]?.text).toBe("Hello from the stand-in")
+      const [folder] = await readdir(join(dataDir, "agent-hooks"))
+      const path = await readFile(join(dataDir, "agent-hooks", folder ?? "", "transcript"), "utf8")
+      await app.close()
+      const last =
+        provider.format === "claude"
+          ? { type: "assistant", uuid: "offline", message: { content: "offline" } }
+          : {
+              type: "event_msg",
+              payload: {
+                type: "item_completed",
+                item: {
+                  type: "AgentMessage",
+                  id: "offline",
+                  content: [{ type: "Text", text: "offline" }],
+                },
+              },
+            }
+      await appendFile(path, `${JSON.stringify(last)}\n`)
+      app = await launch(false)
+      await expect((await app.firstWindow()).getByTestId("app-ready")).toBeVisible({
+        timeout: 30000,
+      })
+      await expect
+        .poll(() => saved().map((row) => row.text))
+        .toEqual(["hello", items[1]?.text, null, "Hello from the stand-in", "offline"])
+      const complete = saved()
+      await app.close()
+      await rm(join(dataDir, provider.format === "claude" ? "claude-config" : "codex-home"), {
+        recursive: true,
+      })
+      app = await launch(false)
+      await expect((await app.firstWindow()).getByTestId("app-ready")).toBeVisible({
+        timeout: 30000,
+      })
+      expect(saved()).toEqual(complete)
+    } finally {
+      await app?.close()
+      await rm(dataDir, { recursive: true, force: true })
+    }
+  })
   test(`${provider.label}: the chat view shows replies, work and prompts, and answers go into the same terminal`, async () => {
     test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
     test.setTimeout(240_000)
@@ -384,6 +519,9 @@ test("Antigravity: hooks installed from the setup wizard, the chat shows message
     const chat = window.getByTestId("chat-view")
     await send(window, "hello")
     await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Hello from the stand-in")
+    await expect
+      .poll(() => savedItems(dataDir).map((row) => row.text))
+      .toContain("Hello from the stand-in")
     await expect(chat.getByTestId("chat-user").last()).toHaveText("hello")
     await expect(chat.getByTestId("chat-state")).toHaveText("Done")
     // agy's transcript has no tool steps: no work line.

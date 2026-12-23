@@ -104,11 +104,23 @@ test("public feed records the data formats its packaged app can read", () => {
     const feed = readFileSync(join(root, "latest-mac.yml"), "utf8")
     const metadata = /^piLabCompatibility: (.+)$/m.exec(feed)
     assert.ok(metadata)
+    assert.ok(JSON.parse(metadata[1]).chatMigrations?.length)
     const migrations = readMigrationFiles({
       migrationsFolder: join(__dirname, "..", "..", "..", "packages", "local-db", "drizzle"),
     })
     assert.deepEqual(JSON.parse(metadata[1]), {
       formatVersion: 1,
+      chatMigrations: readMigrationFiles({
+        migrationsFolder: join(
+          __dirname,
+          "..",
+          "..",
+          "..",
+          "packages",
+          "local-db",
+          "drizzle-chats",
+        ),
+      }).map(({ hash, folderMillis }) => ({ hash, createdAt: folderMillis })),
       migrations: migrations.map(({ hash, folderMillis }) => ({ hash, createdAt: folderMillis })),
     })
     const updaterInfo = parseUpdateInfo(

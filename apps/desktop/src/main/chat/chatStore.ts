@@ -1,0 +1,108 @@
+import { randomUUID } from "node:crypto"
+import { gzipSync } from "node:zlib"
+import type Database from "better-sqlite3"
+import type { TranscriptEvent } from "./events"
+
+export interface ChatOrigin {
+  agentId: string
+  conversationId: string
+  projectId: string | null
+  projectPath: string
+  taskId: string | null
+  taskRelPath: string | null
+  workingDir: string | null
+  sessionId: string | null
+  transcriptPath: string
+  source: string
+  sourceApp: string | null
+}
+
+/** Save one batch atomically. A result amends its call, even across batches. */
+export function saveEvents(
+  db: Database.Database,
+  origin: ChatOrigin,
+  events: TranscriptEvent[],
+): void {
+  const items = events.filter((event) => event.type !== "turn-end")
+  const first = items[0]
+  if (!first) return
+  db.transaction(() => {
+    if (
+      db
+        .prepare("SELECT 1 FROM deleted_chats WHERE agent_id=? AND conversation_id=?")
+        .get(origin.agentId, origin.conversationId)
+    )
+      return
+    const user = items.find((item) => item.type === "user")
+    const title = user?.text.trim().replace(/\s+/g, " ").slice(0, 120) || ""
+    const { id: chatId } = db
+      .prepare(`INSERT INTO chats
+      (id,agent_id,conversation_id,project_id,project_path,source,source_app,title,created_at,last_activity,transcript_path,task_id,working_dir)
+      VALUES (@id,@agentId,@conversationId,@projectId,@projectPath,@source,@sourceApp,@title,@at,@at,@transcriptPath,@taskId,@workingDir)
+      ON CONFLICT(agent_id,conversation_id) DO UPDATE SET
+        title=CASE WHEN chats.title='' THEN excluded.title ELSE chats.title END,
+        working_dir=coalesce(chats.working_dir,excluded.working_dir),
+        transcript_path=excluded.transcript_path, task_id=coalesce(chats.task_id,excluded.task_id)
+      RETURNING id`)
+      .get({ ...origin, id: randomUUID(), title, at: first.at }) as { id: string }
+    if (origin.taskId && origin.taskRelPath)
+      db.prepare(
+        "INSERT OR IGNORE INTO chat_tasks(chat_id,task_rel_path,task_id) VALUES (?,?,?)",
+      ).run(chatId, origin.taskRelPath, origin.taskId)
+    if (origin.sessionId)
+      db.prepare("INSERT OR IGNORE INTO chat_sessions(chat_id,session_id) VALUES (?,?)").run(
+        chatId,
+        origin.sessionId,
+      )
+    let position = db
+      .prepare("SELECT coalesce(max(position),-1)+1 FROM chat_items WHERE chat_id=?")
+      .pluck()
+      .get(chatId) as number
+    const previous = db.prepare(
+      "SELECT position,size,length(tool_input) AS input,length(tool_result) AS result FROM chat_items WHERE chat_id=? AND id=?",
+    )
+    const insert = db.prepare(`INSERT INTO chat_items
+      (chat_id,id,position,kind,at,text,tool_name,tool_input,tool_result,failed,size)
+      VALUES (@chatId,@id,@position,@kind,@at,@text,@name,@input,@result,@failed,@size)
+      ON CONFLICT(chat_id,id) DO UPDATE SET
+      text=excluded.text,tool_name=coalesce(excluded.tool_name,tool_name),
+      tool_input=coalesce(excluded.tool_input,tool_input),
+      tool_result=coalesce(excluded.tool_result,tool_result),
+      failed=CASE WHEN excluded.tool_result IS NULL THEN failed ELSE excluded.failed END,
+      size=excluded.size`)
+    let delta = 0
+    let last = first.at
+    for (const item of items) {
+      const kind = item.type === "tool-result" ? "tool-call" : item.type
+      const id = `${kind}:${item.id}`
+      const old = previous.get(chatId, id) as
+        | { position: number; size: number; input: number | null; result: number | null }
+        | undefined
+      const input = item.type === "tool-call" ? gzipSync(JSON.stringify(item.input ?? null)) : null
+      const result = item.type === "tool-result" ? gzipSync(item.text) : null
+      const text = item.type === "tool-result" || item.type === "tool-call" ? null : item.text
+      const size =
+        Buffer.byteLength(text ?? "") +
+        (input?.length ?? old?.input ?? 0) +
+        (result?.length ?? old?.result ?? 0)
+      insert.run({
+        chatId,
+        id,
+        position: old?.position ?? position++,
+        kind,
+        at: item.at,
+        text,
+        name: item.type === "tool-call" ? item.name : null,
+        input,
+        result,
+        failed: Number(item.type === "tool-result" && item.failed),
+        size,
+      })
+      delta += size - (old?.size ?? 0)
+      last = Math.max(last, item.at)
+    }
+    db.prepare(
+      "UPDATE chats SET saved_size=saved_size+?, last_activity=max(last_activity,?) WHERE id=?",
+    ).run(delta, last, chatId)
+  })()
+}

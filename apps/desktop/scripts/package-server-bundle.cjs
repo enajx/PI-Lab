@@ -12,7 +12,7 @@
  *   bin/pi-lab-server   launcher: `serve` and `enroll --name <client name>`
  *   bin/install.sh      the installer (scripts/server-install/install.sh), used for updates
  *   node/bin/node       official Node binary, same version as Electron's Node
- *   app/out/main/       server.js, enroll.js, the preview worker, their chunks, drizzle/
+ *   app/out/main/       server.js, enroll.js, the preview worker, their chunks, drizzle/, drizzle-chats/
  *   app/out/pty-daemon/ the PTY daemon and its code fingerprint (fingerprint.txt)
  *   app/node_modules/   the npm packages those files require, with their dependencies
  *   app/resources/skills/ bundled skills (LaTeX and dictation are left out)
@@ -349,9 +349,11 @@ function buildServerBundle(version) {
     mkdirSync(dirname(dest), { recursive: true })
     copyFileSync(file, dest)
   }
-  cpSync(join(OUT_DIR, "main", "drizzle"), join(appDir, "out", "main", "drizzle"), {
-    recursive: true,
-  })
+  for (const folder of ["drizzle", "drizzle-chats"]) {
+    cpSync(join(OUT_DIR, "main", folder), join(appDir, "out", "main", folder), {
+      recursive: true,
+    })
+  }
   // Not reached by a require: the module marker, and the code fingerprint the daemon reports.
   for (const file of ["package.json", "fingerprint.txt"]) {
     cpSync(join(OUT_DIR, "pty-daemon", file), join(appDir, "out", "pty-daemon", file))

@@ -369,7 +369,7 @@ function submit(text) {
         : ["shell", { command: ["/bin/zsh", "-lc", "cat notes.md"] }]
     hook("PreToolUse", { tool_name: readTool, tool_input: readInput })
     toolCall("call-read-1", readTool, readInput)
-    toolResult("call-read-1", "# Notes", 132_000)
+    toolResult("call-read-1", "# Notes".repeat(12000), 132_000)
     hook("PostToolUse", { tool_name: readTool })
     assistantText("Hello from the stand-in")
     say("Hello from the stand-in")

@@ -93,3 +93,15 @@ describe("public release data compatibility", () => {
     }
   })
 })
+
+test("checks the chat journal independently and allows older apps that never open chats.db", () => {
+  const saved = { ...current, chatMigrations: current.migrations }
+  expect(assessReleaseCompatibility(saved, current)).toBeNull()
+  expect(assessReleaseCompatibility(saved, saved)).toBeNull()
+  expect(assessReleaseCompatibility(saved, { ...current, chatMigrations: [] })).toMatch(
+    /migration/i,
+  )
+  expect(assessReleaseCompatibility(saved, { ...current, chatMigrations: [null] })).toMatch(
+    /metadata/i,
+  )
+})

@@ -57,6 +57,12 @@ export class ChatBuilder {
         return
       case "tool-call": {
         const summary = toolSummary(event.name, event.input)
+        const previous = this.#tools.get(event.id)
+        if (previous) {
+          previous.summary = summary
+          previous.name = event.name
+          return
+        }
         const step: Extract<ChatWorkStep, { kind: "tool" }> = {
           kind: "tool",
           id: event.id,
@@ -75,7 +81,7 @@ export class ChatBuilder {
         if (step) {
           step.result = shorten(event.text, RESULT_LIMIT)
           step.failed = event.failed
-          this.#tools.delete(event.id)
+          if (event.text || event.failed) this.#tools.delete(event.id)
         }
         this.#pending = null
         const last = this.#items.at(-1)

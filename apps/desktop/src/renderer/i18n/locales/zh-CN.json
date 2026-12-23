@@ -1,4 +1,7 @@
 {
+  "Save a local copy of agent chats": "在本地保存智能体聊天记录副本",
+  "Chats are saved on this machine only, not synced anywhere": "聊天记录仅保存在本机上，不会同步到其他地方",
+  "PI Lab stopped saving chats because it could not open or write to chats.db. Agents can keep running.": "PI Lab 无法打开或写入 chats.db，已停止保存聊天记录。智能体可以继续运行。",
   "Who approves agent work": "谁批准代理的工作",
   "When an agent started on a task ends its turn as Done, the task waits for this review. With no one, the task stays as it is.": "在任务上启动的代理以“完成”结束其回合时，任务将等待此审阅。若无人批准，任务保持不变。",
   "Choose who approves an agent's work on a task before the task is done, and what a review shows.": "选择由谁在任务完成前批准代理在该任务上的工作，以及审阅显示的内容。",
