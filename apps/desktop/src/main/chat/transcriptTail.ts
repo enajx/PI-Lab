@@ -17,6 +17,11 @@ export class TranscriptTail {
     this.path = path
   }
 
+  /** Only the recorder skips the structured prefix. Terminal views still read the entire file. */
+  skipRecordedPrefix(bytes: number): void {
+    this.#offset = bytes
+  }
+
   /** New complete lines; `reset` when the file was replaced and read from the start. */
   read(): { lines: string[]; reset: boolean } {
     if (!existsSync(this.path)) return { lines: [], reset: false }

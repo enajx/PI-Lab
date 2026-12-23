@@ -137,6 +137,31 @@ export class ChatService {
   readonly #finishing = new Set<string>()
   readonly #historyListeners = new Set<() => void>()
 
+  /** Check before stopping the terminal so a rejected switch leaves it running. */
+  assertCanStructure(sessionId: string, agentId: string, conversationId: string): void {
+    if (!this.#recorder) throw Error("Structured chat requires chat saving.")
+    this.#recorder.assertCanStructure(sessionId, agentId, conversationId)
+  }
+
+  /** Include buffered terminal output before the first structured message. */
+  async flushTerminal(sessionId: string, agentId: string, conversationId: string): Promise<void> {
+    this.#spool.scan()
+    await this.#recorder?.record(sessionId, conversationId, null, true)
+    this.assertCanStructure(sessionId, agentId, conversationId)
+    this.historyChanged()
+  }
+
+  /** Persist the boundary before starting a new terminal in the same conversation. */
+  async markStructuredEnd(
+    sessionId: string,
+    agentId: string,
+    conversationId: string,
+  ): Promise<void> {
+    if (!this.#recorder) throw Error("Structured chat requires chat saving.")
+    await this.#recorder.markStructuredEnd(sessionId, agentId, conversationId)
+    this.historyChanged()
+  }
+
   /** Watch link and stop changes even when the terminal is shown. No transcript polling. */
   onHistoryChange(listener: () => void): () => void {
     this.#historyListeners.add(listener)

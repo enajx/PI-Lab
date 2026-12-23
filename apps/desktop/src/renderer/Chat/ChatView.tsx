@@ -190,7 +190,7 @@ export function ChatMessages({
 
 const matchStyle = "rounded-md ring-2 ring-ring ring-offset-2 ring-offset-background"
 
-function ChatItemRow({
+export function ChatItemRow({
   item,
   running,
   match,
@@ -202,6 +202,12 @@ function ChatItemRow({
   const matchId = match?.itemId
   const t = useTranslate()
   const [open, setOpen] = useState(matchId !== undefined)
+  if (item.kind === "compact")
+    return (
+      <div className="border-border border-t pt-2 text-center text-muted-foreground text-xs">
+        {t("Context compacted")}
+      </div>
+    )
   if (item.kind === "user") {
     return (
       <div

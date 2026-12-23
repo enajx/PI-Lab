@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import {
   agentSessions,
@@ -17,6 +17,9 @@ import { OpencodeTranscript } from "./opencodeTranscript"
 import { TranscriptTail } from "./transcriptTail"
 
 interface Reader {
+  /** Use provider event times if the transcript was unavailable when structured chat closed. */
+  after: number | null
+  boundaryTime: number | null
   tail: TranscriptTail | OpencodeTranscript
   parser: TranscriptParser
   origin: ChatOrigin
@@ -68,6 +71,7 @@ export class ChatRecorder {
       .from(agentSessions)
       .all()) {
       if (this.#closed || this.failed || !this.enabled()) return
+      if (row.sessionId.startsWith("structured:")) continue
       if (row.state === "exited" && (!initial || !row.conversationId)) continue
       await this.record(
         row.sessionId,
@@ -136,6 +140,48 @@ export class ChatRecorder {
     }
   }
 
+  /** Do not resume a conversation that was omitted from the local history. */
+  assertCanStructure(sessionId: string, agentId: string, conversationId: string): void {
+    if (
+      this.failed ||
+      this.#closed ||
+      !this.enabled() ||
+      this.#spool?.recall(sessionId, "skip-saving") ||
+      existsSync(exclusionPath(this.sqlite.name, agentId, conversationId))
+    )
+      throw Error(
+        "Structured chat needs chat saving. This conversation was excluded or saving is unavailable.",
+      )
+    if (
+      this.sqlite
+        .prepare("SELECT 1 FROM deleted_chats WHERE agent_id=? AND conversation_id=?")
+        .get(agentId, conversationId)
+    )
+      throw Error("This conversation was deleted from saved chats.")
+  }
+
+  /** The terminal transcript contains the same turns with different message ids. */
+  async markStructuredEnd(
+    sessionId: string,
+    agentId: string,
+    conversationId: string,
+  ): Promise<void> {
+    const endedAt = Date.now()
+    const bytes = await this.locate(sessionId, agentId, conversationId)
+      .then((path) => (path ? statSync(path, { throwIfNoEntry: false })?.size : undefined))
+      .catch((error: unknown) => {
+        console.warn(
+          "[pi-lab] Using transcript timestamps because the file could not be located",
+          error,
+        )
+        return undefined
+      })
+    this.sqlite
+      .prepare(`INSERT OR REPLACE INTO structured_boundaries(chat_id,bytes,ended_at)
+         SELECT id,?,? FROM chats WHERE agent_id=? AND conversation_id=?`)
+      .run(bytes ?? null, endedAt, agentId, conversationId)
+  }
+
   record(
     sessionId: string,
     id: string | null,
@@ -143,7 +189,7 @@ export class ChatRecorder {
     exit: boolean,
     resumed?: boolean,
   ): Promise<void> {
-    if (this.failed || this.#closed) return Promise.resolve()
+    if (sessionId.startsWith("structured:") || this.failed || this.#closed) return Promise.resolve()
     // Replaying a partial transcript would copy messages written while saving was off.
     const disabled = !this.enabled()
     const skipped = this.#spool?.recall(sessionId, "skip-saving")
@@ -266,7 +312,15 @@ export class ChatRecorder {
         row.agentId === "opencode"
           ? new OpencodeTranscript(file, conversationId)
           : new TranscriptTail(file)
+      const boundary = this.sqlite
+        .prepare(`SELECT bytes,ended_at FROM structured_boundaries b
+        JOIN chats c ON b.chat_id=c.id WHERE agent_id=? AND conversation_id=?`)
+        .get(row.agentId, conversationId) as { bytes: number | null; ended_at: number } | undefined
+      if (tail instanceof TranscriptTail && boundary?.bytes != null)
+        tail.skipRecordedPrefix(boundary.bytes)
       reader = {
+        boundaryTime: boundary?.ended_at ?? null,
+        after: boundary?.bytes == null ? (boundary?.ended_at ?? null) : null,
         tail,
         parser: create(),
         origin: {
@@ -293,12 +347,15 @@ export class ChatRecorder {
       const create = PARSERS[reader.origin.agentId]
       if (!create) return
       reader.parser = create()
+      reader.after = reader.boundaryTime
     }
     const { parser } = reader
     saveEvents(
       this.sqlite,
       reader.origin,
-      batch.lines.flatMap((line) => parser.parseLine(line)),
+      batch.lines
+        .flatMap((line) => parser.parseLine(line))
+        .filter((event) => reader.after === null || event.at > reader.after),
     )
     // A rename can arrive without any more messages.
     const title = (
