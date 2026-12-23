@@ -1,0 +1,223 @@
+import { randomUUID } from "node:crypto"
+import type {
+  Adapter,
+  Answer,
+  Controls,
+  Emit,
+  Event,
+  GoalCommand,
+  Message,
+  Prompt,
+} from "./protocol"
+
+/** One live session. The owner remains connected to the provider across client disconnects. */
+export class StructuredSession {
+  readonly #adapter: Adapter
+  readonly #emit: Emit
+  readonly #queue: Message[] = []
+  readonly #prompts = new Map<string, Prompt>()
+  readonly #answering = new Set<string>()
+  readonly #sent = new Map<string, { text: string; receipt: Promise<void> }>()
+  readonly #recovered = new Set<string>()
+  #turn: string | null = null
+  #starting = false
+  #finishedDuringStart: string | null = null
+  #closed = false
+  #paused = false
+  constructor(adapter: Adapter, emit: Emit) {
+    this.#adapter = adapter
+    this.#emit = emit
+  }
+
+  /** A switch is safe only after all outstanding work has finished. */
+  state() {
+    return {
+      turnId: this.#turn,
+      queued: [...this.#queue],
+      prompts: [...this.#prompts.values()],
+      closed: this.#closed,
+      paused: this.#paused,
+      idle:
+        !this.#closed &&
+        !this.#starting &&
+        !this.#turn &&
+        !this.#queue.length &&
+        !this.#prompts.size &&
+        !this.#answering.size,
+    }
+  }
+
+  /** Consume provider events, including those delivered before a start acknowledgement. */
+  receive(event: Event): void {
+    if (this.#closed) return
+    switch (event.type) {
+      case "started":
+        if (this.#turn === event.turnId) return
+        this.#turn = event.turnId
+        break
+      case "ended":
+        if (this.#starting) this.#finishedDuringStart = event.turnId
+        if (this.#turn === event.turnId) this.#turn = null
+        break
+      case "closed":
+        this.#closed = true
+        break
+      case "prompt": {
+        // RPC ids can repeat after a restart. A stale card must never approve a new request.
+        const prompt = { ...event, id: this.#prompts.get(event.id)?.id ?? randomUUID() }
+        this.#prompts.set(event.id, prompt)
+        this.#emit(prompt)
+        return
+      }
+      case "resolved": {
+        const original = this.#prompts.get(event.id)
+        if (!original) return
+        this.#prompts.delete(event.id)
+        event = { ...event, id: original.id }
+        break
+      }
+    }
+    this.#emit(event)
+    if (event.type === "ended" || event.type === "resolved") this.#advance()
+  }
+
+  /** Restore the entire queue before starting the continuation, even for an instant reply. */
+  async restore(
+    receipts: string[],
+    messages: Message[],
+    continuation: Message | null,
+    uncertain: boolean,
+  ): Promise<void> {
+    this.#paused = uncertain
+    for (const id of receipts) this.#recovered.add(id)
+    for (const m of continuation ? [continuation, ...messages] : messages) {
+      if (this.#recovered.has(m.id) || this.#sent.has(m.id)) continue
+      this.#sent.set(m.id, { text: m.text, receipt: Promise.resolve() })
+      this.#queue.push(m)
+    }
+    this.#publishQueue()
+    await this.#dispatch()
+  }
+
+  /** Client-generated ids make a retried send safe after reconnect. */
+  async send(message: Message, delivery: "queue" | "steer"): Promise<void> {
+    if (this.#closed) throw new Error("Agent disconnected")
+    if (this.#paused) throw new Error("Check the previous delivery before sending more messages.")
+    if (!message.id || !message.text.trim()) throw new Error("Empty message")
+    if (this.#recovered.has(message.id)) return
+    const previous = this.#sent.get(message.id)
+    if (previous !== undefined) {
+      if (previous.text !== message.text) throw new Error("Message id reused")
+      return previous.receipt
+    }
+    if (delivery === "steer" && !this.#turn) throw new Error("No active turn to steer")
+    const receipt = this.#submit(message, delivery)
+    this.#sent.set(message.id, { text: message.text, receipt })
+    return receipt
+  }
+
+  async #submit(message: Message, delivery: "queue" | "steer"): Promise<void> {
+    if (delivery === "steer" && this.#turn) {
+      const turn = this.#turn
+      await this.#adapter.steer(turn, message)
+      this.#emit({ type: "user", ...message, at: Date.now() })
+      return
+    }
+    this.#queue.push(message)
+    this.#publishQueue()
+    await this.#dispatch()
+  }
+
+  #publishQueue(): void {
+    this.#emit({ type: "queue", messages: [...this.#queue] })
+  }
+  #advance(): void {
+    void this.#dispatch().catch(() => {
+      /* Already reported to every client by dispatch. */
+    })
+  }
+  async #dispatch(): Promise<void> {
+    const message = this.#queue[0]
+    if (
+      !message ||
+      this.#closed ||
+      this.#paused ||
+      this.#turn ||
+      this.#starting ||
+      this.#prompts.size ||
+      this.#answering.size
+    )
+      return
+    this.#starting = true
+    this.#finishedDuringStart = null
+    const at = Date.now()
+    try {
+      this.#emit({ type: "user", ...message, at })
+      const turnId = await this.#adapter.start(message)
+      this.#queue.shift()
+      this.#publishQueue()
+      if (this.#finishedDuringStart !== turnId && !this.#turn)
+        this.receive({ type: "started", turnId })
+    } catch (error) {
+      // The provider might have received it. A reconnect must never send it again.
+      this.#paused = true
+      this.#emit({
+        type: "error",
+        message: `Cannot confirm delivery. Check the conversation before continuing. ${String(error)}`,
+      })
+      throw error
+    } finally {
+      this.#starting = false
+    }
+    this.#advance()
+  }
+
+  /** The user checked the conversation. Never silently resubmit an uncertain message. */
+  async acknowledgeUncertain(id: string): Promise<void> {
+    if (!this.#paused || this.#queue[0]?.id !== id) throw new Error("No matching uncertain message")
+    this.#queue.shift()
+    this.#paused = false
+    this.#publishQueue()
+    await this.#dispatch()
+  }
+
+  async answer(id: string, answer: Answer): Promise<void> {
+    const source = [...this.#prompts].find(([, p]) => p.id === id)
+    if (this.#closed || !source || this.#answering.has(id))
+      throw new Error("Question no longer open")
+    this.#answering.add(id)
+    try {
+      await this.#adapter.answer(source[0], answer)
+      if (this.#prompts.get(source[0])?.id === id) this.receive({ type: "resolved", id: source[0] })
+    } finally {
+      this.#answering.delete(id)
+      this.#advance()
+    }
+  }
+
+  async interrupt(): Promise<void> {
+    if (!this.#turn || this.#closed) throw new Error("No active turn")
+    await this.#adapter.interrupt(this.#turn)
+  }
+
+  async configure(controls: Controls): Promise<void> {
+    if (this.#closed) throw new Error("Agent disconnected")
+    await this.#adapter.configure(controls)
+  }
+  async goal(command: GoalCommand): Promise<void> {
+    if (this.#closed || !this.#adapter.goal) throw new Error("Goal Mode unavailable")
+    await this.#adapter.goal(command)
+  }
+  async closeForSwitch(): Promise<void> {
+    if (!this.state().idle)
+      throw new Error(
+        "Switch when the agent is idle and all questions and queued messages are finished.",
+      )
+    await this.close()
+  }
+  async close(): Promise<void> {
+    if (this.#closed) return
+    this.#closed = true
+    await this.#adapter.close()
+  }
+}
