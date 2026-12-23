@@ -1,0 +1,202 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { expect, test } from "vitest"
+import { openCodex } from "./codex"
+import type { Event } from "./protocol"
+
+/** Stdio stand-in checks client messages and emits server requests before completion. */
+test("Codex streams items, steers, answers requests by id and approves a plan in default mode", async ({
+  onTestFinished,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), "codex-test-"))
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
+  const executable = join(cwd, "provider")
+  writeFileSync(
+    executable,
+    `#!/usr/bin/env node
+const send=msg=>console.log(JSON.stringify(msg))
+const event=(method,params,id)=>send({method,params:{threadId:"t",...params},id})
+const item=(type,id,data)=>event("item/completed",{turnId:"a",item:{type,id,...data}})
+let running=false,configured=false; const assert=require("node:assert")
+require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+const {id,method,params:p,result}=JSON.parse(line)
+const reply=result=>send({id,result})
+if(method==="initialize"){assert(p.capabilities.experimentalApi);assert(!process.env.OPENAI_API_KEY);reply({})}
+else if(method==="initialized")return
+else if(method==="account/read")reply({account:{type:"chatgpt"}})
+else if(method==="thread/resume"){assert.equal(p.threadId,"t");reply({thread:{id:"t"},model:"model",modelProvider:"openai"})}
+else if(method==="model/list")reply({data:[{model:"model",displayName:"Model"}]})
+else if(method==="thread/goal/get")reply({goal:null})
+else if(method==="thread/settings/update"){assert.equal(p.sandboxPolicy.type,"readOnly");configured=true;reply({})}
+else if(method==="thread/goal/set"){assert(configured);assert.equal(p.origin,"user");reply({goal:{...p,tokensUsed:0,timeUsedSeconds:0,status:"active"}})}
+else if(method==="turn/start"){
+const turn={id:p.collaborationMode.mode==="plan"?"a":"b"}
+reply({turn});setTimeout(()=>{running=true;event("turn/started",{turn})},turn.id==="a"?0:40)
+if(turn.id==="a"){
+assert.equal(p.input[0].text,"hello")
+for(const delta of ["ab","cd"])event("item/agentMessage/delta",{itemId:"one",delta})
+item("agentMessage","one",{text:"abcde"})
+item("reasoning","two",{summary:["thinking"]})
+item("commandExecution","cmd",{command:"ls",aggregatedOutput:"ok",exitCode:0})
+event("thread/tokenUsage/updated",{tokenUsage:{total:{inputTokens:7,outputTokens:8},last:{totalTokens:15},modelContextWindow:100}})
+item("contextCompaction","comp",{})
+event("item/tool/requestUserInput",{isBlocking:true,questions:[{id:"q",question:"Which?",options:[{label:"one"}]}]},0)
+}}
+else if(method==="turn/steer"){assert.equal(p.expectedTurnId,"a");assert.equal(p.input[0].text,"edit");reply({turnId:"a"})}
+else if(method==="turn/interrupt"){assert(running);assert.equal(p.turnId,"b");reply({});event("turn/completed",{turn:{id:"b",status:"interrupted"}})}
+else if(id===0){assert.deepEqual(result.answers.q.answers,["one"]);event("item/commandExecution/requestApproval",{command:"ls"},1)}
+else if(id===1){running=false;assert.equal(result.decision,"decline");item("plan","plan",{text:"Write tests"});event("turn/completed",{turn:{id:"a",status:"completed"}})}
+else throw Error(method)
+})`,
+    { mode: 0o700 },
+  )
+  const events: Event[] = []
+  const adapter = await openCodex(
+    {
+      cwd,
+      executable,
+      env: { PATH: process.env.PATH, OPENAI_API_KEY: "fake" },
+      resume: "t",
+      controls: { mode: "plan", permission: "read-only" },
+      auth: "subscription",
+    },
+    (e) => events.push(e),
+  )
+  onTestFinished(() => adapter.close())
+  await adapter.goal?.({ action: "set", objective: "demo" })
+  expect(events).toContainEqual(
+    expect.objectContaining({ type: "goal", goal: expect.objectContaining({ objective: "demo" }) }),
+  )
+  expect(await adapter.start({ id: "u", text: "hello" })).toBe("a")
+  await adapter.steer("a", { id: "v", text: "edit" })
+  expect(events.filter((e) => e.type === "assistant").map((e) => e.text)).toEqual([
+    "ab",
+    "abcd",
+    "abcde",
+  ])
+  for (const type of ["thinking", "tool-call", "tool-result", "compact", "usage"])
+    expect(events.some((e) => e.type === type)).toBe(true)
+  for (const [kind, answer] of [
+    ["question", { answers: { q: ["one"] } }],
+    ["permission", { choice: "decline" }],
+    ["plan", { choice: "approve" }],
+  ] as const) {
+    const prompt = () => events.find((e) => e.type === "prompt" && e.kind === kind)
+    await expect.poll(prompt).toBeDefined()
+    const e = prompt()
+    if (e?.type === "prompt")
+      await adapter.answer(e.id, {
+        ...answer,
+        answers: kind === "question" ? { q: ["one"] } : undefined,
+      })
+  }
+  await adapter.interrupt("b")
+  await expect.poll(() => events.at(-1)).toMatchObject({ type: "ended", reason: "interrupted" })
+})
+
+test("Codex uses the selected custom provider and discloses permission scope and restrictions", async ({
+  onTestFinished,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), "codex-custom-"))
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
+  const executable = join(cwd, "provider")
+  writeFileSync(
+    executable,
+    `#!/usr/bin/env node
+const assert=require("node:assert")
+assert(process.argv.includes('model_provider="pi-lab"'))
+assert(process.argv.some(arg=>arg.includes("https://example.invalid/v1")))
+assert(!process.argv.join(" ").includes("fake-key"))
+assert.equal(process.env.PI_LAB_PROVIDER_API_KEY,"fake-key")
+const send=msg=>console.log(JSON.stringify(msg))
+require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+const {id,method,result}=JSON.parse(line)
+if(method==="initialized")return
+if(method==="thread/start")return send({id,result:{thread:{id:"t"},modelProvider:"pi-lab",model:"example"}})
+if(method==="model/list")return send({id,result:{data:[]}})
+if(method==="turn/start"){
+ send({id,result:{turn:{id:"turn"}}})
+ send({method:"item/commandExecution/requestApproval",id:9,params:{threadId:"t",command:"ls",availableDecisions:["decline","cancel"],additionalPermissions:{network:{enabled:true}}}})
+ send({method:"item/permissions/requestApproval",id:10,params:{threadId:"t",permissions:{network:{enabled:true}}}})
+ return
+}
+send({id,result:{}})
+})`,
+    { mode: 0o700 },
+  )
+  const events: Event[] = []
+  const adapter = await openCodex(
+    {
+      cwd,
+      executable,
+      env: { PATH: process.env.PATH, PI_LAB_PROVIDER_API_KEY: "fake-key" },
+      auth: "other-provider",
+      provider: "custom",
+      providerUrl: "https://example.invalid/v1",
+      controls: { model: "example" },
+    },
+    (e) => events.push(e),
+  )
+  onTestFinished(() => adapter.close())
+  await adapter.start({ id: "test", text: "hi" })
+  const prompts = () => events.filter((e) => e.type === "prompt")
+  await expect.poll(prompts).toHaveLength(2)
+  const [command, profile] = prompts()
+  expect(command?.options.map((o) => o.id)).toEqual(["decline", "cancel"])
+  expect(command?.detail).toContain("network")
+  expect(profile?.options[0]?.label).toBe("Allow for this turn")
+  await expect(adapter.answer("9", { choice: "accept" })).rejects.toThrow()
+})
+
+test("Codex answers async choice cards after turn completion in the same conversation", async ({
+  onTestFinished,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), "codex-async-"))
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
+  const executable = join(cwd, "provider")
+  writeFileSync(
+    executable,
+    `#!/usr/bin/env node
+const send=msg=>console.log(JSON.stringify(msg))
+const assert=require("node:assert")
+require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+ const {id,method,params}=JSON.parse(line)
+ if(method==="initialized")return
+ if(method==="thread/start")return send({id,result:{thread:{id:"t"},model:"model",modelProvider:"pi_lab_openai"}})
+ if(method==="model/list")return send({id,result:{data:[]}})
+ if(method==="turn/start"){
+  assert.equal(params.threadId,"t")
+  if(params.input[0].text!=="hi"){
+    assert(params.input[0].text.includes("Red"))
+    return send({id,result:{turn:{id:"2"}}})
+  }
+  send({id,result:{turn:{id:"1"}}})
+  send({method:"turn/started",params:{threadId:"t",turn:{id:"1"}}})
+  send({method:"item/completed",params:{threadId:"t",turnId:"1",item:{type:"agentMessage",delivery:"async",id:"m",questions:[{title:"Color?",options:["Red","Blue"]}]}}})
+  return send({method:"turn/completed",params:{threadId:"t",turn:{id:"1",status:"completed"}}})
+ }
+ send({id,result:{}})
+})`,
+    { mode: 0o700 },
+  )
+  const events: Event[] = []
+  const launch = {
+    cwd,
+    executable,
+    env: { PATH: process.env.PATH, OPENAI_API_KEY: "fake-key" },
+    auth: "shell" as const,
+    controls: {},
+  }
+  await expect(
+    openCodex({ ...launch, env: { ...launch.env, CODEX_API_KEY: "different" } }, () => {}),
+  ).rejects.toThrow("Ambiguous")
+  const adapter = await openCodex(launch, (e) => events.push(e))
+  onTestFinished(() => adapter.close())
+  await adapter.start({ id: "test", text: "hi" })
+  await expect.poll(() => events.at(-1)?.type).toBe("ended")
+  const card = events.find((e) => e.type === "prompt")
+  if (!card) throw Error("Missing question")
+  await adapter.answer(card.id, { answers: { [card.questions?.[0]?.id ?? ""]: ["Red"] } })
+  expect(events).toContainEqual({ type: "started", turnId: "2" })
+})

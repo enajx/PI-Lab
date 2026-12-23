@@ -1,0 +1,95 @@
+import type { TranscriptEvent } from "../events"
+
+export interface Message {
+  id: string
+  text: string
+}
+export interface Choice {
+  id: string
+  label: string
+  description?: string
+}
+export interface Question {
+  id: string
+  text: string
+  options: Choice[]
+  multiple?: boolean
+  secret?: boolean
+  freeText?: boolean
+}
+export interface Prompt {
+  type: "prompt"
+  id: string
+  kind: "question" | "permission" | "plan"
+  title: string
+  detail: string | null
+  options: Choice[]
+  questions?: Question[]
+}
+export interface Answer {
+  choice?: string
+  answers?: Record<string, string[]>
+  feedback?: string
+}
+export interface Controls {
+  model?: string
+  mode?: string
+  permission?: string
+}
+export interface Goal {
+  objective: string
+  status: string
+  tokensUsed: number
+  timeUsedSeconds: number
+  tokenBudget?: number | null
+}
+export type GoalCommand =
+  | { action: "set"; objective: string; tokenBudget?: number }
+  | { action: "pause" | "resume" | "clear" }
+/** Text and thinking events replace the item with the same id, including while streaming. */
+export type Event =
+  | TranscriptEvent
+  | Prompt
+  | { type: "resolved"; id: string }
+  | { type: "conversation"; id: string }
+  | { type: "started"; turnId: string }
+  | {
+      type: "ended"
+      turnId: string
+      reason: "completed" | "interrupted" | "failed"
+      error?: string
+    }
+  | { type: "usage"; input: number; output: number; context?: number; limit?: number }
+  | { type: "compact"; id: string; at: number }
+  | { type: "goal"; goal: Goal | null }
+  | {
+      type: "controls"
+      current: Controls
+      models?: Choice[]
+      modes?: Choice[]
+      permissions?: Choice[]
+    }
+  | { type: "error"; message: string }
+  | { type: "closed"; message: string }
+  | { type: "queue"; messages: Message[] }
+export type Emit = (event: Event) => void
+export interface Launch {
+  executable: string
+  cwd: string
+  env: NodeJS.ProcessEnv
+  resume?: string
+  controls: Controls
+  auth: "subscription" | "api-key" | "shell" | "other-provider"
+  provider?: string
+  providerUrl?: string
+}
+/** A start returns the turn id as soon as accepted. Completion arrives separately. */
+export interface Adapter {
+  start(message: Message): Promise<string>
+  steer(turnId: string, message: Message): Promise<void>
+  interrupt(turnId: string): Promise<void>
+  answer(id: string, answer: Answer): Promise<void>
+  configure(controls: Controls): Promise<void>
+  goal?(command: GoalCommand): Promise<void>
+  close(): Promise<void>
+}
