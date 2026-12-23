@@ -23,7 +23,6 @@ import {
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useState } from "react"
-import { useChatSavingFailure } from "../../../../Chat/ChatSavingNotice"
 import { type CaffeineMode, type CaffeineScope, useCaffeine } from "../../../../caffeine"
 import { type SetupAgentId, useAgentRun } from "../../../../components/AgentRun/AgentRun"
 import { ProjectMarkdownChoice } from "../../../../components/ProjectMarkdownChoice"
@@ -91,7 +90,6 @@ import {
   useShortcutBindings,
 } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
-import { RequiresCapability } from "../../../../trpc/serverCapabilities"
 import { useProjectCardButtons } from "../../../../trpc/useProjectCardButtons"
 import { requestUpdateCheck } from "../../../../updates/UpdateFeedback"
 import { ProjectSetupWizard } from "../../components/ProjectSetupWizard"
@@ -105,6 +103,7 @@ import { PALETTES } from "../../science/components/ScienceAnalysis/components/Me
 import { LibrarySourceChooser } from "../../science/components/ScienceLibrary/components/LibrarySourceChooser"
 import { AlphaTestingResets } from "./AlphaTestingResets"
 import { AppThemeGallery } from "./AppThemeGallery"
+import { ChatSettings } from "./ChatSettings"
 import {
   FieldLabel,
   SelectField,
@@ -984,14 +983,6 @@ export function AgentsSection() {
   const queryClient = useQueryClient()
   const agentsQuery = useQuery(trpc.agents.list.queryOptions(undefined, { staleTime: 0 }))
   const settingsQuery = useQuery(trpc.settings.get.queryOptions())
-  const savingFailure = useChatSavingFailure()
-  const updateChatSettings = useMutation(
-    trpc.settings.updateEditor.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
-    }),
-  )
-  const chatSettingsDisabled = !settingsQuery.data || updateChatSettings.isPending
-  const searchEnabled = settingsQuery.data?.editor?.agentChatSearchEnabled ?? false
   const [defaultAgent, setDefaultAgent, defaultAgentError] = useDefaultAgentId()
   const updateGeneral = useMutation(
     trpc.settings.updateGeneral.mutationOptions({
@@ -1038,49 +1029,7 @@ export function AgentsSection() {
       title="Agents & worktrees"
       description="Defaults for launching external CLI agents."
     >
-      <ToggleField
-        testId="settings-save-agent-chats"
-        label="Save a local copy of agent chats"
-        description="Chats are saved on this machine only, not synced anywhere"
-        checked={settingsQuery.data?.editor?.saveAgentChats ?? true}
-        disabled={chatSettingsDisabled}
-        onChange={(saveAgentChats) => updateChatSettings.mutate({ saveAgentChats })}
-      />
-      <RequiresCapability capability="agent-chat-search">
-        <div data-testid="settings-chat-access" className="divide-y divide-border">
-          <ToggleField
-            testId="settings-agent-chat-search"
-            label="Let agents search past chats"
-            description="Agents can read entire chats. Results go to the searching agent’s provider, which may differ from the original chat’s provider. Chats can contain secrets."
-            checked={searchEnabled}
-            disabled={chatSettingsDisabled}
-            onChange={(agentChatSearchEnabled) =>
-              updateChatSettings.mutate({ agentChatSearchEnabled })
-            }
-          />
-          <SelectField
-            testId="settings-agent-chat-search-scope"
-            label="Projects agents can search"
-            description="New agents use these settings. Turning search off immediately stops access for running agents too."
-            value={settingsQuery.data?.editor?.agentChatSearchScope ?? "project"}
-            disabled={chatSettingsDisabled || !searchEnabled}
-            options={[
-              { value: "project", label: "Agent’s own project" },
-              { value: "all", label: "All projects on this machine" },
-            ]}
-            onChange={(value) =>
-              updateChatSettings.mutate({
-                agentChatSearchScope: value === "all" ? "all" : "project",
-              })
-            }
-          />
-        </div>
-      </RequiresCapability>
-      {savingFailure || updateChatSettings.error || settingsQuery.error ? (
-        <p role="alert" className="px-4 py-2 text-destructive text-sm">
-          {updateChatSettings.error?.message ?? settingsQuery.error?.message ?? savingFailure}
-        </p>
-      ) : null}
+      <ChatSettings />
       <SelectField
         testId="settings-default-agent"
         label="Default agent"

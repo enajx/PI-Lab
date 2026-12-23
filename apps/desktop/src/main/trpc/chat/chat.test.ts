@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { dirname, join } from "node:path"
+import { gunzipSync, gzipSync } from "node:zlib"
 import {
   agentSessions,
   projects,
@@ -1078,4 +1079,201 @@ test("a declined Codex command cannot link its chat to an experiment", async () 
       experiments: ["controls"],
     }),
   ).toEqual([])
+})
+
+test("clean up uses calendar months, rejects a stale period and leaves deletion markers", async () => {
+  const { chatId, origin } = example("codex")
+  const api = h.caller.chat
+  const now = new Date(2028, 2, 31, 14, 45).getTime()
+  vi.spyOn(Date, "now").mockReturnValue(now)
+  const activity = db.prepare("UPDATE chats SET last_activity=? WHERE id=?")
+  const boundary = new Date(2028, 1, 29, 14, 45).getTime()
+  activity.run(boundary, chatId)
+  expect(await api.storage()).toMatchObject({ eligibleCount: 0, period: "month" })
+  activity.run(boundary - 1, chatId)
+  expect(await api.storage()).toMatchObject({ eligibleCount: 1 })
+  await h.caller.settings.updateEditor({ chatCleanupPeriod: "quarter" })
+  await expect(api.cleanUp({ period: "month" })).rejects.toMatchObject({
+    code: "PRECONDITION_FAILED",
+  })
+  expect(await api.cleanUp({ period: "quarter" })).toMatchObject({ deleted: 0 })
+  await h.caller.settings.updateEditor({ chatCleanupPeriod: "week" })
+  expect(await api.cleanUp({ period: "week" })).toMatchObject({ deleted: 1, skipped: 0 })
+  saveEvents(db, origin, [{ type: "user", id: "one", at: 1, text: "old" }])
+  expect(await api.pastSessions({ projectId })).toEqual([])
+  expect(await api.search({ query: "answer" })).toEqual([])
+  expect(existsSync(origin.transcriptPath)).toBe(true)
+})
+
+test("clean up rechecks both daemon ownership and activity before removing a chat", async () => {
+  const { chatId, origin } = example("claude-code")
+  const api = h.caller.chat
+  const input = { period: "month" as const }
+  for (const state of ["unknown", "alive"] as const) {
+    h.context.sessionState = async () => state
+    expect(await api.cleanUp(input)).toMatchObject({ deleted: 0, skipped: 1 })
+    expect((await api.saved({ chatId })).items).toHaveLength(3)
+  }
+  h.context.sessionState = async () => {
+    saveEvents(db, origin, [{ type: "user", id: "latest", text: "new today", at: Date.now() }])
+    return "gone"
+  }
+  expect(await api.cleanUp(input)).toMatchObject({ deleted: 0 })
+  expect((await api.saved({ chatId })).items.at(-1)).toMatchObject({ text: "new today" })
+})
+
+test("removed chats are accessible from Settings only until the project returns, including during deletion", async () => {
+  const { chatId } = example("codex")
+  const api = h.caller.chat
+  expect(await api.removedChats()).toEqual([])
+  await expect(api.removedChat({ chatId })).rejects.toMatchObject({ code: "NOT_FOUND" })
+  h.db.delete(projects).where(eq(projects.id, projectId)).run()
+  expect(await api.storage()).toMatchObject({ removedCount: 1 })
+  expect(await api.removedChats()).toMatchObject([
+    { chatId, title: "first message", agentLabel: "Codex" },
+  ])
+  expect(await api.removedChat({ chatId })).toHaveLength(3)
+  h.context.sessionState = async () => "alive"
+  await expect(api.deleteRemoved({ chatId })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" })
+  h.context.sessionState = async () => {
+    h.db.insert(projects).values({ name: "Back", repoPath: h.repoDir }).run()
+    return "gone"
+  }
+  await expect(api.deleteRemoved({ chatId })).rejects.toMatchObject({ code: "NOT_FOUND" })
+  expect(await api.removedChats()).toEqual([])
+  expect((await api.saved({ chatId })).items).toHaveLength(3)
+})
+
+test("clean up offers count only eligible data, once per machine across concurrent clients", async () => {
+  const { chatId } = example("claude-code")
+  const api = h.caller.chat
+  const when = new Date(2028, 0, 31, 12).getTime()
+  const time = vi.spyOn(Date, "now").mockReturnValue(when)
+  db.prepare("UPDATE chats SET saved_size=500000000 WHERE id=?").run(chatId)
+  h.context.sessionState = async () => "unknown"
+  expect(await api.cleanupOffer()).toBeNull()
+  h.context.sessionState = async () => "gone"
+  const offers = await Promise.all([api.cleanupOffer(), api.cleanupOffer()])
+  expect(offers.filter(Boolean)).toHaveLength(1)
+  time.mockReturnValue(new Date(2028, 1, 29, 11, 59).getTime())
+  expect(await api.cleanupOffer()).toBeNull()
+  time.mockReturnValue(new Date(2028, 1, 29, 12).getTime())
+  expect(await api.cleanupOffer()).toMatchObject({ eligibleBytes: 500_000_000 })
+  await api.dismissCleanup()
+  time.mockReturnValue(new Date(2030, 0, 1).getTime())
+  expect(await api.cleanupOffer()).toBeNull()
+  expect((await api.saved({ chatId })).items).toHaveLength(3)
+})
+
+test("the tool output limit belongs to a chat, survives replay and keeps Unicode and full inputs", () => {
+  const { origin } = example("codex")
+  const long = "🫐".repeat(24_000)
+  const full = { ...origin, limitToolOutput: true }
+  const limited = { ...full, conversationId: "limited" }
+  const call = {
+    type: "tool-call" as const,
+    id: "attachment",
+    at: 1,
+    name: "Read",
+    input: { path: long },
+  }
+  const result = {
+    type: "tool-result" as const,
+    id: "attachment",
+    at: 2,
+    text: long,
+    failed: false,
+  }
+  saveEvents(db, full, [call, result])
+  saveEvents(db, limited, [call])
+  saveEvents(db, { ...limited, limitToolOutput: false }, [call, result])
+  const bodies = db
+    .prepare<[], { input: Buffer; result: Buffer }>(
+      "SELECT tool_input AS input,tool_result AS result FROM chat_items WHERE id='tool-call:attachment' ORDER BY rowid",
+    )
+    .all()
+  const [oldChat, newChat] = bodies
+  if (!oldChat || !newChat) throw Error("Expected both tool results")
+  expect(gunzipSync(oldChat.result).toString()).toBe(long)
+  expect(JSON.parse(gunzipSync(newChat.input).toString())).toEqual(call.input)
+  const data = gunzipSync(newChat.result)
+  expect(data.length).toBeLessThanOrEqual(65_536)
+  expect(data.toString()).toContain("64 KiB")
+  expect(data.toString()).not.toContain("\uFFFD")
+})
+
+test("a reminder rechecks the first chat when activity changes during the last daemon lookup", async () => {
+  const first = example("codex")
+  const other = example("claude-code")
+  db.prepare("UPDATE chats SET last_activity=1,saved_size=300000000 WHERE id=?").run(first.chatId)
+  db.prepare("UPDATE chats SET last_activity=2,saved_size=200000000 WHERE id=?").run(other.chatId)
+  let checks = 0
+  h.context.sessionState = async () => {
+    if (++checks === 2)
+      saveEvents(db, first.origin, [
+        { type: "user", id: "again", text: "active today", at: Date.now() },
+      ])
+    return "gone"
+  }
+  expect(await h.caller.chat.cleanupOffer()).toBeNull()
+  expect((await h.caller.chat.storage()).eligibleBytes).toBe(200_000_000)
+  db.prepare("UPDATE chats SET last_activity=1").run()
+  expect(await h.caller.chat.cleanupOffer()).toMatchObject({ eligibleCount: 2 })
+})
+
+test.each([
+  [false, 1511, 1511],
+  [true, 1511, 1511],
+  [false, 5600, 5600],
+  [false, 1511, 1049088],
+] as const)("clean up packs mixed pages and keeps results and search, retry %s with %i deleted and %i retained bytes", async (retry, size, keptSize) => {
+  const stale = example("codex")
+  const current = example("claude-code")
+  const length = keptSize > 1_000_000 ? 128 : 2048
+  const output = Buffer.alloc(size)
+  const retained = Buffer.alloc(keptSize)
+  gzipSync("retained tool output").copy(retained)
+  gzipSync("inactive tool output").copy(output)
+  const add = db.prepare(
+    "INSERT INTO chat_items(chat_id,id,position,kind,at,tool_name,tool_result,size) VALUES(?,?,?,'tool-call',?,'Read',?,?)",
+  )
+  db.transaction(() => {
+    for (let i = 0; i < length; i++) {
+      add.run(stale.chatId, `tool:${i}`, i + 4, 10, output, output.length)
+      add.run(current.chatId, `tool:${i}`, i + 4, 10, retained, retained.length)
+    }
+  })()
+  const update = db.prepare("UPDATE chats SET saved_size=saved_size+? WHERE id=?")
+  update.run(output.length * length, stale.chatId)
+  update.run(retained.length * length, current.chatId)
+  db.prepare("UPDATE chats SET last_activity=? WHERE id=?").run(Date.now(), current.chatId)
+  db.pragma("wal_checkpoint(TRUNCATE)")
+  const before = await h.caller.chat.storage()
+  if (retry) {
+    const reader = new Database(db.name, { readonly: true })
+    try {
+      reader.exec("BEGIN; SELECT * FROM chats")
+      await expect(h.caller.chat.cleanUp({ period: "month" })).rejects.toThrow(/busy/)
+    } finally {
+      reader.close()
+    }
+    service.dispose()
+    startRecording()
+    expect(await h.caller.chat.storage()).toMatchObject({ eligibleCount: 0, reclaimPending: true })
+  }
+  const result = await h.caller.chat.cleanUp({ period: "month" })
+  expect(result.deleted).toBe(retry ? 0 : 1)
+  const after = await h.caller.chat.storage()
+  expect(before.bytes - after.bytes).toBeGreaterThanOrEqual(output.length * length)
+  expect(after.reclaimPending).toBe(false)
+  expect((await h.caller.chat.search({ query: "answer" })).map((row) => row.chatId)).toEqual([
+    current.chatId,
+  ])
+  expect(
+    db
+      .prepare("SELECT count(*) FROM chat_items WHERE chat_id=? AND position>=4 AND tool_result=?")
+      .pluck()
+      .get(current.chatId, retained),
+  ).toBe(length)
+  db.prepare("INSERT INTO chat_search(chat_search,rank) VALUES('integrity-check',1)").run()
 })

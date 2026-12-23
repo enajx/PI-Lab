@@ -289,7 +289,7 @@ export function saved(ctx: AppContext, chatId: string): SavedChat {
 }
 
 /** Check every daemon, including ones running an older version, before destructive actions or resume. */
-async function running(ctx: AppContext, chat: StoredChat) {
+export async function runningState(ctx: AppContext, chat: StoredChat) {
   const sessions = activeSessions(ctx)
   const linked = store(ctx)
     .prepare<[string], { id: string }>("SELECT session_id AS id FROM chat_sessions WHERE chat_id=?")
@@ -333,13 +333,19 @@ async function running(ctx: AppContext, chat: StoredChat) {
       shellKeyWarning: null,
     }
   }
-  if (uncertain)
+  return uncertain ? ("unknown" as const) : null
+}
+
+/** An unreachable daemon prevents a manual delete or resume. Bulk clean up can skip this chat. */
+export async function running(ctx: AppContext, chat: StoredChat) {
+  const state = await runningState(ctx, chat)
+  if (state === "unknown")
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
       message:
         "PI Lab could not verify whether this chat is running. Try again when the terminal reconnects.",
     })
-  return null
+  return state
 }
 
 /** Look up the agent's id for the lock. The operation checks the chat still exists after waiting. */

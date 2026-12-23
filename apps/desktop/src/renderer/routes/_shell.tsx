@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
 import { FolderGit2 } from "lucide-react"
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { ChatCleanupNotices } from "../Chat/ChatCleanup"
 import { ChatSearchProvider } from "../Chat/ChatSearch"
 import { DictationController } from "../dictation/DictationController"
 import { useTranslate } from "../i18n/language"
@@ -196,6 +197,7 @@ function ShellLayout() {
                   {content}
                 </div>
                 {showStatusBar && !isSetup && !redirectToSetup ? <StatusBar /> : null}
+                {!isSetup && !isTasksWindow() && <ChatCleanupNotices />}
               </div>
             )}
             {settings.data === undefined && settings.isPending ? <ServerStartingNotice /> : null}

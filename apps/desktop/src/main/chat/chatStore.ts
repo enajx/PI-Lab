@@ -15,6 +15,17 @@ export interface ChatOrigin {
   transcriptPath: string
   source: string
   sourceApp: string | null
+  limitToolOutput?: boolean
+}
+
+/** Keep UTF-8 characters intact and include the explanation within the limit. */
+function toolResult(text: string, limit: number | null): Buffer {
+  if (limit === null || Buffer.byteLength(text) <= limit) return gzipSync(text)
+  const marker = "\n[PI Lab limited this tool output to 64 KiB.]"
+  const data = Buffer.alloc(limit)
+  const prefix = data.write(text, 0, limit - Buffer.byteLength(marker))
+  const end = prefix + data.write(marker, prefix)
+  return gzipSync(data.subarray(0, end))
 }
 
 /** Save one batch atomically. A result amends its call, even across batches. */
@@ -44,22 +55,23 @@ export function saveEvents(
           .get(origin.sessionId)
       : null
     const title = source?.title || user?.text.trim().replace(/\s+/g, " ").slice(0, 120) || ""
-    const { id: chatId } = db
+    const { id: chatId, toolLimitBytes } = db
       .prepare(`INSERT INTO chats
-      (id,agent_id,conversation_id,project_id,project_path,source,source_app,title,created_at,last_activity,transcript_path,task_id,working_dir,continued_from)
-      VALUES (@id,@agentId,@conversationId,@projectId,@projectPath,@source,@sourceApp,@title,@at,@at,@transcriptPath,@taskId,@workingDir,@continuedFrom)
+      (id,agent_id,conversation_id,project_id,project_path,source,source_app,title,created_at,last_activity,transcript_path,task_id,working_dir,continued_from,tool_limit_bytes)
+      VALUES (@id,@agentId,@conversationId,@projectId,@projectPath,@source,@sourceApp,@title,@at,@at,@transcriptPath,@taskId,@workingDir,@continuedFrom,@toolLimitBytes)
       ON CONFLICT(agent_id,conversation_id) DO UPDATE SET
         title=CASE WHEN chats.title='' THEN excluded.title ELSE chats.title END,
         working_dir=coalesce(chats.working_dir,excluded.working_dir),
         transcript_path=excluded.transcript_path, task_id=coalesce(chats.task_id,excluded.task_id)
-      RETURNING id`)
+      RETURNING id,tool_limit_bytes AS toolLimitBytes`)
       .get({
         ...origin,
         id: randomUUID(),
         title,
         at: first.at,
         continuedFrom: source?.id ?? null,
-      }) as { id: string }
+        toolLimitBytes: origin.limitToolOutput ? 64 * 1024 : null,
+      }) as { id: string; toolLimitBytes: number | null }
     if (origin.taskId && origin.taskRelPath)
       db.prepare(
         "INSERT OR IGNORE INTO chat_tasks(chat_id,task_rel_path,task_id) VALUES (?,?,?)",
@@ -94,7 +106,7 @@ export function saveEvents(
         | { position: number; size: number; input: number | null; result: number | null }
         | undefined
       const input = item.type === "tool-call" ? gzipSync(JSON.stringify(item.input ?? null)) : null
-      const result = item.type === "tool-result" ? gzipSync(item.text) : null
+      const result = item.type === "tool-result" ? toolResult(item.text, toolLimitBytes) : null
       const text = item.type === "tool-result" || item.type === "tool-call" ? null : item.text
       const size =
         Buffer.byteLength(text ?? "") +

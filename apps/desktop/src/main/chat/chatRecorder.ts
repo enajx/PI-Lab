@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { agentSessions, type PiLabDatabase, projects } from "@pi-lab/local-db"
+import {
+  agentSessions,
+  getSettingsOrDefaults,
+  type PiLabDatabase,
+  projects,
+} from "@pi-lab/local-db"
 import type Database from "better-sqlite3"
 import { eq } from "drizzle-orm"
 import { PARSERS } from "./chatService"
@@ -281,6 +286,7 @@ export class ChatRecorder {
           source: "pi-lab",
           sourceApp: null,
           transcriptPath: tail.path,
+          limitToolOutput: getSettingsOrDefaults(this.local).editor.limitChatToolOutput,
         },
       }
       if (!exit) this.#readers.set(sessionId, reader)
