@@ -184,7 +184,7 @@ const WORKSPACE_PACKAGES = [
  * Analysis. `h5wasm` stays external: its 4 MB Node build embeds the WASM and is
  * loaded with `import()` (see `analysis/hdf5.ts`).
  */
-const BUNDLED_MAIN_DEPS = ["hyparquet"]
+const BUNDLED_MAIN_DEPS = ["hyparquet", "@anthropic-ai/claude-agent-sdk"]
 /** Native `.node` addons that must stay runtime `require`s, never inlined. */
 const NATIVE_DEPS = ["better-sqlite3", "node-pty", "@pi-lab/pty-termios"]
 /** Native addons the daemon bundle must `require` from disk, never inline. */

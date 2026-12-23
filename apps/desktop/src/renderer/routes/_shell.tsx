@@ -68,7 +68,6 @@ function ShellLayout() {
   const navigate = useNavigate()
   const { location } = useRouterState()
   useGlobalShortcuts(location.pathname, location.search, () => setPaletteOpen(true))
-  useDashboardTabToggle(location.pathname, location.search)
   const trpc = useTRPC()
   const client = useTRPCClient()
   const settings = useQuery(trpc.settings.get.queryOptions())
@@ -264,59 +263,5 @@ function ProjectsFind({ onClose }: { onClose: () => void }) {
       }
       onClose={onClose}
     />
-  )
-}
-
-/**
- * Plain Tab is PI Lab's two-view switch outside controls that own Tab as input:
- * one press returns to the Dashboard and the next restores the previous route.
- */
-function useDashboardTabToggle(pathname: string, search: unknown): void {
-  const navigate = useNavigate()
-  const routeRef = useRef({ pathname, search })
-  const lastNonDashboardRef = useRef<{ pathname: string; search: unknown } | null>(null)
-  routeRef.current = { pathname, search }
-
-  useEffect(() => {
-    if (pathname !== "/") lastNonDashboardRef.current = { pathname, search }
-  }, [pathname, search])
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key !== "Tab" ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.defaultPrevented ||
-        preservesNativeTab(event.target)
-      ) {
-        return
-      }
-
-      const route = routeRef.current
-      if (route.pathname === "/") {
-        const previous = lastNonDashboardRef.current
-        if (!previous) return
-        event.preventDefault()
-        void navigate({ to: previous.pathname as never, search: previous.search as never })
-        return
-      }
-
-      lastNonDashboardRef.current = route
-      event.preventDefault()
-      void navigate({ to: "/" })
-    }
-    window.addEventListener("keydown", onKeyDown, true)
-    return () => window.removeEventListener("keydown", onKeyDown, true)
-  }, [navigate])
-}
-
-function preservesNativeTab(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  return Boolean(
-    target.closest(
-      ".xterm, .cm-editor, .cm-content, input, textarea, select, [contenteditable='true']",
-    ),
   )
 }
