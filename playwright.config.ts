@@ -4,9 +4,8 @@ import { defineConfig } from "@playwright/test"
 export default defineConfig({
   testDir: "./tests/e2e",
   outputDir: "./.cache/test-results",
-  // Stop app, helper, and pty-daemon processes left by an interrupted run.
-  globalSetup: "./tests/support/e2eGlobalSetup.ts",
-  globalTeardown: "./tests/support/e2eGlobalTeardown.ts",
+  // One temp folder per run, removed at the end with any app, helper or daemon still using it.
+  globalSetup: "./tests/support/runFolder.ts",
   fullyParallel: false,
   // Packaged channel tests inspect shared app paths and process guards.
   workers: 1,

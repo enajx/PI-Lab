@@ -3,6 +3,8 @@ import { defineConfig } from "vitest/config"
 // Main-process tests use Node; renderer tests use jsdom.
 export default defineConfig({
   test: {
+    // One temp folder per run, removed at the end with any process still using it.
+    globalSetup: ["tests/support/runFolder.ts"],
     projects: [
       {
         test: {

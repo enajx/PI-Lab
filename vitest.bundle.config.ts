@@ -11,6 +11,7 @@ export default defineConfig({
     name: "bundle",
     environment: "node",
     include: ["tests/bundle/**/*.test.ts"],
+    globalSetup: ["tests/support/runFolder.ts"],
     setupFiles: ["tests/support/gitTestEnv.ts"],
     testTimeout: 600_000,
     hookTimeout: 600_000,
