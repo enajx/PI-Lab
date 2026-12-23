@@ -1,0 +1,20 @@
+#!/usr/bin/env node
+// No PI Lab server connection is needed at registration time.
+const { mkdirSync, writeFileSync, realpathSync } = require("node:fs")
+const { randomUUID } = require("node:crypto")
+const { join } = require("node:path")
+const [command, machine, job, results] = process.argv.slice(2)
+if (command !== "experiment" || !/^[a-zA-Z0-9_][\w.@-]*$/.test(machine || "") ||
+    !/^(pid|slurm):[1-9]\d*$/.test(job || "") || !results) {
+  console.error("Usage: pilab experiment local|ssh-host pid:N|slurm:N results-folder")
+  process.exit(1)
+}
+const root = process.cwd()
+const base = join(root, ".pi-lab")
+for (const path of [base, join(base, "runs")]) {
+  mkdirSync(path, {recursive:true})
+  if (realpathSync(path) !== path) throw Error("Registration folder must be in this project")
+}
+const id = randomUUID()
+writeFileSync(join(base,"runs",id+".json"),JSON.stringify({machine,job,results,id}),{flag:"wx",mode:0o600})
+console.log(id)

@@ -268,7 +268,7 @@ export const TEST_ROUTINE_AGENT: TerminalAgent = {
   defaultArgs: ["-e", "process.stdout.write('ROUTINE-AGENT\\n')"],
   oneShotArgs: [
     "-e",
-    "require('fs').writeFileSync('ROUTINE_RAN.txt', 'routine ran\\n');process.stdout.write('done\\n')",
+    "require('fs').writeFileSync('ROUTINE_RAN.txt', 'routine ran\\n'+process.argv[1]);process.stdout.write('done\\n')",
   ],
 }
 

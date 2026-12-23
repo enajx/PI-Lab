@@ -538,7 +538,7 @@ test("a hidden project disappears everywhere, can be revealed and restored, and 
   await expect(window.getByTestId("project-item")).toBeVisible()
 })
 
-test("Tab toggles between the Dashboard and the last project outside raw-key focus", async () => {
+test("Tab opens Decisions and Shift+Tab returns to the project outside raw-key focus", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   const card = window.getByTestId("project-card")
@@ -551,8 +551,8 @@ test("Tab toggles between the Dashboard and the last project outside raw-key foc
     document.body.focus()
   })
   await window.keyboard.press("Tab")
-  await expect(window.getByTestId("dashboard")).toBeVisible()
-  await window.keyboard.press("Tab")
+  await expect(window.getByTestId("decisions-mode")).toBeVisible()
+  await window.keyboard.press("Shift+Tab")
   await expect(window.getByTestId("project-view")).toBeVisible()
 
   await window.evaluate(() => {
@@ -564,7 +564,7 @@ test("Tab toggles between the Dashboard and the last project outside raw-key foc
   await expect(window.getByTestId("project-view")).toBeVisible()
 })
 
-test("Dashboard navigation keeps the project's open workspace tabs", async () => {
+test("Decisions navigation keeps the project's open workspace tabs", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("project-card").click()
@@ -583,8 +583,8 @@ test("Dashboard navigation keeps the project's open workspace tabs", async () =>
     document.body.focus()
   })
   await window.keyboard.press("Tab")
-  await expect(window.getByTestId("dashboard")).toBeVisible()
-  await window.keyboard.press("Tab")
+  await expect(window.getByTestId("decisions-mode")).toBeVisible()
+  await window.keyboard.press("Shift+Tab")
   await expect(window.getByTestId("project-view")).toBeVisible()
   await expect(window.getByTestId("central-tab").filter({ hasText: "README.md" })).toBeVisible()
   await expect(window.getByTestId("terminal")).toHaveAttribute(
