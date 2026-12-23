@@ -36,7 +36,7 @@ import { type StartChoices, startAgentSession } from "../sessions/sessions"
 import { workspaceWorkingDir } from "../workspaces"
 
 /** A database failure never falls back to reading the agent's files in the saved view. */
-function store(ctx: AppContext): Database.Database {
+export function store(ctx: AppContext): Database.Database {
   const db = ctx.chat?.database
   if (!db)
     throw new TRPCError({
@@ -66,7 +66,7 @@ export function lookup(ctx: AppContext, chatId: string) {
 }
 
 /** Pass only display fields to the client. */
-function summary(ctx: AppContext, chat: StoredChat, projectId: string): PastSession {
+export function summary(ctx: AppContext, chat: StoredChat, projectId: string): PastSession {
   const { chatId, agentId, title, lastActivity, savedSize } = chat
   const agentLabel = getAgent(agentId, ctx.agentCatalog)?.label ?? agentId
   return {

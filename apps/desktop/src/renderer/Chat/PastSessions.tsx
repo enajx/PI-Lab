@@ -195,6 +195,9 @@ export function SavedChatView({
       onSuccess: () => {
         void refreshList()
         void cache.invalidateQueries({ queryKey: CHAT_SEARCH_KEY })
+        void cache.invalidateQueries({ queryKey: trpc.chat.taskChats.queryKey() })
+        void cache.invalidateQueries({ queryKey: trpc.chat.experimentChats.queryKey() })
+        void cache.invalidateQueries({ queryKey: trpc.chat.experimentChoices.queryKey() })
         onDelete()
       },
       onError: () => {
@@ -230,7 +233,7 @@ export function SavedChatView({
           <span className="me-auto truncate text-muted-foreground text-xs">
             {chat.agentLabel} · {t("Read only")}
           </span>
-          {onOpen && <ChatLinks history={chat} onOpen={onOpen} />}
+          {onOpen && <ChatLinks history={chat} onOpen={onOpen} visible={visible} />}
           <Button
             size="sm"
             variant="ghost"

@@ -63,6 +63,25 @@ export function AgentSessionView({
       setHistory(null)
     }
   }, [follow, client, sessionId])
+  // A task can already be open beside a newly saved chat.
+  const savedId = history?.chat.chatId
+  useEffect(() => {
+    if (savedId) void queryClient.invalidateQueries({ queryKey: trpc.chat.taskChats.queryKey() })
+  }, [savedId, queryClient, trpc])
+  // A run can create its first files while Chat is already open. Mark old results
+  // stale immediately for navigation, then refresh once after a burst of saves.
+  const workLinks = useServerCapability("chat-links")
+  useEffect(() => {
+    if (!workLinks || !history) return
+    const scope = { projectId: history.chat.projectId }
+    const listing = trpc.science.analysis.listFiles.queryKey(scope)
+    void queryClient.invalidateQueries({ queryKey: listing, refetchType: "none" })
+    const timer = setTimeout(() => {
+      void queryClient.invalidateQueries({ queryKey: listing })
+      void queryClient.invalidateQueries({ queryKey: trpc.chat.experimentChats.queryKey(scope) })
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [history, workLinks, queryClient, trpc])
   const shown = chatAvailable ? view : "terminal"
   const choose = (next: "terminal" | "chat"): void => {
     writeSessionView(sessionId, next)
@@ -89,7 +108,9 @@ export function AgentSessionView({
         <div className="flex h-7 shrink-0 items-center justify-end gap-0.5 border-border border-b px-2">
           <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
             {actions}
-            {history && onOpen && <ChatLinks history={history} onOpen={onOpen} />}
+            {history && onOpen && (
+              <ChatLinks history={history} onOpen={onOpen} visible={visible && shown === "chat"} />
+            )}
           </div>
           {shown === "chat" && !history?.usageLimit && action}
           {chatAvailable ? (
@@ -137,6 +158,11 @@ export function AgentSessionView({
             inputKind="agent"
             onExit={() => {
               void queryClient.invalidateQueries({ queryKey: trpc.chat.pastSessions.queryKey() })
+              void queryClient.invalidateQueries({ queryKey: trpc.chat.taskChats.queryKey() })
+              void queryClient.invalidateQueries({ queryKey: trpc.chat.experimentChats.queryKey() })
+              void queryClient.invalidateQueries({
+                queryKey: trpc.science.analysis.listFiles.queryKey(),
+              })
             }}
             sessionId={sessionId}
             // Kept attached under the chat: the terminal answers the agent's

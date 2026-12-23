@@ -76,6 +76,21 @@ export class ChatRecorder {
       this.sqlite.prepare("INSERT OR IGNORE INTO chat_meta VALUES ('past-sessions','1')").run()
   }
 
+  /** Wait for a pending first save. A terminal can have earlier chats before /clear. */
+  async attachTask(
+    sessionId: string,
+    conversationId: string | null,
+    task: { relPath: string; id: string },
+  ): Promise<void> {
+    await this.#pending.get(sessionId)
+    if (this.#closed || this.failed || !this.enabled() || !conversationId) return
+    this.sqlite
+      .prepare(`INSERT OR IGNORE INTO chat_tasks(chat_id, task_rel_path, task_id)
+      SELECT c.id, ?, ? FROM chats c JOIN chat_sessions s ON s.chat_id=c.id
+      WHERE s.session_id=? AND c.conversation_id=?`)
+      .run(task.relPath, task.id, sessionId, conversationId)
+  }
+
   /** A failed write disables recording for this server, without affecting the terminal. */
   fail(error: unknown): void {
     this.failed = true

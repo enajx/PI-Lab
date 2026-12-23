@@ -148,6 +148,16 @@ export class ChatService {
     for (const listener of this.#historyListeners) listener()
   }
 
+  /** An agent attached to a task may never write another transcript line. */
+  async attachTask(sessionId: string, task: { relPath: string; id: string }): Promise<void> {
+    const recorder = this.#recorder
+    if (!recorder) return
+    await recorder
+      .attachTask(sessionId, this.currentConversation(sessionId), task)
+      .catch((error) => recorder.fail(error))
+    this.historyChanged()
+  }
+
   /** The flag stays with the terminal across a PI Lab restart. */
   usageLimit(sessionId: string): boolean {
     return this.#spool.recall(sessionId, "usage-limit") === "1"
@@ -456,6 +466,8 @@ export class ChatService {
       // A reset can report its id before it reports the new file.
       this.#spool.remember(sessionId, "transcript", "")
       this.#spool.remember(sessionId, "conversation", facts.conversationId)
+      // The agent can record this in EXPERIMENTS.md. It changes with /clear.
+      this.#spool.remember(sessionId, "chat-reference", `${agentId}:${facts.conversationId}`)
       const view = this.#sessions.get(sessionId)
       if (view) {
         view.tail = null

@@ -19,6 +19,7 @@ import type { AppContext } from "../context"
 import { launches, launchIdSchema } from "../sessions/launchIds"
 import { startChoices } from "../sessions/sessions"
 import { publicProcedure, router } from "../trpc"
+import { chatLinks } from "./chatLinks"
 import {
   continueSaved,
   continueWith,
@@ -52,6 +53,7 @@ const target = z.object({
 
 /** Chat views of terminal agent sessions (see `chat/chatService.ts`). */
 export const chatRouter = router({
+  ...chatLinks,
   search: publicProcedure
     .input(
       z.object({

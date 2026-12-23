@@ -166,12 +166,16 @@ export function ScienceTasks({
   initialProjectId,
   focusSession,
   initialTaskSessionId,
+  initialTaskRelPath,
+  initialTaskId,
 }: {
   initialProjectId?: string
   /** An agent session of the initial project to open and focus in the session panel, or null. */
   focusSession: FocusSessionRequest | null
   /** A task's agent session to show in the central area (from the project view), or undefined. */
   initialTaskSessionId?: string
+  initialTaskRelPath?: string
+  initialTaskId?: string
 }) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -269,7 +273,11 @@ export function ScienceTasks({
   const linkTask = useMutation(
     trpc.sessions.linkTask.mutationOptions({
       onSuccess: () =>
-        queryClient.invalidateQueries({ queryKey: trpc.sessions.taskSessions.queryKey() }),
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: trpc.sessions.taskSessions.queryKey() }),
+          queryClient.invalidateQueries({ queryKey: trpc.chat.taskChats.queryKey() }),
+          queryClient.invalidateQueries({ queryKey: trpc.chat.chatTasks.queryKey() }),
+        ]),
     }),
   )
   const updateEditor = useMutation(
@@ -494,6 +502,20 @@ export function ScienceTasks({
     lastViewWrite.current = null
     setOpenTask(locator)
   }
+  // Follow a saved chat to its task, independent of the current agent session.
+  const tasksLoaded = listing.data !== undefined
+  useEffect(() => {
+    if (!tasksLoaded || !initialProjectId || !initialTaskRelPath || !initialTaskId) return
+    lastViewWrite.current = null
+    setCentralSession(null)
+    setOpenTask({
+      projectId: initialProjectId,
+      relPath: initialTaskRelPath,
+      id: initialTaskId,
+      sourceStart: 0,
+      title: initialTaskId,
+    })
+  }, [tasksLoaded, initialProjectId, initialTaskRelPath, initialTaskId])
   // In the right panel, an opened task shows its tab and opens the panel.
   const { setCollapsed: setPanelCollapsed, setDocumentsTab } = panel
   useEffect(() => {

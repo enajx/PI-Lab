@@ -1,4 +1,8 @@
 {
+  "Saved chats": "المحادثات المحفوظة",
+  "found by PI Lab": "عثر عليه PI Lab",
+  "Change chat": "تغيير المحادثة",
+  "No other saved chats": "لا توجد محادثات محفوظة أخرى",
   "Continue with…": "المتابعة مع…",
   "The new session gets text only. {agent} keeps its memory and the original chat.": "تتلقى الجلسة الجديدة النص فقط. يحتفظ {agent} بذاكرته والمحادثة الأصلية.",
   "Text for {agent}": "النص المرسل إلى {agent}",

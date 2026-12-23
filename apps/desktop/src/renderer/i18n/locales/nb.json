@@ -1,4 +1,8 @@
 {
+  "Saved chats": "Lagrede chatter",
+  "found by PI Lab": "funnet av PI Lab",
+  "Change chat": "Bytt chat",
+  "No other saved chats": "Ingen andre lagrede chatter",
   "Continue with…": "Fortsett med…",
   "The new session gets text only. {agent} keeps its memory and the original chat.": "Den nye økten får bare tekst. {agent} beholder minnet sitt og den opprinnelige chatten.",
   "Text for {agent}": "Tekst til {agent}",

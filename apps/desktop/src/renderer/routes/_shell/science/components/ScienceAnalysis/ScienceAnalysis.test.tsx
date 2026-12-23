@@ -8,8 +8,9 @@ import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fak
 import type { FocusSessionRequest } from "../ScienceSessionPanel"
 
 // The router is a fake (mocked): the picker's address change is asserted as a call.
-const mocks = vi.hoisted(() => ({ navigate: vi.fn() }))
+const mocks = vi.hoisted(() => ({ navigate: vi.fn(), openChat: vi.fn() }))
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }))
+vi.mock("../../../../../Chat/ChatSearch", () => ({ useOpenSavedChat: () => mocks.openChat }))
 
 // xterm needs layout APIs jsdom lacks, so the terminal is a stub that shows its session id.
 vi.mock("../../../../../Terminal", () => ({
@@ -31,6 +32,7 @@ function renderAnalysis(
   handlers: FakeHandlers,
   initialProjectId?: string,
   focusSession?: FocusSessionRequest,
+  initialExperiment?: string,
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const client = createFakeTrpcClient({
@@ -45,6 +47,7 @@ function renderAnalysis(
     <AppProviders client={client} queryClient={queryClient}>
       <ScienceAnalysis
         initialProjectId={initialProjectId}
+        initialExperiment={initialExperiment}
         initialFile={null}
         focusSession={focusSession ?? null}
       />
@@ -161,6 +164,84 @@ describe("ScienceAnalysis", () => {
     mocks.navigate.mockReset()
   })
   afterEach(() => setInterfaceLanguage("en"))
+
+  test("a chat opens the exact grouped experiment, and a corrected link can still be removed", async () => {
+    const when = new Date(2026, 10, 26, 9, 30)
+    const chat = {
+      projectId: "p",
+      chatId: "first",
+      title: "Run controls",
+      agentLabel: "Codex",
+      lastActivity: when.getTime(),
+    }
+    const other = { ...chat, chatId: "second", title: "Run new controls" }
+    let link: typeof chat | null = chat
+    const links = vi.fn(() =>
+      link
+        ? [{ experiment: "b/control", chat: link, source: link === chat ? "found" : "manual" }]
+        : [],
+    )
+    const choices = vi.fn(() => [chat, other])
+    const change = vi.fn((input: unknown) => {
+      link = (input as { replacement: string | null }).replacement ? other : null
+    })
+    sessionStorage.setItem("pi-lab.analysis.view.p", JSON.stringify({ query: "missing" }))
+    renderAnalysis(
+      {
+        "server.hello": () => ({ capabilities: ["chat-links"] }),
+        "projects.list": () => [project({ id: "p", name: "Tests" })],
+        "science.analysis.listFiles": () =>
+          listing(
+            ["a", "b"].flatMap((group) =>
+              ["one.csv", "two.csv"].map((name) => ({
+                group,
+                experiment: "control",
+                kind: "table",
+                name,
+                relPath: `results/${group}/control/${name}`,
+              })),
+            ),
+          ),
+        "chat.experimentChats": links,
+        "chat.experimentChoices": choices,
+        "chat.changeExperimentChat": change,
+      },
+      "p",
+      undefined,
+      "b/control",
+    )
+    const row = await screen.findByTestId("experiment-chat")
+    expect(row.querySelector("time")?.title).toBe(when.toLocaleString("en"))
+    expect(row.textContent).toContain("Nov 26")
+    expect(row.closest("[data-group]")?.getAttribute("data-group")).toBe("b")
+    expect(links).toHaveBeenCalledTimes(1)
+    expect(links).toHaveBeenCalledWith({
+      projectId: "p",
+      relPath: "EXPERIMENTS.md",
+      experiments: ["a/control", "b/control"],
+    })
+    expect(choices).not.toHaveBeenCalled()
+    fireEvent.click(row)
+    expect(mocks.openChat).toHaveBeenCalledWith(chat)
+    fireEvent.click(screen.getByTestId("experiment-chat-change"))
+    fireEvent.click(await screen.findByTestId("experiment-chat-choice"))
+    await waitFor(() =>
+      expect(screen.getByTestId("experiment-chat").textContent).toContain(other.title),
+    )
+    expect(change).toHaveBeenCalledWith({
+      experiment: "b/control",
+      chatId: "first",
+      replacement: "second",
+    })
+    expect(screen.queryByText("found by PI Lab")).toBeNull()
+    fireEvent.click(screen.getByTestId("experiment-chat-remove"))
+    await waitFor(() => expect(screen.queryByTestId("experiment-chat")).toBeNull())
+    expect(change).toHaveBeenCalledWith({
+      experiment: "b/control",
+      chatId: "second",
+      replacement: null,
+    })
+  })
 
   test("opens the project requested by its dashboard card", async () => {
     const listFiles = vi.fn(() => listing([]))
