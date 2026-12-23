@@ -1,6 +1,6 @@
-import { type Automation, automations, type PiLabDatabase } from "@pi-lab/local-db"
+import { type Automation, automations, type PiLabDatabase, routineTriggers } from "@pi-lab/local-db"
 import { nextOccurrence } from "@pi-lab/shared"
-import { and, asc, eq, isNotNull, lte } from "drizzle-orm"
+import { and, asc, eq, isNotNull, lte, sql } from "drizzle-orm"
 import type { FireAutomation } from "./dispatch"
 
 /**
@@ -36,6 +36,7 @@ export interface AutomationSchedulerOptions {
   intervalMs?: number
   /** Also called on every timer tick, not awaited (the server starts due custom signals). */
   onTick?: () => void
+  onMissed?: (automation: Automation, now: number) => void
 }
 
 const DEFAULT_INTERVAL_MS = 30_000
@@ -45,6 +46,7 @@ export class AutomationScheduler {
   private readonly fire: FireAutomation
   private readonly now: Clock
   private readonly intervalMs: number
+  private readonly onMissed: AutomationSchedulerOptions["onMissed"]
   private readonly onTick: (() => void) | null
   private timer: ReturnType<typeof setInterval> | null = null
   private ticking = false
@@ -54,6 +56,7 @@ export class AutomationScheduler {
     this.fire = options.fire
     this.now = options.now ?? Date.now
     this.intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS
+    this.onMissed = options.onMissed
     this.onTick = options.onTick ?? null
   }
 
@@ -70,13 +73,24 @@ export class AutomationScheduler {
   /**
    * Boot reconcile: for every enabled automation, recompute `nextRunAt` from the
    * current clock (skip-missed-runs policy). Disable any whose recurrence is
-   * exhausted. Pure DB work — no firing.
+   * exhausted. Configured timers can report missed events before advancement.
    */
   reconcile(): void {
     const now = this.now()
     const enabled = this.db.select().from(automations).where(eq(automations.enabled, true)).all()
 
+    const eventIds = new Set(
+      this.db
+        .select({ id: routineTriggers.id })
+        .from(routineTriggers)
+        .where(sql`json_extract(${routineTriggers.config}, '$.source') <> 'time'`)
+        .all()
+        .map((row) => row.id),
+    )
     for (const automation of enabled) {
+      if (eventIds.has(automation.id)) continue
+      if (automation.nextRunAt !== null && automation.nextRunAt <= now)
+        this.onMissed?.(automation, now)
       const next = this.computeNextRunAt(automation, now)
       if (next === null) {
         this.db
