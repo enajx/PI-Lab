@@ -307,6 +307,7 @@ const config = {
     notarize: NOTARIZE,
   },
   dmg: {
+    ...(publicRelease ? { title: productName } : {}),
     background: "assets/dmg/background.tiff",
     icon: null,
     iconSize: 96,
