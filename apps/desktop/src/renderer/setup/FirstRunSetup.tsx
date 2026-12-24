@@ -1,12 +1,12 @@
 import type { NotificationSound } from "@pi-lab/local-db"
+import { getAgent } from "@pi-lab/shared/agents/catalog"
+import type { AgentAuthMethod } from "@pi-lab/shared/agents/command"
 import {
-  type AgentAuthMethod,
-  getAgent,
   getProviderPreset,
   OTHER_PROVIDER_AGENT_IDS,
   providerChoiceReady,
   providerKeyId,
-} from "@pi-lab/shared"
+} from "@pi-lab/shared/providers/catalog"
 import { Button, cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CheckCircle2, CircleAlert, CircleHelp, Loader2, Plus, RefreshCw } from "lucide-react"

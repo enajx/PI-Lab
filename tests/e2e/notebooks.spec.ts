@@ -200,16 +200,18 @@ test("with the right panel open on Sessions and the research diary, the preview'
   await expect(window.getByTestId("science-sessions")).toHaveAttribute("data-collapsed", "false")
   const button = window.getByTestId("analysis-open-notebook")
   await expect(button).toBeVisible()
-  const uncovered = await button.evaluate((element) => {
-    const box = element.getBoundingClientRect()
-    const points = [
-      [box.left + 2, box.top + box.height / 2],
-      [box.left + box.width / 2, box.top + box.height / 2],
-      [box.right - 2, box.top + box.height / 2],
-    ]
-    return points.every(([x, y]) => element.contains(document.elementFromPoint(x ?? 0, y ?? 0)))
-  })
-  expect(uncovered).toBe(true)
+  // Opening the diary resizes the preview after the button becomes visible.
+  const uncovered = () =>
+    button.evaluate((element) => {
+      const box = element.getBoundingClientRect()
+      const points = [
+        [box.left + 2, box.top + box.height / 2],
+        [box.left + box.width / 2, box.top + box.height / 2],
+        [box.right - 2, box.top + box.height / 2],
+      ]
+      return points.every(([x, y]) => element.contains(document.elementFromPoint(x ?? 0, y ?? 0)))
+    })
+  await expect.poll(uncovered).toBe(true)
 })
 
 test("Open notebook runs a Jupyter server in a tab, and closing the tab stops it (stand-in uvx)", async () => {

@@ -179,7 +179,8 @@ function AddProjectMenuBody({
   const [highlight, setHighlight] = useState(0)
   const [url, setUrl] = useState("")
   const [templateName, setTemplateName] = useState("")
-  const [templateParentPath, setTemplateParentPath] = useState("")
+  const [parentPathInput, setTemplateParentPath] = useState<string | null>(null)
+  const templateParentPath = parentPathInput ?? ""
   const [templateFiles, setTemplateFiles] = useState<string[]>([])
   const [externalFiles, setExternalFiles] = useState<string[]>([])
   const [templateInitialized, setTemplateInitialized] = useState(false)
@@ -275,7 +276,7 @@ function AddProjectMenuBody({
     setUrl("")
     setRemotePath("")
     setTemplateName("")
-    setTemplateParentPath("")
+    setTemplateParentPath(null)
     setTemplateFiles([])
     setExternalFiles([])
     setTemplateInitialized(false)
@@ -403,11 +404,12 @@ function AddProjectMenuBody({
     const configured = settings.data.projectTemplate.initializationMarkdownFiles
     const available = new Set(defaultTemplateFiles.map((file) => file.relPath))
     setTemplateFiles(configured.filter((file) => available.has(file)))
-    setTemplateParentPath(
+    const defaultPath =
       settings.data.projectTemplate.defaultTemplateParentPath ??
-        commonProjectParent(projectList.data) ??
-        "",
-    )
+      commonProjectParent(projectList.data) ??
+      ""
+    // The user may have entered or cleared the location while the defaults loaded.
+    setTemplateParentPath((current) => current ?? defaultPath)
     setTemplateInitialized(true)
   }, [
     defaultTemplateFiles,

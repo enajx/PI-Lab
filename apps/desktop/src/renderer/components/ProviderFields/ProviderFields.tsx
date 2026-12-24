@@ -3,7 +3,7 @@ import {
   providerAgentBaseUrl,
   providerKeyId,
   providerPresetsFor,
-} from "@pi-lab/shared"
+} from "@pi-lab/shared/providers/catalog"
 import { Button, cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"

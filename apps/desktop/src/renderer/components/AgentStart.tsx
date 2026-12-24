@@ -1,4 +1,4 @@
-import { AGENT_EFFORT_LEVELS } from "@pi-lab/shared"
+import { AGENT_EFFORT_LEVELS } from "@pi-lab/shared/agents/command"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useState } from "react"

@@ -821,9 +821,17 @@ test("marimo starts interactively, stops on artifact switch, and is reaped on ap
   )
   await marimoRow.click()
   const notebook = window.frameLocator('[data-testid="analysis-preview-marimo"]')
-  await expect(notebook.locator("#marimo-counter")).toHaveText("0", { timeout: 30_000 })
-  await notebook.locator("#marimo-counter").click()
-  await expect(notebook.locator("#marimo-counter")).toHaveText("1")
+  const counter = notebook.locator("#marimo-counter")
+  await expect(counter).toHaveText("0", { timeout: 30_000 })
+  // Electron can show the button while pointer events still go to the parent iframe.
+  await expect
+    .poll(async () => {
+      await counter.hover()
+      return counter.evaluate((button) => button.matches(":hover"))
+    })
+    .toBe(true)
+  await counter.click()
+  await expect(counter).toHaveText("1")
   await expect.poll(lifecycleLog).toMatch(/start:\d+/)
 
   await window.locator(`[data-testid="analysis-file"][data-rel-path="${CSV_REL_PATH}"]`).click()

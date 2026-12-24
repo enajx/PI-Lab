@@ -40,9 +40,7 @@
       "indexes": {
         "chat_experiment": {
           "name": "chat_experiment",
-          "columns": [
-            "experiment_id"
-          ],
+          "columns": ["experiment_id"],
           "isUnique": false
         }
       },
@@ -50,23 +48,16 @@
         "chat_experiments_chat_id_chats_id_fk": {
           "name": "chat_experiments_chat_id_chats_id_fk",
           "tableFrom": "chat_experiments",
-          "columnsFrom": [
-            "chat_id"
-          ],
+          "columnsFrom": ["chat_id"],
           "tableTo": "chats",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
         "chat_experiments_chat_id_experiment_id_pk": {
-          "columns": [
-            "chat_id",
-            "experiment_id"
-          ],
+          "columns": ["chat_id", "experiment_id"],
           "name": "chat_experiments_chat_id_experiment_id_pk"
         }
       },
@@ -103,13 +94,9 @@
         "chat_handoffs_source_chat_id_chats_id_fk": {
           "name": "chat_handoffs_source_chat_id_chats_id_fk",
           "tableFrom": "chat_handoffs",
-          "columnsFrom": [
-            "source_chat_id"
-          ],
+          "columnsFrom": ["source_chat_id"],
           "tableTo": "chats",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "set null"
         }
@@ -211,10 +198,7 @@
       "indexes": {
         "chat_position": {
           "name": "chat_position",
-          "columns": [
-            "chat_id",
-            "position"
-          ],
+          "columns": ["chat_id", "position"],
           "isUnique": true
         }
       },
@@ -222,23 +206,16 @@
         "chat_items_chat_id_chats_id_fk": {
           "name": "chat_items_chat_id_chats_id_fk",
           "tableFrom": "chat_items",
-          "columnsFrom": [
-            "chat_id"
-          ],
+          "columnsFrom": ["chat_id"],
           "tableTo": "chats",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
         "chat_items_chat_id_id_pk": {
-          "columns": [
-            "chat_id",
-            "id"
-          ],
+          "columns": ["chat_id", "id"],
           "name": "chat_items_chat_id_id_pk"
         }
       },
@@ -290,9 +267,7 @@
       "indexes": {
         "chat_session": {
           "name": "chat_session",
-          "columns": [
-            "session_id"
-          ],
+          "columns": ["session_id"],
           "isUnique": false
         }
       },
@@ -300,23 +275,16 @@
         "chat_sessions_chat_id_chats_id_fk": {
           "name": "chat_sessions_chat_id_chats_id_fk",
           "tableFrom": "chat_sessions",
-          "columnsFrom": [
-            "chat_id"
-          ],
+          "columnsFrom": ["chat_id"],
           "tableTo": "chats",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
         "chat_sessions_chat_id_session_id_pk": {
-          "columns": [
-            "chat_id",
-            "session_id"
-          ],
+          "columns": ["chat_id", "session_id"],
           "name": "chat_sessions_chat_id_session_id_pk"
         }
       },
@@ -351,10 +319,7 @@
       "indexes": {
         "chat_task": {
           "name": "chat_task",
-          "columns": [
-            "task_rel_path",
-            "task_id"
-          ],
+          "columns": ["task_rel_path", "task_id"],
           "isUnique": false
         }
       },
@@ -362,24 +327,16 @@
         "chat_tasks_chat_id_chats_id_fk": {
           "name": "chat_tasks_chat_id_chats_id_fk",
           "tableFrom": "chat_tasks",
-          "columnsFrom": [
-            "chat_id"
-          ],
+          "columnsFrom": ["chat_id"],
           "tableTo": "chats",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
         "chat_tasks_chat_id_task_rel_path_task_id_pk": {
-          "columns": [
-            "chat_id",
-            "task_rel_path",
-            "task_id"
-          ],
+          "columns": ["chat_id", "task_rel_path", "task_id"],
           "name": "chat_tasks_chat_id_task_rel_path_task_id_pk"
         }
       },
@@ -506,25 +463,17 @@
       "indexes": {
         "chat_conversation": {
           "name": "chat_conversation",
-          "columns": [
-            "agent_id",
-            "conversation_id"
-          ],
+          "columns": ["agent_id", "conversation_id"],
           "isUnique": true
         },
         "chat_project_activity": {
           "name": "chat_project_activity",
-          "columns": [
-            "project_path",
-            "last_activity"
-          ],
+          "columns": ["project_path", "last_activity"],
           "isUnique": false
         },
         "chat_activity": {
           "name": "chat_activity",
-          "columns": [
-            "last_activity"
-          ],
+          "columns": ["last_activity"],
           "isUnique": false
         }
       },
@@ -532,13 +481,9 @@
         "chats_continued_from_chats_id_fk": {
           "name": "chats_continued_from_chats_id_fk",
           "tableFrom": "chats",
-          "columnsFrom": [
-            "continued_from"
-          ],
+          "columnsFrom": ["continued_from"],
           "tableTo": "chats",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "set null"
         }
@@ -576,10 +521,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "deleted_chats_agent_id_conversation_id_pk": {
-          "columns": [
-            "agent_id",
-            "conversation_id"
-          ],
+          "columns": ["agent_id", "conversation_id"],
           "name": "deleted_chats_agent_id_conversation_id_pk"
         }
       },

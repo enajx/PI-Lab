@@ -12,6 +12,7 @@
     "./automations/recurrence": "./src/automations/recurrence.ts",
     "./markdown/front-matter": "./src/markdown/front-matter.ts",
     "./names/slugify": "./src/names/slugify.ts",
+    "./providers/catalog": "./src/providers/catalog.ts",
     "./search/fuzzy": "./src/search/fuzzy.ts",
     "./terminal/links": "./src/terminal/links.ts"
   },
