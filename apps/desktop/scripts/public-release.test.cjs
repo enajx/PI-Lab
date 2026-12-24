@@ -155,6 +155,7 @@ test("public builder config generates mac update metadata and keeps local builds
       const config = require(configPath)
       assert.equal(config.appId, "com.pi-lab.desktop")
       assert.equal(config.productName, "PI Lab")
+      assert.equal(config.dmg.title, "PI Lab")
       // biome-ignore lint/suspicious/noTemplateCurlyInString: electron-builder expands these placeholders.
       assert.equal(config.artifactName, "PI-Lab-${arch}.${ext}")
       assert.equal(config.extraMetadata.piLabChannel, "stable")
@@ -183,6 +184,7 @@ test("public builder config generates mac update metadata and keeps local builds
     delete require.cache[configPath]
     const localConfig = require(configPath)
     assert.equal(localConfig.publish, null)
+    assert.equal(localConfig.dmg.title, undefined)
     assert.equal(localConfig.extraMetadata.piLabReleaseChannel, undefined)
     assert.deepEqual(
       localConfig.mac.target.map((target) => target.target),
