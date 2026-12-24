@@ -228,7 +228,10 @@ const config = {
     await require("./scripts/electron-builder-before-pack.cjs").default(context)
     await require("./scripts/prepare-latex-runtime.cjs").prepareForPack(context)
     await require("./scripts/prepare-whisper-runtime.cjs").prepareForPack(context)
-    await require("./scripts/package-server-bundle.cjs").prepareForPack(context)
+    await require("./scripts/package-server-bundle.cjs").prepareForPack(
+      context,
+      Boolean(publicRelease && !testPublicRelease),
+    )
   },
   afterPack: "./scripts/electron-builder-after-pack.cjs",
   mac: {

@@ -309,9 +309,10 @@ function folderSize(dir) {
  * Build the bundle for `version` into `release/server/`, replacing bundles of
  * earlier runs there (the packaged app ships every bundle in that folder).
  * @param {string} version
+ * @param {string[] | null} signingArgs
  * @returns {string} The tarball path.
  */
-function buildServerBundle(version) {
+function buildServerBundle(version, signingArgs) {
   if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
     throw new Error(`server bundle: invalid version ${version}`)
   }
@@ -351,6 +352,16 @@ function buildServerBundle(version) {
   copyPackages(packages, DESKTOP_DIR, appDir, arch)
   const helper = join(appDir, "node_modules", "node-pty", "build", "Release", "spawn-helper")
   chmodSync(helper, 0o755)
+  // Apple checks the archive contents. Sign only the staged native files before tar and SHA-256.
+  if (signingArgs) {
+    for (const [name, entries] of Object.entries(NATIVE_FILES)) {
+      for (const entry of entries) {
+        if (!entry.endsWith(".node") && !entry.endsWith("/spawn-helper")) continue
+        const file = join(appDir, "node_modules", name, entry.replace("{arch}", arch))
+        execFileSync("/usr/bin/codesign", [...signingArgs, file], { stdio: "inherit" })
+      }
+    }
+  }
 
   cpSync(join(DESKTOP_DIR, "resources", "skills"), join(appDir, "resources", "skills"), {
     recursive: true,
@@ -395,9 +406,10 @@ function buildServerBundle(version) {
 /**
  * electron-builder `beforePack`: build the bundle the macOS app carries in
  * `Resources/server-bundle/` ("Add machine" installs it), for the app's version.
- * @param {{ electronPlatformName: string, arch: number, packager: { appInfo: { version: string } } }} context
+ * @param {{ electronPlatformName: string, arch: number, packager: { appInfo: { version: string }, codeSigningInfo: {value: Promise<{keychainFile: string | null}>} } }} context
+ * @param {boolean} sign
  */
-async function prepareForPack(context) {
+async function prepareForPack(context, sign) {
   if (context.electronPlatformName !== "darwin") return
   const arch = ["ia32", "x64", "armv7l", "arm64", "universal"][context.arch]
   if (arch !== process.arch) {
@@ -405,7 +417,17 @@ async function prepareForPack(context) {
       `server bundle: packaging for ${arch} on a ${process.arch} Mac is not supported`,
     )
   }
-  buildServerBundle(context.packager.appInfo.version)
+  let signingArgs = null
+  if (sign) {
+    const { keychainFile } = await context.packager.codeSigningInfo.value
+    const builder = createRequire(require.resolve("electron-builder"))
+    const { findIdentity } = builder("app-builder-lib/out/codeSign/macCodeSign")
+    const identity = await findIdentity("Developer ID Application", null, keychainFile)
+    if (!identity?.hash) throw new Error("server bundle: missing Developer ID Application identity")
+    signingArgs = ["--force", "--timestamp", "--options", "runtime", "--sign", identity.hash]
+    if (keychainFile) signingArgs.push("--keychain", keychainFile)
+  }
+  buildServerBundle(context.packager.appInfo.version, signingArgs)
 }
 
 module.exports = { buildServerBundle, prepareForPack, RELEASE_DIR }
@@ -413,5 +435,5 @@ module.exports = { buildServerBundle, prepareForPack, RELEASE_DIR }
 if (require.main === module) {
   const version = process.argv[2]
   if (!version) throw new Error("usage: package-server-bundle.cjs <version>")
-  console.log(buildServerBundle(version))
+  console.log(buildServerBundle(version, null))
 }
