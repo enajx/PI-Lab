@@ -33,12 +33,10 @@ function migrationHistory(folder) {
 
 const LATEST_DMG_URL = "https://github.com/enajx/PI-Lab/releases/latest/download/PI-Lab-arm64.dmg"
 
-/**
- * GitHub's latest-release link skips pre-releases, so while every release was a Beta the
- * README download links pointed at the releases page. A Stable release makes the direct
- * link work, so it refuses to build until every README uses it.
+/** Read only the labeled download anchor. Badges and Releases share its original URL.
+ * @param {string} repoRoot
  */
-function assertReadmeDownloadLinks(repoRoot) {
+function readmeDownloads(repoRoot) {
   const translations = join(repoRoot, "docs", "readme-int")
   const files = [
     join(repoRoot, "README.md"),
@@ -46,7 +44,22 @@ function assertReadmeDownloadLinks(repoRoot) {
       .filter((name) => name.endsWith(".md"))
       .map((name) => join(translations, name)),
   ]
-  const stale = files.filter((file) => !readFileSync(file, "utf8").includes(LATEST_DMG_URL))
+  return files.map((file) => {
+    const text = readFileSync(file, "utf8")
+    const links = [...text.matchAll(/<a href="([^"]+)">[^<]*macOS[^<]*<\/a>/g)]
+    if (links.length !== 1) throw new Error(`Expected one macOS download link in ${file}`)
+    const [anchor, url] = links[0]
+    return { file, text, anchor, url }
+  })
+}
+
+/** Stable releases must use the permanent GitHub download URL in every language.
+ * @param {string} repoRoot
+ */
+function assertReadmeDownloadLinks(repoRoot) {
+  const stale = readmeDownloads(repoRoot)
+    .filter((link) => link.url !== LATEST_DMG_URL)
+    .map((link) => link.file)
   if (stale.length > 0) {
     throw new Error(
       `Before the first Stable release, point the "Download for macOS" link to ${LATEST_DMG_URL} in:\n${stale.join("\n")}`,
@@ -173,6 +186,8 @@ if (require.main === module) {
 }
 
 module.exports = {
+  LATEST_DMG_URL,
+  readmeDownloads,
   PUBLIC_RELEASE_PUBLISH_MODE,
   assertReadmeDownloadLinks,
   copyServerBundleAssets,

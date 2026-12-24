@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/enajx/PI-Lab/releases">下载 macOS 版</a> · <a href="https://github.com/enajx/PI-Lab/releases">发布版本</a> · <a href="../../LICENSE">许可证</a>
+  <a href="https://github.com/enajx/PI-Lab/releases/download/v0.1.6-beta/PI-Lab-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/enajx/PI-Lab/releases">发布版本</a> · <a href="../../LICENSE">许可证</a>
 </p>
 
 <p align="center">
