@@ -232,3 +232,54 @@ test("existing releases/tags and network failures stop before draft creation", (
     rmSync(input.artifactDir, { recursive: true })
   }
 })
+
+test("local Beta publication updates only the macOS links after GitHub publishes and keeps Stable links", () => {
+  const { publishBeta } = require("./publish-beta.cjs")
+  const input = fixture()
+  const root = input.artifactDir
+  try {
+    const manifest = createBetaManifest(input)
+    const base = "https://github.com/enajx/PI-Lab/releases"
+    const old = `${base}/download/v0.1.0-beta.3/PI-Lab-arm64.dmg`
+    const direct = `${base}/download/v${VERSION}/PI-Lab-arm64.dmg`
+    const stable = `${base}/latest/download/PI-Lab-arm64.dmg`
+    const files = [join(root, "README.md"), join(root, "docs/readme-int/README.es.md")]
+    mkdirSync(join(root, "docs/readme-int"), { recursive: true })
+    const page = (url) =>
+      `<a href="${base}"><img alt="macOS"></a>\n<a href="${url}">Descargar para macOS</a> · <a href="${base}">Releases</a>`
+    for (const file of files) writeFileSync(file, page(old))
+    // Simulate GitHub only. The manifest, release notes and README files are real.
+    const release = {
+      isDraft: true,
+      isPrerelease: true,
+      tagName: manifest.tag,
+      assets: manifest.assets.map((a) => ({ name: a.name, digest: `sha256:${a.sha256}` })),
+    }
+    const run = (args) => {
+      if (args[1] === "view") return JSON.stringify(release)
+      assert.deepEqual(args.slice(0, 3), ["release", "edit", manifest.tag])
+      for (const file of files) assert.equal(readFileSync(file, "utf8"), page(old))
+      assert.equal(
+        args[args.indexOf("--notes") + 1],
+        "## What's new\n\n- Faster searches.\n\n## Included changes\n\n- [#12](https://github.com/enajx/PI-Lab/pull/12) Speed up search",
+      )
+      release.isDraft = false
+      return ""
+    }
+    const publish = () =>
+      publishBeta(root, manifest, "- Faster searches.", "Speed up search (#12)", run)
+    release.assets[0].digest = "wrong"
+    assert.throws(publish, /asset/i)
+    assert.equal(release.isDraft, true)
+    release.assets[0].digest = `sha256:${manifest.assets[0].sha256}`
+    publish()
+    for (const file of files) {
+      assert.equal(readFileSync(file, "utf8"), page(direct))
+      writeFileSync(file, page(stable))
+    }
+    publish()
+    for (const file of files) assert.equal(readFileSync(file, "utf8"), page(stable))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
