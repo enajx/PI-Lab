@@ -80,6 +80,7 @@ import {
   useShowEditorSection,
   useShowExperimentsSection,
   useShowFilesPanel,
+  useShowProjectCardTimeline,
   useShowLabSection,
   useShownNavEntries,
   useShowResearchHeartbeatSection,
@@ -1995,6 +1996,7 @@ const PROJECT_CARD_BUTTON_ROWS: { id: ProjectCardButton; label: string }[] = [
 export function DashboardSection() {
   const t = useTranslate()
   const [shown, setShown, error] = useProjectCardButtons()
+  const [showTimeline, setShowTimeline] = useShowProjectCardTimeline()
   return (
     <SettingsSection
       testId="settings-section-dashboard"
@@ -2010,6 +2012,12 @@ export function DashboardSection() {
           onChange={(next) => setShown(row.id, next)}
         />
       ))}
+      <ToggleField
+        testId="settings-project-card-timeline"
+        label="Show project timeline"
+        checked={showTimeline}
+        onChange={setShowTimeline}
+      />
       {error ? (
         <p role="alert" className="px-4 py-3 text-destructive text-xs">
           {t("Could not save the card buttons:")} {error}
