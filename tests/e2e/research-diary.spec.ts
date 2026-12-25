@@ -64,7 +64,7 @@ test("research diary shows today's heading, edits in place, and saves the file o
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("project-item").click()
 
-  // Diary starts hidden until opened from the top bar.
+  // Diary starts hidden until opened from More actions.
   const sidebar = window.getByTestId("right-sidebar")
   await expect(sidebar.getByRole("tab")).toHaveText(["Summary", "Files", "TODOs", "Artefacts"], {
     timeout: 30_000,
@@ -77,9 +77,10 @@ test("research diary shows today's heading, edits in place, and saves the file o
   const panel = window.getByTestId("research-diary-panel")
   await expect(panel).toHaveCount(0)
 
-  // With the sidebar collapsed, the top bar diary button opens it on the Diary tab.
+  // With the sidebar collapsed, the Research journal action opens it on the Diary tab.
   await window.getByTestId("right-sidebar-collapse").click()
   await expect(sidebar).toHaveCount(0)
+  await window.getByTestId("project-view-actions").click()
   await window.getByTestId("project-view-research-diary").click()
   await expect(window.getByTestId("panel-tab-diary")).toHaveText("Research journal")
   await expect(window.getByTestId("panel-tab-diary")).toHaveAttribute("data-active", "true")
@@ -113,9 +114,10 @@ test("research diary shows today's heading, edits in place, and saves the file o
   await expect(text).toContainText("Ran the first diary test.")
   await window.screenshot({ path: join(SCREENS, "project-diary-source.png") })
 
-  // Another tab hides the diary; the top bar button brings it back.
+  // Another tab hides the diary; the More actions menu brings it back.
   await window.getByTestId("panel-tab-files").click()
   await expect(panel).toHaveCount(0)
+  await window.getByTestId("project-view-actions").click()
   await window.getByTestId("project-view-research-diary").click()
   await expect(panel.locator(".cm-content")).toContainText(today())
 })
@@ -125,6 +127,7 @@ test("unsaved diary edits are saved on disk when another tab is opened", async (
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("project-item").click()
+  await window.getByTestId("project-view-actions").click()
   await window.getByTestId("project-view-research-diary").click()
   const panel = window.getByTestId("research-diary-panel")
   const text = panel.locator(".cm-content")
@@ -151,6 +154,7 @@ test("saving the diary removes empty day headings already in the file", async ()
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("project-item").click()
+  await window.getByTestId("project-view-actions").click()
   await window.getByTestId("project-view-research-diary").click()
   const panel = window.getByTestId("research-diary-panel")
   const text = panel.locator(".cm-content")
@@ -182,19 +186,15 @@ test("Analysis shows the diary below Sessions in one collapsible right panel", a
   const topBar = window.getByTestId("science-analysis").locator("header").first()
   await expect(topBar.getByTestId("analysis-shortcuts-add")).toHaveCount(0)
   const picker = topBar.getByTestId("analysis-project-select")
-  const analyze = topBar.getByTestId("analysis-analyze-experiments")
-  const x = async (locator: typeof picker) => (await locator.boundingBox())?.x ?? -1
-  await expect(analyze).toBeVisible()
-  // The project picker stays before the Analysis actions.
-  expect(await x(picker)).toBeLessThan(await x(analyze))
+  await expect(picker).toBeVisible()
+  await expect(topBar.getByTestId("analysis-actions")).toBeVisible()
   for (const testId of [
     "analysis-analyze-experiments",
     "analysis-report",
     "analysis-fetch-experiments",
     "analysis-research-diary",
   ]) {
-    await expect(topBar.getByTestId(testId)).toHaveText("")
-    expect((await topBar.getByTestId(testId).boundingBox())?.width ?? 0).toBeLessThanOrEqual(30)
+    await expect(topBar.getByTestId(testId)).toBeHidden()
   }
 
   const panel = window.getByTestId("science-sessions")
@@ -210,6 +210,7 @@ test("Analysis shows the diary below Sessions in one collapsible right panel", a
   await expect(panel.getByTestId("right-sidebar")).toHaveCount(1)
   await expect(panel.getByRole("tab").first()).toHaveAttribute("data-testid", "panel-tab-sessions")
   // The diary button shows the Diary tab.
+  await window.getByTestId("analysis-actions").click()
   await diaryButton.click()
   await expect(diaryButton).toHaveAttribute("aria-pressed", "true")
   await expect(diary.locator(".cm-content")).toContainText(today(), { timeout: 30_000 })
@@ -221,6 +222,7 @@ test("Analysis shows the diary below Sessions in one collapsible right panel", a
   await panel.getByTestId("panel-tab-sessions").click()
   await expect(panel.getByTestId("central-panel")).toBeVisible()
   await expect(diaryButton).toHaveAttribute("aria-pressed", "false")
+  await window.getByTestId("analysis-actions").click()
   await diaryButton.click()
   await expect(diary).toBeVisible()
   await expect(diaryButton).toHaveAttribute("aria-pressed", "true")
@@ -240,23 +242,28 @@ test("Analysis shows the diary below Sessions in one collapsible right panel", a
   await expect(window.getByTestId("science-tasks")).toBeVisible()
   await analysisNav.click()
   await expect(panel).toHaveAttribute("data-collapsed", "true")
+  await window.getByTestId("analysis-actions").click()
   await diaryButton.click()
   await expect(panel).toHaveAttribute("data-collapsed", "false")
   await expect(diary).toBeVisible()
 
   // While the Diary tab shows, the button hides the panel.
+  await window.getByTestId("analysis-actions").click()
   await diaryButton.click()
   await expect(panel).toHaveAttribute("data-collapsed", "true")
+  await window.getByTestId("analysis-actions").click()
   await diaryButton.click()
   await expect(diary).toBeVisible()
 
   // After hiding the diary with the button, the next visit also starts collapsed.
+  await window.getByTestId("analysis-actions").click()
   await diaryButton.click()
   await expect(window.getByTestId("research-diary-panel")).toHaveCount(0)
   await tasksNav.click()
   await expect(window.getByTestId("science-tasks")).toBeVisible()
   await analysisNav.click()
   await expect(panel).toHaveAttribute("data-collapsed", "true")
+  await window.getByTestId("analysis-actions").click()
   await diaryButton.click()
   await expect(panel).toHaveAttribute("data-collapsed", "false")
   await expect(diary).toBeVisible()

@@ -86,8 +86,12 @@ describe("Project header", () => {
     expect(status.nextElementSibling).toBe(diary)
     expect(diary.textContent).toBe("")
     expect(diary.getAttribute("title")).toBe("Research journal")
-    // A short divider sets the agents and caffeine buttons apart from the view's own.
-    const divider = diary.nextElementSibling
+    // The header shows a single menu instead of the individual commands.
+    expect(diary.closest("[hidden]")).not.toBeNull()
+    const more = screen.getByTestId("project-view-actions")
+    fireEvent.click(more)
+    expect(diary.closest("[hidden]")).toBeNull()
+    const divider = more.parentElement?.nextElementSibling
     expect(divider?.getAttribute("data-testid")).toBe("title-bar-controls-divider")
     expect(
       divider?.nextElementSibling?.querySelector("[data-testid=agent-status-control]"),
@@ -96,12 +100,11 @@ describe("Project header", () => {
     expect(screen.queryByTestId("project-view-tasks")).toBeNull()
     expect(screen.queryByTestId("project-header-paper")).toBeNull()
     const caffeine = screen.getByTestId("caffeine-control")
-    expect(
-      button.parentElement?.lastElementChild === caffeine ||
-        button.parentElement?.lastElementChild?.contains(caffeine),
-    ).toBe(true)
+    expect(divider?.nextElementSibling?.contains(caffeine)).toBe(true)
     expect(screen.queryByTestId("project-view-fetch-experiments")).toBeNull()
     fireEvent.click(button)
+    expect(more.getAttribute("aria-expanded")).toBe("false")
+    fireEvent.click(more)
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(true))
     fireEvent.click(button)
     expect(calls).toEqual([{ projectId: "p1", launchId: expect.any(String) }])

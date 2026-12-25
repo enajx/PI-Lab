@@ -48,8 +48,24 @@ test("Project removes its top bar shortcut menu and navigation buttons", async (
     await expect(page.getByTestId("project-view-shortcuts-add")).toHaveCount(0)
     await expect(page.getByTestId("project-view-tasks")).toHaveCount(0)
     await expect(page.getByTestId("project-header-paper")).toHaveCount(0)
+    for (const id of ["auto-research", "plan-research", "status", "research-diary"]) {
+      await expect(page.getByTestId(`project-view-${id}`)).not.toBeVisible()
+    }
+    await expect(page.getByTestId("agent-status-control")).toBeVisible()
     await expect(page.getByTestId("central-add-menu")).toBeVisible()
     await expect(page.getByTestId("right-sidebar-new-file")).toBeVisible()
+
+    const actions = page.getByTestId("project-view-actions")
+    await actions.click()
+    const menu = page.getByRole("group", { name: "More actions" })
+    await expect(menu).toBeVisible()
+    await menu.screenshot({ path: test.info().outputPath("project-actions.png") })
+    await menu.getByRole("button", { name: "Research journal" }).click()
+    await expect(menu).toBeHidden()
+    await expect(page.getByTestId("research-diary-panel")).toBeVisible()
+    await page.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+    await expect(page.getByTestId("tasks-project-select")).toBeVisible()
+    await expect(page.getByTestId("tasks-research-diary")).toBeHidden()
   } finally {
     await app.close()
     await rm(dir, { recursive: true, force: true })

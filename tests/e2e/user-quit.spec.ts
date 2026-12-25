@@ -511,6 +511,7 @@ test("Stop Server and Agents confirms running work; Cancel on the Quit dialog an
     await window.getByTestId("settings-back").click()
     await window.getByTestId("project-item").click()
     await window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
+    await window.getByTestId("analysis-actions").click()
     await window.getByTestId("analysis-fetch-experiments").click()
     await expect(window.getByTestId("workflow-result-working")).toBeVisible()
     await window.getByTestId("workflow-result-close").click()
