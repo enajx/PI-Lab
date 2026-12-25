@@ -1,7 +1,10 @@
 import { Badge, cn } from "@pi-lab/ui"
-import { FlaskConical } from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
+import { FlaskConical, X } from "lucide-react"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useShowGlobalSkills, useShowProjectSkills } from "../preferences/preferences"
+import { useTRPC } from "../trpc/react"
 import type { RouterOutputs } from "../trpc/types"
 
 export type SkillsCatalog = RouterOutputs["science"]["skills"]["list"]
@@ -109,34 +112,47 @@ export function skillKey(skill: SkillCatalogItem): string {
   return skill.path
 }
 
-/** Shared Cluster-style skill card with explicit scope and source labels. */
-export function SkillCard({ skill, selected }: { skill: SkillCatalogItem; selected: boolean }) {
+/** Reserve three lines for every description so rows and source badges align. */
+export function SkillCard({
+  skill,
+  selected,
+  onSelect,
+}: {
+  skill: SkillCatalogItem
+  selected: boolean
+  onSelect: () => void
+}) {
   const t = useTranslate()
   return (
-    <div
+    <button
+      type="button"
+      aria-expanded={selected}
+      onClick={onSelect}
       data-testid="skill-card"
+      data-feature-label={skill.name}
+      aria-label={`${skill.name} (${skill.source})`}
       data-skill={skill.slug}
       data-scope={skill.scope}
       data-harness={skill.harness}
       data-selected={selected}
       className={cn(
-        "flex flex-col gap-2 rounded-lg border bg-card/40 p-4",
-        selected ? "border-ring ring-1 ring-ring" : "border-border",
+        "flex min-w-0 flex-col gap-2 rounded-lg border bg-card/40 p-4 text-start transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring",
+        selected ? "border-ring bg-accent/40" : "border-border",
       )}
     >
-      <div className="flex items-center gap-2">
+      <span className="flex items-center gap-2">
         <FlaskConical className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         <span data-testid="skill-name" className="min-w-0 flex-1 truncate font-medium text-sm">
           {skill.name}
         </span>
-        <Badge data-testid="skill-scope" variant="outline">
+        <Badge data-testid="skill-scope" className="whitespace-nowrap" variant="outline">
           {t(skill.scope === "project" ? "Project-local" : "Global")}
         </Badge>
-      </div>
-      {skill.description ? (
-        <p className="text-muted-foreground text-xs leading-relaxed">{skill.description}</p>
-      ) : null}
-      <div className="flex items-center gap-2">
+      </span>
+      <span className="line-clamp-3 h-[3lh] break-words text-muted-foreground text-xs leading-relaxed">
+        {skill.description}
+      </span>
+      <span className="flex items-center gap-2">
         <Badge data-testid="skill-harness" variant="muted">
           {skill.harness}
         </Badge>
@@ -146,8 +162,69 @@ export function SkillCard({ skill, selected }: { skill: SkillCatalogItem; select
         >
           {skill.source}
         </span>
-      </div>
-    </div>
+      </span>
+    </button>
+  )
+}
+
+/** Show the exact instructions, including frontmatter and template syntax, as selectable text. */
+export function SkillDefinition({
+  projectId,
+  skill,
+  onClose,
+}: {
+  projectId: string
+  skill: SkillCatalogItem
+  onClose: () => void
+}) {
+  const t = useTranslate()
+  const trpc = useTRPC()
+  const { scope, harness, slug } = skill
+  const definition = useQuery(
+    trpc.science.skills.definition.queryOptions(
+      { projectId, scope, harness, slug },
+      { retry: false },
+    ),
+  )
+  return (
+    <section
+      data-testid="skill-definition"
+      aria-label={skill.name}
+      className="flex min-h-0 flex-1 flex-col"
+    >
+      <header className="flex shrink-0 items-center gap-3 border-border border-b px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="break-words font-medium text-sm">{skill.name}</h2>
+          <p
+            className="mt-1 truncate font-mono text-[11px] text-muted-foreground"
+            title={skill.path}
+          >
+            {skill.source}/{slug}/SKILL.md
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-label={t("Close")}
+          onClick={onClose}
+          className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <X className="size-4" aria-hidden />
+        </button>
+      </header>
+      {definition.isError ? (
+        <WindowNotice
+          role="alert"
+          testId="skill-definition-error"
+          message={definition.error.message}
+        />
+      ) : definition.isPending ? (
+        <p className="p-4 text-muted-foreground text-xs">{t("Loading…")}</p>
+      ) : (
+        <pre className="min-h-0 flex-1 cursor-text select-text overflow-y-auto whitespace-pre-wrap break-words p-4 font-mono text-foreground/90 text-xs leading-relaxed">
+          {definition.data}
+        </pre>
+      )}
+    </section>
   )
 }
 
@@ -163,16 +240,13 @@ export function SkillRootWarnings({
   const warnings = roots.filter((root) => root.status === "unreadable" || root.status === "partial")
   if (warnings.length === 0) return null
   return (
-    <div
-      data-testid={`${testIdPrefix}-warnings`}
-      className="cursor-text select-text rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive text-xs"
-    >
-      {warnings.map((root) => (
-        <p key={`${root.scope}:${root.source}`}>
-          {root.detail ?? `${t("Could not completely read")} ${root.source}.`}
-        </p>
-      ))}
-    </div>
+    <WindowNotice
+      role="alert"
+      testId={`${testIdPrefix}-warnings`}
+      message={warnings
+        .map((root) => root.detail ?? `${t("Could not completely read")} ${root.source}.`)
+        .join("\n")}
+    />
   )
 }
 
@@ -187,25 +261,17 @@ export function SkillsMessage({
   detail: string
   destructive: boolean
 }) {
+  if (destructive) {
+    return <WindowNotice role="alert" testId={testId} message={`${title}. ${detail}`} />
+  }
   return (
     <div
       data-testid={testId}
-      className={cn(
-        "flex flex-col items-center gap-2 rounded-lg border border-dashed p-8 text-center",
-        destructive ? "border-destructive/40 text-destructive" : "border-border",
-      )}
+      className="flex flex-col items-center gap-2 rounded-lg border border-border border-dashed p-8 text-center"
     >
-      <FlaskConical
-        className={cn("size-7", destructive ? "text-destructive" : "text-muted-foreground")}
-        aria-hidden
-      />
+      <FlaskConical className="size-7 text-muted-foreground" aria-hidden />
       <p className="font-medium text-sm">{title}</p>
-      <p
-        className={cn(
-          "max-w-sm cursor-text select-text text-xs leading-relaxed",
-          destructive ? "text-destructive" : "text-muted-foreground",
-        )}
-      >
+      <p className="max-w-sm cursor-text select-text text-muted-foreground text-xs leading-relaxed">
         {detail}
       </p>
     </div>

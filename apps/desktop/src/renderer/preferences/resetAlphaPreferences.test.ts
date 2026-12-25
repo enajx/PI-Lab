@@ -6,6 +6,7 @@ import {
   alphaProjectsHaveUnsavedWork,
   clearAlphaLocalPreferences,
   clearAlphaProjectUiState,
+  projectsHaveDrafts,
 } from "./resetAlphaPreferences"
 
 beforeEach(() => window.localStorage.clear())
@@ -119,4 +120,29 @@ test("project-list reset covers the Tasks and Analysis session panel tabs of eac
   })
   expect(alphaProjectsHaveUnsavedWork(["project-1"], recovery)).toBe(true)
   recovery.dispose()
+})
+
+test("reset keeps a removed project's saved drafts in the backup without blocking a fresh start", () => {
+  const store = new WorkspaceRecoveryStore(window.localStorage)
+  store.write("removed", {
+    buffers: [
+      {
+        relPath: "draft.md",
+        content: "unsaved",
+        savedContent: "saved",
+        baseline: { mtimeMs: 1, size: 1 },
+        externalChange: false,
+        epoch: 0,
+      },
+    ],
+    sessions: [],
+    active: null,
+    activeRelPath: null,
+    belowEditorRun: null,
+  })
+  store.flush()
+  const restored = new WorkspaceRecoveryStore(window.localStorage)
+  expect(projectsHaveDrafts(["removed"], restored)).toBe(true)
+  expect(projectsHaveDrafts(["another"], restored)).toBe(false)
+  expect(restored.read("removed", true)?.buffers[0]?.content).toBe("unsaved")
 })

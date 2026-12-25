@@ -13,6 +13,7 @@ import {
   SHUTDOWN_DRAIN_MS,
 } from "../../../Editor/hooks/useEditorBuffers/fileOperations"
 import { useTranslate } from "../../../i18n/language"
+import { WindowNotice } from "../../../notifications/WindowNotice"
 import { readRestoreProjectTabs, useRestoreProjectTabs } from "../../../preferences/preferences"
 import {
   discardQuickDrafts,
@@ -299,6 +300,7 @@ export function WorkspaceRecoveryController() {
   }
 
   const warnings = store.warnings()
+  const hasRecoveryIssue = warnings.length > 0
   if (!recoveryEnabled && store.affected(false).length > 0)
     warnings.push(
       t("Draft recovery is disabled. Current unsaved edits are not protected across relaunch."),
@@ -306,15 +308,11 @@ export function WorkspaceRecoveryController() {
   return (
     <>
       {warnings.length > 0 ? (
-        <div
-          data-testid="recovery-warning"
-          role="status"
-          className="fixed right-4 bottom-4 z-40 max-w-lg rounded-md border border-border bg-popover p-3 text-xs shadow-lg"
-        >
-          {warnings.map((message) => (
-            <p key={message}>{t(message)}</p>
-          ))}
-        </div>
+        <WindowNotice
+          testId="recovery-warning"
+          role={hasRecoveryIssue ? "alert" : "status"}
+          message={warnings.map((message) => t(message)).join("\n")}
+        />
       ) : null}
       {request ? (
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-background/60 pt-[15vh]">
@@ -341,9 +339,12 @@ export function WorkspaceRecoveryController() {
               {readUntitledDraft() ? <li>Untitled</li> : null}
             </ul>
             {error ? (
-              <p role="alert" className="my-3 text-destructive text-sm">
-                {error}
-              </p>
+              <WindowNotice
+                role="alert"
+                testId="workspace-recovery-error"
+                message={error}
+                onDismiss={() => setError(null)}
+              />
             ) : null}
             <div className="flex justify-end gap-2">
               <Button variant="ghost" disabled={busy} onClick={() => respond(false)}>

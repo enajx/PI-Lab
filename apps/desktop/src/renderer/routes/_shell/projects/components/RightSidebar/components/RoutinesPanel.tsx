@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useTranslate } from "../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../notifications/WindowNotice"
 import { sourceLabels } from "../../../../../../triggerLabels"
 import { useTRPC } from "../../../../../../trpc/react"
 
@@ -14,7 +15,7 @@ export function RoutinesPanel({ projectId }: { projectId: string }) {
       {result.isPending ? (
         <p>{t("Loading…")}</p>
       ) : result.isError ? (
-        <p role="alert">{result.error.message}</p>
+        <WindowNotice role="alert" testId="panel-routines-error" message={result.error.message} />
       ) : result.data.length === 0 ? (
         <p className="p-2 text-muted-foreground">{t("No routines yet")}</p>
       ) : (

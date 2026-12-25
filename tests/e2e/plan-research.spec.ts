@@ -36,6 +36,7 @@ test("Plan research reports a missing skill and runs a user skill after installa
     await expect(window.getByTestId("settings-plan-research-skill-save")).toBeDisabled()
     await window.getByTestId("settings-back").click()
     await window.getByTestId("project-item").click()
+    await window.getByTestId("project-view-actions").click()
     await window.getByTestId("project-view-plan-research").click()
     await expect(window.getByTestId("workflow-result-error")).toContainText(
       "Plan research skill could not be found",
@@ -51,6 +52,7 @@ test("Plan research reports a missing skill and runs a user skill after installa
     const skillDir = join(dataDir, "home", ".agents", "skills", "plan-research")
     await mkdir(skillDir, { recursive: true })
     await writeFile(join(skillDir, "SKILL.md"), "# Plan research\nDescribe the research question.")
+    await window.getByTestId("project-view-actions").click()
     await window.getByTestId("project-view-plan-research").click()
     await expect(window.getByTestId("workflow-result-error")).toHaveCount(0)
     await expect(window.getByTestId("workflow-result-text")).toBeVisible({ timeout: 20_000 })
