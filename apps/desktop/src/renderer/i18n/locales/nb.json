@@ -1987,5 +1987,14 @@
   "Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device.": "Send lagrede beslutninger for det valgte prosjektet når du starter orkestratoren. Hvis du slår av dette, blir notatene på denne enheten.",
   "Show project timeline": "Vis prosjekttidslinjen",
   "Find a collection by name": "Finn en samling etter navn",
-  "Edit collection keys": "Rediger samlingsnøkler"
+  "Edit collection keys": "Rediger samlingsnøkler",
+  "Choose project card buttons and what appears on project hover.": "Velg knappene på prosjektkortene og hva som vises når du holder pekeren over et prosjekt.",
+  "Project hover summary": "Prosjektsammendrag når pekeren holdes over prosjektet",
+  "Project summary on hover": "Vis prosjektsammendrag når pekeren holdes over prosjektet",
+  "Waiting agents on project hover": "Vis ventende agenter når pekeren holdes over prosjektet",
+  "Allow linking a task to an agent already running in its project.": "Tillat å koble en oppgave til en agent som allerede kjører i prosjektet.",
+  "Experiment tracker": "Eksperimentsporing",
+  "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "Vis en knapp for eksperimentsporing i Analyse. Start exp-tracking lokalt med exptrack serve før du åpner oversikten.",
+  "Show Open in new window in Tasks": "Vis Åpne i nytt vindu i Oppgaver",
+  "Show the button that opens Tasks in its own window.": "Vis knappen som åpner Oppgaver i et eget vindu."
 }

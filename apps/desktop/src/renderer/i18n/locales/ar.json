@@ -1987,5 +1987,14 @@
   "Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device.": "أرسل القرارات المحفوظة للمشروع المحدد عند بدء تشغيل منسقه. يؤدي إيقاف هذا الخيار إلى إبقاء الملاحظات على هذا الجهاز.",
   "Show project timeline": "إظهار الخط الزمني للمشروع",
   "Find a collection by name": "البحث عن مجموعة بالاسم",
-  "Edit collection keys": "تعديل مفاتيح المجموعات"
+  "Edit collection keys": "تعديل مفاتيح المجموعات",
+  "Choose project card buttons and what appears on project hover.": "اختر أزرار بطاقات المشاريع وما يظهر عند تمرير المؤشر فوق المشروع.",
+  "Project hover summary": "ملخص المشروع عند تمرير المؤشر",
+  "Project summary on hover": "عرض ملخص المشروع عند تمرير المؤشر",
+  "Waiting agents on project hover": "عرض الوكلاء المنتظرين عند تمرير المؤشر فوق المشروع",
+  "Allow linking a task to an agent already running in its project.": "اسمح بربط مهمة بوكيل يعمل بالفعل في مشروعها.",
+  "Experiment tracker": "متتبع التجارب",
+  "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "أظهر زر متتبع التجارب في التحليل. شغّل exp-tracking محليًا بالأمر exptrack serve قبل فتح لوحة المعلومات.",
+  "Show Open in new window in Tasks": "إظهار خيار الفتح في نافذة جديدة في المهام",
+  "Show the button that opens Tasks in its own window.": "إظهار الزر الذي يفتح المهام في نافذة مستقلة."
 }

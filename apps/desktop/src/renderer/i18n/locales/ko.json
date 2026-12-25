@@ -1987,5 +1987,14 @@
   "Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device.": "선택한 프로젝트의 오케스트레이터를 시작할 때 저장된 결정 사항을 보냅니다. 이 설정을 끄면 메모가 이 기기에 남습니다.",
   "Show project timeline": "프로젝트 타임라인 표시",
   "Find a collection by name": "이름으로 컬렉션 찾기",
-  "Edit collection keys": "컬렉션 키 편집"
+  "Edit collection keys": "컬렉션 키 편집",
+  "Choose project card buttons and what appears on project hover.": "프로젝트 카드에 표시할 버튼과 프로젝트 위에 마우스를 올렸을 때 표시할 내용을 선택합니다.",
+  "Project hover summary": "마우스를 올렸을 때의 프로젝트 요약",
+  "Project summary on hover": "마우스를 올렸을 때 프로젝트 요약 표시",
+  "Waiting agents on project hover": "프로젝트 위에 마우스를 올렸을 때 대기 중인 에이전트 표시",
+  "Allow linking a task to an agent already running in its project.": "할 일을 해당 프로젝트에서 이미 실행 중인 에이전트에 연결할 수 있도록 합니다.",
+  "Experiment tracker": "실험 추적기",
+  "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "분석에 실험 추적기 버튼을 표시합니다. 대시보드를 열기 전에 exptrack serve 명령으로 exp-tracking을 로컬에서 시작하세요.",
+  "Show Open in new window in Tasks": "할 일에 새 창에서 열기 표시",
+  "Show the button that opens Tasks in its own window.": "할 일을 별도 창에서 여는 버튼을 표시합니다."
 }
