@@ -2,7 +2,7 @@ import { getAgent } from "@pi-lab/shared/agents/catalog"
 import { Button } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Bot } from "lucide-react"
+import { Bot, Wrench } from "lucide-react"
 import { useRef, useState } from "react"
 import { useAgentRun } from "../../../../components/AgentRun/AgentRun"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
@@ -10,6 +10,7 @@ import { useTranslate } from "../../../../i18n/language"
 import { navigateToProjectAgent } from "../../../../notifications/agentNavigation"
 import { useTRPC } from "../../../../trpc/react"
 import { useAgentStatus } from "../../-ProjectActivity"
+import { rememberCurrentSettingsReturnRoute } from "../../-settingsReturnRoute"
 
 const AUTH_LABELS = {
   authenticated: "Signed in",
@@ -38,6 +39,7 @@ export function AgentStatusControl() {
   const sessions = useAgentStatus()
   const agentRun = useAgentRun()
   const label = t("Agents status")
+  const settingsLabel = t("Agents & worktrees")
   const attention = !open && sessions.unreadWaiting.size > 0
 
   usePopupDismiss(open, [hostRef], () => setOpen(false))
@@ -71,7 +73,22 @@ export function AgentStatusControl() {
           data-testid="agent-status-panel"
           className="absolute top-10 right-0 z-50 max-h-[calc(100vh-5rem)] w-80 overflow-y-auto rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xl"
         >
-          <h2 className="font-semibold text-sm">CLI agents</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-semibold text-sm">CLI agents</h2>
+            <button
+              type="button"
+              aria-label={settingsLabel}
+              title={settingsLabel}
+              onClick={() => {
+                rememberCurrentSettingsReturnRoute()
+                setOpen(false)
+                void navigate({ to: "/settings", search: { section: "agents" } })
+              }}
+              className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-hover-foreground"
+            >
+              <Wrench className="size-4" aria-hidden />
+            </button>
+          </div>
           {environment.isPending ? (
             <p className="mt-2 text-muted-foreground text-xs">Checking agents…</p>
           ) : environment.isError ? (
