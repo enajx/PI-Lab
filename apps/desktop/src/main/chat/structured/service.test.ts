@@ -43,7 +43,10 @@ test("structured clients reconnect to shared history without a PTY or repeated i
   })
   expect(service.read(id, null).controls).toMatchObject({
     current: { model: "gemini-neon" },
-    models: [{ id: "gemini-neon", label: "Gemini Neon" }],
+    models: [
+      { id: "gemini-neon", label: "Gemini Neon" },
+      { id: "gemini-3-pro", label: "Gemini 3 Pro" },
+    ],
   })
   const send = (text: string) =>
     service.command(id, { type: "send", delivery: "queue", message: { id: text, text } })
@@ -84,7 +87,12 @@ function standIn(cwd: string): string {
  if(method==="initialize")reply({protocolVersion:1,agentCapabilities:{sessionCapabilities:{resume:{}}}})
  else if(method==="session/new")reply({sessionId:"same", models:{
    currentModelId:"gemini-neon",
-   availableModels:[{modelId:"gemini-neon",name:"Gemini Neon"},{modelId:"other",name:"Claude Sonnet 5.5"}]
+   availableModels:[
+     {modelId:"gemini-neon",name:"Gemini Neon"},
+     {modelId:"other",name:"Claude Sonnet 5.5"},
+     {modelId:"gemini-2.5-pro",name:"Gemini 2.5 Pro"},
+     {modelId:"gemini-3-pro",name:"Gemini 3 Pro"}
+   ]
  }})
  else if(method==="session/resume"&&params.sessionId==="same")reply({})
  else if(method==="session/prompt"){
