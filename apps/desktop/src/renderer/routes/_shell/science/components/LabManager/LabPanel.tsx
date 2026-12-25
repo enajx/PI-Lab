@@ -3,6 +3,7 @@ import { Check } from "lucide-react"
 import { useTranslate } from "../../../../../i18n/language"
 import type { AgentOption, ProjectListItem } from "../../../../../trpc/types"
 import { useAgentStatus } from "../../../-ProjectActivity"
+import { LabManagerGraph } from "./LabManagerGraph"
 import { labKey } from "./projectLab"
 
 interface LabPanelProps {
@@ -42,6 +43,7 @@ export function LabPanel({ projects, projectId, sessionId, agents, onSelect }: L
           </button>
         ))}
       </div>
+      <LabManagerGraph projectId={projectId} orchestratorId={sessionId} agents={agents} />
       <h2 className="border-border border-t pt-3 font-medium">{t("Project agents")}</h2>
       {status.error && <p role="alert">{status.error.message}</p>}
       {sessions?.length === 0 && (

@@ -371,6 +371,10 @@ export function useShownNavEntries(): [ReadonlySet<string>, (id: string, shown: 
 // This controls only whether archived projects are temporarily visible; the
 // durable hidden state itself remains `projects.archivedAt` in the local DB.
 const SHOW_HIDDEN_PROJECTS_KEY = "pi-lab.projects.showHidden"
+const SHOW_PROJECT_CARD_TIMELINE_KEY = "pi-lab.projects.showCardTimeline"
+export const useShowProjectCardTimeline = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref(SHOW_PROJECT_CARD_TIMELINE_KEY, false)
+
 export const useShowHiddenProjects = (
   hiddenCount: number | null,
 ): [boolean, (next: boolean) => void] => {
@@ -605,7 +609,7 @@ export const PROJECT_PANEL_LABELS: Record<string, string> = {
   todos: "TODOs",
   artefacts: "Artefacts",
   research: "Research",
-  diary: "Diary",
+  diary: "Research journal",
 }
 const DEFAULT_PROJECT_TABS = ["summary", "files", "todos", "artefacts"]
 /** Tabs visible on project open, independent of each project's pinned files. */

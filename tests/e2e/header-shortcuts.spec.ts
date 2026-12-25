@@ -224,9 +224,9 @@ test("LaTeX Editor and Analysis have their own top bar + menu", async () => {
     await expect(menu.getByRole("menuitemcheckbox")).toHaveText([
       "Update paper",
       "Sync",
-      "Research diary",
+      "Research journal",
     ])
-    for (const name of ["Update paper", "Sync", "Research diary"])
+    for (const name of ["Update paper", "Sync", "Research journal"])
       await expect(menu.getByRole("menuitemcheckbox", { name })).toHaveAttribute(
         "aria-checked",
         "true",
@@ -251,9 +251,9 @@ test("LaTeX Editor and Analysis have their own top bar + menu", async () => {
       "Analyze experiments",
       "Report",
       "Fetch experiments",
-      "Research diary",
+      "Research journal",
     ])
-    for (const name of ["Analyze experiments", "Report", "Fetch experiments", "Research diary"])
+    for (const name of ["Analyze experiments", "Report", "Fetch experiments", "Research journal"])
       await expect(menu.getByRole("menuitemcheckbox", { name })).toHaveAttribute(
         "aria-checked",
         "true",
