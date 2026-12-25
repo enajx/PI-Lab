@@ -197,3 +197,25 @@ test("offers skills from the selected project on a time trigger", async () => {
   expect(await screen.findByRole("option", { name: /Summarize/ })).toBeTruthy()
   expect(screen.getByTestId("schedule-builder")).toBeTruthy()
 })
+
+test("chooses a linked Zotero collection by name and saves its key", async () => {
+  const { onSubmit } = renderForm({
+    ...validPreview,
+    "automations.triggerSettings": () => ({ permissions: {}, collections: { p1: ["ABC"] } }),
+    "science.library.getCollection": () => ({ key: "ABC", name: "Research Methods" }),
+  })
+  fireEvent.change(screen.getByTestId("automation-name-input"), {
+    target: { value: "Review papers" },
+  })
+  fireEvent.change(screen.getByLabelText("Trigger"), { target: { value: "zotero" } })
+  const collection = await screen.findByRole("option", { name: "Research Methods" })
+  fireEvent.change(screen.getByTestId("automation-watch"), {
+    target: { value: collection.getAttribute("value") },
+  })
+  fireEvent.click(screen.getByTestId("create-automation-submit"))
+  expect(onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      trigger: expect.objectContaining({ source: "zotero", watch: "ABC" }),
+    }),
+  )
+})

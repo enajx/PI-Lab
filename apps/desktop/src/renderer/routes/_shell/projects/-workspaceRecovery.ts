@@ -81,6 +81,7 @@ const stateSchema = z.object({
       kind: z.enum(["agent", "terminal"]),
       sessionId: z.string(),
       label: z.string(),
+      sessionName: z.string().optional(),
       wsKind: z.enum(["branch", "worktree"]).optional(),
       launch: launchSchema.optional(),
     }),

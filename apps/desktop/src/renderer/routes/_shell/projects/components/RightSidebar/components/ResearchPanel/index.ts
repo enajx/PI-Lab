@@ -1,1 +1,1 @@
-export { ResearchPanel } from "./ResearchPanel"
+export { ResearchPanel, useMainDocument } from "./ResearchPanel"

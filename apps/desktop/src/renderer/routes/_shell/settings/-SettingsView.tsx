@@ -1,12 +1,10 @@
-import { Button, cn } from "@pi-lab/ui"
+import { Button, cn, Input } from "@pi-lab/ui"
 import { useNavigate, useSearch } from "@tanstack/react-router"
-import { ArrowLeft } from "lucide-react"
+import { ArrowLeft, Search } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 import { useTranslate } from "../../../i18n/language"
-import { useSidebarFeatureHelp } from "../../../preferences/preferences"
 import { readSettingsReturnRoute } from "../-settingsReturnRoute"
 import type { SettingsSearch, SettingsSectionId } from "../-settingsSearch"
-import { FeatureHelpPanel } from "../components/Sidebar"
 import { TitleBarSystemControls } from "../titleBar"
 import { DictationSection } from "./components/DictationSection"
 import { DocumentToolsSection } from "./components/DocumentToolsSection"
@@ -50,163 +48,209 @@ import { TriggersSection } from "./components/TriggersSection"
  * the view that opened Settings. The header has left padding so the macOS
  * traffic lights don't overlap the title or Back button.
  */
-const SECTIONS = [
+const SETTINGS_GROUPS = [
   {
-    id: "general",
-    label: "General",
-    description: "Configure updates, background behavior, and login settings.",
-    render: () => <GeneralSection />,
+    label: "App",
+    sections: [
+      {
+        id: "general",
+        label: "General",
+        description: "Configure updates, background behavior, and login settings.",
+        render: () => <GeneralSection />,
+      },
+      {
+        id: "appearance",
+        label: "Appearance",
+        description: "Choose PI Lab's color theme and visual appearance.",
+        render: () => <AppearanceSection />,
+      },
+      {
+        id: "sections",
+        label: "Sections",
+        description: "Enable or hide optional app sections in the sidebar.",
+        render: () => <SectionsSection />,
+      },
+      {
+        id: "notifications",
+        label: "Notifications",
+        description: "Choose native banners and sounds for agent and routine events.",
+        render: () => <NotificationsSection />,
+      },
+      {
+        id: "shortcuts",
+        label: "Shortcuts",
+        description: "Review and rebind app-wide keyboard shortcuts.",
+        render: () => <ShortcutsSection />,
+      },
+      {
+        id: "caffeine",
+        label: "Caffeine",
+        description: "Prevent the computer from sleeping.",
+        render: () => <CaffeineSection />,
+      },
+    ],
   },
   {
-    id: "appearance",
-    label: "Appearance",
-    description: "Choose PI Lab's color theme and visual appearance.",
-    render: () => <AppearanceSection />,
+    label: "Writing",
+    sections: [
+      {
+        id: "editor",
+        label: "Editor",
+        description: "Configure saving, keybindings, diagnostics, formatting, and editor themes.",
+        render: () => <EditorSection />,
+      },
+      {
+        id: "quick-editor",
+        label: "Quick Editor",
+        description: "Choose how files open in Quick Editor.",
+        render: () => <QuickEditorSection />,
+      },
+      {
+        id: "notes",
+        label: "Notes",
+        description: "Choose the default notes folder for Notes mode.",
+        render: () => <NotesSection />,
+      },
+      {
+        id: "dictation",
+        label: "Dictation",
+        description: "Install local speech models and choose what happens with dictated text.",
+        render: () => <DictationSection />,
+      },
+      {
+        id: "latex",
+        label: "LaTeX",
+        description: "Choose the LaTeX compiler for all projects and install PDFLaTeX.",
+        render: () => <LatexSection />,
+      },
+      {
+        id: "document-tools",
+        label: "Document tools",
+        description: "Find or install Quarto and MyST for the Render button.",
+        render: () => <DocumentToolsSection />,
+      },
+    ],
   },
   {
-    id: "editor",
-    label: "Editor",
-    description: "Configure saving, keybindings, diagnostics, formatting, and editor themes.",
-    render: () => <EditorSection />,
+    label: "Projects",
+    sections: [
+      {
+        id: "project-view",
+        label: "Project view",
+        description: "Choose which file and Git panels appear in project workspaces.",
+        render: () => <ProjectViewSection />,
+      },
+      {
+        id: "dashboard",
+        label: "Dashboard",
+        description: "Choose the buttons shown on the Projects Dashboard cards.",
+        render: () => <DashboardSection />,
+      },
+      {
+        id: "project-template",
+        label: "Project template",
+        description: "Edit the starter files copied into newly created projects.",
+        render: (search: SettingsSearch) => (
+          <ProjectTemplateSection key={search.templateFile} initialFile={search.templateFile} />
+        ),
+      },
+      {
+        id: "tasks",
+        label: "Tasks",
+        description:
+          "Choose where tasks open, the attachments folder, the priority format, and whether deleting a task with sub-tasks asks first.",
+        render: () => <TasksSection />,
+      },
+      {
+        id: "review",
+        label: "Review",
+        description:
+          "Choose who approves agent work on a task before the task is done, and what a review shows by default.",
+        render: () => <ReviewSection />,
+      },
+    ],
   },
   {
-    id: "latex",
-    label: "LaTeX",
-    description: "Choose the LaTeX compiler for all projects and install PDFLaTeX.",
-    render: () => <LatexSection />,
+    label: "Agents",
+    sections: [
+      {
+        id: "agents",
+        label: "Agents & worktrees",
+        description: "Choose defaults for launching agents and isolating their Git work.",
+        render: () => <AgentsSection />,
+      },
+      {
+        id: "terminal",
+        label: "Terminal",
+        description: "Choose how typed characters show on slow connections.",
+        render: () => <TerminalSection />,
+      },
+      {
+        id: "triggers",
+        label: "Triggers",
+        description: "Choose which sources can start routines.",
+        render: () => <TriggersSection />,
+      },
+      {
+        id: "machines",
+        label: "Machines",
+        description: "Connect to PI Lab servers on other computers over SSH.",
+        render: () => <MachinesSection />,
+      },
+    ],
   },
   {
-    id: "dictation",
-    label: "Dictation",
-    description: "Install local speech models and choose what happens with dictated text.",
-    render: () => <DictationSection />,
+    label: "Research",
+    sections: [
+      {
+        id: "library",
+        label: "Library",
+        description: "Connect Zotero or a local PDF folder as the research library.",
+        render: () => <LibrarySection />,
+      },
+      {
+        id: "experiments",
+        label: "Remote experiments",
+        description: "Configure the “Fetch remote experiments” button.",
+        render: () => <ExperimentsSection />,
+      },
+    ],
   },
   {
-    id: "document-tools",
-    label: "Document tools",
-    description: "Find or install Quarto and MyST for the Render button.",
-    render: () => <DocumentToolsSection />,
-  },
-  {
-    id: "notes",
-    label: "Notes",
-    description: "Choose the default notes folder for Notes mode.",
-    render: () => <NotesSection />,
-  },
-  {
-    id: "tasks",
-    label: "Tasks",
-    description:
-      "Choose where tasks open, the attachments folder, the priority format, and whether deleting a task with sub-tasks asks first.",
-    render: () => <TasksSection />,
-  },
-  {
-    id: "review",
-    label: "Review",
-    description:
-      "Choose who approves agent work on a task before the task is done, and what a review shows by default.",
-    render: () => <ReviewSection />,
-  },
-  {
-    id: "quick-editor",
-    label: "Quick Editor",
-    description: "Choose how files open in Quick Editor.",
-    render: () => <QuickEditorSection />,
-  },
-  {
-    id: "agents",
-    label: "Agents & worktrees",
-    description: "Choose defaults for launching agents and isolating their Git work.",
-    render: () => <AgentsSection />,
-  },
-  {
-    id: "terminal",
-    label: "Terminal",
-    description: "Choose how typed characters show on slow connections.",
-    render: () => <TerminalSection />,
-  },
-  {
-    id: "triggers",
-    label: "Triggers",
-    description: "Choose which sources can start routines.",
-    render: () => <TriggersSection />,
-  },
-  {
-    id: "notifications",
-    label: "Notifications",
-    description: "Choose native banners and sounds for agent and routine events.",
-    render: () => <NotificationsSection />,
-  },
-  {
-    id: "caffeine",
-    label: "Caffeine",
-    description: "Prevent the computer from sleeping.",
-    render: () => <CaffeineSection />,
-  },
-  {
-    id: "project-template",
-    label: "Project template",
-    description: "Edit the starter files copied into newly created projects.",
-    render: () => <ProjectTemplateSection />,
-  },
-  {
-    id: "library",
-    label: "Library",
-    description: "Connect Zotero or a local PDF folder as the research library.",
-    render: () => <LibrarySection />,
-  },
-  {
-    id: "dashboard",
-    label: "Dashboard",
-    description: "Choose the buttons shown on the Projects Dashboard cards.",
-    render: () => <DashboardSection />,
-  },
-  {
-    id: "project-view",
-    label: "Project view",
-    description: "Choose which file and Git panels appear in project workspaces.",
-    render: () => <ProjectViewSection />,
-  },
-  {
-    id: "machines",
-    label: "Machines",
-    description: "Connect to PI Lab servers on other computers over SSH.",
-    render: () => <MachinesSection />,
-  },
-  {
-    id: "sections",
-    label: "Sections",
-    description: "Enable or hide optional app sections in the sidebar.",
-    render: () => <SectionsSection />,
-  },
-  {
-    id: "experiments",
-    label: "Remote experiments",
-    description: "Configure the “Fetch remote experiments” button.",
-    render: () => <ExperimentsSection />,
-  },
-  {
-    id: "shortcuts",
-    label: "Shortcuts",
-    description: "Review and rebind app-wide keyboard shortcuts.",
-    render: () => <ShortcutsSection />,
-  },
-  {
-    id: "experimental",
-    label: "Experimental",
-    description: "Enable unfinished preview features that may change or break.",
-    render: () => <ExperimentalSection />,
+    label: "Advanced",
+    sections: [
+      {
+        id: "experimental",
+        label: "Experimental",
+        description: "Enable unfinished preview features that may change or break.",
+        render: () => <ExperimentalSection />,
+      },
+    ],
   },
 ] as const
+
+type SettingsSection = (typeof SETTINGS_GROUPS)[number]["sections"][number]
+
+const SECTIONS = SETTINGS_GROUPS.flatMap<SettingsSection>(({ sections }) => [...sections])
+const DEFAULT_SECTION = SETTINGS_GROUPS[0].sections[0]
 
 export function SettingsView() {
   const t = useTranslate()
   const navigate = useNavigate()
   const search = useSearch({ strict: false }) as SettingsSearch
-  const [activeId, setActiveId] = useState<SettingsSectionId>(search.section ?? SECTIONS[0].id)
+  const [activeId, setActiveId] = useState<SettingsSectionId>(search.section ?? DEFAULT_SECTION.id)
   const [returnError, setReturnError] = useState<string | null>(null)
-  const [showFeatureHelp, setShowFeatureHelp] = useSidebarFeatureHelp()
-  const active = SECTIONS.find((section) => section.id === activeId) ?? SECTIONS[0]
+  const [query, setQuery] = useState("")
+  const active = SECTIONS.find((section) => section.id === activeId) ?? DEFAULT_SECTION
+  const words = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean)
+  const visibleGroups = SETTINGS_GROUPS.map(({ label, sections }) => ({
+    label,
+    sections: sections.filter((section) => {
+      const terms = [label, section.label, section.description]
+      const searchable = [...terms, ...terms.map(t)].join(" ").toLocaleLowerCase()
+      return words.every((word) => searchable.includes(word))
+    }),
+  })).filter(({ sections }) => sections.length > 0)
 
   useEffect(() => {
     if (search.section) setActiveId(search.section)
@@ -288,41 +332,69 @@ export function SettingsView() {
       <div className="flex min-h-0 flex-1">
         <nav
           aria-label={t("Settings sections")}
-          className="flex w-48 shrink-0 flex-col gap-0.5 border-border border-e bg-sidebar p-2"
+          className="flex w-52 shrink-0 flex-col border-border border-e bg-sidebar"
         >
-          {SECTIONS.map((section) => (
-            <button
-              key={section.id}
-              type="button"
-              data-testid={`settings-nav-${section.id}`}
-              data-active={section.id === active.id}
-              data-feature-label={t(section.label)}
-              data-feature-help={t(section.description)}
-              onClick={() => {
-                setActiveId(section.id)
-                void navigate({
-                  to: "/settings",
-                  search: { section: section.id, returnTarget: search.returnTarget },
-                })
-              }}
-              className={cn(
-                "rounded-md px-2 py-1.5 text-start text-sm transition-colors",
-                section.id === active.id
-                  ? "bg-selected font-medium text-selected-accent-foreground"
-                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-              )}
-            >
-              {t(section.label)}
-            </button>
-          ))}
-          {showFeatureHelp ? (
-            <div className="mt-auto border-sidebar-border border-t pt-3">
-              <FeatureHelpPanel onHide={() => setShowFeatureHelp(false)} />
-            </div>
-          ) : null}
+          <div className="relative m-2 shrink-0">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute inset-s-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              aria-label={t("Search settings")}
+              placeholder={t("Search settings")}
+              className="h-8 ps-8 text-sm"
+              value={query}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+            />
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+            {visibleGroups.length === 0 ? (
+              <p role="status" className="px-2 py-1.5 text-muted-foreground text-sm">
+                {t("No matching settings")}
+              </p>
+            ) : null}
+            {visibleGroups.map(({ label, sections }) => (
+              // biome-ignore lint/a11y/useSemanticElements: These groups contain navigation buttons, not form controls.
+              <div
+                key={label}
+                role="group"
+                aria-label={t(label)}
+                className="flex flex-col gap-0.5 border-sidebar-border pb-2 [&+&]:border-t [&+&]:pt-2"
+              >
+                <p aria-hidden className="px-2 py-1 font-medium text-muted-foreground text-xs">
+                  {t(label)}
+                </p>
+                {sections.map((section) => (
+                  <button
+                    key={section.id}
+                    type="button"
+                    data-testid={`settings-nav-${section.id}`}
+                    data-active={section.id === active.id}
+                    aria-current={section.id === active.id ? "page" : undefined}
+                    onClick={() => {
+                      setActiveId(section.id)
+                      void navigate({
+                        to: "/settings",
+                        search: { section: section.id, returnTarget: search.returnTarget },
+                      })
+                    }}
+                    className={cn(
+                      "rounded-md px-2 py-1.5 text-start text-sm transition-colors",
+                      section.id === active.id
+                        ? "bg-selected font-medium text-selected-accent-foreground"
+                        : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                    )}
+                  >
+                    {t(section.label)}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
         </nav>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-6">{active.render()}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">{active.render(search)}</div>
       </div>
     </div>
   )

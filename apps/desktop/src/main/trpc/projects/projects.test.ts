@@ -9,6 +9,7 @@ import {
   readFile,
   readlink,
   realpath,
+  rename,
   stat,
   symlink,
   writeFile,
@@ -293,6 +294,31 @@ describe("projects.open", () => {
 })
 
 describe("project Markdown selections", () => {
+  test("discovers the main document by priority and creates from its project template", async () => {
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    const workspace = await h.caller.workspaces.ensureMain({ projectId: project.id })
+    const input = { workspaceId: workspace.id }
+    await rename(join(h.repoDir, "README.md"), join(h.repoDir, "notes.md"))
+    expect(await h.caller.projects.getMainDocument(input)).toBeNull()
+
+    const template = Buffer.from("# Custom research\r\n")
+    await mkdir(join(h.dataDir, "template"), { recursive: true })
+    await writeFile(join(h.dataDir, "template", "RESEARCH.md"), template)
+    await h.caller.projects.createMainDocument({ ...input, filename: "RESEARCH.md" })
+    expect(await readFile(join(h.repoDir, "RESEARCH.md"))).toEqual(template)
+
+    await writeFile(join(h.repoDir, "pRoJeCt.MD"), "# Project\n")
+    await writeFile(join(h.repoDir, "README.md"), "# Readme\n")
+    expect(await h.caller.projects.getMainDocument(input)).toBe("RESEARCH.md")
+    await rename(join(h.repoDir, "RESEARCH.md"), join(h.repoDir, "research-notes.md"))
+    expect(await h.caller.projects.getMainDocument(input)).toBe("pRoJeCt.MD")
+    await h.caller.projects.setDocumentPath({ id: project.id, kind: "main", relPath: "README.md" })
+    expect(await h.caller.projects.getMainDocument(input)).toBe("README.md")
+    await expect(
+      h.caller.projects.createMainDocument({ ...input, filename: "PROJECT.md" }),
+    ).rejects.toMatchObject({ code: "CONFLICT" })
+  })
+
   test("creates an empty TODO.md when no custom template exists", async () => {
     const project = await h.caller.projects.open({ path: h.repoDir })
     const result = await h.caller.projects.createTaskFile({ id: project.id })
@@ -313,6 +339,19 @@ describe("project Markdown selections", () => {
       code: "CONFLICT",
     })
     expect(await readFile(join(h.repoDir, "TODO.md"), "utf8")).toBe("# Custom template\n")
+  })
+
+  test("does not create TODO.md beside an existing plural TODO file", async () => {
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    await writeFile(join(h.repoDir, "ToDoS.Md"), "# Existing tasks\n")
+
+    await expect(h.caller.projects.createTaskFile({ id: project.id })).rejects.toMatchObject({
+      code: "CONFLICT",
+    })
+    await expect(readFile(join(h.repoDir, "TODO.md"), "utf8")).rejects.toMatchObject({
+      code: "ENOENT",
+    })
+    expect(await readFile(join(h.repoDir, "ToDoS.Md"), "utf8")).toBe("# Existing tasks\n")
   })
 
   test("remembers one clear root TODO file when a project is opened", async () => {

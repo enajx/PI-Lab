@@ -719,6 +719,31 @@ describe("science.analysis.listFiles", () => {
     expect(stored?.metadata).toEqual({ venue: "NeurIPS" })
   })
 
+  test("guesses a single conventional directory and ignores files and links", async () => {
+    await writeRepoFile("Outputs/exp-a/log.txt", "x\n")
+    await writeRepoFile("experiments", "not a directory")
+    await symlink(join(h.repoDir, ".."), join(h.repoDir, "runs"))
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    const listing = await h.caller.science.analysis.listFiles({
+      projectId: project.id,
+      defaultResultsFolder: "results",
+    })
+    expect(listing.exists).toBe(true)
+    expect(listing.resultsFolder).toBe("Outputs")
+    expect(listing.overridden).toBe(false)
+    expect(listing.groups.flatMap((g) => g.files.map((f) => f.relPath))).toEqual([
+      "Outputs/exp-a/log.txt",
+    ])
+
+    await writeRepoFile("artifacts/exp-a/log.txt", "y\n")
+    const ambiguous = await h.caller.science.analysis.listFiles({
+      projectId: project.id,
+      defaultResultsFolder: "results",
+    })
+    expect(ambiguous.exists).toBe(false)
+    expect(ambiguous.total).toBe(0)
+  })
+
   test("a missing results folder is reported as missing, not as an empty list", async () => {
     await writeRepoFile("data/metrics.csv", "a\n1\n")
     const project = await h.caller.projects.open({ path: h.repoDir })

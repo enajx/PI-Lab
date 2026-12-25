@@ -63,6 +63,7 @@ describe("ProjectAgentsBox (mocked server)", () => {
       {},
     )
     const rows = await screen.findAllByTestId("project-agent-row")
+    expect(screen.queryByText("Project Agents")).toBeNull()
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringMatching(/Claude Code.*working.*now/),
       expect.stringMatching(/Codex.*waiting for input.*2h ago/),
@@ -98,6 +99,7 @@ describe("ProjectAgentsBox (mocked server)", () => {
       {},
     )
     const rows = await screen.findAllByTestId("project-agent-row")
+    expect(screen.queryByText("Project Agents")).toBeNull()
     expect(rows.map((row) => row.getAttribute("data-origin"))).toEqual([
       "analysis",
       "tasks",

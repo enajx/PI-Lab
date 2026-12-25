@@ -32,7 +32,7 @@ const projectNotificationOnlySearchSchema = z.union([
     notificationId: z.string().min(1),
     notificationKind: z.literal("agent"),
     notificationSessionId: z.string().min(1),
-    notificationWorkspaceId: z.string().min(1),
+    notificationWorkspaceId: z.string().min(1).optional(),
     notificationAgentId: z.string().min(1),
     notificationLabel: z.string().min(1).optional(),
   }),

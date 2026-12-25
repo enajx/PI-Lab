@@ -29,6 +29,7 @@ import {
   continueSaved,
   continueWith,
   deleteSaved,
+  forkSession,
   handoffPreview,
   pastSessions,
   saved,
@@ -136,6 +137,20 @@ export const chatRouter = router({
     .mutation(({ ctx, input }) =>
       launches.run(`chat.continueWith:${input.chatId}`, input.launchId, () =>
         withChat(ctx, input.chatId, () => continueWith(ctx, input)),
+      ),
+    ),
+  forkSession: publicProcedure
+    .input(
+      z.object({
+        chatId: z.string().min(1),
+        sessionId: z.string().min(1),
+        launchId: launchIdSchema,
+      }),
+    )
+    .output(startSessionResultSchema)
+    .mutation(({ ctx, input }) =>
+      launches.run(`chat.forkSession:${input.sessionId}`, input.launchId, () =>
+        withChat(ctx, input.chatId, () => forkSession(ctx, input)),
       ),
     ),
   sessionHistory: publicProcedure
