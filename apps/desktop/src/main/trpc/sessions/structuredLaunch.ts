@@ -37,8 +37,8 @@ export async function structuredLaunch(
 
 /** Advertise the supported launch controls from the server that will run the agent. */
 export const structuredModes: Partial<Record<string, string[]>> = {
-  codex: ["default"],
-  "claude-code": ["default", "acceptEdits", "plan"],
+  codex: ["default", "workspace-write", "approve-for-me", "read-only"],
+  "claude-code": ["default", "acceptEdits", "auto", "manual", "plan"],
   gemini: ["default", "accept-edits", "auto", "plan"],
 }
 
@@ -60,7 +60,14 @@ export function structuredControls(agentId: string, choices: LaunchOptions): Con
     return {
       model,
       mode: mode === "plan" ? "plan" : "default",
-      permission: mode === "full" ? "bypassPermissions" : mode === "plan" ? undefined : mode,
+      permission:
+        mode === "full"
+          ? "bypassPermissions"
+          : mode === "plan"
+            ? undefined
+            : mode === "manual"
+              ? "default"
+              : mode,
     }
   return { model, permission: sandbox ?? mode }
 }

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom"
 import { ProjectMarkdownChoice } from "../../../components/ProjectMarkdownChoice"
 import { translateKnownError } from "../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../i18n/language"
+import { WindowNotice } from "../../../notifications/WindowNotice"
 import { useTRPC } from "../../../trpc/react"
 import { ProjectDiff } from "./ProjectDiff"
 
@@ -70,8 +71,9 @@ export function ProjectSetupWizard({
   })
   const apply = useMutation(trpc.projects.applyPlan.mutationOptions())
   const discard = useMutation(trpc.projects.discardPlan.mutationOptions())
-  const error =
-    pendingPlans.error ?? planDefaults.error ?? start.error ?? apply.error ?? discard.error
+  const draftError = pendingPlans.data?.find((draft) => draft.draftId === draftId)?.error
+  const latest = [start, apply, discard].sort((a, b) => b.submittedAt - a.submittedAt)[0]
+  const error = latest?.error ?? pendingPlans.error ?? planDefaults.error
 
   useEffect(() => {
     const pending = pendingPlans.data?.find((draft) => !draftId || draft.draftId === draftId)
@@ -325,10 +327,12 @@ export function ProjectSetupWizard({
         {step === "running" && !sessionId ? (
           <>
             <h2 className="font-semibold text-lg">{t("Reviewing proposal…")}</h2>
-            {pendingPlans.data?.find((draft) => draft.draftId === draftId)?.error ? (
-              <p role="alert">
-                {pendingPlans.data.find((draft) => draft.draftId === draftId)?.error}
-              </p>
+            {draftError && draftError !== review.error?.message ? (
+              <WindowNotice
+                role="alert"
+                testId="project-plan-error"
+                message={translateKnownError(language, draftError)}
+              />
             ) : null}
             {review.isError ? (
               <button type="button" onClick={() => void leave().catch(() => undefined)}>
@@ -388,14 +392,20 @@ export function ProjectSetupWizard({
           </>
         ) : null}
         {review.isError ? (
-          <p role="alert" className="text-destructive text-sm">
-            {translateKnownError(language, review.error.message)}
-          </p>
+          <WindowNotice
+            role="alert"
+            testId="project-review-error"
+            message={translateKnownError(language, review.error.message)}
+            key={review.errorUpdatedAt}
+          />
         ) : null}
         {error ? (
-          <p role="alert" className="text-destructive text-sm">
-            {translateKnownError(language, error.message)}
-          </p>
+          <WindowNotice
+            role="alert"
+            testId="project-setup-error"
+            message={translateKnownError(language, error.message)}
+            key={latest?.error ? latest.submittedAt : undefined}
+          />
         ) : null}
       </div>
     </div>,

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { translateKnownError } from "../../../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 import { DocPanel } from "../DocPanel"
 
@@ -24,9 +25,11 @@ export function ResearchPanel({ workspaceId }: { workspaceId: string }) {
     return <p className="px-4 py-3 text-muted-foreground text-sm">{t("Loading main readme…")}</p>
   if (document.isError)
     return (
-      <p role="alert" className="px-4 py-3 text-destructive text-sm">
-        {translateKnownError(language, document.error.message)}
-      </p>
+      <WindowNotice
+        role="alert"
+        testId="panel-research-path-error"
+        message={translateKnownError(language, document.error.message)}
+      />
     )
   const relPath = document.data
   if (!relPath) return null

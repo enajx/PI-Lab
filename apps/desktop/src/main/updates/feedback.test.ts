@@ -31,6 +31,7 @@ test("manual checks show unavailable builds and network errors instead of silent
   await feedback.checkForUpdates()
   expect(feedback.updateSnapshot()).toMatchObject({
     checking: false,
+    isError: true,
     message: "Could not check for updates: offline",
   })
 })

@@ -12,6 +12,8 @@ export interface HarnessSetupStatus {
   label: string
   executable: string
   configured?: boolean
+  /** Whether the CLI has a shell credential or routing variable. No values are sent. */
+  shellConfigured?: boolean
   desktopApp?: string
   state: SetupConnectionState
   method?: string

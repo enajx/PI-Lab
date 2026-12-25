@@ -3,7 +3,7 @@ import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
 import { cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { ListTodo, NotebookPen, ScrollText, Telescope, X } from "lucide-react"
+import { ListTodo, NotebookPen, ScrollText, Telescope } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useSelectedChat } from "../../../Chat/ChatSearch"
 import { EdgeResizeHandle } from "../../../components/EdgeResizeHandle"
@@ -19,6 +19,7 @@ import type { RetainedBuffers } from "../../../Editor/hooks/useEditorBuffers/use
 import { translateKnownError } from "../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../i18n/language"
 import type { ProjectNotificationSearch } from "../../../notifications/activation"
+import { WindowNotice } from "../../../notifications/WindowNotice"
 import {
   PROJECT_PANEL_LABELS,
   RIGHT_SIDEBAR_MAX_WIDTH,
@@ -433,11 +434,12 @@ export function ProjectWorkspace({
 
   if (projectQuery.isError) {
     return (
-      <div className="p-8">
-        <p data-testid="project-error" className="cursor-text select-text text-destructive text-sm">
-          {translateKnownError(language, projectQuery.error.message)}
-        </p>
-      </div>
+      <WindowNotice
+        role="alert"
+        testId="project-error"
+        persistent
+        message={translateKnownError(language, projectQuery.error.message)}
+      />
     )
   }
 
@@ -447,9 +449,11 @@ export function ProjectWorkspace({
     <div data-testid="project-view" className="flex h-full flex-col gap-3 p-4">
       {autoResearchLink.dialog}
       {touchProject.isError ? (
-        <p role="alert" className="text-sm text-muted-foreground">
-          {t("Could not record this project's recent activity:")} {touchProject.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="project-activity-error"
+          message={`${t("Could not record this project's recent activity:")} ${touchProject.error.message}`}
+        />
       ) : null}
       <header
         data-testid="project-view-header"
@@ -613,71 +617,64 @@ export function ProjectWorkspace({
       </header>
 
       {capabilitiesQuery.isError ? (
-        <section
-          data-testid="project-git-capability-error"
+        <WindowNotice
           role="alert"
-          className="shrink-0 rounded-md border border-destructive/35 bg-destructive/8 px-3 py-2 text-destructive text-xs"
-        >
-          {t("Could not check Git availability: ")}
-          {translateKnownError(language, capabilitiesQuery.error.message)}
-        </section>
+          testId="project-git-capability-error"
+          message={gitDisabledReason}
+        />
       ) : null}
 
       {capabilitiesQuery.data?.git === false && !nonGitNoticeDismissed ? (
-        <section
-          data-testid="non-git-project-notice"
-          style={{ marginRight: rightSidebarCollapsed ? 0 : rightSidebarWidth + 12 }}
-          className="flex shrink-0 items-center gap-2 rounded-md border border-brand/35 bg-brand/8 px-3 py-1.5 text-xs"
-        >
-          <p className="min-w-0 flex-1 truncate cursor-text select-text text-muted-foreground">
-            <span className="font-medium text-foreground">
-              {t("This project is not git tracked.")}
-            </span>{" "}
-            {t("Initialize Git for worktrees and concurrent agents.")}
-          </p>
-          <button
-            type="button"
-            onClick={() => initializeGit.mutate({ id: projectId })}
-            disabled={initializeGit.isPending}
-            className="shrink-0 rounded-md border border-border bg-background px-2 py-1 font-medium text-foreground disabled:opacity-60"
-          >
-            {initializeGit.isPending ? t("Initializing…") : t("Initialize Git")}
-          </button>
-          {initializeGit.error ? (
-            <span role="alert" className="text-destructive">
-              {translateKnownError(language, initializeGit.error.message)}
-            </span>
-          ) : null}
-          <button
-            type="button"
-            aria-label={t("Dismiss Git notice")}
-            title={t("Dismiss Git notice")}
-            onClick={() => setNonGitNoticeDismissed(true)}
-            className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-brand/15 hover:text-foreground"
-          >
-            <X className="size-3.5" aria-hidden />
-          </button>
-        </section>
+        <WindowNotice
+          key={projectId}
+          role="status"
+          testId="non-git-project-notice"
+          message={`${t("This project is not git tracked.")} ${t("Initialize Git for worktrees and concurrent agents.")}`}
+          dismissLabel={t("Dismiss Git notice")}
+          onDismiss={(reason) => {
+            if (reason === "manual") setNonGitNoticeDismissed(true)
+          }}
+          action={
+            <button
+              type="button"
+              onClick={() => initializeGit.mutate({ id: projectId })}
+              disabled={initializeGit.isPending}
+              className="rounded-md border border-brand/35 bg-brand/8 px-2 py-1 font-medium text-foreground hover:bg-brand/15 disabled:opacity-60"
+            >
+              {initializeGit.isPending ? t("Initializing…") : t("Initialize Git")}
+            </button>
+          }
+        />
       ) : null}
-
+      {initializeGit.error ? (
+        <WindowNotice
+          role="alert"
+          testId="initialize-git-error"
+          message={translateKnownError(language, initializeGit.error.message)}
+        />
+      ) : null}
       {launchError ? (
-        <p
-          data-testid="project-launch-error"
-          className="shrink-0 cursor-text select-text rounded-md border border-border bg-destructive/10 px-4 py-2 text-destructive text-xs"
-        >
-          {launchError}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="project-launch-error"
+          message={launchError}
+          onDismiss={() => setShortcutError(null)}
+        />
       ) : null}
-
       {saveAsError ? (
-        <p role="alert" className="text-destructive text-sm">
-          {saveAsError}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="project-save-as-error"
+          message={saveAsError}
+          onDismiss={() => setSaveAsError(null)}
+        />
       ) : null}
       {setMainFile.error ? (
-        <p role="alert" className="text-destructive text-sm">
-          {setMainFile.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="project-main-file-error"
+          message={setMainFile.error.message}
+        />
       ) : null}
       {workspaceId ? (
         <div className="flex min-h-0 flex-1 gap-3">
@@ -782,9 +779,12 @@ export function ProjectWorkspace({
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center text-muted-foreground text-sm">
           {ensureMain.isError ? (
-            <span data-testid="project-error" className="cursor-text select-text text-destructive">
-              {translateKnownError(language, ensureMain.error.message)}
-            </span>
+            <WindowNotice
+              role="alert"
+              testId="project-error"
+              persistent
+              message={translateKnownError(language, ensureMain.error.message)}
+            />
           ) : (
             t("Opening project…")
           )}

@@ -12,6 +12,7 @@ import {
 } from "react"
 import { translateKnownError } from "../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../i18n/language"
+import { WindowNotice } from "../../../notifications/WindowNotice"
 import { useDisplayPath } from "../../../trpc/displayPath"
 import { useTRPC } from "../../../trpc/react"
 
@@ -183,10 +184,13 @@ export function NewFileControllerProvider({ children }: { children: ReactNode })
               </>
             )}
 
-            {error ? (
-              <p role="alert" className="cursor-text select-text text-destructive text-xs">
-                {translateKnownError(language, error.message)}
-              </p>
+            {error && !pending ? (
+              <WindowNotice
+                role="alert"
+                testId="new-file-error"
+                message={translateKnownError(language, error.message)}
+                key={Math.max(ensureMain.submittedAt, createFile.submittedAt)}
+              />
             ) : null}
 
             <div className="flex justify-end gap-2">

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { applyReset, approveReset } from "../main/db/resetApp"
 import { createSecretStore, KEYCHAIN_SERVICE, type KeychainPort, macKeychain } from "./secrets"
 
 /** FAKE in-memory keychain: proves the store logic only, not the real macOS Keychain. */
@@ -23,6 +24,18 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
 describe("secret store", () => {
+  it("reset starts with default key protection and preserves the archived key (fake keychain)", () => {
+    const keychain = fakeKeychain()
+    const open = () => createSecretStore({ dataDir: dir, keychain, hasSavedValues: () => false })
+    open().setProtection("keychain")
+    const previous = new Map(keychain.items)
+    applyReset(dir, dir, [approveReset(dir, dir)], () => {})
+    expect(open().protection()).toBe("file")
+    open().setProtection("keychain")
+    expect(keychain.items.size).toBe(2)
+    for (const [name, value] of previous) expect(keychain.items.get(name)).toBe(value)
+  })
+
   it("round trips and writes a 0600 key file", () => {
     const store = createSecretStore({
       dataDir: dir,

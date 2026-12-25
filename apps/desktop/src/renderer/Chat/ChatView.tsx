@@ -1,14 +1,15 @@
 import { cn } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { ChevronDown, ChevronRight } from "lucide-react"
-import { type KeyboardEvent, useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { ChatItem, ChatPrompt, ChatView as ChatViewModel } from "../../shared/clientApi"
-import { useTextareaDictation } from "../dictation/useTextareaDictation"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { Markdown } from "../routes/_shell/projects/components/RightSidebar/components/Markdown"
 import type { PiLabTrpcClient } from "../trpc/client"
 import { startOnce } from "../trpc/launch"
 import { useTRPC } from "../trpc/react"
+import { ChatDraft } from "./ChatDraft"
 import type { ChatMatch } from "./ChatSearch"
 import { buttonAction, type PromptButton, promptButtons, workDuration } from "./promptButtons"
 
@@ -397,36 +398,21 @@ function ChatInput({
     setSending(false)
     if (sent) setText("")
   }
-  const dictation = useTextareaDictation(setText, !disabled && !sending)
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return
-    event.preventDefault()
-    void submit()
-  }
   return (
-    <div className="border-border border-t px-4 py-2">
-      <div className="mx-auto flex max-w-3xl flex-col gap-1">
-        <textarea
-          ref={dictation}
-          data-testid="chat-input"
-          value={text}
-          disabled={disabled}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={onKeyDown}
-          rows={2}
-          placeholder={t("Message the agent (Enter sends, Shift+Enter adds a line)")}
-          className="w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-foreground text-sm outline-none focus:border-foreground/40"
-        />
-        <div className="flex items-center justify-between gap-2 text-muted-foreground text-xs">
-          <span data-testid="chat-state">{state ? t(STATE_LABELS[state]) : ""}</span>
-          {sending ? <span>{t("Sending…")}</span> : null}
-        </div>
-        {error ? (
-          <p data-testid="chat-error" className="text-destructive text-xs">
-            {error}
-          </p>
-        ) : null}
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-1 px-4 py-2">
+      <ChatDraft
+        text={text}
+        setText={setText}
+        disabled={disabled}
+        busy={sending}
+        queue={false}
+        onSubmit={submit}
+      />
+      <div className="flex items-center justify-between gap-2 text-muted-foreground text-xs">
+        <span data-testid="chat-state">{state ? t(STATE_LABELS[state]) : ""}</span>
+        {sending ? <span>{t("Sending…")}</span> : null}
       </div>
+      {error ? <WindowNotice role="alert" testId="chat-error" message={error} /> : null}
     </div>
   )
 }

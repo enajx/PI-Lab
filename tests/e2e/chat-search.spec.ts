@@ -68,7 +68,6 @@ test("Search chats opens the matching message in a saved chat and forgets a dele
 }, info) => {
   const page = await oldConversation(profile)
   await page.getByTestId("project-item").click()
-  await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-past-sessions").click()
   const input = page.getByTestId("chat-search-input")
   await expect(input).toBeVisible()
@@ -166,7 +165,6 @@ test("Search chats returns the saved replies from both agy and OpenCode", async 
   } finally {
     close()
   }
-  await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-past-sessions").click()
   const input = page.getByTestId("chat-search-input")
   await expect(input).toBeVisible()

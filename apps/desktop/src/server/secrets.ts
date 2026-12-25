@@ -87,8 +87,11 @@ export function createSecretStore(options: {
 }): SecretStore {
   const { dataDir, keychain, hasSavedValues } = options
   const keyPath = join(dataDir, KEY_FILE)
-  // The account depends on the data dir, so channels with separate data dirs do not collide.
-  const account = createHash("sha256").update(dataDir).digest("hex").slice(0, 32)
+  // A reset starts with file protection while preserving the previous profile's
+  // Keychain entry. Older installations retain their directory-based account.
+  const profile = join(dataDir, "secrets.profile")
+  const identity = existsSync(profile) ? `${dataDir}\0${readFileSync(profile, "utf8")}` : dataDir
+  const account = createHash("sha256").update(identity).digest("hex").slice(0, 32)
   let cached: Buffer | null = null
 
   function readKeyFile(): Buffer {

@@ -33,27 +33,26 @@ const defaults = {
   behindPolicy: "auto",
   localServer: "always",
   defaultMachine: null,
-  multiMachine: false,
+  multiMachine: true,
 } as const
 
-test("no machines.json means no machines, machines behind this app are updated automatically, the local server always runs, this Mac is the default machine and multi-machine is off", () => {
+test("no machines.json uses the device defaults with remote machine support on", () => {
   expect(readMachineFile(profileDir)).toEqual({ machines: [], ...defaults })
 })
 
-test("a machines.json from before the behind policy reads with the defaults, multi-machine on as a machine is added", () => {
+test("a machines.json from before the behind policy reads with the defaults", () => {
   writeFileSync(join(profileDir, MACHINES_FILE), JSON.stringify([machine]), { mode: 0o600 })
   expect(readMachineFile(profileDir)).toEqual({
     machines: [machine],
     ...defaults,
-    multiMachine: true,
   })
 })
 
-test("a machines.json from before the multi-machine toggle reads it on only when a machine is added", () => {
+test("remote machine support defaults to on for old files and stays on with an added machine", () => {
   const path = join(profileDir, MACHINES_FILE)
   const old = { behindPolicy: "auto", localServer: "always", defaultMachine: null }
   writeFileSync(path, JSON.stringify({ ...old, machines: [] }), { mode: 0o600 })
-  expect(readMachineFile(profileDir).multiMachine).toBe(false)
+  expect(readMachineFile(profileDir).multiMachine).toBe(true)
   writeFileSync(path, JSON.stringify({ ...old, machines: [machine] }), { mode: 0o600 })
   expect(readMachineFile(profileDir).multiMachine).toBe(true)
   // Off with a machine added is read as on (locked on while any machine is added).
@@ -71,7 +70,6 @@ test("a machines.json from before the local server setting reads with Always and
     ...defaults,
     machines: [machine],
     behindPolicy: "ask",
-    multiMachine: true,
   })
 })
 
@@ -94,7 +92,7 @@ test("machines are written owner-only and atomically, and read back the same", (
     machines: [],
     behindPolicy: "never",
     localServer: "while-open",
-    multiMachine: true,
+    multiMachine: false,
   }
   writeMachineFile(profileDir, next)
   expect(readMachineFile(profileDir)).toEqual(next)

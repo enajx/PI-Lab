@@ -3,6 +3,7 @@ import { RouterProvider } from "@tanstack/react-router"
 import { lazy, StrictMode, Suspense, useEffect } from "react"
 import { createRoot } from "react-dom/client"
 import { initializeInterfaceLanguage } from "./i18n/language"
+import { WindowNoticeArea } from "./notifications/WindowNotice"
 import { AppProviders } from "./providers/AppProviders"
 import { createAppRouter } from "./router"
 import { isTasksWindow } from "./routes/_shell/utils/tasksWindow"
@@ -76,9 +77,11 @@ void initializeInterfaceLanguage().then(() => {
             <RouterProvider router={router} />
           </>
         ) : (
-          <Suspense fallback={null}>
-            <ArtifactWindow />
-          </Suspense>
+          <WindowNoticeArea>
+            <Suspense fallback={null}>
+              <ArtifactWindow />
+            </Suspense>
+          </WindowNoticeArea>
         )}
       </AppProviders>
     </StrictMode>,

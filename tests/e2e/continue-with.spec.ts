@@ -73,7 +73,6 @@ async function contextFiles(profile: Profile) {
 }
 
 async function openList(page: Page) {
-  await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-past-sessions").click()
   await expect(page.getByTestId("past-sessions")).toBeVisible()
 }

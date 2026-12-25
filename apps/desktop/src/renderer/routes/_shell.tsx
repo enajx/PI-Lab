@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
 import { FolderGit2 } from "lucide-react"
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { AttentionProvider } from "../Attention/useAttentionItems"
 import { ChatCleanupNotices } from "../Chat/ChatCleanup"
 import { ChatSearchProvider } from "../Chat/ChatSearch"
 import { DictationController } from "../dictation/DictationController"
@@ -61,7 +62,11 @@ const CommandPalette = lazy(() =>
  * The window status bar is the bottom row, below both.
  */
 export const Route = createFileRoute("/_shell")({
-  component: ShellLayout,
+  component: () => (
+    <AttentionProvider>
+      <ShellLayout />
+    </AttentionProvider>
+  ),
 })
 
 function ShellLayout() {

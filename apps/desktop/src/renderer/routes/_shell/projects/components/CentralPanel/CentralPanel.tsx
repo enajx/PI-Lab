@@ -13,7 +13,6 @@ import {
   PanelLeftOpen,
   PanelRight,
   Play,
-  Plus,
   TerminalSquare,
   X,
 } from "lucide-react"
@@ -35,7 +34,7 @@ import { ShowInTasksButton } from "../../../../../Chat/ShowInTasksButton"
 import { AgentStart } from "../../../../../components/AgentStart"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
 import { ShellKeyStartNotice } from "../../../../../components/ShellKeyWarning/ShellKeyWarning"
-import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
+import { StartAgentMenu } from "../../../../../components/StartAgentMenu"
 import { CodeMirrorBuffer } from "../../../../../Editor/components/CodeMirrorBuffer"
 import { EditorSettingsMenu } from "../../../../../Editor/components/EditorSettingsMenu"
 import { EditorStatusBar } from "../../../../../Editor/components/EditorStatusBar"
@@ -49,6 +48,7 @@ import { isPythonPath } from "../../../../../Editor/utils/pythonDiagnostics"
 import { rejectedReadMessage } from "../../../../../Editor/utils/rejectedRead"
 import { useTranslate } from "../../../../../i18n/language"
 import { useMachineScope } from "../../../../../machines/machines"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   FILES_PANEL_MAX_WIDTH,
   FILES_PANEL_MIN_WIDTH,
@@ -271,8 +271,6 @@ export function CentralPanel({
   }
 
   const [quickOpen, setQuickOpen] = useState(false)
-  const [addMenuOpen, setAddMenuOpen] = useState(false)
-  const addMenuRef = useRef<HTMLDivElement | null>(null)
   const [filesWidth, setFilesWidth] = useFilesPanelWidth()
   const runDestination = settings.pythonRunDestination ?? "central"
 
@@ -282,8 +280,6 @@ export function CentralPanel({
     setQuickOpen(true)
     onFileFinderOpened()
   }, [openFileFinder, onFileFinderOpened])
-
-  usePopupDismiss(addMenuOpen, [addMenuRef], () => setAddMenuOpen(false))
 
   // The Run tab is not a controller tab, so the panel tracks when it has focus. Any
   // controller focus change (another tab selected or opened) moves focus off it.
@@ -297,6 +293,7 @@ export function CentralPanel({
   // Tab × closes a file tab, asking first when it has unsaved changes.
   const [renameSource, setRenameSource] = useState<string | null>(null)
   const closeFilePrompt = useCloseFilePrompt({ controller, onSaveUntitled })
+  const editorError = editor.error ?? closeFilePrompt.prompt?.error
   const closeSessionPrompt = useCloseSessionPrompt()
   // Closing a notebook tab stops its server and loses edits not saved in the page.
   const requestCloseNotebook = (id: string): void => {
@@ -479,6 +476,7 @@ export function CentralPanel({
     ) : staying.has(sessionId) ? (
       <OldVersionMark count={staying.size} staying />
     ) : null
+  const [agentFooter, setAgentFooter] = useState<HTMLDivElement | null>(null)
   const dockItems: DockItem[] = [
     ...sessions.map(
       (session): DockItem => ({
@@ -526,6 +524,7 @@ export function CentralPanel({
                 sessionId={session.sessionId}
                 visible={visible}
                 takesPaneSize
+                footerSlot={focusedSession === session ? agentFooter : null}
                 onContinueWith={continueWith}
                 onChat={onSessionChat}
                 onOpen={controller.openSavedChat}
@@ -564,7 +563,10 @@ export function CentralPanel({
             onPin={onPinFile ? () => onPinFile(notebook.relPath) : undefined}
           />
         ),
-        content: () => <NotebookSurface pane={notebook} workspaceId={workspaceId} />,
+        content: ({ visible }) =>
+          !visible && notebook.status === "error" ? null : (
+            <NotebookSurface pane={notebook} workspaceId={workspaceId} />
+          ),
       }),
     ),
     ...controller.historyTabs.map(
@@ -724,6 +726,11 @@ export function CentralPanel({
       <EditorStatusBar
         label={focusedLabel ?? ""}
         paperFolderItem={paperFolderItem}
+        agentFooter={
+          focusedSession?.kind === "agent" ? (
+            <div ref={setAgentFooter} className="contents" />
+          ) : null
+        }
         pdfMessage={focusedFile?.kind === "pdf" ? pdfMessages[focusedFile.relPath] : null}
         onShowInPdf={
           // The LaTeX Editor footer has no Show in PDF item (double-click still works).
@@ -906,13 +913,11 @@ export function CentralPanel({
       )}
       onBlurCapture={editor.onBlurCapture}
     >
-      {/* Below 320px wide (the Analysis and Tasks Sessions card at its narrow widths) the
-          title is hidden and the New agent, New terminal and New markdown buttons are left
-          out (Add pane has them), so the toolbar fits down to 200px. */}
+      {/* At narrow widths, keep the unique actions and hide the duplicate agent button. */}
       <div
         hidden={hideToolbar}
         className={cn(
-          "@container flex shrink-0 items-stretch border-border border-b bg-muted/30",
+          "@container/controls relative flex shrink-0 items-stretch border-border border-b bg-muted/30",
           hideToolbar && "hidden",
         )}
       >
@@ -929,68 +934,8 @@ export function CentralPanel({
         </div>
 
         {/* Pane creation, file run, and editor settings — intentionally grouped. */}
-        <div className="flex shrink-0 items-center gap-0.5 px-1">
-          <div ref={addMenuRef} className="relative">
-            <button
-              type="button"
-              data-testid="central-add-menu"
-              title={t("Add pane")}
-              aria-label={t("Add pane")}
-              data-feature-help={t("Open an agent, a terminal, or a document in a new pane.")}
-              aria-haspopup="menu"
-              aria-expanded={addMenuOpen}
-              onClick={() => setAddMenuOpen((open) => !open)}
-              className="flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <Plus className="size-4" aria-hidden />
-            </button>
-            {addMenuOpen ? (
-              <div
-                data-testid="central-add-menu-options"
-                role="menu"
-                className="absolute top-8 end-0 z-30 w-max min-w-36 rounded-md border border-border bg-popover p-1 shadow-lg"
-              >
-                <AddMenuButton
-                  testId="central-add-agent"
-                  label="Agent CLI"
-                  icon={<Bot className="size-3.5" aria-hidden />}
-                  onClick={() => {
-                    setAddMenuOpen(false)
-                    controller.openAgentChooser()
-                  }}
-                />
-                <AddMenuButton
-                  testId="central-add-terminal"
-                  label="Terminal"
-                  icon={<TerminalSquare className="size-3.5" aria-hidden />}
-                  onClick={() => {
-                    setAddMenuOpen(false)
-                    controller.openTerminal()
-                  }}
-                />
-                <AddMenuButton
-                  testId="central-add-document"
-                  label="Document"
-                  icon={<FileText className="size-3.5" aria-hidden />}
-                  onClick={() => {
-                    setAddMenuOpen(false)
-                    controller.openNewMarkdown()
-                  }}
-                />
-                {controller.showPastSessions ? (
-                  <AddMenuButton
-                    testId="central-add-past-sessions"
-                    label="Past sessions"
-                    icon={<History className="size-3.5" aria-hidden />}
-                    onClick={() => {
-                      setAddMenuOpen(false)
-                      controller.openPastSessions()
-                    }}
-                  />
-                ) : null}
-              </div>
-            ) : null}
-          </div>
+        <div className="flex shrink-0 items-center gap-0.5 px-1 @max-[260px]:gap-0 @max-[260px]:px-0 @max-[260px]:[&>button]:w-5">
+          <StartAgentMenu panel="central" onStart={controller.openAgentChooser} />
           <button
             type="button"
             data-testid="central-new-agent"
@@ -1015,7 +960,7 @@ export function CentralPanel({
             disabled={controller.pendingTerminal}
             onClick={controller.openTerminal}
             className={cn(
-              "flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground @max-[320px]:hidden",
+              "flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
               controller.pendingTerminal && "cursor-not-allowed opacity-50",
             )}
           >
@@ -1028,10 +973,22 @@ export function CentralPanel({
             aria-label={t("New markdown")}
             data-feature-help={t("Create an untitled Markdown file in the built-in editor")}
             onClick={controller.openNewMarkdown}
-            className="flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground @max-[320px]:hidden"
+            className="flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             <FileText className="size-4" aria-hidden />
           </button>
+          {controller.showPastSessions && (
+            <button
+              type="button"
+              data-testid="central-add-past-sessions"
+              title={t("Past sessions")}
+              aria-label={t("Past sessions")}
+              onClick={controller.openPastSessions}
+              className="flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <History className="size-4" aria-hidden />
+            </button>
+          )}
           {hasPythonActive ? (
             <>
               <ToolbarDivider testId="central-run-divider" />
@@ -1073,14 +1030,16 @@ export function CentralPanel({
         </div>
       </div>
 
-      {forkError || controller.launchError ? (
-        <p
+      {forkError ? (
+        <WindowNotice
           role="alert"
-          data-testid="central-error"
-          className="shrink-0 cursor-text select-text border-border border-b bg-destructive/10 px-4 py-2 text-destructive text-xs"
-        >
-          {forkError ?? controller.launchError}
-        </p>
+          testId="fork-error"
+          message={forkError}
+          onDismiss={() => setForkError(null)}
+        />
+      ) : null}
+      {controller.launchError ? (
+        <WindowNotice role="alert" testId="central-error" message={controller.launchError} />
       ) : null}
 
       {controller.launchShellKey ? (
@@ -1095,59 +1054,41 @@ export function CentralPanel({
       ) : null}
 
       {controller.launchWarning ? (
-        <p
+        <WindowNotice
           role="status"
-          data-testid="central-launch-warning"
-          className="shrink-0 cursor-text select-text border-border border-b bg-amber-500/10 px-4 py-2 text-amber-700 text-xs dark:text-amber-400"
-        >
-          {controller.launchWarning}
-        </p>
+          testId="central-launch-warning"
+          message={controller.launchWarning}
+        />
       ) : null}
-
-      {/* Editor open/save errors live at the panel level so a failed file-open is
-          visible even when the body has fallen back to the launcher (no silent
-          failures — AGENTS.md). */}
       {layoutRestoreError ? (
-        <p
-          data-testid="central-layout-error"
-          className="flex shrink-0 cursor-text select-text items-center gap-2 border-border border-b bg-destructive/10 px-4 py-2 text-destructive text-xs"
-        >
-          <span className="min-w-0 flex-1">{layoutRestoreError}</span>
-          <button
-            type="button"
-            className="shrink-0 underline"
-            onClick={() => setLayoutRestoreError(null)}
-          >
-            {t("Dismiss")}
-          </button>
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="central-layout-error"
+          message={layoutRestoreError}
+          onDismiss={() => setLayoutRestoreError(null)}
+        />
       ) : null}
-
-      {editor.error ? (
-        <p
-          data-testid="editor-error"
-          className="shrink-0 cursor-text select-text border-border border-b bg-destructive/10 px-4 py-2 text-destructive text-xs"
-        >
-          {editor.error}
-        </p>
+      {editorError ? (
+        <WindowNotice role="alert" testId="editor-error" message={editorError} />
       ) : null}
 
       {editor.rejectedRead ? (
-        <div
-          data-testid="editor-rejected-read"
-          className="shrink-0 border-border border-b px-4 py-2 text-sm"
-        >
-          <p>{rejectedReadMessage(editor.rejectedRead)}</p>
-          {onAnotherMachine ? null : (
-            <button
-              type="button"
-              className="underline"
-              onClick={() => void editor.revealRejectedRead()}
-            >
-              {t("Reveal in Finder")}
-            </button>
-          )}
-        </div>
+        <WindowNotice
+          testId="editor-rejected-read"
+          role="alert"
+          message={rejectedReadMessage(editor.rejectedRead)}
+          action={
+            onAnotherMachine ? null : (
+              <button
+                type="button"
+                className="underline"
+                onClick={() => void editor.revealRejectedRead()}
+              >
+                {t("Reveal in Finder")}
+              </button>
+            )
+          }
+        />
       ) : null}
 
       <div className="flex min-h-0 flex-1">
@@ -1257,7 +1198,6 @@ export function CentralPanel({
           agents={controller.agentOptions}
           initialAgentId={controller.preferredAgentId}
           pending={controller.pendingAgent}
-          error={controller.launchError}
           gitAvailable={gitAvailable !== false}
           onStart={controller.launchChosenAgent}
           onClose={controller.closeAgentChooser}
@@ -1274,34 +1214,14 @@ export function CentralPanel({
   )
 }
 
-function AddMenuButton({
-  testId,
-  label,
-  icon,
-  onClick,
-}: {
-  testId: string
-  label: string
-  icon: ReactNode
-  onClick: () => void
-}) {
-  const t = useTranslate()
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      data-testid={testId}
-      onClick={onClick}
-      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent"
-    >
-      {icon}
-      {t(label)}
-    </button>
-  )
-}
-
 function ToolbarDivider({ testId }: { testId: string }) {
-  return <div aria-hidden="true" data-testid={testId} className="mx-1 h-4 w-px bg-border" />
+  return (
+    <div
+      aria-hidden="true"
+      data-testid={testId}
+      className="mx-1 h-4 w-px bg-border @max-[260px]:hidden"
+    />
+  )
 }
 
 function NewAgentDialog({
@@ -1309,7 +1229,6 @@ function NewAgentDialog({
   agents,
   initialAgentId,
   pending,
-  error,
   gitAvailable,
   onStart,
   onClose,
@@ -1318,7 +1237,6 @@ function NewAgentDialog({
   agents: CentralPanelController["agentOptions"]
   initialAgentId: string
   pending: boolean
-  error: string | null
   gitAvailable: boolean
   onStart: CentralPanelController["launchChosenAgent"]
   onClose: () => void
@@ -1412,11 +1330,8 @@ function NewAgentDialog({
             </label>
           ))}
           {agents.length === 0 ? (
-            <p className="text-destructive text-xs">{t("No agent harnesses are configured.")}</p>
-          ) : null}
-          {error ? (
-            <p data-testid="new-agent-error" className="text-destructive text-xs">
-              {error}
+            <p className="text-muted-foreground text-xs">
+              {t("No agent harnesses are configured.")}
             </p>
           ) : null}
         </div>

@@ -207,3 +207,21 @@ describe("science.skills.list", () => {
     })
   })
 })
+
+test("reads the selected SKILL.md only from a single skill directory", async () => {
+  const project = await h.caller.projects.open({ path: h.repoDir })
+  await writeSkill(".codex/skills", "sample", "Project instructions")
+  await writeGlobalSkill(".codex/skills", "sample", "Global instructions")
+  const skill = {
+    projectId: project.id,
+    harness: "codex",
+    scope: "global",
+    slug: "sample",
+  } as const
+  await expect(h.caller.science.skills.definition(skill)).resolves.toBe("Global instructions")
+  for (const slug of ["..", "../sample", "other/sample", "other\\sample"]) {
+    await expect(h.caller.science.skills.definition({ ...skill, slug })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    })
+  }
+})

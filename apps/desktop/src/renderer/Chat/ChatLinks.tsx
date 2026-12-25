@@ -4,6 +4,7 @@ import { ListTodo, Microscope } from "lucide-react"
 import type { PastSession, SavedChat, SessionHistory } from "../../shared/clientApi"
 import { useTranslate } from "../i18n/language"
 import { useMachineScope } from "../machines/machines"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useShowAnalysisSection } from "../preferences/preferences"
 import { useTRPC } from "../trpc/react"
 import { RequiresCapability } from "../trpc/serverCapabilities"
@@ -70,11 +71,7 @@ function WorkLinks({ chat }: { chat: PastSession }) {
               {source === "found" && <span className="shrink-0">({t("found by PI Lab")})</span>}
             </button>
           ))}
-      {error && (
-        <span role="alert" className="text-destructive text-xs">
-          {error.message}
-        </span>
-      )}
+      {error && <WindowNotice role="alert" testId="chat-links-error" message={error.message} />}
     </>
   )
 }

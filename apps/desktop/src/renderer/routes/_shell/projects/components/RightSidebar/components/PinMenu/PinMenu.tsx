@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Check, X } from "lucide-react"
 import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 import { useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 
 /** One row of the pin menu's tab list. `label` is already translated. */
@@ -108,18 +109,18 @@ export function PinMenu({
       />
       <div className="min-h-0 overflow-y-auto">
         {ready && search.isError ? (
-          <p
+          <WindowNotice
             role="alert"
-            data-testid="pin-menu-error"
-            className="px-2 py-1 text-destructive text-xs"
-          >
-            {t("File search failed:")} {search.error.message}
-          </p>
+            testId="pin-menu-error"
+            message={`${t("File search failed:")} ${search.error.message}`}
+          />
         ) : null}
         {ready && search.data?.partial ? (
-          <p role="status" className="px-2 py-1 text-amber-500 text-xs">
-            {t("Some folders could not be searched:")} {search.data.skipped.join(", ")}
-          </p>
+          <WindowNotice
+            role="alert"
+            testId="pin-menu-partial"
+            message={`${t("Some folders could not be searched:")} ${search.data.skipped.join(", ")}`}
+          />
         ) : null}
         {ready && search.isSuccess ? (
           <ul className="pt-1">
