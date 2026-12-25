@@ -506,55 +506,32 @@ describe("PaperEditor Start draft and Update paper (mocked server)", () => {
 
   afterEach(() => window.localStorage.clear())
 
-  test("the top bar + menu lists Update paper, can remove it, and an added skill opens as a tab here", async () => {
+  test("the top bar has no shortcut menu and hides saved skill shortcuts", async () => {
+    window.localStorage.setItem(
+      "pi-lab.latexEditor.headerShortcuts",
+      JSON.stringify(["update-paper", "sync", "skill:review-notes"]),
+    )
     const slot = document.createElement("div")
     document.body.append(slot)
     const client = createFakeTrpcClient(handlers())
     renderEditor(client, "p8", null, null, slot)
     await waitFor(() => expect(tabLabels()).toEqual(["main.tex"]))
-    const add = within(slot).getByTestId("latex-shortcuts-add")
-    // The "+" leads the top bar buttons, before Update paper.
-    const update = within(slot).getByTestId("paper-update")
-    expect(add.compareDocumentPosition(update) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    fireEvent.click(add)
-    const menu = await screen.findByRole("menu", { name: "Header shortcuts" })
-    const item = within(menu).getByRole("menuitemcheckbox", { name: "Update paper" })
-    expect(item.getAttribute("aria-checked")).toBe("true")
-    fireEvent.click(item)
-    await waitFor(() => expect(within(slot).queryByTestId("paper-update")).toBeNull())
-    expect(
-      JSON.parse(window.localStorage.getItem("pi-lab.latexEditor.headerShortcuts") ?? ""),
-    ).toEqual(["sync", "research-diary"])
-
-    fireEvent.click(within(menu).getByRole("button", { name: "Skills" }))
-    fireEvent.click(await within(menu).findByRole("menuitemcheckbox", { name: "Review notes" }))
-    const skill = await within(slot).findByTestId("latex-shortcut-skill-review-notes")
-    await waitFor(() => expect(skill.hasAttribute("disabled")).toBe(false))
-    fireEvent.click(skill)
-    await waitFor(() => expect(tabLabels()).toEqual(["main.tex", "Review notes"]))
-    expect(started).toEqual([
-      { projectId: "p8", skillSlug: "review-notes", origin: "latex", launchId: expect.any(String) },
-    ])
+    expect(within(slot).queryByTestId("latex-shortcuts-add")).toBeNull()
+    expect(within(slot).queryByTestId("latex-shortcut-skill-review-notes")).toBeNull()
+    expect(within(slot).getByTestId("paper-update")).toBeTruthy()
+    expect(within(slot).getByTestId("paper-sync")).toBeTruthy()
     cleanup()
     slot.remove()
   })
 
-  test("the top bar + menu lists Update paper and Sync, checked, and Sync can be removed and added back", async () => {
+  test("the top bar keeps Update paper and Sync actions without a plus menu", async () => {
     const slot = document.createElement("div")
     document.body.append(slot)
     renderEditor(createFakeTrpcClient(handlers()), "p9", null, null, slot)
     await waitFor(() => expect(tabLabels()).toEqual(["main.tex"]))
     expect(within(slot).getByTestId("paper-sync")).toBeTruthy()
-    fireEvent.click(within(slot).getByTestId("latex-shortcuts-add"))
-    const menu = await screen.findByRole("menu", { name: "Header shortcuts" })
-    const items = within(menu).getAllByRole("menuitemcheckbox")
-    expect(items.map((item) => item.textContent)).toEqual(["Update paper", "Sync"])
-    expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual(["true", "true"])
-
-    fireEvent.click(items[1] as HTMLElement)
-    await waitFor(() => expect(within(slot).queryByTestId("paper-sync")).toBeNull())
-    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Sync" }))
-    await waitFor(() => expect(within(slot).getByTestId("paper-sync")).toBeTruthy())
+    expect(within(slot).queryByTestId("latex-shortcuts-add")).toBeNull()
+    expect(within(slot).getByTestId("paper-update")).toBeTruthy()
     cleanup()
     slot.remove()
   })
