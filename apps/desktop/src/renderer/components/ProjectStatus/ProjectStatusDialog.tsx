@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useEffect } from "react"
+import { useEffect, useId } from "react"
 import { createPortal } from "react-dom"
 import { useInterfaceLanguage, useTranslate } from "../../i18n/language"
 import {
@@ -12,6 +12,7 @@ import { Markdown } from "../../routes/_shell/projects/components/RightSidebar/c
 import { useTRPC } from "../../trpc/react"
 import { elapsedSince } from "../elapsed"
 import { ProjectWorkflowControl } from "../ProjectWorkflow"
+import { ProjectEnvironmentSummary } from "./ProjectEnvironmentSummary"
 
 /**
  * How long ago `then` was, as a localized phrase: "just now" under a minute,
@@ -107,6 +108,7 @@ export function ProjectStatusDialog({
           gitAvailable={gitAvailable}
           gitDisabledReason={gitDisabledReason}
           onClose={onClose}
+          workspaceId={null}
         />
       </div>
     </div>,
@@ -122,6 +124,7 @@ export function ProjectStatusContent({
   gitAvailable,
   gitDisabledReason,
   onClose,
+  workspaceId,
 }: {
   projectId: string
   projectName: string
@@ -129,8 +132,10 @@ export function ProjectStatusContent({
   gitAvailable: boolean
   gitDisabledReason: string
   onClose: (() => void) | null
+  workspaceId: string | null
 }) {
   const t = useTranslate()
+  const statsHeadingId = useId()
   const [language] = useInterfaceLanguage()
   const trpc = useTRPC()
   const activityState = useProjectActivityState(projectId)
@@ -188,43 +193,6 @@ export function ProjectStatusContent({
   return (
     <>
       <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-3 py-3">
-        <p data-testid="project-status-last-activity" className="text-foreground text-sm">
-          <span className="text-muted-foreground">{t("Last activity:")}</span>{" "}
-          {lastActivity > 0
-            ? formatTimeAgo(lastActivity, now, language, justNow)
-            : t("No activity yet")}
-        </p>
-        <p data-testid="project-status-experiment-runs" className="text-foreground text-sm">
-          <span className="text-muted-foreground">{t("Experiment runs:")}</span>{" "}
-          {runsQuery.isError
-            ? `${t("Could not read experiment runs:")} ${runsQuery.error.message}`
-            : !runs
-              ? t("Loading…")
-              : !runs.found
-                ? `${t("No")} ${runs.relPath}`
-                : `${runs.running} ${t("running")}, ${runs.finished} ${t("finished")}, ${runs.failed} ${t("failed")}${
-                    runs.other.length > 0
-                      ? `; ${t("other:")} ${runs.other.map((entry) => `${entry.count} ${entry.status}`).join(", ")}`
-                      : ""
-                  }`}
-        </p>
-        <p data-testid="project-status-active-agents" className="text-foreground text-sm">
-          <span className="text-muted-foreground">{t("Active agents:")}</span>{" "}
-          {liveAgents.error
-            ? `${t("Could not read agent status:")} ${liveAgents.error.message}`
-            : liveAgents.data === undefined
-              ? t("Loading…")
-              : activeAgents}
-        </p>
-        <p data-testid="project-status-open-tasks" className="text-foreground text-sm">
-          <span className="text-muted-foreground">{t("Open tasks:")}</span>{" "}
-          {tasksQuery.isError
-            ? `${t("Could not read tasks:")} ${tasksQuery.error.message}`
-            : tasksQuery.isPending
-              ? t("Loading…")
-              : openTasks}
-        </p>
-
         <section className="flex flex-col gap-2">
           <h3 className="font-medium text-foreground text-sm">{t("Project summary")}</h3>
           {statusQuery.isError ? (
@@ -259,21 +227,80 @@ export function ProjectStatusContent({
               {t("No project summary yet")}
             </p>
           )}
+          <div className="flex flex-wrap">
+            <ProjectWorkflowControl
+              projectId={projectId}
+              projectName={projectName}
+              task="summary"
+              variant="labeled"
+              testId={onClose ? "project-status-update-summary" : "panel-update-summary"}
+              label={t("Use agent to generate project summary")}
+              disabled={!gitAvailable}
+              disabledReason={gitAvailable ? undefined : gitDisabledReason}
+            />
+          </div>
         </section>
+        <section
+          aria-labelledby={statsHeadingId}
+          className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 p-2.5"
+        >
+          <h3 id={statsHeadingId} className="font-medium text-foreground text-sm">
+            {t("Stats")}
+          </h3>
+          <p
+            data-testid="project-status-last-activity"
+            className="break-words text-foreground text-xs"
+          >
+            <span className="text-muted-foreground">{t("Last activity:")}</span>{" "}
+            {lastActivity > 0
+              ? formatTimeAgo(lastActivity, now, language, justNow)
+              : t("No activity yet")}
+          </p>
+          <p
+            data-testid="project-status-experiment-runs"
+            className="break-words text-foreground text-xs"
+          >
+            <span className="text-muted-foreground">{t("Experiment runs:")}</span>{" "}
+            {runsQuery.isError
+              ? `${t("Could not read experiment runs:")} ${runsQuery.error.message}`
+              : !runs
+                ? t("Loading…")
+                : !runs.found
+                  ? `${t("No")} ${runs.relPath}`
+                  : `${runs.running} ${t("running")}, ${runs.finished} ${t("finished")}, ${runs.failed} ${t("failed")}${
+                      runs.other.length > 0
+                        ? `; ${t("other:")} ${runs.other.map((entry) => `${entry.count} ${entry.status}`).join(", ")}`
+                        : ""
+                    }`}
+          </p>
+          <p
+            data-testid="project-status-active-agents"
+            className="break-words text-foreground text-xs"
+          >
+            <span className="text-muted-foreground">{t("Active agents:")}</span>{" "}
+            {liveAgents.error
+              ? `${t("Could not read agent status:")} ${liveAgents.error.message}`
+              : liveAgents.data === undefined
+                ? t("Loading…")
+                : activeAgents}
+          </p>
+          <p
+            data-testid="project-status-open-tasks"
+            className="break-words text-foreground text-xs"
+          >
+            <span className="text-muted-foreground">{t("Open tasks:")}</span>{" "}
+            {tasksQuery.isError
+              ? `${t("Could not read tasks:")} ${tasksQuery.error.message}`
+              : tasksQuery.isPending
+                ? t("Loading…")
+                : openTasks}
+          </p>
+        </section>
+        {workspaceId && <ProjectEnvironmentSummary workspaceId={workspaceId} />}
       </div>
 
-      <div className="flex items-center justify-end gap-2 border-border border-t px-3 py-2">
-        <ProjectWorkflowControl
-          projectId={projectId}
-          projectName={projectName}
-          task="summary"
-          variant="labeled"
-          testId={onClose ? "project-status-update-summary" : "panel-update-summary"}
-          label={t("Use agent to generate project summary")}
-          disabled={!gitAvailable}
-          disabledReason={gitAvailable ? undefined : gitDisabledReason}
-        />
-        {onClose && (
+      {onClose && (
+        <div className="flex items-center justify-end border-border border-t px-3 py-2">
           <button
             type="button"
             data-testid="project-status-close"
@@ -282,8 +309,8 @@ export function ProjectStatusContent({
           >
             {t("Close")}
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </>
   )
 }

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -165,4 +165,33 @@ test("remembers the tab and left Files column per project and keeps a global dra
   await second.getByTestId("panel-tab-close-todos").click()
   await expect(second.getByTestId("panel-tab-todos")).toHaveCount(0)
   await expect(second.getByTestId("panel-tab-summary")).toHaveAttribute("aria-selected", "true")
+})
+
+test("Project Summary shows the summary, stats, and workspace environment in order", async () => {
+  const repo = join(dataDir, "summary-fixture")
+  await initRepo(repo)
+  await writeFile(join(repo, "AGENTS.md"), "# Instructions\n")
+  await symlink("AGENTS.md", join(repo, "CLAUDE.md"))
+  await mkdir(join(repo, "GEMINI.md"))
+
+  const window = await launch(repo)
+  await openProject(window, "summary-fixture")
+  const panel = window.getByTestId("panel-summary")
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText([
+    "Project summary",
+    "Stats",
+    "Environment",
+  ])
+  await expect(panel.getByTestId("project-status-no-summary")).toBeVisible()
+  const stats = panel.getByRole("region", { name: "Stats" })
+  await expect(stats.getByTestId("project-status-last-activity")).toContainText("Last activity")
+  await expect(stats.getByTestId("project-status-experiment-runs")).toHaveText(
+    "Experiment runs: No EXPERIMENTS.md",
+  )
+  await expect(stats.getByTestId("project-status-active-agents")).toHaveText("Active agents: 0")
+  await expect(stats.getByTestId("project-status-open-tasks")).toHaveText("Open tasks: 0")
+  const environment = panel.getByRole("region", { name: "Environment" })
+  await expect(environment).toContainText("This Mac")
+  await expect(environment).toContainText("AGENTS.md, CLAUDE.md")
+  await expect(environment).not.toContainText("GEMINI.md")
 })
