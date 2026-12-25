@@ -1002,10 +1002,20 @@ test("LaTeX Editor asks where to clone an Overleaf project and remembers the cho
   await execFileAsync("git", ["init", project])
   const overleafId = "0123456789abcdef01234567"
   const overleafUrl = `https://git@git.overleaf.com/${overleafId}`
+  const helper = join(root, "credential-helper")
+  const helperCalls = join(root, "credential-helper-calls")
+  await writeFile(
+    helper,
+    `#!/bin/sh
+echo "$1" >> "${helperCalls}"
+sleep 11
+`,
+    { mode: 0o700 },
+  )
   const gitConfig = join(root, "gitconfig")
   await writeFile(
     gitConfig,
-    `[user]\n\tname = PI Lab Test\n\temail = test@example.invalid\n[url "${join(root, "remote.git")}"]\n\tinsteadOf = ${overleafUrl}\n`,
+    `[user]\n\tname = PI Lab Test\n\temail = test@example.invalid\n[credential]\n\thelper = ${helper}\n[url "${join(root, "remote.git")}"]\n\tinsteadOf = ${overleafUrl}\n`,
   )
   const exclude = join(project, ".git", "info", "exclude")
   /** The entries of the project's `.git/info/exclude`, without git's comment lines. */
@@ -1020,10 +1030,9 @@ test("LaTeX Editor asks where to clone an Overleaf project and remembers the cho
     await expect(page.getByTestId("paper-setup-overleaf")).toBeVisible({ timeout: 15_000 })
   }
   /** Fill the Overleaf card and press Add (the token is asked for until one is saved). */
-  const addOverleaf = async (page: Page): Promise<void> => {
+  const addOverleaf = async (page: Page, needsToken: boolean): Promise<void> => {
     await page.getByTestId("paper-overleaf-url").fill(overleafUrl)
-    const token = page.getByTestId("paper-overleaf-token")
-    if ((await token.count()) > 0) await token.fill("olp_e2e_token")
+    if (needsToken) await page.getByTestId("paper-overleaf-token").fill("olp_e2e_token")
     await page.getByTestId("paper-overleaf-add").click()
   }
   let app: ElectronApplication | null = null
@@ -1036,9 +1045,11 @@ test("LaTeX Editor asks where to clone an Overleaf project and remembers the cho
     await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
     await openLatexEditor(page)
     await expectSetupCards(page)
+    expect(existsSync(helperCalls)).toBe(false)
 
     // 1. Inside the project is the default.
-    await addOverleaf(page)
+    await addOverleaf(page, true)
+    expect(await readFile(helperCalls, "utf8")).toBe("get\n")
     const dialog = page.getByTestId("overleaf-clone-dialog")
     await expect(dialog).toBeVisible()
     await expect(page.getByTestId("overleaf-clone-project")).toBeChecked()
@@ -1052,7 +1063,7 @@ test("LaTeX Editor asks where to clone an Overleaf project and remembers the cho
 
     // 2. Another folder, remembered: no exclude entry, as for a paper folder outside the project.
     await clearPaper(page)
-    await addOverleaf(page)
+    await addOverleaf(page, false)
     await expect(dialog).toBeVisible()
     await page.getByTestId("overleaf-clone-folder").check()
     const first = join(root, "elsewhere", "first")
@@ -1068,7 +1079,7 @@ test("LaTeX Editor asks where to clone an Overleaf project and remembers the cho
 
     // 3. Remembered: no question, the clone goes into <folder>/<Overleaf project id>.
     await clearPaper(page)
-    await addOverleaf(page)
+    await addOverleaf(page, false)
     const second = join(root, "elsewhere", overleafId)
     await expect(
       page.getByTestId("editor-status-bar").getByTestId("editor-paper-folder"),
@@ -1081,6 +1092,7 @@ test("LaTeX Editor asks where to clone an Overleaf project and remembers the cho
     await page.getByTestId("settings-nav-latex").click()
     const remembered = page.getByTestId("settings-overleaf-clone-location")
     await expect(remembered).toContainText(join(root, "elsewhere"))
+    expect(await readFile(helperCalls, "utf8")).toBe("get\n")
     await page.screenshot({ path: test.info().outputPath("latex-clone-settings.png") })
     await page.getByTestId("settings-overleaf-clone-reset").click()
     await expect(remembered).toHaveText("Ask each time")
@@ -1088,7 +1100,7 @@ test("LaTeX Editor asks where to clone an Overleaf project and remembers the cho
     await openLatexEditor(page)
     await expect(page.getByTestId("paper-editor")).toBeVisible({ timeout: 15_000 })
     await clearPaper(page)
-    await addOverleaf(page)
+    await addOverleaf(page, false)
     await expect(dialog).toBeVisible()
     await page.getByTestId("overleaf-clone-cancel").click()
     await expect(dialog).toHaveCount(0)

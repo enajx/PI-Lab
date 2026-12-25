@@ -61,7 +61,6 @@ import {
   displayRemoteUrl,
   gitHasOverleafCredential,
   isOverleafUrl,
-  OVERLEAF_TOKEN_REQUIRED,
   type OverleafAuth,
   type OverleafTokenStatus,
   overleafUrlProblem,
@@ -831,15 +830,20 @@ function tokenConfigured(db: PiLabDatabase): boolean {
   )
 }
 
-/**
- * Where the Overleaf credential comes from: a saved token wins (checked
- * without decrypting it), else a credential the user's own Git has for
- * git.overleaf.com. The secret is never part of the result.
- */
-async function tokenStatus(db: PiLabDatabase): Promise<OverleafTokenStatus> {
-  if (tokenConfigured(db)) return { configured: true, source: "saved" }
-  if (await gitHasOverleafCredential(process.env)) return { configured: true, source: "git" }
-  return { configured: false, source: null }
+/** Read the saved token status without decrypting it or starting Git. */
+function savedTokenStatus(db: PiLabDatabase): OverleafTokenStatus {
+  return tokenConfigured(db)
+    ? { configured: true, source: "saved" }
+    : { configured: false, source: null }
+}
+
+/** Check Git only when asked by an Overleaf connection form. */
+async function tokenStatus(db: PiLabDatabase, checkGit: boolean): Promise<OverleafTokenStatus> {
+  const saved = savedTokenStatus(db)
+  if (!saved.configured && checkGit && (await gitHasOverleafCredential(process.env))) {
+    return { configured: true, source: "git" }
+  }
+  return saved
 }
 
 /**
@@ -1049,12 +1053,7 @@ async function withOverleafAuth<T>(
   token: string | undefined,
   run: (options: RemoteCallOptions) => Promise<T>,
 ): Promise<T> {
-  if (token === undefined) {
-    if (!(await tokenStatus(ctx.db)).configured) {
-      throw new TRPCError({ code: "PRECONDITION_FAILED", message: OVERLEAF_TOKEN_REQUIRED })
-    }
-    return run(await remoteOptions(ctx, [url]))
-  }
+  if (token === undefined) return run(await remoteOptions(ctx, [url]))
   const result = await run({ env: remoteEnv([url], await tokenAuth(token)) })
   saveToken(ctx, token)
   return result
@@ -1062,10 +1061,15 @@ async function withOverleafAuth<T>(
 
 const tokenRouter = router({
   /**
-   * Whether an Overleaf credential is available and where it comes from (a
-   * saved token wins over the user's Git). The secret itself is never returned.
+   * Whether PI Lab has a saved token. An explicit connection check can also
+   * look for a credential in Git when no token is saved.
    */
-  status: publicProcedure.query(({ ctx }): Promise<OverleafTokenStatus> => tokenStatus(ctx.db)),
+  status: publicProcedure
+    .input(z.object({ checkGit: z.boolean() }).optional())
+    .query(
+      ({ ctx, input }): Promise<OverleafTokenStatus> =>
+        tokenStatus(ctx.db, input?.checkGit === true),
+    ),
 
   /** Save (or replace) the Overleaf Git token, encrypted with the OS keychain. */
   set: publicProcedure
@@ -1075,10 +1079,10 @@ const tokenRouter = router({
       return { configured: true, source: "saved" }
     }),
 
-  /** Delete the saved Overleaf token and return the status after it (Git may still have one). */
-  clear: publicProcedure.mutation(({ ctx }): Promise<OverleafTokenStatus> => {
+  /** Delete the saved Overleaf token without looking up Git credentials. */
+  clear: publicProcedure.mutation(({ ctx }): OverleafTokenStatus => {
     ctx.db.delete(serviceCredentials).where(eq(serviceCredentials.service, OVERLEAF_SERVICE)).run()
-    return tokenStatus(ctx.db)
+    return savedTokenStatus(ctx.db)
   }),
 })
 

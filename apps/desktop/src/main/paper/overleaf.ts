@@ -62,7 +62,7 @@ export type OverleafAuth =
   | null
 
 /** Longest wait for the Git credential lookup (a credential helper may be slow). */
-const GIT_CREDENTIAL_TIMEOUT_MS = 10_000
+const GIT_CREDENTIAL_TIMEOUT_MS = 60_000
 
 /** True when `url` is an https URL whose host is exactly git.overleaf.com. */
 export function isOverleafUrl(url: string): boolean {
@@ -120,12 +120,11 @@ export async function writeAskpassScript(dir: string): Promise<string> {
  * Ask the user's Git whether it has a credential for git.overleaf.com with
  * user name `git`, the user name Overleaf tokens use. Runs `git credential
  * fill` with `env` (normally `process.env`), so the user's configured
- * credential helpers answer. Nothing ever asks the user: terminal prompts are
- * off, GIT_ASKPASS and SSH_ASKPASS are `true` (an askpass that answers with an
- * empty password), and Git Credential Manager is told never to show a sign-in
- * window (GCM_INTERACTIVE=never). Only whether a
- * non-empty password came back is returned; the secret itself is dropped.
- * Throws when git fails or the lookup times out.
+ * credential helpers answer. Git terminal and askpass prompts and Git Credential
+ * Manager interaction are disabled. Other configured helpers may open their
+ * own prompt, so call this only during an Overleaf connection or sync. Only
+ * whether a non-empty password came back is returned.
+ * A timeout leaves the token form available. Other Git failures surface.
  */
 export function gitHasOverleafCredential(env: NodeJS.ProcessEnv): Promise<boolean> {
   return new Promise((done, reject) => {
@@ -146,9 +145,11 @@ export function gitHasOverleafCredential(env: NodeJS.ProcessEnv): Promise<boolea
       },
       (error, stdout, stderr) => {
         if (error) {
-          const reason = error.killed
-            ? `timed out after ${GIT_CREDENTIAL_TIMEOUT_MS / 1000} s`
-            : stderr.trim() || error.message
+          if (error.killed) {
+            done(false)
+            return
+          }
+          const reason = stderr.trim() || error.message
           reject(new Error(`Could not check Git credentials for ${OVERLEAF_HOST}: ${reason}`))
           return
         }
