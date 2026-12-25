@@ -1182,7 +1182,7 @@ export function ScienceTasks({
             builtins={[
               {
                 id: "research-diary",
-                label: t("Research diary"),
+                label: t("Research journal"),
                 node: (
                   <SciencePanelDiaryButton
                     testId="tasks-research-diary"
