@@ -556,7 +556,7 @@ export function RightSidebar({
         <div
           role="tablist"
           aria-label={t("Project panels")}
-          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
         >
           {shownLeading.map((tab) => {
             const selected = tab.id === activeLeading?.id
