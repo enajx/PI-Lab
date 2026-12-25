@@ -57,6 +57,7 @@ exec /bin/cat
       env: {
         ...process.env,
         PI_LAB_TEST_MODE: "1",
+        PI_LAB_TEST_HIDE_WINDOWS: "1",
         PI_LAB_DATA_DIR: dataDir,
         PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
         PI_LAB_TEST_OPEN_PROJECT: repoDir,
@@ -76,6 +77,9 @@ exec /bin/cat
     await expect
       .poll(() => window.evaluate(() => localStorage.getItem("pi-lab.defaultAgentId")))
       .toBe("codex")
+    const terminalArgs = window.getByTestId("settings-default-terminal-args")
+    await terminalArgs.fill("--yolo\n--fixture-arg\nlabel with spaces")
+    await terminalArgs.blur()
     await window.getByTestId("settings-agent-model-codex").fill("fixture-model")
     await window.getByTestId("settings-agent-model-codex").blur()
     await window.getByTestId("settings-agent-effort-codex").selectOption("high")
@@ -101,9 +105,12 @@ exec /bin/cat
       'ARG:model_reasoning_effort="high"',
     )
     const terminal = window.locator('[data-testid="terminal"]:visible')
+    await expect(terminal).toContainText("ARG:--fixture-arg")
+    await expect(terminal).toContainText("ARG:label with spaces")
     await expect(terminal).toContainText("ARG:read-only")
     await expect(terminal).toContainText("ARG:never")
     await expect(terminal).not.toContainText("dangerously-bypass")
+    await expect(terminal).not.toContainText("ARG:--yolo")
     await window.getByTestId("central-add-menu").click()
     await window.getByTestId("central-add-agent").click()
     await window.getByTestId("new-agent-dialog").getByLabel("Claude Code").locator("..").click()
@@ -113,6 +120,9 @@ exec /bin/cat
       .click()
     await expect(window.locator('[data-testid="terminal"]:visible')).toContainText(
       "ARG:--dangerously-skip-permissions",
+    )
+    await expect(window.locator('[data-testid="terminal"]:visible')).not.toContainText(
+      "ARG:--fixture-arg",
     )
     await window.getByTestId("central-new-agent").click()
     await window

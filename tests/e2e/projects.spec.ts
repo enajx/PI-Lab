@@ -109,9 +109,12 @@ test("open a project, launch an agent, and see its changes", async () => {
     "View the project's selected task Markdown file.",
   )
 
-  // The project view opens on the Files tab; the Research panel reads RESEARCH.md
+  // The project view opens on the Summary tab; the Research panel reads RESEARCH.md
   // from the project's main checkout via the `files` router and renders it as markdown.
-  await expect(window.getByTestId("panel-tab-files")).toHaveAttribute("aria-selected", "true")
+  await expect(window.getByTestId("panel-tab-summary")).toHaveAttribute("aria-selected", "true")
+  await window.getByTestId("right-sidebar-pin").click()
+  await window.getByTestId("pin-menu-tab-research").click()
+  await window.keyboard.press("Escape")
   await window.getByTestId("panel-tab-research").click()
   const research = window.getByTestId("panel-research")
   await expect(research).toBeVisible()
@@ -144,7 +147,7 @@ test("open a project, launch an agent, and see its changes", async () => {
   // The Code changes panel is hidden by default — reveal it via the View-options
   // menu (gear → toggle "Code changes"), close the menu, then open its tab and
   // write a file the polling panel will pick up as untracked.
-  await window.getByTestId("right-sidebar-settings").click()
+  await window.getByTestId("right-sidebar-pin").click()
   await window.getByTestId("right-sidebar-toggle-changes").click()
   await window.keyboard.press("Escape")
   await window.getByTestId("panel-tab-changes").click()

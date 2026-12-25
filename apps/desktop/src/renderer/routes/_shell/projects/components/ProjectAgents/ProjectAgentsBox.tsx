@@ -112,7 +112,6 @@ export function ProjectAgentsBox({
       aria-label={t("Project Agents")}
       className={cn("rounded-md border border-border bg-background p-2", className)}
     >
-      <h2 className="px-1 pb-1 font-semibold text-foreground text-xs">{t("Project Agents")}</h2>
       <ul className="flex flex-col">
         {rows.map((row) => {
           if (row.kind === "external")

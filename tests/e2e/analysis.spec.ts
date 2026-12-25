@@ -656,8 +656,22 @@ test("Escape deselects the previewed file, and the folder tree can be hidden fro
   await expect(window.getByTestId("analysis-flat-toggle")).toHaveAttribute("aria-pressed", "false")
 })
 
-test("with no results folder, Analysis shows no folder and points to Select experiments folder", async () => {
+test("Analysis guesses the only conventional results directory", async () => {
   await rename(join(repoDir, "results"), join(repoDir, "old-results"))
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
+
+  await expect(window.getByTestId("analysis-results-folder-path")).toHaveText("outputs/")
+  await expect(
+    window.locator('[data-testid="analysis-experiment"][data-experiment="exp-c"]'),
+  ).toBeVisible()
+})
+
+test("with ambiguous results folders, Analysis points to Select experiments folder", async () => {
+  await rename(join(repoDir, "results"), join(repoDir, "old-results"))
+  await mkdir(join(repoDir, "experiments"))
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })

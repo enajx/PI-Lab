@@ -117,6 +117,7 @@ test("a client with the local token gets the hello and project data over loopbac
     "chat-search",
     "agent-chat-search",
     "chat-handoff",
+    "chat-fork",
     "chat-links",
     "chat-cleanup",
     "chat-import",

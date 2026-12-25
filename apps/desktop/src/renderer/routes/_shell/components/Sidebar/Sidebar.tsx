@@ -22,6 +22,7 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { LatexText } from "../../../../components/LatexText"
+import { ProjectNavigationBadge } from "../../../../components/ProjectNavigationBadge"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { useInterfaceLanguage, useTranslate } from "../../../../i18n/language"
 import { localServerOff } from "../../../../machines/localServer"
@@ -42,6 +43,7 @@ import {
   RemoteProjectRows,
   shownProjects,
 } from "../../../../machines/RemoteProjects"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import {
   dismissNonGitNotice,
   SIDEBAR_MAX_WIDTH,
@@ -78,6 +80,7 @@ import { readOpenProjectOverride } from "../../utils/openProjectOverride"
 import { AddProjectMenu } from "../AddProjectMenu"
 import { ProjectVisibilityToggle } from "../ProjectVisibilityToggle"
 import { useProjectReorder } from "../useProjectReorder"
+import { RemoveProjectDialog } from "./RemoveProjectDialog"
 
 /**
  * Shared layout/typography for every sidebar nav row (Dashboard, Science tabs,
@@ -421,8 +424,17 @@ export function Sidebar() {
   const [width, setWidth] = useSidebarWidth()
   const [showFeatureHelp, setShowFeatureHelp] = useSidebarFeatureHelp()
   const [restoreProjectTabs] = useRestoreProjectTabs()
-  const [actionError, setActionError] = useState<string | null>(null)
-  const reportMutationError = (error: { message: string }) => setActionError(error.message)
+  const [actionError, setActionError] = useState<{ message: string; id: number } | null>(null)
+  const actionErrorSequence = useRef(0)
+  const reportActionError = (message: string | null) => {
+    if (message === null) {
+      setActionError(null)
+      return
+    }
+    actionErrorSequence.current += 1
+    setActionError({ message, id: actionErrorSequence.current })
+  }
+  const reportMutationError = ({ message }: { message: string }) => reportActionError(message)
 
   const invalidateProjects = () => {
     setActionError(null)
@@ -435,17 +447,35 @@ export function Sidebar() {
       onError: reportMutationError,
     }),
   )
-  // Remove only the project row (the working tree on disk is never touched).
+  const [removal, setRemoval] = useState<{
+    id: string
+    agentsRunning: boolean
+    canStopAgents: boolean
+  } | null>(null)
   const removeProject = useMutation(
     trpc.projects.remove.mutationOptions({
-      onSuccess: () => void invalidateProjects(),
-      onError: reportMutationError,
+      onSuccess: (result, { id }) => {
+        if (result.ok) {
+          setRemoval(null)
+          void invalidateProjects()
+        } else {
+          setRemoval({ id, ...result })
+        }
+      },
+      onError: (error) => {
+        if (!removal) reportMutationError(error)
+      },
     }),
   )
   const setArchived = useMutation(
     trpc.projects.setArchived.mutationOptions({
-      onSuccess: () => void invalidateProjects(),
-      onError: reportMutationError,
+      onSuccess: () => {
+        setRemoval(null)
+        void invalidateProjects()
+      },
+      onError: (error) => {
+        if (!removal) reportMutationError(error)
+      },
     }),
   )
   const [projectMenu, setProjectMenu] = useState<ProjectMenuState | null>(null)
@@ -483,11 +513,11 @@ export function Sidebar() {
   )
 
   useOpenProjectSeam((path) => {
-    void openProject.mutateAsync({ path })
+    openProject.mutate({ path })
   })
 
   // `projects.list` returns the saved project order, the one the Dashboard cards use too.
-  const reorderProjects = useProjectReorder((message) => setActionError(message))
+  const reorderProjects = useProjectReorder(reportActionError)
   const orderedProjects = shownProjects(projects, showHidden)
   const projectRowProps = useDragReorder(
     orderedProjects.map((project) => project.id),
@@ -523,13 +553,17 @@ export function Sidebar() {
         />
       </div>
 
+      {actionError ? (
+        <WindowNotice
+          key={actionError.id}
+          message={actionError.message}
+          role="alert"
+          testId="sidebar-action-error"
+        />
+      ) : null}
+
       {/* Nav body — padded; the header above is full-bleed for the traffic lights. */}
       <div data-testid="sidebar-nav-body" className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3">
-        {actionError ? (
-          <p role="alert" className="cursor-text select-text text-xs text-destructive">
-            {actionError}
-          </p>
-        ) : null}
         <ProjectDashboardNav collapsed={collapsed} />
 
         <WorkspaceNav collapsed={collapsed} />
@@ -639,7 +673,7 @@ export function Sidebar() {
           setProjectMenu(null)
         }}
         onRemove={(id) => {
-          removeProject.mutate({ id })
+          removeProject.mutate({ id, whenBusy: "prompt" })
           setProjectMenu(null)
         }}
         onSetHidden={(id, hidden) => {
@@ -652,6 +686,25 @@ export function Sidebar() {
         }}
       />
 
+      {removal ? (
+        <RemoveProjectDialog
+          name={projects.find((project) => project.id === removal.id)?.name ?? ""}
+          agentsRunning={removal.agentsRunning}
+          canStopAgents={removal.canStopAgents}
+          pending={removeProject.isPending || setArchived.isPending}
+          error={removeProject.error?.message ?? setArchived.error?.message ?? null}
+          onCancel={() => setRemoval(null)}
+          onHide={() => {
+            removeProject.reset()
+            setArchived.mutate({ id: removal.id, archived: true })
+          }}
+          onStop={() => {
+            setArchived.reset()
+            removeProject.mutate({ id: removal.id, whenBusy: "stop-agents" })
+          }}
+        />
+      ) : null}
+
       {machineMenu !== null && machineMenuEntry !== null ? (
         <MachineMenu
           key={machineMenu.machineId}
@@ -659,7 +712,7 @@ export function Sidebar() {
           projectCount={shownProjects(machineMenuEntry.projects, showHidden).length}
           position={{ x: machineMenu.x, y: machineMenu.y }}
           onClose={() => setMachineMenu(null)}
-          onError={setActionError}
+          onError={reportActionError}
         />
       ) : null}
 
@@ -1519,24 +1572,18 @@ function ProjectAgentStatusRing({ status }: { status: ProjectAgentStatus }) {
 }
 
 function ProjectBadge({ project, isActive }: { project: ProjectSummary; isActive: boolean }) {
-  const thumbnail = useProjectThumbnail(project, "badge")
-  const badgeClassName = cn(
-    "flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md text-xs font-medium uppercase",
-    isActive ? "bg-accent-foreground/10" : "bg-accent",
+  const badge = project.metadata?.navigationBadge
+  const thumbnail = useProjectThumbnail(
+    { id: project.id, hasThumbnail: !badge && project.hasThumbnail },
+    "badge",
   )
-
-  if (thumbnail.dataUrl) {
-    return (
-      <span aria-hidden className={badgeClassName}>
-        <img src={thumbnail.dataUrl} alt="" className="size-full object-cover" />
-      </span>
-    )
-  }
-
   return (
-    <span aria-hidden className={badgeClassName}>
-      {project.name.trim().charAt(0) || "?"}
-    </span>
+    <ProjectNavigationBadge
+      name={project.name}
+      badge={badge}
+      thumbnail={thumbnail.dataUrl}
+      className={isActive ? "bg-accent-foreground/10" : "bg-accent"}
+    />
   )
 }
 

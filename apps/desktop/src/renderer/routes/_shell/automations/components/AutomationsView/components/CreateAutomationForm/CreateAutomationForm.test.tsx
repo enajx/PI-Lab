@@ -26,7 +26,10 @@ const AGENTS = [
 
 function renderForm(handlers: FakeHandlers, onSubmit = vi.fn(), onCancel = vi.fn()) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const client = createFakeTrpcClient(handlers)
+  const client = createFakeTrpcClient({
+    "science.library.getStatus": () => ({ connected: false }),
+    ...handlers,
+  })
   render(
     <AppProviders client={client} queryClient={queryClient}>
       <CreateAutomationForm
@@ -51,6 +54,21 @@ const validPreview: FakeHandlers = {
 
 describe("CreateAutomationForm", () => {
   afterEach(() => setInterfaceLanguage("en"))
+
+  test.each([
+    ["local", "5"],
+    ["web", "60"],
+  ] as const)("defaults to the check interval for a %s Zotero connection", async (mode, minutes) => {
+    renderForm({
+      ...validPreview,
+      "science.library.getStatus": () => ({ connected: true, kind: "zotero", mode }),
+    })
+    const trigger = screen.getByTestId<HTMLSelectElement>("automation-trigger")
+    const zotero = Array.from(trigger.options).find((option) => option.value === "zotero")
+    await waitFor(() => expect(zotero?.disabled).toBe(false))
+    fireEvent.change(trigger, { target: { value: "zotero" } })
+    expect(screen.getByTestId<HTMLInputElement>("automation-interval").value).toBe(minutes)
+  })
 
   test("translates controls but keeps the schedule preview supplied by the service", async () => {
     act(() => setInterfaceLanguage("es"))
@@ -178,4 +196,26 @@ test("offers skills from the selected project on a time trigger", async () => {
   fireEvent.change(screen.getByLabelText("Action"), { target: { value: "skill" } })
   expect(await screen.findByRole("option", { name: /Summarize/ })).toBeTruthy()
   expect(screen.getByTestId("schedule-builder")).toBeTruthy()
+})
+
+test("chooses a linked Zotero collection by name and saves its key", async () => {
+  const { onSubmit } = renderForm({
+    ...validPreview,
+    "automations.triggerSettings": () => ({ permissions: {}, collections: { p1: ["ABC"] } }),
+    "science.library.getCollection": () => ({ key: "ABC", name: "Research Methods" }),
+  })
+  fireEvent.change(screen.getByTestId("automation-name-input"), {
+    target: { value: "Review papers" },
+  })
+  fireEvent.change(screen.getByLabelText("Trigger"), { target: { value: "zotero" } })
+  const collection = await screen.findByRole("option", { name: "Research Methods" })
+  fireEvent.change(screen.getByTestId("automation-watch"), {
+    target: { value: collection.getAttribute("value") },
+  })
+  fireEvent.click(screen.getByTestId("create-automation-submit"))
+  expect(onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      trigger: expect.objectContaining({ source: "zotero", watch: "ABC" }),
+    }),
+  )
 })
