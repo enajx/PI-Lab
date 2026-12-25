@@ -390,7 +390,7 @@ export function TodoView({
               </Property>
             ) : null}
             <Property label={t("Git issue")}>
-              <IssueProperty task={task} report={report} />
+              <IssueProperty key={task.key} task={task} report={report} />
             </Property>
           </aside>
         </div>

@@ -22,6 +22,7 @@ import {
 import { quickEditorRevision, subscribeQuickEditor } from "../QuickEditor/quickEditorState"
 import { QuickFind, type QuickFindItem } from "../QuickFind"
 import { readSetupGateMode, shouldRedirectToSetup } from "../setup/firstRunRoute"
+import { SetupCompletionContext } from "../setup/setupCompletion"
 import { eventMatchesShortcut } from "../shortcuts/shortcuts"
 import { useDisplayPath } from "../trpc/displayPath"
 import { useTRPC, useTRPCClient } from "../trpc/react"
@@ -57,7 +58,7 @@ const CommandPalette = lazy(() =>
  *    else (dashboard, Workflows) this shell finds a project to jump to.
  *
  * Settings is full-screen: on `/settings` the sidebar is hidden so the panel fills the window.
- * The optional window status bar (off by default) is the bottom row, below both.
+ * The window status bar is the bottom row, below both.
  */
 export const Route = createFileRoute("/_shell")({
   component: ShellLayout,
@@ -112,6 +113,8 @@ function ShellLayout() {
   }, [cachedVim, client, settings.data?.editor.vim, settings.refetch, vimSyncRetry])
   const setupGateMode = readSetupGateMode(window.location.search)
   const isSetup = location.pathname === "/setup"
+  const [setupFinished, setSetupFinished] = useState(false)
+  const t = useTranslate()
   const redirectToSetup =
     settings.data !== undefined &&
     shouldRedirectToSetup(settings.data.agents.setupCompleted, location.pathname, setupGateMode)
@@ -174,8 +177,17 @@ function ShellLayout() {
           }
         />
       ) : null}
+      {setupFinished && !isSetup ? (
+        <WindowNotice
+          role="status"
+          testId="setup-finished-notice"
+          message={t("You can run the setup wizard again at any time from Settings.")}
+        />
+      ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <Outlet />
+        <SetupCompletionContext.Provider value={setSetupFinished}>
+          <Outlet />
+        </SetupCompletionContext.Provider>
       </div>
     </main>
   )
@@ -201,7 +213,9 @@ function ShellLayout() {
                   {isFullScreen ? null : <Sidebar />}
                   {content}
                 </div>
-                {showStatusBar && !isSetup && !redirectToSetup ? <StatusBar /> : null}
+                {showStatusBar && !isSetup && !redirectToSetup ? (
+                  <StatusBar onOpenPalette={() => setPaletteOpen(true)} />
+                ) : null}
                 {!isSetup && !isTasksWindow() && <ChatCleanupNotices />}
               </div>
             )}

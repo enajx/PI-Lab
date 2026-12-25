@@ -72,6 +72,7 @@ function handlers(): FakeHandlers {
     "files.tree": () => [],
     "files.read": () => ({ content: "", exists: false }),
     "projects.get": () => ({ id: "p-1", name: "Project 1" }),
+    "projects.getMainDocument": () => "RESEARCH.md",
     "projects.capabilities": () => ({ git: true }),
     "diary.open": () => ({
       relPath: "md/research-diary/diary.md",
@@ -275,6 +276,7 @@ describe("ScienceSessionPanel", () => {
     const sidebar = await within(aside).findByTestId("right-sidebar")
     const tabs = within(sidebar).getAllByRole("tab")
     expect(tabs[0]?.getAttribute("data-testid")).toBe("panel-tab-files")
+    expect(await within(sidebar).findByTestId("panel-tab-research")).toBeTruthy()
     expect(within(sidebar).getByTestId("panel-tab-todos")).toBeTruthy()
     expect(within(sidebar).getByTestId("panel-tab-files")).toBeTruthy()
     expect(within(sidebar).getByTestId("panel-tab-pinned:notes/plan.md")).toBeTruthy()
@@ -333,8 +335,8 @@ describe("ScienceSessionPanel", () => {
     analysis.unmount()
 
     renderPanel("tasks", { id: "p-4", name: "Project 4" }, handlers())
-    await screen.findByTestId("right-sidebar")
-    expect(tabIds()).toEqual(["files", "todos", "diary", "pinned:notes/plan.md"])
+    await screen.findByTestId("panel-tab-research")
+    expect(tabIds()).toEqual(["files", "research", "todos", "diary", "pinned:notes/plan.md"])
   })
 
   test("the pin menu lists the tabs with which are shown, and a shown tab is kept per view", async () => {
@@ -343,31 +345,36 @@ describe("ScienceSessionPanel", () => {
     await expandPanel()
     fireEvent.click(screen.getByTestId("right-sidebar-pin"))
     const menu = screen.getByTestId("pin-menu")
+    await within(menu).findByTestId("pin-menu-tab-research")
     const rows = within(menu).getAllByRole("menuitemcheckbox")
     expect(
       rows.map((row) => [row.getAttribute("data-tab-id"), row.getAttribute("aria-checked")]),
     ).toEqual([
       ["sessions", "true"],
       ["files", "true"],
+      ["research", "false"],
       ["todos", "false"],
       ["diary", "true"],
     ])
-    // The file search is below the tab list.
+    // The file search is focused when the menu opens.
     expect(within(menu).getByTestId("pin-menu-search")).toBeTruthy()
 
-    fireEvent.click(within(menu).getByTestId("pin-menu-tab-todos"))
-    expect(within(menu).getByTestId("pin-menu-tab-todos").getAttribute("aria-checked")).toBe("true")
-    expect(tabIds()).toEqual(["sessions", "files", "todos", "diary"])
+    fireEvent.click(within(menu).getByTestId("pin-menu-tab-research"))
+    expect(within(menu).getByTestId("pin-menu-tab-research").getAttribute("aria-checked")).toBe(
+      "true",
+    )
+    expect(tabIds()).toEqual(["sessions", "files", "research", "diary"])
     first.unmount()
 
     // Kept after a reload, and only for Analysis.
     const second = renderPanel("analysis", { id: "p-5", name: "Project 5" }, handlers())
     await expandPanel()
-    expect(tabIds()).toEqual(["sessions", "files", "todos", "diary"])
+    await screen.findByTestId("panel-tab-research")
+    expect(tabIds()).toEqual(["sessions", "files", "research", "diary"])
     second.unmount()
     renderPanel("tasks", { id: "p-5", name: "Project 5" }, handlers())
-    await screen.findByTestId("right-sidebar")
-    expect(tabIds()).toEqual(["files", "todos", "diary"])
+    await screen.findByTestId("panel-tab-research")
+    expect(tabIds()).toEqual(["files", "research", "todos", "diary"])
   })
 
   test("hiding the shown tab moves to another tab, and a tab that is asked for shows again", async () => {

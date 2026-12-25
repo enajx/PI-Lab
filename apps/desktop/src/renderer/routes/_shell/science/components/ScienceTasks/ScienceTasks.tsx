@@ -274,7 +274,7 @@ export function ScienceTasks({
   // Linked GitHub issues are synced when Tasks opens (the server also pulls every few minutes).
   const syncIssues = useMutation(trpc.science.tasks.syncIssues.mutationOptions(mutationOptions))
   const { mutate: startIssueSync } = syncIssues
-  useEffect(() => startIssueSync(), [startIssueSync])
+  useEffect(() => startIssueSync(undefined), [startIssueSync])
   const [importError, setImportError] = useState<string | null>(null)
   const row = useSciencePanelRow(
     useSciencePanel("tasks", DIARY_TAB_ID),
@@ -1116,7 +1116,7 @@ export function ScienceTasks({
             builtins={[
               {
                 id: "research-diary",
-                label: t("Research diary"),
+                label: t("Research journal"),
                 node: (
                   <SciencePanelDiaryButton
                     testId="tasks-research-diary"
@@ -1226,6 +1226,7 @@ export function ScienceTasks({
                 toolbarEnd={
                   selectedSource?.state === "ready" ? (
                     <ImportIssuesButton
+                      key={selectedSource.projectId}
                       projectId={selectedSource.projectId}
                       onError={setImportError}
                     />

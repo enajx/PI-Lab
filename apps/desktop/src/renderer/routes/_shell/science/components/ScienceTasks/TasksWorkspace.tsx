@@ -830,9 +830,7 @@ export function TasksWorkspace({
                         <div>
                           <p className="font-medium text-sm">{t("No tasks found")}</p>
                           <p className="mt-1 text-muted-foreground text-xs">
-                            {t(
-                              "Tasks remain ordinary checkbox items in each project's TODO Markdown.",
-                            )}
+                            {t("Use dashes or checkboxes in your project's TODO Markdown.")}
                           </p>
                         </div>
                       </div>
@@ -1160,9 +1158,7 @@ function TaskRows({
               <button
                 type="button"
                 aria-label={t(done ? "Mark planned" : "Mark done")}
-                data-feature-help={t(
-                  "Update this item's checkbox state in the project's TODO Markdown",
-                )}
+                data-feature-help={t("Update the task status in the project's TODO Markdown")}
                 onClick={() => onToggle(task)}
                 className="flex size-5 shrink-0 items-center justify-center rounded hover:bg-accent"
               >
