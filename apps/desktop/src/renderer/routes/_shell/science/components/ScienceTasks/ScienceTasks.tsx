@@ -10,7 +10,7 @@ import {
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { targetClient } from "../../../../../components/AgentStart"
 import { HeaderShortcuts } from "../../../../../components/HeaderShortcuts/HeaderShortcuts"
 import { ProjectMarkdownChoice } from "../../../../../components/ProjectMarkdownChoice"
@@ -22,22 +22,21 @@ import {
   useSciencePanelWidth,
   useTasksProject,
 } from "../../../../../preferences/preferences"
+import { overlayIsOpen } from "../../../../../shortcuts/keyGuards"
 import { withLaunchId } from "../../../../../trpc/launch"
 import { useTRPC, useTRPCClient } from "../../../../../trpc/react"
 import { useAgentStatus } from "../../../-ProjectActivity"
 import { useReportViewProject } from "../../../components/StatusBar/viewProjectStore"
+import { setPendingLaunch } from "../../../projects/-pendingLaunch"
 import { setPendingOpenFile } from "../../../projects/-pendingOpenFile"
 import { setPendingTaskSession } from "../../../projects/-pendingTaskSession"
+import { useNewSessionShortcut } from "../../../projects/components/CentralPanel/newSessionShortcut"
 import { DIARY_TAB_ID } from "../../../projects/components/RightSidebar"
 import { ProjectPicker } from "../ProjectPicker"
 import {
-  type FocusSessionRequest,
   SciencePanelCollapsedBar,
   SciencePanelDiaryButton,
   ScienceSessionPanel,
-  type ScienceSessionRequest,
-  SESSIONS_TAB_ID,
-  useFocusSessionRequest,
   useSciencePanel,
   useSciencePanelRow,
 } from "../ScienceSessionPanel"
@@ -50,9 +49,9 @@ import { launchTaskOnTarget, targetTask } from "./launchTaskOnTarget"
 import { OpenTasksWindowButton } from "./OpenTasksWindowButton"
 import { ReviewView } from "./ReviewView"
 import { type SpecAnswer, withAnswers } from "./SpecCheck"
-import { TaskSessionCard } from "./TaskSessionCard"
 import { TasksMarkdown, type TasksMarkdownHandle, TasksMarkdownSwitch } from "./TasksMarkdown"
 import {
+  NewTaskPanel,
   pullRequestOf,
   sessionOfTask,
   type TaskDraft,
@@ -60,6 +59,7 @@ import {
   type TaskPullRequest,
   type TaskRecord,
   type TaskSessionInfo,
+  type TaskStatus,
   TasksWorkspace,
 } from "./TasksWorkspace"
 import { type BuildPlace, type TaskPatch, TodoPopup, TodoView } from "./TodoView"
@@ -88,16 +88,6 @@ function selectorFor(task: TaskRecord): { id: string } | { sourceStart: number }
 function localDate(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, "0")
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-}
-
-/** An agent session shown in the Tasks central area, with the task it works on. */
-interface CentralSession {
-  projectId: string
-  sessionId: string
-  agentId: string
-  workspaceId: string | null
-  /** The task the session works on (its TODO view shows in the right panel). */
-  task: TaskLocator
 }
 
 /** How the open TODO view finds its task again after the list is read anew. */
@@ -164,16 +154,10 @@ function selectsLocated(
  */
 export function ScienceTasks({
   initialProjectId,
-  focusSession,
-  initialTaskSessionId,
   initialTaskRelPath,
   initialTaskId,
 }: {
   initialProjectId?: string
-  /** An agent session of the initial project to open and focus in the session panel, or null. */
-  focusSession: FocusSessionRequest | null
-  /** A task's agent session to show in the central area (from the project view), or undefined. */
-  initialTaskSessionId?: string
   initialTaskRelPath?: string
   initialTaskId?: string
 }) {
@@ -205,7 +189,6 @@ export function ScienceTasks({
     refetchOnWindowFocus: true,
   })
   const agents = useQuery(trpc.agents.list.queryOptions(undefined, { staleTime: 0 }))
-  const agentLabel = (id: string) => agents.data?.find((agent) => agent.id === id)?.label ?? id
   const settings = useQuery(trpc.settings.get.queryOptions())
   const priorityFormat = settings.data?.editor.taskPriorityFormat ?? DEFAULT_TASK_PRIORITY_FORMAT
   // Where a clicked task opens (Settings > Tasks, or the TODO view's own button).
@@ -216,9 +199,9 @@ export function ScienceTasks({
   const userName = homeDir.data?.split(/[\\/]/).filter(Boolean).at(-1) ?? null
   const client = useTRPCClient()
   // The task shown in the TODO view, or null for the list or board.
+  const [creating, setCreating] = useState<TaskStatus | null>(null)
+  const [forcePanel, setForcePanel] = useState(false)
   const [openTask, setOpenTask] = useState<TaskLocator | null>(null)
-  // The agent session shown in the central area instead of the board, or null.
-  const [centralSession, setCentralSession] = useState<CentralSession | null>(null)
   const taskSessionsQuery = useQuery({
     ...trpc.sessions.taskSessions.queryOptions(undefined, { staleTime: 0 }),
     refetchInterval: 2_000,
@@ -297,11 +280,6 @@ export function ScienceTasks({
   const { mutate: startIssueSync } = syncIssues
   useEffect(() => startIssueSync(undefined), [startIssueSync])
   const [importError, setImportError] = useState<string | null>(null)
-  // A skill session a top bar button started, until the session panel opens it.
-  const [sessionRequest, setSessionRequest] = useState<ScienceSessionRequest | null>(null)
-  const clearSessionRequest = useCallback(() => setSessionRequest(null), [])
-  useFocusSessionRequest(initialProjectId, focusSession, setSessionRequest)
-  // The board and the right panel fit the row's width (no horizontal scroll).
   const row = useSciencePanelRow(
     useSciencePanel("tasks", DIARY_TAB_ID),
     useSciencePanelWidth(),
@@ -315,8 +293,7 @@ export function ScienceTasks({
   const panel = row.panel
   const [shortcutError, setShortcutError] = useState<string | null>(null)
 
-  // While an agent session fills the central area, the task's view is in the right panel.
-  const viewMode: TaskViewMode = centralSession ? "panel" : savedViewMode
+  const viewMode: TaskViewMode = forcePanel ? "panel" : savedViewMode
   const tasks = (listing.data?.tasks ?? []) as TaskRecord[]
   const sources = listing.data?.sources ?? []
   const wanted = initialProjectId ?? savedProjectId
@@ -329,6 +306,16 @@ export function ScienceTasks({
   useReportViewProject(selectedProjectId || null)
   // Sessions start in the selected project; "All projects" has none.
   const selectedSource = sources.find((source) => source.projectId === selectedProjectId)
+  useNewSessionShortcut(() => {
+    if (overlayIsOpen()) return false
+    if (selectedSource) {
+      setPendingLaunch(selectedSource.projectId, { kind: "new-session" })
+      void navigate(projectRoute(machineId, selectedSource.projectId))
+    } else {
+      setShortcutError(t("Pick a project to open a session"))
+    }
+    return true
+  })
   // Fields on rows and cards: the chosen project's own, else the default of Settings > Tasks.
   const displayFields = shownTaskDisplayFields(
     settings.data?.editor ?? DEFAULT_EDITOR_SETTINGS,
@@ -374,7 +361,6 @@ export function ScienceTasks({
   const showMarkdown = markdownView && markdownFile !== null
   /** Switch views; leaving the Markdown saves its edits first and stays when that is refused. */
   const switchMarkdown = async (markdown: boolean): Promise<void> => {
-    setCentralSession(null)
     if (markdown) {
       setMarkdownView(true)
       return
@@ -499,6 +485,8 @@ export function ScienceTasks({
   // The open task as the last view write left it, and the revisions that write replaced.
   const lastViewWrite = useRef<{ replaced: Set<string>; task: TaskRecord } | null>(null)
   const openTodo = (locator: TaskLocator | null) => {
+    setCreating(null)
+    setForcePanel(false)
     lastViewWrite.current = null
     setOpenTask(locator)
   }
@@ -507,7 +495,8 @@ export function ScienceTasks({
   useEffect(() => {
     if (!tasksLoaded || !initialProjectId || !initialTaskRelPath || !initialTaskId) return
     lastViewWrite.current = null
-    setCentralSession(null)
+    setCreating(null)
+    setForcePanel(false)
     setOpenTask({
       projectId: initialProjectId,
       relPath: initialTaskRelPath,
@@ -519,17 +508,17 @@ export function ScienceTasks({
   // In the right panel, an opened task shows its tab and opens the panel.
   const { setCollapsed: setPanelCollapsed, setDocumentsTab } = panel
   useEffect(() => {
-    if (!openTask || viewMode !== "panel") return
+    if (!creating && (!openTask || viewMode !== "panel")) return
     setPanelCollapsed(false)
     setDocumentsTab(TODO_TAB_ID)
-  }, [openTask, viewMode, setPanelCollapsed, setDocumentsTab])
+  }, [creating, openTask, viewMode, setPanelCollapsed, setDocumentsTab])
   // The panel's last tab is kept for the app session, the open task is not: with no
-  // task open (back in Tasks from another view), the panel shows Sessions.
+  // task open (back in Tasks from another view), the panel shows Diary.
   useEffect(() => {
-    if (!openTask && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SESSIONS_TAB_ID)
-  }, [openTask, panel.documentsTab, setDocumentsTab])
+    if (!creating && !openTask && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(DIARY_TAB_ID)
+  }, [creating, openTask, panel.documentsTab, setDocumentsTab])
   const closeTodo = () => {
-    if (panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SESSIONS_TAB_ID)
+    if (panel.documentsTab === TODO_TAB_ID) setDocumentsTab(DIARY_TAB_ID)
     openTodo(null)
   }
 
@@ -782,42 +771,9 @@ export function ScienceTasks({
     await openInProject(built, agentId, place, result, choice)
   }
 
-  /**
-   * Agent (TODO view or card): start an agent on the task like Build, then show
-   * its session in the central area and the task's view in the right panel.
-   */
-  const agentHere = async (
-    task: TaskRecord,
-    agentId: string,
-    place: BuildPlace,
-    choice: LaunchChoice,
-  ) => {
-    if (choice.target) return startElsewhere(task, agentId, place, choice, null, false)
-    const { built, result } = await markAndStart(task, agentId, place, choice)
-    showSession(built, {
-      projectId: built.projectId,
-      sessionId: result.sessionId,
-      agentId,
-      workspaceId: result.workspaceId,
-    })
-  }
-
-  /** Show a task's agent session in the central area and the task in the right panel. */
-  const showSession = (
-    task: TaskRecord,
-    session: Pick<TaskSessionInfo, "projectId" | "sessionId" | "agentId" | "workspaceId">,
-  ) => {
-    const locator = locatorOf(task)
-    setCentralSession({ ...session, task: locator })
-    openTodo(locator)
-  }
-
-  /** Open the central session's tab in the project view (the same session). */
-  const showInProject = (session: CentralSession, label: string) => {
-    if (!session.workspaceId) {
-      setShortcutError(t("This agent session has no workspace to open in the project view."))
-      return
-    }
+  /** Open a running task session in Project view. */
+  const showSession = (task: TaskRecord, session: TaskSessionInfo) => {
+    if (!session.workspaceId) return
     void navigate({
       ...projectRoute(machineId, session.projectId),
       search: {
@@ -826,30 +782,10 @@ export function ScienceTasks({
         notificationSessionId: session.sessionId,
         notificationWorkspaceId: session.workspaceId,
         notificationAgentId: session.agentId,
-        notificationLabel: label,
+        notificationLabel: task.title,
       },
     })
   }
-
-  // A task session asked for in the address (from the project view's "Show in Tasks").
-  const handledTaskSession = useRef<string | null>(null)
-  useEffect(() => {
-    if (!initialTaskSessionId || handledTaskSession.current === initialTaskSessionId) return
-    const session = taskSessions.find((entry) => entry.sessionId === initialTaskSessionId)
-    if (!session || listing.data === undefined) return
-    handledTaskSession.current = initialTaskSessionId
-    const task = (listing.data.tasks as TaskRecord[]).find(
-      (entry) =>
-        entry.projectId === session.projectId &&
-        entry.relPath === session.taskRelPath &&
-        entry.id === session.taskId,
-    )
-    if (!task) {
-      setShortcutError(t("The task of this agent session is no longer in the TODO file."))
-      return
-    }
-    showSession(task, session)
-  })
 
   /** Approve the reviewed task: done, with `#review/approved`; the review closes. */
   const approve = async (task: TaskRecord) => {
@@ -934,7 +870,7 @@ export function ScienceTasks({
 
   /**
    * Autonomous (Agent menu): the server checks the item's spec, then starts the
-   * agent in a new git worktree in the background. When the item needs input,
+   * agent in a new git worktree and opens Project view. When the item needs input,
    * its TODO view opens with the check's questions, and the agent starts once
    * the answers pass the check.
    */
@@ -958,6 +894,13 @@ export function ScienceTasks({
         next.delete(key)
         return next
       })
+      await openInProject(
+        task,
+        agentId,
+        "worktree",
+        { sessionId: result.sessionId, kind: "worktree" },
+        choice,
+      )
       return
     }
     setPendingAutonomous((current) => new Map(current).set(key, { agentId, choice }))
@@ -1081,8 +1024,9 @@ export function ScienceTasks({
       ? (tasks.find((candidate) => candidate.key === shownTask.parentKey) ?? null)
       : null
   const switchViewMode = () => {
-    // The panel goes back to Sessions when the task leaves it for the pop-up.
-    if (viewMode === "panel" && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SESSIONS_TAB_ID)
+    setForcePanel(false)
+    // The panel goes back to Diary when the task leaves it for the pop-up.
+    if (viewMode === "panel" && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(DIARY_TAB_ID)
     updateEditor.mutate({ taskViewMode: viewMode === "panel" ? "popup" : "panel" })
   }
   // The open task's view, or a notice when the task left the TODO file.
@@ -1102,7 +1046,7 @@ export function ScienceTasks({
       busy={busy}
       error={error}
       mode={viewMode}
-      onSwitchMode={centralSession ? null : switchViewMode}
+      onSwitchMode={switchViewMode}
       onClose={closeTodo}
       onUpdate={updateFields}
       onMoveToHeading={moveToHeading}
@@ -1118,7 +1062,7 @@ export function ScienceTasks({
           candidate.projectId === shownTask.projectId && candidate.relPath === shownTask.relPath,
       )}
       onBuild={build}
-      onAgent={agentHere}
+      onAgent={build}
       onAutonomous={autonomous}
       onCheck={(task, force) => void checkTask(task, task.details, force)}
       checking={checkingKeys.has(checkKeyOf(shownTask))}
@@ -1158,7 +1102,7 @@ export function ScienceTasks({
       actions={
         <>
           <TasksMarkdownSwitch
-            markdown={showMarkdown && !centralSession}
+            markdown={showMarkdown}
             disabled={markdownFile === null}
             onChange={(markdown) => void switchMarkdown(markdown)}
           />
@@ -1193,20 +1137,17 @@ export function ScienceTasks({
               },
             ]}
             onError={setShortcutError}
-            onSkillSessionStarted={(session) =>
-              selectedSource
-                ? setSessionRequest({
-                    projectId: selectedSource.projectId,
-                    pane: {
-                      kind: "agent",
-                      sessionId: session.sessionId,
-                      label: session.label,
-                      wsKind: session.kind,
-                      launch: { type: "agent", agentId: session.agentId, workspaceMode: "policy" },
-                    },
-                  })
-                : undefined
-            }
+            onSkillSessionStarted={(session) => {
+              if (!selectedSource) return
+              setPendingTaskSession(selectedSource.projectId, {
+                kind: "agent",
+                sessionId: session.sessionId,
+                label: session.label,
+                wsKind: session.kind,
+                launch: { type: "agent", agentId: session.agentId, workspaceMode: "policy" },
+              })
+              void navigate(projectRoute(machineId, selectedSource.projectId))
+            }}
           />
           <OpenTasksWindowButton
             projectId={selectedProjectId || null}
@@ -1218,30 +1159,9 @@ export function ScienceTasks({
     >
       {/* The board and the right panel are separate rounded cards, 12px apart. */}
       <div ref={row.rowRef} className="flex min-h-0 flex-1 gap-3 overflow-hidden">
-        {centralSession ? (
-          <TaskSessionCard
-            key={centralSession.sessionId}
-            sessionId={centralSession.sessionId}
-            title={
-              (findTask(tasks, centralSession.task) ?? null)?.title ?? centralSession.task.title
-            }
-            agentLabel={agentLabel(centralSession.agentId)}
-            agents={agents.data ?? []}
-            onStarted={(agentId, result) =>
-              showInProject({ ...centralSession, ...result, agentId }, agentLabel(agentId))
-            }
-            onShowInProject={() =>
-              showInProject(
-                centralSession,
-                findTask(tasks, centralSession.task)?.title ?? centralSession.task.title,
-              )
-            }
-            onClose={() => setCentralSession(null)}
-          />
-        ) : null}
         {showMarkdown && markdownFile ? (
           <TasksMarkdown
-            hidden={centralSession !== null}
+            hidden={false}
             key={`${markdownFile.projectId}:${markdownFile.relPath}`}
             ref={markdownRef}
             projectId={markdownFile.projectId}
@@ -1250,9 +1170,9 @@ export function ScienceTasks({
         ) : null}
         <div
           data-testid="tasks-board"
-          hidden={centralSession !== null || showMarkdown}
+          hidden={showMarkdown}
           className={
-            centralSession || showMarkdown
+            showMarkdown
               ? "hidden"
               : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
           }
@@ -1305,11 +1225,21 @@ export function ScienceTasks({
                 onCreate={create}
                 onUpdate={update}
                 onOpen={(task) => openTodo(locatorOf(task))}
+                onOpenInPanel={(task) => {
+                  openTodo(locatorOf(task))
+                  setForcePanel(true)
+                }}
+                onNewTask={(status) => {
+                  openTodo(null)
+                  setCreating(status)
+                  setPanelCollapsed(false)
+                  setDocumentsTab(TODO_TAB_ID)
+                }}
                 onMove={move}
                 onRun={run}
                 taskSessions={taskSessions}
                 pullRequests={pullRequests}
-                onAgent={agentHere}
+                onAgent={build}
                 onAutonomous={autonomous}
                 onShowSession={showSession}
                 onReview={(task) => setReviewing(locatorOf(task))}
@@ -1336,30 +1266,62 @@ export function ScienceTasks({
             </>
           )}
         </div>
-        <SciencePanelCollapsedBar testId="tasks-collapsed-bar" panel={panel} />
-        <ScienceSessionPanel
-          view="tasks"
-          panel={panel}
-          width={row.width}
-          project={
-            selectedSource
-              ? { id: selectedSource.projectId, name: selectedSource.projectName }
-              : null
-          }
-          openSession={sessionRequest}
-          onSessionOpened={clearSessionRequest}
-          taskTab={
-            openTask && viewMode === "panel"
-              ? {
-                  id: TODO_TAB_ID,
-                  label: shownTask?.title ?? openTask.title,
-                  description: t("The task opened from the list or board."),
-                  content: todoContent,
-                  onClose: closeTodo,
-                }
-              : null
-          }
-        />
+        {selectedSource || creating || (openTask && viewMode === "panel") ? (
+          <>
+            <SciencePanelCollapsedBar testId="tasks-collapsed-bar" panel={panel} />
+            <ScienceSessionPanel
+              view="tasks"
+              panel={panel}
+              width={row.width}
+              project={
+                selectedSource
+                  ? { id: selectedSource.projectId, name: selectedSource.projectName }
+                  : null
+              }
+              openSession={null}
+              onSessionOpened={() => undefined}
+              onOpenFile={(relPath) => {
+                if (!selectedSource) return
+                setPendingOpenFile(selectedSource.projectId, relPath)
+                void navigate(projectRoute(machineId, selectedSource.projectId))
+              }}
+              taskTab={
+                creating
+                  ? {
+                      id: TODO_TAB_ID,
+                      label: t("New task"),
+                      description: t("Create a task in a project's TODO Markdown"),
+                      content: (
+                        <NewTaskPanel
+                          sources={sources.filter(
+                            (source) => source.state === "ready" || source.state === "missing",
+                          )}
+                          initialProjectId={selectedProjectId}
+                          initialStatus={creating}
+                          format={priorityFormat}
+                          busy={busy}
+                          onClose={closeTodo}
+                          onSave={async (projectId, relPath, draft) => {
+                            await create(projectId, relPath, draft, null)
+                            closeTodo()
+                          }}
+                        />
+                      ),
+                      onClose: closeTodo,
+                    }
+                  : openTask && viewMode === "panel"
+                    ? {
+                        id: TODO_TAB_ID,
+                        label: shownTask?.title ?? openTask.title,
+                        description: t("The task opened from the list or board."),
+                        content: todoContent,
+                        onClose: closeTodo,
+                      }
+                    : null
+              }
+            />
+          </>
+        ) : null}
       </div>
       {openTask && viewMode === "popup" ? (
         <TodoPopup label={shownTask?.title ?? openTask.title} onClose={closeTodo}>

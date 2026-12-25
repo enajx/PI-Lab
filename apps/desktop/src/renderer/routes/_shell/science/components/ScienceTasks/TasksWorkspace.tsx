@@ -17,6 +17,7 @@ import {
   CornerDownRight,
   Eye,
   EyeOff,
+  Flag,
   GitPullRequest,
   Link2,
   List,
@@ -25,6 +26,7 @@ import {
   Paperclip,
   Plus,
   Search,
+  Tag,
   X,
 } from "lucide-react"
 import {
@@ -42,6 +44,7 @@ import { AgentStart } from "../../../../../components/AgentStart"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
+import { useLinkTaskAgent } from "../../../../../preferences/preferences"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
 import { IssuePill, type IssueSyncInfo, LinkIssueButton } from "./IssueSection"
 import { SpecCheckMark, type TaskCheck } from "./SpecCheck"
@@ -222,6 +225,8 @@ interface TasksWorkspaceProps {
   onUpdate: (task: TaskRecord, draft: TaskDraft) => Promise<void>
   /** Open the task's TODO view. */
   onOpen: (task: TaskRecord) => void
+  onOpenInPanel: (task: TaskRecord) => void
+  onNewTask: (status: TaskStatus) => void
   onMove: (task: TaskRecord, target: TaskMoveTarget) => Promise<void>
   onRun: (
     task: TaskRecord,
@@ -234,7 +239,7 @@ interface TasksWorkspaceProps {
   taskSessions: TaskSessionInfo[]
   /** The pull requests of those sessions' branches. */
   pullRequests: TaskPullRequest[]
-  /** A card's Agent button: start an agent on the task and show its session in Tasks. */
+  /** Start an agent on the task and open its session in Project view. */
   onAgent: (
     task: TaskRecord,
     agentId: string,
@@ -243,7 +248,7 @@ interface TasksWorkspaceProps {
   ) => Promise<void>
   /** A card's Agent button in Autonomous mode: check the spec, then start in the background. */
   onAutonomous: (task: TaskRecord, agentId: string, choice: LaunchChoice) => Promise<void>
-  /** Show a task's running agent session in Tasks. */
+  /** Open a task's running agent session in Project view. */
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
   /** Open the review of the agent's work on a task waiting for review. */
   onReview: (task: TaskRecord) => void
@@ -285,7 +290,7 @@ function useDisplay(): DisplayState {
   return display
 }
 
-/** Where an Add task card or row writes its task; null opens the New task dialog instead. */
+/** Where an Add task card or row writes its task; null opens the New task panel instead. */
 type AddTarget = {
   projectId: string
   relPath: string
@@ -293,7 +298,7 @@ type AddTarget = {
   headingKey: string | null
 } | null
 
-/** Add a task with this title at the target, or open the New task dialog with the status. */
+/** Add a task with this title at the target, or open the New task panel with the status. */
 type AddTask = (target: AddTarget, status: TaskStatus, title: string) => Promise<void>
 
 const AddTaskContext = createContext<AddTask | null>(null)
@@ -352,7 +357,7 @@ interface CardAgentState {
   onReview: (task: TaskRecord) => void
   runningAgents: RunningAgent[]
   autoLinks: ReadonlyMap<string, string>
-  onLinkAgent: (task: TaskRecord, sessionId: string) => Promise<void>
+  onLinkAgent: ((task: TaskRecord, sessionId: string) => Promise<void>) | null
 }
 
 const CardAgentContext = createContext<CardAgentState | null>(null)
@@ -483,6 +488,8 @@ export function TasksWorkspace({
   onCreate,
   onUpdate,
   onOpen,
+  onOpenInPanel,
+  onNewTask,
   onMove,
   onRun,
   taskSessions,
@@ -503,6 +510,7 @@ export function TasksWorkspace({
   autoLinks,
   onLinkAgent,
 }: TasksWorkspaceProps) {
+  const [linkTaskAgent] = useLinkTaskAgent()
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
   const [view, setView] = useState<ViewMode>("board")
@@ -514,8 +522,6 @@ export function TasksWorkspace({
   const [owner, setOwner] = useState("")
   const [label, setLabel] = useState("")
   const [showDone, setShowDone] = useState(false)
-  // The New task dialog's starting status, or null while it is closed.
-  const [creating, setCreating] = useState<TaskStatus | null>(null)
   const [running, setRunning] = useState<TaskRecord | null>(null)
   const [draggedKey, setDraggedKey] = useState<string | null>(null)
   const [dropHint, setDropHint] = useState<{ key: string; position: DropPosition } | null>(null)
@@ -528,7 +534,7 @@ export function TasksWorkspace({
   )
   const addTask: AddTask = async (target, status, title) => {
     if (!target) {
-      setCreating(status)
+      onNewTask(status)
       return
     }
     await onCreate(
@@ -643,7 +649,7 @@ export function TasksWorkspace({
                   onReview,
                   runningAgents,
                   autoLinks,
-                  onLinkAgent,
+                  onLinkAgent: linkTaskAgent ? onLinkAgent : null,
                 }}
               >
                 <section
@@ -808,7 +814,7 @@ export function TasksWorkspace({
                       className="h-8 gap-1.5"
                       disabled={writableSources.length === 0 || busy}
                       data-feature-help={t("Create a task in a project's TODO Markdown")}
-                      onClick={() => setCreating("planned")}
+                      onClick={() => onNewTask("planned")}
                     >
                       <Plus className="size-4" />
                       {t("New task")}
@@ -819,7 +825,30 @@ export function TasksWorkspace({
                   {error ? <ErrorBanner message={translateKnownError(language, error)} /> : null}
                   <SourceNotices sources={shownSources} />
 
-                  <div className="min-h-0 flex-1 overflow-auto">
+                  <section
+                    aria-label={view === "list" ? t("List view") : t("Kanban view")}
+                    className="min-h-0 flex-1 overflow-auto"
+                    onContextMenu={(event) => {
+                      const target = event.target
+                      if (!(target instanceof Element) || !event.currentTarget.contains(target))
+                        return
+                      const key = target.closest<HTMLElement>("[data-task-key]")?.dataset.taskKey
+                      const task = key && taskIndex.get(key)
+                      if (task) {
+                        event.preventDefault()
+                        onOpenInPanel(task)
+                      } else if (
+                        !busy &&
+                        writableSources.length &&
+                        !target.closest(
+                          "button, input, textarea, select, a, [role=button], [contenteditable]",
+                        )
+                      ) {
+                        event.preventDefault()
+                        onNewTask("planned")
+                      }
+                    }}
+                  >
                     {filtered.length === 0 && view === "list" ? (
                       <div
                         data-testid="tasks-empty"
@@ -895,21 +924,8 @@ export function TasksWorkspace({
                         onEdit={onOpen}
                       />
                     )}
-                  </div>
+                  </section>
 
-                  {creating ? (
-                    <TaskEditorDialog
-                      sources={writableSources}
-                      initialProjectId={projectId}
-                      initialStatus={creating}
-                      busy={busy}
-                      onClose={() => setCreating(null)}
-                      onSave={async (selectedProjectId, relPath, draft) => {
-                        await onCreate(selectedProjectId, relPath, draft, null)
-                        setCreating(null)
-                      }}
-                    />
-                  ) : null}
                   {running ? (
                     <RunTaskDialog
                       task={running}
@@ -1098,6 +1114,7 @@ function TaskRows({
         {(workedOn, bar) => (
           <article
             data-testid="task-row"
+            data-task-key={task.key}
             data-sub-task={attached}
             data-done={done}
             data-worked-on={workedOn ?? undefined}
@@ -2017,7 +2034,7 @@ function AddTaskRow({ target }: { target: AddTarget }) {
  * "Add task": a dashed ghost card under a column's cards, or a row at the end
  * of a list section. Clicked, it becomes a title field; Enter writes the task
  * to the target, Escape closes it. Without a target (several projects shown)
- * it opens the New task dialog instead.
+ * it opens the New task panel instead.
  */
 function AddTaskField({
   variant,
@@ -2158,6 +2175,7 @@ function BoardCards({
             <div
               draggable
               data-testid="task-card"
+              data-task-key={task.key}
               data-sub-task={attached}
               data-done={done}
               data-worked-on={workedOn ?? undefined}
@@ -2475,7 +2493,7 @@ function AgentAvatar({ task, className }: { task: TaskRecord; className: string 
     </span>
   )
   const session = running?.session
-  if (!running || !session) return avatar
+  if (!running || !session?.workspaceId) return avatar
   return (
     <button
       type="button"
@@ -2483,7 +2501,7 @@ function AgentAvatar({ task, className }: { task: TaskRecord; className: string 
       data-state={running.state}
       aria-label={t("Show agent session")}
       title={`${name}: ${running.state === "working" ? t("Agent working") : t("Agent waiting")}`}
-      data-feature-help={t("Show the agent session started for this task, here in Tasks")}
+      data-feature-help={t("Open the agent session in Project view")}
       onClick={(event) => {
         event.stopPropagation()
         state.onShowSession(task, session)
@@ -2505,6 +2523,7 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
   const state = useContext(CardAgentContext)
   if (!state) throw new Error("CardAgentControls needs the card agent state")
   const { fields } = useDisplay()
+  const linkAgent = state.onLinkAgent
   const running = state.runningAgents.filter((agent) => agent.projectId === task.projectId)
   return (
     // An open pop-up (issue or agent link) keeps the controls shown when the pointer leaves the card.
@@ -2515,11 +2534,11 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
           className="grid size-6 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
         />
       ) : null}
-      {running.length > 0 ? (
+      {linkAgent && running.length > 0 ? (
         <LinkAgentMenu
           agents={running}
           names={state.agents}
-          onLink={(sessionId) => state.onLinkAgent(task, sessionId)}
+          onLink={(sessionId) => linkAgent(task, sessionId)}
         />
       ) : null}
       <AgentMenu
@@ -2527,9 +2546,7 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
         label={t("Agent")}
         selectLabel={t("Agent to start")}
         icon={<Bot className="size-3.5" />}
-        help={t(
-          "Start an agent on this task and follow its session here in Tasks, with this task in the right panel. The task is marked WIP.",
-        )}
+        help={t("Start an agent on this task in Project view. The task is marked WIP.")}
         trigger="icon"
         agents={state.agents}
         defaultAgentId={state.defaultAgentId}
@@ -2701,8 +2718,9 @@ function reportTaskActionFailure(error: unknown): void {
   console.warn("Task action failed:", error)
 }
 
-/** The New task dialog; an existing task is edited in its TODO view. */
-function TaskEditorDialog({
+/** The New task panel; an existing task is edited in its TODO view. */
+export function NewTaskPanel({
+  format,
   sources,
   initialProjectId,
   initialStatus,
@@ -2712,6 +2730,7 @@ function TaskEditorDialog({
 }: {
   sources: TaskSource[]
   initialProjectId: string
+  format: TaskPriorityFormat
   initialStatus: TaskStatus
   busy: boolean
   onClose: () => void
@@ -2722,27 +2741,21 @@ function TaskEditorDialog({
     sources.find((source) => source.projectId === initialProjectId) ?? sources[0]
   const [projectId, setProjectId] = useState(initialSource?.projectId ?? "")
   const source = sources.find((candidate) => candidate.projectId === projectId)
-  const sourceChoices =
-    source?.state === "ambiguous"
-      ? source.candidates
-      : [source?.relPath ?? "TODO.md"].filter(isString)
-  const [relPath, setRelPath] = useState(sourceChoices[0] ?? "TODO.md")
+  const relPath = source?.relPath ?? "TODO.md"
+  const [expanded, setExpanded] = useState<"priority" | "labels" | null>(null)
   const [title, setTitle] = useState("")
   const [details, setDetails] = useState("")
-  const [status, setStatus] = useState<TaskStatus>(initialStatus)
+
   const [priority, setPriority] = useState("")
   const [labels, setLabels] = useState("")
   const [owner, setOwner] = useState("")
-  const format = useContext(PriorityFormatContext)
-  if (!format) throw new Error("The New task dialog needs the priority format")
-
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (!title.trim() || !projectId || !relPath) return
+    if (!title.trim() || !source || busy) return
     await onSave(projectId, relPath, {
       title: title.trim(),
       details: details.trim(),
-      status,
+      status: initialStatus,
       priority: priority.trim() || null,
       labels: labels
         .split(",")
@@ -2754,121 +2767,138 @@ function TaskEditorDialog({
   }
 
   return (
-    <Modal title={t("New task")} onClose={onClose}>
-      <form
-        onSubmit={(event) => void submit(event).catch(reportTaskActionFailure)}
-        className="flex flex-col gap-4"
-      >
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={t("Project")}>
-            <select
-              aria-label={t("Project")}
-              value={projectId}
-              onChange={(event) => {
-                const next = event.target.value
-                setProjectId(next)
-                const nextSource = sources.find((candidate) => candidate.projectId === next)
-                setRelPath(nextSource?.relPath ?? nextSource?.candidates[0] ?? "TODO.md")
+    <form
+      aria-label={t("New task")}
+      onSubmit={(event) => void submit(event).catch(reportTaskActionFailure)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          if (expanded) setExpanded(null)
+          else onClose()
+        }
+      }}
+      className="flex min-h-0 flex-col gap-3 overflow-auto p-4"
+    >
+      <h2 className="font-semibold text-sm">{t("New task")}</h2>
+      <Field label={t("Project")}>
+        <select
+          aria-label={t("Project")}
+          value={projectId}
+          onChange={(event) => setProjectId(event.target.value)}
+          className="h-8 w-full rounded-md border border-border bg-background px-2 text-sm"
+        >
+          {sources.map((candidate) => (
+            <option key={candidate.projectId} value={candidate.projectId}>
+              {candidate.projectName}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label={t("Title")}>
+        <Input
+          aria-label={t("Title")}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          autoFocus
+        />
+      </Field>
+      <Field label={t("Details")}>
+        <textarea
+          aria-label={t("Details")}
+          value={details}
+          onChange={(event) => setDetails(event.target.value)}
+          rows={3}
+          placeholder={t("Optional Markdown detail block")}
+          className="w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm outline-none"
+        />
+      </Field>
+      <div className="flex flex-wrap items-center gap-1">
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-label={t("Priority")}
+          aria-expanded={expanded === "priority"}
+          onClick={() => setExpanded(expanded === "priority" ? null : "priority")}
+          className="text-muted-foreground"
+        >
+          {priority ? (
+            <PriorityFlag priority={priority} format={format} />
+          ) : (
+            <Flag className="size-3.5" />
+          )}
+          {priority || t("Priority")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          aria-label={t("Labels")}
+          aria-expanded={expanded === "labels"}
+          onClick={() => setExpanded(expanded === "labels" ? null : "labels")}
+          className="min-w-0 text-muted-foreground"
+        >
+          <Tag className="size-3.5" />
+          <span className="truncate">{labels || t("Labels")}</span>
+        </Button>
+      </div>
+      {expanded === "priority" ? (
+        <div className="flex flex-wrap gap-1">
+          {TASK_PRIORITY_LEVELS.map((level) => (
+            <Button
+              type="button"
+              key={level}
+              size="sm"
+              variant="outline"
+              aria-label={t(PRIORITY_LABEL[level])}
+              aria-pressed={priority === format.write[level]}
+              onClick={() => {
+                setPriority(format.write[level])
+                setExpanded(null)
               }}
-              className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
             >
-              {sources.map((candidate) => (
-                <option key={candidate.projectId} value={candidate.projectId}>
-                  {candidate.projectName}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label={t("TODO file")}>
-            <select
-              aria-label={t("TODO file")}
-              value={relPath}
-              onChange={(event) => setRelPath(event.target.value)}
-              className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
-            >
-              {sourceChoices.map((candidate) => (
-                <option key={candidate} value={candidate}>
-                  {candidate}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-        <Field label={t("Title")}>
-          <Input
-            aria-label={t("Title")}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            autoFocus
-          />
-        </Field>
-        <Field label={t("Details")}>
-          <textarea
-            aria-label={t("Details")}
-            value={details}
-            onChange={(event) => setDetails(event.target.value)}
-            rows={7}
-            placeholder={t("Optional Markdown detail block")}
-            className="w-full resize-y rounded-md border border-border bg-background px-3 py-2 text-sm outline-none"
-          />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={t("Stage")}>
-            <select
-              aria-label={t("Stage")}
-              value={status}
-              onChange={(event) => setStatus(event.target.value as TaskStatus)}
-              className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
-            >
-              {STATUS_ORDER.map((value) => (
-                <option key={value} value={value}>
-                  {t(STATUS_LABEL[value])}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label={t("Priority")}>
-            <select
-              aria-label={t("Priority")}
-              value={priority}
-              onChange={(event) => setPriority(event.target.value)}
-              className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
-            >
-              <option value="">{t("None")}</option>
-              {TASK_PRIORITY_LEVELS.map((level) => (
-                <option key={level} value={format.write[level]}>
-                  {t(PRIORITY_LABEL[level])}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label={t("Labels")}>
-            <Input
-              aria-label={t("Labels")}
-              value={labels}
-              onChange={(event) => setLabels(event.target.value)}
-              placeholder="ui, parser"
-            />
-          </Field>
-          <Field label={t("Owner")}>
-            <Input
-              aria-label={t("Owner")}
-              value={owner}
-              onChange={(event) => setOwner(event.target.value)}
-              placeholder={t("Optional")}
-            />
-          </Field>
-        </div>
-        <div className="flex justify-end gap-2 pt-1">
-          <Button type="button" variant="outline" size="sm" onClick={onClose}>
-            {t("Cancel")}
-          </Button>
-          <Button type="submit" size="sm" disabled={busy || !title.trim()}>
-            {t("Save")}
+              <PriorityFlag priority={format.write[level]} format={format} />
+              {t(PRIORITY_LABEL[level])}
+            </Button>
+          ))}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setPriority("")
+              setExpanded(null)
+            }}
+          >
+            {t("None")}
           </Button>
         </div>
-      </form>
-    </Modal>
+      ) : null}
+      {expanded === "labels" ? (
+        <Input
+          autoFocus
+          aria-label={t("Labels")}
+          value={labels}
+          onChange={(event) => setLabels(event.target.value)}
+          placeholder="ui, parser"
+        />
+      ) : null}
+      <Field label={t("Owner")}>
+        <Input
+          aria-label={t("Owner")}
+          value={owner}
+          onChange={(event) => setOwner(event.target.value)}
+          placeholder={t("Optional")}
+        />
+      </Field>
+      <div className="flex justify-end gap-2 pt-1">
+        <Button type="button" variant="outline" size="sm" onClick={onClose}>
+          {t("Cancel")}
+        </Button>
+        <Button type="submit" size="sm" disabled={busy || !source || !title.trim()}>
+          {t("Save")}
+        </Button>
+      </div>
+    </form>
   )
 }
 

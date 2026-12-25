@@ -43,7 +43,7 @@ const TEST_ID_PREFIX: Record<HeaderShortcutsView, string> = {
 const SKILL_ORIGIN: Record<HeaderShortcutsView, AgentSessionOrigin> = {
   project: "project",
   latex: "latex",
-  tasks: "tasks",
+  tasks: "project",
   analysis: "analysis",
 }
 

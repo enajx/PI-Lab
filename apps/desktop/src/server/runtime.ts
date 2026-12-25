@@ -348,11 +348,11 @@ export class ServerRuntime {
               : prompt
                 ? {
                     state: "waiting",
-                    reason: prompt.kind === "permission" ? "permission" : "question",
+                    reason: prompt.kind === "question" ? "question" : "permission",
                   }
                 : state.turnId
                   ? { state: "working" }
-                  : { state: "done" },
+                  : { state: "done", asksQuestion: state.asksQuestion },
           )
           if (state.closed || state.idle) chat.historyChanged()
         },

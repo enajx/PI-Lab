@@ -381,6 +381,7 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  * - `chat-handoff`: continue a saved or running chat with a different agent.
  * - `chat-fork`: fork the current saved context into a new session with the same agent.
  * - `chat-search`: search saved messages and commands in this server's projects.
+ * - `thread-connections`: find the task and workspace PR linked to a thread's session.
  */
 export const SERVER_CAPABILITIES = [
   "devices",
@@ -401,6 +402,7 @@ export const SERVER_CAPABILITIES = [
   "chat-cleanup",
   "chat-import",
   "structured-chat",
+  "thread-connections",
 ] as const
 
 /**

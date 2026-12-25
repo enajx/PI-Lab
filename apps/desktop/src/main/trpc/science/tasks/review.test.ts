@@ -265,6 +265,37 @@ describe("science.tasks.pullRequests", () => {
     expect(calls[0]).toMatch(/^pr view \S+ --json number,url$/)
   })
 
+  test("returns thread connections for a session outside Tasks in its own project", async () => {
+    await standInGh()
+    const mainSessionId = await startOnTask()
+    const { sessionId, workspaceId } = await h.caller.sessions.start({
+      projectId,
+      agentId: LONG_FAKE_AGENT.id,
+      origin: "project",
+      workspaceMode: "worktree",
+      prompt: "Work on a branch",
+    })
+
+    await expect(h.caller.sessions.threadConnections({ projectId, sessionId })).resolves.toEqual({
+      task: null,
+      pullRequest: { number: 54, url: "https://github.com/example/repo/pull/54" },
+    })
+    await expect(
+      h.caller.sessions.threadConnections({ projectId, sessionId: mainSessionId }),
+    ).resolves.toEqual({
+      task: { relPath: "TODO.md", id: "t1" },
+      pullRequest: null,
+    })
+    await expect(
+      h.caller.sessions.threadConnections({ projectId: "another-project", sessionId }),
+    ).resolves.toBeNull()
+    const calls = (await readFile(ghCalls, "utf8")).trim().split("\n")
+    const workspace = (await h.caller.workspaces.list({ projectId })).find(
+      (entry) => entry.id === workspaceId,
+    )
+    expect(calls).toEqual([`pr view ${workspace?.branch} --json number,url`])
+  })
+
   test("without gh there are no pull requests and no error", async () => {
     await h.caller.sessions.start({
       projectId,

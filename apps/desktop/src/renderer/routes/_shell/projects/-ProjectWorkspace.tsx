@@ -49,10 +49,12 @@ import {
   writeProjectWorkspaceViewState,
 } from "./-workspaceState"
 import { CentralPanel, useCentralPanel } from "./components/CentralPanel"
+import { useOpenNewSession } from "./components/CentralPanel/newSessionShortcut"
 import type { CentralPanelRestoreState } from "./components/CentralPanel/useCentralPanel"
 import { ProjectAgentsBox } from "./components/ProjectAgents/ProjectAgentsBox"
 import { ProjectPalette } from "./components/ProjectPalette"
 import { DIARY_TAB_ID, RightSidebar } from "./components/RightSidebar"
+import { useMainDocument } from "./components/RightSidebar/components/ResearchPanel"
 
 /**
  * Everything binds to the project's **main checkout** — a `kind:"branch"`
@@ -273,7 +275,7 @@ export function ProjectWorkspace({
 
   // Hooks are unconditional; the central panel does no file I/O until a workspace
   // id is set and the panel is rendered, so an empty id pre-resolve is inert.
-  const controller = useCentralPanel({
+  const centre = useCentralPanel({
     origin: "project",
     client,
     workspaceId: workspaceId ?? "",
@@ -285,6 +287,30 @@ export function ProjectWorkspace({
     onBuffersChange,
     retainedBuffers,
   })
+  const mainDocument = useMainDocument(workspaceId ?? "")
+  const controller = {
+    ...centre,
+    openInCentre: centre.openFile,
+    onFileRenamed: (from: string, to: string) => {
+      setPinnedPanels((current) =>
+        Array.from(new Set(current.map((path) => (path === from ? to : path)))),
+      )
+      if (rightSidebarActiveId === `pinned:${from}`) setRightSidebarActiveId(`pinned:${to}`)
+    },
+    openFile: (relPath: string) => {
+      const project = projectQuery.data
+      const taskSource = queryClient
+        .getQueryData(trpc.science.tasks.list.queryKey())
+        ?.sources.find((source) => source.projectId === projectId)
+      const taskPath = project?.taskRelPath ?? (taskSource ? taskSource.relPath : "TODO.md")
+      const pinned = `pinned:${relPath}`
+      if (pinnedPanels.includes(relPath) && tabVisibility.shown(pinned)) openPanel(pinned)
+      else if (tabVisibility.shown("research") && relPath === mainDocument.data)
+        openPanel("research")
+      else if (tabVisibility.shown("todos") && relPath === taskPath) openPanel("todos")
+      else centre.openFile(relPath)
+    },
+  }
   useSelectedChat(projectId, !!workspaceId && controller.showPastSessions, controller.openSavedChat)
   const editorRef = useRef(controller)
   editorRef.current = controller
@@ -323,9 +349,11 @@ export function ProjectWorkspace({
   // attaches to the central panel above; a failed launch surfaces in the banner
   // below. The ref guard fires it exactly once, independent of the open itself, so
   // the view is never blocked on the launch (no permanent "Opening project…").
+  const openNewSession = useOpenNewSession(controller)
   const runPendingLaunch = useRef<() => void>(() => {})
   runPendingLaunch.current = () => {
     if (pendingLaunch?.kind === "auto-research") onAutoResearch()
+    if (pendingLaunch?.kind === "new-session") openNewSession()
   }
   const pendingLaunchFired = useRef(false)
   useEffect(() => {
@@ -720,7 +748,11 @@ export function ProjectWorkspace({
                 workspaceId={workspaceId}
                 onOpenFile={controller.openFile}
                 activeRelPath={controller.editor.active?.relPath ?? null}
-                editorTabs={{ tabs: controller.editor.tabs, closeFile: controller.closeFile }}
+                editorTabs={{
+                  tabs: controller.editor.tabs,
+                  closeFile: controller.closeFile,
+                  openInCentre: centre.openFile,
+                }}
                 activeId={rightSidebarActiveId}
                 onActiveIdChange={setRightSidebarActiveId}
                 onCollapse={() => setRightSidebarCollapsed(true)}

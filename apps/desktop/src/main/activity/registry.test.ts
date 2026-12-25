@@ -547,3 +547,53 @@ describe("an idle Claude Code prompt under a changing status line", () => {
     })
   })
 })
+
+test("a Codex plan menu without a permission hook asks for approval", () => {
+  const { registry, time } = setup()
+  const { sessionId } = AGENT_SESSION
+  registry.register(AGENT_SESSION)
+  registry.userSubmitted(sessionId)
+  registry.observeRenderedScreen(
+    sessionId,
+    "Implement this plan?\n\n› 1. Yes, implement this plan\n  2. No, stay in Plan mode\n\n  enter select · esc back",
+  )
+  registry.observeHook(sessionId, { state: "working" })
+  time.advance(WAITING_CONFIRMATION_MS)
+  expect(registry.get(sessionId)?.waitingReason).toBe("permission")
+})
+
+test("a plain text request survives Stop and redraws, then clears on the answer", () => {
+  const { registry, time } = setup()
+  const { sessionId } = AGENT_SESSION
+  registry.register(AGENT_SESSION)
+  registry.userSubmitted(sessionId)
+  const question = "• Is the plot ready?\n›\n? for shortcuts"
+  registry.observeRenderedScreen(sessionId, question)
+  registry.observeHook(sessionId, { state: "working" })
+  registry.observeHook(sessionId, { state: "done" })
+  time.advance(WAITING_CONFIRMATION_MS)
+  expect(registry.get(sessionId)?.waitingReason).toBe("question")
+  registry.userSubmitted(sessionId)
+  expect(registry.get(sessionId)?.waitingReason).toBeNull()
+  registry.observeRenderedScreen(
+    sessionId,
+    "• Is the plot ready?\n› yes\n• Thanks.\n›\n? for shortcuts",
+  )
+  time.advance(WAITING_CONFIRMATION_MS)
+  expect(registry.get(sessionId)?.waitingReason).toBe("turn-complete")
+})
+
+test("ordinary redraws preserve a plain text question but clear a closed menu", () => {
+  const { registry, time } = setup()
+  const { sessionId } = AGENT_SESSION
+  registry.register(AGENT_SESSION)
+  registry.observeHook(sessionId, { state: "done", asksQuestion: true })
+  registry.observeRenderedScreen(sessionId, "❯")
+  time.advance(WAITING_CONFIRMATION_MS)
+  expect(registry.get(sessionId)?.waitingReason).toBe("question")
+  registry.userSubmitted(sessionId)
+  registry.observeHook(sessionId, { state: "waiting", reason: "question" })
+  registry.observeRenderedScreen(sessionId, "❯")
+  time.advance(WAITING_CONFIRMATION_MS)
+  expect(registry.get(sessionId)?.waitingReason).toBe("turn-complete")
+})
