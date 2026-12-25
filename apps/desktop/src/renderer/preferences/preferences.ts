@@ -278,6 +278,14 @@ export const useShowCodeChanges = (): [boolean, (next: boolean) => void] =>
 // Settings renders them as disabled, not-yet-available rows — their toggles are
 // no-ops today (they never write), and the pref simply stays at its default until
 // those sections ship (see the "Sections" settings section).
+const SHOW_LAB_SECTION_KEY = "pi-lab.sections.showLab"
+export const readShowLabSection = (): boolean => readBoolean(SHOW_LAB_SECTION_KEY, false)
+export const useShowLabSection = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref(SHOW_LAB_SECTION_KEY, false)
+
+export const useLabMemory = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.lab.includeMemory", true)
+
 const SHOW_CLUSTER_SECTION_KEY = "pi-lab.sections.showCluster"
 export const readShowClusterSection = (): boolean => readBoolean(SHOW_CLUSTER_SECTION_KEY, true)
 export const useShowClusterSection = (): [boolean, (next: boolean) => void] =>
@@ -299,12 +307,13 @@ export const useShowEditorSection = (): [boolean, (next: boolean) => void] =>
 // One saved flag per sidebar view entry (by nav id). Cluster, Analysis and Editor
 // reuse the Sections flags above, so the Settings toggles and the sidebar's
 // right-click menu read and write the same values. Every entry is shown by
-// default except Editor.
+// default except Editor and Lab manager.
 const NAV_ENTRY_SHOW_PREFS: Record<string, { key: string; fallback: boolean }> = {
   attention: { key: "pi-lab.sections.showAttention", fallback: true },
   tasks: { key: "pi-lab.sections.showTasks", fallback: true },
   latex: { key: "pi-lab.sections.showLatex", fallback: true },
   library: { key: "pi-lab.sections.showLibrary", fallback: true },
+  lab: { key: SHOW_LAB_SECTION_KEY, fallback: false },
   analysis: { key: SHOW_ANALYSIS_SECTION_KEY, fallback: true },
   cluster: { key: SHOW_CLUSTER_SECTION_KEY, fallback: true },
   skills: { key: "pi-lab.sections.showSkills", fallback: true },
