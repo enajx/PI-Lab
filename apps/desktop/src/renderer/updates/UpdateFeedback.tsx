@@ -34,7 +34,13 @@ export function UpdateFeedback() {
     }
   }, [])
   const message = error ?? snapshot?.message
-  return message ? <UpdateNotice key={snapshot?.revision ?? "error"} message={message} /> : null
+  return message ? (
+    <UpdateNotice
+      key={snapshot?.revision ?? "error"}
+      message={message}
+      isError={Boolean(error || snapshot?.isError)}
+    />
+  ) : null
 }
 
 /** Both entry points invoke the same main-process check. */

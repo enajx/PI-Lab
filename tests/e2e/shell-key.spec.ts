@@ -221,6 +221,10 @@ test("Use my shell's settings with nothing set in the login shell: the launch fa
   await expect(window.getByTestId("central-error")).toContainText("your shell's settings", {
     timeout: 30_000,
   })
+  await expect(window.getByTestId("project-view").getByTestId("central-error")).toHaveCount(0)
+  await expect(window.getByTestId("new-agent-error")).toHaveCount(0)
+  await window.getByTestId("central-error").getByRole("button", { name: "Dismiss" }).click()
+  await expect(window.getByTestId("central-error")).toBeHidden()
   expect(existsSync(join(dataDir, "ENV_SEEN.txt"))).toBe(false)
   close()
 })

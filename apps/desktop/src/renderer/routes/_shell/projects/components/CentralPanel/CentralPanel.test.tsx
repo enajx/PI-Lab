@@ -1277,7 +1277,10 @@ describe("CentralPanel — Cmd+W through the close-tab responder (fake bridge)",
     expect(pressCmdW()).toBe(true)
     const prompt = await screen.findByTestId("close-file-prompt")
     fireEvent.click(within(prompt).getByRole("button", { name: "Save" }))
-    await waitFor(() => expect(prompt.textContent).toContain("Could not save main.py"))
+    await waitFor(() =>
+      expect(screen.getByTestId("editor-error").textContent).toContain("Could not save main.py"),
+    )
+    expect(within(prompt).queryByRole("alert")).toBeNull()
     expect(screen.getByTestId("editor-error").textContent).toContain("disk full")
     expect(screen.getByTestId("central-tab-dirty")).toBeTruthy()
   })
