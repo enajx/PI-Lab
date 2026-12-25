@@ -17,6 +17,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { gunzipSync } from "node:zlib"
+import { waitForAgentReady } from "./fixtures/chatProfile"
 import {
   type ElectronApplication,
   _electron as electron,
@@ -122,7 +123,7 @@ for (const provider of PROVIDERS) {
       await expect(window.getByTestId("session-view-chat")).toHaveCount(0)
       await expect(window.getByText("Switch to structured chat")).toHaveCount(0)
       const terminal = window.locator('[data-testid="terminal"]:visible')
-      await expect(terminal).toContainText(`${provider.label} stand-in`, { timeout: 20_000 })
+      await waitForAgentReady(terminal, provider.label)
 
       const sessionId = (await terminal.getAttribute("data-session-id")) ?? ""
       const connection = connectServer(dataDir)
@@ -160,7 +161,7 @@ for (const provider of PROVIDERS) {
       await window.getByRole("menuitem", { name: "Fork with saved context" }).click()
       const agentTabs = window.locator('[data-testid="central-tab"][data-tab-kind="agent"]')
       await expect(agentTabs).toHaveCount(2)
-      await expect(terminal).toContainText(`${provider.label} stand-in`)
+      await waitForAgentReady(terminal, provider.label)
       expect(await terminal.getAttribute("data-session-id")).not.toBe(sessionId)
       const forkFolder = (await readdir(join(dataDir, "agent-hooks"))).find(
         (name) => name !== folder,
@@ -273,7 +274,7 @@ for (const provider of PROVIDERS) {
       await window.getByTestId("project-item").click()
       await startAgent(window, provider.label, "terminal")
       const terminal = window.locator('[data-testid="terminal"]:visible')
-      await expect(terminal).toContainText(`${provider.label} stand-in`, { timeout: 20_000 })
+      await waitForAgentReady(terminal, provider.label)
 
       // 1. Chat view: a reply shows, the work before it is one collapsed line.
       await window.getByTestId("session-view-chat").click()
@@ -556,7 +557,7 @@ test("Antigravity: hooks installed from the setup wizard, the chat shows message
     await window.getByTestId("project-item").click()
     await startAgent(window, "Gemini", "terminal")
     const terminal = window.locator('[data-testid="terminal"]:visible')
-    await expect(terminal).toContainText("Gemini stand-in", { timeout: 20_000 })
+    await waitForAgentReady(terminal, "Gemini")
     await window.getByTestId("session-view-chat").click()
     const chat = window.getByTestId("chat-view")
     await send(window, "hello")
