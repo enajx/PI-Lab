@@ -17,7 +17,11 @@ import { ANALYSIS_FORMATS } from "@pi-lab/local-db/editor-settings"
 import { TRPCError } from "@trpc/server"
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
 import { z } from "zod"
-import { projectSchema, projectSummarySchema } from "../../../shared/clientApi"
+import {
+  projectNavigationBadgeSchema,
+  projectSchema,
+  projectSummarySchema,
+} from "../../../shared/clientApi"
 import { writeProjectAgentConfig } from "../../agents/projectConfig"
 import {
   currentBranch,
@@ -63,6 +67,7 @@ const projectDetailsInput = z.object({
   emojiTags: z.array(z.string().min(1)).max(50).optional(),
   textTags: z.array(textTagInput).max(50).optional(),
   analysisFormat: z.enum(ANALYSIS_FORMATS).nullable().optional(),
+  navigationBadge: projectNavigationBadgeSchema.nullable().optional(),
 })
 
 function detailsValues(project: Pick<Project, "metadata"> | undefined, details: ProjectDetails) {
@@ -73,6 +78,8 @@ function detailsValues(project: Pick<Project, "metadata"> | undefined, details: 
   if (details.textTags !== undefined) metadata.textTags = details.textTags
   if (details.analysisFormat === null) delete metadata.analysisFormat
   else if (details.analysisFormat !== undefined) metadata.analysisFormat = details.analysisFormat
+  if (details.navigationBadge === null) delete metadata.navigationBadge
+  else if (details.navigationBadge !== undefined) metadata.navigationBadge = details.navigationBadge
   return { name: details.name, typeId: details.typeId, metadata }
 }
 
