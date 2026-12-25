@@ -21,7 +21,7 @@ function renderPanel(read: (input: unknown) => { exists: boolean; content: strin
   // hanging the test behind backoff.
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const client = createFakeTrpcClient({
-    "projects.get": () => ({ mainRelPath: null }),
+    "projects.getMainDocument": () => "RESEARCH.md",
     "files.read": (input) => {
       const result = read(input)
       return { status: result.exists ? "text" : "missing", ...result }
@@ -29,7 +29,7 @@ function renderPanel(read: (input: unknown) => { exists: boolean; content: strin
   })
   return render(
     <AppProviders client={client} queryClient={queryClient}>
-      <ResearchPanel projectId="p1" workspaceId="ws-1" />
+      <ResearchPanel workspaceId="ws-1" />
     </AppProviders>,
   )
 }
@@ -84,7 +84,7 @@ describe("ResearchPanel", () => {
   test("renders the project's selected main Markdown file", async () => {
     let received: unknown
     const client = createFakeTrpcClient({
-      "projects.get": () => ({ mainRelPath: "notes/Overview.md" }),
+      "projects.getMainDocument": () => "notes/Overview.md",
       "files.read": (input) => {
         received = input
         return { status: "text", exists: true, content: "# Overview" }
@@ -95,7 +95,7 @@ describe("ResearchPanel", () => {
         client={client}
         queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <ResearchPanel projectId="p1" workspaceId="ws-1" />
+        <ResearchPanel workspaceId="ws-1" />
       </AppProviders>,
     )
 
@@ -110,7 +110,7 @@ test.each([
 ])("rejected %s document shows size and reveal action (mocked IPC)", async (status) => {
   const revealed: unknown[] = []
   const client = createFakeTrpcClient({
-    "projects.get": () => ({ mainRelPath: null }),
+    "projects.getMainDocument": () => "RESEARCH.md",
     "files.read": () => ({
       status,
       exists: true,
@@ -127,7 +127,7 @@ test.each([
       client={client}
       queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <ResearchPanel projectId="p1" workspaceId="ws-1" />
+      <ResearchPanel workspaceId="ws-1" />
     </AppProviders>,
   )
   expect((await screen.findByTestId("panel-research-rejected")).textContent).toContain(

@@ -20,7 +20,7 @@ const DEFAULT_PROJECT_TEMPLATE_SETTINGS = {
 }
 
 /** Edit the template copied into new projects. */
-export function ProjectTemplateSection() {
+export function ProjectTemplateSection({ initialFile }: { initialFile?: string }) {
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
   const trpc = useTRPC()
@@ -32,7 +32,7 @@ export function ProjectTemplateSection() {
   const templateSettings = settingsQuery.data?.projectTemplate ?? DEFAULT_PROJECT_TEMPLATE_SETTINGS
 
   const files = listQuery.data ?? []
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(initialFile ?? null)
   const [contextMenu, setContextMenu] = useState<{
     relPath: string
     x: number
@@ -69,6 +69,7 @@ export function ProjectTemplateSection() {
       onSuccess: () => {
         setDirty(false)
         void queryClient.invalidateQueries({ queryKey: trpc.template.read.queryKey() })
+        void queryClient.invalidateQueries({ queryKey: trpc.template.list.queryKey() })
       },
     }),
   )

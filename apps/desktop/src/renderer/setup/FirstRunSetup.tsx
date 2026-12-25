@@ -13,6 +13,7 @@ import { CheckCircle2, CircleAlert, CircleHelp, Loader2, Plus, RefreshCw } from 
 import { useEffect, useRef, useState } from "react"
 import { ChatImport } from "../Chat/ChatImport"
 import { useAgentRun } from "../components/AgentRun/AgentRun"
+import { ApprovalChoices } from "../components/ApprovalChoices"
 import {
   ProviderFields,
   type ProviderFieldValues,
@@ -37,7 +38,7 @@ import { desktopIpc } from "../trpc/client"
 import { useTRPC, useTRPCClient } from "../trpc/react"
 
 interface FirstRunSetupProps {
-  onClose: () => void
+  onClose: (outcome: "finished" | "skipped") => void
 }
 
 const PLACEHOLDER_HARNESSES: HarnessStatus[] = [
@@ -134,6 +135,9 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
   const [apiOpenFor, setApiOpenFor] = useState<HarnessId | null>(null)
   const [moreAgentsOpen, setMoreAgentsOpen] = useState(false)
   const [apiKey, setApiKey] = useState("")
+  const [structuredChatChoice, setStructuredChatChoice] = useState<boolean>()
+  const editorSettings = settings.data?.editor
+  const structuredChat = structuredChatChoice ?? editorSettings?.structuredChat ?? false
   const [completionSound, setCompletionSound] = useState<NotificationSound>("silent")
   const [soundPreview, setSoundPreview] = useState("")
   const loadedCompletionSound = useRef(false)
@@ -258,9 +262,12 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
         if (deviceSettings !== null && deviceSettings.multiMachine !== multiMachineChoice) {
           await setMultiMachine.mutateAsync(multiMachineChoice)
         }
-        await complete.mutateAsync({ sound: completionSound })
+        await complete.mutateAsync({
+          sound: completionSound,
+          ...(structuredChatChoice === undefined ? {} : { structuredChat: structuredChatChoice }),
+        })
         await queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
-        onClose()
+        onClose("finished")
       })
       .catch(() => undefined)
   }
@@ -269,7 +276,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
     void skip.mutateAsync().then(
       async () => {
         await queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
-        onClose()
+        onClose("skipped")
       },
       () => undefined,
     )
@@ -341,7 +348,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
         <div ref={columnRef} className="mx-auto flex w-full max-w-3xl flex-col gap-2.5 px-4 py-3">
           <section className="rounded-lg border border-border bg-card p-3">
             <h2 className="font-medium text-sm">{t("Appearance and notifications")}</h2>
-            <div className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-4">
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
               <label className="flex flex-col gap-1 text-xs">
                 <span>{t("Theme")}</span>
                 <select
@@ -354,7 +361,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                   <option value="dark">{t("Dark")}</option>
                 </select>
               </label>
-              <div className="flex flex-col gap-1 text-xs">
+              <div className="flex flex-col gap-1 text-xs sm:col-span-2">
                 <span>{t("Completion sound")}</span>
                 <div className="flex items-center gap-2">
                   <select
@@ -379,8 +386,22 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                   {soundPreview}
                 </span>
               </div>
+              <label className="flex flex-col gap-1 text-xs">
+                <span>{t("Default agent view")}</span>
+                <select
+                  disabled={!editorSettings || complete.isPending}
+                  value={structuredChat ? "chat" : "terminal"}
+                  onChange={(event) => setStructuredChatChoice(event.target.value === "chat")}
+                  className={selectClass}
+                >
+                  <option value="terminal">{t("Terminal")}</option>
+                  <option value="chat" disabled={editorSettings?.saveAgentChats === false}>
+                    {t("Chat")}
+                  </option>
+                </select>
+              </label>
               {appChannel.data && appChannel.data !== "alpha" ? (
-                <div className="col-span-2 flex flex-col gap-1 text-xs lg:col-span-4">
+                <div className="col-span-2 flex flex-col gap-1 text-xs sm:col-span-4">
                   <label className="flex items-center gap-2">
                     <span className="shrink-0">{t("Update channel")}</span>
                     <select
@@ -415,11 +436,25 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
             <div className="mb-2 flex items-center justify-between gap-4">
               <div className="flex min-w-0 items-baseline gap-3">
                 <h2 className="shrink-0 font-medium text-sm">{t("Coding agents")}</h2>
-                <p className="truncate text-muted-foreground text-xs">
-                  {t(
-                    "Detected CLI subscriptions are ready to use. Choose a default only if you want one.",
-                  )}
-                </p>
+                {selectedAgent && settings.data ? (
+                  <ApprovalChoices
+                    agentId={selectedAgent}
+                    mode={settings.data.agents.launchDefaults?.[selectedAgent]?.permissionMode}
+                    setup
+                    pending={updateAgents.isPending}
+                    onChange={(permissionMode) =>
+                      updateAgents.mutate({
+                        launchDefaults: { [selectedAgent]: { permissionMode } },
+                      })
+                    }
+                  />
+                ) : (
+                  <p className="truncate text-muted-foreground text-xs">
+                    {t(
+                      "Detected CLI subscriptions are ready to use. Choose a default only if you want one.",
+                    )}
+                  </p>
+                )}
               </div>
               <Button
                 type="button"

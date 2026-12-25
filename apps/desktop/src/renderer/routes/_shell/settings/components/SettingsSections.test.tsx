@@ -64,7 +64,7 @@ describe("Settings sections", () => {
     expect(screen.queryByTestId("settings-chat-mode")).toBeNull()
   })
 
-  test("Terminal lets users choose structured chat or terminal-based chat for new chats", async () => {
+  test("Terminal lets users choose the default session mode", async () => {
     let editor = { structuredChat: false }
     renderSection(<TerminalSection />, {
       "server.hello": () => ({ capabilities: ["structured-chat"] }),
@@ -74,7 +74,7 @@ describe("Settings sections", () => {
         return editor
       },
     })
-    const mode = await screen.findByLabelText<HTMLSelectElement>("New chats")
+    const mode = await screen.findByLabelText<HTMLSelectElement>("Default session mode")
     await waitFor(() => expect(mode.disabled).toBe(false))
     expect(mode.value).toBe("terminal")
     fireEvent.change(mode, { target: { value: "structured" } })
@@ -90,9 +90,7 @@ describe("Settings sections", () => {
     expect(
       await screen.findByText("Turn on chat saving in Agents & worktrees to use structured chat."),
     ).toBeTruthy()
-    expect(
-      screen.getByRole<HTMLOptionElement>("option", { name: "Structured chat" }).disabled,
-    ).toBe(true)
+    expect(screen.getByRole<HTMLOptionElement>("option", { name: "Chat" }).disabled).toBe(true)
   })
   test("Dashboard shows the default card buttons and saves a changed list", async () => {
     const saved: unknown[] = []
@@ -108,11 +106,17 @@ describe("Settings sections", () => {
     const analysis = screen.getByTestId("settings-card-button-analysis")
     const latex = screen.getByTestId("settings-card-button-latex")
     const auto = screen.getByTestId("settings-card-button-auto-research")
+    const timeline = screen.getByTestId("settings-project-card-timeline")
     expect(screen.getByText("Project card buttons")).toBeTruthy()
     expect(tasks.getAttribute("aria-checked")).toBe("true")
     expect(analysis.getAttribute("aria-checked")).toBe("true")
     expect(latex.getAttribute("aria-checked")).toBe("true")
     expect(auto.getAttribute("aria-checked")).toBe("false")
+    expect(timeline.getAttribute("aria-checked")).toBe("false")
+    fireEvent.click(timeline)
+    await waitFor(() =>
+      expect(window.localStorage.getItem("pi-lab.projects.showCardTimeline")).toBe("true"),
+    )
     fireEvent.click(auto)
     await waitFor(() =>
       expect(saved).toContainEqual({

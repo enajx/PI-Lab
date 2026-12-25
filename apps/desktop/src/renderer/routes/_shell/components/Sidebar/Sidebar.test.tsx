@@ -982,7 +982,7 @@ describe("Sidebar", () => {
       "projects.list": () => [{ id: "a", name: "Alpha", repoPath: "/a" }],
       "projects.remove": (input) => {
         removeInput = input
-        return { id: "a", name: "Alpha", repoPath: "/a" }
+        return { ok: true }
       },
     })
     await waitFor(() => expect(screen.getByTestId("project-item")).toBeTruthy())
@@ -993,7 +993,7 @@ describe("Sidebar", () => {
     expect(screen.getByTestId("project-context-menu")).toBeTruthy()
 
     fireEvent.click(screen.getByTestId("project-remove"))
-    await waitFor(() => expect(removeInput).toEqual({ id: "a" }))
+    await waitFor(() => expect(removeInput).toEqual({ id: "a", whenBusy: "prompt" }))
     // Removing closes the menu.
     expect(screen.queryByTestId("project-context-menu")).toBeNull()
   })

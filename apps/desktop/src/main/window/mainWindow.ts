@@ -63,14 +63,14 @@ function testSeamQuery(params: URLSearchParams): string {
  * at `out/renderer/index.html`, i.e. `../renderer/index.html` next to this
  * compiled `out/main/index.js`.
  *
- * `bounds` places the window (null: the default size, centered). `role` "tasks"
- * is the Tasks window: its page gets `?window=tasks` so the renderer knows it.
+ * `bounds` places the window (null centers it at the default size). Secondary
+ * windows receive a `window` query parameter identifying their view.
  */
 export function createMainWindow(
   iconPath: string | null,
   page: "full" | "quick",
   hash: string | undefined,
-  role: "main" | "tasks",
+  role: "main" | "tasks" | "artifact",
   bounds: WindowBounds | null,
 ): BrowserWindow {
   const window = new BrowserWindow({
@@ -124,11 +124,10 @@ export function createMainWindow(
   return window
 }
 
-/** True for the Tasks window, whose page is loaded with `?window=tasks` (see {@link createMainWindow}). */
-export function isTasksWindow(window: BrowserWindow): boolean {
-  return (
-    new URL(window.webContents.getURL() || "about:blank").searchParams.get("window") === "tasks"
-  )
+/** Secondary windows do not take notification routes meant for the main window. */
+export function isSecondaryWindow(window: BrowserWindow): boolean {
+  const role = new URL(window.webContents.getURL() || "about:blank").searchParams.get("window")
+  return role === "tasks" || role === "artifact"
 }
 
 /** Load either the small quick editor or the full app into an existing window. */
@@ -144,9 +143,9 @@ function loadPage(
   window: BrowserWindow,
   page: "full" | "quick",
   hash: string | undefined,
-  role: "main" | "tasks",
+  role: "main" | "tasks" | "artifact",
 ): Promise<void> {
-  const query = testSeamQuery(new URLSearchParams(role === "tasks" ? { window: "tasks" } : {}))
+  const query = testSeamQuery(new URLSearchParams(role === "main" ? {} : { window: role }))
   if (rendererDevServerUrl) {
     const url = new URL(page === "quick" ? "quick.html" : "index.html", rendererDevServerUrl)
     if (query) url.search = query

@@ -94,7 +94,49 @@ exec '${process.execPath}' '${join(here, "fixtures/chatStandIn.cjs")}' claude "$
     await input.press("Enter")
     const chat = page.getByTestId("chat-view")
     await expect(chat).toContainText("Echo: check this project", { timeout: 15000 })
+    const graph = panel.getByRole("region", { name: "Agent graph" })
+    await expect(graph.getByRole("button", { name: /Orchestrator/ })).toBeVisible()
+    const args = (await readFile(log, "utf8")).split("\n")
+    const conversationId = args[args.lastIndexOf("--session-id") + 1]
+    expect(conversationId).toMatch(/^[a-f0-9-]{36}$/)
+    const workers = join(
+      dataDir,
+      "claude",
+      "projects",
+      project.replace(/[^a-zA-Z0-9]/g, "-"),
+      conversationId,
+      "subagents",
+    )
+    await mkdir(workers, { recursive: true })
+    await writeFile(
+      join(workers, "agent-blue.meta.json"),
+      JSON.stringify({
+        description: "Blue",
+        spawnDepth: 1,
+      }),
+    )
+    await writeFile(
+      join(workers, "agent-green.meta.json"),
+      JSON.stringify({
+        parentAgentId: "blue",
+        description: "Green",
+        spawnDepth: 2,
+      }),
+    )
+    await expect(graph.getByRole("button", { name: "Blue" })).toBeVisible({ timeout: 15000 })
+    await expect(graph.getByRole("button", { name: "Green" })).toHaveCount(0)
+    const branch = graph.locator("line[data-parent$=':blue'][data-child$=':green']")
+    await expect(branch).toHaveCount(0)
+    await graph.getByRole("checkbox", { name: "Show deeper agents" }).check()
+    await expect(branch).toHaveCount(1)
+    await graph.getByRole("button", { name: "Green" }).click()
+    await expect(graph.getByText("Parent: Blue")).toBeVisible()
+    await expect(graph.getByText("Persistence unknown")).toBeVisible()
+    await graph.getByRole("button", { name: /Orchestrator/ }).click()
+    await expect(graph.getByText("Persistent project setup")).toBeVisible()
+    await expect(graph.getByText("Saved history")).toBeVisible({ timeout: 15000 })
     await panel.getByRole("button", { name: /other/ }).click()
+    await expect(graph.getByRole("button", { name: "Blue" })).toHaveCount(0)
     await expect(page.getByLabel("Orchestrator prompt")).not.toHaveValue("Check assumptions")
     await page.getByRole("button", { name: "Next", exact: true }).click()
     await expect(page.getByLabel("Project memory")).toHaveValue("")
@@ -107,6 +149,11 @@ exec '${process.execPath}' '${join(here, "fixtures/chatStandIn.cjs")}' claude "$
     await page.getByRole("button", { name: "Stop orchestrator" }).click()
     await page.getByRole("button", { name: "Confirm stop" }).click()
     await expect(page.getByRole("button", { name: "Start orchestrator" })).toBeVisible()
+    await graph.getByRole("checkbox", { name: "Show past sessions" }).check()
+    await graph
+      .getByRole("button", { name: /check this project|check assumptions/i })
+      .click({ timeout: 15000 })
+    await expect(graph.getByText("Saved history")).toBeVisible()
   } finally {
     await app.close()
     await rm(dataDir, { recursive: true, force: true })

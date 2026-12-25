@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
-import { useState } from "react"
+import { useContext, useState } from "react"
 import { FirstRunSetup } from "../../setup/FirstRunSetup"
+import { SetupCompletionContext } from "../../setup/setupCompletion"
 
 export const Route = createFileRoute("/_shell/setup")({
   component: SetupView,
@@ -8,6 +9,7 @@ export const Route = createFileRoute("/_shell/setup")({
 
 export function SetupView() {
   const navigate = useNavigate()
+  const setSetupFinished = useContext(SetupCompletionContext)
   const [error, setError] = useState<string | null>(null)
   const finish = async (): Promise<void> => {
     const bridge = window.piLab?.quickEdit
@@ -24,7 +26,8 @@ export function SetupView() {
     <>
       {error ? <div role="alert">{error}</div> : null}
       <FirstRunSetup
-        onClose={() => {
+        onClose={(outcome) => {
+          setSetupFinished(outcome === "finished")
           void finish().catch((cause: unknown) => {
             setError(`Could not reopen the file: ${String(cause)}`)
           })

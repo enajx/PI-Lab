@@ -6,6 +6,8 @@ import { dirname, join, relative, sep } from "node:path"
 import { promisify } from "node:util"
 import { type PiLabDatabase, type Project, projects, resolveDataDir } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
+import { githubSetupMessage } from "../../../../shared/githubSetup"
+import { githubCheckoutProblem } from "../../../git/githubSetup"
 import { type ParsedTask, parseTaskDocument, type TaskFields, taskRevision } from "./markdown"
 import type { ScienceTask, TaskSelector } from "./model"
 import {
@@ -98,6 +100,10 @@ export interface IssueSummary {
  * thrown with a message the user can act on.
  */
 async function gh(repoPath: string, args: string[]): Promise<string> {
+  const checkoutProblem = await githubCheckoutProblem(repoPath)
+  if (checkoutProblem) {
+    throw new TRPCError({ code: "PRECONDITION_FAILED", message: checkoutProblem })
+  }
   const result = await execFileAsync("gh", args, {
     cwd: repoPath,
     timeout: 30_000,
@@ -119,6 +125,8 @@ async function gh(repoPath: string, args: string[]): Promise<string> {
     })
   }
   const reason = (result.error.stderr || result.error.message || "").trim()
+  const setup = githubSetupMessage(reason)
+  if (setup) throw new TRPCError({ code: "PRECONDITION_FAILED", message: setup })
   if (/gh auth login/.test(reason)) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
@@ -591,9 +599,13 @@ export async function issueSyncsIdle(): Promise<void> {
   }
 }
 
-/** Sync the linked issues of every project's TODO file. */
-export async function syncAllIssues(context: IssueSyncContext): Promise<void> {
-  const projectRows = context.db.select().from(projects).all()
+/** Sync linked issues across projects, or only in the specified project. */
+export async function syncAllIssues(context: IssueSyncContext, projectId?: string): Promise<void> {
+  const projectRows = context.db
+    .select()
+    .from(projects)
+    .all()
+    .filter((project) => projectId === undefined || project.id === projectId)
   const listing = await listProjectTasks(projectRows)
   await Promise.all(
     listing.sources.flatMap((source) => {

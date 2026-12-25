@@ -376,6 +376,30 @@ describe("FirstRunSetup", () => {
     ).toEqual(["English", "Español", "Norsk"])
   })
 
+  test("saves the selected default agent view only on Finish", async () => {
+    const complete = vi.fn(() => ({ completed: true }))
+    const { onClose } = renderSetup({
+      "settings.get": () => ({
+        agents: { setupCompleted: false },
+        editor: { structuredChat: false, saveAgentChats: true },
+      }),
+      "setup.complete": complete,
+    })
+    const view = await screen.findByLabelText<HTMLSelectElement>("Default agent view")
+    await waitFor(() => expect(view.disabled).toBe(false))
+    expect(view.value).toBe("terminal")
+    fireEvent.change(view, { target: { value: "chat" } })
+    expect(complete).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
+    await waitFor(() =>
+      expect(complete).toHaveBeenCalledWith({
+        sound: "silent",
+        structuredChat: true,
+      }),
+    )
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+  })
+
   test("finishes with the selected sound only after persistence succeeds", async () => {
     const completed: unknown[] = []
     const setup = renderSetup({
@@ -742,4 +766,18 @@ describe("Sign in and Install window: closing and checking again", () => {
     expect(runs).toEqual([{ agentId: "codex", kind: "install" }])
     expect(checks).toBe(2)
   })
+})
+
+test("setup offers automatic approvals off by default for the selected agent only", async () => {
+  const update = vi.fn()
+  renderSetup({ "settings.updateAgents": update })
+  const toggle = await screen.findByTestId<HTMLInputElement>("auto-approvals-claude-code")
+  expect(toggle.checked).toBe(false)
+  expect(screen.queryByTestId("yolo-claude-code")).toBeNull()
+  fireEvent.click(toggle)
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith({
+      launchDefaults: { "claude-code": { permissionMode: "auto" } },
+    }),
+  )
 })

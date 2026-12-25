@@ -797,7 +797,7 @@ describe("TasksWorkspace", () => {
         "codex",
         "Custom task prompt",
         "main",
-        expect.objectContaining({ permissionMode: "full" }),
+        expect.objectContaining({ permissionMode: "default" }),
       ),
     )
   })
@@ -1110,4 +1110,10 @@ describe("Split by state on the board by headings", () => {
       within(boards[1] as HTMLElement).getByRole("region", { name: "TODO / Experiments" }),
     ).toBeTruthy()
   })
+})
+
+test("empty list describes plain dash tasks", () => {
+  renderWorkspace({ tasks: [] })
+  fireEvent.click(screen.getByRole("button", { name: "List view" }))
+  expect(screen.getByTestId("tasks-empty").textContent).toContain("dashes or checkboxes")
 })

@@ -2,6 +2,7 @@ import { chmod, copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
+import { runGit } from "../../../git"
 import { createHarness, type Harness } from "../../testHarness"
 import { issueSyncsIdle, watchIssueSync } from "./issues"
 
@@ -74,6 +75,7 @@ async function taskTitled(title: string) {
 
 beforeEach(async () => {
   h = await createHarness()
+  await runGit(h.repoDir, ["remote", "add", "origin", "git@github.com:example/repo.git"])
   ghDir = await mkdtemp(join(tmpdir(), "pi-gh-"))
   await copyFile(STANDIN, join(ghDir, "gh"))
   await chmod(join(ghDir, "gh"), 0o755)
@@ -452,4 +454,27 @@ describe("GitHub issues sync", () => {
     ).rejects.toThrow(/not signed in/)
     expect(await todo()).toBe("# Work\n\n- [ ] Offline #id/t8 #issue/8\n")
   })
+})
+
+test("asks for a GitHub remote before issue import and connects without replacing origin", async () => {
+  await runGit(h.repoDir, ["remote", "remove", "origin"])
+  const project = await openProject("# Work\n\n- [ ] Import target #id/t1\n")
+  await expect(h.caller.science.tasks.importIssues({ projectId: project.id })).rejects.toThrow(
+    "Add a GitHub remote",
+  )
+  await runGit(h.repoDir, ["remote", "add", "origin", "git@example.org:example/repo.git"])
+  await expect(
+    h.caller.projects.addGitHubRemote({ id: project.id, url: "https://github.com/example/../" }),
+  ).rejects.toThrow("Enter a GitHub repository URL")
+  const github = "git@github.com:example/repo.git"
+  await h.caller.projects.addGitHubRemote({ id: project.id, url: github })
+  await h.caller.projects.addGitHubRemote({ id: project.id, url: github })
+  expect((await runGit(h.repoDir, ["remote"])).stdout.trim().split("\n")).toEqual([
+    "github",
+    "origin",
+  ])
+  expect((await runGit(h.repoDir, ["remote", "get-url", "origin"])).stdout.trim()).toBe(
+    "git@example.org:example/repo.git",
+  )
+  expect((await runGit(h.repoDir, ["remote", "get-url", "github"])).stdout.trim()).toBe(github)
 })

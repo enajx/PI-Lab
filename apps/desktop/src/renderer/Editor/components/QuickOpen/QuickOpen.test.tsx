@@ -20,6 +20,14 @@ function renderQuickOpen(search: FakeHandler) {
 }
 
 describe("QuickOpen search status", () => {
+  test("uses the placeholder alone before a query and reports a completed empty search", async () => {
+    renderQuickOpen(() => ({ hits: [], partial: false, skipped: [] }))
+    const input = screen.getByPlaceholderText("Search files by name…")
+    expect(screen.queryByTestId("quick-open-empty")).toBeNull()
+    fireEvent.change(input, { target: { value: "missing" } })
+    expect((await screen.findByTestId("quick-open-empty")).textContent).toBe("No matching files")
+  })
+
   test("translates search controls when the interface language changes", () => {
     renderQuickOpen(() => ({ hits: [], partial: false, skipped: [] }))
     act(() => setInterfaceLanguage("es"))

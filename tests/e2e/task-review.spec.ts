@@ -101,6 +101,7 @@ test("An agent's finished turn puts its task in review; the review shows its wor
       "No one (no review)",
     ])
     await window.getByTestId("settings-back").click()
+    await window.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
     await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
     await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
     await expect(window.getByTestId("tasks-heading-board")).toBeVisible({ timeout: 30_000 })
