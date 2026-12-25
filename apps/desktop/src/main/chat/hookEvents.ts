@@ -1,3 +1,4 @@
+import { asksUser } from "../activity/asksUser"
 import type { HookState } from "../activity/registry"
 import { asString } from "./events"
 import type { HookPayload } from "./hookSpool"
@@ -113,6 +114,9 @@ export function readHookEvent(agentId: string, payload: HookPayload): HookFacts 
         // Codex sends no Stop for a usage limit.
         return usageLimit ? { state: "done" } : null
       case "Stop":
+        return asksUser(asString(payload.last_assistant_message) ?? "")
+          ? { state: "done", asksQuestion: true }
+          : { state: "done" }
       // Claude Code: a turn that ended on an API error (usage limit, overload).
       case "StopFailure":
       case "Interrupt":

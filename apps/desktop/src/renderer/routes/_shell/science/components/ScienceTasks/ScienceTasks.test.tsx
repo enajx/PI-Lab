@@ -70,7 +70,11 @@ function task(projectId: string, projectName: string, title: string): TaskRecord
 }
 
 /** Mount the Tasks tab with two projects, one task each. */
-function renderTasks(initialProjectId: string | undefined, focusSession?: FocusSessionRequest) {
+function renderTasks(
+  initialProjectId: string | undefined,
+  focusSession?: FocusSessionRequest,
+  taskViewMode?: "panel" | "popup",
+) {
   const client = createFakeTrpcClient({
     "science.tasks.syncIssues": () => undefined,
     "science.tasks.list": () => ({
@@ -80,7 +84,7 @@ function renderTasks(initialProjectId: string | undefined, focusSession?: FocusS
     "agents.list": () => [],
     "workspaces.ensureMain": () => ({ id: "ws-2" }),
     "settings.get": () => ({
-      editor: DEFAULT_EDITOR_SETTINGS,
+      editor: { ...DEFAULT_EDITOR_SETTINGS, taskViewMode: taskViewMode ?? "panel" },
       agents: { defaultAgentId: "claude-code" },
     }),
     "system.homeDir": () => "/Users/ada",
@@ -180,6 +184,9 @@ test("with no current project the top bar picker shows All projects and narrows 
   expect(screen.getAllByTestId("tasks-heading-project")).toHaveLength(1)
   fireEvent.click(screen.getByRole("button", { name: "New task" }))
   expect((screen.getByLabelText("Project") as HTMLSelectElement).value).toBe("p2")
+  expect(screen.queryByLabelText("Stage")).toBeNull()
+  expect(screen.queryByLabelText("TODO file")).toBeNull()
+  expect(screen.getByTestId("panel-todo").contains(screen.getByLabelText("Title"))).toBe(true)
 })
 
 test("arriving with ?projectId selects it and makes it current; the picker then wins", async () => {
@@ -232,4 +239,17 @@ test("the right panel collapses to a thin bar card beside the board, and its but
   fireEvent.click(within(bar).getByTestId("science-sessions-expand"))
   expect(aside.getAttribute("data-collapsed")).toBe("false")
   expect(screen.queryByTestId("tasks-collapsed-bar")).toBeNull()
+})
+
+test("right-clicking a card opens the full editor in the panel even with popup preference", async () => {
+  renderTasks(undefined, undefined, "popup")
+  const board = await screen.findByTestId("tasks-heading-board")
+  const card = await within(board).findByText("Run benchmark")
+  fireEvent.contextMenu(card)
+  const panel = screen.getByTestId("panel-todo")
+  expect(within(panel).getByLabelText("Title")).toHaveProperty("value", "Run benchmark")
+  expect(within(panel).getByLabelText("Status")).toBeTruthy()
+  expect(screen.queryByTestId("todo-popup")).toBeNull()
+  fireEvent.click(within(board).getByText("Build parser"))
+  expect(screen.getByTestId("todo-popup")).toBeTruthy()
 })

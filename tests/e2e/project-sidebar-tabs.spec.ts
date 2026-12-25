@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -194,6 +194,48 @@ test("Project Summary shows the summary, stats, and workspace environment in ord
   await expect(environment).toContainText("This Mac")
   await expect(environment).toContainText("AGENTS.md, CLAUDE.md")
   await expect(environment).not.toContainText("GEMINI.md")
+})
+
+test("creates a named right tab, rejects collisions, renames and follows that tab", async () => {
+  const project = join(dataDir, "named-tabs")
+  await initRepo(project)
+  const page = await launch(project)
+  await openProject(page, "named-tabs")
+  await page.getByTestId("right-sidebar-new-file").click({ timeout: 4000 })
+  const name = page.getByLabel("File name", { exact: true })
+  await name.fill("RESEARCH.md")
+  await name.press("Enter")
+  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible()
+  await name.fill("draft.md")
+  await name.press("Enter")
+  const tab = page.getByTestId("panel-tab-pinned:draft.md")
+  await expect(tab).toHaveAttribute("aria-selected", "true")
+  await tab.click()
+  await name.fill("RESEARCH.md")
+  await name.press("Enter")
+  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible()
+  await name.fill("notes.md")
+  await name.press("Enter")
+  const renamed = page.getByTestId("panel-tab-pinned:notes.md")
+  await expect(renamed).toHaveAttribute("aria-selected", "true")
+  await expect(tab).toHaveCount(0)
+  await expect(readFile(join(project, "RESEARCH.md"), "utf8")).resolves.toBe("# Tabs fixture\n")
+  await expect(readFile(join(project, "notes.md"), "utf8")).resolves.toBe("")
+  await page.getByTestId("panel-tab-files").click()
+  const file = page.getByTestId("file-tree-file").filter({ hasText: "notes.md" })
+  await file.click()
+  await expect(renamed).toHaveAttribute("aria-selected", "true")
+  await expect(page.getByTestId("central-tab").filter({ hasText: "notes.md" })).toHaveCount(0)
+  await page.getByTestId("panel-tab-files").click()
+  await file.click({ button: "right" })
+  await page.getByTestId("file-tree-open").click()
+  await page.getByTestId("central-tab").getByText("notes.md", { exact: true }).click()
+  await name.fill("revised.md")
+  await name.press("Enter")
+  await expect(page.getByTestId("central-tab").filter({ hasText: "revised.md" })).toBeVisible()
+  await expect(page.getByTestId("panel-tab-pinned:revised.md")).toHaveCount(1)
+  await expect(renamed).toHaveCount(0)
+  await expect(readFile(join(project, "revised.md"), "utf8")).resolves.toBe("")
 })
 
 test("pins any file from sidebar search, Files or an editor tab and unpins through the pin menu", async () => {
