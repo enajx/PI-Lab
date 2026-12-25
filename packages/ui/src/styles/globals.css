@@ -197,7 +197,9 @@
     transition: --hover-overlay 120ms ease;
   }
 
-  .hover-overlay:hover {
+  /* Keep the card highlighted over action buttons positioned on top of it. */
+  .hover-overlay:hover,
+  .hover-overlay-group:hover > .hover-overlay {
     --hover-overlay: color-mix(in oklch, var(--foreground) 14%, transparent);
   }
 
