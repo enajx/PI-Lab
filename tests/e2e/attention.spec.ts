@@ -51,6 +51,7 @@ test.beforeEach(async () => {
       PI_LAB_TEST_MODE: "1",
       PI_LAB_TEST_HIDE_WINDOWS: "1",
       CLAUDE_CONFIG_DIR: join(dataDir, "claude-config"),
+      CODEX_HOME: join(dataDir, "codex"),
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: join(dataDir, "alpha"),
@@ -247,4 +248,66 @@ test("Decisions keeps the current item when an earlier project arrives on refres
   await expect(decision).toContainText("Urgent review")
   await page.keyboard.press("Tab")
   await expect(decision).toContainText("Write intro")
+})
+
+test("The inbox, footer and Lab agree on plan and plain text requests until answered", async () => {
+  test.skip(process.platform === "win32", "POSIX stand-in launcher")
+  test.setTimeout(90000)
+  const page = await app.firstWindow()
+  const executable = join(dataDir, "stand-in")
+  await writeFile(
+    executable,
+    `#!/bin/sh\nexec '${process.execPath}' '${join(HERE, "fixtures", "chatStandIn.cjs")}' codex "$@"\n`,
+  )
+  await chmod(executable, 0o755)
+  const server = connectServer(dataDir)
+  await server.client.settings.updateAgents.mutate({ executableOverrides: { codex: executable } })
+  server.close()
+  const project = page.getByTestId("project-item").filter({ hasText: "alpha" })
+  await project.click()
+  await page.getByTestId("central-add-menu").click()
+  await page.getByTestId("central-add-agent").click()
+  const chooser = page.getByTestId("new-agent-dialog")
+  await chooser.getByLabel("Codex").locator("..").click()
+  await chooser.getByRole("button", { name: "Start agent" }).click()
+  await expect(page.locator('[data-testid="terminal"]:visible')).toContainText("Codex stand-in", {
+    timeout: 20000,
+  })
+  await page.getByTestId("session-view-chat").click()
+  const input = page.getByTestId("chat-input")
+  const send = async (message: string) => {
+    await input.fill(message)
+    await input.press("Enter")
+  }
+  const check = async (detail: string | null) => {
+    await page.locator('[data-science-tab="attention"]').click()
+    const requests = page.locator('[data-testid="attention-item"][data-kind="agent-waiting"]')
+    await expect(page.getByTestId("attention-inbox-tab")).toContainText(detail ? "4" : "3", {
+      timeout: 12000,
+    })
+    if (detail) await expect(requests).toContainText(detail)
+    else await expect(requests).toHaveCount(0)
+    const count = page.getByTestId("status-bar-needs-action")
+    if (detail) await expect(count).toContainText("1 agent needs your action")
+    else await expect(count).toHaveCount(0)
+    await page.getByTestId("nav-dashboard").click()
+    await expect(page.getByTestId("project-card").filter({ hasText: "alpha" })).toHaveAttribute(
+      "data-state",
+      detail ? "attention" : "idle",
+    )
+    await project.click()
+  }
+  await send("make a plan")
+  const card = page.getByTestId("chat-prompt-card")
+  await expect(card).toContainText("Plan")
+  await check("Waits for your permission")
+  await card.getByRole("button", { name: "Yes, implement this plan", exact: true }).click()
+  await expect(page.getByTestId("chat-assistant").last()).toHaveText("Plan approved")
+  await check(null)
+  await send("ask me")
+  await expect(page.getByTestId("chat-assistant").last()).toHaveText("Is the plot ready?")
+  await check("Asks you a question")
+  await send("yes")
+  await expect(page.getByTestId("chat-assistant").last()).toHaveText("Echo: yes")
+  await check(null)
 })
