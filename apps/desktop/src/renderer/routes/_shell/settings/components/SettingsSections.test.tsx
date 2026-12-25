@@ -11,6 +11,7 @@ import {
   CaffeineSection,
   DashboardSection,
   EditorSection,
+  ExperimentalSection,
   GeneralSection,
   NotificationsSection,
   ProjectViewSection,
@@ -1508,6 +1509,24 @@ describe("Settings sections", () => {
     renderSection(<ProjectViewSection />)
     fireEvent.click(screen.getByTestId("settings-show-skills"))
     expect(window.localStorage.getItem("pi-lab.projectView.showSkillsPanel")).toBe("true")
+  })
+
+  test("Plan project is off by default and can be enabled in Experimental", async () => {
+    renderSection(
+      <>
+        <ExperimentalSection />
+        <ProjectViewSection />
+      </>,
+      { "projects.list": () => [{ id: "p1", name: "Alpha", mainRelPath: null }] },
+    )
+    await screen.findByRole("option", { name: "Alpha" })
+    const toggle = screen.getByTestId("settings-experimental-plan-project")
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+    expect(screen.queryByRole("button", { name: "Plan this project" })).toBeNull()
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute("aria-checked")).toBe("true")
+    expect(screen.getByRole("button", { name: "Plan this project" })).toBeTruthy()
+    expect(window.localStorage.getItem("pi-lab.experimental.planProject")).toBe("true")
   })
 
   test("Project view selects the main Markdown file for the chosen project", async () => {

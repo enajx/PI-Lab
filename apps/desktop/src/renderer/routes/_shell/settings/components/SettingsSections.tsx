@@ -63,6 +63,7 @@ import {
   useDigitalRainSpeed,
   useEditorFontFamily,
   useEditorFontSize,
+  useExperimentalPlanProject,
   useExperimentalV2,
   useExperimentRunsFile,
   useExperimentRunsSource,
@@ -1808,6 +1809,7 @@ export function ProjectViewSection() {
   const [showCodeChanges, setShowCodeChanges] = useShowCodeChanges()
   const [showSkillsPanel, setShowSkillsPanel] = useShowSkillsPanel()
   const [showFilesPanel, setShowFilesPanel] = useShowFilesPanel()
+  const [planProjectEnabled] = useExperimentalPlanProject()
   return (
     <SettingsSection
       testId="settings-section-project-view"
@@ -1861,19 +1863,23 @@ export function ProjectViewSection() {
               kind="main"
               currentPath={selectedProject.mainRelPath}
             />
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setPlanningProjectId(selectedProject.id)}
-            >
-              {t("Plan this project")}
-            </Button>
-            {planningProjectId === selectedProject.id && planningProject.data ? (
-              <ProjectSetupWizard
-                project={planningProject.data}
-                optional={false}
-                onDone={() => setPlanningProjectId(null)}
-              />
+            {planProjectEnabled ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setPlanningProjectId(selectedProject.id)}
+                >
+                  {t("Plan this project")}
+                </Button>
+                {planningProjectId === selectedProject.id && planningProject.data ? (
+                  <ProjectSetupWizard
+                    project={planningProject.data}
+                    optional={false}
+                    onDone={() => setPlanningProjectId(null)}
+                  />
+                ) : null}
+              </>
             ) : null}
           </>
         ) : (
@@ -2072,6 +2078,7 @@ export function ExperimentsSection() {
 /** Experimental — gate v2 surfaces (integrations / teams) as they ship. */
 export function ExperimentalSection() {
   const [experimentalV2, setExperimentalV2] = useExperimentalV2()
+  const [planProjectEnabled, setPlanProjectEnabled] = useExperimentalPlanProject()
   return (
     <SettingsSection
       testId="settings-section-experimental"
@@ -2084,6 +2091,13 @@ export function ExperimentalSection() {
         description="Enable upcoming v2 surfaces (integrations, teams) as they become available."
         checked={experimentalV2}
         onChange={setExperimentalV2}
+      />
+      <ToggleField
+        testId="settings-experimental-plan-project"
+        label="Plan project"
+        description="Show the project planning wizard in Project view settings."
+        checked={planProjectEnabled}
+        onChange={setPlanProjectEnabled}
       />
     </SettingsSection>
   )
