@@ -14,6 +14,14 @@ const electronPath = createRequire(join(desktop, "package.json"))("electron") as
 
 /** Real desktop app, daemon and chat with an isolated Claude Code stand-in. */
 test("Lab manager opts in to Threads and routes replies to the selected project session", async () => {
+  await checkThreads(true)
+})
+
+test("Lab manager keeps the default terminal usable while messaging a thread", async () => {
+  await checkThreads(false)
+})
+
+async function checkThreads(wrapper: boolean): Promise<void> {
   test.skip(process.platform === "win32", "POSIX fixture")
   test.setTimeout(90000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pl-lab-")))
@@ -61,6 +69,7 @@ exec '${process.execPath}' '${join(here, "fixtures/chatStandIn.cjs")}' claude "$
       workspaceMode: "main",
     })
     server.close()
+    if (wrapper) await page.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
     await page.reload()
     await expect(page.getByTestId("project-item")).toHaveCount(1)
     await page.getByTestId("project-item").filter({ hasText: "sample" }).click()
@@ -106,11 +115,22 @@ exec '${process.execPath}' '${join(here, "fixtures/chatStandIn.cjs")}' claude "$
     await page.getByRole("button", { name: "Save setup" }).click()
     expect(await readFile(log, "utf8")).not.toContain("Check assumptions")
     await page.getByRole("button", { name: "Start orchestrator" }).click()
-    const input = page.getByTestId("chat-input")
-    await expect(input).toBeVisible({ timeout: 15000 })
-    await input.fill("check this project")
-    await input.press("Enter")
-    const chat = page.getByTestId("chat-view")
+    const chat = page
+      .getByTestId("science-lab")
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: "Orchestrator", exact: true }) })
+    if (wrapper) {
+      const input = page.getByTestId("chat-input")
+      await expect(input).toBeVisible({ timeout: 15000 })
+      await input.fill("check this project")
+      await input.press("Enter")
+    } else {
+      await expect(chat).toContainText("❯", { timeout: 15000 })
+      await chat.locator(".xterm-helper-textarea").focus()
+      await page.keyboard.type("check this project", { delay: 25 })
+      await page.waitForTimeout(600) // The stand-in treats an immediate Enter as pasted text.
+      await page.keyboard.press("Enter")
+    }
     await expect(chat).toContainText("Echo: check this project", { timeout: 15000 })
     await expect(
       page.getByTestId("science-lab").locator("section").getByTestId("thread-model"),
@@ -122,9 +142,7 @@ exec '${process.execPath}' '${join(here, "fixtures/chatStandIn.cjs")}' claude "$
     await panel.getByTestId("chat-input").fill("only worker")
     await panel.getByTestId("chat-input").press("Enter")
     await expect(panel).toContainText("Echo: only worker")
-    await expect(
-      page.getByTestId("science-lab").locator("section").getByTestId("chat-view"),
-    ).not.toContainText("only worker")
+    await expect(chat).not.toContainText("only worker")
     await panel.getByRole("button", { name: "All threads" }).click()
     await expect(panel.getByRole("button", { name: /Blue/ })).toBeVisible()
     await expect(panel.getByRole("button", { name: /Green/ })).toHaveCount(0)
@@ -139,11 +157,9 @@ exec '${process.execPath}' '${join(here, "fixtures/chatStandIn.cjs")}' claude "$
     await panel.getByRole("button", { name: "All threads" }).click()
     await panel.getByRole("button", { name: new RegExp(worker.sessionId.slice(-6)) }).click()
     await expect(panel).toContainText("relay test")
-    await expect(
-      page.getByTestId("science-lab").locator("section").getByTestId("chat-view"),
-    ).not.toContainText("relay test")
+    await expect(chat).not.toContainText("relay test")
   } finally {
     await app.close()
     await rm(dataDir, { recursive: true, force: true })
   }
-})
+}

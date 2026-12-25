@@ -183,8 +183,8 @@ test("the view's button saves the pop-up choice, and with it set the task opens 
   const popup = await screen.findByTestId("todo-popup")
   expect(within(popup).getByTestId("todo-view")).toBeTruthy()
   expect(screen.queryByTestId("panel-tab-todo")).toBeNull()
-  // The panel shows the Diary again.
-  expect(screen.getByTestId("panel-tab-diary").getAttribute("aria-selected")).toBe("true")
+  // The panel shows Summary again.
+  expect(screen.getByTestId("panel-tab-summary").getAttribute("aria-selected")).toBe("true")
   expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
 
   // Escape in the title field is the field's own (it puts the saved title back).
@@ -222,13 +222,13 @@ function viewModeHandlers(initial: "panel" | "popup") {
   }
 }
 
-test("coming back to Tasks after the panel showed a task, the panel shows the Diary", async () => {
+test("coming back to Tasks after the panel showed a task, the panel shows Summary", async () => {
   // The panel's last tab is kept for the app session; the task tab is not.
   window.sessionStorage.setItem("pi-lab.sciencePanel.tab.tasks", "todo")
   renderTasks(task({}), {})
   await screen.findByRole("button", { name: /Sweep learning rates/ })
   await waitFor(() =>
-    expect(screen.getByTestId("panel-tab-diary").getAttribute("aria-selected")).toBe("true"),
+    expect(screen.getByTestId("panel-tab-summary").getAttribute("aria-selected")).toBe("true"),
   )
   window.sessionStorage.clear()
 })

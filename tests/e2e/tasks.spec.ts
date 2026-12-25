@@ -273,6 +273,51 @@ async function openBenchmarkTodo(window: Window, mode: TodoViewMode) {
   }
 }
 
+test("Tasks starts on Summary and can pin a project file", async () => {
+  const window = await app.firstWindow()
+  await openTasks(window)
+  await window.getByTestId("tasks-project-select").click()
+  await window.getByRole("listbox", { name: "Project filter" }).getByRole("option").nth(1).click()
+
+  const sidebar = window.getByTestId("right-sidebar")
+  await expect(sidebar.getByRole("tab")).toHaveText(["Summary"])
+  await expect(sidebar.getByTestId("panel-tab-summary")).toHaveAttribute("aria-selected", "true")
+  await expect(sidebar.getByTestId("project-status-no-summary")).toBeVisible()
+
+  await sidebar.getByTestId("right-sidebar-pin").click()
+  await sidebar.getByTestId("pin-menu-search").fill("RESEARCH.md")
+  await sidebar.getByTestId("pin-menu-result").filter({ hasText: "RESEARCH.md" }).click()
+  const pinnedTab = sidebar.getByRole("tab", { name: "RESEARCH.md" })
+  await pinnedTab.click()
+  await expect(pinnedTab).toHaveAttribute("aria-selected", "true")
+  await expect(sidebar.getByText("Does a longer warmup help small models?")).toBeVisible()
+})
+
+test("Tasks creates a pinned project file with +", async () => {
+  const window = await app.firstWindow()
+  await openTasks(window)
+  await window.getByTestId("tasks-project-select").click()
+  await window.getByRole("listbox", { name: "Project filter" }).getByRole("option").nth(1).click()
+
+  const sidebar = window.getByTestId("right-sidebar")
+  await sidebar.getByTestId("right-sidebar-new-file").click()
+  const name = window.getByLabel("File name")
+  await name.fill("Notes.md")
+  await name.press("Enter")
+
+  await expect(sidebar.getByRole("tab", { name: "Notes.md" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  )
+  expect(await readFile(join(repoDir, "Notes.md"), "utf8")).toBe("")
+  await sidebar.getByTestId("right-sidebar-pin").click()
+  await expect(sidebar.getByRole("list", { name: "Pinned files" })).toContainText("Notes.md")
+  await expect(sidebar.getByTestId("pin-menu-tab-pinned:Notes.md")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  )
+})
+
 test("A clicked task opens in the right panel, and its view switches to a pop-up and back", async () => {
   const window = await app.firstWindow()
   await openTasks(window)
@@ -343,7 +388,7 @@ test("A clicked task opens in the right panel, and its view switches to a pop-up
   await expect(panelTodo).toHaveCount(0)
   await expect(board).toBeVisible()
 
-  // With a project chosen, the task is a tab, and its tab's ✕ closes it.
+  // With a project chosen, the task opens as a tab. Closing it returns to Summary.
   await window.getByTestId("tasks-project-select").click()
   await window.getByRole("listbox", { name: "Project filter" }).getByRole("option").nth(1).click()
   await window.getByTestId("task-card").filter({ hasText: "Run benchmark" }).click()
@@ -351,10 +396,10 @@ test("A clicked task opens in the right panel, and its view switches to a pop-up
   await expect(tab).toHaveAttribute("data-active", "true")
   await expect(tab).toHaveText("Run benchmark")
   await expect(panelTodo.getByLabel("Title")).toHaveValue("Run benchmark")
-  await expect(window.getByTestId("panel-tab-diary")).toBeVisible()
+  await expect(window.getByTestId("panel-tab-summary")).toBeVisible()
   await window.getByTestId("panel-tab-close-todo").click()
   await expect(tab).toHaveCount(0)
-  await expect(window.getByTestId("panel-tab-diary")).toHaveAttribute("data-active", "true")
+  await expect(window.getByTestId("panel-tab-summary")).toHaveAttribute("data-active", "true")
 })
 
 for (const mode of ["panel", "popup"] as const) {

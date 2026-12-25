@@ -642,7 +642,13 @@ export const useRightSidebarTabOrder = (): [string[], (next: string[]) => void] 
 export const useSciencePanelTabToggles = (
   view: "analysis" | "tasks",
 ): [string[], (next: string[]) => void] =>
-  useOrderPref(`pi-lab.sciencePanel.tabToggles.${view}`, EMPTY_ORDER)
+  useOrderPref(
+    // The old Tasks entries recorded tabs hidden from an all-visible default.
+    view === "tasks"
+      ? "pi-lab.sciencePanel.tabToggles.tasks.v2"
+      : "pi-lab.sciencePanel.tabToggles.analysis",
+    EMPTY_ORDER,
+  )
 /** The views whose top bar has a "+" shortcut menu, each with its own saved list. */
 export type HeaderShortcutsView = "project" | "latex" | "tasks" | "analysis"
 /**
@@ -782,6 +788,10 @@ export const useTerminalChat = (): [boolean, (next: boolean) => void] =>
   useBooleanPref("pi-lab.terminalChat", false)
 export const useSwitchChat = (): [boolean, (next: boolean) => void] =>
   useBooleanPref("pi-lab.switchChat", false)
+
+/** Show the local experiment tracker in Analysis only when enabled. */
+export const useExperimentTracker = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.experimentTracker", false)
 
 // --- Experimental: gate v2 surfaces (integrations / teams) --------------------
 const EXPERIMENTAL_V2_KEY = "pi-lab.experimentalV2"

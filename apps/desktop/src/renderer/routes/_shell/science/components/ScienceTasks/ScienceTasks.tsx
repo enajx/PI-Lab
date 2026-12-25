@@ -31,7 +31,7 @@ import { setPendingLaunch } from "../../../projects/-pendingLaunch"
 import { setPendingOpenFile } from "../../../projects/-pendingOpenFile"
 import { setPendingTaskSession } from "../../../projects/-pendingTaskSession"
 import { useNewSessionShortcut } from "../../../projects/components/CentralPanel/newSessionShortcut"
-import { DIARY_TAB_ID } from "../../../projects/components/RightSidebar"
+import { SUMMARY_TAB_ID } from "../../../projects/components/RightSidebar"
 import { ProjectPicker } from "../ProjectPicker"
 import {
   SciencePanelCollapsedBar,
@@ -280,7 +280,7 @@ export function ScienceTasks({
   useEffect(() => startIssueSync(undefined), [startIssueSync])
   const [importError, setImportError] = useState<string | null>(null)
   const row = useSciencePanelRow(
-    useSciencePanel("tasks", DIARY_TAB_ID),
+    useSciencePanel("tasks", SUMMARY_TAB_ID),
     useSciencePanelWidth(),
     PANEL_DRAWN_MIN_WIDTH,
     null,
@@ -494,12 +494,13 @@ export function ScienceTasks({
     setDocumentsTab(TODO_TAB_ID)
   }, [creating, openTask, viewMode, setPanelCollapsed, setDocumentsTab])
   // The panel's last tab is kept for the app session, the open task is not: with no
-  // task open (back in Tasks from another view), the panel shows Diary.
+  // task open (back in Tasks from another view), the panel shows Summary.
   useEffect(() => {
-    if (!creating && !openTask && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(DIARY_TAB_ID)
+    if (!creating && !openTask && panel.documentsTab === TODO_TAB_ID)
+      setDocumentsTab(SUMMARY_TAB_ID)
   }, [creating, openTask, panel.documentsTab, setDocumentsTab])
   const closeTodo = () => {
-    if (panel.documentsTab === TODO_TAB_ID) setDocumentsTab(DIARY_TAB_ID)
+    if (panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SUMMARY_TAB_ID)
     openTodo(null)
   }
 
@@ -1006,8 +1007,8 @@ export function ScienceTasks({
       : null
   const switchViewMode = () => {
     setForcePanel(false)
-    // The panel goes back to Diary when the task leaves it for the pop-up.
-    if (viewMode === "panel" && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(DIARY_TAB_ID)
+    // The panel goes back to Summary when the task leaves it for the pop-up.
+    if (viewMode === "panel" && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SUMMARY_TAB_ID)
     updateEditor.mutate({ taskViewMode: viewMode === "panel" ? "popup" : "panel" })
   }
   // The open task's view, or a notice when the task left the TODO file.

@@ -28,13 +28,14 @@ const {
   useSciencePanelRow,
   SESSIONS_TAB_ID,
 } = await import("./ScienceSessionPanel")
-const { DIARY_TAB_ID } = await import("../../../projects/components/RightSidebar")
+const { SUMMARY_TAB_ID } = await import("../../../projects/components/RightSidebar")
 
 let ensured: string[]
 let started: Array<{ agentId: string; origin: string; projectId: string }>
 
 beforeEach(() => {
   window.localStorage.clear()
+  window.sessionStorage.clear()
   // Most tests start from a diary turned off, so the panel starts collapsed.
   window.localStorage.setItem("pi-lab.researchDiary.open", "false")
   ensured = []
@@ -90,7 +91,7 @@ function Harness({
   view: "tasks" | "analysis"
   project: { id: string; name: string } | null
 }) {
-  const panel = useSciencePanel(view, view === "analysis" ? SESSIONS_TAB_ID : DIARY_TAB_ID)
+  const panel = useSciencePanel(view, view === "analysis" ? SESSIONS_TAB_ID : SUMMARY_TAB_ID)
   const row = useSciencePanelRow(panel, useSciencePanelWidth(), 300, null, {
     preferred: 320,
     min: 320,
@@ -222,14 +223,20 @@ describe("ScienceSessionPanel", () => {
     expect(started).toEqual([])
   })
 
-  test("with the diary on (the default), Tasks starts open on the Diary tab", async () => {
+  test("with the panel open by default, Tasks starts with only Summary", async () => {
     window.localStorage.removeItem("pi-lab.researchDiary.open")
-    window.sessionStorage.clear()
+    // A hidden tab from the old defaults stays hidden.
+    window.localStorage.setItem("pi-lab.sciencePanel.tabToggles.tasks", '["research"]')
     renderPanel("tasks", { id: "p-1", name: "Project 1" }, handlers())
     expect(screen.getByTestId("science-sessions").getAttribute("data-collapsed")).toBe("false")
-    expect(screen.getByTestId("diary-button").getAttribute("aria-pressed")).toBe("true")
-    expect(await screen.findByTestId("research-diary-panel")).toBeTruthy()
-    expect(tabSelected("diary")).toBe("true")
+    expect(screen.getByTestId("diary-button").getAttribute("aria-pressed")).toBe("false")
+    const sidebar = await screen.findByTestId("right-sidebar")
+    expect(
+      within(sidebar)
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent),
+    ).toEqual(["Summary"])
+    expect(tabSelected("summary")).toBe("true")
   })
 
   test("Analysis starts collapsed even with the diary on, and opens on the Sessions tab", async () => {
@@ -268,32 +275,22 @@ describe("ScienceSessionPanel", () => {
     expect(tabSelected("diary")).toBe("true")
   })
 
-  test("Tasks shows the project’s right sidebar tabs and saved pins", async () => {
+  test("Tasks can show and remove a file pinned from Project", async () => {
     window.localStorage.removeItem("pi-lab.researchDiary.open")
     writeProjectPinnedPanels("p-1", ["notes/plan.md"])
     renderPanel("tasks", { id: "p-1", name: "Project 1" }, handlers())
     const aside = screen.getByTestId("science-sessions")
     const sidebar = await within(aside).findByTestId("right-sidebar")
-    const tabs = within(sidebar).getAllByRole("tab")
-    expect(tabs[0]?.getAttribute("data-testid")).toBe("panel-tab-files")
-    expect(await within(sidebar).findByTestId("panel-tab-research")).toBeTruthy()
-    expect(within(sidebar).getByTestId("panel-tab-todos")).toBeTruthy()
-    expect(within(sidebar).getByTestId("panel-tab-files")).toBeTruthy()
-    expect(within(sidebar).getByTestId("panel-tab-pinned:notes/plan.md")).toBeTruthy()
-    // Tasks opens on the Diary.
-    expect(tabSelected("diary")).toBe("true")
+    expect(tabIds()).toEqual(["summary"])
+    fireEvent.click(within(sidebar).getByTestId("right-sidebar-pin"))
+    fireEvent.click(within(sidebar).getByTestId("pin-menu-tab-pinned:notes/plan.md"))
+    fireEvent.click(within(sidebar).getByTestId("panel-tab-pinned:notes/plan.md"))
+    expect(tabSelected("pinned:notes/plan.md")).toBe("true")
 
-    // On another tab the diary button shows the Diary tab again.
-    const button = screen.getByTestId("diary-button")
-    fireEvent.click(within(sidebar).getByTestId("panel-tab-todos"))
-    expect(button.getAttribute("aria-pressed")).toBe("false")
-    fireEvent.click(button)
-    expect(tabSelected("diary")).toBe("true")
-    expect(button.getAttribute("aria-pressed")).toBe("true")
-
-    // Unpinning here changes the project's own list.
-    fireEvent.click(await screen.findByTestId("right-sidebar-unpin:notes/plan.md"))
+    // Unpinning here changes the project's own list and returns to Summary.
+    fireEvent.click(within(sidebar).getByTestId("right-sidebar-unpin:notes/plan.md"))
     expect(readProjectPinnedPanels("p-1")).toEqual([])
+    expect(tabSelected("summary")).toBe("true")
 
     // The sidebar's collapse button collapses the whole panel.
     fireEvent.click(within(sidebar).getByTestId("right-sidebar-collapse"))
@@ -326,17 +323,12 @@ describe("ScienceSessionPanel", () => {
     expect(terminal.isConnected).toBe(true)
   })
 
-  test("Analysis shows only the Sessions, Files and Diary tabs by default; Tasks shows the document tabs", async () => {
+  test("Analysis shows only Sessions, Files and Diary by default", async () => {
     window.localStorage.removeItem("pi-lab.researchDiary.open")
     writeProjectPinnedPanels("p-4", ["notes/plan.md"])
-    const analysis = renderPanel("analysis", { id: "p-4", name: "Project 4" }, handlers())
+    renderPanel("analysis", { id: "p-4", name: "Project 4" }, handlers())
     await expandPanel()
     expect(tabIds()).toEqual(["sessions", "files", "diary"])
-    analysis.unmount()
-
-    renderPanel("tasks", { id: "p-4", name: "Project 4" }, handlers())
-    await screen.findByTestId("panel-tab-research")
-    expect(tabIds()).toEqual(["files", "research", "todos", "diary", "pinned:notes/plan.md"])
   })
 
   test("the pin menu lists the tabs with which are shown, and a shown tab is kept per view", async () => {
@@ -373,8 +365,8 @@ describe("ScienceSessionPanel", () => {
     expect(tabIds()).toEqual(["sessions", "files", "research", "diary"])
     second.unmount()
     renderPanel("tasks", { id: "p-5", name: "Project 5" }, handlers())
-    await screen.findByTestId("panel-tab-research")
-    expect(tabIds()).toEqual(["files", "research", "todos", "diary"])
+    await screen.findByTestId("right-sidebar")
+    expect(tabIds()).toEqual(["summary"])
   })
 
   test("hiding the shown tab moves to another tab, and a tab that is asked for shows again", async () => {
