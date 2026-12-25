@@ -67,6 +67,7 @@ import {
   useExperimentRunsFile,
   useExperimentRunsSource,
   useFetchExperimentsInstructions,
+  useLabMemory,
   useLocalEcho,
   useNewSessionKind,
   useRestoreProjectTabs,
@@ -76,6 +77,7 @@ import {
   useShowEditorSection,
   useShowExperimentsSection,
   useShowFilesPanel,
+  useShowLabSection,
   useShowResearchHeartbeatSection,
   useShowSkillsPanel,
   useShowStatusBar,
@@ -1895,6 +1897,8 @@ export function ProjectViewSection() {
  */
 export function SectionsSection() {
   const [showCluster, setShowCluster] = useShowClusterSection()
+  const [showLab, setShowLab] = useShowLabSection()
+  const [memory, setMemory] = useLabMemory()
   const [showAnalysis, setShowAnalysis] = useShowAnalysisSection()
   const [showEditor, setShowEditor] = useShowEditorSection()
   const [showExperiments] = useShowExperimentsSection()
@@ -1905,6 +1909,22 @@ export function SectionsSection() {
       title="Sections"
       description="Show or hide the optional app sections in the sidebar."
     >
+      <ToggleField
+        testId="settings-show-lab-section"
+        label="Lab manager"
+        description="Set up an orchestrator for each project. Hiding Lab manager leaves running agents open."
+        checked={showLab}
+        onChange={setShowLab}
+      />
+      {showLab && (
+        <ToggleField
+          testId="settings-lab-memory"
+          label="Include project memory"
+          description="Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device."
+          checked={memory}
+          onChange={setMemory}
+        />
+      )}
       <ToggleField
         testId="settings-show-cluster-section"
         label="Cluster"
