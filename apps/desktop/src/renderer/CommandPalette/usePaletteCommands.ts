@@ -18,6 +18,7 @@ import {
   LayoutDashboard,
   Library,
   ListPlus,
+  Microscope,
   Moon,
   NotebookPen,
   PanelLeft,
@@ -41,6 +42,7 @@ import {
   useExperimentalV2,
   useShowCodeChanges,
   useShowFilesPanel,
+  useShowLabSection,
   useSidebarCollapsed,
 } from "../preferences/preferences"
 import { useTheme } from "../providers/ThemeProvider"
@@ -98,6 +100,7 @@ export interface PaletteSubmenu {
 const NAV_TARGETS = [
   { id: "dashboard", label: "Go to Projects Dashboard", icon: LayoutDashboard, to: "/" },
   { id: "attention", label: "Go to Action needed", icon: Inbox, to: "/attention" },
+  { id: "lab", label: "Go to Lab manager", icon: Microscope, to: "/science/lab" },
   { id: "library", label: "Go to Library", icon: Library, to: "/science/library" },
   { id: "analysis", label: "Go to Analysis", icon: ChartArea, to: "/science/analysis" },
   { id: "cluster", label: "Go to Cluster", icon: Server, to: "/science/cluster" },
@@ -186,7 +189,10 @@ export function usePaletteCommands(): PaletteCommand[] {
   const [showFilesPanel, setShowFilesPanel] = useShowFilesPanel()
   const [showCodeChanges, setShowCodeChanges] = useShowCodeChanges()
 
-  const navCommands: PaletteCommand[] = NAV_TARGETS.map((target) => ({
+  const [showLab] = useShowLabSection()
+  const navCommands: PaletteCommand[] = NAV_TARGETS.filter(
+    (target) => target.id !== "lab" || showLab,
+  ).map((target) => ({
     id: `nav-${target.id}`,
     label: target.label,
     group: "Navigate",

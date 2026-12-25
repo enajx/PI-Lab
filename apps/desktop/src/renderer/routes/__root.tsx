@@ -1,5 +1,6 @@
 import { createRootRoute, Outlet } from "@tanstack/react-router"
 import { ChatSavingNotice } from "../Chat/ChatSavingNotice"
+import { WindowNoticeArea } from "../notifications/WindowNotice"
 import { UpdateFeedback } from "../updates/UpdateFeedback"
 
 /**
@@ -14,10 +15,10 @@ export const Route = createRootRoute({
 
 function RootLayout() {
   return (
-    <>
+    <WindowNoticeArea>
       <Outlet />
       <UpdateFeedback />
       <ChatSavingNotice />
-    </>
+    </WindowNoticeArea>
   )
 }

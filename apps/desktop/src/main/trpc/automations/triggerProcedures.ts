@@ -2,11 +2,12 @@ import { join } from "node:path"
 import { automations } from "@pi-lab/local-db"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
-import { sources } from "../../../shared/triggers"
+import { checkIntervalSchema, sources } from "../../../shared/triggers"
 import {
   decide,
   forget,
   initializeSource,
+  setCheckInterval,
   setCollections,
   setPermission,
   settings,
@@ -24,6 +25,12 @@ export const triggerProcedures = {
       : null,
   })),
   triggerState: publicProcedure.query(({ ctx }) => states(ctx.db)),
+  setCheckInterval: publicProcedure
+    .input(z.object({ id, intervalMinutes: checkIntervalSchema }))
+    .mutation(({ ctx, input }) => {
+      setCheckInterval(ctx.db, input.id, input.intervalMinutes)
+      return { ok: true }
+    }),
   setPermission: publicProcedure
     .input(z.object({ source: z.enum(sources), allowed: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
