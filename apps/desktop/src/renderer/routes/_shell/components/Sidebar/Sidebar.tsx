@@ -22,6 +22,7 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { LatexText } from "../../../../components/LatexText"
+import { useProjectHover } from "../../../../components/ProjectHoverSummary"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { useInterfaceLanguage, useTranslate } from "../../../../i18n/language"
 import { localServerOff } from "../../../../machines/localServer"
@@ -1341,6 +1342,11 @@ function ProjectItem({
   const isActive = params.machineId === undefined && params.projectId === project.id
   const navigate = useNavigate()
   const [sessionsExpanded, setSessionsExpanded] = useState(true)
+  const hover = useProjectHover({
+    projectId: project.id,
+    projectName: project.name,
+    offline: false,
+  })
   const agentSessions = workspaceState?.sessions.filter((session) => session.kind === "agent") ?? []
   const hasUnsavedEdits =
     workspaceState?.buffers.some(
@@ -1363,7 +1369,12 @@ function ProjectItem({
         data-project-id={project.id}
         data-active={isActive}
         data-hidden={Boolean(project.archivedAt)}
-        onContextMenu={onContextMenu}
+        {...hover.pointer}
+        {...hover.focus}
+        onContextMenu={(event) => {
+          hover.pointer.onContextMenu()
+          onContextMenu(event)
+        }}
         className={cn(
           "flex justify-center rounded-md py-1.5 transition-colors",
           navStateClass(isActive),
@@ -1373,6 +1384,7 @@ function ProjectItem({
         data-feature-label={project.name}
         data-feature-help={openHelp}
       >
+        {hover.tooltip}
         <span className="relative">
           <ProjectBadge project={project} isActive={isActive} />
           {hasUnsavedEdits ? <UnsavedProjectMarker /> : null}
@@ -1400,12 +1412,17 @@ function ProjectItem({
           if (event.target instanceof Element && event.target.closest("a, button")) return
           void navigate(target)
         }}
-        onContextMenu={onContextMenu}
+        {...hover.pointer}
+        onContextMenu={(event) => {
+          hover.pointer.onContextMenu()
+          onContextMenu(event)
+        }}
         className={cn(
           "flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5",
           navStateClass(isActive),
         )}
       >
+        {hover.tooltip}
         <button
           type="button"
           data-testid="project-sessions-toggle"
@@ -1429,6 +1446,7 @@ function ProjectItem({
         </button>
         <Link
           {...target}
+          {...hover.focus}
           data-testid="project-item"
           data-project-id={project.id}
           data-active={isActive}

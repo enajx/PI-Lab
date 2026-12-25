@@ -976,3 +976,34 @@ describe("remote card buttons", () => {
     expect(within(menu).getByTestId("project-card-menu-auto-research")).toBeTruthy()
   })
 })
+
+test("project hover shows the stored summary and timestamps only this project's unresolved requests", async () => {
+  const since = Date.UTC(2026, 0, 2, 10)
+  const request = {
+    key: "request",
+    projectId: "p1",
+    kind: "agent-waiting",
+    title: "Test Waiting",
+    detail: "permission",
+    since,
+    triage: null,
+  }
+  renderCard(project({ id: "p1", name: "Fixture" }), {
+    "workflows.status": () => ({ ...IDLE_STATUS, summary: { result: "Analysis is ready." } }),
+    "attention.list": () => [
+      request,
+      { ...request, key: "elsewhere", projectId: "p2", title: "Other project" },
+      { ...request, key: "triaged", triage: { dismissed: true }, title: "Dismissed" },
+      { ...request, key: "finished", detail: "turn-complete", title: "Finished" },
+    ],
+  })
+  const card = await screen.findByTestId("project-card")
+  fireEvent.pointerEnter(card)
+  const summary = await screen.findByTestId("project-hover-summary")
+  await within(summary).findByText("Analysis is ready.")
+  await within(summary).findByText("Test Waiting")
+  expect(summary.querySelector("time")?.dateTime).toBe(new Date(since).toISOString())
+  expect(summary.textContent).not.toMatch(/Other project|Dismissed|Finished/)
+  fireEvent.keyDown(window, { key: "Escape" })
+  expect(screen.queryByRole("tooltip")).toBeNull()
+})

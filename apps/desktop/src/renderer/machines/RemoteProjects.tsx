@@ -2,6 +2,7 @@ import type { ProjectCardButton } from "@pi-lab/local-db/editor-settings"
 import { cn } from "@pi-lab/ui"
 import { Link } from "@tanstack/react-router"
 import { ResizableCardGridItem } from "../components/CardGrid"
+import { useProjectHover } from "../components/ProjectHoverSummary"
 import { useTranslate } from "../i18n/language"
 import { ProjectActivityProvider } from "../routes/_shell/-ProjectActivity"
 import { ProjectCard } from "../routes/_shell/index/components/ProjectCard"
@@ -82,47 +83,80 @@ export function RemoteProjectRows({
   activeProjectId: string | null
   showHidden: boolean
 }) {
-  const t = useTranslate()
   const state = useMachineState(machine.machineId)
-  const offline = state === "disconnected"
-  return shownProjects(projects, showHidden).map((project) => {
-    const active = activeProjectId === project.id
-    return (
-      <Link
-        key={`${machine.machineId}/${project.id}`}
-        {...projectRoute(machine.machineId, project.id)}
-        data-testid="remote-project-item"
-        data-project-id={project.id}
-        data-machine-id={machine.machineId}
-        data-offline={offline}
-        data-active={active}
-        data-hidden={Boolean(project.archivedAt)}
-        title={offline ? `${machine.name}: ${t("Disconnected")}` : project.repoPath}
-        className={cn(
-          "flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground",
-          collapsed && "justify-center px-0",
-          active && "bg-accent text-accent-foreground",
-          project.archivedAt && "opacity-60",
-          offline && "opacity-50 grayscale",
-        )}
-      >
-        <span
-          aria-hidden
-          className="flex size-6 shrink-0 items-center justify-center rounded-md bg-accent font-medium text-xs uppercase"
-        >
-          {project.name.trim().charAt(0) || "?"}
-        </span>
-        {collapsed ? (
-          <span className="sr-only">{project.name}</span>
-        ) : (
-          <>
-            <span className="min-w-0 flex-1 truncate">{project.name}</span>
-            <MachineLabel name={machine.name} offline={offline} />
-          </>
-        )}
-      </Link>
-    )
+  return (
+    <MachineScope machineId={machine.machineId}>
+      {shownProjects(projects, showHidden).map((project) => (
+        <RemoteProjectRow
+          key={project.id}
+          machine={machine}
+          project={project}
+          collapsed={collapsed}
+          active={activeProjectId === project.id}
+          offline={state === "disconnected"}
+        />
+      ))}
+    </MachineScope>
+  )
+}
+
+/** One remote navigation row, with hover data from its machine. */
+function RemoteProjectRow({
+  machine,
+  project,
+  collapsed,
+  active,
+  offline,
+}: {
+  machine: MachineSummary
+  project: ProjectListItem
+  collapsed: boolean
+  active: boolean
+  offline: boolean
+}) {
+  const t = useTranslate()
+  const hover = useProjectHover({
+    projectId: project.id,
+    projectName: project.name,
+    offline,
   })
+  return (
+    <Link
+      {...projectRoute(machine.machineId, project.id)}
+      {...hover.pointer}
+      {...hover.focus}
+      data-testid="remote-project-item"
+      data-project-id={project.id}
+      data-machine-id={machine.machineId}
+      data-offline={offline}
+      data-active={active}
+      data-hidden={Boolean(project.archivedAt)}
+      title={offline ? `${machine.name}: ${t("Disconnected")}` : project.repoPath}
+      className={cn(
+        "flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground",
+        collapsed && "justify-center px-0",
+        active && "bg-accent text-accent-foreground",
+        project.archivedAt && "opacity-60",
+        offline && "opacity-50 grayscale",
+      )}
+    >
+      {hover.tooltip}
+      <span
+        aria-hidden
+        className="flex size-6 shrink-0 items-center justify-center rounded-md bg-accent font-medium text-xs uppercase"
+      >
+        {project.name.trim().charAt(0) || "?"}
+      </span>
+      {collapsed ? (
+        <span className="sr-only">{project.name}</span>
+      ) : (
+        <>
+          <span className="min-w-0 flex-1 truncate">{project.name}</span>
+          <MachineLabel name={machine.name} offline={offline} />
+        </>
+      )}
+    </Link>
+  )
 }
 
 /** The projects that show: all with Show hidden, else only the ones not hidden. */

@@ -432,3 +432,42 @@ test("Project Agents lists external PTY stand-ins once and drops them on exit", 
     window.locator('[data-testid="project-agent-row"][data-origin="analysis"]'),
   ).toContainText("Codex")
 })
+
+test("project hover shows a waiting agent and its request time and follows Dashboard settings", async () => {
+  test.setTimeout(90_000)
+  const window = await app.firstWindow()
+  await openProject(window)
+  await window.getByTestId("central-add-menu").click()
+  await window.getByTestId("central-add-agent").click()
+  const chooser = window.getByTestId("new-agent-dialog")
+  await chooser.locator("label", { hasText: "Test Waiting" }).click()
+  await chooser.getByRole("button", { name: "Start agent" }).click()
+  await expect(window.getByTestId("terminal")).toContainText("Do you want to proceed?")
+  await expect(window.getByTestId("project-agent-status")).toHaveAttribute(
+    "data-status",
+    "paused",
+    { timeout: 30_000 },
+  )
+
+  await window.getByTestId("nav-dashboard").click()
+  const tooltip = window.getByTestId("project-hover-summary")
+  const card = window.getByTestId("project-card")
+  await card.hover()
+  await expect(tooltip).toContainText("Test Waiting")
+  await expect(tooltip.locator("time")).toHaveAttribute("datetime", /^\d{4}-/)
+  await window.keyboard.press("Escape")
+  await expect(tooltip).toHaveCount(0)
+  await window.getByTestId("project-item").hover()
+  await expect(tooltip).toContainText("Test Waiting")
+
+  await window.getByTestId("nav-settings").click()
+  await window.getByTestId("settings-nav-dashboard").click()
+  const attentionSetting = window.getByTestId("settings-project-hover-attention")
+  await expect(attentionSetting).toHaveAttribute("aria-checked", "true")
+  await attentionSetting.click()
+  await expect(attentionSetting).toHaveAttribute("aria-checked", "false")
+  await window.getByTestId("nav-dashboard").click()
+  await card.hover()
+  await expect(tooltip).toContainText("No project summary yet")
+  await expect(tooltip).not.toContainText("Test Waiting")
+})
