@@ -261,7 +261,7 @@ test("The agent that did the work approves its own work when asked", async () =>
   }
 })
 
-test("Add TODO: Interview from the command palette, and Add and delegate from the project view", async () => {
+test("Add TODO: Interview and Add and delegate from the command palette", async () => {
   test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
   test.setTimeout(240_000)
   const started = await launch(["- [ ] Existing item"])
@@ -288,10 +288,13 @@ test("Add TODO: Interview from the command palette, and Add and delegate from th
     )
     await dialog.getByRole("button", { name: "Close" }).first().click()
 
-    // Project view > TODOs > Add TODO > Add and delegate: asked, then started.
+    // Open Add TODO from the project view through the command palette.
     await window.getByTestId("project-item").click()
     await window.getByTestId("panel-tab-todos").click()
-    await window.getByRole("button", { name: "Add TODO" }).click()
+    await window.keyboard.press("ControlOrMeta+Shift+p")
+    await expect(window.getByTestId("command-palette")).toBeVisible()
+    await window.keyboard.type("Add TODO")
+    await window.keyboard.press("Enter")
     await dialog.getByLabel("Title").fill("Plot the loss curves")
     await dialog.getByRole("button", { name: "Add and delegate" }).click()
     await expect(dialog.getByLabel("How do we know it is done?")).toBeVisible({ timeout: 30_000 })
