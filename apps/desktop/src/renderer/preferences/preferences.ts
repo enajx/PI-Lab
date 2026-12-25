@@ -773,11 +773,19 @@ export const readEmojiTagPalette = (): string[] =>
 export const useEmojiTagPalette = (): [string[], (next: string[]) => void] =>
   useOrderPref(EMOJI_TAG_PALETTE_KEY, DEFAULT_EMOJI_TAG_PALETTE)
 
+/** Whether task cards can link manually to a running agent. */
+export const useLinkTaskAgent = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.experimental.linkTaskAgent", false)
+
 /** Both previews are independent of direct Terminal and Chat launches. */
 export const useTerminalChat = (): [boolean, (next: boolean) => void] =>
   useBooleanPref("pi-lab.terminalChat", false)
 export const useSwitchChat = (): [boolean, (next: boolean) => void] =>
   useBooleanPref("pi-lab.switchChat", false)
+
+/** Show the local experiment tracker in Analysis only when enabled. */
+export const useExperimentTracker = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.experimentTracker", false)
 
 // --- Experimental: gate v2 surfaces (integrations / teams) --------------------
 const EXPERIMENTAL_V2_KEY = "pi-lab.experimentalV2"

@@ -69,8 +69,10 @@ import {
   useExperimentalV2,
   useExperimentRunsFile,
   useExperimentRunsSource,
+  useExperimentTracker,
   useFetchExperimentsInstructions,
   useLabMemory,
+  useLinkTaskAgent,
   useLocalEcho,
   useNewSessionKind,
   useProjectTabDefaults,
@@ -2188,7 +2190,7 @@ export function ExperimentsSection() {
   )
 }
 
-/** Experimental — gate v2 surfaces (integrations / teams) as they ship. */
+/** Optional previews have independent switches. */
 export function ExperimentalSection() {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -2204,7 +2206,10 @@ export function ExperimentalSection() {
     projects.find((project) => project.id === selectedProjectId) ?? projects[0]
   const [wrapper, setWrapper] = useTerminalChat()
   const [switchChat, setSwitchChat] = useSwitchChat()
+
+  const [tracker, setTracker] = useExperimentTracker()
   const [experimentalV2, setExperimentalV2] = useExperimentalV2()
+  const [linkTaskAgent, setLinkTaskAgent] = useLinkTaskAgent()
   const [planProjectEnabled, setPlanProjectEnabled] = useExperimentalPlanProject()
   return (
     <SettingsSection
@@ -2232,6 +2237,13 @@ export function ExperimentalSection() {
         description="Enable upcoming v2 surfaces (integrations, teams) as they become available."
         checked={experimentalV2}
         onChange={setExperimentalV2}
+      />
+      <ToggleField
+        testId="settings-link-task-agent"
+        label="Link to running agent"
+        description="Allow linking a task to an agent already running in its project."
+        checked={linkTaskAgent}
+        onChange={setLinkTaskAgent}
       />
       <ToggleField
         testId="settings-experimental-plan-project"
@@ -2281,6 +2293,13 @@ export function ExperimentalSection() {
           )}
         </div>
       ) : null}
+      <ToggleField
+        testId="settings-experiment-tracker"
+        label="Experiment tracker"
+        description="Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard."
+        checked={tracker}
+        onChange={setTracker}
+      />
     </SettingsSection>
   )
 }

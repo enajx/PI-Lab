@@ -126,7 +126,7 @@ function renderTasks(initialProjectId: string | undefined) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <AppProviders client={client} queryClient={queryClient}>
-      <ScienceTasks initialProjectId={initialProjectId} focusSession={null} />
+      <ScienceTasks initialProjectId={initialProjectId} />
     </AppProviders>,
   )
 }
