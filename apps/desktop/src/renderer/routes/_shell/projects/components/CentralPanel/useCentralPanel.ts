@@ -549,6 +549,7 @@ export function useCentralPanel({
               workspaceMode,
               launchId,
               ...choice,
+              rememberPermission: false,
             }),
           )
           createdSessionIds.add(result.sessionId)

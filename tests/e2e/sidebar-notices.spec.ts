@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { _electron as electron, expect, test } from "./fixtures/playwright"
 
 /** A real project-open failure is reported without changing the sidebar layout. */
-test("sidebar errors appear at the lower right and expire", async () => {
+test("sidebar errors appear at the upper right and expire", async () => {
   test.setTimeout(45_000)
   const dir = await mkdtemp("/tmp/pi-sidebar-notice-")
   const desktop = join(process.cwd(), "apps/desktop")
@@ -25,11 +25,16 @@ test("sidebar errors appear at the lower right and expire", async () => {
     const error = page.getByRole("alert").filter({ hasText: "missing-project" })
     await expect(error).toBeVisible({ timeout: 15_000 })
     await expect(page.getByTestId("app-sidebar").getByRole("alert")).toHaveCount(0)
-    const lowerRight = await error.evaluate((element) => {
+    const upperRight = await error.evaluate((element) => {
       const box = element.getBoundingClientRect()
-      return Math.abs(innerWidth - box.right) <= 32 && Math.abs(innerHeight - box.bottom) <= 32
+      return (
+        Math.abs(innerWidth - box.right) <= 32 &&
+        box.top <= 72 &&
+        box.width <= 360 &&
+        parseFloat(getComputedStyle(element.querySelector("p") ?? element).fontSize) <= 13
+      )
     })
-    expect(lowerRight).toBe(true)
+    expect(upperRight).toBe(true)
     await expect(error).toBeHidden({ timeout: 20_000 })
   } finally {
     await app.close()

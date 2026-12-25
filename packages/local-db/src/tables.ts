@@ -244,7 +244,9 @@ export interface AgentSettings {
       provider?: string
       /** The address entered for the "custom" provider. */
       providerUrl?: string
-      permissionMode?: "default" | "auto" | "approve-for-me" | "full"
+      permissionMode?: string
+      /** Explicit interactive choices by model. The empty key denotes the CLI's own model. */
+      modelPermissions?: Record<string, string>
       /** The user chose "Don't show again" on the warning about key variables in the shell. */
       shellKeyWarningDismissed?: boolean
     }

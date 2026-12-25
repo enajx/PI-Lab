@@ -1,6 +1,7 @@
 import { cn } from "@pi-lab/ui"
 import { History } from "lucide-react"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import type { RestoreOutcome } from "./useCentralPanel"
 
 const HELP: Record<RestoreOutcome["outcome"], string> = {
@@ -34,11 +35,12 @@ export function RestoreBadge({ restore }: { restore: RestoreOutcome }) {
 export function ResumeFailed({ reason }: { reason: string }) {
   const t = useTranslate()
   return (
-    <div data-testid="session-resume-failed" className="flex flex-col gap-2 p-4 text-sm">
-      <p>{t("Could not restart this agent:")}</p>
-      <pre className="overflow-x-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">
-        {reason}
-      </pre>
+    <div className="p-4 text-sm">
+      <WindowNotice
+        role="alert"
+        testId="session-resume-failed"
+        message={`${t("Could not restart this agent:")} ${reason}`}
+      />
       <p className="text-muted-foreground">{t("Close this tab, or start a new agent.")}</p>
     </div>
   )

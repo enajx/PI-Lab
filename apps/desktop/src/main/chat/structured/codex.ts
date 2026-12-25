@@ -21,11 +21,11 @@ const modes = [
   { id: "default", label: "Default" },
   { id: "plan", label: "Plan" },
 ]
-const permissions = [
-  { id: "default", label: "CLI settings" },
-  { id: "read-only", label: "Read only" },
-  { id: "workspace-write", label: "Workspace write" },
-  { id: "full", label: "Full access" },
+const permissionChoices = [
+  { id: "workspace-write", label: "Ask for approval" },
+  { id: "approve-for-me", label: "Approve for me" },
+  { id: "full", label: "Full Access" },
+  { id: "read-only", label: "Read Only" },
 ]
 
 /** Never write account credentials to Codex's login store. */
@@ -79,11 +79,14 @@ function overrides(current: Controls, defaults: Data) {
     case "read-only":
       return {
         approvalPolicy: "on-request",
+        approvalsReviewer: "user",
         sandboxPolicy: { type: "readOnly", networkAccess: false },
       }
     case "workspace-write":
+    case "approve-for-me":
       return {
         approvalPolicy: "on-request",
+        approvalsReviewer: current.permission === "approve-for-me" ? "auto_review" : "user",
         sandboxPolicy: {
           type: "workspaceWrite",
           networkAccess: false,
@@ -93,7 +96,11 @@ function overrides(current: Controls, defaults: Data) {
         },
       }
     default:
-      return { approvalPolicy: defaults.approvalPolicy, sandboxPolicy: defaults.sandbox }
+      return {
+        approvalPolicy: defaults.approvalPolicy,
+        approvalsReviewer: defaults.approvalsReviewer,
+        sandboxPolicy: defaults.sandbox,
+      }
   }
 }
 
@@ -142,6 +149,7 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
     lastStarted = turnId
     emit({ type: "started", turnId })
   }
+  const permissions = [...permissionChoices]
   let current: Controls = {}
   let defaults: Data = {}
   const pending = new Map<string, Reply>()
@@ -539,6 +547,8 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
         models.push({ id: String(model.model), label: String(model.displayName) })
       cursor = page.nextCursor
     } while (cursor)
+    if (current.permission === "default")
+      permissions.unshift({ id: "default", label: "CLI settings" })
     emit({ type: "controls", current, modes, permissions, models })
     if (launch.resume) {
       const result = await rpc.request("thread/goal/get", { threadId })

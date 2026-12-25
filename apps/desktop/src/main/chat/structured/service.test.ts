@@ -41,6 +41,13 @@ test("structured clients reconnect to shared history without a PTY or repeated i
     taskRelPath: null,
     workingDir: cwd,
   })
+  expect(service.read(id, null).controls).toMatchObject({
+    current: { model: "gemini-neon" },
+    models: [
+      { id: "gemini-neon", label: "Gemini Neon" },
+      { id: "gemini-3-pro", label: "Gemini 3 Pro" },
+    ],
+  })
   const send = (text: string) =>
     service.command(id, { type: "send", delivery: "queue", message: { id: text, text } })
   await send("one")
@@ -78,7 +85,15 @@ function standIn(cwd: string): string {
  const {method,id,params}=JSON.parse(line)
  const reply=result=>send({id,result})
  if(method==="initialize")reply({protocolVersion:1,agentCapabilities:{sessionCapabilities:{resume:{}}}})
- else if(method==="session/new")reply({sessionId:"same"})
+ else if(method==="session/new")reply({sessionId:"same", models:{
+   currentModelId:"gemini-neon",
+   availableModels:[
+     {modelId:"gemini-neon",name:"Gemini Neon"},
+     {modelId:"other",name:"Claude Sonnet 5.5"},
+     {modelId:"gemini-2.5-pro",name:"Gemini 2.5 Pro"},
+     {modelId:"gemini-3-pro",name:"Gemini 3 Pro"}
+   ]
+ }})
  else if(method==="session/resume"&&params.sessionId==="same")reply({})
  else if(method==="session/prompt"){
  for(const text of ["hello ",params.prompt[0].text])send({method:"session/update",params:{sessionId:"same",update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text}}}})

@@ -2157,7 +2157,7 @@ function BoardCards({
       <div
         key={task.key}
         data-testid={`task-card-frame-${task.key}`}
-        className={cn("group/card relative min-w-0", attached && "pl-5")}
+        className={cn("hover-overlay-group group/card relative min-w-0", attached && "pl-5")}
       >
         {attached ? (
           <span aria-hidden data-testid="task-tree-line">
@@ -2204,7 +2204,7 @@ function BoardCards({
               }}
               onClick={() => onEdit(task)}
               className={cn(
-                "relative flex w-full min-w-0 cursor-pointer flex-col gap-2 overflow-hidden rounded-[10px] border border-border bg-background px-3 py-2.5 text-left shadow-sm data-[dragging=true]:opacity-50 data-[drop=child]:ring-2 data-[drop=child]:ring-primary",
+                "hover-overlay relative flex w-full min-w-0 cursor-pointer flex-col gap-2 overflow-hidden rounded-[10px] border border-border bg-background px-3 py-2.5 text-left shadow-sm data-[dragging=true]:opacity-50 data-[drop=child]:ring-2 data-[drop=child]:ring-primary",
                 workedOn && "bg-blue-50 dark:bg-blue-950/40",
                 done && "opacity-60",
               )}

@@ -27,6 +27,7 @@ import { usePopupDismiss } from "../components/usePopupDismiss"
 import { useTranslate } from "../i18n/language"
 import { projectRoute } from "../machines/projectRoute"
 import { agentCanOpen, navigateToAgent } from "../notifications/agentNavigation"
+import { WindowNotice } from "../notifications/WindowNotice"
 import {
   type AttentionGrouping,
   useAttentionGrouping,
@@ -217,6 +218,7 @@ export function AttentionView({ decisions }: { decisions: boolean }) {
     if (item.signal && item.signal.state !== "items") {
       setSignalsOpen(true)
     } else if (link.to === "url") {
+      setError(null)
       desktopIpc()
         .attention.openLink.mutate({ url: link.url })
         .catch((cause: Error) => setError(cause.message))
@@ -365,20 +367,14 @@ export function AttentionView({ decisions }: { decisions: boolean }) {
         </Button>
       </div>
       {offline.map((source) => (
-        <p
+        <WindowNotice
           key={source.machineId ?? "local"}
-          role="status"
-          className="border-border border-b bg-muted/40 px-4 py-1.5 text-muted-foreground text-xs"
-        >
-          {source.name ?? t("This Mac")}: {t("could not be read; showing its last items.")}{" "}
-          {source.error}
-        </p>
+          role="alert"
+          testId="attention-source-error"
+          message={`${source.name ?? t("This Mac")}: ${t("could not be read; showing its last items.")} ${source.error}`}
+        />
       ))}
-      {error ? (
-        <p role="alert" className="px-4 py-1.5 text-destructive text-xs">
-          {error}
-        </p>
-      ) : null}
+      {error ? <WindowNotice role="alert" testId="attention-error" message={error} /> : null}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the list takes j/k/e/s/Enter like Linear's inbox */}
       <div
         ref={listRef}
