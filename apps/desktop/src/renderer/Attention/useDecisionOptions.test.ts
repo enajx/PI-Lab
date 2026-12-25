@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react"
 import { expect, test, vi } from "vitest"
-import type { ChatPrompt } from "../../shared/clientApi"
+import type { ChatPrompt, ChatView } from "../../shared/clientApi"
 import type { MachineItem } from "./attentionList"
 import { useDecisionOptions } from "./useDecisionOptions"
 
@@ -13,13 +13,16 @@ vi.mock("../machines/machineRuntime", () => ({ machineRuntime: () => ({ client: 
 function mockClient() {
   const unsubscribe = vi.fn()
   const subscribe = vi.fn(
-    (_input: unknown, _callbacks: { onData: (view: { prompt: ChatPrompt }) => void }) => ({
+    (
+      _input: unknown,
+      _callbacks: { onData: (view: Pick<ChatView, "prompt" | "state" | "items">) => void },
+    ) => ({
       unsubscribe,
     }),
   )
   const mutate = vi.fn().mockResolvedValue({ status: "sent", finished: true })
   return {
-    chat: { view: { subscribe } },
+    chat: { view: { subscribe }, send: { mutate: vi.fn().mockResolvedValue({ status: "sent" }) } },
     terminal: { chooseOption: { mutate } },
     subscribe,
     unsubscribe,
@@ -65,7 +68,7 @@ test("Decisions uses the current machine's prompt and rejects a changed menu (mo
     },
   }
   const { result, rerender } = renderHook(useDecisionOptions, { initialProps: item })
-  act(() => local.subscribe.mock.calls[0]?.[1].onData({ prompt }))
+  act(() => local.subscribe.mock.calls[0]?.[1].onData({ prompt, state: "waiting", items: [] }))
   expect(result.current.options).toEqual(["Blue", "Other"])
   await expect(result.current.choose(0)).resolves.toBe(true)
   expect(local.mutate).toHaveBeenCalledWith(
@@ -75,11 +78,35 @@ test("Decisions uses the current machine's prompt and rejects a changed menu (mo
       action: { kind: "choose", option: "a" },
     }),
   )
+  rerender({ ...item, detail: "question" })
+  const question = { kind: "assistant", text: "Which test?", id: "q1", at: 100 } as const
+  act(() =>
+    local.subscribe.mock.calls[0]?.[1].onData({
+      prompt: null,
+      state: "waiting",
+      items: [question],
+    }),
+  )
+  expect(result.current.question?.text).toBe("Which test?")
+  await expect(result.current.reply("Integration")).resolves.toBe(true)
+  expect(local.chat.send.mutate).toHaveBeenCalledWith(
+    expect.objectContaining({ sessionId: "abc", text: "Integration" }),
+  )
+  act(() =>
+    local.subscribe.mock.calls[0]?.[1].onData({
+      prompt: null,
+      state: "working",
+      items: [question],
+    }),
+  )
+  expect(result.current.inactive).toBe(true)
+  await expect(result.current.reply("Late")).rejects.toThrow("No active prompt")
+  expect(local.chat.send.mutate).toHaveBeenCalledTimes(1)
   rerender({ ...item, machineId: "other" })
   expect(local.unsubscribe).toHaveBeenCalled()
   expect(result.current.options).toEqual([])
   expect(result.current.loading).toBe(true)
-  act(() => remote.subscribe.mock.calls[0]?.[1].onData({ prompt }))
+  act(() => remote.subscribe.mock.calls[0]?.[1].onData({ prompt, state: "waiting", items: [] }))
   remote.mutate.mockResolvedValueOnce({ status: "menu-changed" })
   await expect(result.current.choose(1, "Red")).rejects.toThrow("menu changed")
   expect(remote.mutate).toHaveBeenCalledWith(
