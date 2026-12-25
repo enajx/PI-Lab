@@ -2,6 +2,7 @@ import type { ProjectCardButton } from "@pi-lab/local-db/editor-settings"
 import { cn } from "@pi-lab/ui"
 import { Link } from "@tanstack/react-router"
 import { ResizableCardGridItem } from "../components/CardGrid"
+import { useProjectHover } from "../components/ProjectHoverSummary"
 import { ProjectNavigationBadge } from "../components/ProjectNavigationBadge"
 import { useTranslate } from "../i18n/language"
 import { ProjectActivityProvider } from "../routes/_shell/-ProjectActivity"
@@ -83,22 +84,63 @@ export function RemoteProjectRows({
   activeProjectId: string | null
   showHidden: boolean
 }) {
-  const t = useTranslate()
   const state = useMachineState(machine.machineId)
-  const offline = state === "disconnected"
-  return shownProjects(projects, showHidden).map((project) => {
-    const active = activeProjectId === project.id
-    return (
+  return (
+    <MachineScope machineId={machine.machineId}>
+      {shownProjects(projects, showHidden).map((project) => (
+        <RemoteProjectRow
+          key={project.id}
+          machine={machine}
+          project={project}
+          collapsed={collapsed}
+          active={activeProjectId === project.id}
+          offline={state === "disconnected"}
+        />
+      ))}
+    </MachineScope>
+  )
+}
+
+/** One remote navigation row, with hover data from its machine. */
+function RemoteProjectRow({
+  machine,
+  project,
+  collapsed,
+  active,
+  offline,
+}: {
+  machine: MachineSummary
+  project: ProjectListItem
+  collapsed: boolean
+  active: boolean
+  offline: boolean
+}) {
+  const t = useTranslate()
+  const hover = useProjectHover({
+    projectId: project.id,
+    projectName: project.name,
+    projectPath: project.repoPath,
+    offline,
+  })
+  return (
+    <>
       <Link
-        key={`${machine.machineId}/${project.id}`}
         {...projectRoute(machine.machineId, project.id)}
+        {...hover.pointer}
+        {...hover.focus}
         data-testid="remote-project-item"
         data-project-id={project.id}
         data-machine-id={machine.machineId}
         data-offline={offline}
         data-active={active}
         data-hidden={Boolean(project.archivedAt)}
-        title={offline ? `${machine.name}: ${t("Disconnected")}` : project.repoPath}
+        title={
+          hover.enabled
+            ? undefined
+            : offline
+              ? `${machine.name}: ${t("Disconnected")}`
+              : project.repoPath
+        }
         className={cn(
           "flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground",
           collapsed && "justify-center px-0",
@@ -122,8 +164,9 @@ export function RemoteProjectRows({
           </>
         )}
       </Link>
-    )
-  })
+      {hover.tooltip}
+    </>
+  )
 }
 
 /** The projects that show: all with Show hidden, else only the ones not hidden. */

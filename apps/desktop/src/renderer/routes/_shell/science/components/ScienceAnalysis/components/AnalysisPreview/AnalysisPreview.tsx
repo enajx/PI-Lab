@@ -641,7 +641,7 @@ function NotebookOutputView({ output }: { output: NotebookOutput }) {
 }
 
 /** Dispatch one preview payload to its renderer. */
-function PreviewBody({
+export function PreviewBody({
   preview,
   kind,
   projectId,
@@ -650,6 +650,7 @@ function PreviewBody({
   dataset,
   onLoad,
   onDataset,
+  readOnly,
 }: {
   preview: DataFilePreview
   kind: DataFileKind
@@ -662,6 +663,7 @@ function PreviewBody({
   onLoad: () => void
   /** Preview another dataset of an HDF5 file. */
   onDataset: (path: string) => void
+  readOnly?: boolean
 }) {
   const t = useTranslate()
   switch (preview.type) {
@@ -703,6 +705,7 @@ function PreviewBody({
                   dataset={dataset}
                   onLoad={onLoad}
                   onDataset={onDataset}
+                  readOnly={readOnly}
                 />
               )}
             </div>
@@ -751,12 +754,14 @@ function PreviewBody({
             dataset={preview.selected}
             onLoad={onLoad}
             onDataset={onDataset}
+            readOnly={readOnly}
           />
         </div>
       )
     case "notebook":
       return <NotebookBody cells={preview.cells} />
     case "table":
+      if (readOnly) return <TableBody preview={preview} />
       return (
         <TableChart
           projectId={projectId}

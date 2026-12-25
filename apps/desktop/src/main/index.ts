@@ -41,6 +41,7 @@ import {
   QUICK_EDIT_STAT_CHANNEL,
   type QuickEditTarget,
 } from "../shared/quickEdit"
+import type { ArtifactWindow } from "../shared/threadArtifacts"
 import { UPDATE_CHECK_CHANNEL, UPDATE_SNAPSHOT_CHANNEL } from "../shared/updates"
 import type { BackgroundTray } from "./background/tray"
 import {
@@ -746,6 +747,18 @@ function openTasksWindow(input: { projectId: string | null; machineId: string | 
   runtime.attachWindow(window)
 }
 
+/** Show one artifact in a separate window, optionally with its thread. */
+function openArtifactWindow(input: ArtifactWindow): void {
+  const runtime = fullRuntime
+  if (!runtime) throw new Error("PI Lab has not started")
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(input)) {
+    if (value !== null) search.set(key, String(value))
+  }
+  const window = createMainWindow(appIconPath, "full", search.toString(), "artifact", null)
+  runtime.attachWindow(window)
+}
+
 let publicUpdatesStarted: Promise<void> | null = null
 
 /** Import full-app code only after the quick editor reports a focused caret. */
@@ -757,6 +770,7 @@ function startFullBoot(): Promise<void> {
         getAppIconPath: () => appIconPath,
         ensureMainWindow,
         openTasksWindow,
+        openArtifactWindow,
         initialWindow: () => {
           const existing = userWindow
           if (existing) return existing

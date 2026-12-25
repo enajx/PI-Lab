@@ -32,6 +32,8 @@ interface SessionRuntime {
    * again, never the initial prompt: redraws must not turn it into one.
    */
   completedTurn: boolean
+  /** A question in the final reply, kept through Stop and prompt redraws until the answer. */
+  plainQuestion: boolean
   /**
    * The agent's hooks reported at least once. Hooks then decide when it
    * works; the screen still confirms waiting states, as a fallback for a
@@ -44,7 +46,7 @@ interface SessionRuntime {
 export type HookState =
   | { state: "working" }
   | { state: "waiting"; reason: "permission" | "question" }
-  | { state: "done" }
+  | { state: "done"; asksQuestion?: boolean }
 
 export interface ActivityRegistryDependencies {
   clock: ActivityClock
@@ -136,6 +138,7 @@ export class ActivityRegistry {
       idleTimer: null,
       lastScreenFingerprint: null,
       completedTurn: false,
+      plainQuestion: false,
       hooks: false,
     })
     this.publish([{ phase: "acquire", sessionId: input.sessionId, at }])
@@ -156,6 +159,7 @@ export class ActivityRegistry {
       idleTimer: null,
       lastScreenFingerprint: null,
       completedTurn: restored.waitingReason === "turn-complete",
+      plainQuestion: false,
       hooks: false,
     }
     this.runtime.set(restored.sessionId, runtime)
@@ -198,6 +202,7 @@ export class ActivityRegistry {
     this.cancelWaitingCandidate(runtime)
     this.cancelIdleTimer(runtime)
     runtime.lastScreenFingerprint = null
+    runtime.plainQuestion = false
     record.turnArmed = true
     this.transitionToWorking(record, this.clock.now())
     return cloneRecord(record)
@@ -249,16 +254,25 @@ export class ActivityRegistry {
     if (!record || record.state === "exited") return record ? cloneRecord(record) : null
     const runtime = this.requireRuntime(sessionId)
     runtime.hooks = true
-    this.cancelWaitingCandidate(runtime)
+    // A fast agent may draw its question before the submit hook reaches us.
+    // Keep confirming that screen. User input or a different screen cancels it.
+    const pendingInput =
+      hook.state === "working" &&
+      record.state === "working" &&
+      (runtime.candidate?.reason === "permission" || runtime.candidate?.reason === "question")
+    if (!pendingInput) this.cancelWaitingCandidate(runtime)
     this.cancelIdleTimer(runtime)
     const at = this.clock.now()
     if (hook.state === "working") {
+      if (!pendingInput) runtime.plainQuestion = false
       record.turnArmed = true
       this.transitionToWorking(record, at)
     } else if (hook.state === "waiting") {
+      runtime.plainQuestion = false
       this.confirmWaiting(record, hook.reason, at)
     } else {
-      this.confirmWaiting(record, "turn-complete", at)
+      runtime.plainQuestion = hook.asksQuestion ?? runtime.plainQuestion
+      this.confirmWaiting(record, runtime.plainQuestion ? "question" : "turn-complete", at)
     }
     return cloneRecord(record)
   }
@@ -327,12 +341,20 @@ export class ActivityRegistry {
       classification.kind === "question" ||
       classification.kind === "normal-prompt"
     ) {
-      const reason =
-        classification.kind === "normal-prompt"
-          ? record.turnArmed || runtime.completedTurn
+      let reason: Exclude<WaitingReason, "idle">
+      if (classification.kind === "normal-prompt") {
+        runtime.plainQuestion =
+          !!classification.asksQuestion ||
+          (runtime.plainQuestion && record.waitingReason === "question")
+        reason = runtime.plainQuestion
+          ? "question"
+          : record.turnArmed || runtime.completedTurn
             ? "turn-complete"
             : "initial-prompt"
-          : classification.kind
+      } else {
+        runtime.plainQuestion = false
+        reason = classification.kind
+      }
       this.observeWaitingCandidate(record, runtime, reason, classification.fingerprint, at)
       return
     }

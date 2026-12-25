@@ -296,6 +296,7 @@ for (const label of ["OpenCode", "Gemini"]) {
 
 test("An open live chat picks up a new experiment at the end of a turn", async ({ profile }) => {
   const page = await profile.launch()
+  await page.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
   await page.getByTestId("project-item").click()
   const id = await startAgent(page, "Claude Code")
   await turn(profile, page, id, "Check the control samples")

@@ -16,6 +16,7 @@ import { useTRPCClient } from "../trpc/react"
 
 export type BuildPlace = "main" | "worktree"
 export const launchChoiceSchema = z.object({
+  sessionMode: z.enum(["terminal", "chat"]).optional(),
   model: z.string().nullable(),
   effort: z.string().nullable(),
   permissionMode: z.string(),
@@ -339,8 +340,28 @@ const SELECT = "h-8 w-full min-w-0 rounded-md border border-border bg-background
 const MODES: Record<string, string[]> = {
   "claude-code": ["default", "acceptEdits", "auto", "manual", "dontAsk", "plan"],
   gemini: ["default", "accept-edits", "auto", "plan", "sandbox"],
-  opencode: ["default"],
+  opencode: ["default", "auto"],
   codex: ["default", "approve-for-me"],
+}
+
+/** Never carry elevated permissions into another session, including old implicit full access. */
+export function rememberedChoice(choice: Partial<LaunchChoice>): Partial<LaunchChoice> {
+  const { permissionMode, sandbox, approvalPolicy, ...rest } = choice
+  if (permissionMode && ["plan", "manual", "sandbox", "dontAsk"].includes(permissionMode))
+    return { ...rest, permissionMode }
+  if (
+    permissionMode === "default" &&
+    sandbox &&
+    sandbox !== "danger-full-access" &&
+    approvalPolicy === "on-request"
+  )
+    return {
+      ...rest,
+      sandbox,
+      approvalPolicy,
+      ...(sandbox === "read-only" ? { permissionMode } : {}),
+    }
+  return rest
 }
 
 /** Pick launch settings for one project. Only a successful start updates the defaults. */
@@ -382,27 +403,44 @@ function PickerFields({
     : git
       ? (place ?? data?.workspaceMode ?? "main")
       : "main"
-  const structured = terminalHandoff ? undefined : data?.structuredModes
+  const [selectedMode, selectMode] = useState<"terminal" | "chat" | null>(null)
+  const canChoose = dialog && !terminalHandoff && !!data?.chatModes
+  const sessionMode = canChoose
+    ? (selectedMode ?? (data.structuredModes ? "chat" : "terminal"))
+    : undefined
+  const structured =
+    terminalHandoff || sessionMode === "terminal"
+      ? undefined
+      : sessionMode === "chat"
+        ? data?.chatModes
+        : data?.structuredModes
   const modes = structured ?? MODES[agentId]
   // Remember the two launch paths separately so terminal bypass flags cannot carry over.
   const key = `${prefix}.${agentId}${structured ? ".structured" : ""}`
   const savedDraft = useMemo<Partial<LaunchChoice>>(
     () => ({
-      ...JSON.parse(localStorage.getItem(key) ?? "{}"),
+      ...rememberedChoice(JSON.parse(localStorage.getItem(key) ?? "{}")),
       branch: localStorage.getItem(`${prefix}.branch`),
     }),
     [key, prefix],
   )
   const [changes, setDraft] = useState<Partial<LaunchChoice>>({})
   const draft = { ...savedDraft, ...changes }
-  const saved = draft.permissionMode
-  const mode =
-    structured && saved !== "full" && (!saved || !structured.includes(saved))
-      ? "default"
-      : (saved ?? "full")
+  const supportsFull = agentId !== "opencode" && !(structured && agentId === "gemini")
+  // Servers with configurable terminal arguments may report an explicit --yolo.
+  const terminalBypass =
+    !structured &&
+    agentId === "codex" &&
+    data &&
+    "terminalBypass" in data &&
+    data.terminalBypass === true
+  const saved =
+    draft.permissionMode ?? data?.permissionMode ?? (terminalBypass ? "full" : "default")
+  const mode = (saved === "full" ? supportsFull : modes?.includes(saved)) ? saved : "default"
   const codex = agentId === "codex" && mode === "default"
   const levels = structured ? [] : (AGENT_EFFORT_LEVELS[agentId] ?? [])
   const choice: LaunchChoice = {
+    ...(sessionMode ? { sessionMode } : {}),
     model: draft.model === undefined ? (data?.model ?? null) : draft.model,
     effort: structured ? null : draft.effort === undefined ? (data?.effort ?? null) : draft.effort,
     permissionMode: mode,
@@ -428,7 +466,7 @@ function PickerFields({
     void onStart(workspace, choice).then(
       () => {
         const { branch, ...agentChoice } = choice
-        localStorage.setItem(key, JSON.stringify(agentChoice))
+        localStorage.setItem(key, JSON.stringify(rememberedChoice(agentChoice)))
         if (branch) localStorage.setItem(`${prefix}.branch`, branch)
         else localStorage.removeItem(`${prefix}.branch`)
         if (!autonomous) localStorage.setItem(prefix, workspace)
@@ -441,6 +479,23 @@ function PickerFields({
   return (
     <>
       <div className="grid grid-cols-2 gap-2 text-xs">
+        {sessionMode && (
+          <label className="col-span-2">
+            {t("Session mode")}
+            <select
+              data-testid="start-interface"
+              value={sessionMode}
+              className={SELECT}
+              onChange={(event) => {
+                setDraft({})
+                selectMode(event.target.value === "chat" ? "chat" : "terminal")
+              }}
+            >
+              <option value="terminal">{t("Terminal")}</option>
+              <option value="chat">{t("Chat")}</option>
+            </select>
+          </label>
+        )}
         {modes ? (
           <>
             <label className={levels.length ? "min-w-0" : "col-span-2"}>
@@ -485,12 +540,16 @@ function PickerFields({
                 value={mode}
                 onChange={(e) => patch({ permissionMode: e.target.value })}
               >
-                <option value="full">{t("Full access")}</option>
+                {supportsFull ? (
+                  <option value="full">{t("YOLO (skip permission checks)")}</option>
+                ) : null}
                 {modes.map((value) => (
                   <option key={value} value={value}>
                     {value === "default" && agentId === "codex"
                       ? t("Choose approval and sandbox")
-                      : value}
+                      : value === "approve-for-me" || value === "auto"
+                        ? t("Automatic approvals")
+                        : value}
                   </option>
                 ))}
               </select>

@@ -92,3 +92,15 @@ describe("usage limits", () => {
     }
   })
 })
+
+test("a plain text question in the last assistant message needs an answer", () => {
+  const stop = { hook_event_name: "Stop", last_assistant_message: "Is the plot ready?" }
+  expect(
+    readHookEvent("codex", { ...stop, last_assistant_message: "> NEED FROM YOU: select a file." })
+      .state,
+  ).toEqual({ state: "done", asksQuestion: true })
+  expect(readHookEvent("claude-code", stop).state).toEqual({ state: "done", asksQuestion: true })
+  expect(
+    readHookEvent("codex", { ...stop, last_assistant_message: "Is the plot ready? Yes." }).state,
+  ).toEqual({ state: "done" })
+})
