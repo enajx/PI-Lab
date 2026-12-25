@@ -5,13 +5,14 @@ import {
   mkdir,
   mkdtemp,
   readdir,
+  readFile,
   realpath,
   rm,
   writeFile,
 } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { promisify } from "node:util"
 import {
   type ElectronApplication,
@@ -112,21 +113,20 @@ test("a thread opens its own artifact alone and beside the responsible thread", 
     const chooser = main.getByTestId("new-agent-dialog")
     await chooser.getByLabel("Claude Code").locator("..").click()
     await chooser.getByRole("button", { name: "Start agent" }).click()
-    const terminal = main.locator('[data-testid="terminal"]:visible')
-    await expect(terminal).toContainText("Claude Code stand-in")
-    const sessionId = (await terminal.getAttribute("data-session-id")) ?? ""
-    const live = connectServer(dataDir)
-    await live.client.terminal.write.mutate({ sessionId, data: "hello" })
-    await main.waitForTimeout(600)
-    await live.client.terminal.write.mutate({ sessionId, data: "\r" })
-    live.close()
-    await expect(terminal).toContainText("Hello from the stand-in")
-
-    const projects = join(claude, "projects")
-    const [folder] = await readdir(projects)
-    const projectDir = join(projects, folder)
-    const [transcript] = (await readdir(projectDir)).filter((name) => name.endsWith(".jsonl"))
-    const childDir = join(projectDir, transcript.slice(0, -".jsonl".length), "subagents")
+    await expect(main.locator('[data-testid="terminal"]:visible')).toBeVisible()
+    // The launch hook records the transcript path before the stand-in draws its banner.
+    // Terminal resizes can clear that banner while the Claude session stays active.
+    const hooks = join(dataDir, "agent-hooks")
+    const [launch] = await readdir(hooks)
+    const transcriptPointer = join(hooks, launch, "transcript")
+    const readTranscriptPath = () =>
+      readFile(transcriptPointer, "utf8").catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return ""
+        throw error
+      })
+    await expect.poll(readTranscriptPath).toContain(join(claude, "projects"))
+    const transcript = await readTranscriptPath()
+    const childDir = join(dirname(transcript), basename(transcript, ".jsonl"), "subagents")
     await mkdir(childDir, { recursive: true })
     const rootPath = join(repo, "root.png")
     const childPath = join(repo, "child.png")
@@ -137,7 +137,7 @@ test("a thread opens its own artifact alone and beside the responsible thread", 
     await Promise.all([
       writeFile(rootPath, pixel),
       writeFile(childPath, pixel),
-      appendFile(join(projectDir, transcript), written(rootPath, false)),
+      appendFile(transcript, written(rootPath, false)),
       writeFile(
         join(childDir, "agent-child.meta.json"),
         JSON.stringify({
