@@ -42,6 +42,7 @@ function renderSidebar(
   onOpenFile = vi.fn(),
   overrides: FakeHandlers = {},
   props: {
+    projectPanels?: boolean
     gitAvailable?: boolean
     projectId?: string
     pinnedPanels?: string[]
@@ -62,6 +63,7 @@ function renderSidebar(
   const view = render(
     <AppProviders client={client} queryClient={queryClient}>
       <RightSidebar
+        projectPanels={props.projectPanels}
         projectId={props.projectId ?? "p1"}
         workspaceId="ws-1"
         onOpenFile={onOpenFile}
@@ -128,6 +130,25 @@ beforeEach(() => {
 })
 
 describe("RightSidebar", () => {
+  test("Artefacts opens reports and reveals binary media in Finder (mocked server)", async () => {
+    const reveal = vi.fn()
+    const { onOpenFile } = renderSidebar(
+      vi.fn(),
+      {
+        "files.artefacts": () => ({ paths: ["report.pdf", "results/plot.png"], partial: false }),
+        "files.reveal": reveal,
+      },
+      { projectPanels: true, activeId: "artefacts" },
+    )
+    fireEvent.click(await screen.findByText("report.pdf"))
+    expect(onOpenFile).toHaveBeenCalledWith("report.pdf")
+    fireEvent.click(screen.getByText("results/plot.png"))
+    expect(onOpenFile).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(reveal).toHaveBeenCalledWith({ workspaceId: "ws-1", relPath: "results/plot.png" }),
+    )
+  })
+
   test("TODO panel reads a clear discovered task source when no file is selected yet", async () => {
     const readPaths: string[] = []
     renderSidebar(vi.fn(), {
@@ -213,9 +234,11 @@ describe("RightSidebar", () => {
     dragTab("todos", "files")
     expect(tabOrder()).toEqual(["todos", "files", "research", "diary"])
     expect(JSON.parse(window.localStorage.getItem(TAB_ORDER_KEY) ?? "null")).toEqual([
+      "summary",
       "todos",
       "files",
       "research",
+      "artefacts",
       "diary",
     ])
     // The drag did not change the selection; a plain click still selects.
@@ -255,9 +278,11 @@ describe("RightSidebar", () => {
     fireEvent.keyDown(screen.getByTestId("panel-tab-research"), { key: "ArrowLeft", altKey: true })
     expect(tabOrder()).toEqual(["research", "files", "todos", "diary"])
     expect(JSON.parse(window.localStorage.getItem(TAB_ORDER_KEY) ?? "null")).toEqual([
+      "summary",
       "research",
       "files",
       "todos",
+      "artefacts",
       "diary",
     ])
   })

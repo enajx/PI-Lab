@@ -641,8 +641,24 @@ const tableSettingsSchema = z.object({
   chartColors: z.string().nullable().optional(),
 })
 
+/** A project badge chosen in Edit project. */
+export const projectNavigationBadgeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("letter") }),
+  z.object({
+    kind: z.literal("icon"),
+    icon: z.enum(["folder", "flask", "code", "book", "chart", "telescope"]),
+    monochrome: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal("emoji"),
+    emoji: z.string().min(1).max(32),
+    monochrome: z.boolean(),
+  }),
+])
+
 /** User-entered project metadata, stored as one JSON blob. */
 export const projectMetadataSchema = z.object({
+  navigationBadge: projectNavigationBadgeSchema.optional(),
   textTags: z.array(z.object({ label: z.string(), color: tagColorSchema })).optional(),
   collaborators: z.string().optional(),
   venue: z.string().optional(),
