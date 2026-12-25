@@ -1050,6 +1050,7 @@ describe("Sidebar view-entry menu", () => {
       { label: "Skills", checked: "true" },
       { label: "Routines", checked: "true" },
       { label: "Cluster", checked: "true" },
+      { label: "Lab manager", checked: "false" },
       { label: "Editor", checked: "false" },
     ])
     // Projects Dashboard is always shown, so it is not in the list.
