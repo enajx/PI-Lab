@@ -135,7 +135,7 @@ describe("Tasks top bar shortcuts", () => {
       "pi-lab.tasks.headerShortcuts",
       JSON.stringify(["skill:review-notes"]),
     )
-    mount(<ScienceTasks initialProjectId={undefined} focusSession={null} />, tasksHandlers([]))
+    mount(<ScienceTasks initialProjectId={undefined} />, tasksHandlers([]))
     const banner = screen.getByRole("banner")
     const button = await within(banner).findByTestId("tasks-shortcut-skill-review-notes")
     expect(button.hasAttribute("disabled")).toBe(true)
@@ -155,13 +155,13 @@ describe("Tasks top bar shortcuts", () => {
     expect(within(menu).getByText("Pick a project to list its skills")).toBeTruthy()
   })
 
-  test("with a project chosen, a skill button opens its agent in the Tasks session panel", async () => {
+  test("with a project chosen, a skill button opens its agent in Project view", async () => {
     window.localStorage.setItem(
       "pi-lab.tasks.headerShortcuts",
       JSON.stringify(["skill:review-notes"]),
     )
     const started: unknown[] = []
-    mount(<ScienceTasks initialProjectId="p1" focusSession={null} />, tasksHandlers(started))
+    mount(<ScienceTasks initialProjectId="p1" />, tasksHandlers(started))
     const button = await screen.findByTestId("tasks-shortcut-skill-review-notes")
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
     fireEvent.click(button)
@@ -171,19 +171,16 @@ describe("Tasks top bar shortcuts", () => {
         {
           projectId: "p1",
           skillSlug: "review-notes",
-          origin: "tasks",
+          origin: "project",
           launchId: expect.any(String),
         },
       ]),
     )
-    const panel = screen.getByTestId("science-sessions")
-    expect((await within(panel).findByTestId("terminal")).getAttribute("data-session-id")).toBe(
-      "skill-1",
-    )
-    expect(panel.getAttribute("data-collapsed")).toBe("false")
-    expect(mocks.navigate).not.toHaveBeenCalledWith(
-      expect.objectContaining({ to: "/projects/$projectId" }),
-    )
+    expect(mocks.navigate).toHaveBeenCalledWith({
+      to: "/projects/$projectId",
+      params: { projectId: "p1" },
+    })
+    expect(screen.queryByTestId("terminal")).toBeNull()
   })
 })
 

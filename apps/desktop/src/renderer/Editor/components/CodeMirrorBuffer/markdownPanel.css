@@ -1,0 +1,36 @@
+/*
+ * Right-panel Markdown uses smaller text and headings than the main editor.
+ * The extra `.cm-editor` beats the specificity of CodeMirror's generated theme.
+ */
+.markdown-panel-compact .cm-editor.cm-md-render,
+.markdown-panel-compact .cm-editor.cm-md-render .cm-content {
+  font-size: 13px;
+}
+.markdown-panel-compact .cm-editor.cm-md-render .cm-content {
+  padding: 0.75rem 1rem 2rem;
+}
+.markdown-panel-compact .cm-editor.cm-md-render .cm-md-paragraph {
+  line-height: 1.6;
+}
+.markdown-panel-compact .cm-editor.cm-md-render .cm-md-list,
+.markdown-panel-compact .cm-editor.cm-md-render .cm-md-quote {
+  line-height: 1.5;
+}
+.markdown-panel-compact .cm-editor.cm-md-render .cm-md-heading-1,
+.markdown-panel-compact .cm-editor.cm-md-render .cm-md-heading-2,
+.markdown-panel-compact .cm-editor.cm-md-render .cm-md-heading-3,
+.markdown-panel-compact .cm-editor.cm-md-render .cm-md-heading-4,
+.markdown-panel-compact .cm-editor.cm-md-render .cm-md-heading-5,
+.markdown-panel-compact .cm-editor.cm-md-render .cm-md-heading-6 {
+  font-size: 13px;
+  font-weight: 600;
+  padding-top: 0.5rem;
+  padding-bottom: 0.1rem;
+}
+.markdown-panel-compact .cm-editor.cm-md-render .cm-md-heading-1 {
+  font-size: 16px;
+  font-weight: 700;
+}
+.markdown-panel-compact .cm-editor.cm-md-render .cm-md-heading-2 {
+  font-size: 14px;
+}

@@ -16,6 +16,7 @@ import type { AppContext } from "../trpc/context"
 import { notificationsRouter } from "../trpc/notifications"
 import { systemRouter } from "../trpc/system"
 import { publicProcedure, router } from "../trpc/trpc"
+import { experimentTrackerUrl, trackerConfigPath } from "./experimentTracker"
 
 /** What the desktop router needs from Electron main. */
 export interface DesktopRouterDependencies {
@@ -59,6 +60,9 @@ export function createDesktopRouter(deps: DesktopRouterDependencies) {
   let addProgress: InstallProgress | null = null
   return router({
     desktop: router({
+      experimentTracker: publicProcedure
+        .input(z.object({ repoPath: z.string().nullable() }))
+        .query(({ input }) => experimentTrackerUrl(trackerConfigPath(), input.repoPath)),
       /** Where the renderer's server WebSocket connects; waits while the server starts. */
       serverEndpoint: publicProcedure.query(() => deps.rendererEndpoint()),
       /** The Tasks tab's "Open in new window": a separate window that reopens where it was. */

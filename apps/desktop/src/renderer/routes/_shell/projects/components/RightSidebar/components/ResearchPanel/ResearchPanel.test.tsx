@@ -12,8 +12,7 @@ import { ResearchPanel } from "./ResearchPanel"
  * rendering a present RESEARCH.md as markdown, and the empty state when the file
  * is absent.
  *
- * jsdom (not Browser Mode) is sufficient here: ResearchPanel renders plain text
- * nodes (no Radix/layout/pointer behaviour), so a light DOM is enough.
+ * The app test covers clicking into the live CodeMirror buffer and saving to disk.
  */
 
 function renderPanel(read: (input: unknown) => { exists: boolean; content: string }) {
@@ -24,7 +23,11 @@ function renderPanel(read: (input: unknown) => { exists: boolean; content: strin
     "projects.getMainDocument": () => "RESEARCH.md",
     "files.read": (input) => {
       const result = read(input)
-      return { status: result.exists ? "text" : "missing", ...result }
+      return {
+        status: result.exists ? "text" : "missing",
+        baseline: { exists: result.exists, mtimeMs: 0, size: result.content.length },
+        ...result,
+      }
     },
   })
   return render(
@@ -42,13 +45,21 @@ describe("ResearchPanel", () => {
     }))
 
     await waitFor(() => {
-      expect(screen.getByText("Findings")).toBeTruthy()
+      expect(
+        screen.getByTestId("panel-research").querySelector(".cm-md-heading-1")?.textContent,
+      ).toContain("Findings")
     })
-    // The heading is rendered as an <h1> by the markdown renderer.
-    expect(screen.getByText("Findings").tagName).toBe("H1")
-    // Bold text becomes a <strong>.
-    expect(screen.getByText("significant").tagName).toBe("STRONG")
+    expect(screen.getByText("significant").classList.contains("cm-md-strong")).toBe(true)
     expect(screen.queryByTestId("panel-research-empty")).toBeNull()
+  })
+
+  test("allows editing directly in rendered Markdown", async () => {
+    renderPanel(() => ({ exists: true, content: "# Findings" }))
+
+    const panel = await screen.findByTestId("panel-research")
+    await waitFor(() => expect(panel.textContent).toContain("Findings"))
+    const editor = panel.querySelector(".cm-content")
+    expect(editor?.getAttribute("contenteditable")).toBe("true")
   })
 
   test("shows the empty state when RESEARCH.md is absent", async () => {
@@ -87,7 +98,12 @@ describe("ResearchPanel", () => {
       "projects.getMainDocument": () => "notes/Overview.md",
       "files.read": (input) => {
         received = input
-        return { status: "text", exists: true, content: "# Overview" }
+        return {
+          status: "text",
+          exists: true,
+          content: "# Overview",
+          baseline: { exists: true, mtimeMs: 0, size: 10 },
+        }
       },
     })
     render(
@@ -99,7 +115,9 @@ describe("ResearchPanel", () => {
       </AppProviders>,
     )
 
-    expect(await screen.findByText("Overview")).toBeTruthy()
+    await waitFor(() =>
+      expect(screen.getByTestId("panel-research").textContent).toContain("Overview"),
+    )
     expect(received).toEqual({ workspaceId: "ws-1", relPath: "notes/Overview.md" })
   })
 })

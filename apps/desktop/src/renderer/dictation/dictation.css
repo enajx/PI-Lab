@@ -55,6 +55,17 @@
   background: var(--muted);
 }
 
+.dictation-enter {
+  min-width: 32px;
+  min-height: 28px;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.dictation-enter:hover {
+  color: var(--foreground);
+}
+
 /* Listening: the waveform, drawn in the accent color (canvas reads its CSS color). */
 .dictation-wave-canvas {
   display: block;

@@ -1976,5 +1976,16 @@
   "Agent finishes": "انتهاء عمل الوكيل",
   "Paper added to Zotero": "إضافة ورقة بحثية إلى Zotero",
   "GitHub issue gets a label": "إضافة تصنيف إلى مشكلة في GitHub",
-  "GitHub Actions fails": "فشل تشغيل GitHub Actions"
+  "GitHub Actions fails": "فشل تشغيل GitHub Actions",
+  "Default terminal agent": "وكيل الطرفية الافتراضي",
+  "Default terminal arguments": "وسيطات الطرفية الافتراضية",
+  "Enter one argument per line, with no quotes around arguments that contain spaces.": "أدخل وسيطة واحدة في كل سطر، دون وضع علامات اقتباس حول الوسيطات التي تحتوي على مسافات.",
+  "Default right panel tabs": "علامات التبويب الافتراضية في اللوحة اليمنى",
+  "Lab manager": "مدير المختبر",
+  "Set up an orchestrator for each project. Hiding Lab manager leaves running agents open.": "أعدّ منسقًا لكل مشروع. يؤدي إخفاء مدير المختبر إلى إبقاء الوكلاء قيد التشغيل.",
+  "Include project memory": "تضمين ذاكرة المشروع",
+  "Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device.": "أرسل القرارات المحفوظة للمشروع المحدد عند بدء تشغيل منسقه. يؤدي إيقاف هذا الخيار إلى إبقاء الملاحظات على هذا الجهاز.",
+  "Show project timeline": "إظهار الخط الزمني للمشروع",
+  "Find a collection by name": "البحث عن مجموعة بالاسم",
+  "Edit collection keys": "تعديل مفاتيح المجموعات"
 }

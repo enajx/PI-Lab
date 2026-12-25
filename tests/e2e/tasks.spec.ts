@@ -32,6 +32,7 @@ async function initRepo(dir: string): Promise<void> {
   const run = (args: string[]) => execFileAsync("git", ["-C", dir, ...args])
   await run(["config", "user.email", "test@pi-lab.local"])
   await run(["config", "user.name", "PI Lab Test"])
+  await writeFile(join(dir, "AGENTS.md"), "# Instructions\n\nThis repository is a test fixture.\n")
   await writeFile(
     join(dir, "TODO.md"),
     [
@@ -167,8 +168,6 @@ test("Tasks reads and surgically updates the project's TODO Markdown", async () 
     .click()
 
   // Kanban columns wrap at narrow widths, and cards stay inside their own non-overlapping column.
-  // The right panel starts open (the diary is on); collapse it to give the board the width.
-  await window.getByTestId("science-sessions-collapse").click()
   await window.setViewportSize({ width: 800, height: 700 })
   await openDisplay(window)
   await window.getByRole("button", { name: "Group by Kanban" }).click()
@@ -344,7 +343,7 @@ test("A clicked task opens in the right panel, and its view switches to a pop-up
   await expect(panelTodo).toHaveCount(0)
   await expect(board).toBeVisible()
 
-  // With a project chosen, the task is a tab after Sessions, and its tab's ✕ closes it.
+  // With a project chosen, the task is a tab, and its tab's ✕ closes it.
   await window.getByTestId("tasks-project-select").click()
   await window.getByRole("listbox", { name: "Project filter" }).getByRole("option").nth(1).click()
   await window.getByTestId("task-card").filter({ hasText: "Run benchmark" }).click()
@@ -352,10 +351,10 @@ test("A clicked task opens in the right panel, and its view switches to a pop-up
   await expect(tab).toHaveAttribute("data-active", "true")
   await expect(tab).toHaveText("Run benchmark")
   await expect(panelTodo.getByLabel("Title")).toHaveValue("Run benchmark")
-  await expect(window.getByTestId("panel-tab-sessions")).toBeVisible()
+  await expect(window.getByTestId("panel-tab-diary")).toBeVisible()
   await window.getByTestId("panel-tab-close-todo").click()
   await expect(tab).toHaveCount(0)
-  await expect(window.getByTestId("panel-tab-sessions")).toHaveAttribute("data-active", "true")
+  await expect(window.getByTestId("panel-tab-diary")).toHaveAttribute("data-active", "true")
 })
 
 for (const mode of ["panel", "popup"] as const) {
@@ -499,7 +498,7 @@ for (const mode of ["panel", "popup"] as const) {
   })
 }
 
-test("Agent on a card shows the session in Tasks with the task in the right panel, and switches to the project view and back", async () => {
+test("Agent on a task card opens its session in Project view", async () => {
   test.setTimeout(120_000)
   const window = await app.firstWindow()
   await openTasks(window)
@@ -508,55 +507,32 @@ test("Agent on a card shows the session in Tasks with the task in the right pane
     .filter({ hasText: "Parse human Markdown" })
   await frame.hover()
   await frame.getByRole("button", { name: "Agent", exact: true }).click()
-  // The test-mode agent that keeps printing, so no real agent CLI starts.
   await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
   await window.getByLabel("Main checkout").check()
   await window.getByRole("button", { name: "Start" }).click()
 
-  // The session fills the central area; the task's view is in the right panel.
-  const central = window.getByTestId("tasks-agent-session")
-  await expect(central).toBeVisible({ timeout: 30_000 })
-  await expect(central).toContainText("Parse human Markdown")
-  await expect(central.getByTestId("terminal")).toContainText("AGENT-ACTIVE", { timeout: 30_000 })
-  await expect(window.getByTestId("tasks-board")).toBeHidden()
-  await expect(window.getByTestId("panel-todo").getByTestId("todo-view")).toBeVisible()
+  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 10_000 })
+  await expect(
+    window.getByTestId("central-tab-select").filter({ hasText: "Parse human Markdown" }),
+  ).toBeVisible()
+  const session = window.locator('[data-testid="central-session"]:visible')
+  await expect(session.getByTestId("terminal")).toContainText("AGENT-ACTIVE")
+  await session.getByRole("button", { name: "Show task in Tasks" }).click()
   await expect(window.getByTestId("todo-view").getByLabel("Title")).toHaveValue(
     "Parse human Markdown",
   )
+  await expect(window.getByTestId("tasks-agent-session")).toHaveCount(0)
+  await expect(window.getByTestId("panel-tab-sessions")).toHaveCount(0)
   await expect
     .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
     .toMatch(/- \[~\] Parse human Markdown #id\/\w+ #status\/wip\n/)
 
-  // To the project view: the same session in its tab, which leads back to Tasks.
-  await central.getByRole("button", { name: "Open in project view" }).click()
-  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
-  await expect(
-    window.getByTestId("central-tab-select").filter({ hasText: "Parse human Markdown" }),
-  ).toBeVisible({ timeout: 30_000 })
-  const projectSession = window.locator('[data-testid="central-session"]:visible')
-  await expect(projectSession.getByTestId("terminal")).toContainText("AGENT-ACTIVE")
-  await projectSession.getByTestId("session-show-in-tasks").click()
-  await expect(window.getByTestId("tasks-agent-session")).toBeVisible({ timeout: 30_000 })
-  await expect(window.getByTestId("tasks-agent-session")).toContainText("Parse human Markdown")
-  await expect(window.getByTestId("panel-todo").getByTestId("todo-view")).toBeVisible()
-
-  // Back to the board: the card shows the running agent; its mark opens the session again.
-  await window.getByRole("button", { name: "Back to tasks" }).click()
-  await expect(window.getByTestId("tasks-heading-board")).toBeVisible()
-  const running = window
-    .locator('[data-testid^="task-card-frame-"]')
-    .filter({ hasText: "Parse human Markdown" })
-    .getByTestId("task-agent-running")
-  await expect(running).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("tasks-board")).toBeVisible()
+  const running = frame.getByTestId("task-agent-running")
   await expect(running).toHaveAttribute("data-state", "working")
-  await expect(
-    window
-      .locator('[data-testid^="task-card-frame-"]')
-      .filter({ hasText: "Run benchmark" })
-      .getByTestId("task-agent-running"),
-  ).toHaveCount(0)
   await running.click()
-  await expect(window.getByTestId("tasks-agent-session")).toBeVisible()
+  await expect(window.getByTestId("science-tasks")).toBeHidden()
+  await expect(session.getByTestId("terminal")).toContainText("AGENT-ACTIVE")
 })
 
 test("A task whose agent works on a branch with a pull request links to it on its card and in its TODO view", async () => {
@@ -595,7 +571,7 @@ test("A task whose agent works on a branch with a pull request links to it on it
   await expect(viewLink).toHaveText("#54")
   await expect(viewLink).toHaveAttribute("href", "https://github.com/example/repo/pull/54")
 
-  // Agent started from a card, staying in Tasks (no window focus change): its link shows too.
+  // An agent started from a card also links the task to its worktree’s pull request.
   const other = window
     .locator('[data-testid^="task-card-frame-"]')
     .filter({ hasText: "Parse human Markdown" })
@@ -604,8 +580,8 @@ test("A task whose agent works on a branch with a pull request links to it on it
   await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
   await window.getByLabel("New git worktree").check()
   await window.getByRole("button", { name: "Start" }).click()
-  await expect(window.getByTestId("tasks-agent-session")).toBeVisible({ timeout: 30_000 })
-  await window.getByRole("button", { name: "Back to tasks" }).click()
+  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
   await expect(other.getByTestId("task-pull-request")).toHaveText("#54", { timeout: 30_000 })
 })
 

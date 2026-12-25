@@ -69,8 +69,10 @@ import {
   useExperimentalV2,
   useExperimentRunsFile,
   useExperimentRunsSource,
+  useExperimentTracker,
   useFetchExperimentsInstructions,
   useLabMemory,
+  useLinkTaskAgent,
   useLocalEcho,
   useNewSessionKind,
   useProjectTabDefaults,
@@ -84,6 +86,8 @@ import {
   useShowLabSection,
   useShownNavEntries,
   useShowProjectCardTimeline,
+  useShowProjectHoverAttention,
+  useShowProjectHoverSummary,
   useShowResearchHeartbeatSection,
   useShowSkillsPanel,
   useShowStatusBar,
@@ -2082,6 +2086,28 @@ export function DashboardSection() {
   )
 }
 
+/** Choose which information appears when pointing at or focusing a project. */
+export function ProjectHoverSettingsSection() {
+  const [showSummary, setShowSummary] = useShowProjectHoverSummary()
+  const [showAttention, setShowAttention] = useShowProjectHoverAttention()
+  return (
+    <SettingsSection title="Project hover summary">
+      <ToggleField
+        testId="settings-project-hover-summary"
+        label="Project summary on hover"
+        checked={showSummary}
+        onChange={setShowSummary}
+      />
+      <ToggleField
+        testId="settings-project-hover-attention"
+        label="Waiting agents on project hover"
+        checked={showAttention}
+        onChange={setShowAttention}
+      />
+    </SettingsSection>
+  )
+}
+
 /**
  * Remote experiments — configure the "Fetch remote experiments" button. Only the
  * extra instructions text is user-editable; the scaffolded skill name/path stays
@@ -2164,7 +2190,7 @@ export function ExperimentsSection() {
   )
 }
 
-/** Experimental — gate v2 surfaces (integrations / teams) as they ship. */
+/** Optional previews have independent switches. */
 export function ExperimentalSection() {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -2180,7 +2206,10 @@ export function ExperimentalSection() {
     projects.find((project) => project.id === selectedProjectId) ?? projects[0]
   const [wrapper, setWrapper] = useTerminalChat()
   const [switchChat, setSwitchChat] = useSwitchChat()
+
+  const [tracker, setTracker] = useExperimentTracker()
   const [experimentalV2, setExperimentalV2] = useExperimentalV2()
+  const [linkTaskAgent, setLinkTaskAgent] = useLinkTaskAgent()
   const [planProjectEnabled, setPlanProjectEnabled] = useExperimentalPlanProject()
   return (
     <SettingsSection
@@ -2208,6 +2237,13 @@ export function ExperimentalSection() {
         description="Enable upcoming v2 surfaces (integrations, teams) as they become available."
         checked={experimentalV2}
         onChange={setExperimentalV2}
+      />
+      <ToggleField
+        testId="settings-link-task-agent"
+        label="Link to running agent"
+        description="Allow linking a task to an agent already running in its project."
+        checked={linkTaskAgent}
+        onChange={setLinkTaskAgent}
       />
       <ToggleField
         testId="settings-experimental-plan-project"
@@ -2257,6 +2293,13 @@ export function ExperimentalSection() {
           )}
         </div>
       ) : null}
+      <ToggleField
+        testId="settings-experiment-tracker"
+        label="Experiment tracker"
+        description="Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard."
+        checked={tracker}
+        onChange={setTracker}
+      />
     </SettingsSection>
   )
 }

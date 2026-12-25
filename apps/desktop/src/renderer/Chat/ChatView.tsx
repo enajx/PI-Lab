@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 import type { ChatItem, ChatPrompt, ChatView as ChatViewModel } from "../../shared/clientApi"
+import { useTextareaDictation } from "../dictation/useTextareaDictation"
 import { useTranslate } from "../i18n/language"
 import { Markdown } from "../routes/_shell/projects/components/RightSidebar/components/Markdown"
 import type { PiLabTrpcClient } from "../trpc/client"
@@ -396,6 +397,7 @@ function ChatInput({
     setSending(false)
     if (sent) setText("")
   }
+  const dictation = useTextareaDictation(setText, !disabled && !sending)
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return
     event.preventDefault()
@@ -405,6 +407,7 @@ function ChatInput({
     <div className="border-border border-t px-4 py-2">
       <div className="mx-auto flex max-w-3xl flex-col gap-1">
         <textarea
+          ref={dictation}
           data-testid="chat-input"
           value={text}
           disabled={disabled}

@@ -1,8 +1,7 @@
 /**
- * Carry a card-triggered "Auto-research" launch intent from a Dashboard project
- * card to the project workspace that opens next.
+ * Carry a Dashboard auto-research or Tasks new-session request to Project view.
  *
- * The card navigates **immediately** and only records the intent here; the
+ * The requesting view navigates immediately and records the intent here; the
  * project view picks it up on mount and runs the launch itself, attaching the
  * returned session to its central panel (a failed launch surfaces there). This
  * keeps opening the project independent of the (potentially long) launch RPC, so
@@ -10,10 +9,8 @@
  * `-pendingTaskSession` idiom: deliberately renderer-local, carrying only the
  * intent across the immediate route transition.
  *
- * (Fetch experiments and Project summary are no longer launch intents — they run
- * as in-place background workflow controls, so only auto-research remains.)
  */
-export type PendingLaunch = { kind: "auto-research" }
+export type PendingLaunch = { kind: "auto-research" | "new-session" }
 
 const pendingByProject = new Map<string, PendingLaunch>()
 

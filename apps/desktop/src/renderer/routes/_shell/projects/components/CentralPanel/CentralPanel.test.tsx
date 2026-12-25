@@ -472,7 +472,8 @@ describe("CentralPanel — panel", () => {
           { id: "codex", label: "Codex", available: true, executable: "/usr/bin/codex" },
         ],
         "agents.startOptions": () => ({
-          models: [],
+          models: ["fixture-model"],
+          modelLabels: { "fixture-model": "Fixture Model" },
           branches: ["main"],
           currentBranch: "main",
           gitAvailable: true,
@@ -488,8 +489,20 @@ describe("CentralPanel — panel", () => {
     )
     fireEvent.click(screen.getByTestId("central-new-agent"))
     await screen.findByTestId("start-branch")
+    const model = await screen.findByRole("combobox", { name: "Model" })
+    expect(screen.getByRole("option", { name: "Fixture Model" })).toBeTruthy()
+    const custom = screen.getByRole("option", { name: "Custom" }) as HTMLOptionElement
+    fireEvent.change(model, { target: { value: custom.value } })
+    fireEvent.change(screen.getByRole("textbox", { name: "Custom" }), {
+      target: { value: "custom-model" },
+    })
+    expect(screen.getByTestId("start-custom-model")).toHaveProperty("value", "custom-model")
+    fireEvent.change(model, { target: { value: "fixture-model" } })
+    expect(screen.queryByRole("textbox", { name: "Custom" })).toBeNull()
     expect(screen.getByTestId("start-effort")).toBeTruthy()
+    fireEvent.change(model, { target: { value: custom.value } })
     fireEvent.change(screen.getByTestId("start-interface"), { target: { value: "chat" } })
+    expect(screen.queryByRole("textbox", { name: "Custom" })).toBeNull()
     expect(screen.queryByTestId("start-effort")).toBeNull()
     for (const name of ["never", "danger-full-access", "approve-for-me"])
       expect(screen.queryByRole("option", { name })).toBeNull()
