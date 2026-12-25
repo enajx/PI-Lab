@@ -9,6 +9,7 @@ import {
   startAgent,
   test,
   turn,
+  waitForAgentReady,
 } from "./fixtures/chatProfile"
 import { expect, type Page } from "./fixtures/playwright"
 import { connectServer } from "./fixtures/serverClient"
@@ -54,10 +55,7 @@ test("Past sessions opens from the project menu and palette and reads a missing 
   await row.click()
   await page.getByTestId("past-chat-continue").click()
   await page.getByTestId("past-chat-confirm").click()
-  await expect(page.locator('[data-testid="terminal"]:visible')).toContainText(
-    "Claude Code stand-in",
-    { timeout: 20000 },
-  )
+  await waitForAgentReady(page.locator('[data-testid="terminal"]:visible'), "Claude Code")
   const folder = join(profile.dir, "agent-hooks")
   const names = await readdir(folder)
   expect(names).toHaveLength(1)
@@ -169,7 +167,7 @@ for (const label of ["Claude Code", "Codex", "Gemini", "OpenCode"]) {
       await expect(dialog).toContainText(/outside|elsewhere|another terminal/i)
       await page.getByTestId("past-chat-confirm").click()
       const terminal = page.locator('[data-testid="terminal"]:visible')
-      await expect(terminal).toContainText(`${label} stand-in`, { timeout: 20000 })
+      await waitForAgentReady(terminal, label)
       const resumed = await terminal.getAttribute("data-session-id")
       if (!resumed || resumed === id) throw Error("The resumed conversation has no new terminal")
       await turn(profile, page, resumed, "Show the difference")
@@ -182,6 +180,7 @@ for (const label of ["Claude Code", "Codex", "Gemini", "OpenCode"]) {
         sessionId: resumed,
       })
       await page
+        .getByRole("tab", { name: `history:chat:${chatId}`, exact: true })
         .getByTestId("central-tab-select")
         .filter({ hasText: "Compare the two samples" })
         .click({ timeout: 5000 })
