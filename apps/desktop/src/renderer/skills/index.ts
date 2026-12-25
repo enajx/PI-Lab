@@ -3,6 +3,7 @@ export {
   SkillCard,
   type SkillCatalogItem,
   type SkillCatalogRoot,
+  SkillDefinition,
   SkillRootWarnings,
   SkillScopeControls,
   type SkillScopeVisibility,
