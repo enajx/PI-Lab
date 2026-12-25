@@ -173,6 +173,11 @@ test("an open app reconnects after the server restarts on a new port", async () 
   app = await launch()
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  // The sidebar registers the test project after the server health checks pass.
+  const item = window.getByTestId("project-item")
+  await expect(item).toBeVisible({ timeout: 30_000 })
+  const projectId = await item.getAttribute("data-project-id")
+  if (!projectId) throw new Error("Missing project ID before restart")
   const before = readServerDiscovery(dataDir)
   if (!before) throw new Error("no server.json")
 
@@ -218,8 +223,9 @@ test("an open app reconnects after the server restarts on a new port", async () 
   // A routine created on the new server shows in the same window, without a reload.
   const fresh = connectServer(dataDir)
   const project = (await fresh.client.projects.list.query()).find((p) => p.repoPath === repoDir)
+  expect(project?.id).toBe(projectId)
   await fresh.client.automations.create.mutate({
-    projectId: project?.id ?? "",
+    projectId,
     agentId: "test-routine",
     executionMode: "noninteractive",
     name: "After restart",
