@@ -178,8 +178,12 @@ describe("ScienceLibrary", () => {
     // A second file opens a second tab; opening the first again switches back to it.
     fireEvent.click(screen.getAllByTestId("library-item")[1] as Element)
     expect(await screen.findByText("Heading of /papers/neuro/other.md")).toBeTruthy()
-    fireEvent.click(screen.getAllByTestId("library-item")[0] as Element)
+    expect(screen.getAllByTestId("library-item")[1]?.getAttribute("data-selected")).toBe("true")
+    fireEvent.click(
+      screen.getAllByTestId("library-viewer-tab")[0]?.querySelector('[role="tab"]') as Element,
+    )
     expect(await screen.findByText("Heading of /papers/neuro/notes.md")).toBeTruthy()
+    expect(screen.getAllByTestId("library-item")[0]?.getAttribute("data-selected")).toBe("true")
     expect(screen.getAllByTestId("library-viewer-tab")).toHaveLength(2)
 
     // Closing every tab returns to the centered layout.
