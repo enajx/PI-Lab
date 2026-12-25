@@ -14,7 +14,7 @@ import {
 } from "./fixtures/playwright"
 
 // Uses the real Electron build: the right-sidebar tab and the left Files column are
-// remembered per project (Files tab and the global left-column default when a project
+// remembered per project (Summary tab and the global left-column default when a project
 // has none saved), and a dragged tab order is global and survives a relaunch.
 
 const DESKTOP_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "apps", "desktop")
@@ -102,12 +102,17 @@ test("remembers the tab and left Files column per project and keeps a global dra
   const beta = join(dataDir, "beta-tabs")
   await initRepo(alpha)
   await initRepo(beta)
+  await writeFile(join(alpha, "plot.svg"), "<svg/>")
 
-  // A project with no saved state opens on Files, first in the default order, with the
+  // A project with no saved state opens on Summary, first in the default order, with the
   // left Files column collapsed (the global default is off).
   const first = await launch(alpha)
   await openProject(first, "alpha-tabs")
-  await expect.poll(() => tabOrder(first)).toEqual(["files", "research", "todos", "diary"])
+  await expect.poll(() => tabOrder(first)).toEqual(["summary", "files", "todos", "artefacts"])
+  await expect(first.getByTestId("project-status-no-summary")).toBeVisible()
+  await first.getByTestId("panel-tab-artefacts").click()
+  await expect(first.getByTestId("panel-artefacts").getByText("plot.svg")).toBeVisible()
+  await first.getByTestId("panel-tab-files").click()
   await expect(first.getByTestId("panel-tab-files")).toHaveAttribute("aria-selected", "true")
   await expect(first.getByTestId("panel-files")).toBeVisible()
   await expect(first.getByTestId("central-files-toggle")).toHaveAttribute("aria-pressed", "false")
@@ -117,7 +122,7 @@ test("remembers the tab and left Files column per project and keeps a global dra
   await first
     .getByTestId("panel-tab-todos")
     .dragTo(first.getByTestId("panel-tab-files"), { targetPosition: { x: 2, y: 5 } })
-  await expect.poll(() => tabOrder(first)).toEqual(["todos", "files", "research", "diary"])
+  await expect.poll(() => tabOrder(first)).toEqual(["summary", "todos", "files", "artefacts"])
   await expect(first.getByTestId("panel-tab-files")).toHaveAttribute("aria-selected", "true")
 
   // Select TODOs, then toggle alpha's left column on and off: alpha now has its own
@@ -125,32 +130,38 @@ test("remembers the tab and left Files column per project and keeps a global dra
   await first.getByTestId("panel-tab-todos").click()
   await first.getByTestId("central-files-toggle").click()
   await expect(first.getByTestId("central-files-panel")).toBeVisible()
-  await expect.poll(() => tabOrder(first)).toEqual(["todos", "research", "diary"])
+  await expect.poll(() => tabOrder(first)).toEqual(["summary", "todos", "artefacts"])
   await first.getByTestId("central-files-toggle").click()
   await expect(first.getByTestId("central-files-panel")).toHaveCount(0)
   await expect.poll(() => savedViewState(first, false, "todos")).toBe(true)
   await app?.close()
 
   // Relaunch into beta: the order is global and persisted; beta has no saved tab, so it
-  // opens on Files, and no left-column value of its own, so it follows the global default.
+  // opens on Summary, and no left-column value of its own, so it follows the global default.
   const second = await launch(beta)
   await openProject(second, "beta-tabs")
-  await expect.poll(() => tabOrder(second)).toEqual(["todos", "files", "research", "diary"])
-  await expect(second.getByTestId("panel-tab-files")).toHaveAttribute("aria-selected", "true")
+  await expect.poll(() => tabOrder(second)).toEqual(["summary", "todos", "files", "artefacts"])
+  await expect(second.getByTestId("panel-tab-summary")).toHaveAttribute("aria-selected", "true")
   await expect(second.getByTestId("central-files-panel")).toHaveCount(0)
 
   // Turn the global default on in Settings → Project view.
   await second.getByTestId("nav-settings").click()
   await second.getByTestId("settings-nav-project-view").click()
+  await second.getByTestId("settings-tab-diary").click()
   await second.getByTestId("settings-show-files-panel").click()
   await second.getByTestId("settings-back").click()
 
   // Beta follows the new default; alpha keeps its own collapsed value and reopens on TODOs.
   await openProject(second, "beta-tabs")
   await expect(second.getByTestId("central-files-panel")).toBeVisible()
-  await expect.poll(() => tabOrder(second)).toEqual(["todos", "research", "diary"])
+  await expect.poll(() => tabOrder(second)).toEqual(["summary", "todos", "artefacts", "diary"])
   await openProject(second, "alpha-tabs")
   await expect(second.getByTestId("central-files-panel")).toHaveCount(0)
   await expect(second.getByTestId("panel-tab-todos")).toHaveAttribute("aria-selected", "true")
-  await expect.poll(() => tabOrder(second)).toEqual(["todos", "files", "research", "diary"])
+  await expect
+    .poll(() => tabOrder(second))
+    .toEqual(["summary", "todos", "files", "artefacts", "diary"])
+  await second.getByTestId("panel-tab-close-todos").click()
+  await expect(second.getByTestId("panel-tab-todos")).toHaveCount(0)
+  await expect(second.getByTestId("panel-tab-summary")).toHaveAttribute("aria-selected", "true")
 })
