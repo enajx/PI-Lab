@@ -96,12 +96,12 @@ test("selects nested task and main Markdown files through the real app", async (
   await window.reload()
   await expect(window.getByTestId("project-view")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("project-item").click()
+  await window.getByTestId("panel-tab-todos").click()
+  await expect(window.getByTestId("panel-todos")).toContainText("Nested task")
   await window.getByTestId("right-sidebar-pin").click()
   await window.getByTestId("pin-menu-tab-research").click()
   await window.getByTestId("panel-tab-research").click()
   await expect(window.getByTestId("panel-research")).toContainText("Selected overview")
-  await window.getByTestId("panel-tab-todos").click()
-  await expect(window.getByTestId("panel-todos")).toContainText("Nested task")
 })
 
 test("creates an empty TODO.md when the project template has no task file", async () => {
