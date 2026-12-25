@@ -86,6 +86,7 @@ test.beforeEach(async () => {
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: repoDir,
@@ -865,4 +866,20 @@ test("Deleting a task with sub-tasks asks first, deletes them too, and can remem
   await expect(toggle).toHaveAttribute("data-checked", "false")
   await toggle.click()
   await expect(toggle).toHaveAttribute("data-checked", "true")
+})
+
+test("Tasks marks a plain dash done without changing nearby Markdown", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  const path = join(repoDir, "TODO.md")
+  const original = "# Work\r\n-  Prepare draft\r\n\t- supporting note\r\n* [X]   Other"
+  await writeFile(path, original)
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  await window.getByRole("button", { name: "List view" }).click()
+  const row = window.getByTestId("task-row").filter({ hasText: "Prepare draft" })
+  await expect(row).toBeVisible()
+  await row.getByRole("button", { name: "Mark done" }).click()
+  await expect
+    .poll(async () => (await readFile(path, "utf8")).replace(/ #id\/[a-f0-9]{12}/, ""))
+    .toBe(original.replace("Prepare draft", "Prepare draft #status/done"))
 })
