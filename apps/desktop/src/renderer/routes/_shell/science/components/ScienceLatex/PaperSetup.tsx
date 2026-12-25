@@ -82,7 +82,7 @@ export function PaperSetup({
     refetchOnWindowFocus: false,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
-    enabled: /^https:\/\/(?:git@)?git\.overleaf\.com\/[^/\s]/i.test(url.trim()),
+    enabled: /^https:\/\/(?:git@)?git\.overleaf\.com(?::[0-9]+)?\/[^/\s]/i.test(url.trim()),
   })
   const needsToken = tokenStatus.isError || tokenStatus.data?.configured === false
   const tokenFromGit = tokenStatus.data?.source === "git"

@@ -55,7 +55,9 @@ describe("PaperSetup (mocked server)", () => {
     expect(status).not.toHaveBeenCalled()
     fireEvent.change(input, { target: { value: "https://github.com/example/demo" } })
     expect(status).not.toHaveBeenCalled()
-    fireEvent.change(input, { target: { value: OVERLEAF_URL } })
+    fireEvent.change(input, {
+      target: { value: OVERLEAF_URL.replace("git.overleaf.com", "git.overleaf.com:443") },
+    })
     await screen.findByTestId("paper-overleaf-token")
     fireEvent.change(input, { target: { value: `${OVERLEAF_URL}2` } })
     expect(status).toHaveBeenCalledExactlyOnceWith({ checkGit: true })
