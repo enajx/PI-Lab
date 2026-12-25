@@ -29,7 +29,7 @@ test.beforeEach(async () => {
   await mkdir(join(repoDir, "notes"), { recursive: true })
   await execFileAsync("git", ["init", "-b", "main", repoDir])
   await writeFile(join(repoDir, "RESEARCH.md"), "# Default research\n")
-  await writeFile(join(repoDir, "notes", "Overview.md"), "# Selected overview\n")
+  await writeFile(join(repoDir, "notes", "Overview.md"), "# Selected overview\r\n")
   await writeFile(join(repoDir, "notes", "Work.md"), "# Work\n- [ ] Nested task\n")
   await execFileAsync("git", ["-C", repoDir, "add", "."])
   await execFileAsync("git", [
@@ -127,7 +127,7 @@ test("creates an empty TODO.md when the project template has no task file", asyn
     "data-active",
     "true",
   )
-  await expect(window.getByTestId("editor-buffer")).toBeVisible()
+  await expect(window.getByTestId("central-panel").getByTestId("editor-buffer")).toBeVisible()
 })
 
 test("copies the configured task template bytes when creating TODO.md", async () => {
@@ -198,4 +198,62 @@ test("discovers a mixed-case PROJECT.md before README.md", async () => {
   await window.getByTestId("pin-menu-tab-research").click()
   await window.getByTestId("panel-tab-research").click()
   await expect(window.getByTestId("panel-research")).toContainText("Existing project")
+})
+
+test("edits right panel Markdown in place and preserves drafts when the file changes", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.getByTestId("project-item").click()
+  await window.getByTestId("panel-tab-todos").click()
+  const taskChoice = window.getByTestId("project-markdown-choice-tasks")
+  await taskChoice.getByRole("textbox", { name: "Task Markdown path" }).fill("notes/Work.md")
+  await taskChoice.getByRole("button", { name: "Select" }).click()
+
+  const todos = window.getByTestId("panel-todos")
+  await todos.locator(".cm-line").filter({ hasText: "Nested task" }).click()
+  const todoEditor = todos.locator(".cm-content")
+  await expect(todoEditor).toBeFocused()
+  await todoEditor.fill("# Work\n- [ ] Nested task\n- [ ] New sidebar task\n")
+  await window.keyboard.press("ControlOrMeta+s")
+  await expect
+    .poll(() => readFile(join(repoDir, "notes", "Work.md"), "utf8"))
+    .toContain("- [ ] New sidebar task\n")
+  await expect(window.getByRole("button", { name: "Add TODO", exact: true })).toHaveCount(0)
+
+  await window.getByTestId("right-sidebar-pin").click()
+  await window.getByTestId("pin-menu-tab-research").click()
+  await window.keyboard.press("Escape")
+  await window.getByTestId("panel-tab-research").click()
+  const research = window.getByTestId("panel-research")
+  await research.locator(".cm-line").filter({ hasText: "Default research" }).click()
+  const researchEditor = research.locator(".cm-content")
+  await expect(researchEditor).toBeFocused()
+  await research.getByRole("button", { name: "Source Markdown" }).click()
+  await researchEditor.fill("# Unsaved research draft\n")
+  const researchPath = join(repoDir, "RESEARCH.md")
+  await writeFile(researchPath, "# Separate disk edit\n")
+  await research.getByRole("button", { name: "Save", exact: true }).click()
+  await expect(research.getByRole("alert")).toContainText("changed on disk")
+  expect(await readFile(researchPath, "utf8")).toBe("# Separate disk edit\n")
+  await window.getByTestId("panel-tab-todos").click()
+  await window.getByTestId("panel-tab-research").click()
+  await expect(researchEditor).toContainText("Unsaved research draft")
+  await research.getByRole("button", { name: "Reload from file" }).click()
+  await expect(researchEditor).toContainText("Separate disk edit")
+
+  await window.getByTestId("panel-tab-files").click()
+  await window.getByTestId("file-tree-dir").filter({ hasText: "notes" }).click()
+  await window.getByTestId("file-tree-file").filter({ hasText: "Overview.md" }).click({
+    button: "right",
+  })
+  await window.getByTestId("file-tree-pin").click()
+  await window.getByTestId("panel-tab-pinned:notes/Overview.md").click()
+  const pinned = window.getByTestId("panel-pinned:notes/Overview.md")
+  await pinned.locator(".cm-line").filter({ hasText: "Selected overview" }).click()
+  await expect(pinned.locator(".cm-content")).toBeFocused()
+  await pinned.locator(".cm-content").fill("# Edited pinned overview\n")
+  await pinned.getByRole("button", { name: "Save", exact: true }).click()
+  await expect
+    .poll(() => readFile(join(repoDir, "notes", "Overview.md"), "utf8"))
+    .toBe("# Edited pinned overview\r\n")
 })
