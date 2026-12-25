@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { translateKnownError } from "../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
@@ -9,6 +9,7 @@ interface ProjectMarkdownChoiceProps {
   kind: "tasks" | "main"
   currentPath: string | null
   onSaved?: () => void
+  onCreated?: (relPath: string) => void
 }
 
 /** Select an existing project Markdown file, or create the default task file. */
@@ -17,25 +18,41 @@ export function ProjectMarkdownChoice({
   kind,
   currentPath,
   onSaved,
+  onCreated,
 }: ProjectMarkdownChoiceProps) {
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const [path, setPath] = useState("")
+  const creationOptions = trpc.projects.canCreateTaskFile.queryOptions(
+    { id: projectId },
+    { enabled: kind === "tasks" },
+  )
+  const creation = useQuery(creationOptions)
   const refresh = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: trpc.projects.get.queryKey() }),
       queryClient.invalidateQueries({ queryKey: trpc.projects.list.queryKey() }),
+      queryClient.invalidateQueries({ queryKey: trpc.projects.getMainDocument.queryKey() }),
       queryClient.invalidateQueries({ queryKey: trpc.science.tasks.list.queryKey() }),
     ])
     onSaved?.()
   }
   const select = useMutation(trpc.projects.setDocumentPath.mutationOptions({ onSuccess: refresh }))
-  const create = useMutation(trpc.projects.createTaskFile.mutationOptions({ onSuccess: refresh }))
+  const create = useMutation(
+    trpc.projects.createTaskFile.mutationOptions({
+      onSuccess: (project) => {
+        if (project.taskRelPath) onCreated?.(project.taskRelPath)
+        return refresh()
+      },
+      onSettled: () => queryClient.invalidateQueries({ queryKey: creationOptions.queryKey }),
+    }),
+  )
   const pick = useMutation(trpc.system.pickFile.mutationOptions())
   const busy = select.isPending || create.isPending || pick.isPending
-  const error = select.error ?? create.error ?? pick.error
+  const error =
+    select.error ?? create.error ?? pick.error ?? (kind === "tasks" ? creation.error : null)
 
   const browse = () => {
     pick.mutate(undefined, {
@@ -49,7 +66,7 @@ export function ProjectMarkdownChoice({
     <div data-testid={`project-markdown-choice-${kind}`} className="flex flex-col gap-2 text-xs">
       <p className="text-muted-foreground">
         {kind === "tasks" ? t("Task source") : t("Main readme")}:{" "}
-        {currentPath ?? t("No file selected")}
+        {currentPath ?? (kind === "main" ? t("Automatic selection") : t("No file selected"))}
       </p>
       <div className="flex flex-wrap items-center gap-1.5">
         <input
@@ -75,7 +92,17 @@ export function ProjectMarkdownChoice({
         >
           {t("Browse…")}
         </button>
-        {kind === "tasks" ? (
+        {kind === "main" && currentPath ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => select.mutate({ id: projectId, kind, relPath: null })}
+            className="rounded border border-border px-2 py-1 hover:bg-accent disabled:opacity-50"
+          >
+            {t("Use automatic selection")}
+          </button>
+        ) : null}
+        {kind === "tasks" && creation.data === true ? (
           <button
             type="button"
             disabled={busy}

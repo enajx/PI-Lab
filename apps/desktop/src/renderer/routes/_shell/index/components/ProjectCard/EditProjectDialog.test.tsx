@@ -515,3 +515,22 @@ describe("Paper folder row (mocked server)", () => {
     expect(onSave).not.toHaveBeenCalled()
   })
 })
+
+test("saves a monochrome navigation emoji independently of emoji tags", async () => {
+  const { onSave } = renderDialog(
+    project({ id: "badge", name: "Study", metadata: { emojiTags: ["🔬"] } }),
+  )
+  fireEvent.change(screen.getByLabelText("Navigation badge"), { target: { value: "emoji" } })
+  fireEvent.change(screen.getByLabelText("Project emoji"), { target: { value: "🧬" } })
+  fireEvent.click(screen.getByLabelText("Monochrome"))
+  await waitFor(() =>
+    expect((screen.getByTestId("edit-project-save") as HTMLButtonElement).disabled).toBe(false),
+  )
+  fireEvent.click(screen.getByTestId("edit-project-save"))
+  expect(onSave).toHaveBeenCalledWith(
+    expect.objectContaining({
+      emojiTags: ["🔬"],
+      navigationBadge: { kind: "emoji", emoji: "🧬", monochrome: true },
+    }),
+  )
+})

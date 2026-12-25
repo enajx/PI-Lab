@@ -167,10 +167,15 @@ class Session {
     delete inheritedEnv.PI_LAB_SOCKET_PATH
     delete inheritedEnv.PI_LAB_CHAT_TOKEN
     delete inheritedEnv.PI_LAB_HOOK_DIR
-    const sessionEnv = { ...(inheritedEnv as Record<string, string>), ...options.env }
+    // Advertise the RGB colours supported by xterm.js, including when launched from Finder.
+    const sessionEnv: NodeJS.ProcessEnv = {
+      ...inheritedEnv,
+      COLORTERM: "truecolor",
+      ...options.env,
+    }
     for (const name of options.unsetEnv ?? []) delete sessionEnv[name]
     this.pty = spawn(this.command, this.args, {
-      name: "xterm-color",
+      name: "xterm-256color",
       cols: this.cols,
       rows: this.rows,
       cwd: this.cwd,

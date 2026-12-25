@@ -97,14 +97,14 @@ export function CreateAutomationForm({
   return (
     <form
       data-testid="create-automation-form"
-      className="flex flex-col gap-4 rounded-lg border border-border bg-card/40 p-5"
+      className="flex w-full max-w-xl flex-col gap-3 rounded-lg border border-border bg-card/40 p-3"
       onSubmit={(e) => {
         e.preventDefault()
         submit()
       }}
     >
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-1.5 sm:col-span-2">
+      <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-1">
           <Label htmlFor="automation-name" className="text-muted-foreground text-xs">
             {t("Name")} <span className="text-destructive">*</span>
           </Label>
@@ -112,13 +112,14 @@ export function CreateAutomationForm({
             id="automation-name"
             data-testid="automation-name-input"
             autoFocus
+            className="h-8"
             value={name}
             placeholder={t("Nightly research sweep")}
             onChange={(e) => setName(e.target.value)}
           />
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex min-w-0 flex-col gap-1">
           <Label htmlFor="automation-project" className="text-muted-foreground text-xs">
             {t("Project")} <span className="text-destructive">*</span>
           </Label>
@@ -130,7 +131,7 @@ export function CreateAutomationForm({
               setProjectId(e.target.value)
               change({ target: "", ...(trigger.source === "zotero" ? { watch: "" } : {}) })
             }}
-            className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
@@ -143,7 +144,7 @@ export function CreateAutomationForm({
         <TriggerFields projectId={projectId} value={trigger} change={change} agents={agents} />
         {agent && (
           <>
-            <div className="flex flex-col gap-1.5">
+            <div className="flex min-w-0 flex-col gap-1">
               <Label htmlFor="automation-agent" className="text-muted-foreground text-xs">
                 {t("Agent")} <span className="text-destructive">*</span>
               </Label>
@@ -152,7 +153,7 @@ export function CreateAutomationForm({
                 data-testid="automation-agent"
                 value={agentId}
                 onChange={(e) => setAgentId(e.target.value)}
-                className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 {agents.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -162,34 +163,32 @@ export function CreateAutomationForm({
               </select>
             </div>
 
-            <div className="flex flex-col gap-1.5">
+            <div className="flex min-w-0 flex-col gap-1">
               <Label htmlFor="automation-execution-mode" className="text-muted-foreground text-xs">
                 {t("Execution")}
               </Label>
               <select
                 id="automation-execution-mode"
                 data-testid="automation-execution-mode"
+                data-feature-help={t(
+                  "Interactive opens an agent terminal. Run to completion uses the harness one-shot mode and finishes from its exit status.",
+                )}
                 value={executionMode}
                 onChange={(event) =>
                   setExecutionMode(event.target.value as "interactive" | "noninteractive")
                 }
-                className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 <option value="interactive">{t("Interactive session")}</option>
                 <option value="noninteractive">{t("Run to completion")}</option>
               </select>
-              <p className="text-muted-foreground text-xs">
-                {t(
-                  "Interactive opens an agent terminal. Run to completion uses the harness one-shot mode and finishes from its exit status.",
-                )}
-              </p>
             </div>
 
-            <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+            <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
               Working directory
               <select
                 data-testid="automation-cwd"
-                className="rounded-md h-9 bg-background text-sm border px-3"
+                className="rounded-md h-8 w-full bg-background text-sm border px-2"
                 disabled={executionMode === "noninteractive"}
                 value={executionMode === "noninteractive" ? "main" : trigger.cwd}
                 onChange={(e) => change({ cwd: e.target.value })}
@@ -203,7 +202,7 @@ export function CreateAutomationForm({
         )}
       </div>
 
-      <div className="flex flex-col gap-1.5">
+      <div className="flex min-w-0 flex-col gap-1">
         <Label htmlFor="automation-prompt" className="text-muted-foreground text-xs">
           {t(promptLabel)}
         </Label>
@@ -211,7 +210,7 @@ export function CreateAutomationForm({
           id="automation-prompt"
           data-testid="automation-prompt"
           value={prompt}
-          rows={3}
+          rows={2}
           required={!agent}
           placeholder={t(promptLabel)}
           onChange={(e) => setPrompt(e.target.value)}

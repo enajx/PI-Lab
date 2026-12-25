@@ -101,8 +101,8 @@ export function ScheduleBuilder({ value, onChange, timezone }: ScheduleBuilderPr
       : "09:00"
 
   return (
-    <div className="flex flex-col gap-3" data-testid="schedule-builder">
-      <div className="flex flex-col gap-1.5">
+    <div className="flex flex-wrap items-end gap-2" data-testid="schedule-builder">
+      <div className="flex flex-col gap-1">
         <Label htmlFor="schedule-mode" className="text-muted-foreground text-xs">
           {t("Repeat")}
         </Label>
@@ -111,7 +111,7 @@ export function ScheduleBuilder({ value, onChange, timezone }: ScheduleBuilderPr
           data-testid="schedule-mode"
           value={mode}
           onChange={(e) => setMode(e.target.value as Mode)}
-          className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="h-8 rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {MODE_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -122,7 +122,7 @@ export function ScheduleBuilder({ value, onChange, timezone }: ScheduleBuilderPr
       </div>
 
       {(preset.kind === "daily" || preset.kind === "weekdays" || preset.kind === "weekly") && (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <Label htmlFor="schedule-time" className="text-muted-foreground text-xs">
             {t("Time")}
           </Label>
@@ -130,6 +130,7 @@ export function ScheduleBuilder({ value, onChange, timezone }: ScheduleBuilderPr
             id="schedule-time"
             data-testid="schedule-time"
             type="time"
+            className="h-8 w-28"
             value={time}
             onChange={(e) => {
               const { hour, minute } = parseHHMM(e.target.value)
@@ -144,7 +145,7 @@ export function ScheduleBuilder({ value, onChange, timezone }: ScheduleBuilderPr
       )}
 
       {preset.kind === "weekly" && (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           <Label htmlFor="schedule-weekday" className="text-muted-foreground text-xs">
             {t("Day of week")}
           </Label>
@@ -162,7 +163,7 @@ export function ScheduleBuilder({ value, onChange, timezone }: ScheduleBuilderPr
                 }),
               )
             }
-            className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="h-8 rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {WEEKDAY_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -174,7 +175,7 @@ export function ScheduleBuilder({ value, onChange, timezone }: ScheduleBuilderPr
       )}
 
       {preset.kind === "custom" && (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           <Label htmlFor="schedule-rrule" className="text-muted-foreground text-xs">
             RRULE
           </Label>
@@ -184,7 +185,7 @@ export function ScheduleBuilder({ value, onChange, timezone }: ScheduleBuilderPr
             value={value}
             placeholder="FREQ=DAILY;BYHOUR=9;BYMINUTE=0"
             onChange={(e) => onChange(e.target.value)}
-            className="font-mono"
+            className="h-8 font-mono"
           />
         </div>
       )}
@@ -192,7 +193,7 @@ export function ScheduleBuilder({ value, onChange, timezone }: ScheduleBuilderPr
       <div
         data-testid="schedule-preview"
         data-valid={preview.data?.valid ?? false}
-        className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs"
+        className="w-full rounded-md border border-border bg-muted/30 px-2 py-1.5 text-xs"
       >
         {preview.data?.valid ? (
           <>

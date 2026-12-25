@@ -2,6 +2,7 @@ import type { ProjectCardButton } from "@pi-lab/local-db/editor-settings"
 import { cn } from "@pi-lab/ui"
 import { Link } from "@tanstack/react-router"
 import { ResizableCardGridItem } from "../components/CardGrid"
+import { ProjectNavigationBadge } from "../components/ProjectNavigationBadge"
 import { useTranslate } from "../i18n/language"
 import { ProjectActivityProvider } from "../routes/_shell/-ProjectActivity"
 import { ProjectCard } from "../routes/_shell/index/components/ProjectCard"
@@ -106,12 +107,12 @@ export function RemoteProjectRows({
           offline && "opacity-50 grayscale",
         )}
       >
-        <span
-          aria-hidden
-          className="flex size-6 shrink-0 items-center justify-center rounded-md bg-accent font-medium text-xs uppercase"
-        >
-          {project.name.trim().charAt(0) || "?"}
-        </span>
+        <ProjectNavigationBadge
+          name={project.name}
+          badge={project.metadata?.navigationBadge}
+          thumbnail={null}
+          className="bg-accent"
+        />
         {collapsed ? (
           <span className="sr-only">{project.name}</span>
         ) : (

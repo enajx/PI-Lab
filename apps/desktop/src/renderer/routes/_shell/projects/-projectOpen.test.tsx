@@ -118,10 +118,10 @@ describe("Project open", () => {
     expect(screen.queryByText("Opening project…")).toBeNull()
   })
 
-  test("a project without a saved tab opens on Files; a saved tab is restored", async () => {
+  test("a project without a saved tab opens on Summary; a saved tab is restored", async () => {
     seedProject("p-tab-new")
     const fresh = renderWorkspaceUnderStrictMode({}, "p-tab-new")
-    expect((await screen.findByTestId("right-sidebar-stub")).dataset.activeId).toBe("files")
+    expect((await screen.findByTestId("right-sidebar-stub")).dataset.activeId).toBe("summary")
     fresh.unmount()
 
     seedProject("p-tab-saved")
