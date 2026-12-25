@@ -117,8 +117,7 @@ test("⌥Tab opens the agent waiting for input, from the Dashboard", async () =>
   )
 
   // Open a plain terminal so the agent tab is no longer the active one.
-  await window.getByTestId("central-add-menu").click()
-  await window.getByTestId("central-add-terminal").click()
+  await window.getByTestId("central-new-terminal").click()
   await expect(window.locator('[data-testid="central-tab"][data-active="true"]')).toHaveAttribute(
     "data-tab-kind",
     "terminal",

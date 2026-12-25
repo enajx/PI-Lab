@@ -180,8 +180,7 @@ test("Cmd+W with no tab open does nothing and the window stays visible", async (
 
 test("with a file and a terminal open, Cmd+W asks, closes only the terminal, and the window stays visible", async () => {
   const window = await openSeedFile()
-  await window.getByTestId("central-add-menu").click()
-  await window.getByTestId("central-add-terminal").click()
+  await window.getByTestId("central-new-terminal").click()
   await expect(window.getByTestId("central-tab")).toHaveCount(2)
   // Focus inside the terminal, as when the user types in it before pressing Cmd+W.
   await window.locator('[data-testid="terminal"]:visible .xterm-helper-textarea').focus()

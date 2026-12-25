@@ -430,8 +430,26 @@ test("the preview header's terminal and document buttons open them in the Sessio
   const panel = window.getByTestId("science-sessions")
   await window.getByTestId("analysis-new-terminal").click()
   await expect(panel.getByTestId("terminal").first()).toBeVisible({ timeout: 30_000 })
+  const header = window.getByTestId("analysis-preview-path").locator("..")
+  await header.evaluate((element) => {
+    element.style.maxWidth = "220px"
+  })
   await window.getByTestId("analysis-add-menu").click()
-  await window.getByTestId("analysis-add-markdown").click()
+  expect(
+    await header.evaluate((element) => {
+      const bounds = element.getBoundingClientRect()
+      const menu = element.querySelector('[role="menu"]')?.getBoundingClientRect()
+      return menu && menu.left >= bounds.left && menu.right <= bounds.right
+    }),
+  ).toBe(true)
+  await header.evaluate((element) => {
+    element.style.maxWidth = ""
+  })
+  await expect(window.getByTestId("analysis-add-menu-options").getByRole("menuitem")).toHaveText([
+    "Start agent",
+  ])
+  await window.getByTestId("analysis-add-menu").click()
+  await window.getByTestId("analysis-new-markdown").click()
   await window.getByLabel("File name", { exact: true }).fill("observations.md")
   await window.getByLabel("File name", { exact: true }).press("Enter")
   await expect(panel.getByText("observations.md").first()).toBeVisible({ timeout: 30_000 })

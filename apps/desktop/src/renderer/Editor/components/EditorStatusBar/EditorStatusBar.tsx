@@ -59,6 +59,7 @@ interface EditorStatusBarProps {
   onMarkdownModeChange?: (mode: "render" | "source") => void
   /** The LaTeX Editor's footer items (Sync status, output folder, paper folder); the project view leaves it out. */
   paperFolderItem?: ReactNode
+  agentFooter?: ReactNode
 }
 
 /**
@@ -92,12 +93,13 @@ export function EditorStatusBar({
   onMarkdownModeChange,
   latexBuildStatus,
   paperFolderItem,
+  agentFooter,
 }: EditorStatusBarProps) {
   const t = useTranslate()
   return (
     <div
       data-testid="editor-status-bar"
-      className="flex h-6 shrink-0 items-center justify-end gap-3 border-border border-t bg-muted/30 px-3 text-[11px] text-muted-foreground"
+      className="@container flex h-6 shrink-0 items-center justify-end gap-3 border-border border-t bg-muted/30 px-3 text-[11px] text-muted-foreground"
     >
       <span data-testid="editor-status-label" className="mr-auto min-w-16 truncate">
         {label}
@@ -124,7 +126,8 @@ export function EditorStatusBar({
         </button>
       ) : null}
       {paperFolderItem}
-      <div className="flex shrink-0 items-center gap-3">
+      {agentFooter}
+      <div className="flex shrink-0 items-center gap-3 empty:hidden">
         {isPython ? (
           <>
             <PythonRuntimeSummary

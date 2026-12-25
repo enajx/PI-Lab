@@ -119,6 +119,7 @@ import { LibrarySourceChooser } from "../../science/components/ScienceLibrary/co
 import { AlphaTestingResets } from "./AlphaTestingResets"
 import { AppThemeGallery } from "./AppThemeGallery"
 import { ChatMode, ChatSettings } from "./ChatSettings"
+import { ResetApp } from "./ResetApp"
 import {
   FieldLabel,
   SelectField,
@@ -429,6 +430,7 @@ export function GeneralSection() {
       />
       <RunSetupAgainField />
       <AlphaTestingResets />
+      <ResetApp />
     </SettingsSection>
   )
 }
@@ -1901,7 +1903,7 @@ export function ProjectViewSection() {
       </fieldset>
       <ToggleField
         testId="settings-show-code-changes"
-        label='Show "Code changes" panel'
+        label='Show "Code diffs" panel'
         description="Reveal the git working-tree diff in the right sidebar (off by default)."
         checked={showCodeChanges}
         onChange={setShowCodeChanges}

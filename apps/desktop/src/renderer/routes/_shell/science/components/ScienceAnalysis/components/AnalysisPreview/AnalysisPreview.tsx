@@ -2,7 +2,7 @@ import { DATA_FILE_KIND_LABELS, type DataFileKind } from "@pi-lab/shared/analysi
 import type { NotebookCell, NotebookOutput } from "@pi-lab/shared/analysis/ipynb"
 import { splitFrontMatter } from "@pi-lab/shared/markdown/front-matter"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { Bot, FileText, Plus, TerminalSquare } from "lucide-react"
+import { Bot, FileText, TerminalSquare } from "lucide-react"
 import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react"
 import type { DataFilePreview } from "../../../../../../../../main/trpc/science/analysis"
 import {
@@ -11,6 +11,7 @@ import {
   RenderControl,
   RenderedDocument,
 } from "../../../../../../../components/DocumentRender/DocumentRender"
+import { StartAgentMenu } from "../../../../../../../components/StartAgentMenu"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
 import { useMachinePageUrl } from "../../../../../../../machines/useMachinePageUrl"
 import { useTRPC, useTRPCClient } from "../../../../../../../trpc/react"
@@ -124,7 +125,7 @@ export function AnalysisPreview({
     <div data-deselect-area className="flex h-full min-h-0 flex-col">
       <div
         data-deselect-area
-        className="flex shrink-0 flex-wrap items-center gap-2 border-border border-b px-4 py-2"
+        className="@container/controls relative flex shrink-0 flex-wrap items-center gap-2 border-border border-b px-4 py-2"
       >
         <span
           data-testid="analysis-preview-path"
@@ -915,64 +916,11 @@ export type NewPaneKind = "agentChooser" | "agent" | "terminal" | "markdown"
  */
 function NewPaneButtons({ onNewPane }: { onNewPane: (create: NewPaneKind) => void }) {
   const t = useTranslate()
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menu = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!menuOpen) return
-    const onPointer = (event: PointerEvent) => {
-      if (menu.current && !menu.current.contains(event.target as Node)) setMenuOpen(false)
-    }
-    document.addEventListener("pointerdown", onPointer)
-    return () => document.removeEventListener("pointerdown", onPointer)
-  }, [menuOpen])
   const iconButton =
     "flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-  const menuItem = (create: NewPaneKind, label: string, icon: ReactNode) => (
-    <button
-      type="button"
-      role="menuitem"
-      data-testid={`analysis-add-${create}`}
-      onClick={() => {
-        setMenuOpen(false)
-        onNewPane(create)
-      }}
-      className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-accent"
-    >
-      {icon}
-      {label}
-    </button>
-  )
   return (
     <div className="-my-1 flex shrink-0 items-center gap-0.5">
-      <div ref={menu} className="relative">
-        <button
-          type="button"
-          data-testid="analysis-add-menu"
-          title={t("Add pane")}
-          aria-label={t("Add pane")}
-          data-feature-help={t("Open an agent, a terminal, or a document in a new pane.")}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((open) => !open)}
-          className={iconButton}
-        >
-          <Plus className="size-4" aria-hidden />
-        </button>
-        {menuOpen ? (
-          <div
-            role="menu"
-            className="absolute top-8 end-0 z-30 w-36 rounded-md border border-border bg-popover p-1 shadow-lg"
-          >
-            {menuItem("agentChooser", t("Agent CLI"), <Bot className="size-3.5" aria-hidden />)}
-            {menuItem(
-              "terminal",
-              t("Terminal"),
-              <TerminalSquare className="size-3.5" aria-hidden />,
-            )}
-            {menuItem("markdown", t("Document"), <FileText className="size-3.5" aria-hidden />)}
-          </div>
-        ) : null}
-      </div>
+      <StartAgentMenu panel="analysis" onStart={() => onNewPane("agentChooser")} />
       <button
         type="button"
         data-testid="analysis-new-agent"

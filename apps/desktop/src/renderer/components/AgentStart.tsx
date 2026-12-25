@@ -44,7 +44,7 @@ type StartProps = {
   dialog: boolean
   gitAvailable: boolean
   onStart: (place: BuildPlace, choice: LaunchChoice) => Promise<void>
-  rememberAcrossProjects?: boolean
+  machineField?: ReactNode
   onMachineChange?: (away: boolean) => void
   onModelChange?: (model: string | null) => void
   children: (start: () => void, disabled: boolean, remote?: boolean) => ReactNode
@@ -64,7 +64,6 @@ function MachinePicker(props: StartProps) {
   const t = useTranslate()
   const source = useMachineScope()?.machineId ?? "local"
   const preference = `pi-lab.agentStart.${source}.${props.projectId}.machine`
-  const [rememberAcrossProjects, remember] = useState(false)
   const [selected, select] = useState(() => localStorage.getItem(preference) ?? source)
   const machines = useQuery({
     queryKey: MACHINES_QUERY_KEY,
@@ -85,9 +84,41 @@ function MachinePicker(props: StartProps) {
   useEffect(() => changed?.(!same), [changed, same])
   const known =
     selected === "local" ? !localServerOff() : machines.data?.some((m) => m.machineId === selected)
+  const machineField = (
+    <label className="block min-w-0 text-xs">
+      {t("Machine")}
+      <select
+        data-testid="start-machine"
+        className={SELECT}
+        value={selected}
+        onChange={(e) => select(e.target.value)}
+      >
+        {!localServerOff() && <option value="local">{t("This Mac")}</option>}
+        {machines.data?.map((m) => (
+          <option key={m.machineId} value={m.machineId}>
+            {m.name}
+          </option>
+        ))}
+        {otherHosts.length > 0 && (
+          <optgroup label={t("Other Hosts")}>
+            {otherHosts.map((name) => (
+              <option key={name} value={`ssh:${name}`}>
+                {name}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {!known && !host && (
+          <option disabled value={selected}>
+            {t("Unavailable")}
+          </option>
+        )}
+      </select>
+    </label>
+  )
   const common = {
     ...props,
-    rememberAcrossProjects,
+    machineField,
     onStart: async (place: BuildPlace, choice: LaunchChoice) => {
       await props.onStart(place, choice)
       localStorage.setItem(preference, selected)
@@ -95,57 +126,7 @@ function MachinePicker(props: StartProps) {
   }
   return (
     <>
-      <div className="mb-2 grid grid-cols-2 gap-2 text-xs">
-        <label className="min-w-0">
-          {t("Machine")}
-          <select
-            data-testid="start-machine"
-            className={SELECT}
-            value={selected}
-            onChange={(e) => select(e.target.value)}
-          >
-            {!localServerOff() && <option value="local">{t("This Mac")}</option>}
-            {machines.data?.map((m) => (
-              <option key={m.machineId} value={m.machineId}>
-                {m.name}
-              </option>
-            ))}
-            {otherHosts.length > 0 && (
-              <optgroup label={t("Other Hosts")}>
-                {otherHosts.map((name) => (
-                  <option key={name} value={`ssh:${name}`}>
-                    {name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {!known && !host && (
-              <option disabled value={selected}>
-                {t("Unavailable")}
-              </option>
-            )}
-          </select>
-        </label>
-        <label className="min-w-0">
-          {t("Remember choices")}
-          <select
-            data-testid="start-remember"
-            className={SELECT}
-            value={rememberAcrossProjects ? "all" : "project"}
-            onChange={(event) => remember(event.target.value === "all")}
-          >
-            <option value="project">{t("This project")}</option>
-            <option value="all">{t("All projects")}</option>
-          </select>
-        </label>
-        {rememberAcrossProjects && (
-          <p className="col-span-2 text-muted-foreground">
-            {t(
-              "Share model, effort and checkout defaults on this machine. Project choices take priority.",
-            )}
-          </p>
-        )}
-      </div>
+      {!same && !known && machineField}
       {hosts.error && !host && (
         <WindowNotice
           role="alert"
@@ -237,6 +218,7 @@ function ProjectCopy(props: StartProps & { source: string; selected: string }) {
     )
   return (
     <>
+      {props.machineField}
       {copy.error && (
         <WindowNotice role="alert" testId="agent-copy-error" message={copy.error.message} />
       )}
@@ -329,6 +311,7 @@ function TargetPicker(props: StartProps & { target: Target; source: string; sour
   if (!status?.ready || check.error || check.isFetching)
     return (
       <>
+        {props.machineField}
         {check.isFetching ? (
           t("Loading…")
         ) : (
@@ -401,7 +384,7 @@ export function rememberedChoice(choice: Partial<LaunchChoice>): Partial<LaunchC
 /** Pick launch settings for one project. Only a successful start updates the defaults. */
 function PickerFields({
   terminalHandoff,
-  rememberAcrossProjects,
+  machineField,
   target,
   projectId,
   agentId,
@@ -536,11 +519,6 @@ function PickerFields({
     void onStart(workspace, changed ? { ...choice, rememberPermission: true } : choice).then(
       () => {
         if (changed) void cache.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
-        if (rememberAcrossProjects) {
-          const { model, effort } = choice
-          localStorage.setItem(defaultsKey, JSON.stringify({ model, effort }))
-          if (!autonomous && git) localStorage.setItem(shared, workspace)
-        }
         const { branch, model, effort } = choice
         // Keep pre-upgrade project choices local until the user changes them.
         const local = legacy && !changed && !modelPermission ? savedDraft : {}
@@ -557,23 +535,23 @@ function PickerFields({
   return (
     <>
       <div className="grid grid-cols-2 gap-2 text-xs">
+        {machineField && (
+          <div className={sessionMode ? "min-w-0" : "col-span-2"}>{machineField}</div>
+        )}
         {sessionMode && (
-          <label className="col-span-2">
-            {t("Session mode")}
-            <select
-              data-testid="start-interface"
-              value={sessionMode}
-              className={SELECT}
-              onChange={(event) => {
-                setDraft({})
-                setEnterModelId(false)
-                selectMode(event.target.value === "chat" ? "chat" : "terminal")
-              }}
-            >
-              <option value="terminal">{t("Terminal")}</option>
-              <option value="chat">{t("Chat")}</option>
-            </select>
-          </label>
+          <LaunchToggle
+            title={t("Session mode")}
+            selected={sessionMode}
+            options={[
+              { value: "terminal", label: t("Terminal") },
+              { value: "chat", label: t("Chat") },
+            ]}
+            onSelect={(value) => {
+              setDraft({})
+              setEnterModelId(false)
+              selectMode(value)
+            }}
+          />
         )}
         {modes ? (
           <>
@@ -643,29 +621,20 @@ function PickerFields({
           </>
         ) : null}
         {!autonomous ? (
-          <fieldset className="flex min-w-0 flex-wrap items-center gap-x-2">
-            <legend className="mb-1">{t("Where the agent works")}</legend>
-            {(["main", "worktree"] as const).map((value) => {
-              const label =
-                value === "main"
-                  ? t(dialog ? "Main" : "Main checkout")
-                  : t(dialog ? "Worktree" : "New git worktree")
-              return (
-                <label key={value} className="flex items-center gap-1">
-                  <input
-                    data-testid={`start-${value}`}
-                    type="radio"
-                    name={id}
-                    aria-label={label}
-                    checked={workspace === value}
-                    disabled={!git && value === "worktree"}
-                    onChange={() => setPlace(value)}
-                  />
-                  {label}
-                </label>
-              )
-            })}
-          </fieldset>
+          <LaunchToggle
+            title={t("Where the agent works")}
+            fullWidth={!dialog || !modes}
+            selected={workspace}
+            options={[
+              { value: "main", label: t(dialog ? "Main" : "Main checkout") },
+              {
+                value: "worktree",
+                label: t(dialog ? "Worktree" : "New git worktree"),
+                disabled: !git,
+              },
+            ]}
+            onSelect={setPlace}
+          />
         ) : null}
         {!oldServer && changes.permissionMode !== undefined && (
           <p className="col-span-2 text-muted-foreground">
@@ -704,5 +673,46 @@ function PickerFields({
       </div>
       {children(start, !data || !!options.error || missing || (autonomous && !git))}
     </>
+  )
+}
+
+/** A single tab stop with native arrow keys and a full-size hit area for each segment. */
+function LaunchToggle<const T extends string>({
+  title,
+  fullWidth,
+  selected,
+  options,
+  onSelect,
+}: {
+  title: string
+  fullWidth?: boolean
+  selected: T
+  options: { value: T; label: string; disabled?: boolean }[]
+  onSelect: (value: T) => void
+}) {
+  const name = useId()
+  return (
+    <fieldset className={fullWidth ? "col-span-2 min-w-0" : "min-w-0"}>
+      <legend>{title}</legend>
+      <div className="grid min-h-8 grid-cols-2 gap-0.5 rounded-md border border-border bg-muted/60 p-0.5">
+        {options.map(({ value, label, disabled }) => (
+          <label key={value} className="relative flex min-w-0">
+            <input
+              type="radio"
+              name={name}
+              aria-label={label}
+              data-testid={`start-${value}`}
+              checked={selected === value}
+              onChange={() => onSelect(value)}
+              disabled={disabled}
+              className="peer absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+            />
+            <span className="pointer-events-none flex w-full items-center justify-center rounded px-1 py-1 text-center text-muted-foreground peer-checked:bg-primary peer-checked:font-medium peer-checked:text-primary-foreground peer-checked:shadow-sm peer-[:enabled:hover:not(:checked)]:text-foreground peer-disabled:opacity-40 peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
+              {label}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   )
 }
