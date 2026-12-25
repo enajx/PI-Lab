@@ -33,7 +33,7 @@ import {
   storedChats,
 } from "../../chat/savedChats"
 import type { AppContext } from "../context"
-import { type StartChoices, startAgentSession } from "../sessions/sessions"
+import { type StartChoices, startAgentSession, startChoices } from "../sessions/sessions"
 import { workspaceWorkingDir } from "../workspaces"
 
 /** A database failure never falls back to reading the agent's files in the saved view. */
@@ -105,7 +105,7 @@ function destination(ctx: AppContext, current: string, choice: string | undefine
 }
 
 /** Match the latest conversation, not everything a terminal ran before /clear. */
-function activeSessions(ctx: AppContext) {
+function activeSessions(ctx: AppContext, projectId: string | undefined) {
   const active = ctx.db
     .select({
       sessionId: agentSessions.sessionId,
@@ -115,7 +115,12 @@ function activeSessions(ctx: AppContext) {
     })
     .from(agentSessions)
     .leftJoin(workspaces, eq(agentSessions.workspaceId, workspaces.id))
-    .where(ne(agentSessions.state, "exited"))
+    .where(
+      and(
+        ne(agentSessions.state, "exited"),
+        projectId ? eq(agentSessions.projectId, projectId) : undefined,
+      ),
+    )
     .all()
   const latest = store(ctx).prepare<
     [string],
@@ -137,7 +142,7 @@ export function pastSessions(ctx: AppContext, projectId: string): PastSession[] 
     .get()
   if (!project)
     throw new TRPCError({ code: "NOT_FOUND", message: "The project is no longer available." })
-  const active = activeSessions(ctx)
+  const active = activeSessions(ctx, undefined)
   return storedChats(store(ctx), project.path)
     .filter(
       (chat) =>
@@ -148,16 +153,26 @@ export function pastSessions(ctx: AppContext, projectId: string): PastSession[] 
     .map((chat) => summary(ctx, chat, projectId))
 }
 
-/** Keep current conversations, including the caller’s own prompt, out of agent history. */
-export function activeChats(ctx: AppContext): string[] {
+/** Match live sessions to their current conversation's saved copy. */
+function activeChatCopies(ctx: AppContext, projectId: string | undefined) {
   const find = store(ctx).prepare<[string, string], { id: string }>(
     "SELECT id FROM chats WHERE agent_id=? AND conversation_id=?",
   )
-  return activeSessions(ctx).flatMap((row) => {
+  return activeSessions(ctx, projectId).flatMap((row) => {
     if (!row.conversationId) return []
     const chat = find.get(row.agentId, row.conversationId)
-    return chat ? [chat.id] : []
+    return chat ? [{ sessionId: row.sessionId, chatId: chat.id }] : []
   })
+}
+
+/** Keep current conversations, including the caller’s own prompt, out of agent history. */
+export function activeChats(ctx: AppContext): string[] {
+  return activeChatCopies(ctx, undefined).map((row) => row.chatId)
+}
+
+/** Only live sessions whose current conversation has a saved copy. */
+export function activeSavedSessions(ctx: AppContext, projectId: string): string[] {
+  return activeChatCopies(ctx, projectId).map((row) => row.sessionId)
 }
 
 /** A removed project's chats stay private until its folder is added back to this server. */
@@ -319,6 +334,34 @@ export async function continueWith(
   })
 }
 
+/** Start an independent conversation with the selected tab's saved context. */
+export function forkSession(ctx: AppContext, input: { chatId: string; sessionId: string }) {
+  const history = sessionHistory(ctx, input.sessionId)
+  const session = ctx.db
+    .select()
+    .from(agentSessions)
+    .where(eq(agentSessions.sessionId, input.sessionId))
+    .get()
+  if (!history || history.chat.chatId !== input.chatId || !session)
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "The session's saved context is no longer available. Open the menu again.",
+    })
+  const { db, chat, projectId } = lookup(ctx, input.chatId)
+  const { agentId } = chat
+  const choices = startChoices.parse(session.launchChoices ?? {})
+  const model =
+    choices.model ?? getAgentSettingsOrDefaults(ctx.db).launchDefaults[agentId]?.model ?? null
+  const { text } = handoffExcerpt(db, input.chatId, agentId, model)
+  return startAgentSession(ctx, {
+    ...choices,
+    agentId,
+    projectId,
+    origin: session.origin,
+    handoff: { chatId: input.chatId, text, agentLabel: history.chat.agentLabel },
+  })
+}
+
 /** The same chat can open read-only while its session is already running. */
 export function saved(ctx: AppContext, chatId: string): SavedChat {
   const { db, chat, projectId } = lookup(ctx, chatId)
@@ -326,7 +369,7 @@ export function saved(ctx: AppContext, chatId: string): SavedChat {
     ...summary(ctx, chat, projectId),
     ...links(ctx, chat, projectId),
     items: savedItems(db, chatId),
-    running: activeSessions(ctx).some(
+    running: activeSessions(ctx, undefined).some(
       (row) => row.agentId === chat.agentId && row.conversationId === chat.conversationId,
     ),
   }
@@ -334,7 +377,7 @@ export function saved(ctx: AppContext, chatId: string): SavedChat {
 
 /** Check every daemon, including ones running an older version, before destructive actions or resume. */
 export async function runningState(ctx: AppContext, chat: StoredChat) {
-  const sessions = activeSessions(ctx)
+  const sessions = activeSessions(ctx, undefined)
   const linked = store(ctx)
     .prepare<[string], { id: string }>("SELECT session_id AS id FROM chat_sessions WHERE chat_id=?")
     .all(chat.chatId)

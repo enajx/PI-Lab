@@ -27,7 +27,15 @@ function readChoice(): { view: TodosView; groupBy: TodoGroupBy } {
  * Render the selected task Markdown file, or its tasks grouped by status or
  * worktree, and offer a project file picker.
  */
-export function TodosPanel({ projectId, workspaceId }: { projectId: string; workspaceId: string }) {
+export function TodosPanel({
+  projectId,
+  workspaceId,
+  onOpenFile,
+}: {
+  projectId: string
+  workspaceId: string
+  onOpenFile?: (relPath: string) => void
+}) {
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
   const trpc = useTRPC()
@@ -61,7 +69,12 @@ export function TodosPanel({ projectId, workspaceId }: { projectId: string; work
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-start gap-2 border-border border-b px-4 py-3">
         <div className="min-w-0 flex-1">
-          <ProjectMarkdownChoice projectId={projectId} kind="tasks" currentPath={relPath} />
+          <ProjectMarkdownChoice
+            projectId={projectId}
+            kind="tasks"
+            currentPath={relPath}
+            onCreated={onOpenFile}
+          />
         </div>
         <Button
           variant="outline"

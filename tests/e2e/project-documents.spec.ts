@@ -49,6 +49,7 @@ test.beforeEach(async () => {
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: repoDir,
@@ -80,6 +81,8 @@ test("selects nested task and main Markdown files through the real app", async (
   const overview = window.getByTestId("file-tree-file").filter({ hasText: "Overview.md" })
   await overview.click({ button: "right" })
   await window.getByTestId("file-tree-set-main").click()
+  await window.getByTestId("right-sidebar-pin").click()
+  await window.getByTestId("pin-menu-tab-research").click()
   await window.getByTestId("panel-tab-research").click()
   await expect(window.getByTestId("panel-research")).toContainText("Selected overview")
 
@@ -93,6 +96,8 @@ test("selects nested task and main Markdown files through the real app", async (
   await window.reload()
   await expect(window.getByTestId("project-view")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("project-item").click()
+  await window.getByTestId("right-sidebar-pin").click()
+  await window.getByTestId("pin-menu-tab-research").click()
   await window.getByTestId("panel-tab-research").click()
   await expect(window.getByTestId("panel-research")).toContainText("Selected overview")
   await window.getByTestId("panel-tab-todos").click()
@@ -113,6 +118,16 @@ test("creates an empty TODO.md when the project template has no task file", asyn
   // The panel text above shows before the server has written the file.
   await expect.poll(() => existsSync(join(repoDir, "TODO.md"))).toBe(true)
   expect(await readFile(join(repoDir, "TODO.md"), "utf8")).toBe("")
+  await expect(
+    window
+      .getByTestId("project-markdown-choice-tasks")
+      .getByRole("button", { name: "Create TODO.md" }),
+  ).toHaveCount(0)
+  await expect(window.getByTestId("central-tab").filter({ hasText: "TODO.md" })).toHaveAttribute(
+    "data-active",
+    "true",
+  )
+  await expect(window.getByTestId("editor-buffer")).toBeVisible()
 })
 
 test("copies the configured task template bytes when creating TODO.md", async () => {
@@ -132,4 +147,55 @@ test("copies the configured task template bytes when creating TODO.md", async ()
   await expect.poll(() => existsSync(taskPath)).toBe(true)
   expect(await readFile(taskPath)).toEqual(template)
   await expect(window.getByTestId("panel-todos")).toContainText("Measure café signal")
+})
+
+for (const filename of ["todo.md", "todos.md", "TODO.md", "TODOs.md", "ToDoS.Md"]) {
+  test(`detects ${filename} and hides Create TODO.md`, async () => {
+    const window = await app.firstWindow()
+    await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+    await writeFile(join(repoDir, filename), "# Tasks\n- [ ] Existing task\n")
+    await window.getByTestId("project-item").click()
+    await window.getByTestId("panel-tab-todos").click()
+
+    const taskChoice = window.getByTestId("project-markdown-choice-tasks")
+    await expect(taskChoice).toContainText(filename)
+    await expect(window.getByTestId("panel-todos")).toContainText("Existing task")
+    await expect(taskChoice.getByRole("button", { name: "Create TODO.md" })).toHaveCount(0)
+  })
+}
+
+test("offers research creation and opens its template settings when missing", async () => {
+  await rm(join(repoDir, "RESEARCH.md"))
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.getByTestId("project-item").click()
+  await expect(window.getByTestId("panel-tab-research")).toHaveCount(0)
+  await expect(window.getByTestId("panel-tab-summary")).toHaveAttribute("aria-selected", "true")
+  await expect(window.getByTestId("create-main-document-RESEARCH.md")).toBeVisible()
+  await window.getByTestId("right-sidebar-pin").click()
+  await expect(window.getByTestId("pin-menu-tab-research")).toHaveCount(0)
+  await window.getByTestId("right-sidebar-pin").click()
+  await window.getByTestId("configure-main-template-RESEARCH.md").click()
+  await expect(window.getByTestId("settings-section-project-template")).toBeVisible()
+  await expect(window.getByTestId("template-active")).toContainText("RESEARCH.md")
+  await window.getByTestId("template-editor").locator(".cm-content").fill("# Research template")
+  await window.getByTestId("template-save").click()
+  await expect(window.getByTestId("template-file-RESEARCH.md")).toBeVisible()
+  await window.getByTestId("settings-back").click()
+  await window.getByTestId("create-main-document-RESEARCH.md").click()
+  await expect.poll(() => existsSync(join(repoDir, "RESEARCH.md"))).toBe(true)
+  expect(await readFile(join(repoDir, "RESEARCH.md"), "utf8")).toBe("# Research template")
+})
+
+test("discovers a mixed-case PROJECT.md before README.md", async () => {
+  await rm(join(repoDir, "RESEARCH.md"))
+  await writeFile(join(repoDir, "PrOjEcT.mD"), "# Existing project\n")
+  await writeFile(join(repoDir, "README.md"), "# Existing readme\n")
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.getByTestId("project-item").click()
+  await window.getByTestId("right-sidebar-pin").click()
+  await window.getByTestId("pin-menu-tab-research").click()
+  await window.getByTestId("panel-tab-research").click()
+  await expect(window.getByTestId("panel-research")).toContainText("Existing project")
 })

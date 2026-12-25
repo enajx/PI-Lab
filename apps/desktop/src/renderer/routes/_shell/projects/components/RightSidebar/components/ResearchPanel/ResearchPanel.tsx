@@ -4,27 +4,29 @@ import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/la
 import { useTRPC } from "../../../../../../../trpc/react"
 import { DocPanel } from "../DocPanel"
 
-/** Render the project's selected main Markdown file in the research panel. */
-export function ResearchPanel({
-  projectId,
-  workspaceId,
-}: {
-  projectId: string
-  workspaceId: string
-}) {
+/** Observe the main Markdown path, including files created outside the app. */
+export function useMainDocument(workspaceId: string) {
+  const trpc = useTRPC()
+  return useQuery(
+    trpc.projects.getMainDocument.queryOptions({ workspaceId }, { refetchInterval: 5_000 }),
+  )
+}
+
+/** Render the main Markdown file in the current workspace. */
+export function ResearchPanel({ workspaceId }: { workspaceId: string }) {
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
-  const trpc = useTRPC()
-  const project = useQuery(trpc.projects.get.queryOptions({ id: projectId }))
-  if (project.isPending)
+  const document = useMainDocument(workspaceId)
+  if (document.isPending)
     return <p className="px-4 py-3 text-muted-foreground text-sm">{t("Loading main readme…")}</p>
-  if (project.isError)
+  if (document.isError)
     return (
       <p role="alert" className="px-4 py-3 text-destructive text-sm">
-        {translateKnownError(language, project.error.message)}
+        {translateKnownError(language, document.error.message)}
       </p>
     )
-  const relPath = project.data.mainRelPath ?? "RESEARCH.md"
+  const relPath = document.data
+  if (!relPath) return null
   return (
     <DocPanel
       workspaceId={workspaceId}

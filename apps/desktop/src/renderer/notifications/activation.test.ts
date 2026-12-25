@@ -61,6 +61,14 @@ describe("notification activation contracts", () => {
       }),
     ).toMatchObject({ notificationKind: "terminal", notificationSessionId: "terminal-1" })
     expect(
+      projectNotificationSearchSchema.parse({
+        notificationId: "agents-panel-click",
+        notificationKind: "agent",
+        notificationSessionId: "session-2",
+        notificationAgentId: "codex",
+      }),
+    ).toMatchObject({ notificationSessionId: "session-2", notificationAgentId: "codex" })
+    expect(
       workflowNotificationSearchSchema.parse({
         notificationId: "notification-2",
         notificationWorkflowId: "workflow-1",
