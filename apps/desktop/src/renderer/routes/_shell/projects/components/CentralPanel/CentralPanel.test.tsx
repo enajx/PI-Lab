@@ -213,6 +213,7 @@ afterEach(() => {
 
 function baseHandlers(treeName = "main.py", overrides: FakeHandlers = {}): FakeHandlers {
   return {
+    "files.createFile": (input) => input,
     "files.tree": () => [{ name: treeName, relPath: treeName, kind: "file" as const }],
     "files.read": () => ({
       status: diskStat.exists ? "text" : "missing",
@@ -568,7 +569,9 @@ describe("CentralPanel — panel", () => {
 
     fireEvent.click(screen.getByTestId("central-add-menu"))
     fireEvent.click(screen.getByTestId("central-add-document"))
-    expect((await screen.findByTestId("buffer-path")).textContent).toBe("untitled.md")
+    fireEvent.change(screen.getByLabelText("File name"), { target: { value: "article.md" } })
+    fireEvent.click(screen.getByRole("button", { name: "Create and open" }))
+    expect((await screen.findByTestId("buffer-path")).textContent).toBe("article.md")
     expect(screen.getByTestId("central-new-terminal")).toBeTruthy()
     expect(screen.getByTestId("central-new-markdown")).toBeTruthy()
     expect(screen.getByTestId("central-settings-divider")).toBeTruthy()
@@ -2744,4 +2747,25 @@ test("explicit agent mode switch closes an unclaimed replacement if the pane clo
   finish({ sessionId: "structured:replacement" })
   await waitFor(() => expect(killed).toContain("structured:replacement"))
   expect(screen.queryByTestId("central-session")).toBeNull()
+})
+
+test("a file tab refuses to rename unsaved changes and reopens a saved file under its new name", async () => {
+  const rename = vi.fn(() => ({ relPath: "next.py" }))
+  renderPanel(baseHandlers("main.py", { "files.rename": rename }))
+  await openFile()
+  const label = () => within(screen.getByTestId("central-tab-select")).getByText("main.py")
+  fireEvent.click(screen.getByTestId("buffer-type"))
+  fireEvent.click(label())
+  expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toContain(
+    "Save your changes",
+  )
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(rename).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByTestId("buffer-save"))
+  await waitFor(() => expect(screen.queryByTestId("central-tab-dirty")).toBeNull())
+  fireEvent.click(label())
+  fireEvent.change(screen.getByLabelText("File name"), { target: { value: "next.py" } })
+  fireEvent.click(screen.getByRole("button", { name: "Rename" }))
+  await waitFor(() => expect(screen.getByTestId("buffer-path").textContent).toBe("next.py"))
+  expect(rename).toHaveBeenCalledTimes(1)
 })

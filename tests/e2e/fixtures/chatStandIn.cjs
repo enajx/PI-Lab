@@ -395,6 +395,10 @@ function submit(text) {
     mode = "permission"
     cursor = 0
     draw()
+  } else if (text === "ask me") {
+    assistantText("Is the plot ready?")
+    say("Is the plot ready?")
+    turnEnd()
   } else if (text === "make a plan") {
     if (format === "claude") {
       const plan = "1. Read the data\n2. Plot the results"

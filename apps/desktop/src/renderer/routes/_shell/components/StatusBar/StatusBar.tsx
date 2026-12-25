@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { Bot, Coffee, FolderGit2, GitBranch, Server } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
+import { needsAgentInput } from "../../../../../shared/agentStatus"
 import { nextCaffeineMode, useCaffeine } from "../../../../caffeine"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { LatexBuildStatus } from "../../../../Editor/components/LatexBuildStatus/LatexBuildStatus"
@@ -83,7 +84,7 @@ export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
   const projectId = useViewProject()
   const sessions = useAgentStatus()
   const running = sessions.data ?? []
-  const waiting = running.filter((session) => session.state === "waiting").length
+  const waiting = running.filter(needsAgentInput).length
   const openAttention = () => void navigate({ to: "/attention" })
   // Read the project and branch from the machine selected by the route.
   const params = useParams({ strict: false }) as { machineId?: string }
