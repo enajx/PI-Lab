@@ -1720,6 +1720,7 @@ export function LibrarySection() {
       queryKey: trpc.science.library.listCollections.queryKey(),
     })
     void queryClient.invalidateQueries({ queryKey: trpc.science.library.listItems.queryKey() })
+    void queryClient.invalidateQueries({ queryKey: trpc.science.library.getCollection.queryKey() })
   }
   const connect = useMutation(
     trpc.science.library.connect.mutationOptions({ onSuccess: () => invalidate() }),
