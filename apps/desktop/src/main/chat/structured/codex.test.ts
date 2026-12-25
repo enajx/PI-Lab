@@ -29,9 +29,13 @@ else if(method==="account/rateLimits/read")reply({rateLimits:{secondary:{usedPer
 else if(method==="thread/resume"){assert.equal(p.threadId,"t");reply({thread:{id:"t"},model:"model",modelProvider:"openai"})}
 else if(method==="model/list")reply({data:[{model:"model",displayName:"Model"}]})
 else if(method==="thread/goal/get")reply({goal:null})
-else if(method==="thread/settings/update"){assert.equal(p.sandboxPolicy.type,"readOnly");configured=true;reply({})}
+else if(method==="thread/settings/update"){assert.equal(p.approvalPolicy,"on-request")
+assert.equal(p.approvalsReviewer,configured?"auto_review":"user")
+assert.equal(p.sandboxPolicy.type,configured?"workspaceWrite":"readOnly")
+configured=true;reply({})}
 else if(method==="thread/goal/set"){assert(configured);assert.equal(p.origin,"user");reply({goal:{...p,tokensUsed:0,timeUsedSeconds:0,status:"active"}})}
 else if(method==="turn/start"){
+assert.equal(p.approvalsReviewer,"auto_review")
 const turn={id:p.collaborationMode.mode==="plan"?"a":"b"}
 reply({turn});setTimeout(()=>{running=true;event("turn/started",{turn})},turn.id==="a"?0:40)
 if(turn.id==="a"){
@@ -66,6 +70,7 @@ else throw Error(method)
     (e) => events.push(e),
   )
   onTestFinished(() => adapter.close())
+  await adapter.configure({ permission: "approve-for-me" })
   await adapter.goal?.({ action: "set", objective: "demo" })
   expect(events).toContainEqual(
     expect.objectContaining({ type: "goal", goal: expect.objectContaining({ objective: "demo" }) }),
