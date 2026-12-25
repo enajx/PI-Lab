@@ -68,6 +68,13 @@ exec '${process.execPath}' '${join(here, "fixtures/chatStandIn.cjs")}' claude "$
     await page.getByTestId("nav-settings").click()
     await page.getByTestId("settings-nav-sections").click()
     await page.getByTestId("settings-show-lab-section").click({ timeout: 5000 })
+    // This flow covers switching views on a running terminal, an opt-in experiment.
+    await page.getByTestId("settings-nav-experimental").click()
+    await expect(page.getByTestId("settings-terminal-chat")).toHaveAttribute(
+      "aria-checked",
+      "false",
+    )
+    await page.getByTestId("settings-terminal-chat").click()
     await page.getByTestId("settings-back").click()
     await lab.click()
     const panel = page.getByTestId("science-lab").locator("aside")
