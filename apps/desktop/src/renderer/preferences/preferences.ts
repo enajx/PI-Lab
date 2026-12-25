@@ -758,6 +758,12 @@ export const readEmojiTagPalette = (): string[] =>
 export const useEmojiTagPalette = (): [string[], (next: string[]) => void] =>
   useOrderPref(EMOJI_TAG_PALETTE_KEY, DEFAULT_EMOJI_TAG_PALETTE)
 
+/** Both previews are independent of direct Terminal and Chat launches. */
+export const useTerminalChat = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.terminalChat", false)
+export const useSwitchChat = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.switchChat", false)
+
 // --- Experimental: gate v2 surfaces (integrations / teams) --------------------
 const EXPERIMENTAL_V2_KEY = "pi-lab.experimentalV2"
 export const readExperimentalV2 = (): boolean => readBoolean(EXPERIMENTAL_V2_KEY, false)
