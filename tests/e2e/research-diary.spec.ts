@@ -180,13 +180,12 @@ test("Analysis shows the diary below Sessions in one collapsible right panel", a
   await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
 
   const topBar = window.getByTestId("science-analysis").locator("header").first()
-  const add = topBar.getByTestId("analysis-shortcuts-add")
+  await expect(topBar.getByTestId("analysis-shortcuts-add")).toHaveCount(0)
   const picker = topBar.getByTestId("analysis-project-select")
   const analyze = topBar.getByTestId("analysis-analyze-experiments")
-  const x = async (locator: typeof add) => (await locator.boundingBox())?.x ?? -1
+  const x = async (locator: typeof picker) => (await locator.boundingBox())?.x ?? -1
   await expect(analyze).toBeVisible()
-  // The "+" sits left of the project picker, and the buttons show only their icon.
-  expect(await x(add)).toBeLessThan(await x(picker))
+  // The project picker stays before the Analysis actions.
   expect(await x(picker)).toBeLessThan(await x(analyze))
   for (const testId of [
     "analysis-analyze-experiments",

@@ -13,6 +13,7 @@ import {
   useQuickEditorRunPython,
   writeEditorVimChoice,
 } from "../preferences/preferences"
+import { titleBarHeaderClass } from "../routes/_shell/titleBar"
 import { registerCloseTabHandler } from "../shortcuts/closeTab"
 import { QuickEditorStatusBar } from "./QuickEditorStatusBar"
 import {
@@ -695,7 +696,7 @@ export function QuickEditor({
     >
       <header
         className={`flex min-h-12 shrink-0 items-center gap-3 border-b ${
-          fullApp ? (sidebarCollapsed ? "app-drag pl-20 pr-6" : "px-6") : "app-drag pl-24 pr-4"
+          fullApp ? titleBarHeaderClass(Boolean(sidebarCollapsed)) : "app-drag pl-24 pr-4"
         }`}
       >
         {fullApp ? (

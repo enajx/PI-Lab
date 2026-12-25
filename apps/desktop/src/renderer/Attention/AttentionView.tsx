@@ -31,12 +31,18 @@ import {
   type AttentionGrouping,
   useAttentionGrouping,
   useAttentionProjects,
+  useSidebarCollapsed,
 } from "../preferences/preferences"
 import {
   FilterSelect,
   PriorityFlag,
   shortAge,
 } from "../routes/_shell/science/components/ScienceTasks/TaskFields"
+import {
+  TitleBarSystemControls,
+  titleBarControlClass,
+  titleBarHeaderClass,
+} from "../routes/_shell/titleBar"
 import { desktopIpc } from "../trpc/client"
 import { useTRPC } from "../trpc/react"
 import {
@@ -147,6 +153,7 @@ export function AttentionView({ decisions }: { decisions: boolean }) {
   const t = useTranslate()
   const trpc = useTRPC()
   const navigate = useNavigate()
+  const [collapsed] = useSidebarCollapsed()
   const { items, sources, triage, approveSignal } = useAttentionItems()
   const settings = useQuery(trpc.settings.get.queryOptions())
   const format = settings.data?.editor.taskPriorityFormat ?? DEFAULT_TASK_PRIORITY_FORMAT
@@ -279,10 +286,15 @@ export function AttentionView({ decisions }: { decisions: boolean }) {
       data-testid="attention-view"
       className="flex h-full min-h-0 flex-col"
     >
-      <header className="flex items-center gap-2 border-border border-b px-4 py-3">
+      <header
+        className={cn(
+          "flex shrink-0 items-center gap-2 border-border border-b py-3",
+          titleBarHeaderClass(collapsed),
+        )}
+      >
         <Inbox aria-hidden className="size-4 text-muted-foreground" />
         <h1 className="font-semibold text-sm">{t("Action needed")}</h1>
-        <div className="ml-4 flex rounded-md border border-border p-0.5 text-xs">
+        <div className="app-no-drag ml-4 flex rounded-md border border-border p-0.5 text-xs">
           <ViewTab
             active={!decisions && !triaged}
             onClick={() => showList(false)}
@@ -300,17 +312,9 @@ export function AttentionView({ decisions }: { decisions: boolean }) {
             {t("Decisions")}
           </span>
         )}
-        <Button
-          variant={signalsOpen ? "secondary" : "ghost"}
-          size="sm"
-          className="ml-auto"
-          data-testid="attention-signals-toggle"
-          aria-pressed={signalsOpen}
-          title={t("Your own scripts that add items")}
-          onClick={() => setSignalsOpen(!signalsOpen)}
-        >
-          <Radar className="size-3.5" /> {t("Signals")}
-        </Button>
+        <div className={cn("ms-auto", titleBarControlClass(collapsed))}>
+          <TitleBarSystemControls />
+        </div>
       </header>
       {signalsOpen ? <SignalsPanel /> : null}
       <div className="flex flex-wrap items-center gap-2 border-border border-b px-4 py-2">
@@ -348,6 +352,17 @@ export function AttentionView({ decisions }: { decisions: boolean }) {
           <option value="kind">{t("Group by kind")}</option>
           <option value="none">{t("No grouping")}</option>
         </select>
+        <Button
+          variant={signalsOpen ? "secondary" : "ghost"}
+          size="sm"
+          className="ms-auto"
+          data-testid="attention-signals-toggle"
+          aria-pressed={signalsOpen}
+          title={t("Your own scripts that add items")}
+          onClick={() => setSignalsOpen(!signalsOpen)}
+        >
+          <Radar className="size-3.5" /> {t("Signals")}
+        </Button>
       </div>
       {offline.map((source) => (
         <p

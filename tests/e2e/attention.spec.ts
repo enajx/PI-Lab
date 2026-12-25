@@ -77,6 +77,11 @@ test("Action needed lists every project's items; filter, group, dismiss, snooze 
   await expect(window.getByTestId("sidebar-feature-help-label")).toHaveText("Action needed")
   await nav.click()
   await expect(window.getByTestId("attention-view")).toBeVisible()
+  const attentionHeader = window.getByTestId("attention-view").locator(":scope > header").first()
+  const filterRow = window.getByTestId("attention-search").locator("xpath=..").locator("xpath=..")
+  await expect(attentionHeader).toHaveClass(/app-drag/)
+  await expect(attentionHeader.getByTestId("attention-signals-toggle")).toHaveCount(0)
+  await expect(filterRow.getByTestId("attention-signals-toggle")).toBeVisible()
 
   const items = window.getByTestId("attention-item")
   const item = (title: string) => items.filter({ hasText: title })

@@ -231,7 +231,7 @@ Report fixture.
   await expect(page.getByTestId("status-bar-latex-log")).toHaveCount(0)
 })
 
-test("the project stage dots are centered between the title and the first top bar button, and sit after the title when the window is narrow", async () => {
+test("the project stage dots are centered between the title and the first project action, and sit after the title when the window is narrow", async () => {
   const page = await app.firstWindow()
   await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   const setWidth = (width: number) =>
@@ -243,7 +243,7 @@ test("the project stage dots are centered between the title and the first top ba
   await openProject(page)
   const dots = page.getByTestId("project-view-stage")
   const title = page.getByTestId("project-view-title")
-  const firstButton = page.getByTestId("project-view-shortcuts-add")
+  const firstButton = page.getByTestId("project-view-auto-research")
   await expect(dots).toBeVisible()
   const [titleBox, dotsBox, buttonBox] = await Promise.all([
     title.boundingBox(),
