@@ -1,5 +1,6 @@
 import { fireEvent, render, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, test, vi } from "vitest"
+import { WindowNoticeArea } from "../notifications/WindowNotice"
 import type { PiLabTrpcClient } from "../trpc/client"
 import { Terminal } from "./Terminal"
 
@@ -165,7 +166,7 @@ describe("Terminal macOS custom key integration", () => {
     )
   })
 
-  test("shows failed input in the banner, never in xterm, until a write succeeds", async () => {
+  test("shows failed input again after dismissal and clears it after a successful write", async () => {
     vi.stubGlobal("ResizeObserver", ResizeObserverMock)
     const write = vi.fn().mockRejectedValue(new Error("daemon offline"))
     const client = {
@@ -176,7 +177,11 @@ describe("Terminal macOS custom key integration", () => {
       },
     } as unknown as PiLabTrpcClient
     const view = render(
-      <Terminal client={client} inputKind="terminal" sessionId="input-failure" visible />,
+      <WindowNoticeArea>
+        <div data-testid="terminal-pane">
+          <Terminal client={client} inputKind="terminal" sessionId="input-failure" visible />
+        </div>
+      </WindowNoticeArea>,
     )
     await waitFor(() => expect(xtermHarness.dataHandler).not.toBeNull())
     xtermHarness.dataHandler?.("a")
@@ -187,6 +192,11 @@ describe("Terminal macOS custom key integration", () => {
       ),
     )
     expect(view.getAllByText(/daemon offline/)).toHaveLength(1)
+    expect(view.getByTestId("terminal-pane").textContent).not.toContain("daemon offline")
+    fireEvent.click(view.getByRole("button", { name: "Dismiss" }))
+    expect(view.queryByTestId("terminal-notice")).toBeNull()
+    xtermHarness.dataHandler?.("b")
+    await waitFor(() => expect(view.getAllByText(/daemon offline/)).toHaveLength(1))
     write.mockResolvedValueOnce({ ok: true })
     xtermHarness.dataHandler?.("c")
     await waitFor(() => expect(view.queryByTestId("terminal-notice")).toBeNull())
@@ -195,7 +205,7 @@ describe("Terminal macOS custom key integration", () => {
     expect(xtermHarness.writes.join("")).not.toContain("daemon offline")
   })
 
-  test("shows a subscription failure in the banner, not in xterm", async () => {
+  test("shows a subscription failure in a notice outside xterm", async () => {
     vi.stubGlobal("ResizeObserver", ResizeObserverMock)
     const errorHandler = {
       current: null as ((error: { message: string; data: unknown }) => void) | null,

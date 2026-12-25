@@ -4,6 +4,7 @@ import { ChatBuilder } from "../../main/chat/build"
 import type { Event } from "../../main/chat/structured/protocol"
 import type { ChatItem } from "../../shared/clientApi"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import type { PiLabTrpcClient } from "../trpc/client"
 import { useTRPC } from "../trpc/react"
 import type { RouterInputs } from "../trpc/types"
@@ -143,6 +144,7 @@ export function StructuredView({
     />
   ))
   const uncertain = view?.uncertain
+  const problem = error || view?.error
   return (
     <div data-testid="chat-view" className="flex min-h-0 flex-1 flex-col bg-background">
       <div
@@ -214,10 +216,13 @@ export function StructuredView({
           </span>
         )}
       </div>
-      {(error || view?.error) && (
-        <p className="px-4 py-1 text-destructive text-xs" role="alert">
-          {error || view?.error}
-        </p>
+      {visible && problem && (
+        <WindowNotice
+          role="alert"
+          testId="structured-session-error"
+          persistent={!view}
+          message={problem}
+        />
       )}
       {uncertain && (
         <div className="px-4 py-1 text-sm">
@@ -225,11 +230,12 @@ export function StructuredView({
           <button
             type="button"
             className="ml-2 rounded border border-border px-2 py-1 text-xs"
-            onClick={() =>
+            onClick={() => {
+              setError(null)
               void send({ type: "acknowledge", id: uncertain }).catch((cause) =>
                 setError(String(cause)),
               )
-            }
+            }}
           >
             {t("Continue without resending")}
           </button>

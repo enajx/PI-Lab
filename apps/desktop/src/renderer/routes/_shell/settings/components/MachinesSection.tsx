@@ -108,7 +108,7 @@ function MultiMachineField({ on, locked }: { on: boolean; locked: boolean }) {
     <>
       <ToggleField
         testId="settings-multi-machine"
-        label="Multi-machine"
+        label="Support remote machines"
         description={
           locked
             ? "On while a machine is added. Remove all machines to turn it off."

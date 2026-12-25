@@ -273,6 +273,29 @@ async function openBenchmarkTodo(window: Window, mode: TodoViewMode) {
   }
 }
 
+test("hovering a task title or padding highlights the whole card", async () => {
+  const window = await app.firstWindow()
+  await openTasks(window)
+  const card = window.getByTestId("task-card").filter({ hasText: "Parse human Markdown" })
+  const title = card.getByRole("button", { name: "Parse human Markdown" })
+  const background = (element: typeof card) =>
+    element.evaluate(async (node) => {
+      await Promise.all(node.getAnimations().map((animation) => animation.finished))
+      return getComputedStyle(node).backgroundImage
+    })
+  const idle = await background(card)
+  const idleTitle = await background(title)
+  await title.hover()
+  const highlight = await background(card)
+  expect(highlight).not.toBe(idle)
+  expect(await background(title)).toBe(idleTitle)
+  await card.hover({ position: { x: 6, y: 6 } })
+  expect(await background(card)).toBe(highlight)
+  const frame = window.getByTestId(/^task-card-frame-/).filter({ has: card })
+  await frame.getByRole("button", { name: "Agent", exact: true }).hover()
+  expect(await background(card)).toBe(highlight)
+})
+
 test("Tasks starts on Summary and can pin a project file", async () => {
   const window = await app.firstWindow()
   await openTasks(window)

@@ -134,13 +134,32 @@ test("the Initialize Git notice uses the theme accent", async () => {
   await window.getByTestId("project-item").click()
   const notice = window.getByTestId("non-git-project-notice")
   await expect(notice).toBeVisible()
-  const colors = await notice.evaluate((element) => {
-    const probe = document.createElement("span")
-    probe.style.backgroundColor = "color-mix(in oklab, var(--accent-brand) 8%, transparent)"
-    element.append(probe)
-    const expected = getComputedStyle(probe).backgroundColor
-    probe.remove()
-    return { actual: getComputedStyle(element).backgroundColor, expected }
-  })
+  await expect(
+    window.getByTestId("project-view").getByTestId("non-git-project-notice"),
+  ).toHaveCount(0)
+  const colors = await notice
+    .getByRole("button", { name: "Initialize Git" })
+    .evaluate((element) => {
+      const box = element.closest('[role="status"]')?.getBoundingClientRect()
+      if (!box) throw new Error("Git prompt should appear in a status notification")
+      const lowerRight = innerWidth - box.right <= 32 && innerHeight - box.bottom <= 48
+      const probe = document.createElement("span")
+      probe.style.backgroundColor = "color-mix(in oklab, var(--accent-brand) 8%, transparent)"
+      element.append(probe)
+      const expected = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return { actual: getComputedStyle(element).backgroundColor, expected, lowerRight }
+    })
+  expect(colors.lowerRight).toBe(true)
   expect(colors.actual).toBe(colors.expected)
+  await notice.getByRole("button", { name: "Initialize Git" }).click()
+  await expect
+    .poll(() =>
+      access(join(folderDir, ".git")).then(
+        () => true,
+        () => false,
+      ),
+    )
+    .toBe(true)
+  await expect(notice).toBeHidden()
 })
