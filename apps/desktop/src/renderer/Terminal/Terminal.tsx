@@ -1,10 +1,11 @@
 import { FitAddon } from "@xterm/addon-fit"
 import { type ITheme, Terminal as XTerm } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
-import { type CSSProperties, useEffect, useRef, useState } from "react"
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react"
 import { registerDictationTarget } from "../dictation/targets"
 import { useTranslate } from "../i18n/language"
 import { useMachineScope } from "../machines/machines"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { readComposeChoice, useLocalEcho, writeComposeChoice } from "../preferences/preferences"
 import { createPiLabTrpcClient, type PiLabTrpcClient } from "../trpc/client"
 import { connectionStatus } from "../trpc/connectionStatus"
@@ -112,13 +113,13 @@ interface TerminalProps {
 }
 
 /**
- * Notices about the pane, shown in a banner above xterm. They are never written
+ * Terminal errors appear as window notices. They are never written
  * into xterm: its screen must hold only the daemon's bytes, or resume and
  * snapshots would differ from the daemon's emulator.
  */
 type NoticeKind = "write" | "resize" | "drop" | "exit" | "connection" | "start" | "input"
 
-/** One banner line: fixed English wording (translated when shown) and an optional detail. */
+/** One notice: fixed English wording (translated when shown) and an optional detail. */
 interface Notice {
   text: string
   detail: string | null
@@ -156,6 +157,15 @@ export function Terminal({
     engineRef.current?.setMode(localEcho)
   }, [localEcho])
   const [notices, setNotices] = useState<Partial<Record<NoticeKind, Notice>>>({})
+  const [finished, setFinished] = useState(false)
+  const clearNotice = useCallback((kind: NoticeKind): void => {
+    setNotices((current) => {
+      if (current[kind] === undefined) return current
+      const next = { ...current }
+      delete next[kind]
+      return next
+    })
+  }, [])
   const [copiedCharacters, setCopiedCharacters] = useState<number | null>(null)
   /** Only ordinary shells have a Compose line. Agent CLIs provide their own input. */
   const [composeSession, setComposeSession] = useState<string | null>(null)
@@ -175,7 +185,7 @@ export function Terminal({
     }
   }, [shown])
 
-  // Effect deps are intentionally empty: a terminal pane binds to one session for
+  // Effect deps stay stable: a terminal pane binds to one session for
   // its lifetime. Options are captured in a ref so changing a prop never
   // re-spawns/re-attaches (and never tears down a live agent session) mid-flight.
   // A terminal of a remote machine's project uses that machine's client and sockets.
@@ -270,15 +280,6 @@ export function Terminal({
     const showNotice = (kind: NoticeKind, text: string, detail: string | null): void => {
       if (cancelled) return
       setNotices((current) => ({ ...current, [kind]: { text, detail } }))
-    }
-    const clearNotice = (kind: NoticeKind): void => {
-      if (cancelled) return
-      setNotices((current) => {
-        if (current[kind] === undefined) return current
-        const next = { ...current }
-        delete next[kind]
-        return next
-      })
     }
     let selectionStarted = false
     let copyNoticeTimer: number | undefined
@@ -484,7 +485,8 @@ export function Terminal({
           redraw()
         },
         onExit: (exitCode) => {
-          showNotice("exit", "Session exited", `code ${exitCode ?? "?"}`)
+          if (exitCode === 0) setFinished(true)
+          else showNotice("exit", "Session exited", `code ${exitCode ?? "?"}`)
           optionsRef.current.onExit?.(exitCode)
         },
         onError: (message) => {
@@ -603,39 +605,38 @@ export function Terminal({
       xterm.dispose()
       xtermRef.current = null
     }
-  }, [])
+  }, [clearNotice])
 
   const shownNotices = Object.entries(notices) as [NoticeKind, Notice][]
   return (
     <div style={{ ...paneStyle, display: "flex", flexDirection: "column" }}>
-      {shownNotices.length > 0 ? (
+      {visible &&
+        shownNotices.map(([kind, notice]) => (
+          <WindowNotice
+            key={kind}
+            role="alert"
+            testId="terminal-notice"
+            message={
+              notice.detail === null ? t(notice.text) : `${t(notice.text)}: ${notice.detail}`
+            }
+            onDismiss={() => clearNotice(kind)}
+          />
+        ))}
+      {finished && (
         <div
-          role="alert"
-          data-testid="terminal-notice"
-          className="flex shrink-0 flex-col gap-1 border-b px-3 py-1.5 text-xs"
+          role="status"
+          className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs"
         >
-          {shownNotices.map(([kind, notice]) => (
-            <div key={kind} className="flex items-center gap-2">
-              <span className="flex-1">
-                {notice.detail === null ? t(notice.text) : `${t(notice.text)}: ${notice.detail}`}
-              </span>
-              <button
-                type="button"
-                className="text-muted-foreground hover:text-foreground"
-                onClick={() =>
-                  setNotices((current) => {
-                    const next = { ...current }
-                    delete next[kind]
-                    return next
-                  })
-                }
-              >
-                {t("Dismiss")}
-              </button>
-            </div>
-          ))}
+          <span className="flex-1">{`${t("Session exited")}: code 0`}</span>
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={() => setFinished(false)}
+          >
+            {t("Dismiss")}
+          </button>
         </div>
-      ) : null}
+      )}
       <div style={{ ...paneStyle, flex: 1, position: "relative" }}>
         <div
           ref={containerRef}

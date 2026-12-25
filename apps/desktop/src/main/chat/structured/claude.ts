@@ -16,9 +16,10 @@ const modes = [
   { id: "plan", label: "Plan" },
 ]
 const allPermissions = [
-  { id: "default", label: "Ask" },
+  { id: "auto", label: "Auto" },
+  { id: "default", label: "Manual" },
   { id: "acceptEdits", label: "Accept edits" },
-  { id: "bypassPermissions", label: "Full access" },
+  { id: "bypassPermissions", label: "Bypass permissions" },
 ]
 
 /** Claude treats plan mode as a permission mode. Keep the user's choice for when planning ends. */

@@ -11,6 +11,7 @@ import type {
   Question,
 } from "../../main/chat/structured/protocol"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { Markdown } from "../routes/_shell/projects/components/RightSidebar/components/Markdown"
 import { ChatDraft } from "./ChatDraft"
 
@@ -35,9 +36,7 @@ function useRequest() {
     busy,
     run,
     error: error ? (
-      <p role="alert" className="text-destructive text-xs">
-        {error}
-      </p>
+      <WindowNotice role="alert" testId="structured-request-error" message={error} />
     ) : null,
   }
 }

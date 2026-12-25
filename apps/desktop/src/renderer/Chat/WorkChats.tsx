@@ -3,6 +3,7 @@ import { MessageSquare, Pencil, Unlink } from "lucide-react"
 import { useState } from "react"
 import type { PastSession } from "../../shared/clientApi"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useTRPC } from "../trpc/react"
 import { useServerCapability } from "../trpc/serverCapabilities"
 import { useOpenSavedChat } from "./ChatSearch"
@@ -69,11 +70,7 @@ export function TaskChats(input: { projectId: string; relPath: string; taskId: s
   )
   if (!supported || !open) return null
   if (chats.error)
-    return (
-      <p role="alert" className="text-destructive text-xs">
-        {chats.error.message}
-      </p>
-    )
+    return <WindowNotice role="alert" testId="task-chats-error" message={chats.error.message} />
   if (!chats.data?.length) return null
   return (
     <section className="mt-6 flex flex-col gap-2">
@@ -108,9 +105,11 @@ function ChatChoices({
   const others = choices.data?.filter((chat) => chat.chatId !== current.chatId)
   if (choices.error)
     return (
-      <p role="alert" className="text-destructive text-xs">
-        {choices.error.message}
-      </p>
+      <WindowNotice
+        role="alert"
+        testId="experiment-chat-choices-error"
+        message={choices.error.message}
+      />
     )
   return (
     <div className="flex max-h-52 flex-col overflow-auto rounded border border-border bg-background">
@@ -189,9 +188,11 @@ export function ExperimentChatRow({ link }: { link: ExperimentChat }) {
       )}
       {editing && <ChatChoices current={link.chat} pending={change.isPending} onChoose={update} />}
       {change.error && (
-        <p role="alert" className="text-destructive text-xs">
-          {change.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="experiment-chat-update-error"
+          message={change.error.message}
+        />
       )}
     </div>
   )

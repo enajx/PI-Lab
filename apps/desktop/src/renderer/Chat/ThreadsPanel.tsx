@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import { type LiveAgentStatus, needsAgentInput } from "../../shared/agentStatus"
 import { type Subagent, visibleSubagents } from "../../shared/subagents"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useAgentStatus } from "../routes/_shell/-ProjectActivity"
 import { useTRPC, useTRPCClient } from "../trpc/react"
 import { ChatView } from "./ChatView"
@@ -35,8 +36,10 @@ export function ThreadModel({
       data-testid="thread-model"
       className="shrink-0 border-border border-t px-3 py-1 text-muted-foreground text-xs wrap-anywhere"
     >
-      {t("Model")} ·{" "}
-      {model.data ?? child?.model ?? (model.error ? model.error.message : t("Not reported"))}
+      {t("Model")} · {model.data ?? child?.model ?? t("Not reported")}
+      {model.error && (
+        <WindowNotice role="alert" testId="thread-model-error" message={model.error.message} />
+      )}
     </div>
   )
 }
@@ -158,11 +161,7 @@ export function ThreadsPanel({
           </label>
         )}
       </div>
-      {error && (
-        <p role="alert" className="px-2 text-destructive text-xs">
-          {error.message}
-        </p>
-      )}
+      {error && <WindowNotice role="alert" testId="thread-list-error" message={error.message} />}
       {target ? (
         selected && (!target.childId || chosen) && (chosen || selected.sessionId !== sessionId) ? (
           <>

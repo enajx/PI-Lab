@@ -25,6 +25,7 @@ import {
   useMachines,
 } from "../machines/machines"
 import { projectRoute } from "../machines/projectRoute"
+import { WindowNotice } from "../notifications/WindowNotice"
 import type { PiLabTrpcClient } from "../trpc/client"
 import { useTRPCClient } from "../trpc/react"
 import { useServerCapability } from "../trpc/serverCapabilities"
@@ -184,13 +185,12 @@ function UnassignedChats({ servers }: { servers: SearchServer[] }) {
       {results.map(
         ({ error }, index) =>
           error && (
-            <p
+            <WindowNotice
               key={servers[index]?.machineId ?? "local"}
               role="alert"
-              className="py-2 text-destructive"
-            >
-              {servers[index]?.name} · {error.message}
-            </p>
+              testId="unassigned-chats-error"
+              message={`${servers[index]?.name} · ${error.message}`}
+            />
           ),
       )}
       {chats.map(({ chat, server }) => (
@@ -416,14 +416,12 @@ export function ChatSearch({
       ) : (
         <div ref={list} className="min-h-0 overflow-auto text-sm">
           {[...errors].map(([key, message]) => (
-            <p
+            <WindowNotice
               key={key ?? "local"}
               role="alert"
-              data-testid="chat-search-error"
-              className="py-2 text-destructive"
-            >
-              {message}
-            </p>
+              testId="chat-search-error"
+              message={message}
+            />
           ))}
           {hits.map(({ hit, server }, position) => (
             <button

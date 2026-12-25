@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import type { ChatItem, ChatPrompt, ChatView as ChatViewModel } from "../../shared/clientApi"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { Markdown } from "../routes/_shell/projects/components/RightSidebar/components/Markdown"
 import type { PiLabTrpcClient } from "../trpc/client"
 import { startOnce } from "../trpc/launch"
@@ -411,11 +412,7 @@ function ChatInput({
         <span data-testid="chat-state">{state ? t(STATE_LABELS[state]) : ""}</span>
         {sending ? <span>{t("Sending…")}</span> : null}
       </div>
-      {error ? (
-        <p data-testid="chat-error" className="text-destructive text-xs">
-          {error}
-        </p>
-      ) : null}
+      {error ? <WindowNotice role="alert" testId="chat-error" message={error} /> : null}
     </div>
   )
 }
