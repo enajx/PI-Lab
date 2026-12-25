@@ -101,6 +101,7 @@ function renderCardIn(
     "workflows.status": () => IDLE_STATUS,
     "sessions.projectAgents": () => [],
     "workflows.onOutput": () => ({ kind: "start", command: "agent" }),
+    "projects.artefactTiles": () => [],
     "projects.thumbnail": () => ({ dataUrl: thumbnail, tooLarge: false }),
     // An install that never changed the card buttons setting.
     "settings.get": () => ({ editor: {} }),
@@ -1035,15 +1036,33 @@ test("project hover shows the stored summary and timestamps only this project's 
   expect(screen.queryByRole("tooltip")).toBeNull()
 })
 
-test("Artefacts thumbnail keeps ASCII off by default and reports an empty project", async () => {
-  renderCard(project({ id: "empty", name: "Empty" }), {
-    "projects.artefactTiles": () => [],
-  })
+test("Artefacts thumbnail is disabled while checking and reports failed reads", async () => {
+  const read = vi.fn(() => Promise.reject(new Error("Read failed")))
+  renderCard(project({ id: "missing", name: "Missing" }), { "projects.artefactTiles": read })
   fireEvent.contextMenu(await screen.findByTestId("project-card"))
+  expect(read).not.toHaveBeenCalled()
   fireEvent.click(screen.getByTestId("project-card-menu-thumbnail"))
-  expect((screen.getByRole("checkbox", { name: "ASCII mode" }) as HTMLInputElement).checked).toBe(
-    false,
+  const button = screen.getByRole("button", { name: "Artefacts" }) as HTMLButtonElement
+  expect(button.disabled).toBe(true)
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "Could not read project artefacts",
   )
-  fireEvent.click(screen.getByRole("button", { name: "Artefacts" }))
-  expect((await screen.findByRole("alert")).textContent).toContain("No supported artefacts found")
+  expect(button.disabled).toBe(true)
+  expect((screen.getByRole("checkbox", { name: "ASCII mode" }) as HTMLInputElement).disabled).toBe(
+    true,
+  )
+})
+
+test("Set thumbnail is disabled for an offline project", async () => {
+  renderCardIn(
+    project({ id: "offline", name: "Offline" }),
+    {},
+    (card) => card,
+    OFFLINE_MACHINE,
+    null,
+  )
+  fireEvent.contextMenu(await screen.findByTestId("project-card"))
+  expect((screen.getByTestId("project-card-menu-thumbnail") as HTMLButtonElement).disabled).toBe(
+    true,
+  )
 })
