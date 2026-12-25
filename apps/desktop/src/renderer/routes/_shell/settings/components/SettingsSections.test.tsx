@@ -11,6 +11,7 @@ import {
   CaffeineSection,
   DashboardSection,
   EditorSection,
+  ExperimentalSection,
   GeneralSection,
   NotificationsSection,
   ProjectViewSection,
@@ -1510,6 +1511,29 @@ describe("Settings sections", () => {
     expect(window.localStorage.getItem("pi-lab.projectView.showSkillsPanel")).toBe("true")
   })
 
+  test("Plan project is off by default and its action is in Experimental", async () => {
+    renderSection(
+      <>
+        <ExperimentalSection />
+        <ProjectViewSection />
+      </>,
+      { "projects.list": () => [{ id: "p1", name: "Alpha", mainRelPath: null }] },
+    )
+    await screen.findAllByRole("option", { name: "Alpha" })
+    const toggle = screen.getByTestId("settings-experimental-plan-project")
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+    expect(screen.queryByRole("button", { name: "Plan this project" })).toBeNull()
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute("aria-checked")).toBe("true")
+    await screen.findAllByRole("option", { name: "Alpha" })
+    expect(
+      within(screen.getByTestId("settings-section-experimental")).getByRole("button", {
+        name: "Plan this project",
+      }),
+    ).toBeTruthy()
+    expect(window.localStorage.getItem("pi-lab.experimental.planProject")).toBe("true")
+  })
+
   test("Project view selects the main Markdown file for the chosen project", async () => {
     const selected: unknown[] = []
     renderSection(<ProjectViewSection />, {
@@ -1543,7 +1567,7 @@ describe("Settings sections", () => {
     expect(screen.queryByTestId("settings-project-type")).toBeNull()
   })
 
-  test("Sections shows four rows; Cluster/Analysis toggle, Experiments/Research Heartbeat not-yet-available", () => {
+  test("Sections enables live entries and disables unfinished entries", () => {
     renderSection(<SectionsSection />)
 
     // All four rows are present, defaulting to shown.
@@ -1564,6 +1588,15 @@ describe("Settings sections", () => {
     expect(window.localStorage.getItem("pi-lab.sections.showCluster")).toBe("false")
     fireEvent.click(analysis)
     expect(window.localStorage.getItem("pi-lab.sections.showAnalysis")).toBe("false")
+  })
+
+  test("Sections lets the user enable Notes in the sidebar", () => {
+    renderSection(<SectionsSection />)
+    const notes = screen.getByTestId("settings-show-notes-section")
+    expect(notes.getAttribute("aria-checked")).toBe("false")
+    fireEvent.click(notes)
+    expect(notes.getAttribute("aria-checked")).toBe("true")
+    expect(window.localStorage.getItem("pi-lab.sections.showNotes")).toBe("true")
   })
 
   test("Sections has an Editor toggle, off by default, that shows the Editor row", () => {
