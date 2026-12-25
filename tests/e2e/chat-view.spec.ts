@@ -484,8 +484,8 @@ async function startAgent(
   await window.getByTestId("central-add-agent").click()
   const chooser = window.getByTestId("new-agent-dialog")
   await chooser.getByLabel(label).locator("..").click()
-  await expect(chooser.getByTestId("start-interface")).toHaveValue(initial)
-  await chooser.getByTestId("start-interface").selectOption("terminal")
+  await expect(chooser.getByTestId(`start-${initial}`)).toBeChecked()
+  await chooser.getByTestId("start-terminal").check()
   await chooser.getByRole("button", { name: "Start agent" }).click()
   await expect(chooser).toBeHidden()
 }

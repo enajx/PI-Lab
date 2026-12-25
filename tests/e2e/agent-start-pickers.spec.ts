@@ -123,10 +123,14 @@ exec cat
     await pinned.client.settings.updateAgents.mutate({
       executableOverrides: { "claude-code": standIn },
     })
+    await pinned.client.settings.updateEditor.mutate({ structuredChat: true })
     pinned.close()
 
     await window.getByTestId("project-item").click()
     await window.getByTestId("central-add-menu").click()
+    await expect(window.getByTestId("central-add-menu-options").getByRole("menuitem")).toHaveText([
+      "Start agent",
+    ])
     await window.getByTestId("central-add-agent").click()
     const dialog = window.getByTestId("new-agent-dialog")
     await dialog.getByLabel("Claude Code").locator("..").click()
@@ -135,14 +139,12 @@ exec cat
     const permission = window.getByTestId("start-permission")
     const branch = window.getByTestId("start-branch")
     const worktree = window.getByTestId("start-worktree")
+    await expect(dialog.getByTestId("start-remember")).toHaveCount(0)
+    await expect(dialog.getByRole("radio", { name: "Chat" })).toBeChecked()
+    await dialog.getByRole("radio", { name: "Terminal" }).check()
+    await expect(dialog.getByTestId("start-main")).toBeChecked()
     await expect(permission).toHaveValue("default")
     const initialPermission = await permission.inputValue()
-    const remember = dialog.getByTestId("start-remember")
-    await expect(remember).toHaveValue("project")
-    await remember.selectOption("all")
-    expect((await remember.boundingBox())?.y).toBe(
-      (await dialog.getByTestId("start-machine").boundingBox())?.y,
-    )
     expect(
       (await dialog.getByLabel("Claude Code").locator("..").boundingBox())?.height,
     ).toBeLessThan(42)
@@ -196,6 +198,9 @@ exec cat
     }
     await dialog.getByRole("button", { name: "Start agent" }).click()
     await checkLaunch(0, "worktree")
+    const settings = connectServer(dataDir)
+    await settings.client.settings.updateEditor.mutate({ structuredChat: false })
+    settings.close()
     await window.keyboard.press("ControlOrMeta+t")
     await expect(dialog).toBeVisible()
     await remembered()
@@ -223,7 +228,7 @@ exec cat
     await window.getByTestId("start-main").check()
     await dialog.getByRole("button", { name: "Start agent" }).click()
     await checkLaunch(3, "main")
-    // A later project-only start must leave the cross-project defaults intact.
+    // This project’s checkout and model must not be applied to another project.
     const second = join(rootDir, "second")
     await execFileAsync("git", ["init", "-b", "main", second])
     await execFileAsync("git", ["-C", second, "config", "core.hooksPath", "/dev/null"])
@@ -246,12 +251,12 @@ exec cat
     await window.getByTestId("project-item").filter({ hasText: "second" }).click({ timeout: 15000 })
     await window.getByTestId("central-new-agent").click()
     await dialog.getByLabel("Claude Code").locator("..").click()
-    await expect(model).toHaveValue("fixture-model")
-    await expect(effort).toHaveValue("high")
-    await expect(worktree).toBeChecked()
+    await expect(model).toHaveValue("")
+    await expect(effort).toHaveValue("")
+    await expect(dialog.getByTestId("start-main")).toBeChecked()
     await expect(branch).toHaveValue("")
     await expect(permission).toHaveValue(initialPermission)
-    await expect(remember).toHaveValue("project")
+    await expect(dialog.getByTestId("start-remember")).toHaveCount(0)
   } finally {
     await app?.close()
     await rm(rootDir, { recursive: true, force: true })

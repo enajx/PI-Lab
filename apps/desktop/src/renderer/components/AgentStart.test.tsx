@@ -5,7 +5,7 @@ import { createFakeTrpcClient } from "../test/fakeTrpcClient"
 import { AgentStart, rememberedChoice } from "./AgentStart"
 
 /** Fake the launch and server while exercising the real form and local storage. */
-test("shares only portable defaults after successful starts and prioritizes project choices", async () => {
+test("keeps project choices local after successful starts and respects earlier shared defaults", async () => {
   localStorage.clear()
   const client = createFakeTrpcClient({
     "agents.startOptions": () => ({
@@ -44,7 +44,6 @@ test("shares only portable defaults after successful starts and prioritizes proj
     fireEvent.change(screen.getByTestId(`start-${field}`), { target: { value } })
   await screen.findByTestId("start-branch")
   const permission = value("permission")
-  change("remember", "all")
   change("effort", "high")
   change("permission", "plan")
   change("branch", "topic")
@@ -61,7 +60,6 @@ test("shares only portable defaults after successful starts and prioritizes proj
   rerender(picker("first"))
   await screen.findByTestId("start-branch")
   expect(value("effort")).toBe("")
-  change("remember", "all")
   change("effort", "high")
   change("permission", "plan")
   change("branch", "topic")
@@ -70,8 +68,14 @@ test("shares only portable defaults after successful starts and prioritizes proj
   await waitFor(() => expect(launch).toHaveBeenCalledTimes(3))
   rerender(picker("third"))
   await screen.findByTestId("start-branch")
-  expect(value("effort")).toBe("high")
+  expect(value("effort")).toBe("")
   expect(value("permission")).toBe(permission)
+  expect(screen.getByTestId<HTMLInputElement>("start-main").checked).toBe(true)
+  localStorage.setItem("pi-lab.agentDefaults.local", "worktree")
+  localStorage.setItem("pi-lab.agentDefaults.local.claude-code", JSON.stringify({ effort: "high" }))
+  rerender(picker("fourth"))
+  await screen.findByTestId("start-branch")
+  expect(value("effort")).toBe("high")
   expect(value("branch")).toBe("")
   expect(screen.getByTestId<HTMLInputElement>("start-worktree").checked).toBe(true)
   rerender(picker("second"))

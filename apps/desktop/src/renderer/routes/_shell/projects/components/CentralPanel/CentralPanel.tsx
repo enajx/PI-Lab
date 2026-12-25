@@ -13,7 +13,6 @@ import {
   PanelLeftOpen,
   PanelRight,
   Play,
-  Plus,
   TerminalSquare,
   X,
 } from "lucide-react"
@@ -35,7 +34,7 @@ import { ShowInTasksButton } from "../../../../../Chat/ShowInTasksButton"
 import { AgentStart } from "../../../../../components/AgentStart"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
 import { ShellKeyStartNotice } from "../../../../../components/ShellKeyWarning/ShellKeyWarning"
-import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
+import { StartAgentMenu } from "../../../../../components/StartAgentMenu"
 import { CodeMirrorBuffer } from "../../../../../Editor/components/CodeMirrorBuffer"
 import { EditorSettingsMenu } from "../../../../../Editor/components/EditorSettingsMenu"
 import { EditorStatusBar } from "../../../../../Editor/components/EditorStatusBar"
@@ -271,8 +270,6 @@ export function CentralPanel({
   }
 
   const [quickOpen, setQuickOpen] = useState(false)
-  const [addMenuOpen, setAddMenuOpen] = useState(false)
-  const addMenuRef = useRef<HTMLDivElement | null>(null)
   const [filesWidth, setFilesWidth] = useFilesPanelWidth()
   const runDestination = settings.pythonRunDestination ?? "central"
 
@@ -282,8 +279,6 @@ export function CentralPanel({
     setQuickOpen(true)
     onFileFinderOpened()
   }, [openFileFinder, onFileFinderOpened])
-
-  usePopupDismiss(addMenuOpen, [addMenuRef], () => setAddMenuOpen(false))
 
   // The Run tab is not a controller tab, so the panel tracks when it has focus. Any
   // controller focus change (another tab selected or opened) moves focus off it.
@@ -906,13 +901,11 @@ export function CentralPanel({
       )}
       onBlurCapture={editor.onBlurCapture}
     >
-      {/* Below 320px wide (the Analysis and Tasks Sessions card at its narrow widths) the
-          title is hidden and the New agent, New terminal and New markdown buttons are left
-          out (Add pane has them), so the toolbar fits down to 200px. */}
+      {/* At narrow widths, keep the unique actions and hide the duplicate agent button. */}
       <div
         hidden={hideToolbar}
         className={cn(
-          "@container flex shrink-0 items-stretch border-border border-b bg-muted/30",
+          "@container/controls relative flex shrink-0 items-stretch border-border border-b bg-muted/30",
           hideToolbar && "hidden",
         )}
       >
@@ -929,68 +922,8 @@ export function CentralPanel({
         </div>
 
         {/* Pane creation, file run, and editor settings — intentionally grouped. */}
-        <div className="flex shrink-0 items-center gap-0.5 px-1">
-          <div ref={addMenuRef} className="relative">
-            <button
-              type="button"
-              data-testid="central-add-menu"
-              title={t("Add pane")}
-              aria-label={t("Add pane")}
-              data-feature-help={t("Open an agent, a terminal, or a document in a new pane.")}
-              aria-haspopup="menu"
-              aria-expanded={addMenuOpen}
-              onClick={() => setAddMenuOpen((open) => !open)}
-              className="flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <Plus className="size-4" aria-hidden />
-            </button>
-            {addMenuOpen ? (
-              <div
-                data-testid="central-add-menu-options"
-                role="menu"
-                className="absolute top-8 end-0 z-30 w-max min-w-36 rounded-md border border-border bg-popover p-1 shadow-lg"
-              >
-                <AddMenuButton
-                  testId="central-add-agent"
-                  label="Agent CLI"
-                  icon={<Bot className="size-3.5" aria-hidden />}
-                  onClick={() => {
-                    setAddMenuOpen(false)
-                    controller.openAgentChooser()
-                  }}
-                />
-                <AddMenuButton
-                  testId="central-add-terminal"
-                  label="Terminal"
-                  icon={<TerminalSquare className="size-3.5" aria-hidden />}
-                  onClick={() => {
-                    setAddMenuOpen(false)
-                    controller.openTerminal()
-                  }}
-                />
-                <AddMenuButton
-                  testId="central-add-document"
-                  label="Document"
-                  icon={<FileText className="size-3.5" aria-hidden />}
-                  onClick={() => {
-                    setAddMenuOpen(false)
-                    controller.openNewMarkdown()
-                  }}
-                />
-                {controller.showPastSessions ? (
-                  <AddMenuButton
-                    testId="central-add-past-sessions"
-                    label="Past sessions"
-                    icon={<History className="size-3.5" aria-hidden />}
-                    onClick={() => {
-                      setAddMenuOpen(false)
-                      controller.openPastSessions()
-                    }}
-                  />
-                ) : null}
-              </div>
-            ) : null}
-          </div>
+        <div className="flex shrink-0 items-center gap-0.5 px-1 @max-[260px]:gap-0 @max-[260px]:px-0 @max-[260px]:[&>button]:w-5">
+          <StartAgentMenu panel="central" onStart={controller.openAgentChooser} />
           <button
             type="button"
             data-testid="central-new-agent"
@@ -1015,7 +948,7 @@ export function CentralPanel({
             disabled={controller.pendingTerminal}
             onClick={controller.openTerminal}
             className={cn(
-              "flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground @max-[320px]:hidden",
+              "flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
               controller.pendingTerminal && "cursor-not-allowed opacity-50",
             )}
           >
@@ -1028,10 +961,22 @@ export function CentralPanel({
             aria-label={t("New markdown")}
             data-feature-help={t("Create an untitled Markdown file in the built-in editor")}
             onClick={controller.openNewMarkdown}
-            className="flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground @max-[320px]:hidden"
+            className="flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             <FileText className="size-4" aria-hidden />
           </button>
+          {controller.showPastSessions && (
+            <button
+              type="button"
+              data-testid="central-add-past-sessions"
+              title={t("Past sessions")}
+              aria-label={t("Past sessions")}
+              onClick={controller.openPastSessions}
+              className="flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <History className="size-4" aria-hidden />
+            </button>
+          )}
           {hasPythonActive ? (
             <>
               <ToolbarDivider testId="central-run-divider" />
@@ -1274,34 +1219,14 @@ export function CentralPanel({
   )
 }
 
-function AddMenuButton({
-  testId,
-  label,
-  icon,
-  onClick,
-}: {
-  testId: string
-  label: string
-  icon: ReactNode
-  onClick: () => void
-}) {
-  const t = useTranslate()
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      data-testid={testId}
-      onClick={onClick}
-      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent"
-    >
-      {icon}
-      {t(label)}
-    </button>
-  )
-}
-
 function ToolbarDivider({ testId }: { testId: string }) {
-  return <div aria-hidden="true" data-testid={testId} className="mx-1 h-4 w-px bg-border" />
+  return (
+    <div
+      aria-hidden="true"
+      data-testid={testId}
+      className="mx-1 h-4 w-px bg-border @max-[260px]:hidden"
+    />
+  )
 }
 
 function NewAgentDialog({
