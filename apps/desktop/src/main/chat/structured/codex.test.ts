@@ -200,3 +200,33 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   await adapter.answer(card.id, { answers: { [card.questions?.[0]?.id ?? ""]: ["Red"] } })
   expect(events).toContainEqual({ type: "started", turnId: "2" })
 })
+
+test("Codex sends only through a loaded child in the owner's session tree", async ({
+  onTestFinished,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), "direct-test-"))
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
+  const executable = join(cwd, "provider")
+  writeFileSync(
+    executable,
+    `#!/bin/sh
+exec '${process.execPath}' '${join(process.cwd(), "tests/e2e/fixtures/directCodex.cjs")}' '${cwd}' "$@"
+`,
+    { mode: 0o700 },
+  )
+  const adapter = await openCodex(
+    { cwd, executable, env: { PATH: process.env.PATH }, controls: {}, auth: "subscription" },
+    () => {},
+  )
+  onTestFinished(() => adapter.close())
+  const state = join(cwd, "state")
+  for (const value of ["wrong", "foreign", "false", "null", "missing"]) {
+    writeFileSync(state, value)
+    expect(await adapter.childInput?.("blue", "root")).toBeNull()
+  }
+  writeFileSync(state, "idle")
+  expect(await adapter.childInput?.("other", "root")).toBeNull()
+  expect(await adapter.childInput?.("blue", "other")).toBeNull()
+  const send = await adapter.childInput?.("blue", "root")
+  expect(send).toBeTypeOf("function")
+})

@@ -44,10 +44,10 @@ test("Settings defaults reach new agents and a one-off provider leaves the proje
     await writeFile(
       fixture,
       `#!/bin/sh
-if [ "$*" = "debug models --bundled" ]; then
-  echo '{"models":[{"slug":"listed-model"}]}'
-  exit 0
-fi
+case "$*" in
+  "debug models") echo '{"models":[{"slug":"listed-model","display_name":"Listed Model"}]}'; exit 0;;
+  *--output-format*stream-json*) exit 1;;
+esac
 printf "ARG:%s\\n" "$@"
 exec /bin/cat
 `,
@@ -98,10 +98,10 @@ exec /bin/cat
     await window.getByTestId("settings-back").click()
     await window.getByTestId("project-item").click()
     await window.getByTestId("central-new-agent").click()
-    await expect(window.getByTestId("start-model")).toHaveValue("fixture-model")
+    await expect(window.getByTestId("start-custom-model")).toHaveValue("fixture-model")
     await expect(window.getByTestId("start-effort")).toHaveValue("high")
     await expect(
-      window.getByTestId("new-agent-dialog").locator('datalist option[value="listed-model"]'),
+      window.getByTestId("start-model").getByRole("option", { name: "Listed Model" }),
     ).toHaveCount(1)
     await expect(window.getByTestId("start-permission")).toHaveValue("approve-for-me")
     await window.getByTestId("start-permission").selectOption("full")
