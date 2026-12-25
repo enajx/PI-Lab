@@ -412,7 +412,7 @@ test("permission flags require separate explicit automatic or YOLO choices", () 
         /--dangerously|--auto/,
       )
       expect(buildNonInteractiveLaunchArgv(agent, "prompt", { permissionMode })).toEqual(
-        expect.arrayContaining(auto),
+        expect.arrayContaining([...auto]),
       )
     }
   }
