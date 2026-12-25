@@ -21,6 +21,7 @@ interface AgentSessionViewProps {
   actions: ReactNode
   onContinueWith?: (chat: PastSession) => void
   onOpen?: (chat: PastSession) => void
+  onChat?: (sessionId: string, chat: PastSession | null) => void
   onSwitchMode?: () => Promise<void>
 }
 
@@ -35,6 +36,7 @@ export function AgentSessionView({
   actions,
   onContinueWith,
   onOpen,
+  onChat,
   onSwitchMode,
 }: AgentSessionViewProps) {
   const t = useTranslate()
@@ -44,7 +46,7 @@ export function AgentSessionView({
   const [view, setView] = useState(() => readSessionView(sessionId))
   const [history, setHistory] = useState<SessionHistory | null>(null)
   const [historyError, setHistoryError] = useState<string | null>(null)
-  const follow = visible && !!onContinueWith && chatAvailable
+  const follow = chatAvailable && (!!onChat || (visible && !!onContinueWith))
   useEffect(() => {
     if (!follow) return
     const subscription = client.chat.sessionHistory.subscribe(
@@ -52,10 +54,12 @@ export function AgentSessionView({
       {
         onData(next) {
           setHistory(next)
+          onChat?.(sessionId, next?.chat ?? null)
           setHistoryError(null)
         },
         onError(error) {
           setHistory(null)
+          onChat?.(sessionId, null)
           setHistoryError(error.message)
         },
       },
@@ -64,7 +68,7 @@ export function AgentSessionView({
       subscription.unsubscribe()
       setHistory(null)
     }
-  }, [follow, client, sessionId])
+  }, [follow, client, onChat, sessionId])
   // A task can already be open beside a newly saved chat.
   const savedId = history?.chat.chatId
   useEffect(() => {
@@ -74,7 +78,7 @@ export function AgentSessionView({
   // stale immediately for navigation, then refresh once after a burst of saves.
   const workLinks = useServerCapability("chat-links")
   useEffect(() => {
-    if (!workLinks || !history) return
+    if (!visible || !workLinks || !history) return
     const scope = { projectId: history.chat.projectId }
     const listing = trpc.science.analysis.listFiles.queryKey(scope)
     void queryClient.invalidateQueries({ queryKey: listing, refetchType: "none" })
@@ -83,7 +87,7 @@ export function AgentSessionView({
       void queryClient.invalidateQueries({ queryKey: trpc.chat.experimentChats.queryKey(scope) })
     }, 500)
     return () => clearTimeout(timer)
-  }, [history, workLinks, queryClient, trpc])
+  }, [history, visible, workLinks, queryClient, trpc])
   const canSwitch = useServerCapability("structured-chat") && !!onSwitchMode
   const structured = sessionId.startsWith("structured:")
   const [switching, setSwitching] = useState(false)
