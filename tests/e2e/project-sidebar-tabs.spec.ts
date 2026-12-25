@@ -12,6 +12,7 @@ import {
   type Page,
   test,
 } from "./fixtures/playwright"
+import { connectServer } from "./fixtures/serverClient"
 
 // Uses the real Electron build: the right-sidebar tab and the left Files column are
 // remembered per project (Summary tab and the global left-column default when a project
@@ -279,4 +280,54 @@ test("pins any file from sidebar search, Files or an editor tab and unpins throu
   })
   await window.getByRole("menuitem", { name: "Pin to right side panel" }).click()
   await expect(window.getByTestId("panel-tab-pinned:notes.txt")).toBeVisible()
+})
+
+test("shows enabled and previously run routines for the open project in an optional tab", async () => {
+  const alpha = join(dataDir, "alpha-routines")
+  const beta = join(dataDir, "beta-routines")
+  await initRepo(alpha)
+  await initRepo(beta)
+  const window = await launch(alpha)
+  await openProject(window, "alpha-routines")
+
+  const { client, close } = connectServer(dataDir)
+  const first = await client.projects.open.mutate({ path: alpha })
+  const other = await client.projects.open.mutate({ path: beta })
+  const create = (projectId: string, name: string, enabled: boolean) =>
+    client.automations.create.mutate({
+      projectId,
+      name,
+      enabled,
+      agentId: "test-routine",
+      executionMode: "noninteractive",
+      prompt: "Use the synthetic fixture",
+      recurrenceRule: "FREQ=DAILY",
+      timezone: "UTC",
+    })
+  await create(first.id, "Enabled in alpha", true)
+  const previous = await create(first.id, "Previously run in alpha", false)
+  const run = await client.automations.runNow.mutate({ id: previous.id })
+  expect(run.runId).not.toBeNull()
+  await expect
+    .poll(async () => {
+      const runs = await client.automations.listRuns.query({ automationId: previous.id })
+      return runs[0]?.state
+    })
+    .toBe("completed")
+  await create(first.id, "Disabled and unused in alpha", false)
+  await create(other.id, "Enabled in beta", true)
+  close()
+
+  const tab = window.getByTestId("panel-tab-routines")
+  const panel = window.getByTestId("panel-routines")
+  await expect(tab).toHaveCount(0)
+  await window.getByTestId("right-sidebar-pin").click()
+  await window.getByTestId("pin-menu-tab-routines").click({ timeout: 5_000 })
+  await tab.click()
+  await expect(panel.getByText("Enabled in alpha", { exact: true })).toBeVisible()
+  await expect(panel.getByText("Previously run in alpha", { exact: true })).toBeVisible()
+  await expect(panel.getByText("Disabled and unused in alpha", { exact: true })).toHaveCount(0)
+  await expect(panel.getByText("Enabled in beta", { exact: true })).toHaveCount(0)
+  await window.getByTestId("panel-tab-close-routines").click()
+  await expect(tab).toHaveCount(0)
 })

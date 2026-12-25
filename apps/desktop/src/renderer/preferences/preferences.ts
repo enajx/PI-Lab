@@ -613,6 +613,7 @@ export const PROJECT_PANEL_LABELS: Record<string, string> = {
   files: "Files",
   todos: "TODOs",
   artefacts: "Artefacts",
+  routines: "Routines",
   research: "Research",
   diary: "Research journal",
 }
