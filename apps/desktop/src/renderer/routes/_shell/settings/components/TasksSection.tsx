@@ -87,6 +87,14 @@ export function TasksSection() {
         ]}
         onChange={(next) => update.mutate({ taskViewMode: next === "popup" ? "popup" : "panel" })}
       />
+      <ToggleField
+        testId="settings-task-open-window-button"
+        label="Show Open in new window in Tasks"
+        description="Show the button that opens Tasks in its own window."
+        checked={editor.showTasksWindowButton}
+        disabled={update.isPending}
+        onChange={(value) => update.mutate({ showTasksWindowButton: value })}
+      />
       <SelectField
         testId="settings-task-resource-style"
         label="Resources are written as"
