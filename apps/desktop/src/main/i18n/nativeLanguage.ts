@@ -53,6 +53,23 @@ const translations = {
     "حول PI Lab",
     "Om PI Lab",
   ],
+  "Check for Updates…": [
+    "检查更新…",
+    "업데이트 확인…",
+    "アップデートを確認…",
+    "Buscar actualizaciones…",
+    "التحقق من التحديثات…",
+    "Se etter oppdateringer…",
+  ],
+  "What’s New…": ["新增功能…", "새로운 기능…", "新機能…", "Novedades…", "ما الجديد…", "Nyheter…"],
+  "Set Up 'pilab' for Terminal…": [
+    "为终端设置 pilab…",
+    "터미널용 pilab 설정…",
+    "ターミナル用の pilab を設定…",
+    "Configurar pilab para la terminal…",
+    "إعداد pilab للطرفية…",
+    "Sett opp pilab for Terminal…",
+  ],
   "Hide PI Lab": [
     "隐藏 PI Lab",
     "PI Lab 가리기",
