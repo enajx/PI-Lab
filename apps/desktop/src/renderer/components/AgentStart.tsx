@@ -38,6 +38,7 @@ type StartProps = {
   dialog: boolean
   gitAvailable: boolean
   onStart: (place: BuildPlace, choice: LaunchChoice) => Promise<void>
+  rememberAcrossProjects?: boolean
   onMachineChange?: (away: boolean) => void
   onModelChange?: (model: string | null) => void
   children: (start: () => void, disabled: boolean, remote?: boolean) => ReactNode
@@ -57,6 +58,7 @@ function MachinePicker(props: StartProps) {
   const t = useTranslate()
   const source = useMachineScope()?.machineId ?? "local"
   const preference = `pi-lab.agentStart.${source}.${props.projectId}.machine`
+  const [rememberAcrossProjects, remember] = useState(false)
   const [selected, select] = useState(() => localStorage.getItem(preference) ?? source)
   const machines = useQuery({
     queryKey: MACHINES_QUERY_KEY,
@@ -79,6 +81,7 @@ function MachinePicker(props: StartProps) {
     selected === "local" ? !localServerOff() : machines.data?.some((m) => m.machineId === selected)
   const common = {
     ...props,
+    rememberAcrossProjects,
     onStart: async (place: BuildPlace, choice: LaunchChoice) => {
       await props.onStart(place, choice)
       localStorage.setItem(preference, selected)
@@ -86,36 +89,57 @@ function MachinePicker(props: StartProps) {
   }
   return (
     <>
-      <label className="mb-2 block text-xs">
-        {t("Machine")}
-        <select
-          data-testid="start-machine"
-          className={SELECT}
-          value={selected}
-          onChange={(e) => select(e.target.value)}
-        >
-          {!localServerOff() && <option value="local">{t("This Mac")}</option>}
-          {machines.data?.map((m) => (
-            <option key={m.machineId} value={m.machineId}>
-              {m.name}
-            </option>
-          ))}
-          {otherHosts.length > 0 && (
-            <optgroup label={t("Other Hosts")}>
-              {otherHosts.map((name) => (
-                <option key={name} value={`ssh:${name}`}>
-                  {name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {!known && !host && (
-            <option disabled value={selected}>
-              {t("Unavailable")}
-            </option>
-          )}
-        </select>
-      </label>
+      <div className="mb-2 grid grid-cols-2 gap-2 text-xs">
+        <label className="min-w-0">
+          {t("Machine")}
+          <select
+            data-testid="start-machine"
+            className={SELECT}
+            value={selected}
+            onChange={(e) => select(e.target.value)}
+          >
+            {!localServerOff() && <option value="local">{t("This Mac")}</option>}
+            {machines.data?.map((m) => (
+              <option key={m.machineId} value={m.machineId}>
+                {m.name}
+              </option>
+            ))}
+            {otherHosts.length > 0 && (
+              <optgroup label={t("Other Hosts")}>
+                {otherHosts.map((name) => (
+                  <option key={name} value={`ssh:${name}`}>
+                    {name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {!known && !host && (
+              <option disabled value={selected}>
+                {t("Unavailable")}
+              </option>
+            )}
+          </select>
+        </label>
+        <label className="min-w-0">
+          {t("Remember choices")}
+          <select
+            data-testid="start-remember"
+            className={SELECT}
+            value={rememberAcrossProjects ? "all" : "project"}
+            onChange={(event) => remember(event.target.value === "all")}
+          >
+            <option value="project">{t("This project")}</option>
+            <option value="all">{t("All projects")}</option>
+          </select>
+        </label>
+        {rememberAcrossProjects && (
+          <p className="col-span-2 text-muted-foreground">
+            {t(
+              "Share model, effort and checkout defaults on this machine. Project choices take priority.",
+            )}
+          </p>
+        )}
+      </div>
       {hosts.error && !host && (
         <p role="alert">
           {t("Could not read ~/.ssh/config")} {hosts.error.message}
@@ -346,6 +370,7 @@ const MODES: Record<string, string[]> = {
 /** Pick launch settings for one project. Only a successful start updates the defaults. */
 function PickerFields({
   terminalHandoff,
+  rememberAcrossProjects,
   target,
   projectId,
   agentId,
@@ -361,9 +386,10 @@ function PickerFields({
   const sourceClient = useTRPCClient()
   const scope = useMachineScope()
   const machineId = (target ? target.machineId : scope?.machineId) ?? "local"
+  const shared = `pi-lab.agentDefaults.${machineId}`
   const prefix = `pi-lab.agentStart.${machineId}.${projectId}`
   const [place, setPlace] = useState<BuildPlace | null>(
-    () => localStorage.getItem(prefix) as BuildPlace | null,
+    () => (localStorage.getItem(prefix) ?? localStorage.getItem(shared)) as BuildPlace | null,
   )
   const options = useQuery({
     queryKey: ["startOptions", machineId, projectId, agentId],
@@ -385,13 +411,19 @@ function PickerFields({
   const structured = terminalHandoff ? undefined : data?.structuredModes
   const modes = structured ?? MODES[agentId]
   // Remember the two launch paths separately so terminal bypass flags cannot carry over.
-  const key = `${prefix}.${agentId}${structured ? ".structured" : ""}`
+  const suffix = `.${agentId}${structured ? ".structured" : ""}`
+  const key = `${prefix}${suffix}`
+  const defaultsKey = `${shared}${suffix}`
   const savedDraft = useMemo<Partial<LaunchChoice>>(
     () => ({
+      ...launchChoiceSchema
+        .pick({ model: true, effort: true })
+        .partial()
+        .parse(JSON.parse(localStorage.getItem(defaultsKey) ?? "{}")),
       ...JSON.parse(localStorage.getItem(key) ?? "{}"),
       branch: localStorage.getItem(`${prefix}.branch`),
     }),
-    [key, prefix],
+    [key, prefix, defaultsKey],
   )
   const [changes, setDraft] = useState<Partial<LaunchChoice>>({})
   const draft = { ...savedDraft, ...changes }
@@ -427,6 +459,11 @@ function PickerFields({
   const start = () => {
     void onStart(workspace, choice).then(
       () => {
+        if (rememberAcrossProjects) {
+          const { model, effort } = choice
+          localStorage.setItem(defaultsKey, JSON.stringify({ model, effort }))
+          if (!autonomous && git) localStorage.setItem(shared, workspace)
+        }
         const { branch, ...agentChoice } = choice
         localStorage.setItem(key, JSON.stringify(agentChoice))
         if (branch) localStorage.setItem(`${prefix}.branch`, branch)
@@ -477,7 +514,7 @@ function PickerFields({
                 </select>
               </label>
             ) : null}
-            <label className="col-span-2">
+            <label className="min-w-0">
               {t("Permission mode")}
               <select
                 data-testid="start-permission"
@@ -495,40 +532,10 @@ function PickerFields({
                 ))}
               </select>
             </label>
-            {codex ? (
-              <>
-                <label>
-                  {t("Sandbox")}
-                  <select
-                    className={SELECT}
-                    value={choice.sandbox ?? ""}
-                    onChange={(e) => patch({ sandbox: e.target.value })}
-                  >
-                    {(structured
-                      ? ["read-only", "workspace-write"]
-                      : ["read-only", "workspace-write", "danger-full-access"]
-                    ).map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {t("Approval")}
-                  <select
-                    className={SELECT}
-                    value={choice.approvalPolicy ?? ""}
-                    onChange={(e) => patch({ approvalPolicy: e.target.value })}
-                  >
-                    <option>on-request</option>
-                    {!structured && <option>never</option>}
-                  </select>
-                </label>
-              </>
-            ) : null}
           </>
         ) : null}
         {!autonomous ? (
-          <fieldset className="col-span-2 flex flex-wrap gap-2">
+          <fieldset className="flex min-w-0 flex-wrap items-center gap-x-2">
             <legend className="mb-1">{t("Where the agent works")}</legend>
             {(["main", "worktree"] as const).map((value) => {
               const label =
@@ -551,6 +558,36 @@ function PickerFields({
               )
             })}
           </fieldset>
+        ) : null}
+        {codex ? (
+          <>
+            <label>
+              {t("Sandbox")}
+              <select
+                className={SELECT}
+                value={choice.sandbox ?? ""}
+                onChange={(e) => patch({ sandbox: e.target.value })}
+              >
+                {(structured
+                  ? ["read-only", "workspace-write"]
+                  : ["read-only", "workspace-write", "danger-full-access"]
+                ).map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t("Approval")}
+              <select
+                className={SELECT}
+                value={choice.approvalPolicy ?? ""}
+                onChange={(e) => patch({ approvalPolicy: e.target.value })}
+              >
+                <option>on-request</option>
+                {!structured && <option>never</option>}
+              </select>
+            </label>
+          </>
         ) : null}
         {git && data ? (
           <label className="col-span-2">
