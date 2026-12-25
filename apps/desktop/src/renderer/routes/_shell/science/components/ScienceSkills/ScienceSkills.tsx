@@ -9,6 +9,7 @@ import { eventMatchesShortcut } from "../../../../../shortcuts/shortcuts"
 import {
   SkillCard,
   type SkillCatalogItem,
+  SkillDefinition,
   SkillRootWarnings,
   SkillScopeControls,
   SkillsMessage,
@@ -38,9 +39,7 @@ const EMPTY_SKILLS: SkillCatalogItem[] = []
  *
  * Context-aware ⌘F (the quick-open shortcut): opens a {@link QuickFind} over the
  * skills currently shown in this tab (not projects — the shell skips `/science/*`,
- * so this tab is the sole ⌘F owner here). Since skills are a read-only catalog with
- * no per-item action (triggering is a v2 concern), picking one highlights and scrolls
- * its card into view.
+ * so this tab is the sole ⌘F owner here). Selecting one opens its definition.
  */
 export function ScienceSkills() {
   const t = useTranslate()
@@ -78,10 +77,10 @@ export function ScienceSkills() {
     )
   }, [query, visibleSkills])
 
-  // Context-aware ⌘F finder over the skills shown in this tab, plus the card it
-  // highlights once a result is picked (skills have no open/trigger action — v2).
+  // The search results and cards share a single selection.
   const [findOpen, setFindOpen] = useState(false)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const selectedSkill = filtered.find((skill) => skillKey(skill) === selectedKey)
   const listRef = useRef<HTMLDivElement>(null)
 
   // The quick-open shortcut opens the finder; mount-once so the binding is read live.
@@ -148,58 +147,78 @@ export function ScienceSkills() {
         <SkillScopeControls visibility={visibility} testIdPrefix="skills" />
       </div>
 
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex flex-col gap-3 p-6">
-          {projects.length === 0 ? (
-            <NoProjectsState />
-          ) : skillsQuery.isError ? (
-            <SkillsMessage
-              testId="science-skills-error"
-              title={t("Skills could not be indexed")}
-              detail={skillsQuery.error.message}
-              destructive={true}
-            />
-          ) : skillsQuery.isLoading ? (
-            <SkillsMessage
-              testId="science-skills-loading"
-              title={t("Indexing skills…")}
-              detail={t("Reading the conventional project-local and global skill locations.")}
-              destructive={false}
-            />
-          ) : skills.length === 0 ? (
-            <SkillsMessage
-              testId="science-skills-empty"
-              title={t("No skills found")}
-              detail={t(
-                "PI Lab checked .claude/skills, .codex/skills, and .agents/skills in this project and in your home directory.",
-              )}
-              destructive={false}
-            />
-          ) : (
-            <>
-              <SkillRootWarnings roots={catalog?.roots ?? []} testIdPrefix="science-skills" />
-              <div
-                data-testid="skills-count"
-                className="font-medium text-[10px] text-muted-foreground/70 uppercase tracking-wider"
-              >
-                {filtered.length} {t("of")} {skills.length} {t("skills")}
-              </div>
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                {filtered.map((skill) => {
-                  const key = skillKey(skill)
-                  return <SkillCard key={key} skill={skill} selected={key === selectedKey} />
-                })}
-              </div>
-              {filtered.length === 0 && skills.length > 0 ? (
-                <p data-testid="skills-no-matches" className="text-muted-foreground text-xs">
-                  {query
-                    ? `${t("No skills match")} “${query}”.`
-                    : t("No skills are visible in these scopes.")}
-                </p>
-              ) : null}
-            </>
-          )}
+      <div className="flex min-h-0 flex-1">
+        <div ref={listRef} className="@container min-w-0 flex-1 overflow-y-auto">
+          <div className="flex flex-col gap-3 p-6">
+            <SkillRootWarnings roots={catalog?.roots ?? []} testIdPrefix="science-skills" />
+            {projects.length === 0 ? (
+              <NoProjectsState />
+            ) : skillsQuery.isError ? (
+              <SkillsMessage
+                testId="science-skills-error"
+                title={t("Skills could not be indexed")}
+                detail={skillsQuery.error.message}
+                destructive={true}
+              />
+            ) : skillsQuery.isLoading ? (
+              <SkillsMessage
+                testId="science-skills-loading"
+                title={t("Indexing skills…")}
+                detail={t("Reading the conventional project-local and global skill locations.")}
+                destructive={false}
+              />
+            ) : skills.length === 0 ? (
+              <SkillsMessage
+                testId="science-skills-empty"
+                title={t("No skills found")}
+                detail={t(
+                  "PI Lab checked .claude/skills, .codex/skills, and .agents/skills in this project and in your home directory.",
+                )}
+                destructive={false}
+              />
+            ) : (
+              <>
+                <div
+                  data-testid="skills-count"
+                  className="font-medium text-[10px] text-muted-foreground/70 uppercase tracking-wider"
+                >
+                  {filtered.length} {t("of")} {skills.length} {t("skills")}
+                </div>
+                <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
+                  {filtered.map((skill) => {
+                    const key = skillKey(skill)
+                    return (
+                      <SkillCard
+                        key={key}
+                        skill={skill}
+                        selected={key === selectedKey}
+                        onSelect={() => setSelectedKey(key)}
+                      />
+                    )
+                  })}
+                </div>
+                {filtered.length === 0 && skills.length > 0 ? (
+                  <p data-testid="skills-no-matches" className="text-muted-foreground text-xs">
+                    {query
+                      ? `${t("No skills match")} “${query}”.`
+                      : t("No skills are visible in these scopes.")}
+                  </p>
+                ) : null}
+              </>
+            )}
+          </div>
         </div>
+
+        {selectedSkill && selectedId ? (
+          <aside className="flex w-[45%] max-w-2xl shrink-0 flex-col border-border border-l bg-card/30">
+            <SkillDefinition
+              key={selectedKey}
+              projectId={selectedId}
+              skill={selectedSkill}
+              onClose={() => setSelectedKey(null)}
+            />
+          </aside>
+        ) : null}
       </div>
 
       {findOpen ? (
@@ -218,7 +237,6 @@ export function ScienceSkills() {
             }),
           )}
           emptyText={t("No matching skills")}
-          // No open/trigger action for a skill yet (v2) — highlight + scroll its card.
           onSelect={(item) => setSelectedKey(item.id)}
           onClose={() => setFindOpen(false)}
         />

@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
+import { useState } from "react"
 import { useTranslate } from "../../../../../../../i18n/language"
 import {
   SkillCard,
+  SkillDefinition,
   SkillRootWarnings,
   SkillScopeControls,
   SkillsMessage,
@@ -21,6 +23,17 @@ export function SkillsPanel({ projectId }: { projectId: string }) {
   const visibility = useSkillScopeVisibility()
   const skills = catalogQuery.data?.skills ?? []
   const visibleSkills = useVisibleSkills(skills, visibility)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const selectedSkill = visibleSkills.find((skill) => skillKey(skill) === selectedKey)
+  if (selectedSkill) {
+    return (
+      <SkillDefinition
+        projectId={projectId}
+        skill={selectedSkill}
+        onClose={() => setSelectedKey(null)}
+      />
+    )
+  }
 
   return (
     <section data-testid="panel-skills" className="flex min-h-0 flex-1 flex-col">
@@ -34,6 +47,7 @@ export function SkillsPanel({ projectId }: { projectId: string }) {
         <SkillScopeControls visibility={visibility} testIdPrefix="panel-skills" />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        <SkillRootWarnings roots={catalogQuery.data?.roots ?? []} testIdPrefix="panel-skills" />
         {catalogQuery.isError ? (
           <SkillsMessage
             testId="panel-skills-error"
@@ -57,7 +71,6 @@ export function SkillsPanel({ projectId }: { projectId: string }) {
           />
         ) : (
           <div className="flex flex-col gap-3">
-            <SkillRootWarnings roots={catalogQuery.data?.roots ?? []} testIdPrefix="panel-skills" />
             {visibleSkills.length === 0 ? (
               <p
                 data-testid="panel-skills-hidden"
@@ -67,7 +80,12 @@ export function SkillsPanel({ projectId }: { projectId: string }) {
               </p>
             ) : (
               visibleSkills.map((skill) => (
-                <SkillCard key={skillKey(skill)} skill={skill} selected={false} />
+                <SkillCard
+                  key={skillKey(skill)}
+                  skill={skill}
+                  selected={false}
+                  onSelect={() => setSelectedKey(skillKey(skill))}
+                />
               ))
             )}
           </div>
