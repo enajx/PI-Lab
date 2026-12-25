@@ -64,9 +64,9 @@ test("research diary shows today's heading, edits in place, and saves the file o
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("project-item").click()
 
-  // The diary is the tab after TODOs; the project opens on Files.
+  // Diary starts hidden until opened from the top bar.
   const sidebar = window.getByTestId("right-sidebar")
-  await expect(sidebar.getByRole("tab")).toHaveText(["Files", "Research", "TODOs", "Diary"], {
+  await expect(sidebar.getByRole("tab")).toHaveText(["Summary", "Files", "TODOs", "Artefacts"], {
     timeout: 30_000,
   })
   // At the default sidebar width every tab name shows in full.
