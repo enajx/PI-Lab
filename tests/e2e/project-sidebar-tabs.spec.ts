@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -12,6 +12,7 @@ import {
   type Page,
   test,
 } from "./fixtures/playwright"
+import { connectServer } from "./fixtures/serverClient"
 
 // Uses the real Electron build: the right-sidebar tab and the left Files column are
 // remembered per project (Summary tab and the global left-column default when a project
@@ -196,6 +197,48 @@ test("Project Summary shows the summary, stats, and workspace environment in ord
   await expect(environment).not.toContainText("GEMINI.md")
 })
 
+test("creates a named right tab, rejects collisions, renames and follows that tab", async () => {
+  const project = join(dataDir, "named-tabs")
+  await initRepo(project)
+  const page = await launch(project)
+  await openProject(page, "named-tabs")
+  await page.getByTestId("right-sidebar-new-file").click({ timeout: 4000 })
+  const name = page.getByLabel("File name", { exact: true })
+  await name.fill("RESEARCH.md")
+  await name.press("Enter")
+  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible()
+  await name.fill("draft.md")
+  await name.press("Enter")
+  const tab = page.getByTestId("panel-tab-pinned:draft.md")
+  await expect(tab).toHaveAttribute("aria-selected", "true")
+  await tab.click()
+  await name.fill("RESEARCH.md")
+  await name.press("Enter")
+  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible()
+  await name.fill("notes.md")
+  await name.press("Enter")
+  const renamed = page.getByTestId("panel-tab-pinned:notes.md")
+  await expect(renamed).toHaveAttribute("aria-selected", "true")
+  await expect(tab).toHaveCount(0)
+  await expect(readFile(join(project, "RESEARCH.md"), "utf8")).resolves.toBe("# Tabs fixture\n")
+  await expect(readFile(join(project, "notes.md"), "utf8")).resolves.toBe("")
+  await page.getByTestId("panel-tab-files").click()
+  const file = page.getByTestId("file-tree-file").filter({ hasText: "notes.md" })
+  await file.click()
+  await expect(renamed).toHaveAttribute("aria-selected", "true")
+  await expect(page.getByTestId("central-tab").filter({ hasText: "notes.md" })).toHaveCount(0)
+  await page.getByTestId("panel-tab-files").click()
+  await file.click({ button: "right" })
+  await page.getByTestId("file-tree-open").click()
+  await page.getByTestId("central-tab").getByText("notes.md", { exact: true }).click()
+  await name.fill("revised.md")
+  await name.press("Enter")
+  await expect(page.getByTestId("central-tab").filter({ hasText: "revised.md" })).toBeVisible()
+  await expect(page.getByTestId("panel-tab-pinned:revised.md")).toHaveCount(1)
+  await expect(renamed).toHaveCount(0)
+  await expect(readFile(join(project, "revised.md"), "utf8")).resolves.toBe("")
+})
+
 test("pins any file from sidebar search, Files or an editor tab and unpins through the pin menu", async () => {
   const project = join(dataDir, "pin-files")
   await initRepo(project)
@@ -237,4 +280,54 @@ test("pins any file from sidebar search, Files or an editor tab and unpins throu
   })
   await window.getByRole("menuitem", { name: "Pin to right side panel" }).click()
   await expect(window.getByTestId("panel-tab-pinned:notes.txt")).toBeVisible()
+})
+
+test("shows enabled and previously run routines for the open project in an optional tab", async () => {
+  const alpha = join(dataDir, "alpha-routines")
+  const beta = join(dataDir, "beta-routines")
+  await initRepo(alpha)
+  await initRepo(beta)
+  const window = await launch(alpha)
+  await openProject(window, "alpha-routines")
+
+  const { client, close } = connectServer(dataDir)
+  const first = await client.projects.open.mutate({ path: alpha })
+  const other = await client.projects.open.mutate({ path: beta })
+  const create = (projectId: string, name: string, enabled: boolean) =>
+    client.automations.create.mutate({
+      projectId,
+      name,
+      enabled,
+      agentId: "test-routine",
+      executionMode: "noninteractive",
+      prompt: "Use the synthetic fixture",
+      recurrenceRule: "FREQ=DAILY",
+      timezone: "UTC",
+    })
+  await create(first.id, "Enabled in alpha", true)
+  const previous = await create(first.id, "Previously run in alpha", false)
+  const run = await client.automations.runNow.mutate({ id: previous.id })
+  expect(run.runId).not.toBeNull()
+  await expect
+    .poll(async () => {
+      const runs = await client.automations.listRuns.query({ automationId: previous.id })
+      return runs[0]?.state
+    })
+    .toBe("completed")
+  await create(first.id, "Disabled and unused in alpha", false)
+  await create(other.id, "Enabled in beta", true)
+  close()
+
+  const tab = window.getByTestId("panel-tab-routines")
+  const panel = window.getByTestId("panel-routines")
+  await expect(tab).toHaveCount(0)
+  await window.getByTestId("right-sidebar-pin").click()
+  await window.getByTestId("pin-menu-tab-routines").click({ timeout: 5_000 })
+  await tab.click()
+  await expect(panel.getByText("Enabled in alpha", { exact: true })).toBeVisible()
+  await expect(panel.getByText("Previously run in alpha", { exact: true })).toBeVisible()
+  await expect(panel.getByText("Disabled and unused in alpha", { exact: true })).toHaveCount(0)
+  await expect(panel.getByText("Enabled in beta", { exact: true })).toHaveCount(0)
+  await window.getByTestId("panel-tab-close-routines").click()
+  await expect(tab).toHaveCount(0)
 })

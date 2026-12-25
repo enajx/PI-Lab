@@ -61,6 +61,7 @@ import { Terminal } from "../../../../../Terminal"
 import type { PiLabTrpcClient } from "../../../../../trpc/client"
 import { startOnce } from "../../../../../trpc/launch"
 import { useServerCapability } from "../../../../../trpc/serverCapabilities"
+import { FileNameDialog } from "../FileNameDialog"
 import { KindBadge } from "../KindBadge"
 import { FilesPanel } from "../RightSidebar/components/FilesPanel"
 import { type DockItem, fileItemId, SplitDock, type SplitDockHandle } from "../SplitDock/SplitDock"
@@ -294,6 +295,7 @@ export function CentralPanel({
   const runFocusedNow = runFocused && belowEditorRun !== null
 
   // Tab × closes a file tab, asking first when it has unsaved changes.
+  const [renameSource, setRenameSource] = useState<string | null>(null)
   const closeFilePrompt = useCloseFilePrompt({ controller, onSaveUntitled })
   const closeSessionPrompt = useCloseSessionPrompt()
   // Closing a notebook tab stops its server and loses edits not saved in the page.
@@ -610,6 +612,11 @@ export function CentralPanel({
           <CentralTab
             kind="file"
             label={basename(tab.relPath)}
+            onRename={
+              visible && !editor.buffers.find((buffer) => buffer.relPath === tab.relPath)?.untitled
+                ? () => setRenameSource(tab.relPath)
+                : undefined
+            }
             dirty={tab.dirty}
             notSaved={tab.notSaved}
             active={visible}
@@ -800,7 +807,11 @@ export function CentralPanel({
       onPinFile={onPinFile}
       onSetMainFile={onSetMainFile}
       onOpenInAnalysis={onOpenInAnalysis}
-      editorTabs={{ tabs: editor.tabs, closeFile: controller.closeFile }}
+      editorTabs={{
+        tabs: editor.tabs,
+        closeFile: controller.closeFile,
+        openInCentre: controller.openInCentre,
+      }}
     />
   )
 
@@ -1218,6 +1229,27 @@ export function CentralPanel({
           }}
         />
       )}
+      {controller.newFileRequested || renameSource ? (
+        <FileNameDialog
+          workspaceId={workspaceId}
+          source={renameSource}
+          editorTabs={{ tabs: editor.tabs, closeFile: controller.closeFile }}
+          onCancel={() => {
+            setRenameSource(null)
+            controller.closeNewFile()
+          }}
+          onComplete={(path) => {
+            if (renameSource) {
+              controller.closeFile(renameSource)
+              controller.onFileRenamed?.(renameSource, path)
+            }
+            const open = controller.openInCentre ?? controller.openFile
+            open(path)
+            controller.closeNewFile()
+            setRenameSource(null)
+          }}
+        />
+      ) : null}
       {controller.agentChooserOpen ? (
         <NewAgentDialog
           projectId={controller.projectId}
@@ -1320,30 +1352,30 @@ function NewAgentDialog({
       }}
     >
       <div className="max-h-full overflow-y-auto w-full max-w-md rounded-lg border border-border bg-background shadow-xl">
-        <div className="flex items-start justify-between border-border border-b p-4">
+        <div className="flex items-start justify-between border-border border-b px-4 py-2">
           <div>
             <h2 id="new-agent-title" className="font-semibold text-sm">
               {t("New session")}
             </h2>
-            <p className="mt-1 text-muted-foreground text-xs">
-              {gitAvailable
-                ? t("Start a CLI coding agent in the project’s main checkout or its own worktree.")
-                : t(
-                    "Start one CLI coding agent in this folder. Initialize Git to use worktrees or concurrent agents.",
-                  )}
-            </p>
+            {!gitAvailable && (
+              <p className="mt-1 text-muted-foreground text-xs">
+                {t(
+                  "Start one CLI coding agent in this folder. Initialize Git to use worktrees or concurrent agents.",
+                )}
+              </p>
+            )}
           </div>
           <button type="button" aria-label={t("Close new session")} onClick={onClose}>
             <X className="size-4" aria-hidden />
           </button>
         </div>
-        <div className="grid grid-cols-2 gap-2 p-4">
+        <div className="grid grid-cols-2 gap-2 px-4 py-2">
           {agents.map((agent) => (
             <label
               key={agent.id}
               data-available={agent.available}
               className={cn(
-                "flex rounded-lg border p-3",
+                "flex min-w-0 items-center rounded-md border px-2 py-1.5 focus-within:ring-1",
                 selected === agent.id
                   ? "cursor-pointer border-primary bg-primary/5"
                   : "cursor-pointer border-border hover:bg-accent/40",
@@ -1360,7 +1392,9 @@ function NewAgentDialog({
               />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-3 text-sm">
-                  {agent.label}
+                  <span className="truncate" title={agent.label}>
+                    {agent.label}
+                  </span>
                   {!away &&
                     (agent.available ? (
                       <CheckCircle2
@@ -1374,16 +1408,6 @@ function NewAgentDialog({
                       />
                     ))}
                 </span>
-                {!away && (
-                  <span
-                    className={cn(
-                      "mt-1 block text-xs",
-                      agent.available ? "text-emerald-600" : "text-muted-foreground",
-                    )}
-                  >
-                    {agent.available ? t("Detected") : t("Not detected")}
-                  </span>
-                )}
               </span>
             </label>
           ))}
@@ -1589,6 +1613,7 @@ function isMarkdownPath(relPath: string): boolean {
 }
 
 export interface CentralTabProps {
+  onRename?: () => void
   kind: SessionPane["kind"] | "file" | "notebook" | "history"
   label: string
   active: boolean
@@ -1605,6 +1630,7 @@ export interface CentralTabProps {
 
 /** One central-panel tab: kind icon, label, a dirty dot for files, close button. */
 export function CentralTab({
+  onRename,
   kind,
   label,
   active,
@@ -1662,12 +1688,26 @@ export function CentralTab({
         aria-label={label}
         data-feature-label={label}
         data-feature-help={description}
-        onClick={onSelect}
+        onClick={(event) => {
+          if (
+            onRename &&
+            event.target instanceof HTMLElement &&
+            event.target.hasAttribute("data-file-label")
+          )
+            onRename()
+          else onSelect()
+        }}
         className="flex items-center gap-1.5 py-1"
         title={label}
       >
         <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden />
-        <span className="max-w-40 truncate">{label}</span>
+        <span
+          data-file-label=""
+          title={onRename ? t("Rename file") : undefined}
+          className="max-w-40 truncate"
+        >
+          {label}
+        </span>
         {dirty ? (
           <span
             data-testid="central-tab-dirty"

@@ -275,14 +275,49 @@ test("Save affected on native quit writes unprotected active and inactive projec
   expect(await readFile(join(beta, FILE), "utf8")).toContain("BETA-UNPROTECTED-SAVE")
 })
 
+/** A profile saved by an earlier version can still have unnamed drafts. */
+async function restoreLegacyDraft(window: Page): Promise<void> {
+  await openProject(window, "repo-alpha")
+  await openFile(window, FILE)
+  await expect.poll(async () => (await recoveryValues(window)).join("")).toContain(FILE)
+  await window.getByTestId("nav-settings").click()
+  await expect(window.getByTestId("settings-restore-project-tabs")).toBeVisible()
+  await window.evaluate(
+    ({ prefix, file }) => {
+      const key = Object.keys(localStorage).find(
+        (key) => key.startsWith(prefix) && localStorage.getItem(key)?.includes(file),
+      )
+      if (!key) throw new Error("Missing saved project")
+      const state = JSON.parse(localStorage.getItem(key) ?? "{}")
+      const relPath = "untitled.md"
+      state.buffers = [
+        {
+          relPath,
+          content: "",
+          savedContent: "",
+          baseline: { mtimeMs: 0, size: 0 },
+          externalChange: false,
+          epoch: 0,
+          untitled: true,
+        },
+      ]
+      state.activeRelPath = relPath
+      state.active = { type: "file", relPath }
+      state.layout = null
+      localStorage.setItem(key, JSON.stringify(state))
+    },
+    { prefix: RECOVERY_PREFIX, file: FILE },
+  )
+  await window.reload()
+  await window.getByTestId("settings-back").click()
+  await openProject(window, "repo-alpha")
+  await expect(window.getByTestId("central-tab")).toContainText("untitled.md")
+}
+
 test("canceling untitled Save As during native quit keeps the app and draft open", async () => {
   const window = await launch()
+  await restoreLegacyDraft(window)
   await restoreTabs(window, false)
-  await openProject(window, "repo-alpha")
-  await window.keyboard.press("Shift+ControlOrMeta+p")
-  await window.getByTestId("command-palette-input").fill("new file")
-  await window.locator('[data-command-id="new-file"]').click()
-  await expect(window.getByTestId("central-tab")).toContainText("untitled.md")
   await append(window, "UNTITLED-SAVE-CANCELED")
   await requestShutdown("quit")
   const shutdown = window.getByRole("dialog", { name: "Unsaved changes" })
@@ -310,11 +345,7 @@ test("ordinary Save As moves an unchanged untitled draft to another project and 
   await window.getByTestId("add-project-folder").click()
   await expect(window.getByTestId("add-project-dialog")).toHaveCount(0)
   await expect(window.getByRole("heading", { name: "repo-beta", exact: true })).toBeVisible()
-  await openProject(window, "repo-alpha")
-  await window.keyboard.press("Shift+ControlOrMeta+p")
-  await window.getByTestId("command-palette-input").fill("new file")
-  await window.locator('[data-command-id="new-file"]').click()
-  await expect(window.getByTestId("central-tab")).toContainText("untitled.md")
+  await restoreLegacyDraft(window)
   await append(window, "CROSS-PROJECT-DRAFT")
   await window.keyboard.press("ControlOrMeta+s")
   const saveAs = window.getByRole("dialog", { name: "New file", exact: true })

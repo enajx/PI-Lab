@@ -9,6 +9,7 @@ import { ChatView } from "./ChatView"
 import { ChildThread } from "./ChildThread"
 import { StructuredView } from "./StructuredView"
 import { ThreadArtifacts } from "./ThreadArtifacts"
+import { ThreadConnections } from "./ThreadConnections"
 
 type ThreadProps = { projectId: string; session: LiveAgentStatus; child: Subagent | null }
 type Selection = { projectId: string; sessionId: string; childId: string | null }
@@ -67,7 +68,7 @@ export function ThreadView({ projectId, session, child }: ThreadProps) {
         sessionId={session.sessionId}
         childId={child?.id ?? null}
       />
-      {/* Thread connections */}
+      <ThreadConnections projectId={projectId} session={session} />
       <ThreadBody projectId={projectId} session={session} child={child} />
     </>
   )

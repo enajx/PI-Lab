@@ -25,7 +25,7 @@ interface AgentSessionViewProps {
   visible: boolean
   /** Keep the PTY sized to this pane while its terminal is visible and unfocused. */
   takesPaneSize?: boolean
-  /** Buttons at the left of the bar above the session (e.g. Show in Tasks), or null. */
+  /** Buttons at the left of the bar above the session (e.g. Show task in Tasks), or null. */
   actions: ReactNode
   onContinueWith?: (chat: PastSession) => void
   onOpen?: (chat: PastSession) => void

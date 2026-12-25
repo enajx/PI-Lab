@@ -272,6 +272,15 @@ export const readShowCodeChanges = (): boolean => readBoolean(SHOW_CODE_CHANGES_
 export const useShowCodeChanges = (): [boolean, (next: boolean) => void] =>
   useBooleanPref(SHOW_CODE_CHANGES_KEY, false)
 
+// --- Project hover summary -----------------------------------------------------
+const SHOW_PROJECT_HOVER_SUMMARY_KEY = "pi-lab.projects.hoverSummary"
+export const useShowProjectHoverSummary = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref(SHOW_PROJECT_HOVER_SUMMARY_KEY, true)
+
+const SHOW_PROJECT_HOVER_ATTENTION_KEY = "pi-lab.projects.hoverAttention"
+export const useShowProjectHoverAttention = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref(SHOW_PROJECT_HOVER_ATTENTION_KEY, true)
+
 // --- Optional app sections: show/hide from Settings ---------------------------
 // Cluster and Analysis are live surfaces, shown by default: their pref gates the sidebar nav row
 // and guards the route. Experiments and Research Heartbeat have no surface yet, so
@@ -613,6 +622,7 @@ export const PROJECT_PANEL_LABELS: Record<string, string> = {
   files: "Files",
   todos: "TODOs",
   artefacts: "Artefacts",
+  routines: "Routines",
   research: "Research",
   diary: "Research journal",
 }
@@ -762,6 +772,10 @@ export const readEmojiTagPalette = (): string[] =>
   readOrder(EMOJI_TAG_PALETTE_KEY, DEFAULT_EMOJI_TAG_PALETTE)
 export const useEmojiTagPalette = (): [string[], (next: string[]) => void] =>
   useOrderPref(EMOJI_TAG_PALETTE_KEY, DEFAULT_EMOJI_TAG_PALETTE)
+
+/** Whether task cards can link manually to a running agent. */
+export const useLinkTaskAgent = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.experimental.linkTaskAgent", false)
 
 /** Both previews are independent of direct Terminal and Chat launches. */
 export const useTerminalChat = (): [boolean, (next: boolean) => void] =>

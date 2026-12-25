@@ -6,8 +6,7 @@ import { useMachineScope } from "../machines/machines"
 import { useTRPC } from "../trpc/react"
 
 /**
- * Above an agent session started for a TODO item: a button that opens Tasks
- * with this session in the central area and its task in the right panel.
+ * Open the TODO item associated with the agent session.
  * Nothing for a session started without a task.
  */
 export function ShowInTasksButton({ sessionId }: { sessionId: string }) {
@@ -22,21 +21,22 @@ export function ShowInTasksButton({ sessionId }: { sessionId: string }) {
     <button
       type="button"
       data-testid="session-show-in-tasks"
-      data-feature-help={t("Show this agent session in Tasks, next to the task it works on")}
+      data-feature-help={t("Open this agent’s task in Tasks")}
       onClick={() =>
         void navigate({
           to: "/science/tasks",
           search: {
             ...(machineId ? { machineId } : {}),
             projectId: session.projectId,
-            taskSessionId: session.sessionId,
+            taskRelPath: session.taskRelPath,
+            taskId: session.taskId,
           },
         })
       }
       className="flex h-6 items-center gap-1 rounded px-1.5 text-muted-foreground text-xs hover:bg-accent hover:text-foreground"
     >
       <ListTodo className="size-3.5" aria-hidden />
-      {t("Show in Tasks")}
+      {t("Show task in Tasks")}
     </button>
   )
 }
