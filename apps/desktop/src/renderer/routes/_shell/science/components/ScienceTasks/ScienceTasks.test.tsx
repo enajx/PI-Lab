@@ -69,7 +69,11 @@ function task(projectId: string, projectName: string, title: string): TaskRecord
 }
 
 /** Mount the Tasks tab with two projects, one task each. */
-function renderTasks(initialProjectId: string | undefined, taskViewMode?: "panel" | "popup") {
+function renderTasks(
+  initialProjectId: string | undefined,
+  taskViewMode?: "panel" | "popup",
+  showTasksWindowButton = false,
+) {
   const client = createFakeTrpcClient({
     "science.tasks.syncIssues": () => undefined,
     "science.tasks.list": () => ({
@@ -79,7 +83,11 @@ function renderTasks(initialProjectId: string | undefined, taskViewMode?: "panel
     "agents.list": () => [],
     "workspaces.ensureMain": () => ({ id: "ws-2" }),
     "settings.get": () => ({
-      editor: { ...DEFAULT_EDITOR_SETTINGS, taskViewMode: taskViewMode ?? "panel" },
+      editor: {
+        ...DEFAULT_EDITOR_SETTINGS,
+        taskViewMode: taskViewMode ?? "panel",
+        showTasksWindowButton,
+      },
       agents: { defaultAgentId: "claude-code" },
     }),
     "system.homeDir": () => "/Users/ada",
@@ -150,6 +158,8 @@ test("a saved chat opens the exact task even with no current session and shared 
 test("with no current project the top bar picker shows All projects and narrows the tasks to the chosen project", async () => {
   renderTasks(undefined)
   const header = screen.getByRole("banner")
+  expect(within(header).queryByTestId("tasks-open-window")).toBeNull()
+  expect(within(header).queryByTestId("tasks-markdown-switch")).toBeNull()
   const select = (await within(header).findByTestId("tasks-project-select")) as HTMLButtonElement
   await waitFor(() => expect(screen.getAllByTestId("task-card")).toHaveLength(2))
   expect(select.value).toBe("")
@@ -177,6 +187,11 @@ test("with no current project the top bar picker shows All projects and narrows 
   expect(screen.queryByLabelText("Stage")).toBeNull()
   expect(screen.queryByLabelText("TODO file")).toBeNull()
   expect(screen.getByTestId("panel-todo").contains(screen.getByLabelText("Title"))).toBe(true)
+})
+
+test("the new-window button appears when enabled in Tasks settings", async () => {
+  renderTasks("p1", undefined, true)
+  expect(await screen.findByTestId("tasks-open-window")).toBeTruthy()
 })
 
 test("arriving with ?projectId selects it and makes it current; the picker then wins", async () => {

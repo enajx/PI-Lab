@@ -32,6 +32,7 @@ function makeController(): CentralPanelController {
 function baseHandlers(overrides: FakeHandlers = {}): FakeHandlers {
   return {
     "files.read": () => ({ status: "text", exists: true, content: "# Research\n" }),
+    "projects.getMainDocument": () => null,
     "files.tree": () => [{ name: "main.py", relPath: "main.py", kind: "file" as const }],
     "files.search": () => ({ hits: [{ relPath: "main.py" }], partial: false, skipped: [] }),
     "workspaces.changes": () => [],
@@ -118,7 +119,8 @@ describe("ProjectPalette", () => {
     expect(screen.getByText("Open agent")).toBeTruthy()
     expect(screen.getByText("Open terminal")).toBeTruthy()
     expect(screen.getByText("Open file…")).toBeTruthy()
-    expect(screen.getByText("Switch to Research panel")).toBeTruthy()
+    expect(screen.queryByText("Switch to Research panel")).toBeNull()
+    expect(screen.getByText("Switch to Research journal panel")).toBeTruthy()
     expect(screen.getByText("Switch to TODOs panel")).toBeTruthy()
     expect(screen.getByText("Switch to Files panel")).toBeTruthy()
   })
