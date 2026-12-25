@@ -284,8 +284,8 @@ describe("AgentShortcuts", () => {
     fireEvent.keyDown(document.body, { key: "Tab", altKey: true, shiftKey: true })
     await waitFor(() => expect(location().path).toBe("/projects/alpha"))
     fireEvent.keyDown(document.body, { key: "Tab", altKey: true, shiftKey: true })
-    await waitFor(() => expect(location().path).toBe("/science/tasks"))
-    expect(location().search).toMatchObject({ projectId: "alpha", sessionId: "a4" })
+    await waitFor(() => expect(location().search).toMatchObject({ notificationSessionId: "a4" }))
+    expect(location().path).toBe("/projects/alpha")
   })
 
   test("shows a notice and stays put when no agent is waiting", async () => {

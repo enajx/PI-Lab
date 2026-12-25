@@ -47,6 +47,7 @@ import {
   writeProjectWorkspaceViewState,
 } from "./-workspaceState"
 import { CentralPanel, useCentralPanel } from "./components/CentralPanel"
+import { useOpenNewSession } from "./components/CentralPanel/newSessionShortcut"
 import type { CentralPanelRestoreState } from "./components/CentralPanel/useCentralPanel"
 import { ProjectAgentsBox } from "./components/ProjectAgents/ProjectAgentsBox"
 import { ProjectPalette } from "./components/ProjectPalette"
@@ -308,9 +309,11 @@ export function ProjectWorkspace({
   // attaches to the central panel above; a failed launch surfaces in the banner
   // below. The ref guard fires it exactly once, independent of the open itself, so
   // the view is never blocked on the launch (no permanent "Opening project…").
+  const openNewSession = useOpenNewSession(controller)
   const runPendingLaunch = useRef<() => void>(() => {})
   runPendingLaunch.current = () => {
     if (pendingLaunch?.kind === "auto-research") onAutoResearch()
+    if (pendingLaunch?.kind === "new-session") openNewSession()
   }
   const pendingLaunchFired = useRef(false)
   useEffect(() => {

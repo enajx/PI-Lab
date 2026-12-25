@@ -187,6 +187,11 @@ test("Autonomous: the spec check asks, the answers go into the item, the agent s
       .toMatch(
         /- \[~\] Plot the loss curves #id\/\w+ #status\/wip\n {2}Question: How do we know it is done\?\n {2}Answer: loss\.png shows both runs\.\n/,
       )
+    await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
+    await expect(
+      window.getByTestId("central-tab-select").filter({ hasText: "Plot the loss curves" }),
+    ).toBeVisible()
+    await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
     await expect(frame.getByTestId("task-agent-running")).toBeVisible({ timeout: 30_000 })
     await shot(window, "04-autonomous-running")
     const server = connectServer(dataDir)

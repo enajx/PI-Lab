@@ -726,6 +726,10 @@ export const readEmojiTagPalette = (): string[] =>
 export const useEmojiTagPalette = (): [string[], (next: string[]) => void] =>
   useOrderPref(EMOJI_TAG_PALETTE_KEY, DEFAULT_EMOJI_TAG_PALETTE)
 
+/** Whether task cards can link manually to a running agent. */
+export const useLinkTaskAgent = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.experimental.linkTaskAgent", false)
+
 // --- Experimental: gate v2 surfaces (integrations / teams) --------------------
 const EXPERIMENTAL_V2_KEY = "pi-lab.experimentalV2"
 export const readExperimentalV2 = (): boolean => readBoolean(EXPERIMENTAL_V2_KEY, false)

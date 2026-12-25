@@ -217,34 +217,24 @@ test("⌘T opens a plain terminal when Settings > Shortcuts chooses Terminal", a
   }
 })
 
-test("⌘T in Tasks asks for a project, then opens a session in the Tasks session panel", async () => {
+test("⌘T in Tasks asks for a project, then opens the new session in Project view", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
   await expect(window.getByTestId("science-tasks")).toBeVisible({ timeout: 30_000 })
-  const panel = window.getByTestId("science-sessions")
-  // The panel starts open (the diary is on by default); collapse it first.
-  await expect(panel).toHaveAttribute("data-collapsed", "false")
-  await panel.getByTestId("science-sessions-collapse").click()
-  await expect(panel).toHaveAttribute("data-collapsed", "true")
 
-  // "All projects" has no project to start a session in.
   await blurFocus(window)
   await window.keyboard.press("ControlOrMeta+t")
-  await expect(window.getByTestId("science-sessions-notice")).toHaveText(
-    "Pick a project to open a session",
-  )
+  await expect(window.getByText("Pick a project to open a session")).toBeVisible()
 
   await window.getByTestId("tasks-project-select").click()
   await window.getByRole("listbox", { name: "Project filter" }).getByRole("option").nth(1).click()
-  // With a project the panel is the project view's right sidebar, with its own collapse button.
-  await panel.getByTestId("right-sidebar-collapse").click()
+  await expect(window.getByTestId("right-sidebar")).toBeVisible()
+  await expect(window.getByTestId("panel-tab-sessions")).toHaveCount(0)
   await blurFocus(window)
   await window.keyboard.press("ControlOrMeta+t")
-  await expect(window.getByTestId("new-agent-dialog")).toBeVisible({
-    timeout: 30_000,
-  })
-  await expect(panel).toHaveAttribute("data-collapsed", "false")
+  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
+  await expect(window.getByTestId("new-agent-dialog")).toBeVisible({ timeout: 30_000 })
 })
 
 test("⌘T in Analysis opens a terminal in the session panel, kept after leaving the view", async () => {

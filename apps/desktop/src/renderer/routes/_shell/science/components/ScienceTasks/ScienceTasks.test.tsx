@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient } from "../../../../../test/fakeTrpcClient"
-import type { FocusSessionRequest } from "../ScienceSessionPanel"
 import type { TaskRecord, TaskSource } from "./TasksWorkspace"
 
 /**
@@ -70,7 +69,7 @@ function task(projectId: string, projectName: string, title: string): TaskRecord
 }
 
 /** Mount the Tasks tab with two projects, one task each. */
-function renderTasks(initialProjectId: string | undefined, focusSession?: FocusSessionRequest) {
+function renderTasks(initialProjectId: string | undefined) {
   const client = createFakeTrpcClient({
     "science.tasks.syncIssues": () => undefined,
     "science.tasks.list": () => ({
@@ -91,7 +90,7 @@ function renderTasks(initialProjectId: string | undefined, focusSession?: FocusS
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <AppProviders client={client} queryClient={queryClient}>
-      <ScienceTasks initialProjectId={initialProjectId} focusSession={focusSession ?? null} />
+      <ScienceTasks initialProjectId={initialProjectId} />
     </AppProviders>,
   )
 }
@@ -135,12 +134,7 @@ test("a saved chat opens the exact task even with no current session and shared 
   })
   render(
     <AppProviders client={client}>
-      <ScienceTasks
-        initialProjectId="p2"
-        initialTaskId="sample"
-        initialTaskRelPath="TODO.md"
-        focusSession={null}
-      />
+      <ScienceTasks initialProjectId="p2" initialTaskId="sample" initialTaskRelPath="TODO.md" />
     </AppProviders>,
   )
   const button = await screen.findByTestId("todo-chat")
@@ -209,19 +203,26 @@ test("opens on the current project", async () => {
   expect(cardTitles()).toEqual([expect.stringContaining("Build parser")])
 })
 
-test("arriving with an agent to focus opens it as the active tab of the session panel", async () => {
-  renderTasks("p2", { sessionId: "agent-9", agentId: "claude-code", agentLabel: "Claude Code" })
-  const terminal = await screen.findByTestId("terminal")
-  expect(terminal.getAttribute("data-session-id")).toBe("agent-9")
-  expect(screen.getByTestId("science-sessions").getAttribute("data-collapsed")).toBe("false")
-  const tab = screen.getByTestId("central-tab")
-  expect(tab.getAttribute("data-active")).toBe("true")
-  expect(tab.textContent).toContain("Claude Code")
+test("Tasks shows project documents without a Sessions tab", async () => {
+  renderTasks("p2")
+  await screen.findByTestId("panel-tab-diary")
+  expect(screen.queryByTestId("panel-tab-sessions")).toBeNull()
+  expect(screen.queryByTestId("terminal")).toBeNull()
+})
+
+test("the new-session shortcut from Tasks opens the selected project", async () => {
+  renderTasks("p1")
+  await screen.findByTestId("science-sessions")
+  fireEvent.keyDown(window, { key: "t", metaKey: true })
+  expect(mocks.navigate).toHaveBeenCalledWith({
+    to: "/projects/$projectId",
+    params: { projectId: "p1" },
+  })
 })
 
 test("the right panel collapses to a thin bar card beside the board, and its button opens it again", async () => {
   renderTasks("p1")
-  const aside = screen.getByTestId("science-sessions")
+  const aside = await screen.findByTestId("science-sessions")
   expect(aside.getAttribute("data-collapsed")).toBe("false")
   expect(screen.queryByTestId("tasks-collapsed-bar")).toBeNull()
   fireEvent.click(await within(aside).findByTestId("right-sidebar-collapse"))

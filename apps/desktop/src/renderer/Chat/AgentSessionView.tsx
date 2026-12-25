@@ -17,7 +17,7 @@ interface AgentSessionViewProps {
   client: PiLabTrpcClient
   sessionId: string
   visible: boolean
-  /** Buttons at the left of the bar above the session (e.g. Show in Tasks), or null. */
+  /** Buttons at the left of the bar above the session (e.g. Show task in Tasks), or null. */
   actions: ReactNode
   onContinueWith?: (chat: PastSession) => void
   onOpen?: (chat: PastSession) => void

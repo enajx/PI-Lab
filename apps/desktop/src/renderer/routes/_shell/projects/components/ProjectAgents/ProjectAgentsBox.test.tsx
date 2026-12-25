@@ -78,7 +78,7 @@ describe("ProjectAgentsBox (mocked server)", () => {
     })
   })
 
-  test("an Analysis, Tasks or Routine agent opens in its own view with its project and tab focused", async () => {
+  test("opens Analysis agents in Analysis and Tasks and Routine agents in Project view", async () => {
     const agent = (
       sessionId: string,
       origin: "analysis" | "tasks" | "routine",
@@ -94,7 +94,7 @@ describe("ProjectAgentsBox (mocked server)", () => {
       lastActiveAt: Date.now(),
     })
     renderBox(
-      [agent("s1", "analysis", null), agent("s2", "tasks", null), agent("s3", "routine", "ws-1")],
+      [agent("s1", "analysis", null), agent("s2", "tasks", "ws-2"), agent("s3", "routine", "ws-1")],
       {},
     )
     const rows = await screen.findAllByTestId("project-agent-row")
@@ -112,8 +112,14 @@ describe("ProjectAgentsBox (mocked server)", () => {
     })
     fireEvent.click(rows[1] as HTMLElement)
     expect(mocks.navigate).toHaveBeenCalledWith({
-      to: "/science/tasks",
-      search: { projectId: "p1", sessionId: "s2", agentId: "codex", agentLabel: "Codex" },
+      to: "/projects/$projectId",
+      params: { projectId: "p1" },
+      search: expect.objectContaining({
+        notificationKind: "agent",
+        notificationSessionId: "s2",
+        notificationWorkspaceId: "ws-2",
+        notificationAgentId: "codex",
+      }),
     })
     // A routine's agent has no view of its own; it opens as a Project view tab.
     fireEvent.click(rows[2] as HTMLElement)

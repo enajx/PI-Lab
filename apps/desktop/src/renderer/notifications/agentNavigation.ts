@@ -21,20 +21,19 @@ export interface AgentTarget {
 const VIEW_FOR_ORIGIN = {
   latex: "/science/latex",
   analysis: "/science/analysis",
-  tasks: "/science/tasks",
 } as const
 
 /**
  * Open the view an agent was started from with that agent's tab focused. A LaTeX
- * Editor, Analysis or Tasks agent opens that view on the agent's project, with the
- * tab in its session panel. A Project view agent, and a routine's agent (the
+ * Editor or Analysis agent opens that view on the agent's project, with the
+ * tab in its session panel. Project view and Tasks agents, and a routine's agent (the
  * Routines page has no agent tabs), open the project view, which attaches the
  * session once per `requestId` (a new id per request, so a repeated request for
  * the same agent focuses it again). Throws for a project view agent without a
  * workspace, which the project view cannot attach.
  */
 export function navigateToAgent(navigate: Navigate, target: AgentTarget, requestId: string): void {
-  if (target.origin === "latex" || target.origin === "analysis" || target.origin === "tasks") {
+  if (target.origin === "latex" || target.origin === "analysis") {
     void navigate({
       to: VIEW_FOR_ORIGIN[target.origin],
       search: {
@@ -65,5 +64,5 @@ export function navigateToAgent(navigate: Navigate, target: AgentTarget, request
 
 /** Whether the view an agent opens in can show it: only the project view needs a workspace. */
 export function agentCanOpen(target: Pick<AgentTarget, "origin" | "workspaceId">): boolean {
-  return (target.origin !== "project" && target.origin !== "routine") || target.workspaceId !== null
+  return target.origin === "latex" || target.origin === "analysis" || target.workspaceId !== null
 }
