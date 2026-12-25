@@ -31,16 +31,17 @@ test("thread transcripts only show a verified child of this live project session
   )
   await writeFile(
     join(dir, "agent-blue.jsonl"),
-    JSON.stringify({
+    `${JSON.stringify({
       type: "assistant",
       isSidechain: true,
-      message: { content: [{ type: "text", text: "Child reply" }] },
-    }) + "\n",
+      message: { model: "child-model", content: [{ type: "text", text: "Child reply" }] },
+    })}\n`,
   )
   expect(await h.caller.sessions.threadModel({ projectId, sessionId })).toBe("parent-model")
   const [child] = await h.caller.sessions.subagents({ projectId })
   if (!child) throw Error("Child missing")
   const input = { projectId, sessionId, childId: child.id }
+  expect(await h.caller.sessions.threadModel(input)).toBe("child-model")
   expect(await h.caller.sessions.threadTranscript(input)).toMatchObject([
     { type: "assistant", text: "Child reply" },
   ])

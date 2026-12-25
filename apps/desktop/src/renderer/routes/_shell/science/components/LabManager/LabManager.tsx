@@ -2,6 +2,7 @@ import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { AgentSessionView } from "../../../../../Chat/AgentSessionView"
+import { ThreadModel } from "../../../../../Chat/ThreadsPanel"
 import { useTranslate } from "../../../../../i18n/language"
 import {
   useCurrentProject,
@@ -169,13 +170,16 @@ function ProjectManager({ projectId, projects, agents, onSelect }: ManagerProps)
               )}
             </header>
             {sessionId ? (
-              <AgentSessionView
-                key={sessionId}
-                client={client}
-                sessionId={sessionId}
-                visible
-                actions={null}
-              />
+              <>
+                <AgentSessionView
+                  key={sessionId}
+                  client={client}
+                  sessionId={sessionId}
+                  visible
+                  actions={null}
+                />
+                <ThreadModel projectId={projectId} sessionId={sessionId} child={null} />
+              </>
             ) : restoring ? (
               <p className="p-4 text-sm">{t("Connecting…")}</p>
             ) : (

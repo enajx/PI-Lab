@@ -23,10 +23,10 @@ function recentLines(path: string | null, bytes: number): string[] {
 }
 
 /** Prefer provider evidence to a requested launch alias. */
-function reportedModel(lines: string[]): string | null {
+function reportedModel(lines: string[], child: boolean): string | null {
   for (const line of lines.reverse()) {
     const row = jsonObject(line)
-    if (!row || row.isSidechain) continue
+    if (!row || (!child && row.isSidechain)) continue
     const model =
       row.type === "assistant"
         ? asRecord(row.message)?.model
@@ -42,10 +42,19 @@ function reportedModel(lines: string[]): string | null {
 
 export const threads = {
   threadModel: publicProcedure
-    .input(scope)
+    .input(scope.extend({ childId: z.string().min(1).optional() }))
     .output(z.string().nullable())
-    .query(({ ctx, input }) => {
-      const { sessionId, projectId } = input
+    .query(async ({ ctx, input }) => {
+      const { sessionId, projectId, childId } = input
+      if (childId) {
+        const child = (await subagentRecords(ctx, projectId)).find(
+          (row) => row.id === childId && row.sessionId === sessionId,
+        )
+        if (!child) throw new TRPCError({ code: "NOT_FOUND", message: "Thread unavailable" })
+        return (
+          reportedModel(recentLines(child.transcriptPath, 128 * 1024), true) ?? child.model ?? null
+        )
+      }
       const session = ctx.db
         .select()
         .from(agentSessions)
@@ -67,7 +76,7 @@ export const threads = {
         .get(sessionId)
       const model =
         transcript && ctx.chat?.currentConversation(sessionId) === transcript.conversationId
-          ? reportedModel(recentLines(transcript.path, 128 * 1024))
+          ? reportedModel(recentLines(transcript.path, 128 * 1024), false)
           : null
       return (
         model ??

@@ -601,6 +601,7 @@ const DEFAULT_RIGHT_SIDEBAR_TAB_ORDER: string[] = [
 ]
 export const PROJECT_PANEL_LABELS: Record<string, string> = {
   summary: "Summary",
+  threads: "Threads",
   files: "Files",
   todos: "TODOs",
   artefacts: "Artefacts",

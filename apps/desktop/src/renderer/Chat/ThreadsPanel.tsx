@@ -25,8 +25,7 @@ export function ThreadModel({
   const trpc = useTRPC()
   const t = useTranslate()
   const model = useQuery({
-    ...trpc.sessions.threadModel.queryOptions({ projectId, sessionId }),
-    enabled: !child,
+    ...trpc.sessions.threadModel.queryOptions({ projectId, sessionId, childId: child?.id }),
     refetchInterval: 10000,
   })
   return (
@@ -35,8 +34,7 @@ export function ThreadModel({
       className="shrink-0 border-border border-t px-3 py-1 text-muted-foreground text-xs wrap-anywhere"
     >
       {t("Model")} ·{" "}
-      {(child ? child.model : model.data) ??
-        (!child && model.error ? model.error.message : t("Not reported"))}
+      {model.data ?? child?.model ?? (model.error ? model.error.message : t("Not reported"))}
     </div>
   )
 }
@@ -129,20 +127,24 @@ export function ThreadsPanel({
               : "Status unknown",
       })
   }
-  const error = status.error ?? children.error
+  const error = status.error ?? children.error ?? agents.error
   return (
     <div
       data-testid="panel-threads"
       className="flex min-h-0 flex-1 flex-col border-border border-t text-sm"
     >
       <div className="flex shrink-0 items-center justify-between gap-2 p-2">
-        <button
-          type="button"
-          className="font-medium hover:underline"
-          onClick={() => setTarget(null)}
-        >
-          {target ? t("All threads") : t("Threads")}
-        </button>
+        {target ? (
+          <button
+            type="button"
+            className="font-medium hover:underline"
+            onClick={() => setTarget(null)}
+          >
+            {t("All threads")}
+          </button>
+        ) : (
+          <h2 className="font-medium">{t("Threads")}</h2>
+        )}
         {!target && all.some((c) => c.depth > 1) && (
           <label className="flex items-center gap-1 text-xs">
             <input type="checkbox" checked={deep} onChange={(e) => setDeep(e.target.checked)} />
@@ -175,13 +177,14 @@ export function ThreadsPanel({
             const items = rows.filter((row) => row.group === group)
             if (!items.length) return null
             return (
-              <div role="group" aria-label={t(group)} key={group}>
+              <fieldset className="min-w-0" aria-label={t(group)} key={group}>
                 <h3 className="mt-2 mb-1 font-medium text-muted-foreground text-xs">
                   {t(group)} · {items.length}
                 </h3>
                 {items.map(({ session, child }) => (
                   <button
                     key={child?.id ?? session.sessionId}
+                    aria-label={child?.name ?? label(session)}
                     type="button"
                     className="block w-full rounded p-1.5 text-left hover:bg-muted"
                     onClick={() =>
@@ -201,7 +204,7 @@ export function ThreadsPanel({
                     )}
                   </button>
                 ))}
-              </div>
+              </fieldset>
             )
           })}
           {!rows.length && status.data && !children.isPending && !error && (
