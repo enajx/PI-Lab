@@ -72,7 +72,7 @@ function statIfPresent(filename: string): Stats | null {
 }
 
 /** Fold committed WAL pages into the database before moving its closed files. */
-function checkpointDatabase(dbPath: string): void {
+export function checkpointDatabase(dbPath: string): void {
   // Loaded only when a reset archives a database: this module is on the startup
   // path, which must not load the native SQLite module (quick-edit startup).
   const Database: typeof BetterSqlite3 = createRequire(import.meta.url)("better-sqlite3")
@@ -80,9 +80,7 @@ function checkpointDatabase(dbPath: string): void {
   try {
     const result = sqlite.pragma("wal_checkpoint(TRUNCATE)") as Array<{ busy: number }>
     if (result.some(({ busy }) => busy !== 0))
-      throw new Error(
-        "Alpha database is in use. Close other Alpha instances before starting a new build.",
-      )
+      throw new Error("PI Lab database is in use. Close other instances before restarting.")
   } finally {
     sqlite.close()
   }

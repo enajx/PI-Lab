@@ -2,6 +2,7 @@
 import iconSolidColors from "./iconSolidColors.json"
 
 export const APP_ICON_SOLID_COLORS = iconSolidColors
+export const APP_ICON_BADGE_CHANNEL = "app-icon:badge"
 export const APP_ICON_GET_CHANNEL = "app-icon:get"
 export const APP_ICON_SET_CHANNEL = "app-icon:set"
 export const APP_ICON_PREVIEW_CHANNEL = "app-icon:preview"
@@ -175,6 +176,7 @@ export interface AppIconSelection {
 }
 
 export interface AppIconBridge {
+  setBadgeCount(count: number): void
   getChannel(): Promise<"alpha" | "beta" | "stable">
   get(): Promise<AppIconSelection>
   set(selection: AppIconSelection): Promise<AppIconSelection>

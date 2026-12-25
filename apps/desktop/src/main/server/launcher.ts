@@ -316,7 +316,7 @@ export async function ensureServer(options: LauncherOptions): Promise<ServerEndp
   mkdirSync(dataDir, { recursive: true })
   const current = await runningServer(dataDir)
   if (current && current.build === options.config.build) return current
-  const old = current ? null : unprovenServerPid(dataDir)
+  const old = current ? null : localServerPid(dataDir)
   if (old !== null) {
     options.log(`[pi-lab] stopping server ${old}: it does not prove its identity (older build)`)
     stopByPid(old)
@@ -336,12 +336,8 @@ export async function ensureServer(options: LauncherOptions): Promise<ServerEndp
   return waitForServer(options, current?.pid ?? old, child)
 }
 
-/**
- * The pid in `server.json` when it is a live server process of this data
- * folder that did not pass {@link runningServer}: a server from an older
- * build (no serverId, or the identity check before the HMAC proof), or null.
- */
-function unprovenServerPid(dataDir: string): number | null {
+/** PID only when discovery names a live PI Lab server for this exact folder. */
+export function localServerPid(dataDir: string): number | null {
   const discovery = readDiscovery(dataDir)
   if (!discovery || !processAlive(discovery.pid)) return null
   return isPiLabServerProcess(discovery.pid, dataDir) ? discovery.pid : null

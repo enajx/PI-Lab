@@ -70,6 +70,13 @@ if (process.stdin.isTTY) {
       assert.equal(pending, undefined)
       if (text === "Second") {
         chunk("Queued reply")
+        send({
+          method: "session/update",
+          params: {
+            sessionId,
+            update: { sessionUpdate: "usage_update", used: 30540, size: 1000000 },
+          },
+        })
         return reply(id, { stopReason: "end_turn" })
       }
       assert.equal(text, resumed ? "Resume" : "First")

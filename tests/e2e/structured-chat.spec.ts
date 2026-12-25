@@ -74,8 +74,8 @@ for (const restart of [false, true])
         await window.getByTestId("central-add-agent").click()
         const chooser = window.getByTestId("new-agent-dialog")
         await chooser.getByLabel("Gemini").locator("..").click()
-        await expect(chooser.getByRole("button", { name: "Chat", exact: true })).toHaveCount(0)
-        await chooser.getByTestId("start-interface").selectOption("chat")
+        await expect(chooser.getByTestId("start-terminal")).toBeChecked()
+        await chooser.getByTestId("start-chat").check()
         await chooser.getByRole("button", { name: "Start agent" }).click()
         const chat = window.getByTestId("chat-view")
         await expect(chat).toBeVisible({ timeout: 20000 })
@@ -164,6 +164,16 @@ for (const restart of [false, true])
           restart ? ["First", /PI Lab restarted during/, "Second"] : ["First", "Second"],
         )
         await expect(chat.getByTestId("chat-state")).toHaveText("Ready")
+        const footer = window.getByTestId("editor-status-bar")
+        await expect(footer.getByTestId("editor-status-label")).toContainText("Gemini")
+        await expect(footer).toContainText("Context 3% used")
+        await expect(chat).not.toContainText("30540")
+        await expect(footer).not.toContainText("weekly")
+        if (process.platform === "darwin") {
+          await footer.getByTestId("agent-session-dictation").click()
+          await expect(footer.getByRole("dialog", { name: "Dictation" })).toBeVisible()
+          await window.keyboard.press("Escape")
+        }
         await expect(card).toHaveCount(0)
         await expect(chat.getByRole("list", { name: "Queued messages" })).toHaveCount(0)
         expect(await readFile(log, "utf8")).toBe(
@@ -179,6 +189,10 @@ for (const restart of [false, true])
           await window.getByTestId("settings-back").click()
           await window.getByRole("button", { name: "Switch to terminal mode" }).click()
           await expect(window.getByTestId("terminal")).toBeVisible()
+          await expect(footer).not.toContainText("Context 3% used")
+          if (process.platform === "darwin") {
+            await expect(footer.getByTestId("agent-session-dictation")).toBeVisible()
+          }
           await expect
             .poll(async () => readFile(log, "utf8"))
             .toContain("Terminal synthetic-session")

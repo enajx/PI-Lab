@@ -1,8 +1,9 @@
 import { cn } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { Check, X } from "lucide-react"
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react"
+import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 import { useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 
 /** One row of the pin menu's tab list. `label` is already translated. */
@@ -12,6 +13,7 @@ export interface PinMenuTab {
   shown: boolean
   /** The last shown tab cannot be hidden. */
   disabled: boolean
+  disabledReason?: string
 }
 
 const DEBOUNCE_MS = 120
@@ -24,7 +26,6 @@ export function PinMenu({
   onPinFile,
   pinnedFiles,
   onUnpinFile,
-  options,
 }: {
   workspaceId: string
   tabs: PinMenuTab[]
@@ -32,7 +33,6 @@ export function PinMenu({
   onPinFile: (relPath: string) => void
   pinnedFiles: string[]
   onUnpinFile: (relPath: string) => void
-  options: ReactNode
 }) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -109,18 +109,18 @@ export function PinMenu({
       />
       <div className="min-h-0 overflow-y-auto">
         {ready && search.isError ? (
-          <p
+          <WindowNotice
             role="alert"
-            data-testid="pin-menu-error"
-            className="px-2 py-1 text-destructive text-xs"
-          >
-            {t("File search failed:")} {search.error.message}
-          </p>
+            testId="pin-menu-error"
+            message={`${t("File search failed:")} ${search.error.message}`}
+          />
         ) : null}
         {ready && search.data?.partial ? (
-          <p role="status" className="px-2 py-1 text-amber-500 text-xs">
-            {t("Some folders could not be searched:")} {search.data.skipped.join(", ")}
-          </p>
+          <WindowNotice
+            role="alert"
+            testId="pin-menu-partial"
+            message={`${t("Some folders could not be searched:")} ${search.data.skipped.join(", ")}`}
+          />
         ) : null}
         {ready && search.isSuccess ? (
           <ul className="pt-1">
@@ -198,7 +198,8 @@ export function PinMenu({
                 data-tab-id={tab.id}
                 data-highlighted={!searching && index === highlight}
                 data-feature-label={tab.label}
-                data-feature-help={t("Show or hide this tab in the panel")}
+                title={tab.disabledReason}
+                data-feature-help={tab.disabledReason ?? t("Show or hide this tab in the panel")}
                 onClick={() => chooseTab(index)}
                 onMouseEnter={() => !searching && setHighlight(index)}
                 className={cn(rowClass(index), "disabled:cursor-not-allowed disabled:opacity-60")}
@@ -218,7 +219,6 @@ export function PinMenu({
             ))}
           </div>
         ) : null}
-        {options}
       </div>
     </div>
   )

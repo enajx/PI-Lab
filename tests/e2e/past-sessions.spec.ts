@@ -20,12 +20,11 @@ test.beforeEach(() => test.setTimeout(120_000))
 
 /** Open the current project's saved chats from the central panel. */
 async function pastSessions(page: Page): Promise<void> {
-  await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-past-sessions").click({ timeout: 5000 })
   await expect(page.getByTestId("past-sessions")).toBeVisible()
 }
 
-test("Past sessions opens from the project menu and palette and reads a missing transcript", async ({
+test("Past sessions opens from the project toolbar and palette and reads a missing transcript", async ({
   profile,
 }, info) => {
   const path = await previousInstall(profile, true)

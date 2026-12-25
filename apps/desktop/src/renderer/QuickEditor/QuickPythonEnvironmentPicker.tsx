@@ -1,6 +1,7 @@
 import { useRef, useState } from "react"
 import type { QuickEditBridge } from "../../shared/quickEdit"
 import { usePopupDismiss } from "../components/usePopupDismiss"
+import { WindowNotice } from "../notifications/WindowNotice"
 
 type OptionsResult = Awaited<ReturnType<QuickEditBridge["pythonOptions"]>>
 
@@ -24,6 +25,7 @@ export function QuickPythonEnvironmentPicker({ targetId }: { targetId: string })
     setLoading(true)
     setError(null)
     if (!bridge) {
+      setOpen(false)
       setError("Python environments are unavailable.")
       setLoading(false)
       return
@@ -34,6 +36,7 @@ export function QuickPythonEnvironmentPicker({ targetId }: { targetId: string })
         setLoading(false)
       },
       (cause: unknown) => {
+        setOpen(false)
         setError(`Could not list Python environments: ${String(cause)}`)
         setLoading(false)
       },
@@ -72,6 +75,14 @@ export function QuickPythonEnvironmentPicker({ targetId }: { targetId: string })
       >
         {result?.runtime.version ? `Python ${result.runtime.version}` : "Python"} ▾
       </button>
+      {error ? (
+        <WindowNotice
+          role="alert"
+          testId="quick-python-error"
+          message={error}
+          onDismiss={() => setError(null)}
+        />
+      ) : null}
       {open ? (
         <div
           role="menu"
@@ -79,11 +90,6 @@ export function QuickPythonEnvironmentPicker({ targetId }: { targetId: string })
           className="absolute right-0 bottom-full z-30 mb-1 max-h-[70vh] w-72 overflow-y-auto rounded border border-border bg-background p-1 text-foreground shadow-lg"
         >
           {loading ? <div className="px-2 py-1.5 text-xs">Finding environments…</div> : null}
-          {error ? (
-            <div role="alert" className="px-2 py-1.5 text-destructive text-xs">
-              {error}
-            </div>
-          ) : null}
           {!loading && result ? (
             <>
               <div

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useId, useLayoutEffect, useRef, useState } from "react"
 import { GITHUB_NEEDS_GIT, GITHUB_NEEDS_REMOTE } from "../../shared/githubSetup"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useTRPC } from "../trpc/react"
 
 /** Set up the checkout without leaving the feature that needs GitHub. */
@@ -104,9 +105,7 @@ export function GithubSetupDialog({
           </div>
         )}
         {error ? (
-          <p role="alert" className="text-destructive text-sm">
-            {t(error.message)}
-          </p>
+          <WindowNotice role="alert" testId="github-setup-error" message={t(error.message)} />
         ) : null}
         <div className="flex justify-end gap-2">
           <Button variant="outline" type="button" size="sm" disabled={pending} onClick={onClose}>

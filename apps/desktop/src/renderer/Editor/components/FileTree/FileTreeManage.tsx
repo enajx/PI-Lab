@@ -17,6 +17,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { usePopupDismiss } from "../../../components/usePopupDismiss"
 import { useTranslate } from "../../../i18n/language"
+import { WindowNotice } from "../../../notifications/WindowNotice"
 
 /** A file tree row an action applies to. */
 export interface TreeEntryRef {
@@ -416,12 +417,7 @@ export function DeleteConfirmDialog({
           </label>
         ) : null}
         {error ? (
-          <p
-            role="alert"
-            className="mt-2 cursor-text select-text text-destructive text-xs leading-snug"
-          >
-            {error}
-          </p>
+          <WindowNotice role="alert" testId="file-tree-trash-error" message={error} />
         ) : null}
         <div className="mt-4 flex justify-end gap-2">
           <button
