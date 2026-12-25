@@ -66,8 +66,8 @@ test("plain folders work and Git features unlock after Initialize Git", async ()
   await expect(window.getByTestId("project-view-fetch-experiments")).toHaveCount(0)
 
   await window.getByTestId("right-sidebar-pin").click()
-  await expect(window.getByTestId("right-sidebar-toggle-changes")).toBeDisabled()
-  await expect(window.getByTestId("right-sidebar-toggle-changes")).toHaveAttribute(
+  await expect(window.getByTestId("pin-menu-tab-changes")).toBeDisabled()
+  await expect(window.getByTestId("pin-menu-tab-changes")).toHaveAttribute(
     "data-feature-help",
     /Initialize Git/,
   )
@@ -118,7 +118,7 @@ test("plain folders work and Git features unlock after Initialize Git", async ()
   await expect(window.getByTestId("project-view-plan-research")).toBeEnabled()
 
   await window.getByTestId("right-sidebar-pin").click()
-  await expect(window.getByTestId("right-sidebar-toggle-changes")).toBeEnabled()
+  await expect(window.getByTestId("pin-menu-tab-changes")).toBeEnabled()
   await window.keyboard.press("Escape")
 
   await window.getByTestId("central-add-menu").click()

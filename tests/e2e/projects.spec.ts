@@ -162,11 +162,10 @@ test("open a project, launch an agent, and see its changes", async () => {
   await expect(terminal).toBeVisible()
   await expect(terminal).toContainText(AGENT_MARKER, { timeout: 30_000 })
 
-  // The Code changes panel is hidden by default — reveal it via the View-options
-  // menu (gear → toggle "Code changes"), close the menu, then open its tab and
+  // Show Code diffs from the pin menu, open the tab and
   // write a file the polling panel will pick up as untracked.
   await window.getByTestId("right-sidebar-pin").click()
-  await window.getByTestId("right-sidebar-toggle-changes").click()
+  await window.getByTestId("pin-menu-tab-changes").click()
   await window.keyboard.press("Escape")
   await window.getByTestId("panel-tab-changes").click()
   await expect(window.getByTestId("panel-changes")).toBeVisible()
