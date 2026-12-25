@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { translateKnownError } from "../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
@@ -23,6 +23,11 @@ export function ProjectMarkdownChoice({
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const [path, setPath] = useState("")
+  const creationOptions = trpc.projects.canCreateTaskFile.queryOptions(
+    { id: projectId },
+    { enabled: kind === "tasks" },
+  )
+  const creation = useQuery(creationOptions)
   const refresh = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: trpc.projects.get.queryKey() }),
@@ -32,10 +37,16 @@ export function ProjectMarkdownChoice({
     onSaved?.()
   }
   const select = useMutation(trpc.projects.setDocumentPath.mutationOptions({ onSuccess: refresh }))
-  const create = useMutation(trpc.projects.createTaskFile.mutationOptions({ onSuccess: refresh }))
+  const create = useMutation(
+    trpc.projects.createTaskFile.mutationOptions({
+      onSuccess: refresh,
+      onSettled: () => queryClient.invalidateQueries({ queryKey: creationOptions.queryKey }),
+    }),
+  )
   const pick = useMutation(trpc.system.pickFile.mutationOptions())
   const busy = select.isPending || create.isPending || pick.isPending
-  const error = select.error ?? create.error ?? pick.error
+  const error =
+    select.error ?? create.error ?? pick.error ?? (kind === "tasks" ? creation.error : null)
 
   const browse = () => {
     pick.mutate(undefined, {
@@ -75,7 +86,7 @@ export function ProjectMarkdownChoice({
         >
           {t("Browse…")}
         </button>
-        {kind === "tasks" ? (
+        {kind === "tasks" && creation.data === true ? (
           <button
             type="button"
             disabled={busy}

@@ -24,6 +24,11 @@ const ANIMATED_GIF = Buffer.from(
   "R0lGODlhAgABAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAAAgABAAACAgQKACH5BAAUAAAALAAAAAACAAEAgAAA/wAAAAICBAoAOw==",
   "base64",
 )
+// One synthetic 16×16 lime frame, encoded as VP8.
+const GREEN_VIDEO = Buffer.from(
+  "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAHUEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHGTbuMU6uEElTDZ1OsggEiTbuMU6uEHFO7a1OsggG+7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBNgIRMYXZmV0GETGF2ZkSJiECPQAAAAAAAFlSua9euAQAAAAAAAE7XgQFzxYgAAAAAAAAAAZyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhDuaygDgkLCBELqBEJqBAlWwhFW5gQFV7oEA7AEAAAAAAAACAAASVMNn0HNzzWPAi2PFiAAAAAAAAAABZ8iYRaOHRU5DT0RFUkSHi0xhdmMgbGlidnB4Z8ihRaOIRFVSQVRJT05Eh5MwMDowMDowMS4wMDAwMDAwMDAAH0O2dcLngQCjvYEAAIDwAgCdASoQABAAAEcIhYWImYSIAgICdaoD+AP6Ag1NtgD+8XIP/x/KZ23Tf+P5//2PVmKa33/2MIAcU7trkbuPs4EAt4r3gQHxggF38IED",
+  "base64",
+)
 const LEGACY_WEBP = [
   {
     name: "lossy",
@@ -273,4 +278,74 @@ test("older translucent and offset animated WebP badges preserve alpha and first
   expect(blendedPixel[2]).toBeGreaterThan(100)
   expect(blendedPixel[2]).toBeLessThan(160)
   expect(blendedPixel[3]).toBe(255)
+})
+
+test("Artefacts thumbnail combines project outputs and offers optional ASCII", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await writeFile(join(dataDir, "repo", "figure.gif"), ANIMATED_GIF)
+  await writeFile(join(dataDir, "repo", "results.csv"), "value\n42\n")
+  await writeFile(join(dataDir, "repo", "simulation.webm"), GREEN_VIDEO)
+  const card = window.getByTestId("project-card")
+  const image = window.getByTestId("project-card-image").locator("img")
+  const openChooser = async () => {
+    await card.click({ button: "right", position: { x: 15, y: 15 } })
+    await window.getByTestId("project-card-menu-thumbnail").click()
+  }
+
+  await openChooser()
+  const ascii = window.getByRole("checkbox", { name: "ASCII mode" })
+  await expect(ascii).not.toBeChecked()
+  await window.getByRole("button", { name: "Artefacts", exact: true }).click()
+  await expect(image).toHaveAttribute("src", /^data:image\/png;base64,/)
+  const colorImage = await image.getAttribute("src")
+  await expect
+    .poll(() =>
+      image.evaluate((element: HTMLImageElement) => {
+        const canvas = document.createElement("canvas")
+        canvas.width = element.naturalWidth
+        canvas.height = element.naturalHeight
+        const context = canvas.getContext("2d")
+        if (!context || !canvas.width) return false
+        context.drawImage(element, 0, 0)
+        const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data
+        const hasRed = rgba.some(
+          (channel, index) => index % 4 === 0 && channel > 200 && rgba[index + 1] < 30,
+        )
+        const hasGreen = rgba.some(
+          (channel, index) => index % 4 === 1 && channel > 200 && rgba[index - 1] < 30,
+        )
+        return hasRed && hasGreen
+      }),
+    )
+    .toBe(true)
+
+  await openChooser()
+  await expect(ascii).not.toBeChecked()
+  await ascii.check()
+  await window.getByRole("button", { name: "Artefacts", exact: true }).click()
+  await expect(image).not.toHaveAttribute("src", colorImage as string)
+  await expect
+    .poll(() =>
+      image.evaluate((element: HTMLImageElement) => {
+        const canvas = document.createElement("canvas")
+        canvas.width = element.naturalWidth
+        canvas.height = element.naturalHeight
+        const context = canvas.getContext("2d")
+        if (!context || !canvas.width) return false
+        context.drawImage(element, 0, 0)
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
+        return (
+          pixels.some((value, index) => index % 4 === 0 && value > 150) &&
+          pixels.every(
+            (value, index) =>
+              index % 4 !== 0 || (value === pixels[index + 1] && value === pixels[index + 2]),
+          )
+        )
+      }),
+    )
+    .toBe(true)
+  const asciiImage = await image.getAttribute("src")
+  await window.reload()
+  await expect(image).toHaveAttribute("src", asciiImage as string)
 })

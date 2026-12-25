@@ -17,6 +17,8 @@ interface AgentSessionViewProps {
   client: PiLabTrpcClient
   sessionId: string
   visible: boolean
+  /** Keep the PTY sized to this pane while its terminal is visible and unfocused. */
+  takesPaneSize?: boolean
   /** Buttons at the left of the bar above the session (e.g. Show in Tasks), or null. */
   actions: ReactNode
   onContinueWith?: (chat: PastSession) => void
@@ -32,6 +34,7 @@ export function AgentSessionView({
   client,
   sessionId,
   visible,
+  takesPaneSize,
   actions,
   onContinueWith,
   onOpen,
@@ -207,7 +210,7 @@ export function AgentSessionView({
               // Kept attached under the chat: the terminal answers the agent's
               // queries (cursor position, ...), which agents wait on (Codex for 2 s).
               visible={visible}
-              takesPaneSize={visible && shown === "chat"}
+              takesPaneSize={visible && (takesPaneSize || shown === "chat")}
             />
           </div>
           {shown === "chat" ? (

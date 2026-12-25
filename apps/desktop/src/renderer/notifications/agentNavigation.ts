@@ -49,6 +49,15 @@ export function navigateToAgent(navigate: Navigate, target: AgentTarget, request
   if (target.workspaceId === null) {
     throw new Error(`Agent session ${target.sessionId} has no workspace to open`)
   }
+  navigateToProjectAgent(navigate, target, requestId)
+}
+
+/** Open the exact agent tab in Project view, including sessions started from other views. */
+export function navigateToProjectAgent(
+  navigate: Navigate,
+  target: Omit<AgentTarget, "origin">,
+  requestId: string,
+): void {
   void navigate({
     to: "/projects/$projectId",
     params: { projectId: target.projectId },
@@ -56,7 +65,7 @@ export function navigateToAgent(navigate: Navigate, target: AgentTarget, request
       notificationId: requestId,
       notificationKind: "agent",
       notificationSessionId: target.sessionId,
-      notificationWorkspaceId: target.workspaceId,
+      notificationWorkspaceId: target.workspaceId ?? undefined,
       notificationAgentId: target.agentId,
       notificationLabel: target.label,
     },

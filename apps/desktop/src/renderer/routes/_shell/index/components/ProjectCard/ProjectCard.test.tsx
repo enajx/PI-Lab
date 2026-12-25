@@ -976,3 +976,16 @@ describe("remote card buttons", () => {
     expect(within(menu).getByTestId("project-card-menu-auto-research")).toBeTruthy()
   })
 })
+
+test("Artefacts thumbnail keeps ASCII off by default and reports an empty project", async () => {
+  renderCard(project({ id: "empty", name: "Empty" }), {
+    "projects.artefactTiles": () => [],
+  })
+  fireEvent.contextMenu(await screen.findByTestId("project-card"))
+  fireEvent.click(screen.getByTestId("project-card-menu-thumbnail"))
+  expect((screen.getByRole("checkbox", { name: "ASCII mode" }) as HTMLInputElement).checked).toBe(
+    false,
+  )
+  fireEvent.click(screen.getByRole("button", { name: "Artefacts", exact: true }))
+  expect((await screen.findByRole("alert")).textContent).toContain("No supported artefacts found")
+})
