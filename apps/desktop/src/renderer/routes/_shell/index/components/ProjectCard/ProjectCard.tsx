@@ -26,6 +26,7 @@ import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { MachineLabel } from "../../../../../machines/MachineControls"
 import { projectRoute } from "../../../../../machines/projectRoute"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   useDigitalRainDensity,
   useDigitalRainSpeed,
@@ -173,7 +174,6 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
           queryKey: trpc.agents.projectChoice.queryKey({ projectId: project.id }),
         })
       },
-      onError: reportMutationError,
     }),
   )
   const setArchived = useMutation(
@@ -547,24 +547,30 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
       </div>
 
       {thumbnail.tooLarge ? (
-        <div role="alert" className="flex items-center justify-between gap-2 px-3 py-1 text-xs">
-          <span>{t("Stored thumbnail is too large to display.")}</span>
-          <button
-            type="button"
-            className="underline"
-            onClick={() => {
-              artworkGenerationRef.current += 1
-              setThumbnail.mutate({ id: project.id, dataUrl: null })
-            }}
-          >
-            {t("Clear thumbnail")}
-          </button>
-        </div>
+        <WindowNotice
+          role="alert"
+          message={`${project.name}: ${t("Stored thumbnail is too large to display.")}`}
+          action={
+            <button
+              type="button"
+              className="underline"
+              onClick={() => {
+                artworkGenerationRef.current += 1
+                setThumbnail.mutate({ id: project.id, dataUrl: null })
+              }}
+            >
+              {t("Clear thumbnail")}
+            </button>
+          }
+        />
       ) : null}
       {actionError ? (
-        <div role="alert" className="px-3 py-1 text-xs text-destructive">
-          {actionError}
-        </div>
+        <WindowNotice
+          role="alert"
+          testId="project-card-error"
+          message={`${project.name}: ${actionError}`}
+          onDismiss={() => setActionError(null)}
+        />
       ) : null}
 
       {/* The entire flexible card body above the action divider opens the project.

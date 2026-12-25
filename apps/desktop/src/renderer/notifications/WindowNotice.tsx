@@ -12,6 +12,7 @@ import { createPortal } from "react-dom"
 import { useTranslate } from "../i18n/language"
 
 const WINDOW_NOTICE_MS = 10_000
+type DismissReason = "manual" | "timeout"
 type NoticeRole = "alert" | "status"
 const NoticeArea = createContext<Record<NoticeRole, HTMLDivElement | null> | null>(null)
 const stack =
@@ -65,7 +66,7 @@ export function WindowNotice({
   dismissLabel?: string
   action?: ReactNode
   persistent?: boolean
-  onDismiss?: () => void
+  onDismiss?: (reason: DismissReason) => void
 }) {
   const t = useTranslate()
   const area = useContext(NoticeArea)
@@ -74,16 +75,16 @@ export function WindowNotice({
   callback.current = onDismiss
   const timer = useRef<number | undefined>(undefined)
 
-  function dismiss() {
+  function dismiss(reason: DismissReason) {
     window.clearTimeout(timer.current)
     setVisible(false)
-    callback.current?.()
+    callback.current?.(reason)
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: message changes restart the timer, dismiss reads the latest callback via a ref
   useEffect(() => {
     setVisible(true)
-    if (!persistent) timer.current = window.setTimeout(dismiss, WINDOW_NOTICE_MS)
+    if (!persistent) timer.current = window.setTimeout(() => dismiss("timeout"), WINDOW_NOTICE_MS)
     return () => window.clearTimeout(timer.current)
   }, [message, persistent])
 
@@ -115,7 +116,7 @@ export function WindowNotice({
           type="button"
           aria-label={dismissLabel ?? t("Dismiss")}
           className="-m-1 shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-          onClick={dismiss}
+          onClick={() => dismiss("manual")}
         >
           <X className="size-3.5" />
         </button>

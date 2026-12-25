@@ -15,6 +15,7 @@ import { describe, expect, test, vi } from "vitest"
 import type { LiveAgentStatus } from "../../../../../../shared/agentStatus"
 import { CardGrid, ResizableCardGridItem } from "../../../../../components/CardGrid"
 import { setInterfaceLanguage } from "../../../../../i18n/language"
+import { WindowNoticeArea } from "../../../../../notifications/WindowNotice"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fakeTrpcClient"
 // StrictMode-wrapped render (see test/render.tsx): reproduces the dev build's
@@ -310,13 +311,24 @@ describe("ProjectCard thumbnail", () => {
 
 describe("ProjectCard metadata", () => {
   test("shows a rejected project action without losing the card", async () => {
-    renderCard(project({ id: "failed-hide", name: "Keep this project" }), {
-      "settings.get": () => ({}),
-      "projects.setArchived": () => Promise.reject(new Error("Could not save project visibility")),
-    })
+    renderCardIn(
+      project({ id: "failed-hide", name: "Keep this project" }),
+      {
+        "settings.get": () => ({}),
+        "projects.setArchived": () =>
+          Promise.reject(new Error("Could not save project visibility")),
+      },
+      (card) => <WindowNoticeArea>{card}</WindowNoticeArea>,
+      null,
+      null,
+    )
     fireEvent.contextMenu(await screen.findByTestId("project-card-body"))
     fireEvent.click(screen.getByTestId("project-card-menu-hide"))
-    expect(await screen.findByText("Could not save project visibility")).toBeTruthy()
+    const error = await screen.findByTestId("project-card-error")
+    expect(error.textContent).toContain("Keep this project: Could not save project visibility")
+    expect(screen.getByTestId("project-card").contains(error)).toBe(false)
+    fireEvent.click(within(error).getByRole("button", { name: "Dismiss" }))
+    expect(screen.queryByTestId("project-card-error")).toBeNull()
     expect(screen.getByTestId("project-card")).toBeTruthy()
   })
   test("translates the card status and artwork chooser when language changes", async () => {

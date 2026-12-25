@@ -108,11 +108,6 @@ export function CloseFilePrompt({
         <p className="mt-2 text-sm">
           {t("Save changes before closing this file?")} <code>{prompt.relPath}</code>
         </p>
-        {prompt.error ? (
-          <p role="alert" className="my-3 text-destructive text-sm">
-            {prompt.error}
-          </p>
-        ) : null}
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" disabled={prompt.busy} onClick={() => onChoose("cancel")}>
             {t("Cancel")}
