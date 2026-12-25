@@ -528,11 +528,12 @@ test("LaTeX Editor opens the guessed main .tex and its existing PDF side by side
     expect(source && pdf && pdf.x > source.x + source.width / 2).toBe(true)
 
     const footer = page.getByTestId("editor-status-bar")
+    // Use Enter to activate each tab. Clicking the selected file name opens Rename.
     // The PDF shown is the one next to the .tex, and nothing was built.
-    await page.getByTestId("central-tab-select").filter({ hasText: "paper.pdf" }).click()
+    await page.getByTestId("central-tab-select").filter({ hasText: "paper.pdf" }).press("Enter")
     await expect(footer.getByTestId("editor-status-label")).toHaveText("paper.pdf")
     expect(existsSync(join(paper, "build"))).toBe(false)
-    await page.getByTestId("central-tab-select").filter({ hasText: "paper.tex" }).click()
+    await page.getByTestId("central-tab-select").filter({ hasText: "paper.tex" }).press("Enter")
     await expect(footer.getByTestId("editor-status-label")).toHaveText("paper.tex")
     await expect(footer.getByTestId("latex-show-pdf")).toHaveCount(0)
     const item = footer.getByTestId("paper-output-folder")
