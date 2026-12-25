@@ -1466,7 +1466,19 @@ describe("CentralPanel — left Files panel", () => {
     expect(screen.getByTestId("buffer-path").textContent).toBe("main.py")
   })
 
-  test("the left tree's right-click 'Pin as panel' works when onPinFile is threaded through", async () => {
+  test("right-clicking an editor file tab pins the file", async () => {
+    const onPinFile = vi.fn()
+    renderPanel(baseHandlers(), DEFAULT_SETTINGS, () => {}, undefined, undefined, onPinFile)
+    fireEvent.click(screen.getByTestId("central-files-toggle"))
+    const files = screen.getByTestId("central-files-panel")
+    fireEvent.click(await within(files).findByRole("button", { name: "main.py" }))
+    const tab = await screen.findByTestId("central-tab-select")
+    fireEvent.contextMenu(tab)
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin to right side panel" }))
+    expect(onPinFile).toHaveBeenCalledWith("main.py")
+  })
+
+  test("the left tree's right-click pin action works when onPinFile is threaded through", async () => {
     const pinned: string[] = []
     renderPanel(
       baseHandlers("notes.md"),

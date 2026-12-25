@@ -1111,3 +1111,9 @@ describe("Split by state on the board by headings", () => {
     ).toBeTruthy()
   })
 })
+
+test("empty list describes plain dash tasks", () => {
+  renderWorkspace({ tasks: [] })
+  fireEvent.click(screen.getByRole("button", { name: "List view" }))
+  expect(screen.getByTestId("tasks-empty").textContent).toContain("dashes or checkboxes")
+})

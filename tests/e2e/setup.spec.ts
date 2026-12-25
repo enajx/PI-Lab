@@ -137,6 +137,7 @@ test("first-launch setup is skippable", async () => {
   await window.getByRole("button", { name: "Skip setup" }).first().click()
   await expect(window.getByTestId("dashboard")).toBeVisible({ timeout: 30_000 })
   await expect(window.getByTestId("first-run-setup")).toHaveCount(0)
+  await expect(window.getByTestId("setup-finished-notice")).toHaveCount(0)
 })
 
 test("language selection persists through setup and can change in Settings", async () => {
@@ -199,4 +200,35 @@ test("the wizard saves Chat as the default for new agents", async () => {
   await reopened.getByTestId("command-palette-input").fill("Run first-launch setup")
   await reopened.locator('[data-command-id="open-first-run-setup"]').click()
   await expect(reopened.getByLabel("Default agent view")).toHaveValue("chat")
+})
+
+test("finishing setup tells the user they can run it again from Settings", async () => {
+  if (!app) throw new Error("Electron app did not launch")
+  const window = await app.firstWindow()
+
+  await window.getByRole("button", { name: "Finish setup" }).click({ timeout: 30_000 })
+  await expect(window.getByTestId("dashboard")).toBeVisible({ timeout: 30_000 })
+  await expect(
+    window.getByRole("status").filter({
+      hasText: "You can run the setup wizard again at any time from Settings.",
+    }),
+  ).toBeVisible()
+})
+
+test("the Agents status tool opens agent Settings, where the wizard can be reopened", async () => {
+  if (!app) throw new Error("Electron app did not launch")
+  const window = await app.firstWindow()
+
+  await window.getByRole("button", { name: "Finish setup" }).click({ timeout: 30_000 })
+  await expect(window.getByTestId("dashboard")).toBeVisible({ timeout: 30_000 })
+  await window.getByRole("button", { name: "Agents status" }).click()
+  const panel = window.getByRole("dialog", { name: "Agents status" })
+  const configure = panel.getByRole("button", { name: "Agents & worktrees" })
+  await expect(configure).toBeVisible()
+  await configure.click()
+  await expect(panel).toHaveCount(0)
+  const agents = window.getByTestId("settings-section-agents")
+  await expect(agents.getByTestId("settings-default-agent")).toBeVisible()
+  await agents.getByRole("button", { name: "Run setup again" }).click()
+  await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
 })

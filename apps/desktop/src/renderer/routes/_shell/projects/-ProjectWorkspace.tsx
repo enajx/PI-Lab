@@ -621,7 +621,7 @@ export function ProjectWorkspace({
         <section
           data-testid="non-git-project-notice"
           style={{ marginRight: rightSidebarCollapsed ? 0 : rightSidebarWidth + 12 }}
-          className="flex shrink-0 items-center gap-2 rounded-md border border-amber-500/35 bg-amber-500/8 px-3 py-1.5 text-xs"
+          className="flex shrink-0 items-center gap-2 rounded-md border border-brand/35 bg-brand/8 px-3 py-1.5 text-xs"
         >
           <p className="min-w-0 flex-1 truncate cursor-text select-text text-muted-foreground">
             <span className="font-medium text-foreground">
@@ -647,7 +647,7 @@ export function ProjectWorkspace({
             aria-label={t("Dismiss Git notice")}
             title={t("Dismiss Git notice")}
             onClick={() => setNonGitNoticeDismissed(true)}
-            className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-amber-500/15 hover:text-foreground"
+            className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-brand/15 hover:text-foreground"
           >
             <X className="size-3.5" aria-hidden />
           </button>

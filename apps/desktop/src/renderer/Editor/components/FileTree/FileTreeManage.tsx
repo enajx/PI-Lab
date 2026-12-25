@@ -234,15 +234,12 @@ export function FileTreeContextMenu({
               icon: FileText,
               run: run(() => actions.onOpen(entry)),
             },
-            ...(markdown && actions.onPin
+            ...(actions.onPin
               ? [
                   {
-                    label: t("Pin as panel"),
+                    label: t("Pin to right side panel"),
                     testId: "file-tree-pin",
                     icon: Pin,
-                    featureHelp: t(
-                      "Pin this Markdown file as a persistent panel in the project's right sidebar",
-                    ),
                     run: run(() => actions.onPin?.(entry)),
                   },
                 ]

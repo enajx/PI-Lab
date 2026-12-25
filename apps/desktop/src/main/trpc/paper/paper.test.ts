@@ -152,15 +152,48 @@ describe("token", () => {
     expect(await h.caller.paper.token.status()).toEqual({ configured: false, source: null })
   })
 
+  test("background status skips the helper and an explicit clone reuses the credential it checked", async () => {
+    const helper = join(h.dataDir, "credential-helper.sh")
+    const calls = join(h.dataDir, "credential-helper-calls")
+    await writeFile(
+      helper,
+      `#!/bin/sh
+echo called >> "${calls}"
+printf 'username=git\\npassword=helper-secret\\n'
+`,
+      { mode: 0o700 },
+    )
+    await git(h.repoDir, ["config", "--global", "credential.helper", helper])
+    expect(await h.caller.paper.token.status()).toEqual({ configured: false, source: null })
+    expect(existsSync(calls)).toBe(false)
+    expect(await h.caller.paper.token.clear()).toEqual({ configured: false, source: null })
+    expect(existsSync(calls)).toBe(false)
+
+    expect(await h.caller.paper.token.status({ checkGit: true })).toEqual({
+      configured: true,
+      source: "git",
+    })
+    const url = "https://git@git.overleaf.com/test"
+    await useOverleafStandIn(url, bare)
+    const result = await h.caller.paper.addOverleaf({ projectId, url, dir: null })
+    expect(result.paper?.dir).toBe(join(h.repoDir, "paper"))
+    expect(await readFile(calls, "utf8")).toBe("called\n")
+    expect(h.db.select().from(serviceCredentials).all()).toHaveLength(0)
+  })
+
   test("finds an Overleaf credential in the user's Git (test helper), never returns or stores it, and a saved token wins", async () => {
     await useTestCredentialHelper()
-    const found = await h.caller.paper.token.status()
+    const found = await h.caller.paper.token.status({ checkGit: true })
     expect(found).toEqual({ configured: true, source: "git" })
     expect(JSON.stringify(found)).not.toContain("helper-secret")
     expect(h.db.select().from(serviceCredentials).all()).toHaveLength(0)
     await h.caller.paper.token.set({ token: "olp_secret" })
     expect(await h.caller.paper.token.status()).toEqual({ configured: true, source: "saved" })
-    expect(await h.caller.paper.token.clear()).toEqual({ configured: true, source: "git" })
+    expect(await h.caller.paper.token.clear()).toEqual({ configured: false, source: null })
+    expect(await h.caller.paper.token.status({ checkGit: true })).toEqual({
+      configured: true,
+      source: "git",
+    })
     expect(h.db.select().from(serviceCredentials).all()).toHaveLength(0)
   })
 })

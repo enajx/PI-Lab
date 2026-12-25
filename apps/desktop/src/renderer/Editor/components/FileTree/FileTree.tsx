@@ -84,7 +84,7 @@ interface FileTreeProps {
   onOpenFile: (relPath: string) => void
   /** The file currently focused in the editor, if any. */
   activeRelPath?: string | null
-  /** Pin a `.md` file as a right-sidebar panel (enables the row's right-click menu). */
+  /** Pin a file as a right-sidebar panel (enables the row's right-click menu). */
   onPinFile?: (relPath: string) => void
   /** Make a Markdown file the project's main readme. */
   onSetMainFile?: (relPath: string) => void

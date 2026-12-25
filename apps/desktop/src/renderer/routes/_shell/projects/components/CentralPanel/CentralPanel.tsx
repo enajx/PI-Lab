@@ -73,7 +73,7 @@ import { NotebookSurface } from "./NotebookSurface"
 import { useNewSessionShortcut, useOpenNewSession } from "./newSessionShortcut"
 import { pdfBesideSource } from "./pdfBesideSource"
 import { OldVersionMark, RestoreBadge, ResumeFailed } from "./RestoreOutcome"
-import { type SessionTabActions, useSessionTabMenu } from "./SessionTabMenu"
+import { type SessionTabActions, useTabMenu } from "./TabMenu"
 import type { CentralPanelController, SessionPane } from "./useCentralPanel"
 
 /** A new Run tab per run, so each run is placed below the split of the file that ran. */
@@ -562,6 +562,7 @@ export function CentralPanel({
             active={visible}
             onSelect={activate}
             onClose={() => requestCloseNotebook(notebook.id)}
+            onPin={onPinFile ? () => onPinFile(notebook.relPath) : undefined}
           />
         ),
         content: () => <NotebookSurface pane={notebook} workspaceId={workspaceId} />,
@@ -622,6 +623,7 @@ export function CentralPanel({
             active={visible}
             onSelect={activate}
             onClose={() => closeFilePrompt.requestClose(tab.relPath)}
+            onPin={onPinFile ? () => onPinFile(tab.relPath) : undefined}
           />
         ),
         content: ({ visible }) =>
@@ -1646,6 +1648,7 @@ export interface CentralTabProps {
   onSelect: () => void
   onClose: () => void
   sessionActions?: SessionTabActions
+  onPin?: () => void
 }
 
 /** One central-panel tab: kind icon, label, a dirty dot for files, close button. */
@@ -1660,9 +1663,10 @@ export function CentralTab({
   onSelect,
   onClose,
   sessionActions,
+  onPin,
 }: CentralTabProps) {
   const t = useTranslate()
-  const menu = useSessionTabMenu(label, sessionActions)
+  const menu = useTabMenu(label, sessionActions, onPin)
   const Icon =
     kind === "agent"
       ? Bot
@@ -1702,7 +1706,7 @@ export function CentralTab({
         type="button"
         data-testid="central-tab-select"
         ref={menu.triggerRef}
-        aria-haspopup={sessionActions ? "menu" : undefined}
+        aria-haspopup={sessionActions || onPin ? "menu" : undefined}
         onKeyDown={menu.onTriggerKeyDown}
         aria-label={label}
         data-feature-label={label}
