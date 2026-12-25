@@ -17,6 +17,7 @@ import {
   Telescope,
 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
+import type { ArtefactTile } from "../../../../../../main/trpc/projects/artefactThumbnail"
 import { useCardGridHeightScale } from "../../../../../components/CardGrid"
 import { useProjectHover } from "../../../../../components/ProjectHoverSummary"
 import { ProjectStageRow } from "../../../../../components/ProjectStage"
@@ -26,6 +27,7 @@ import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { MachineLabel } from "../../../../../machines/MachineControls"
 import { projectRoute } from "../../../../../machines/projectRoute"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   useDigitalRainDensity,
   useDigitalRainSpeed,
@@ -343,31 +345,11 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
   }
 
   /** Save a snapshot of recent project outputs as ordinary thumbnail artwork. */
-  const chooseArtefacts = async (ascii: boolean) => {
+  const chooseArtefacts = async (tiles: ArtefactTile[], ascii: boolean) => {
     setChoosingArtwork(false)
     const generation = ++artworkGenerationRef.current
     setActionError(null)
-    const artwork = await queryClient
-      .fetchQuery({
-        ...trpc.projects.artefactTiles.queryOptions({ id: project.id }),
-        staleTime: 0,
-        gcTime: 0,
-        retry: false,
-      })
-      .then(
-        (tiles) => tiles,
-        () => null,
-      )
-    if (generation !== artworkGenerationRef.current) return
-    if (!artwork) {
-      setActionError(t("Could not read project artefacts."))
-      return
-    }
-    if (!artwork.length) {
-      setActionError(t("No supported artefacts found in this project."))
-      return
-    }
-    await composeArtefactThumbnail(artwork, ascii).then(
+    await composeArtefactThumbnail(tiles, ascii).then(
       (dataUrl) => {
         if (generation === artworkGenerationRef.current) {
           setThumbnail.mutate({ id: project.id, dataUrl })
@@ -716,7 +698,7 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
         menu={menu}
         onClose={() => setMenu(null)}
         actions={menuActions}
-        onSetThumbnail={openArtworkChooser}
+        onSetThumbnail={machineOffline ? null : openArtworkChooser}
         onEditProject={openEditDialog}
         hidden={Boolean(project.archivedAt)}
         onSetHidden={setProjectHidden}
@@ -724,11 +706,12 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
 
       {choosingArtwork ? (
         <ProjectCardArtworkDialog
+          projectId={project.id}
           onClose={() => setChoosingArtwork(false)}
           onChooseFile={chooseArtworkFile}
           onGenerateGradient={chooseGradient}
           onChooseDigitalRain={chooseDigitalRain}
-          onChooseArtefacts={(ascii) => void chooseArtefacts(ascii)}
+          onChooseArtefacts={chooseArtefacts}
         />
       ) : null}
 
@@ -833,7 +816,7 @@ function ProjectCardMenu({
   menu: { x: number; y: number } | null
   onClose: () => void
   actions: ProjectCardMenuAction[]
-  onSetThumbnail: () => void
+  onSetThumbnail: (() => void) | null
   onEditProject: () => void
   hidden: boolean
   onSetHidden: () => void
@@ -874,8 +857,10 @@ function ProjectCardMenu({
         type="button"
         role="menuitem"
         data-testid="project-card-menu-thumbnail"
-        onClick={onSetThumbnail}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors hover:bg-accent/60"
+        onClick={onSetThumbnail ?? undefined}
+        disabled={!onSetThumbnail}
+        title={onSetThumbnail ? undefined : t("offline")}
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors enabled:hover:bg-accent/60 disabled:cursor-not-allowed disabled:opacity-50"
       >
         <ImagePlus className="size-4 shrink-0" aria-hidden />
         <span className="min-w-0 truncate">{t("Set thumbnail…")}</span>
@@ -909,20 +894,39 @@ function ProjectCardMenu({
 }
 
 function ProjectCardArtworkDialog({
+  projectId,
   onClose,
   onChooseFile,
   onGenerateGradient,
   onChooseDigitalRain,
   onChooseArtefacts,
 }: {
+  projectId: string
   onClose: () => void
   onChooseFile: () => void
   onGenerateGradient: () => void
   onChooseDigitalRain: () => void
-  onChooseArtefacts: (ascii: boolean) => void
+  onChooseArtefacts: (tiles: ArtefactTile[], ascii: boolean) => void
 }) {
   const t = useTranslate()
   const [ascii, setAscii] = useState(false)
+  const trpc = useTRPC()
+  // Check once per chooser and use those same previews for the saved thumbnail.
+  const tiles = useQuery({
+    ...trpc.projects.artefactTiles.queryOptions({ id: projectId }),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+  const available = tiles.isSuccess && !tiles.isFetching && tiles.data.length > 0
+  const description = tiles.isError
+    ? t("Unavailable")
+    : tiles.isPending || tiles.isFetching
+      ? t("Checking…")
+      : available
+        ? t("Create a collage of recent project files.")
+        : t("No supported artefacts found in this project.")
   const rootRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -999,30 +1003,35 @@ function ProjectCardArtworkDialog({
               </span>
             </span>
           </button>
-          <div className="rounded-lg border border-border">
-            <button
-              type="button"
-              aria-label={t("Artefacts")}
-              onClick={() => onChooseArtefacts(ascii)}
-              className="flex w-full items-center gap-3 rounded-lg p-3 text-start transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
-            >
-              <LayoutGrid className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-medium text-sm">{t("Artefacts")}</span>
-                <span className="text-muted-foreground text-xs">
-                  {t("Create a collage of recent project files.")}
-                </span>
-              </span>
-            </button>
-            <label className="flex items-center gap-2 px-3 pb-3 text-muted-foreground text-xs">
-              <input
-                type="checkbox"
-                checked={ascii}
-                onChange={(event) => setAscii(event.target.checked)}
-              />
-              {t("ASCII mode")}
-            </label>
-          </div>
+          <button
+            type="button"
+            aria-label={t("Artefacts")}
+            disabled={!available}
+            onClick={() => available && onChooseArtefacts(tiles.data, ascii)}
+            className="flex items-center gap-3 rounded-lg border border-border p-3 text-start transition-colors enabled:hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <LayoutGrid className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="font-medium text-sm">{t("Artefacts")}</span>
+              <span className="text-muted-foreground text-xs">{description}</span>
+            </span>
+          </button>
+          <label className="flex items-center gap-2 px-3 py-1 text-muted-foreground text-xs has-disabled:cursor-not-allowed has-disabled:opacity-50">
+            <input
+              type="checkbox"
+              disabled={!available}
+              checked={ascii}
+              onChange={(event) => setAscii(event.target.checked)}
+            />
+            {t("ASCII mode")}
+          </label>
+          {tiles.isError && (
+            <WindowNotice
+              role="alert"
+              testId="project-artefacts-read-error"
+              message={t("Could not read project artefacts.")}
+            />
+          )}
         </div>
         <div className="mt-4 flex justify-end">
           <button
