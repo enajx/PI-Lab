@@ -53,6 +53,7 @@ import { type SpecAnswer, withAnswers } from "./SpecCheck"
 import { TaskSessionCard } from "./TaskSessionCard"
 import { TasksMarkdown, type TasksMarkdownHandle, TasksMarkdownSwitch } from "./TasksMarkdown"
 import {
+  NewTaskPanel,
   pullRequestOf,
   sessionOfTask,
   type TaskDraft,
@@ -60,6 +61,7 @@ import {
   type TaskPullRequest,
   type TaskRecord,
   type TaskSessionInfo,
+  type TaskStatus,
   TasksWorkspace,
 } from "./TasksWorkspace"
 import { type BuildPlace, type TaskPatch, TodoPopup, TodoView } from "./TodoView"
@@ -216,6 +218,8 @@ export function ScienceTasks({
   const userName = homeDir.data?.split(/[\\/]/).filter(Boolean).at(-1) ?? null
   const client = useTRPCClient()
   // The task shown in the TODO view, or null for the list or board.
+  const [creating, setCreating] = useState<TaskStatus | null>(null)
+  const [forcePanel, setForcePanel] = useState(false)
   const [openTask, setOpenTask] = useState<TaskLocator | null>(null)
   // The agent session shown in the central area instead of the board, or null.
   const [centralSession, setCentralSession] = useState<CentralSession | null>(null)
@@ -316,7 +320,7 @@ export function ScienceTasks({
   const [shortcutError, setShortcutError] = useState<string | null>(null)
 
   // While an agent session fills the central area, the task's view is in the right panel.
-  const viewMode: TaskViewMode = centralSession ? "panel" : savedViewMode
+  const viewMode: TaskViewMode = centralSession || forcePanel ? "panel" : savedViewMode
   const tasks = (listing.data?.tasks ?? []) as TaskRecord[]
   const sources = listing.data?.sources ?? []
   const wanted = initialProjectId ?? savedProjectId
@@ -499,6 +503,8 @@ export function ScienceTasks({
   // The open task as the last view write left it, and the revisions that write replaced.
   const lastViewWrite = useRef<{ replaced: Set<string>; task: TaskRecord } | null>(null)
   const openTodo = (locator: TaskLocator | null) => {
+    setCreating(null)
+    setForcePanel(false)
     lastViewWrite.current = null
     setOpenTask(locator)
   }
@@ -508,6 +514,8 @@ export function ScienceTasks({
     if (!tasksLoaded || !initialProjectId || !initialTaskRelPath || !initialTaskId) return
     lastViewWrite.current = null
     setCentralSession(null)
+    setCreating(null)
+    setForcePanel(false)
     setOpenTask({
       projectId: initialProjectId,
       relPath: initialTaskRelPath,
@@ -519,15 +527,16 @@ export function ScienceTasks({
   // In the right panel, an opened task shows its tab and opens the panel.
   const { setCollapsed: setPanelCollapsed, setDocumentsTab } = panel
   useEffect(() => {
-    if (!openTask || viewMode !== "panel") return
+    if (!creating && (!openTask || viewMode !== "panel")) return
     setPanelCollapsed(false)
     setDocumentsTab(TODO_TAB_ID)
-  }, [openTask, viewMode, setPanelCollapsed, setDocumentsTab])
+  }, [creating, openTask, viewMode, setPanelCollapsed, setDocumentsTab])
   // The panel's last tab is kept for the app session, the open task is not: with no
   // task open (back in Tasks from another view), the panel shows Sessions.
   useEffect(() => {
-    if (!openTask && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SESSIONS_TAB_ID)
-  }, [openTask, panel.documentsTab, setDocumentsTab])
+    if (!creating && !openTask && panel.documentsTab === TODO_TAB_ID)
+      setDocumentsTab(SESSIONS_TAB_ID)
+  }, [creating, openTask, panel.documentsTab, setDocumentsTab])
   const closeTodo = () => {
     if (panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SESSIONS_TAB_ID)
     openTodo(null)
@@ -1081,6 +1090,7 @@ export function ScienceTasks({
       ? (tasks.find((candidate) => candidate.key === shownTask.parentKey) ?? null)
       : null
   const switchViewMode = () => {
+    setForcePanel(false)
     // The panel goes back to Sessions when the task leaves it for the pop-up.
     if (viewMode === "panel" && panel.documentsTab === TODO_TAB_ID) setDocumentsTab(SESSIONS_TAB_ID)
     updateEditor.mutate({ taskViewMode: viewMode === "panel" ? "popup" : "panel" })
@@ -1305,6 +1315,16 @@ export function ScienceTasks({
                 onCreate={create}
                 onUpdate={update}
                 onOpen={(task) => openTodo(locatorOf(task))}
+                onOpenInPanel={(task) => {
+                  openTodo(locatorOf(task))
+                  setForcePanel(true)
+                }}
+                onNewTask={(status) => {
+                  openTodo(null)
+                  setCreating(status)
+                  setPanelCollapsed(false)
+                  setDocumentsTab(TODO_TAB_ID)
+                }}
                 onMove={move}
                 onRun={run}
                 taskSessions={taskSessions}
@@ -1348,15 +1368,38 @@ export function ScienceTasks({
           openSession={sessionRequest}
           onSessionOpened={clearSessionRequest}
           taskTab={
-            openTask && viewMode === "panel"
+            creating
               ? {
                   id: TODO_TAB_ID,
-                  label: shownTask?.title ?? openTask.title,
-                  description: t("The task opened from the list or board."),
-                  content: todoContent,
+                  label: t("New task"),
+                  description: t("Create a task in a project's TODO Markdown"),
+                  content: (
+                    <NewTaskPanel
+                      sources={sources.filter(
+                        (source) => source.state === "ready" || source.state === "missing",
+                      )}
+                      initialProjectId={selectedProjectId}
+                      initialStatus={creating}
+                      format={priorityFormat}
+                      busy={busy}
+                      onClose={closeTodo}
+                      onSave={async (projectId, relPath, draft) => {
+                        await create(projectId, relPath, draft, null)
+                        closeTodo()
+                      }}
+                    />
+                  ),
                   onClose: closeTodo,
                 }
-              : null
+              : openTask && viewMode === "panel"
+                ? {
+                    id: TODO_TAB_ID,
+                    label: shownTask?.title ?? openTask.title,
+                    description: t("The task opened from the list or board."),
+                    content: todoContent,
+                    onClose: closeTodo,
+                  }
+                : null
           }
         />
       </div>

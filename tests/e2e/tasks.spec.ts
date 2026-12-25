@@ -86,6 +86,7 @@ test.beforeEach(async () => {
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: repoDir,
@@ -865,4 +866,36 @@ test("Deleting a task with sub-tasks asks first, deletes them too, and can remem
   await expect(toggle).toHaveAttribute("data-checked", "false")
   await toggle.click()
   await expect(toggle).toHaveAttribute("data-checked", "true")
+})
+
+test("right-clicking in Tasks edits a card or row and creates tasks from empty space", async () => {
+  const window = await app.firstWindow()
+  await openTasks(window)
+  const panel = window.getByTestId("panel-todo")
+  await window
+    .getByTestId("tasks-heading-board")
+    .click({ button: "right", position: { x: 4, y: 4 } })
+  await expect(panel.getByLabel("Title")).toBeVisible()
+  await expect(panel.getByLabel("Stage")).toHaveCount(0)
+  await expect(panel.getByLabel("TODO file")).toHaveCount(0)
+  await panel.getByLabel("Title").fill("Inspect draft")
+  await panel.getByRole("button", { name: "Priority", exact: true }).click()
+  await panel.getByRole("button", { name: "High", exact: true }).click()
+  await panel.getByRole("button", { name: "Labels", exact: true }).click()
+  await panel.getByRole("textbox", { name: "Labels" }).fill("ui, parser")
+  await panel.getByRole("button", { name: "Save" }).click()
+  const card = window.getByTestId("task-card").filter({ hasText: "Inspect draft" })
+  await expect(card).toContainText("parser")
+  await card.click({ button: "right" })
+  await expect(panel.getByLabel("Title")).toHaveValue("Inspect draft")
+  await panel.getByLabel("Status", { exact: true }).selectOption("wip")
+  await expect
+    .poll(() => readFile(join(repoDir, "TODO.md"), "utf8"))
+    .toMatch(/\[~\] Inspect draft.*#priority\/high/)
+  await window.getByRole("button", { name: "List view" }).click()
+  await window
+    .getByTestId("task-row")
+    .filter({ hasText: "Run benchmark" })
+    .click({ button: "right" })
+  await expect(panel.getByLabel("Title")).toHaveValue("Run benchmark")
 })
