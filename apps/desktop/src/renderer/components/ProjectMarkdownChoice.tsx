@@ -9,6 +9,7 @@ interface ProjectMarkdownChoiceProps {
   kind: "tasks" | "main"
   currentPath: string | null
   onSaved?: () => void
+  onCreated?: (relPath: string) => void
 }
 
 /** Select an existing project Markdown file, or create the default task file. */
@@ -17,6 +18,7 @@ export function ProjectMarkdownChoice({
   kind,
   currentPath,
   onSaved,
+  onCreated,
 }: ProjectMarkdownChoiceProps) {
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
@@ -32,6 +34,7 @@ export function ProjectMarkdownChoice({
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: trpc.projects.get.queryKey() }),
       queryClient.invalidateQueries({ queryKey: trpc.projects.list.queryKey() }),
+      queryClient.invalidateQueries({ queryKey: trpc.projects.getMainDocument.queryKey() }),
       queryClient.invalidateQueries({ queryKey: trpc.science.tasks.list.queryKey() }),
     ])
     onSaved?.()
@@ -39,7 +42,10 @@ export function ProjectMarkdownChoice({
   const select = useMutation(trpc.projects.setDocumentPath.mutationOptions({ onSuccess: refresh }))
   const create = useMutation(
     trpc.projects.createTaskFile.mutationOptions({
-      onSuccess: refresh,
+      onSuccess: (project) => {
+        if (project.taskRelPath) onCreated?.(project.taskRelPath)
+        return refresh()
+      },
       onSettled: () => queryClient.invalidateQueries({ queryKey: creationOptions.queryKey }),
     }),
   )
@@ -60,7 +66,7 @@ export function ProjectMarkdownChoice({
     <div data-testid={`project-markdown-choice-${kind}`} className="flex flex-col gap-2 text-xs">
       <p className="text-muted-foreground">
         {kind === "tasks" ? t("Task source") : t("Main readme")}:{" "}
-        {currentPath ?? t("No file selected")}
+        {currentPath ?? (kind === "main" ? t("Automatic selection") : t("No file selected"))}
       </p>
       <div className="flex flex-wrap items-center gap-1.5">
         <input
@@ -86,6 +92,16 @@ export function ProjectMarkdownChoice({
         >
           {t("Browse…")}
         </button>
+        {kind === "main" && currentPath ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => select.mutate({ id: projectId, kind, relPath: null })}
+            className="rounded border border-border px-2 py-1 hover:bg-accent disabled:opacity-50"
+          >
+            {t("Use automatic selection")}
+          </button>
+        ) : null}
         {kind === "tasks" && creation.data === true ? (
           <button
             type="button"
