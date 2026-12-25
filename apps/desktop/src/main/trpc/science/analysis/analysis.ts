@@ -1,4 +1,4 @@
-import { mkdir, realpath, stat, writeFile } from "node:fs/promises"
+import { mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
 import {
   type PiLabDatabase,
@@ -67,9 +67,9 @@ const setResultsFolderInput = z.object({
 
 /** The Analysis file listing of a project's results folder. */
 export interface ResultsListing extends DataFileListing {
-  /** The results folder that was listed, relative to the project (POSIX separators). */
+  /** The folder listed, or the configured path to show in the missing-folder message. */
   resultsFolder: string
-  /** True when the project's own folder was used instead of the default. */
+  /** True when the project has its own folder setting. */
   overridden: boolean
   /** False when the results folder does not exist (the listing is then empty). */
   exists: boolean
@@ -345,6 +345,29 @@ async function statOrNull(path: string): Promise<Awaited<ReturnType<typeof stat>
   }
 }
 
+const RESULTS_FOLDER_NAMES = new Set([
+  "artifact",
+  "artifacts",
+  "experiment",
+  "experiments",
+  "output",
+  "outputs",
+  "result",
+  "results",
+  "run",
+  "runs",
+])
+
+/** Use a conventional top-level folder only if exactly one matches. */
+async function guessResultsFolder(repoPath: string): Promise<string | null> {
+  if (!(await statOrNull(repoPath))?.isDirectory()) return null
+  const entries = await readdir(repoPath, { withFileTypes: true })
+  const matches = entries.filter(
+    (entry) => entry.isDirectory() && RESULTS_FOLDER_NAMES.has(entry.name.toLowerCase()),
+  )
+  return matches.length === 1 ? (matches[0]?.name ?? null) : null
+}
+
 export const analysisRouter = router({
   /**
    * Read the experiments folder structure settings: the default and, for a
@@ -426,7 +449,8 @@ export const analysisRouter = router({
     }),
   /**
    * Discover and classify the data/analysis files in a project's results folder
-   * (the project's own folder, else the default from Settings). Every file
+   * (the project's own folder, the Settings default if present, or one
+   * conventional directory when there is a clear match). Every file
    * carries its group, experiment and path inside them from the project's
    * experiments folder structure (see `getStructure`); an invalid structure file is
    * BAD_REQUEST. Walks the tree (skipping
@@ -443,20 +467,30 @@ export const analysisRouter = router({
     .query(async ({ ctx, input }): Promise<ResultsListing> => {
       const project = requireProject(ctx.db, input.projectId)
       const own = project.metadata?.resultsFolder
-      const resultsFolder = own ?? input.defaultResultsFolder
-      const overridden = own !== undefined
-      const root = resolveInsideDir(project.repoPath, resultsFolder)
-      const info = await statOrNull(root)
-      let results: DataFileListing = EMPTY_LISTING
-      let plainFolders = false
-      if (info !== null) {
-        await realPathInside(project.repoPath, root, resultsFolder)
-        if (!info.isDirectory()) {
+      const configured = own ?? input.defaultResultsFolder
+      const configuredRoot = resolveInsideDir(project.repoPath, configured)
+      const configuredInfo = await statOrNull(configuredRoot)
+      if (configuredInfo !== null) {
+        await realPathInside(project.repoPath, configuredRoot, configured)
+        if (own !== undefined && !configuredInfo.isDirectory()) {
           throw new TRPCError({
             code: "BAD_REQUEST",
-            message: `The results folder is not a folder: ${resultsFolder}`,
+            message: `The results folder is not a folder: ${configured}`,
           })
         }
+      }
+      const guessed =
+        own === undefined && !configuredInfo?.isDirectory()
+          ? await guessResultsFolder(project.repoPath)
+          : null
+      const resultsFolder = guessed ?? configured
+      const root = guessed === null ? configuredRoot : resolveInsideDir(project.repoPath, guessed)
+      const info = guessed === null ? configuredInfo : await statOrNull(root)
+      const exists = info?.isDirectory() === true
+      let results: DataFileListing = EMPTY_LISTING
+      let plainFolders = false
+      if (exists) {
+        if (guessed !== null) await realPathInside(project.repoPath, root, guessed)
         const structureFile = structureFilePath(ctx.userDataDir)
         const file = await readStructureFile(structureFile)
         const structure = requireStructure(
@@ -470,8 +504,8 @@ export const analysisRouter = router({
       return {
         ...mergeListings(results, reports),
         resultsFolder,
-        overridden,
-        exists: info !== null,
+        overridden: own !== undefined,
+        exists,
         plainFolders,
       }
     }),

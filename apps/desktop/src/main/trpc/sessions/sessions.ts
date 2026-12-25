@@ -35,6 +35,7 @@ import {
   startSessionResultSchema,
 } from "../../../shared/clientApi"
 import type { ProjectAgentRow } from "../../../shared/projectAgents"
+import { subagentSchema } from "../../../shared/subagents"
 import { recordLaunch } from "../../agents/conversations"
 import { readProjectAgentConfig } from "../../agents/projectConfig"
 import { type Handoff, handoffFiles } from "../../chat/handoffFiles"
@@ -54,6 +55,7 @@ import { launches, launchIdSchema } from "./launchIds"
 import { agentLaunchSetup, paperExtraDirs } from "./launchSetup"
 import { agentRestarts, type RestoredSession } from "./restart"
 import { structuredControls, structuredLaunch } from "./structuredLaunch"
+import { subagentRecords } from "./subagents"
 import {
   listTaskSessions,
   recordSessionTask,
@@ -782,6 +784,10 @@ export function listProjectAgents(ctx: AppContext, projectId: string): ProjectAg
 }
 
 export const sessionsRouter = router({
+  subagents: publicProcedure
+    .input(z.object({ projectId: z.string().min(1) }))
+    .output(z.array(subagentSchema))
+    .query(({ ctx, input }) => subagentRecords(ctx, input.projectId)),
   /** The rows of a project's "Project Agents" box (see {@link listProjectAgents}). */
   projectAgents: publicProcedure
     .input(z.object({ projectId: z.string().min(1) }))

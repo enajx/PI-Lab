@@ -376,6 +376,30 @@ describe("FirstRunSetup", () => {
     ).toEqual(["English", "Español", "Norsk"])
   })
 
+  test("saves the selected default agent view only on Finish", async () => {
+    const complete = vi.fn(() => ({ completed: true }))
+    const { onClose } = renderSetup({
+      "settings.get": () => ({
+        agents: { setupCompleted: false },
+        editor: { structuredChat: false, saveAgentChats: true },
+      }),
+      "setup.complete": complete,
+    })
+    const view = await screen.findByLabelText<HTMLSelectElement>("Default agent view")
+    await waitFor(() => expect(view.disabled).toBe(false))
+    expect(view.value).toBe("terminal")
+    fireEvent.change(view, { target: { value: "chat" } })
+    expect(complete).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
+    await waitFor(() =>
+      expect(complete).toHaveBeenCalledWith({
+        sound: "silent",
+        structuredChat: true,
+      }),
+    )
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+  })
+
   test("finishes with the selected sound only after persistence succeeds", async () => {
     const completed: unknown[] = []
     const setup = renderSetup({

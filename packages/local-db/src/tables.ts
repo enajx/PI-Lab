@@ -233,6 +233,8 @@ export interface AgentSettings {
     {
       model?: string
       effort?: string
+      /** Additional arguments for interactive terminal launches. */
+      terminalArgs?: string[]
       authMethod?: "subscription" | "api-key" | "shell-key" | "other-provider"
       /**
        * With "api-key" for OpenCode, or "other-provider" for Claude Code and Codex: the
@@ -309,6 +311,14 @@ export interface ProjectTextTag {
   color: ProjectTagColor
 }
 
+/** A project badge chosen for the sidebar. No setting uses the existing badge. */
+export type ProjectIcon = "folder" | "flask" | "code" | "book" | "chart" | "telescope"
+
+export type ProjectNavigationBadge =
+  | { kind: "letter" }
+  | { kind: "icon"; icon: ProjectIcon; monochrome: boolean }
+  | { kind: "emoji"; emoji: string; monochrome: boolean }
+
 export interface ProjectDetails {
   name: string
   typeId: "general" | "research" | "software" | "manuscript"
@@ -318,6 +328,8 @@ export interface ProjectDetails {
   textTags?: ProjectTextTag[]
   /** The project's own analysis format; null clears it (Settings default applies), absent keeps it. */
   analysisFormat?: AnalysisFormat | null
+  /** Null restores the automatic badge, absent keeps the saved choice. */
+  navigationBadge?: ProjectNavigationBadge | null
 }
 
 /** The LaTeX paper folder linked to a project (LaTeX Editor page). */
@@ -350,6 +362,7 @@ export interface ProjectPaper {
 export type ProjectStage = "planning" | "experiments" | "paperWriting" | "submitted"
 
 export interface ProjectMetadata {
+  navigationBadge?: ProjectNavigationBadge
   textTags?: ProjectTextTag[]
   /** Free-text collaborators (e.g. co-authors), as typed by the user. */
   collaborators?: string

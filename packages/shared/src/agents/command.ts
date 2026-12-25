@@ -23,6 +23,8 @@ export interface LaunchOptions {
   approvalPolicy?: string
   /** Extra arguments appended after the agent's default args. */
   args?: string[]
+  /** Saved CLI options, before folders, resume subcommands and prompts. */
+  terminalArgs?: string[]
   model?: string
   effort?: string
   /** Folders outside the working directory the agent may also use (needs `addDirArg`). */
@@ -100,6 +102,11 @@ export function interactiveArgs(agent: TerminalAgent, options: LaunchOptions): s
   throw new Error(`${agent.label} has no permission mode "${mode}"`)
 }
 
+/** Recognize Codex's explicit bypass flag and its CLI alias. */
+export function isCodexTerminalBypassArg(arg: string): boolean {
+  return arg === "--yolo" || arg === "--dangerously-bypass-approvals-and-sandbox"
+}
+
 /**
  * Build the argv to run in the PTY for a terminal agent. node-pty spawns by
  * `(file, args)` with no shell, so nothing is interpolated into a command string
@@ -111,6 +118,22 @@ export function interactiveArgs(agent: TerminalAgent, options: LaunchOptions): s
  * `--`, then the caller's args; an agent without `addDirArg` gets none.
  */
 export function buildLaunchArgv(agent: TerminalAgent, options: LaunchOptions = {}): string[] {
+  const configuredArgs = options.terminalArgs ?? []
+  const savedBypass = agent.id === "codex" && configuredArgs.some(isCodexTerminalBypassArg)
+  const overrideBypass =
+    savedBypass &&
+    ((options.permissionMode !== undefined && options.permissionMode !== "full") ||
+      options.sandbox !== undefined ||
+      options.approvalPolicy !== undefined)
+  // An explicit session choice wins over the saved bypass. Otherwise the CLI
+  // gets the saved bypass alone, since Codex rejects duplicate bypass flags.
+  const terminalArgs = overrideBypass
+    ? configuredArgs.filter((arg) => !isCodexTerminalBypassArg(arg))
+    : configuredArgs
+  const permissionArgs = interactiveArgs(
+    agent,
+    savedBypass && !overrideBypass ? { permissionMode: "default" } : options,
+  )
   const defaults = launchDefaultsArgv(agent, options)
   const addDirArg = agent.addDirArg
   const extraDirs = addDirArg ? (options.extraDirs ?? []).flatMap((dir) => [addDirArg, dir]) : []
@@ -123,8 +146,9 @@ export function buildLaunchArgv(agent: TerminalAgent, options: LaunchOptions = {
   const separator = extraDirs.length > 0 && args.length > 0 && !agent.promptArg ? ["--"] : []
   return [
     agent.command,
-    ...interactiveArgs(agent, options),
+    ...permissionArgs,
     ...defaults,
+    ...terminalArgs,
     ...extraDirs,
     ...(options.conversation?.resume && agent.id === "codex"
       ? ["resume", options.conversation.id]

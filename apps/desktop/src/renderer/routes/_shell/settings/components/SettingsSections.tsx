@@ -56,6 +56,7 @@ import {
   EDITOR_FONT_MIN_SIZE,
   type LocalEchoPreference,
   type NewSessionKind,
+  PROJECT_PANEL_LABELS,
   useAnalysisChartColors,
   useAnalysisFlatList,
   useDefaultAgentId,
@@ -64,12 +65,15 @@ import {
   useDigitalRainSpeed,
   useEditorFontFamily,
   useEditorFontSize,
+  useExperimentalPlanProject,
   useExperimentalV2,
   useExperimentRunsFile,
   useExperimentRunsSource,
   useFetchExperimentsInstructions,
+  useLabMemory,
   useLocalEcho,
   useNewSessionKind,
+  useProjectTabDefaults,
   useRestoreProjectTabs,
   useShowAnalysisSection,
   useShowClusterSection,
@@ -77,6 +81,9 @@ import {
   useShowEditorSection,
   useShowExperimentsSection,
   useShowFilesPanel,
+  useShowProjectCardTimeline,
+  useShowLabSection,
+  useShownNavEntries,
   useShowResearchHeartbeatSection,
   useShowSkillsPanel,
   useShowStatusBar,
@@ -1034,12 +1041,21 @@ export function AgentsSection() {
       <ChatSettings />
       <SelectField
         testId="settings-default-agent"
-        label="Default agent"
+        label="Default terminal agent"
         description="Used when you open an agent in a project."
         value={defaultAgent}
         options={agents.map((agent) => ({ value: agent.id, label: agent.label }))}
         onChange={setDefaultAgent}
       />
+      {settingsQuery.data && agents.some((agent) => agent.id === defaultAgent) && (
+        <TerminalArgsField
+          key={defaultAgent}
+          args={agentSettings.launchDefaults?.[defaultAgent]?.terminalArgs ?? []}
+          onSave={(terminalArgs) =>
+            updateAgents.mutate({ launchDefaults: { [defaultAgent]: { terminalArgs } } })
+          }
+        />
+      )}
       {agents
         .filter((agent): agent is typeof agent & { id: ApiKeyAgentId } =>
           API_KEY_AGENT_IDS.includes(agent.id as ApiKeyAgentId),
@@ -1167,6 +1183,34 @@ function SecretProtectionField() {
 /** Agents with launch defaults and a Subscription / API key choice in Settings. */
 const API_KEY_AGENT_IDS = ["claude-code", "codex", "gemini", "opencode"] as const
 type ApiKeyAgentId = (typeof API_KEY_AGENT_IDS)[number]
+
+/** Edit one argv entry per line so spaces can be used without quoting. */
+function TerminalArgsField({ args, onSave }: { args: string[]; onSave: (args: string[]) => void }) {
+  const t = useTranslate()
+  const saved = args.join("\n")
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <label className="flex flex-col gap-1 px-4 py-3 text-sm">
+      <span>{t("Default terminal arguments")}</span>
+      <span className="text-muted-foreground text-xs">
+        {t("Enter one argument per line, with no quotes around arguments that contain spaces.")}
+      </span>
+      <textarea
+        data-testid="settings-default-terminal-args"
+        rows={2}
+        className="rounded-md border border-border bg-background px-2 py-1 font-mono text-sm"
+        value={draft ?? saved}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          if (draft === null) return
+          const terminalArgs = draft.split("\n").filter((arg) => arg.trim() !== "")
+          if (terminalArgs.join("\n") !== saved) onSave(terminalArgs)
+          setDraft(null)
+        }}
+      />
+    </label>
+  )
+}
 
 /** Per-provider launch choices; empty values leave the CLI's own defaults intact. */
 function AgentLaunchDefaultsField({
@@ -1725,6 +1769,7 @@ export function LibrarySection() {
       queryKey: trpc.science.library.listCollections.queryKey(),
     })
     void queryClient.invalidateQueries({ queryKey: trpc.science.library.listItems.queryKey() })
+    void queryClient.invalidateQueries({ queryKey: trpc.science.library.getCollection.queryKey() })
   }
   const connect = useMutation(
     trpc.science.library.connect.mutationOptions({ onSuccess: () => invalidate() }),
@@ -1805,15 +1850,11 @@ export function ProjectViewSection() {
   const projectsQuery = useQuery(trpc.projects.list.queryOptions())
   const projects = projectsQuery.data ?? []
   const [selectedProjectId, setSelectedProjectId] = useState("")
-  const [planningProjectId, setPlanningProjectId] = useState<string | null>(null)
-  const planningProject = useQuery({
-    ...trpc.projects.get.queryOptions({ id: planningProjectId ?? "" }),
-    enabled: planningProjectId !== null,
-  })
   const selectedProject =
     projects.find((project) => project.id === selectedProjectId) ?? projects[0]
   const [showCodeChanges, setShowCodeChanges] = useShowCodeChanges()
   const [showSkillsPanel, setShowSkillsPanel] = useShowSkillsPanel()
+  const [defaultTabs, setDefaultTabs] = useProjectTabDefaults()
   const [showFilesPanel, setShowFilesPanel] = useShowFilesPanel()
   return (
     <SettingsSection
@@ -1821,6 +1862,25 @@ export function ProjectViewSection() {
       title="Project view"
       description="What shows in the project workspace."
     >
+      <fieldset>
+        <legend className="px-4 pt-3 text-sm">{t("Default right panel tabs")}</legend>
+        {Object.entries(PROJECT_PANEL_LABELS).map(([id, label]) => (
+          <ToggleField
+            key={id}
+            testId={`settings-tab-${id}`}
+            label={label}
+            checked={defaultTabs.includes(id)}
+            disabled={
+              defaultTabs.includes(id) && !defaultTabs.some((tab) => tab !== id && tab !== "files")
+            }
+            onChange={(checked) =>
+              setDefaultTabs(
+                checked ? [...defaultTabs, id] : defaultTabs.filter((tab) => tab !== id),
+              )
+            }
+          />
+        ))}
+      </fieldset>
       <ToggleField
         testId="settings-show-code-changes"
         label='Show "Code changes" panel'
@@ -1861,28 +1921,12 @@ export function ProjectViewSection() {
           ))}
         </select>
         {selectedProject ? (
-          <>
-            <ProjectMarkdownChoice
-              key={selectedProject.id}
-              projectId={selectedProject.id}
-              kind="main"
-              currentPath={selectedProject.mainRelPath}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setPlanningProjectId(selectedProject.id)}
-            >
-              {t("Plan this project")}
-            </Button>
-            {planningProjectId === selectedProject.id && planningProject.data ? (
-              <ProjectSetupWizard
-                project={planningProject.data}
-                optional={false}
-                onDone={() => setPlanningProjectId(null)}
-              />
-            ) : null}
-          </>
+          <ProjectMarkdownChoice
+            key={selectedProject.id}
+            projectId={selectedProject.id}
+            kind="main"
+            currentPath={selectedProject.mainRelPath}
+          />
         ) : (
           <p className="text-muted-foreground text-xs">
             {t("Add a project to choose its main readme.")}
@@ -1902,8 +1946,11 @@ export function ProjectViewSection() {
  */
 export function SectionsSection() {
   const [showCluster, setShowCluster] = useShowClusterSection()
+  const [showLab, setShowLab] = useShowLabSection()
+  const [memory, setMemory] = useLabMemory()
   const [showAnalysis, setShowAnalysis] = useShowAnalysisSection()
   const [showEditor, setShowEditor] = useShowEditorSection()
+  const [shownNavEntries, setShownNavEntry] = useShownNavEntries()
   const [showExperiments] = useShowExperimentsSection()
   const [showResearchHeartbeat] = useShowResearchHeartbeatSection()
   return (
@@ -1912,6 +1959,22 @@ export function SectionsSection() {
       title="Sections"
       description="Show or hide the optional app sections in the sidebar."
     >
+      <ToggleField
+        testId="settings-show-lab-section"
+        label="Lab manager"
+        description="Set up an orchestrator for each project. Hiding Lab manager leaves running agents open."
+        checked={showLab}
+        onChange={setShowLab}
+      />
+      {showLab && (
+        <ToggleField
+          testId="settings-lab-memory"
+          label="Include project memory"
+          description="Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device."
+          checked={memory}
+          onChange={setMemory}
+        />
+      )}
       <ToggleField
         testId="settings-show-cluster-section"
         label="Cluster"
@@ -1932,6 +1995,13 @@ export function SectionsSection() {
         description="Always show the Editor section for files outside your projects. When off, it shows only while such a file is open."
         checked={showEditor}
         onChange={setShowEditor}
+      />
+      <ToggleField
+        testId="settings-show-notes-section"
+        label="Notes"
+        description="Show or hide the optional app sections in the sidebar."
+        checked={shownNavEntries.has("notes")}
+        onChange={(next) => setShownNavEntry("notes", next)}
       />
       <ToggleField
         testId="settings-show-experiments-section"
@@ -1970,6 +2040,7 @@ const PROJECT_CARD_BUTTON_ROWS: { id: ProjectCardButton; label: string }[] = [
 export function DashboardSection() {
   const t = useTranslate()
   const [shown, setShown, error] = useProjectCardButtons()
+  const [showTimeline, setShowTimeline] = useShowProjectCardTimeline()
   return (
     <SettingsSection
       testId="settings-section-dashboard"
@@ -1985,6 +2056,12 @@ export function DashboardSection() {
           onChange={(next) => setShown(row.id, next)}
         />
       ))}
+      <ToggleField
+        testId="settings-project-card-timeline"
+        label="Show project timeline"
+        checked={showTimeline}
+        onChange={setShowTimeline}
+      />
       {error ? (
         <p role="alert" className="px-4 py-3 text-destructive text-xs">
           {t("Could not save the card buttons:")} {error}
@@ -2078,7 +2155,20 @@ export function ExperimentsSection() {
 
 /** Experimental — gate v2 surfaces (integrations / teams) as they ship. */
 export function ExperimentalSection() {
+  const t = useTranslate()
+  const trpc = useTRPC()
+  const projectsQuery = useQuery(trpc.projects.list.queryOptions())
+  const projects = projectsQuery.data ?? []
+  const [selectedProjectId, setSelectedProjectId] = useState("")
+  const [planningProjectId, setPlanningProjectId] = useState<string | null>(null)
+  const planningProject = useQuery({
+    ...trpc.projects.get.queryOptions({ id: planningProjectId ?? "" }),
+    enabled: planningProjectId !== null,
+  })
+  const selectedProject =
+    projects.find((project) => project.id === selectedProjectId) ?? projects[0]
   const [experimentalV2, setExperimentalV2] = useExperimentalV2()
+  const [planProjectEnabled, setPlanProjectEnabled] = useExperimentalPlanProject()
   return (
     <SettingsSection
       testId="settings-section-experimental"
@@ -2092,6 +2182,54 @@ export function ExperimentalSection() {
         checked={experimentalV2}
         onChange={setExperimentalV2}
       />
+      <ToggleField
+        testId="settings-experimental-plan-project"
+        label="Plan project"
+        description="Enable the project planning wizard."
+        checked={planProjectEnabled}
+        onChange={setPlanProjectEnabled}
+      />
+      {planProjectEnabled ? (
+        <div className="flex flex-col gap-3 px-4 py-3">
+          {selectedProject ? (
+            <>
+              <label htmlFor="settings-plan-project" className="text-sm">
+                {t("Project")}
+              </label>
+              <select
+                id="settings-plan-project"
+                data-testid="settings-plan-project"
+                aria-label={t("Project")}
+                value={selectedProject.id}
+                onChange={(event) => setSelectedProjectId(event.target.value)}
+                className="rounded border border-border bg-background px-2 py-1 text-sm"
+              >
+                {projects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPlanningProjectId(selectedProject.id)}
+              >
+                {t("Plan this project")}
+              </Button>
+              {planningProjectId === selectedProject.id && planningProject.data ? (
+                <ProjectSetupWizard
+                  project={planningProject.data}
+                  optional={false}
+                  onDone={() => setPlanningProjectId(null)}
+                />
+              ) : null}
+            </>
+          ) : (
+            <p className="text-muted-foreground text-xs">{t("Add a project to plan it.")}</p>
+          )}
+        </div>
+      ) : null}
     </SettingsSection>
   )
 }
