@@ -70,6 +70,18 @@ interface PanelTab {
   render: (context: PanelRenderContext) => ReactNode
 }
 
+/** Id of the project status and summary tab. */
+export const SUMMARY_TAB_ID = "summary"
+
+const SUMMARY_TAB: PanelTab = {
+  id: SUMMARY_TAB_ID,
+  label: "Summary",
+  description: "Read the project summary and current status.",
+  render: ({ projectId, workspaceId }) => (
+    <ProjectSummaryPanel projectId={projectId} workspaceId={workspaceId} />
+  ),
+}
+
 /** Project panels available to views that opt in. */
 const PROJECT_TABS: readonly PanelTab[] = [
   {
@@ -80,14 +92,7 @@ const PROJECT_TABS: readonly PanelTab[] = [
       <ThreadsPanel key={projectId} projectId={projectId} sessionId={null} />
     ),
   },
-  {
-    id: "summary",
-    label: "Summary",
-    description: "Read the project summary and current status.",
-    render: ({ projectId, workspaceId }) => (
-      <ProjectSummaryPanel projectId={projectId} workspaceId={workspaceId} />
-    ),
-  },
+  SUMMARY_TAB,
   {
     id: "artefacts",
     label: "Artefacts",
@@ -259,6 +264,7 @@ function movedTabOrder(
 function buildPanelTabs(options: {
   projectPanels: boolean
   hasMainDocument: boolean
+  summaryAvailable: boolean
   showFilesPanel: boolean
   showSkills: boolean
   showCodeChanges: boolean
@@ -268,7 +274,7 @@ function buildPanelTabs(options: {
 }): PanelTab[] {
   return orderTabs(
     [
-      ...(options.projectPanels ? PROJECT_TABS : []),
+      ...(options.projectPanels ? PROJECT_TABS : options.summaryAvailable ? [SUMMARY_TAB] : []),
       ...BASE_TABS.filter((tab) => tab.id !== "research" || options.hasMainDocument),
       ...(options.showFilesPanel ? [] : [FILES_TAB]),
       ...(options.showSkills ? [SKILLS_TAB] : []),
@@ -329,6 +335,7 @@ export function useRightSidebarPanels(
   return buildPanelTabs({
     projectPanels: true,
     hasMainDocument: Boolean(useMainDocument(workspaceId).data),
+    summaryAvailable: true,
     showFilesPanel: filesPanelOpen,
     showSkills,
     showCodeChanges,
@@ -365,8 +372,11 @@ export function RightSidebar({
   leadingTabs,
   tabVisibility,
   projectPanels,
+  showSummary,
 }: {
   projectPanels?: boolean
+  /** Offer the Project Summary tab independently of the other Project panels. */
+  showSummary?: boolean
   projectId: string
   workspaceId: string
   onOpenFile: (relPath: string) => void
@@ -419,9 +429,11 @@ export function RightSidebar({
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
   const mainDocument = useMainDocument(workspaceId)
   const gitEnabled = gitAvailable !== false
+  const summaryAvailable = projectPanels === true || showSummary === true
   const tabs = buildPanelTabs({
     projectPanels: projectPanels === true,
     hasMainDocument: Boolean(mainDocument.data),
+    summaryAvailable,
     showFilesPanel: filesPanelOpen,
     showSkills,
     showCodeChanges,
@@ -429,14 +441,14 @@ export function RightSidebar({
     pinnedPanels,
     order: tabOrder,
   })
-  // Moving Files to the left can remove the last visible Project tab.
+  // Moving Files to the left or unpinning a file can remove the last visible tab.
   const fallback =
-    projectPanels &&
+    summaryAvailable &&
     tabVisibility &&
     !tabs.some((tab) => tabVisibility.shown(tab.id)) &&
     !leadingTabs.some((tab) => tabVisibility.shown(tab.id))
   const isShown = (id: string) =>
-    tabVisibility === null || tabVisibility.shown(id) || Boolean(fallback && id === "summary")
+    tabVisibility === null || tabVisibility.shown(id) || Boolean(fallback && id === SUMMARY_TAB_ID)
   const shownTabs = tabs.filter((tab) => isShown(tab.id))
   // A closable leading tab is always shown; the others follow the view's choice.
   const leadingShown = (tab: RightSidebarLeadingTab) => tab.onClose !== null || isShown(tab.id)
@@ -507,14 +519,14 @@ export function RightSidebar({
   // `initialActiveId`. `onActiveIdChange` still fires in both modes for persistence.
   const controlled = controlledActiveId !== undefined
   const [uncontrolledActiveId, setUncontrolledActiveId] = useState<string>(
-    initialActiveId ?? (projectPanels ? "summary" : FILES_TAB_ID),
+    initialActiveId ?? (summaryAvailable ? SUMMARY_TAB_ID : FILES_TAB_ID),
   )
   const activeId = controlled ? (controlledActiveId ?? "") : uncontrolledActiveId
   const selectTab = (id: string) => {
     if (!controlled) setUncontrolledActiveId(id)
     onActiveIdChange?.(id)
   }
-  // If the selected tab disappears, prefer Summary in Projects and Files elsewhere.
+  // If the selected tab disappears, prefer Summary when available, then Files elsewhere.
   // While a leading tab is selected no built-in tab is.
   // The first leading tab is also selected when only leading tabs are shown.
   const activeLeading =
@@ -524,7 +536,7 @@ export function RightSidebar({
   const active = activeLeading
     ? null
     : (shownTabs.find((tab) => tab.id === activeId) ??
-      shownTabs.find((tab) => tab.id === (projectPanels ? "summary" : FILES_TAB_ID)) ??
+      shownTabs.find((tab) => tab.id === (summaryAvailable ? SUMMARY_TAB_ID : FILES_TAB_ID)) ??
       shownTabs[0])
 
   // Pinning is a no-op unless the route wired a handler; guard so the pin menu and

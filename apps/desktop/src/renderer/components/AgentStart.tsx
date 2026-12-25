@@ -457,6 +457,7 @@ function PickerFields({
     [key, prefix, defaultsKey],
   )
   const [changes, setDraft] = useState<Partial<LaunchChoice>>({})
+  const [enterModelId, setEnterModelId] = useState(false)
   const draft = { ...savedDraft, ...changes }
   const supportsFull = agentId !== "opencode" && !(structured && agentId === "gemini")
   // Servers with configurable terminal arguments may report an explicit --yolo.
@@ -489,6 +490,11 @@ function PickerFields({
     branch: git ? (draft.branch ?? null) : null,
   }
   const model = choice.model ?? data?.model
+  const models = data?.models ?? []
+  const hasModels = models.length > 0
+  const modelId = `${id}-model`
+  const customOption = `${id}-custom`
+  const customModel = enterModelId || (!!choice.model && !models.includes(choice.model))
   useLayoutEffect(() => {
     if (model !== undefined) onModelChange?.(model)
   }, [model, onModelChange])
@@ -525,6 +531,7 @@ function PickerFields({
               className={SELECT}
               onChange={(event) => {
                 setDraft({})
+                setEnterModelId(false)
                 selectMode(event.target.value === "chat" ? "chat" : "terminal")
               }}
             >
@@ -535,23 +542,41 @@ function PickerFields({
         )}
         {modes ? (
           <>
-            <label className={levels.length ? "min-w-0" : "col-span-2"}>
-              {t("Model")}
-              <input
-                data-testid="start-model"
-                aria-label={t("Model")}
-                list={id}
-                placeholder={t("Settings default")}
-                className={SELECT}
-                value={choice.model ?? ""}
-                onChange={(e) => patch({ model: e.target.value.trim() || null })}
-              />
-              <datalist id={id}>
-                {data?.models.map((model) => (
-                  <option key={model} value={model} />
-                ))}
-              </datalist>
-            </label>
+            <div className={levels.length ? "min-w-0" : "col-span-2"}>
+              <label htmlFor={modelId}>{t("Model")}</label>
+              {hasModels && (
+                <select
+                  id={modelId}
+                  data-testid="start-model"
+                  className={SELECT}
+                  value={customModel ? customOption : (choice.model ?? "")}
+                  onChange={(e) => {
+                    const custom = e.target.value === customOption
+                    setEnterModelId(custom)
+                    if (!custom) patch({ model: e.target.value || null })
+                  }}
+                >
+                  <option value="">{t("Settings default")}</option>
+                  {models.map((id) => (
+                    <option key={id} value={id}>
+                      {data?.modelLabels?.[id] ?? id}
+                    </option>
+                  ))}
+                  <option value={customOption}>{t("Custom")}</option>
+                </select>
+              )}
+              {(!hasModels || customModel) && (
+                <input
+                  data-testid={hasModels ? "start-custom-model" : "start-model"}
+                  id={hasModels ? undefined : modelId}
+                  aria-label={hasModels ? t("Custom") : undefined}
+                  placeholder={t("Settings default")}
+                  className={SELECT}
+                  value={choice.model ?? ""}
+                  onChange={(e) => patch({ model: e.target.value.trim() || null })}
+                />
+              )}
+            </div>
             {levels.length ? (
               <label>
                 {t("Reasoning effort")}

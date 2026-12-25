@@ -1,62 +1,108 @@
 import { execFile } from "node:child_process"
+import { PassThrough } from "node:stream"
 import { promisify, stripVTControlCharacters } from "node:util"
+import { query } from "@anthropic-ai/claude-agent-sdk"
 import { getAgentSettingsOrDefaults, getSettingsOrDefaults, type Project } from "@pi-lab/local-db"
 import { getAgent, isCodexTerminalBypassArg, type TerminalAgent } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
 import { currentBranch, isGitRepo, localBranches } from "../../git"
+import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import type { AppContext } from "../context"
 import { providersRouter } from "../providers"
+import { agentLaunchSetup } from "../sessions/launchSetup"
 import { decideSessionKind } from "../sessions/sessions"
 import { structuredModes } from "../sessions/structuredLaunch"
 
-/** Use the agent's noninteractive list command when it has one. */
+type ModelOption = { id: string; label: string }
+
+/** Ask the SDK for the CLI's model menu without sending a prompt or saving a session. */
+async function claudeModels(
+  executable: string,
+  cwd: string,
+  env: Record<string, string>,
+): Promise<ModelOption[]> {
+  const input = new PassThrough({ objectMode: true })
+  const abortController = new AbortController()
+  const sdk = query({
+    prompt: input,
+    options: {
+      pathToClaudeCodeExecutable: executable,
+      cwd,
+      env,
+      abortController,
+      persistSession: false,
+      strictMcpConfig: true,
+      settingSources: ["user", "project", "local"],
+      settings: { disableAllHooks: true },
+      settingsDelivery: "argv",
+    },
+  })
+  const timeout = setTimeout(() => abortController.abort(), 5000)
+  return sdk
+    .supportedModels()
+    .then((models) => models.map(({ value, displayName }) => ({ id: value, label: displayName })))
+    .finally(() => {
+      clearTimeout(timeout)
+      input.end()
+      sdk.close()
+    })
+}
+
+/** Use each supported agent's model catalog on the machine that will launch it. */
 async function cliModels(
   ctx: AppContext,
   agent: TerminalAgent,
-  executable: string,
-): Promise<string[]> {
-  if (agent.id !== "codex" && agent.id !== "gemini" && agent.id !== "opencode") return []
-  const command = await ctx.resolveAgentExecutable(executable)
-  if (!command) return []
-  const { stdout } = await promisify(execFile)(
-    command,
+  cwd: string,
+): Promise<ModelOption[]> {
+  if (!["claude-code", "codex", "gemini", "opencode"].includes(agent.id)) return []
+  const { command, auth } = await agentLaunchSetup(ctx, agent, undefined)
+  const env = applyAuthEnvironment(
+    { ...(await ctx.getAgentLaunchEnvironment()), ...agent.env },
+    auth,
+  )
+  if (agent.id === "claude-code") return claudeModels(command, cwd, env)
+
+  const args =
     agent.id === "codex"
-      ? ["debug", "models", "--bundled"]
+      ? ["debug", "models"]
       : agent.id === "opencode"
         ? ["models", "--standalone"]
-        : ["models"],
-    {
-      env: await ctx.getAgentLaunchEnvironment(),
-      timeout: 5000,
-      killSignal: "SIGKILL",
-      maxBuffer: 8 * 1024 * 1024,
-    },
-  )
+        : ["models"]
+  const { stdout } = await promisify(execFile)(command, args, {
+    cwd,
+    env,
+    timeout: 5000,
+    killSignal: "SIGKILL",
+    maxBuffer: 8 * 1024 * 1024,
+  })
   if (agent.id === "codex") {
     const { models } = z
       .object({
-        models: z.array(z.object({ slug: z.string(), visibility: z.string().optional() })),
+        models: z.array(
+          z.object({
+            slug: z.string(),
+            display_name: z.string().optional(),
+            visibility: z.string().optional(),
+          }),
+        ),
       })
       .parse(JSON.parse(stdout))
-    return models.filter((m) => m.visibility !== "hide").map((m) => m.slug)
+    return models
+      .filter((model) => model.visibility !== "hide")
+      .map((model) => ({ id: model.slug, label: model.display_name ?? model.slug }))
   }
-  if (agent.id === "opencode") {
-    return stripVTControlCharacters(stdout)
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => /^\S+\/\S+$/.test(line))
-  }
-  return stripVTControlCharacters(stdout)
+
+  const lines = stripVTControlCharacters(stdout)
     .split("\n")
-    .map(
-      (s) =>
-        s
-          .trim()
-          .replace(/^[-*•]\s+/, "")
-          .split(/\s+/)[0],
-    )
-    .filter((s): s is string => !!s && /^[\w.-]+$/.test(s) && s.includes("-"))
+    .map((line) => line.trim())
+  if (agent.id === "opencode")
+    return lines.filter((line) => /^\S+\/\S+$/.test(line)).map((id) => ({ id, label: id }))
+
+  return lines.flatMap((line) => {
+    const model = /^([\w.-]+-[\w.-]+)(?:\s+(.+))?$/.exec(line.replace(/^[-*•]\s+/, ""))
+    return model ? [{ id: model[1], label: model[2] ?? model[1] }] : []
+  })
 }
 
 /** Settings and Git defaults belong to this project's machine. Discovery failures still allow typing. */
@@ -66,6 +112,7 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
   const settings = getAgentSettingsOrDefaults(ctx.db)
   const defaults = settings.launchDefaults[agent.id]
   const providerId = defaults?.provider
+  const dir = project.repoPath
   const modelList =
     providerId &&
     (defaults.authMethod === "other-provider" ||
@@ -73,12 +120,12 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
       ? providersRouter
           .createCaller(ctx)
           .models({ agentId, providerId, providerUrl: defaults.providerUrl })
-      : cliModels(ctx, agent, settings.executableOverrides[agent.id]?.trim() || agent.command)
+          .then((models) => models.map((id) => ({ id, label: id })))
+      : cliModels(ctx, agent, dir)
   const models = modelList.catch((error: unknown) => {
     console.warn(`Could not list models for ${agent.label}: ${String(error)}`)
     return []
   })
-  const dir = project.repoPath
   const gitAvailable = await isGitRepo(dir)
   const appSettings = getSettingsOrDefaults(ctx.db)
   const kind = decideSessionKind(
@@ -87,6 +134,7 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
   )
   const workspaceMode: "main" | "worktree" =
     gitAvailable && kind === "worktree" ? "worktree" : "main"
+  const choices = await models
   return {
     gitAvailable,
     // Older clients use structuredModes as the default. New clients can override it.
@@ -100,6 +148,7 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
       agent.id === "codex" && (defaults?.terminalArgs ?? []).some(isCodexTerminalBypassArg),
     branches: gitAvailable ? await localBranches(dir) : [],
     currentBranch: gitAvailable ? await currentBranch(dir) : null,
-    models: await models,
+    models: choices.map(({ id }) => id),
+    modelLabels: Object.fromEntries(choices.map(({ id, label }) => [id, label])),
   }
 }
