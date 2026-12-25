@@ -11,6 +11,7 @@ import {
   _electron as electron,
   expect,
   type Locator,
+  type Page,
   test,
 } from "./fixtures/playwright"
 
@@ -99,6 +100,68 @@ test("title bar agent status shows installed agents and current sessions", async
   await expect(panel).toContainText("Codex")
   await expect(panel).toContainText("Current sessions")
   await expect(panel).toContainText("No current sessions.")
+})
+
+/** Start a deterministic agent through the Project view's chooser. */
+async function startStatusAgent(window: Page, name: string): Promise<void> {
+  await window.getByTestId("central-add-menu").click()
+  await window.getByTestId("central-add-agent").click()
+  const chooser = window.getByTestId("new-agent-dialog")
+  await chooser.locator("label", { hasText: name }).click()
+  await chooser.getByRole("button", { name: "Start agent" }).click()
+}
+
+test("Agents status opens the exact live agent session in Project view", async () => {
+  test.setTimeout(90_000)
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.getByTestId("project-card").click()
+  await startStatusAgent(window, "Test Activity")
+  const working = window.getByTestId("terminal").filter({ hasText: "AGENT-ACTIVE" })
+  await expect(working).toBeVisible({ timeout: 30_000 })
+  const sessionId = await working.getAttribute("data-session-id")
+  if (!sessionId) throw new Error("Missing test agent session ID")
+  await startStatusAgent(window, "Test Waiting")
+  const waiting = window.getByTestId("terminal").filter({ hasText: "Do you want to proceed?" })
+  await expect(waiting).toBeVisible()
+  const waitingSessionId = await waiting.getAttribute("data-session-id")
+  if (!waitingSessionId) throw new Error("Missing waiting agent session ID")
+  await window.getByTestId("nav-dashboard").click()
+  const control = window.getByTestId("agent-status-control")
+  const panel = window.getByTestId("agent-status-panel")
+  const visibleTerminal = window.locator('[data-testid="terminal"]:visible')
+  await control.click()
+  await panel.getByRole("button", { name: /test[- ]activity.*Working/i }).click({ timeout: 15_000 })
+  await expect(panel).toBeHidden()
+  await expect(window.getByTestId("project-view")).toBeVisible()
+  await expect(visibleTerminal).toHaveAttribute("data-session-id", sessionId)
+
+  await control.click()
+  await panel.getByRole("button", { name: /test[- ]waiting.*Waiting/i }).click()
+  await expect(panel).toBeHidden()
+  await expect(visibleTerminal).toHaveAttribute("data-session-id", waitingSessionId)
+})
+
+test("Agents status dot is quiet on startup and clears when opened", async () => {
+  test.setTimeout(90_000)
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  const control = window.getByTestId("agent-status-control")
+  await control.click()
+  const panel = window.getByTestId("agent-status-panel")
+  await expect(panel).toContainText("Claude Code", { timeout: 25_000 })
+  await expect(panel).toContainText("No current sessions.")
+  await control.click()
+  await expect(control).toHaveAttribute("data-attention", "false")
+  await window.getByTestId("project-card").click()
+  await startStatusAgent(window, "Test Waiting")
+  await expect(control).toHaveAttribute("data-attention", "true", { timeout: 30_000 })
+  await control.click()
+  await expect(panel).toContainText("Waiting")
+  await expect(control).toHaveAttribute("data-attention", "false")
+  await control.click()
+  await window.getByTestId("nav-dashboard").click()
+  await expect(control).toHaveAttribute("data-attention", "false")
 })
 
 test("title bar bug menu opens the prefilled GitHub issue forms", async () => {
