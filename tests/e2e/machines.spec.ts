@@ -820,6 +820,10 @@ test("Tasks, Analysis and LaTeX follow a project on another machine; its HTML re
 
   // Action needed: the remote project's task in review, under its machine; dismissing
   // it is kept by the remote server.
+  const pending = page.getByTestId("attention-pending")
+  const badge = () => app?.evaluate(({ app }) => app.getBadgeCount())
+  await expect(pending).toBeVisible({ timeout: 30_000 })
+  if (process.platform === "darwin") await expect.poll(badge).toBe(1)
   await page.locator('[data-testid="science-nav-item"][data-science-tab="attention"]').click()
   const remoteItem = page.getByTestId("attention-item").filter({ hasText: "Remote review task" })
   await expect(remoteItem).toBeVisible({ timeout: 30_000 })
@@ -829,6 +833,8 @@ test("Tasks, Analysis and LaTeX follow a project on another machine; its HTML re
   await remoteItem.hover()
   await remoteItem.getByTestId("attention-dismiss").click()
   await expect(remoteItem).toHaveCount(0)
+  await expect(pending).toHaveCount(0)
+  if (process.platform === "darwin") await expect.poll(badge).toBe(0)
   const triagedRemote = connectServer(remoteData)
   const remoteItems = await triagedRemote.client.attention.list.query({
     experimentsRelPath: "EXPERIMENTS.md",

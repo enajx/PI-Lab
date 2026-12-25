@@ -5,6 +5,7 @@ import { basename, join, resolve } from "node:path"
 import { resolveDataDir } from "@pi-lab/local-db/paths"
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, powerMonitor, screen } from "electron"
 import {
+  APP_ICON_BADGE_CHANNEL,
   APP_ICON_GET_CHANNEL,
   APP_ICON_IDENTITY_CHANNEL,
   APP_ICON_PREVIEW_CHANNEL,
@@ -292,6 +293,8 @@ function attachUserWindow(window: BrowserWindow): BrowserWindow {
   window.on("closed", () => {
     if (userWindow !== window) return
     userWindow = null
+    // Closing the window ends its inbox polling, unlike hiding the app.
+    setActionBadge(0)
     if (!quitting)
       void enterBackground().catch((error: unknown) => {
         console.error("[pi-lab] could not enter background:", error)
@@ -628,6 +631,23 @@ const closeTabAction = installCloseTabAction({
   timeoutMs: 1_500,
 })
 setCloseTabAction(() => closeTabAction.request())
+
+/** Set the macOS Dock count, clearing it at zero. */
+function setActionBadge(count: number): void {
+  if (process.platform === "darwin" && !app.setBadgeCount(count)) {
+    console.warn("[pi-lab] Could not update the Dock badge")
+  }
+}
+
+// Only the main window owns the badge. A separate Tasks window may have older data.
+ipcMain.on(APP_ICON_BADGE_CHANNEL, (event, count: unknown) => {
+  if (event.sender !== userWindow?.webContents) return
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
+    console.warn("[pi-lab] Ignored invalid Action needed count")
+    return
+  }
+  setActionBadge(count)
+})
 
 ipcMain.handle(APP_ICON_GET_CHANNEL, () => appIconSelection)
 ipcMain.handle(APP_ICON_IDENTITY_CHANNEL, () => iconChannel)

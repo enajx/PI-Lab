@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query"
-import { useCallback, useMemo } from "react"
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo } from "react"
 import type { AttentionItem } from "../../shared/attention"
 import { machineRuntime } from "../machines/machineRuntime"
 import { MACHINES_REFRESH_MS, useMachines, whileMachinesAdded } from "../machines/machines"
@@ -39,7 +39,7 @@ function machineItems(
  * keeps its last items and reports its error. `triage` sends a change to the
  * item's own machine and reads that machine again.
  */
-export function useAttentionItems(): {
+function useAttentionQueries(interval: number | false): {
   items: MachineItem[]
   sources: AttentionSource[]
   triage: (item: MachineItem, change: TriageAction) => Promise<void>
@@ -50,17 +50,22 @@ export function useAttentionItems(): {
   const localClient = useTRPCClient()
   const [runsFile] = useExperimentRunsFile()
   const input = { experimentsRelPath: runsFile.trim() || DEFAULT_EXPERIMENT_RUNS_FILE }
+  const refresh = {
+    refetchInterval: interval,
+    refetchOnMount: "always",
+    refetchIntervalInBackground: true,
+  } as const
   const local = useQuery({
     ...trpc.attention.list.queryOptions(input),
-    refetchInterval: ATTENTION_REFRESH_MS,
+    ...refresh,
     refetchOnWindowFocus: true,
   })
-  const machines = useMachines(whileMachinesAdded(MACHINES_REFRESH_MS)) ?? []
+  const machines = useMachines(interval ? whileMachinesAdded(MACHINES_REFRESH_MS) : false) ?? []
   const remote = useQueries({
     queries: machines.map((machine) => ({
       queryKey: ["attention", machine.machineId, input.experimentsRelPath],
       queryFn: () => machineRuntime(machine.machineId).client.attention.list.query(input),
-      refetchInterval: ATTENTION_REFRESH_MS,
+      ...refresh,
       retry: false,
     })),
   })
@@ -134,4 +139,27 @@ export function useAttentionItems(): {
   )
 
   return { items, sources, triage, approveSignal }
+}
+
+const PendingCountContext = createContext(0)
+
+/** Share one poll per machine across the inbox, Lab and the two indicators. */
+export function AttentionProvider({ children }: { children: ReactNode }) {
+  const attention = useAttentionQueries(ATTENTION_REFRESH_MS)
+  const count = attention.items.filter((item) => item.triage === null).length
+  useEffect(() => {
+    window.piLab?.appIcon?.setBadgeCount(count)
+  }, [count])
+
+  return <PendingCountContext.Provider value={count}>{children}</PendingCountContext.Provider>
+}
+
+/** Refresh on opening the inbox or Lab. The shell already polls the same query cache. */
+export function useAttentionItems() {
+  return useAttentionQueries(false)
+}
+
+/** Count pending items across every project, independent of the view's filters. */
+export function usePendingActionCount(): number {
+  return useContext(PendingCountContext)
 }
