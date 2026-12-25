@@ -3,6 +3,7 @@ import { Button, Input } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { useTranslate } from "../../../../i18n/language"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../trpc/react"
 import { LatexTemplateSettings } from "./LatexTemplateSettings"
 import { OverleafCloneSettings } from "./OverleafCloneSettings"
@@ -63,9 +64,11 @@ export function LatexSection() {
     >
       {status.isPending ? <p className="px-4 py-3 text-sm">{t("Checking LaTeX tools…")}</p> : null}
       {status.error ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-sm">
-          {status.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="settings-latex-status-error"
+          message={status.error.message}
+        />
       ) : null}
       {data ? (
         <>
@@ -126,11 +129,7 @@ export function LatexSection() {
                 <p className="mt-2 break-all">{data.bundled.path}</p>
               </details>
             ) : null}
-            {data.bundled.error ? (
-              <p role="alert" className="text-destructive">
-                {data.bundled.error}
-              </p>
-            ) : null}
+            {data.bundled.error ? <p className="text-destructive">{data.bundled.error}</p> : null}
           </div>
           <div className="space-y-2 px-4 py-3 text-sm">
             <h3 className="font-medium">{t("System LaTeX (PDFLaTeX)")}</h3>
@@ -143,11 +142,7 @@ export function LatexSection() {
               </p>
               <p className="mt-1 break-all">latexmk: {data.system.latexmkPath ?? t("Not found")}</p>
             </details>
-            {data.system.error ? (
-              <p role="alert" className="text-destructive">
-                {data.system.error}
-              </p>
-            ) : null}
+            {data.system.error ? <p className="text-destructive">{data.system.error}</p> : null}
             {!data.system.available ? (
               <>
                 <p className="text-muted-foreground text-xs">
@@ -176,9 +171,11 @@ export function LatexSection() {
               />
             ) : null}
             {installation?.error ? (
-              <p role="alert" className="text-destructive">
-                {installation.error}
-              </p>
+              <WindowNotice
+                role="alert"
+                testId="settings-latex-installation-error"
+                message={installation.error}
+              />
             ) : null}
           </div>
         </>
@@ -188,14 +185,20 @@ export function LatexSection() {
       <OverleafSettings />
       <OverleafCloneSettings />
       {update.error ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-sm">
-          {update.error.message}
-        </p>
+        <WindowNotice
+          key={update.submittedAt}
+          role="alert"
+          testId="settings-latex-update-error"
+          message={update.error.message}
+        />
       ) : null}
       {install.error ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-sm">
-          {install.error.message}
-        </p>
+        <WindowNotice
+          key={install.submittedAt}
+          role="alert"
+          testId="settings-latex-install-error"
+          message={install.error.message}
+        />
       ) : null}
     </SettingsSection>
   )

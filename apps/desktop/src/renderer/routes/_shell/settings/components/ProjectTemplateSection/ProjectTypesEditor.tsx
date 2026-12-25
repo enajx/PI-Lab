@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
+import { RequestErrors } from "../../../../../notifications/RequestErrors"
 import { useTRPC } from "../../../../../trpc/react"
 
 /** Edit guidance used for project instructions and RESEARCH.md drafts. */
@@ -37,11 +38,11 @@ export function ProjectTypesEditor() {
           />
         ))}
       </div>
-      {(save.error ?? settings.error) ? (
-        <p role="alert" className="mt-2 text-destructive text-xs">
-          {translateKnownError(language, (save.error ?? settings.error)?.message ?? "")}
-        </p>
-      ) : null}
+      <RequestErrors
+        requests={{ save, settings }}
+        testId="settings-project-types-editor-error"
+        format={(message) => translateKnownError(language, message)}
+      />
     </div>
   )
 }

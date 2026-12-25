@@ -3,6 +3,7 @@ import { Button, Input } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useTranslate } from "../../../../i18n/language"
+import { RequestErrors } from "../../../../notifications/RequestErrors"
 import { useDisplayPath } from "../../../../trpc/displayPath"
 import { useTRPC, useTRPCClient } from "../../../../trpc/react"
 import { SettingsSection } from "./SettingsControls"
@@ -36,7 +37,6 @@ export function NotesSection() {
       if (dir) update.mutate({ notesFolder: display(dir) })
     },
   })
-  const error = update.error ?? choose.error
 
   return (
     <SettingsSection
@@ -81,11 +81,7 @@ export function NotesSection() {
           </Button>
         </div>
       </div>
-      {error ? (
-        <p role="alert" className="cursor-text select-text px-4 py-3 text-destructive text-sm">
-          {error.message}
-        </p>
-      ) : null}
+      <RequestErrors requests={{ update, choose }} testId="settings-notes-section-error" />
     </SettingsSection>
   )
 }

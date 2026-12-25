@@ -6,6 +6,8 @@ import { chatSize } from "../../../../Chat/ChatCleanup"
 import { ChatMessages } from "../../../../Chat/ChatView"
 import { ConfirmAction } from "../../../../Chat/PastSessions"
 import { useInterfaceLanguage, useTranslate } from "../../../../i18n/language"
+import { RequestErrors } from "../../../../notifications/RequestErrors"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../trpc/react"
 
 /** A removed folder has no project tab. Keep its copies inside this machine's Settings. */
@@ -17,9 +19,11 @@ export default function RemovedChats() {
   const list = useQuery(trpc.chat.removedChats.queryOptions(undefined, { staleTime: 0, gcTime: 0 }))
   if (list.error)
     return (
-      <p role="alert" className="mt-2 text-destructive text-sm">
-        {list.error.message}
-      </p>
+      <WindowNotice
+        role="alert"
+        testId="settings-removed-chats-error"
+        message={list.error.message}
+      />
     )
   if (!list.data) return <p className="mt-2 text-muted-foreground text-sm">{t("Loading…")}</p>
   const chat = list.data.find((entry) => entry.chatId === selected)
@@ -71,7 +75,6 @@ function Copy({ chat, back }: { chat: RemovedChat; back: () => void }) {
       },
     }),
   )
-  const error = remove.error ?? items.error
   return (
     <section data-testid="removed-chat-view" className="mt-3 rounded-lg border border-border">
       <header className="flex items-center gap-3 border-border border-b px-3 py-2">
@@ -96,11 +99,7 @@ function Copy({ chat, back }: { chat: RemovedChat; back: () => void }) {
           {t("Delete")}
         </Button>
       </header>
-      {error && (
-        <p role="alert" className="px-4 py-2 text-destructive text-sm">
-          {error.message}
-        </p>
-      )}
+      <RequestErrors requests={{ remove, items }} testId="settings-removed-chats-items-error" />
       {!items.error && (
         <div className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto px-4 py-3">
           <ChatMessages items={items.data} working={false} />

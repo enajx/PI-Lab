@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { useContext, useState } from "react"
+import { WindowNotice } from "../../notifications/WindowNotice"
 import { FirstRunSetup } from "../../setup/FirstRunSetup"
 import { SetupCompletionContext } from "../../setup/setupCompletion"
 
@@ -24,9 +25,10 @@ export function SetupView() {
   }
   return (
     <>
-      {error ? <div role="alert">{error}</div> : null}
+      {error ? <WindowNotice role="alert" testId="setup-reopen-error" message={error} /> : null}
       <FirstRunSetup
         onClose={(outcome) => {
+          setError(null)
           setSetupFinished(outcome === "finished")
           void finish().catch((cause: unknown) => {
             setError(`Could not reopen the file: ${String(cause)}`)

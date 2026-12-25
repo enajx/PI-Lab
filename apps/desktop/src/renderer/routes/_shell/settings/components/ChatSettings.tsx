@@ -19,6 +19,8 @@ import {
   useMachines,
   whileMachinesAdded,
 } from "../../../../machines/machines"
+import { RequestErrors } from "../../../../notifications/RequestErrors"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../trpc/react"
 import { RequiresCapability } from "../../../../trpc/serverCapabilities"
 import { FieldLabel, SelectField, ToggleField } from "./SettingsControls"
@@ -135,11 +137,11 @@ function MachineChatSettings({ name }: { name: string }) {
           />
         </div>
       </RequiresCapability>
-      {savingFailure || updateChatSettings.error || settingsQuery.error ? (
-        <p role="alert" className="px-4 py-2 text-destructive text-sm">
-          {updateChatSettings.error?.message ?? settingsQuery.error?.message ?? savingFailure}
-        </p>
-      ) : null}
+      {savingFailure && <p className="px-4 py-2 text-destructive text-sm">{savingFailure}</p>}
+      <RequestErrors
+        requests={{ updateChatSettings, settingsQuery }}
+        testId="settings-chats-error"
+      />
     </>
   )
 }
@@ -166,7 +168,6 @@ function Storage({
   const [expanded, setExpanded] = useState(false)
   const current = storage.data
   const period = current?.period ?? savedPeriod
-  const error = cleanup.error ?? storage.error
   const busy = disabled || cleanup.isPending
   return (
     <div data-testid="settings-chat-storage" className="divide-y divide-border">
@@ -230,11 +231,8 @@ function Storage({
           {cleanup.isPending ? t("Cleaning up…") : t("Clean up")}
         </Button>
       </div>
-      {error ? (
-        <p role="alert" className="px-4 py-2 text-destructive text-sm">
-          {error.message}
-        </p>
-      ) : cleanup.data ? (
+      <RequestErrors requests={{ cleanup, storage }} testId="settings-chat-storage-error" />
+      {!storage.error && cleanup.data ? (
         <p role="status" className="px-4 py-2 text-muted-foreground text-sm">
           {cleanupResult(cleanup.data, t)}
         </p>
@@ -287,9 +285,12 @@ export function ChatMode({ warn }: { warn?: boolean }) {
               : t("Structured chat runs Codex, Claude Code or Antigravity without a terminal.")}
           </span>
           {updateEditor.error && (
-            <span role="alert" className="text-destructive text-xs">
-              {updateEditor.error.message}
-            </span>
+            <WindowNotice
+              key={updateEditor.submittedAt}
+              role="alert"
+              testId="settings-chat-editor-error"
+              message={updateEditor.error.message}
+            />
           )}
         </div>
         <select

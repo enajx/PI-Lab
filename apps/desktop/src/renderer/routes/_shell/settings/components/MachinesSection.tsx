@@ -20,6 +20,7 @@ import {
   useMachineState,
   useMachines,
 } from "../../../../machines/machines"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { desktopIpc } from "../../../../trpc/client"
 import { useTRPC } from "../../../../trpc/react"
 import { useServerCapability } from "../../../../trpc/serverCapabilities"
@@ -72,13 +73,7 @@ export function MachinesSection() {
           ))
         )}
         {notice ? (
-          <p
-            role="alert"
-            data-testid="settings-machine-notice"
-            className="px-4 py-3 text-amber-600 text-xs dark:text-amber-400"
-          >
-            {notice}
-          </p>
+          <WindowNotice role="alert" testId="settings-machine-notice" message={notice} />
         ) : null}
         <LocalServerFields machines={machines ?? []} />
         {multiMachine ? (
@@ -119,9 +114,12 @@ function MultiMachineField({ on, locked }: { on: boolean; locked: boolean }) {
         onChange={(next) => save.mutate(next)}
       />
       {save.error ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-xs">
-          {save.error.message}
-        </p>
+        <WindowNotice
+          key={save.submittedAt}
+          role="alert"
+          testId="settings-multi-machine-error"
+          message={save.error.message}
+        />
       ) : null}
     </>
   )
@@ -165,13 +163,12 @@ function LocalServerFields({ machines }: { machines: MachineSummary[] }) {
         }}
       />
       {saveMode.error ? (
-        <p
+        <WindowNotice
+          key={saveMode.submittedAt}
           role="alert"
-          data-testid="settings-local-server-error"
-          className="px-4 py-3 text-destructive text-xs"
-        >
-          {saveMode.error.message}
-        </p>
+          testId="settings-local-server-error"
+          message={saveMode.error.message}
+        />
       ) : null}
       {showMachineUi(machines) ? (
         <SelectField
@@ -187,9 +184,12 @@ function LocalServerFields({ machines }: { machines: MachineSummary[] }) {
         />
       ) : null}
       {saveDefault.error ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-xs">
-          {saveDefault.error.message}
-        </p>
+        <WindowNotice
+          key={saveDefault.submittedAt}
+          role="alert"
+          testId="settings-default-machine-error"
+          message={saveDefault.error.message}
+        />
       ) : null}
     </>
   )
@@ -212,7 +212,10 @@ function BehindPolicyField() {
       void queryClient.invalidateQueries({ queryKey: MACHINES_QUERY_KEY })
     },
   })
-  if (policy.isError) throw policy.error
+  if (policy.isError)
+    return (
+      <WindowNotice role="alert" testId="settings-policy-error" message={policy.error.message} />
+    )
   if (policy.data === undefined) return null
   return (
     <>
@@ -230,9 +233,12 @@ function BehindPolicyField() {
         }}
       />
       {save.error ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-xs">
-          {save.error.message}
-        </p>
+        <WindowNotice
+          key={save.submittedAt}
+          role="alert"
+          testId="settings-behind-policy-error"
+          message={save.error.message}
+        />
       ) : null}
     </>
   )
@@ -264,9 +270,12 @@ function MachineAutoUpdate() {
         onChange={(next) => save.mutate({ autoUpdate: next })}
       />
       {save.error ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-xs">
-          {save.error.message}
-        </p>
+        <WindowNotice
+          key={save.submittedAt}
+          role="alert"
+          testId="settings-auto-update-error"
+          message={save.error.message}
+        />
       ) : null}
     </>
   )
@@ -329,23 +338,23 @@ function MachineHeader({
           <span data-testid="settings-machine-state">{`${machine.sshHost} · ${t(CONNECTION_LABELS[state])}`}</span>
         </span>
         {machine.error && state !== "connected" ? (
-          <span role="alert" className="text-destructive text-xs">
-            {machine.error}
-          </span>
+          <span className="text-destructive text-xs">{machine.error}</span>
         ) : null}
         {(machine.updateError ?? update.error?.message) && !machine.updating ? (
-          <span
+          <WindowNotice
             role="alert"
-            data-testid="settings-machine-update-error"
-            className="text-destructive text-xs"
-          >
-            {machine.updateError ?? update.error?.message}
-          </span>
+            key={update.submittedAt}
+            testId="settings-machine-update-error"
+            message={machine.updateError ?? update.error?.message ?? ""}
+          />
         ) : null}
         {remove.error ? (
-          <span role="alert" className="text-destructive text-xs">
-            {remove.error.message}
-          </span>
+          <WindowNotice
+            key={remove.submittedAt}
+            role="alert"
+            testId="settings-machine-remove-error"
+            message={remove.error.message}
+          />
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
@@ -473,12 +482,11 @@ export function AddMachineForm({
         onChange={chooseHost}
       />
       {hosts.error ? (
-        <p
-          data-testid="settings-add-machine-hosts-error"
-          className="px-4 pb-3 text-amber-600 text-xs dark:text-amber-400"
-        >
-          {`${t("Could not read ~/.ssh/config")}: ${hosts.error.message}`}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="settings-add-machine-hosts-error"
+          message={`${t("Could not read ~/.ssh/config")}: ${hosts.error.message}`}
+        />
       ) : null}
       <TextField
         testId="settings-add-machine-name"
@@ -495,13 +503,12 @@ export function AddMachineForm({
           />
         ) : null}
         {add.error ? (
-          <p
+          <WindowNotice
+            key={add.submittedAt}
             role="alert"
-            data-testid="settings-add-machine-error"
-            className="text-destructive text-xs"
-          >
-            {add.error.message}
-          </p>
+            testId="settings-add-machine-error"
+            message={add.error.message}
+          />
         ) : null}
         <Button
           type="button"
@@ -536,9 +543,11 @@ function ThisMacDevices() {
       description="Other computers allowed to connect to this Mac's PI Lab server."
     >
       {devices.isError ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-sm">
-          {devices.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="settings-devices-error"
+          message={devices.error.message}
+        />
       ) : null}
       {(devices.data ?? []).map((device) => (
         <div
@@ -573,9 +582,12 @@ function ThisMacDevices() {
         </div>
       ))}
       {revoke.error ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-xs">
-          {revoke.error.message}
-        </p>
+        <WindowNotice
+          key={revoke.submittedAt}
+          role="alert"
+          testId="settings-revoke-error"
+          message={revoke.error.message}
+        />
       ) : null}
     </SettingsSection>
   )

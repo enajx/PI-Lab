@@ -677,7 +677,7 @@ test("with no model selected, an installed Small English is selected and dictati
   ).toContainText("In use")
 })
 
-test("a model that fails to load shows the engine's error in Settings and in the pill", async () => {
+test("a model that fails to load shows the engine's error in a window notice in Settings and during dictation", async () => {
   // Base English, 147964211 bytes in the catalog, installed as a file of zeros.
   const window = await launch(TERMINAL_PROBE, [{ file: "ggml-base.en.bin", sizeBytes: 147964211 }])
   await focusTerminal(window)
@@ -691,19 +691,18 @@ test("a model that fails to load shows the engine's error in Settings and in the
   const base = window.locator('[data-testid="dictation-model"][data-model-key="base.en"]')
   await base.getByRole("button", { name: "Use" }).click()
   await expect(base).toContainText("In use")
-  const engineError = window
-    .getByTestId("settings-section-dictation")
-    .getByRole("alert")
-    .filter({ hasText: /dictation engine/ })
+  const engineError = window.getByTestId("settings-dictation-engine-error")
   await expect(engineError).toBeVisible({ timeout: 30_000 })
   const message = (await engineError.textContent()) ?? ""
   await closeSettings(window)
   await focusTerminal(window)
 
   await record(window)
-  await expect(pill).toHaveAttribute("data-phase", "error", { timeout: 60_000 })
-  await expect(pill).toContainText(/The dictation engine (stopped|did not finish)/)
-  await expect(pill).not.toContainText("could not load the model")
+  const notice = window.getByTestId("dictation-error")
+  await expect(notice).toContainText(/The dictation engine (stopped|did not finish)/, {
+    timeout: 60_000,
+  })
+  await expect(notice).not.toContainText("could not load the model")
   expect(message).toMatch(/The dictation engine (stopped|did not finish)/)
 })
 
@@ -724,16 +723,20 @@ test("denied microphone access shows Open System Settings, which opens the micro
   await focusTerminal(window)
 
   await pressDictationShortcut(window)
-  const pill = window.getByTestId("dictation-pill")
-  await expect(pill).toHaveAttribute("data-phase", "error", { timeout: 10_000 })
-  await expect(pill).toContainText("microphone")
-  await pill.getByRole("button", { name: "Open System Settings" }).click()
+  const notice = window.getByTestId("dictation-error")
+  await expect(notice).toBeVisible({ timeout: 10_000 })
+  await expect(notice).toContainText("microphone")
+  await notice.getByRole("button", { name: "Dismiss" }).click()
+  await expect(notice).toHaveCount(0)
+  await focusTerminal(window)
+  await pressDictationShortcut(window)
+  await notice.getByRole("button", { name: "Open System Settings" }).click()
   await expect
     .poll(() =>
       app.evaluate(() => (globalThis as typeof globalThis & { e2eOpened?: string[] }).e2eOpened),
     )
     .toEqual(["x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"])
-  await expect(pill).toHaveCount(0)
+  await expect(notice).toHaveCount(0)
 })
 
 /** Test-mode catalog pins that make Small English match the cached tiny.en file. */

@@ -6,7 +6,7 @@
 
 export type OutputAction = "insert" | "review" | "insert-copy" | "copy"
 
-/** What the error pill offers as its button. */
+/** What the error notice offers as its button. */
 export type ErrorAction = "open-microphone-settings" | "choose-model" | "none"
 
 export type DictationState =

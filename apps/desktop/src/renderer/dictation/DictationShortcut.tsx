@@ -3,6 +3,7 @@ import { ChevronUp, Mic } from "lucide-react"
 import { createContext, type RefObject, useContext, useId, useRef, useState } from "react"
 import { usePopupDismiss } from "../components/usePopupDismiss"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { formatBinding, useShortcutBindings } from "../shortcuts/shortcuts"
 import type { DictationState } from "./dictationMachine"
 
@@ -123,7 +124,9 @@ export function DictationShortcut({
           {missingTarget ? (
             <p role="alert">{t("Focus a terminal, editor or agent message first.")}</p>
           ) : null}
-          {controls.error ? <p role="alert">{controls.error}</p> : null}
+          {controls.error ? (
+            <WindowNotice role="alert" testId="dictation-shortcut-error" message={controls.error} />
+          ) : null}
           <Button
             type="button"
             size="sm"

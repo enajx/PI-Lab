@@ -1,8 +1,11 @@
+import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 import { History } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { RequestErrors } from "../notifications/RequestErrors"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { QuickFind, type QuickFindItem } from "../QuickFind"
 import { rememberSettingsReturnRoute } from "../routes/_shell/-settingsReturnRoute"
 import { eventMatchesShortcut } from "../shortcuts/shortcuts"
@@ -53,6 +56,10 @@ export function DictationController({ children }: { children: ReactNode }) {
       },
     }),
   )
+  const openMicrophoneSettings = useMutation(
+    trpc.dictation.openMicrophoneSettings.mutationOptions(),
+  )
+  const cancelDownload = useMutation(trpc.dictation.cancelDownload.mutationOptions())
   const select = useMutation(
     trpc.dictation.selectModel.mutationOptions({
       onSuccess: () =>
@@ -229,7 +236,7 @@ export function DictationController({ children }: { children: ReactNode }) {
     if (wasActive) target.current?.focus()
   }, [dispatch])
 
-  /** Run one step of the flow; any error it throws becomes the error pill. */
+  /** Run one step of the flow; any error it throws becomes the error notice. */
   const step = useCallback(
     (work: (current: number) => Promise<void>): void => {
       const current = run.current
@@ -434,7 +441,7 @@ export function DictationController({ children }: { children: ReactNode }) {
 
   const onErrorAction = (action: ErrorAction): void => {
     if (action === "open-microphone-settings") {
-      void client.dictation.openMicrophoneSettings.mutate()
+      openMicrophoneSettings.mutate()
       cancel()
     } else if (action === "choose-model") {
       openDictationSettings()
@@ -454,7 +461,7 @@ export function DictationController({ children }: { children: ReactNode }) {
 
   const anchor = target.current?.element
   const pill =
-    state.phase !== "idle" && anchor?.isConnected ? (
+    state.phase !== "idle" && state.phase !== "error" && anchor?.isConnected ? (
       <DictationPill
         state={state}
         anchor={anchor}
@@ -465,11 +472,10 @@ export function DictationController({ children }: { children: ReactNode }) {
         promptModel={recommended}
         onDownload={startDownload}
         onChooseModel={openDictationSettings}
-        onCancelDownload={() => void client.dictation.cancelDownload.mutate()}
+        onCancelDownload={() => cancelDownload.mutate()}
         onInsert={insertReviewed}
         onCopy={copyReviewed}
         onCloseReview={cancel}
-        onErrorAction={onErrorAction}
         onOpenSettings={openDictationSettings}
         onTranscribe={() => onEnterRef.current()}
       />
@@ -491,6 +497,32 @@ export function DictationController({ children }: { children: ReactNode }) {
       }}
     >
       {children}
+      <RequestErrors
+        requests={{ openMicrophoneSettings, cancelDownload }}
+        testId="dictation-action-error"
+      />
+      {state.phase === "error" && (
+        <WindowNotice
+          role="alert"
+          testId="dictation-error"
+          message={state.message}
+          onDismiss={() => dispatch({ type: "cancel" })}
+          action={
+            state.action !== "none" && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onErrorAction(state.action)}
+              >
+                {state.action === "open-microphone-settings"
+                  ? "Open System Settings"
+                  : "Choose a model"}
+              </Button>
+            )
+          }
+        />
+      )}
       {pill ? createPortal(pill, document.body) : null}
       <DictationHistoryPicker />
     </DictationControlsContext.Provider>
@@ -519,15 +551,22 @@ function DictationHistoryPicker() {
         icon: History,
       }))
     : []
-  const emptyText = history.error
-    ? `Could not load dictation history: ${history.error.message}`
-    : !destination
-      ? "Focus a terminal, editor or agent message first, then open Dictation history."
-      : history.isPending
-        ? "Loading…"
-        : entries.length === 0
-          ? "No dictations yet"
-          : "No matching dictations"
+  if (history.error)
+    return (
+      <WindowNotice
+        role="alert"
+        testId="dictation-history-error"
+        message={`Could not load dictation history: ${history.error.message}`}
+        onDismiss={closeDictationHistory}
+      />
+    )
+  const emptyText = !destination
+    ? "Focus a terminal, editor or agent message first, then open Dictation history."
+    : history.isPending
+      ? "Loading…"
+      : entries.length === 0
+        ? "No dictations yet"
+        : "No matching dictations"
   return (
     <QuickFind
       ariaLabel="Dictation history"

@@ -25,8 +25,8 @@ afterEach(() =>
   })),
 )
 
-/** Mocked IPC: a failed read of ~/.ssh/config shows a line under the SSH host field, which stays usable. */
-test("a failed read of the ssh config hosts shows an error under the SSH host field", async () => {
+/** Mocked IPC: a failed read of ~/.ssh/config shows a notice and leaves the SSH host field usable. */
+test("a failed read of the ssh config hosts shows an error notice", async () => {
   setDeviceSettingsSourceForTests(async () => ({
     localServer: "always",
     defaultMachine: null,
@@ -40,6 +40,7 @@ test("a failed read of the ssh config hosts shows an error under the SSH host fi
     </AppProviders>,
   )
   const error = await screen.findByTestId("settings-add-machine-hosts-error")
+  expect(error.getAttribute("role")).toBe("alert")
   expect(error.textContent).toBe("Could not read ~/.ssh/config: EACCES: permission denied")
   expect(screen.getByTestId("settings-add-machine-host").hasAttribute("disabled")).toBe(false)
   queryClient.clear()

@@ -34,6 +34,8 @@ function renderSetup(
     // The wizard sizes the window to its content while it is shown.
     "system.fitWindowToContent": () => undefined,
     "system.restoreWindowSize": () => undefined,
+    "providers.keys": () => ({}),
+    "system.startAtLogin": () => ({ available: false, enabled: false }),
     ...ROW_HANDLERS,
     "settings.get": () => ({
       agents: { projectConfigStorage: "app", executableOverrides: {}, setupCompleted: false },
@@ -213,6 +215,21 @@ describe("FirstRunSetup", () => {
     expect(screen.getByText("codex login status")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Retry detection" }))
     await waitFor(() => expect(harnesses).toHaveBeenCalledTimes(2))
+  })
+
+  test("a failed auth update after saving a key shows one error", async () => {
+    renderSetup({
+      "setup.saveApiKey": () => ({ configured: true }),
+      "settings.updateAgents": () => {
+        throw new Error("Could not update sign-in")
+      },
+    })
+    fireEvent.click(await screen.findByTestId("setup-auth-claude-code-api-key"))
+    fireEvent.change(screen.getByLabelText("Claude Code API key"), {
+      target: { value: "synthetic" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(await screen.findAllByText("Could not update sign-in")).toHaveLength(1)
   })
 
   test("reveals an API field only after explicit choice and never retains its value in the renderer", async () => {

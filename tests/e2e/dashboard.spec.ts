@@ -961,3 +961,28 @@ test("dragging a project card moves it on the Dashboard and in the sidebar, and 
   })
   await expect.poll(sidebarOrder).toEqual(await cardOrder())
 })
+
+test("a failed local server change shows a dismissible window notice on each attempt", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.getByTestId("nav-settings").click()
+  await window.getByTestId("settings-nav-machines").click()
+  const server = window.getByTestId("settings-local-server")
+  const error = window.getByTestId("settings-local-server-error")
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await server.selectOption("off")
+    await expect(error).toContainText("Choose another default machine")
+    await expect(server).toHaveValue("always")
+    const position = await error.evaluate((notice) => {
+      const bounds = notice.getBoundingClientRect()
+      return { top: bounds.top, right: innerWidth - bounds.right }
+    })
+    expect(position.top).toBeLessThan(100)
+    expect(position.right).toBeLessThan(50)
+    await expect(window.getByTestId("settings-section-machines")).not.toContainText(
+      "Choose another default machine",
+    )
+    await error.getByRole("button", { name: "Dismiss" }).click()
+    await expect(error).toHaveCount(0)
+  }
+})

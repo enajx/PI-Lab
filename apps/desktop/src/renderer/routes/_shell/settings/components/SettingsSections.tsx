@@ -44,11 +44,13 @@ import {
   type IssueKind,
   useOpenIssueForm,
 } from "../../../../issueReport/issueForms"
+import { RequestErrors } from "../../../../notifications/RequestErrors"
 import {
   NOTIFICATION_SOUND_OPTIONS,
   type NotificationSoundId,
   playNotificationSound,
 } from "../../../../notifications/sounds"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import {
   EDITOR_FONT_DEFAULT_FAMILY,
   EDITOR_FONT_DEFAULT_SIZE,
@@ -167,9 +169,12 @@ function IssueReportButtons() {
         ))}
       </div>
       {error ? (
-        <p role="alert" className="mt-2 text-destructive text-xs">
-          {error}
-        </p>
+        <WindowNotice
+          role="alert"
+          onDismiss={() => setError(null)}
+          testId="settings-issue-error"
+          message={error}
+        />
       ) : null}
     </div>
   )
@@ -220,7 +225,6 @@ function VersionInfo() {
     }),
   )
   const failed = restart.data?.failed ?? []
-  const error = app.error ?? daemon.error ?? daemons.error ?? old.error ?? restart.error
   const running = daemon.data?.running
   const runningText =
     running === undefined
@@ -294,15 +298,17 @@ function VersionInfo() {
         </p>
       ) : null}
       {failed.map((entry) => (
-        <p key={entry.sessionId} role="alert" className="text-destructive text-xs">
-          {t("Could not restart an agent:")} {entry.reason}
-        </p>
+        <WindowNotice
+          key={entry.sessionId}
+          role="alert"
+          testId="settings-restart-error"
+          message={`${t("Could not restart an agent:")} ${entry.reason}`}
+        />
       ))}
-      {error ? (
-        <p role="alert" className="text-destructive text-xs">
-          {error.message}
-        </p>
-      ) : null}
+      <RequestErrors
+        requests={{ app, daemon, daemons, old, restart }}
+        testId="settings-version-error"
+      />
     </div>
   )
 }
@@ -416,11 +422,10 @@ export function GeneralSection() {
           {t("Start at login is available in packaged desktop builds.")}
         </p>
       ) : null}
-      {updateGeneral.error || setStartAtLogin.error || startAtLoginQuery.error ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-xs">
-          {String(updateGeneral.error ?? setStartAtLogin.error ?? startAtLoginQuery.error)}
-        </p>
-      ) : null}
+      <RequestErrors
+        requests={{ updateGeneral, setStartAtLogin, startAtLoginQuery }}
+        testId="settings-general-error"
+      />
       <ToggleField
         testId="settings-restore-project-tabs"
         label="Restore project tabs"
@@ -606,13 +611,7 @@ function EditorTypography() {
         />
       </div>
       {fontError ? (
-        <p
-          role="alert"
-          data-testid="settings-editor-font-error"
-          className="px-4 py-3 text-amber-700 text-xs dark:text-amber-300"
-        >
-          {fontError}
-        </p>
+        <WindowNotice role="alert" testId="settings-editor-font-error" message={fontError} />
       ) : null}
       <div className="flex justify-end px-4 py-3">
         <Button
@@ -689,9 +688,12 @@ function SkillLinkField({
         </Button>
       </div>
       {update.error ? (
-        <p role="alert" className="cursor-text select-text text-destructive text-xs">
-          {update.error.message}
-        </p>
+        <WindowNotice
+          key={update.submittedAt}
+          role="alert"
+          testId="settings-skill-link-error"
+          message={update.error.message}
+        />
       ) : null}
     </div>
   )
@@ -745,9 +747,12 @@ function ReportSkillField({ saved }: { saved: string }) {
         </Button>
       </div>
       {update.error ? (
-        <p role="alert" className="cursor-text select-text text-destructive text-xs">
-          {update.error.message}
-        </p>
+        <WindowNotice
+          key={update.submittedAt}
+          role="alert"
+          testId="settings-report-skill-error"
+          message={update.error.message}
+        />
       ) : null}
     </div>
   )
@@ -986,15 +991,13 @@ export function EditorSection() {
           </div>
         ) : null}
         {themeErrors.length > 0 || importThemes.error || persistenceError ? (
-          <div data-testid="settings-editor-theme-errors" className="text-destructive text-xs">
-            {[
-              ...themeErrors,
-              ...(importThemes.error ? [importThemes.error.message] : []),
-              ...(persistenceError ? [persistenceError] : []),
-            ].map((error) => (
-              <p key={error}>{error}</p>
-            ))}
-          </div>
+          <WindowNotice
+            role="alert"
+            testId="settings-editor-theme-errors"
+            message={[...themeErrors, importThemes.error?.message, persistenceError]
+              .filter(Boolean)
+              .join("\n")}
+          />
         ) : null}
       </div>
     </SettingsSection>
@@ -1117,9 +1120,11 @@ export function AgentsSection() {
       />
       {agentRun.dialog}
       {loginQuery.error ? (
-        <p role="alert" className="px-4 text-destructive text-xs">
-          {t("Could not check agent sign-in:")} {loginQuery.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="settings-sign-in-error"
+          message={`${t("Could not check agent sign-in:")} ${loginQuery.error.message}`}
+        />
       ) : null}
       <div className="divide-y divide-border">
         {agents.map((agent) => (
@@ -1142,11 +1147,21 @@ export function AgentsSection() {
           />
         ))}
       </div>
-      {updateAgents.error || saveApiKey.error || defaultAgentError ? (
-        <p data-testid="settings-agents-error" className="px-4 text-destructive text-xs">
-          {updateAgents.error?.message ?? saveApiKey.error?.message ?? defaultAgentError}
-        </p>
-      ) : null}
+      {defaultAgentError && (
+        <WindowNotice
+          role="alert"
+          testId="settings-default-agent-error"
+          message={defaultAgentError}
+        />
+      )}
+      <RequestErrors
+        requests={{ agentsQuery, apiKeysQuery }}
+        testId="settings-agent-lookup-error"
+      />
+      <RequestErrors
+        requests={{ updateGeneral, updateAgents, saveApiKey }}
+        testId="settings-agents-error"
+      />
       <SkillLinkField
         testId="settings-plan-research-skill"
         label="Plan research skill"
@@ -1177,7 +1192,6 @@ function SecretProtectionField() {
         void queryClient.invalidateQueries({ queryKey: trpc.server.secretProtection.queryKey() }),
     }),
   )
-  const error = setProtection.error ?? protectionQuery.error
   return (
     <>
       <ToggleField
@@ -1188,11 +1202,11 @@ function SecretProtectionField() {
         disabled={protectionQuery.data === undefined || setProtection.isPending}
         onChange={(on) => setProtection.mutate({ mode: on ? "keychain" : "file" })}
       />
-      {error ? (
-        <p data-testid="settings-secret-protection-error" className="px-4 text-destructive text-xs">
-          {t("Could not change key protection")}: {error.message}
-        </p>
-      ) : null}
+      <RequestErrors
+        requests={{ setProtection, protectionQuery }}
+        testId="settings-secret-protection-error"
+        format={(message) => `${t("Could not change key protection")}: ${message}`}
+      />
     </>
   )
 }
@@ -1565,6 +1579,7 @@ export function NotificationsSection() {
   const settingsQuery = useQuery(trpc.settings.get.queryOptions())
   const notifications: NotificationSettings =
     settingsQuery.data?.notifications ?? DEFAULT_NOTIFICATION_SETTINGS
+  const [previewError, setPreviewError] = useState("")
   const [previewMessage, setPreviewMessage] = useState("")
   const update = useMutation(
     trpc.settings.updateNotifications.mutationOptions({
@@ -1579,11 +1594,13 @@ export function NotificationsSection() {
   ) => update.mutate({ [key]: patch })
 
   const preview = async (label: string, sound: NotificationSoundId) => {
+    setPreviewError("")
     setPreviewMessage(`${t("Playing")} ${t(label)} ${t("preview…")}`)
     const result = await playNotificationSound(sound, { suppressed: false })
     if (result.status === "failed") {
       console.error("Notification sound preview failed", result.error)
-      setPreviewMessage(`${t("Could not play")} ${t(label)}: ${result.error.message}`)
+      setPreviewMessage("")
+      setPreviewError(`${t("Could not play")} ${t(label)}: ${result.error.message}`)
       return
     }
     setPreviewMessage(
@@ -1670,6 +1687,10 @@ export function NotificationsSection() {
           </div>
         )
       })}
+      <RequestErrors requests={{ update }} testId="settings-notifications-error" />
+      {previewError && (
+        <WindowNotice role="alert" testId="notification-preview-error" message={previewError} />
+      )}
       <p
         data-testid="notification-preview-status"
         aria-live="polite"
@@ -1695,9 +1716,11 @@ function RecentNotifications() {
     <div data-testid="settings-recent-notifications" className="flex flex-col gap-2 px-4 py-3">
       <span className="text-foreground text-sm">{t("Recent notifications")}</span>
       {historyQuery.error ? (
-        <p data-testid="settings-recent-notifications-error" className="text-destructive text-xs">
-          {historyQuery.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="settings-recent-notifications-error"
+          message={historyQuery.error.message}
+        />
       ) : events.length === 0 && historyQuery.data ? (
         <p
           data-testid="settings-recent-notifications-empty"
@@ -1819,6 +1842,7 @@ export function LibrarySection() {
       title="Library"
       description="Browse a library in the Library tab — Zotero (local or cloud), or a folder of PDFs."
     >
+      <RequestErrors requests={{ disconnect, status }} testId="settings-library-error" />
       {connected ? (
         <div className="flex flex-col gap-3 px-4 py-3">
           <div className="flex items-center justify-between gap-4">
@@ -2083,9 +2107,11 @@ export function DashboardSection() {
         onChange={setShowTimeline}
       />
       {error ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-xs">
-          {t("Could not save the card buttons:")} {error}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="settings-card-buttons-error"
+          message={`${t("Could not save the card buttons:")} ${error}`}
+        />
       ) : null}
     </SettingsSection>
   )
@@ -2504,6 +2530,7 @@ export function TerminalSection() {
       <RequiresCapability capability="structured-chat">
         <ChatMode />
       </RequiresCapability>
+      <RequestErrors requests={{ updateEditor }} testId="settings-chat-prompts-error" />
       <div className="flex items-center justify-between gap-4 px-4 py-3">
         <div className="flex min-w-0 flex-col">
           <label htmlFor="settings-chat-prompts" className="text-foreground text-sm">

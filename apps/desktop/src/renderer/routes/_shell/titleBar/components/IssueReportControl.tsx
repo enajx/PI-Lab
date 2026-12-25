@@ -7,6 +7,7 @@ import {
   type IssueKind,
   useOpenIssueForm,
 } from "../../../../issueReport/issueForms"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 
 const KINDS: readonly IssueKind[] = ["bug", "feature"]
 
@@ -45,6 +46,14 @@ export function IssueReportControl() {
       >
         <Bug className="size-4" aria-hidden />
       </button>
+      {error && (
+        <WindowNotice
+          role="alert"
+          testId="issue-report-error"
+          message={error}
+          onDismiss={() => setError(null)}
+        />
+      )}
       {open ? (
         <div
           role="menu"
@@ -64,11 +73,6 @@ export function IssueReportControl() {
               {t(ISSUE_ACTION_LABELS[kind])}
             </button>
           ))}
-          {error ? (
-            <p role="alert" className="px-2 py-1.5 text-destructive text-xs">
-              {error}
-            </p>
-          ) : null}
         </div>
       ) : null}
     </div>

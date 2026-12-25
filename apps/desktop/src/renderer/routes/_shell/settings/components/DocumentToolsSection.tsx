@@ -5,6 +5,7 @@ import {
   useDocumentTools,
 } from "../../../../components/DocumentRender/DocumentRender"
 import { useTranslate } from "../../../../i18n/language"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { SettingsSection } from "./SettingsControls"
 
 const TOOLS: readonly DocumentTool[] = ["quarto", "myst"]
@@ -26,9 +27,11 @@ export function DocumentToolsSection() {
         <p className="px-4 py-3 text-sm">{t("Checking document tools…")}</p>
       ) : null}
       {status.error ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-sm">
-          {status.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="settings-document-tools-error"
+          message={status.error.message}
+        />
       ) : null}
       {status.data
         ? TOOLS.map((tool) => {
@@ -45,9 +48,11 @@ export function DocumentToolsSection() {
                     <p className="break-all text-muted-foreground text-xs">{found.path}</p>
                     {found.version ? <p>{found.version}</p> : null}
                     {found.error ? (
-                      <p role="alert" className="cursor-text select-text text-destructive">
-                        {found.error}
-                      </p>
+                      <WindowNotice
+                        role="alert"
+                        testId={`settings-document-${tool}-error`}
+                        message={`${DOCUMENT_TOOL_NAMES[tool]}: ${found.error}`}
+                      />
                     ) : null}
                   </>
                 ) : (
