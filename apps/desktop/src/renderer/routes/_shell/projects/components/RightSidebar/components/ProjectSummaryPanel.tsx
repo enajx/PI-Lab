@@ -4,7 +4,13 @@ import { useTranslate } from "../../../../../../i18n/language"
 import { useTRPC } from "../../../../../../trpc/react"
 
 /** Show the stored workflow summary independently of the main Markdown file. */
-export function ProjectSummaryPanel({ projectId }: { projectId: string; workspaceId: string }) {
+export function ProjectSummaryPanel({
+  projectId,
+  workspaceId,
+}: {
+  projectId: string
+  workspaceId: string
+}) {
   const trpc = useTRPC()
   const t = useTranslate()
   const project = useQuery(trpc.projects.get.queryOptions({ id: projectId }))
@@ -25,6 +31,7 @@ export function ProjectSummaryPanel({ projectId }: { projectId: string; workspac
             : t("Initialize Git to run Git-state-aware project routines.")
         }
         onClose={null}
+        workspaceId={workspaceId}
       />
     </div>
   )
