@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { translateKnownError } from "../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useTRPC } from "../trpc/react"
 
 /** Compact selector for a project's saved type, including the untyped state. */
@@ -59,9 +60,11 @@ export function ProjectTypeChoice({
         ))}
       </select>
       {(setType.error ?? settings.error) ? (
-        <span role="alert" className="text-destructive text-xs">
-          {translateKnownError(language, (setType.error ?? settings.error)?.message ?? "")}
-        </span>
+        <WindowNotice
+          role="alert"
+          testId="project-type-error"
+          message={translateKnownError(language, (setType.error ?? settings.error)?.message ?? "")}
+        />
       ) : null}
     </div>
   )

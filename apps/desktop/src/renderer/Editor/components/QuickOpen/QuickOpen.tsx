@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { FolderGit2 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useTranslate } from "../../../i18n/language"
+import { WindowNotice } from "../../../notifications/WindowNotice"
 import { useDisplayPath } from "../../../trpc/displayPath"
 import { useTRPC } from "../../../trpc/react"
 
@@ -169,22 +170,18 @@ export function QuickOpen({
           </span>
         </div>
         {!global && searchQuery.data?.partial && (
-          <div
-            data-testid="quick-open-partial"
-            role="status"
-            className="border-border border-b px-4 py-2 text-amber-500 text-xs"
-          >
-            {t("Some folders could not be searched:")} {searchQuery.data.skipped.join(", ")}
-          </div>
+          <WindowNotice
+            role="alert"
+            testId="quick-open-partial"
+            message={`${t("Some folders could not be searched:")} ${searchQuery.data.skipped.join(", ")}`}
+          />
         )}
         {!global && searchQuery.isError && (
-          <div
-            data-testid="quick-open-error"
+          <WindowNotice
             role="alert"
-            className="border-border border-b px-4 py-2 text-destructive text-xs"
-          >
-            {t("File search failed:")} {searchQuery.error.message}
-          </div>
+            testId="quick-open-error"
+            message={`${t("File search failed:")} ${searchQuery.error.message}`}
+          />
         )}
         <ul className="min-h-0 flex-1 overflow-y-auto py-1">
           {global ? (

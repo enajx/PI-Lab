@@ -2,6 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query"
 import { useId } from "react"
 import { useTranslate } from "../../i18n/language"
 import { MACHINES_QUERY_KEY, useMachineScope } from "../../machines/machines"
+import { WindowNotice } from "../../notifications/WindowNotice"
 import { desktopIpc } from "../../trpc/client"
 import { useTRPC } from "../../trpc/react"
 
@@ -46,9 +47,11 @@ export function ProjectEnvironmentSummary({ workspaceId }: { workspaceId: string
         <dd className="break-words">
           {found.length > 0 && found.join(", ")}
           {failed ? (
-            <p role="alert" className="text-destructive">
-              {t("Could not read instruction files")} ({failed.error?.message})
-            </p>
+            <WindowNotice
+              role="alert"
+              testId="project-instructions-error"
+              message={`${t("Could not read instruction files")} (${failed.error?.message})`}
+            />
           ) : pending ? (
             <p>{t("Loading…")}</p>
           ) : found.length === 0 ? (
