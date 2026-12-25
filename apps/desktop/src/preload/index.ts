@@ -52,6 +52,7 @@ import {
 import {
   isShutdownRequest,
   isShutdownResponse,
+  RESET_APP_CHANNEL,
   SHUTDOWN_REQUEST_CHANNEL,
   SHUTDOWN_RESPONSE_CHANNEL,
   type ShutdownBridge,
@@ -87,6 +88,7 @@ if (process.isMainFrame) {
   )
 
   const shutdown: ShutdownBridge = {
+    resetApp: () => ipcRenderer.invoke(RESET_APP_CHANNEL),
     subscribe(listener: (request: ShutdownRequest) => void): () => void {
       const receive = (_event: IpcRendererEvent, value: unknown): void => {
         if (isShutdownRequest(value)) listener({ requestId: value.requestId, intent: value.intent })
