@@ -9,6 +9,7 @@ import { useTranslate } from "../i18n/language"
 import { localServerOff } from "../machines/localServer"
 import { isProjectPath } from "../machines/projectRoute"
 import { NotificationBridge } from "../notifications/NotificationBridge"
+import { WindowNotice } from "../notifications/WindowNotice"
 import {
   editorVimChoicePending,
   readEditorVimChoice,
@@ -151,23 +152,27 @@ function ShellLayout() {
 
   const content = (
     <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-      {/* "Local server: Off": there are no local settings to read. */}
       {defaultAgentError && !localServerOff() ? (
-        <p
-          role="alert"
-          data-testid="default-agent-error"
-          className="bg-destructive/10 px-4 py-2 text-destructive text-sm"
-        >
-          {defaultAgentError}
-        </p>
+        <WindowNotice message={defaultAgentError} role="alert" testId="default-agent-error" />
       ) : null}
       {vimSyncError ? (
-        <div role="alert" className="flex items-center gap-3 border-b px-4 py-2 text-sm">
-          <span>{vimSyncError}</span>
-          <button type="button" onClick={() => setVimSyncRetry((value) => value + 1)}>
-            Retry
-          </button>
-        </div>
+        <WindowNotice
+          key={vimSyncRetry}
+          message={vimSyncError}
+          role="alert"
+          testId="vim-sync-error"
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setVimSyncError(null)
+                setVimSyncRetry((value) => value + 1)
+              }}
+            >
+              Retry
+            </button>
+          }
+        />
       ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <Outlet />
@@ -231,13 +236,11 @@ function ServerStartingNotice() {
   }, [])
   if (!visible) return null
   return (
-    <p
+    <WindowNotice
+      message={t("Starting the PI Lab server…")}
       role="status"
-      data-testid="server-starting"
-      className="pointer-events-none fixed inset-x-0 bottom-8 text-center text-muted-foreground text-sm"
-    >
-      {t("Starting the PI Lab server…")}
-    </p>
+      testId="server-starting"
+    />
   )
 }
 
