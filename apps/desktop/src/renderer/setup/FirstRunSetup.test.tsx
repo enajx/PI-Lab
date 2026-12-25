@@ -75,67 +75,27 @@ describe("FirstRunSetup", () => {
     expect(copy).not.toHaveBeenCalled()
   })
 
-  test("keeps the initialized Beta choice and saves a Stable choice for future updates", async () => {
+  test("leaves the public update channel in Settings when finishing setup", async () => {
     const previous = window.piLab
     window.piLab = {
       ...previous,
-      appIcon: { ...previous?.appIcon, getChannel: async () => "stable" },
+      appIcon: { ...previous?.appIcon, getChannel: async () => "beta" },
     } as NonNullable<typeof window.piLab>
     const update = vi.fn((input: unknown) => input)
     try {
-      renderSetup({
+      const { onClose } = renderSetup({
         "settings.get": () => ({
-          publicUpdateChannel: "beta",
+          publicUpdateChannel: "stable",
           agents: { setupCompleted: false },
         }),
         "settings.updateGeneral": update,
+        "setup.complete": () => ({ ok: true }),
       })
-      const channel = await screen.findByLabelText<HTMLSelectElement>("Update channel")
-      expect(channel.value).toBe("beta")
-      expect(update).not.toHaveBeenCalled()
-      fireEvent.change(channel, { target: { value: "stable" } })
-      await waitFor(() => expect(update).toHaveBeenCalledWith({ publicUpdateChannel: "stable" }))
-    } finally {
-      window.piLab = previous
-    }
-  })
-
-  test("does not offer public update channels in Alpha", async () => {
-    const previous = window.piLab
-    const getChannel = vi.fn(async () => "alpha" as const)
-    window.piLab = {
-      ...previous,
-      appIcon: { ...previous?.appIcon, getChannel },
-    } as NonNullable<typeof window.piLab>
-    try {
-      renderSetup({})
-      await waitFor(() => expect(getChannel).toHaveBeenCalled())
+      await screen.findByText("Detected")
       expect(screen.queryByLabelText("Update channel")).toBeNull()
-    } finally {
-      window.piLab = previous
-    }
-  })
-
-  test("shows a channel save error and keeps the saved choice", async () => {
-    const previous = window.piLab
-    window.piLab = {
-      ...previous,
-      appIcon: { ...previous?.appIcon, getChannel: async () => "stable" },
-    } as NonNullable<typeof window.piLab>
-    try {
-      renderSetup({
-        "settings.get": () => ({
-          publicUpdateChannel: "beta",
-          agents: { setupCompleted: false },
-        }),
-        "settings.updateGeneral": () => {
-          throw new Error("Could not save update channel")
-        },
-      })
-      const channel = await screen.findByLabelText<HTMLSelectElement>("Update channel")
-      fireEvent.change(channel, { target: { value: "stable" } })
-      expect(await screen.findByText("Could not save update channel")).toBeTruthy()
-      expect(channel.value).toBe("beta")
+      fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(update).not.toHaveBeenCalled()
     } finally {
       window.piLab = previous
     }

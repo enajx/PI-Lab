@@ -6,6 +6,7 @@ import { createPortal } from "react-dom"
 import type { PastSession, StartSessionResult } from "../../shared/clientApi"
 import { AgentStart, type BuildPlace, type LaunchChoice } from "../components/AgentStart"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { startOnce } from "../trpc/launch"
 import { useTRPCClient } from "../trpc/react"
 
@@ -182,9 +183,7 @@ export function ContinueWithDialog({
               </p>
             )}
             {error && (
-              <p role="alert" className="mb-2 text-destructive text-xs">
-                {error.message}
-              </p>
+              <WindowNotice role="alert" testId="chat-continue-error" message={error.message} />
             )}
             <AgentStart
               currentMachineOnly

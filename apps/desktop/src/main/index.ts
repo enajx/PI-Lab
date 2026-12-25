@@ -826,7 +826,7 @@ async function requestUpdateCheck(): Promise<void> {
 ipcMain.handle(UPDATE_CHECK_CHANNEL, requestUpdateCheck)
 setCheckForUpdatesAction(() => {
   void requestUpdateCheck().catch((error: unknown) =>
-    publishUpdateMessage(`Could not check for updates: ${String(error)}`, false),
+    publishUpdateMessage(`Could not check for updates: ${String(error)}`, false, true),
   )
 })
 
