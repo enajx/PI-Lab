@@ -70,3 +70,36 @@ test("injected update events render ready and installed notices through Electron
     await expect(notice).toBeHidden()
   }
 })
+
+/** A modal makes all other DOM nodes inert. A user must still be able to dismiss errors. */
+test("an update error is actionable above a native modal and after it closes", async () => {
+  const page = await app.firstWindow()
+  await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await page.evaluate(() => {
+    const dialog = document.createElement("dialog")
+    document.body.append(dialog)
+    dialog.showModal()
+  })
+  for (const revision of [10, 11]) {
+    await app.evaluate(({ BrowserWindow }, revision) => {
+      BrowserWindow.getAllWindows()[0]?.webContents.send("updates:changed", {
+        available: true,
+        checking: false,
+        message: "Could not check for updates: offline",
+        isError: true,
+        revision,
+      })
+    }, revision)
+    const notice = page.getByTestId("update-notice")
+    await expect(notice).toHaveAttribute("role", "alert")
+    await notice.getByRole("button", { name: "Dismiss update notification" }).click()
+    await expect(notice).toBeHidden()
+    if (revision === 10) {
+      await page.evaluate(() => {
+        const dialog = document.querySelector("dialog")
+        dialog?.close()
+        dialog?.remove()
+      })
+    }
+  }
+})

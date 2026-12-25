@@ -209,7 +209,7 @@ async function addMachine(page: Page, sshHost: string, name: string): Promise<vo
   await expect(row).toHaveAttribute("data-state", "connected", { timeout: 60_000 })
 }
 
-test("multi-machine toggle: off on a fresh app with no machine UI; on shows Add machine; locked on while a machine is added; off again hides it", async () => {
+test("Support remote machines starts on, can be turned off and locks on while a machine is added", async () => {
   test.setTimeout(120_000)
   const page = await launch({})
   if (!sshd) throw new Error("not started")
@@ -220,6 +220,9 @@ test("multi-machine toggle: off on a fresh app with no machine UI; on shows Add 
 
   await openMachinesToggle(page)
   const toggle = page.getByTestId("settings-multi-machine")
+  await expect(toggle).toBeChecked()
+  await expect(page.getByTestId("settings-add-machine")).toBeVisible()
+  await toggle.click()
   await expect(toggle).toHaveAttribute("aria-checked", "false")
   await expect(page.getByTestId("settings-local-server")).toBeVisible()
   await expect(page.getByTestId("settings-add-machine")).toHaveCount(0)

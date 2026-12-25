@@ -76,8 +76,8 @@ test("Continue with keeps edits across agent and model changes and applies the n
   expect(screen.getByRole("dialog").textContent).toMatch(/provider.*tool output.*edit/i)
   const mode = screen.getByTestId<HTMLSelectElement>("start-permission")
   expect(mode.value).toBe("full")
-  fireEvent.change(mode, { target: { value: "default" } })
-  expect(mode.value).toBe("default")
+  fireEvent.change(mode, { target: { value: "workspace-write" } })
+  expect(mode.value).toBe("workspace-write")
   const edit = "Private πππππ"
   fireEvent.change(text, { target: { value: edit } })
   fireEvent.change(screen.getByTestId("start-model"), { target: { value: "small" } })

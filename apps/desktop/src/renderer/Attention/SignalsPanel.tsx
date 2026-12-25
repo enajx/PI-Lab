@@ -5,6 +5,7 @@ import { useId, useState } from "react"
 import { useTranslate } from "../i18n/language"
 import { machineRuntime } from "../machines/machineRuntime"
 import { MACHINES_REFRESH_MS, useMachines, whileMachinesAdded } from "../machines/machines"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useTRPCClient } from "../trpc/react"
 
 /** A global signal as the form edits it; `id` is unset for a new one. */
@@ -78,6 +79,7 @@ export function SignalsPanel() {
             value={machineId ?? ""}
             onChange={(event) => {
               setMachineId(event.target.value || null)
+              setError(null)
               setDraft(null)
             }}
             className="h-7 rounded-md border border-border bg-background px-2"
@@ -96,15 +98,9 @@ export function SignalsPanel() {
           )}
         </p>
       </div>
-      {error ? (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      ) : null}
+      {error ? <WindowNotice role="alert" testId="signal-action-error" message={error} /> : null}
       {signals.error ? (
-        <p role="alert" className="text-destructive">
-          {signals.error.message}
-        </p>
+        <WindowNotice role="alert" testId="signals-error" message={signals.error.message} />
       ) : null}
 
       <div className="flex flex-col gap-1">

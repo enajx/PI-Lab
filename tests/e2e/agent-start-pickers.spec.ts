@@ -143,8 +143,7 @@ exec cat
     await expect(dialog.getByRole("radio", { name: "Chat" })).toBeChecked()
     await dialog.getByRole("radio", { name: "Terminal" }).check()
     await expect(dialog.getByTestId("start-main")).toBeChecked()
-    await expect(permission).toHaveValue("default")
-    const initialPermission = await permission.inputValue()
+    await expect(permission).toHaveValue("auto")
     expect(
       (await dialog.getByLabel("Claude Code").locator("..").boundingBox())?.height,
     ).toBeLessThan(42)
@@ -255,7 +254,9 @@ exec cat
     await expect(effort).toHaveValue("")
     await expect(dialog.getByTestId("start-main")).toBeChecked()
     await expect(branch).toHaveValue("")
-    await expect(permission).toHaveValue(initialPermission)
+    await expect(permission).toHaveValue("auto")
+    await model.selectOption({ label: "Fixture Model" })
+    await expect(permission).toHaveValue("plan")
     await expect(dialog.getByTestId("start-remember")).toHaveCount(0)
   } finally {
     await app?.close()

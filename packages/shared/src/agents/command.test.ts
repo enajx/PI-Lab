@@ -417,3 +417,58 @@ test("permission flags require separate explicit automatic or YOLO choices", () 
     }
   }
 })
+
+test("saved Codex permission choices use options accepted by exec", () => {
+  const agent = getAgent("codex")
+  if (!agent) throw new Error("Missing Codex")
+  for (const permissionMode of ["workspace-write", "read-only"]) {
+    const args = buildNonInteractiveLaunchArgv(agent, "prompt", { permissionMode })
+    expect(args).not.toContain("--ask-for-approval")
+    expect(args).toEqual(
+      expect.arrayContaining([
+        "--sandbox",
+        permissionMode,
+        'approval_policy="on-request"',
+        'approvals_reviewer="user"',
+      ]),
+    )
+  }
+})
+
+test("interactive permissions stay effective when saved arguments conflict", () => {
+  for (const [id, permissionMode, flags] of [
+    [
+      "claude-code",
+      "manual",
+      ["--dangerously-skip-permissions", "--permission-mode", "bypassPermissions"],
+    ],
+    ["gemini", "plan", ["--dangerously-skip-permissions", "--mode=auto"]],
+    ["opencode", "default", ["--auto"]],
+    [
+      "codex",
+      "read-only",
+      [
+        "--approve-for-me",
+        "--sandbox",
+        "danger-full-access",
+        "-sdanger-full-access",
+        "-anever",
+        '-capprovals_reviewer="auto_review"',
+        "-c",
+        'approval_policy="never"',
+      ],
+    ],
+  ] as const) {
+    const agent = getAgent(id)
+    if (!agent) throw Error("Missing CLI")
+    const terminalArgs = [...flags, "--fixture"]
+    expect(buildLaunchArgv(agent, { permissionMode, terminalArgs })).toEqual([
+      ...buildLaunchArgv(agent, { permissionMode }),
+      "--fixture",
+    ])
+    expect(buildLaunchArgv(agent, { terminalArgs })).toEqual([
+      ...buildLaunchArgv(agent),
+      ...terminalArgs,
+    ])
+  }
+})

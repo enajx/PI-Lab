@@ -107,15 +107,6 @@
   font-size: 11px;
 }
 
-.tray-error {
-  margin: 0 16px 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: #f7e9e6;
-  color: #874c43;
-  font-size: 11px;
-}
-
 .tray-footer {
   display: flex;
   flex-direction: column;

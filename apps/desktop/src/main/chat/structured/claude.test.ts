@@ -109,6 +109,7 @@ test("Claude SDK rejects an API key source when Subscription was chosen", async 
 
 test.for([
   "default",
+  "auto",
   "bypassPermissions",
 ])("Claude SDK permissions respect the %s launch", async (permission, { onTestFinished }) => {
   const cwd = mkdtempSync(join(tmpdir(), "claude-permissions-"))

@@ -15,6 +15,7 @@ import { describe, expect, test, vi } from "vitest"
 import type { LiveAgentStatus } from "../../../../../../shared/agentStatus"
 import { CardGrid, ResizableCardGridItem } from "../../../../../components/CardGrid"
 import { setInterfaceLanguage } from "../../../../../i18n/language"
+import { WindowNoticeArea } from "../../../../../notifications/WindowNotice"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fakeTrpcClient"
 // StrictMode-wrapped render (see test/render.tsx): reproduces the dev build's
@@ -100,6 +101,7 @@ function renderCardIn(
     "workflows.status": () => IDLE_STATUS,
     "sessions.projectAgents": () => [],
     "workflows.onOutput": () => ({ kind: "start", command: "agent" }),
+    "projects.artefactTiles": () => [],
     "projects.thumbnail": () => ({ dataUrl: thumbnail, tooLarge: false }),
     // An install that never changed the card buttons setting.
     "settings.get": () => ({ editor: {} }),
@@ -310,13 +312,24 @@ describe("ProjectCard thumbnail", () => {
 
 describe("ProjectCard metadata", () => {
   test("shows a rejected project action without losing the card", async () => {
-    renderCard(project({ id: "failed-hide", name: "Keep this project" }), {
-      "settings.get": () => ({}),
-      "projects.setArchived": () => Promise.reject(new Error("Could not save project visibility")),
-    })
+    renderCardIn(
+      project({ id: "failed-hide", name: "Keep this project" }),
+      {
+        "settings.get": () => ({}),
+        "projects.setArchived": () =>
+          Promise.reject(new Error("Could not save project visibility")),
+      },
+      (card) => <WindowNoticeArea>{card}</WindowNoticeArea>,
+      null,
+      null,
+    )
     fireEvent.contextMenu(await screen.findByTestId("project-card-body"))
     fireEvent.click(screen.getByTestId("project-card-menu-hide"))
-    expect(await screen.findByText("Could not save project visibility")).toBeTruthy()
+    const error = await screen.findByTestId("project-card-error")
+    expect(error.textContent).toContain("Keep this project: Could not save project visibility")
+    expect(screen.getByTestId("project-card").contains(error)).toBe(false)
+    fireEvent.click(within(error).getByRole("button", { name: "Dismiss" }))
+    expect(screen.queryByTestId("project-card-error")).toBeNull()
     expect(screen.getByTestId("project-card")).toBeTruthy()
   })
   test("translates the card status and artwork chooser when language changes", async () => {
@@ -1023,15 +1036,33 @@ test("project hover shows the stored summary and timestamps only this project's 
   expect(screen.queryByRole("tooltip")).toBeNull()
 })
 
-test("Artefacts thumbnail keeps ASCII off by default and reports an empty project", async () => {
-  renderCard(project({ id: "empty", name: "Empty" }), {
-    "projects.artefactTiles": () => [],
-  })
+test("Artefacts thumbnail is disabled while checking and reports failed reads", async () => {
+  const read = vi.fn(() => Promise.reject(new Error("Read failed")))
+  renderCard(project({ id: "missing", name: "Missing" }), { "projects.artefactTiles": read })
   fireEvent.contextMenu(await screen.findByTestId("project-card"))
+  expect(read).not.toHaveBeenCalled()
   fireEvent.click(screen.getByTestId("project-card-menu-thumbnail"))
-  expect((screen.getByRole("checkbox", { name: "ASCII mode" }) as HTMLInputElement).checked).toBe(
-    false,
+  const button = screen.getByRole("button", { name: "Artefacts" }) as HTMLButtonElement
+  expect(button.disabled).toBe(true)
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "Could not read project artefacts",
   )
-  fireEvent.click(screen.getByRole("button", { name: "Artefacts" }))
-  expect((await screen.findByRole("alert")).textContent).toContain("No supported artefacts found")
+  expect(button.disabled).toBe(true)
+  expect((screen.getByRole("checkbox", { name: "ASCII mode" }) as HTMLInputElement).disabled).toBe(
+    true,
+  )
+})
+
+test("Set thumbnail is disabled for an offline project", async () => {
+  renderCardIn(
+    project({ id: "offline", name: "Offline" }),
+    {},
+    (card) => card,
+    OFFLINE_MACHINE,
+    null,
+  )
+  fireEvent.contextMenu(await screen.findByTestId("project-card"))
+  expect((screen.getByTestId("project-card-menu-thumbnail") as HTMLButtonElement).disabled).toBe(
+    true,
+  )
 })

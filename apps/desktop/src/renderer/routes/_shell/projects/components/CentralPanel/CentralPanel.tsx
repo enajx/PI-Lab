@@ -48,6 +48,7 @@ import { isPythonPath } from "../../../../../Editor/utils/pythonDiagnostics"
 import { rejectedReadMessage } from "../../../../../Editor/utils/rejectedRead"
 import { useTranslate } from "../../../../../i18n/language"
 import { useMachineScope } from "../../../../../machines/machines"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   FILES_PANEL_MAX_WIDTH,
   FILES_PANEL_MIN_WIDTH,
@@ -292,6 +293,7 @@ export function CentralPanel({
   // Tab × closes a file tab, asking first when it has unsaved changes.
   const [renameSource, setRenameSource] = useState<string | null>(null)
   const closeFilePrompt = useCloseFilePrompt({ controller, onSaveUntitled })
+  const editorError = editor.error ?? closeFilePrompt.prompt?.error
   const closeSessionPrompt = useCloseSessionPrompt()
   // Closing a notebook tab stops its server and loses edits not saved in the page.
   const requestCloseNotebook = (id: string): void => {
@@ -559,7 +561,10 @@ export function CentralPanel({
             onPin={onPinFile ? () => onPinFile(notebook.relPath) : undefined}
           />
         ),
-        content: () => <NotebookSurface pane={notebook} workspaceId={workspaceId} />,
+        content: ({ visible }) =>
+          !visible && notebook.status === "error" ? null : (
+            <NotebookSurface pane={notebook} workspaceId={workspaceId} />
+          ),
       }),
     ),
     ...controller.historyTabs.map(
@@ -1018,14 +1023,16 @@ export function CentralPanel({
         </div>
       </div>
 
-      {forkError || controller.launchError ? (
-        <p
+      {forkError ? (
+        <WindowNotice
           role="alert"
-          data-testid="central-error"
-          className="shrink-0 cursor-text select-text border-border border-b bg-destructive/10 px-4 py-2 text-destructive text-xs"
-        >
-          {forkError ?? controller.launchError}
-        </p>
+          testId="fork-error"
+          message={forkError}
+          onDismiss={() => setForkError(null)}
+        />
+      ) : null}
+      {controller.launchError ? (
+        <WindowNotice role="alert" testId="central-error" message={controller.launchError} />
       ) : null}
 
       {controller.launchShellKey ? (
@@ -1040,59 +1047,41 @@ export function CentralPanel({
       ) : null}
 
       {controller.launchWarning ? (
-        <p
+        <WindowNotice
           role="status"
-          data-testid="central-launch-warning"
-          className="shrink-0 cursor-text select-text border-border border-b bg-amber-500/10 px-4 py-2 text-amber-700 text-xs dark:text-amber-400"
-        >
-          {controller.launchWarning}
-        </p>
+          testId="central-launch-warning"
+          message={controller.launchWarning}
+        />
       ) : null}
-
-      {/* Editor open/save errors live at the panel level so a failed file-open is
-          visible even when the body has fallen back to the launcher (no silent
-          failures — AGENTS.md). */}
       {layoutRestoreError ? (
-        <p
-          data-testid="central-layout-error"
-          className="flex shrink-0 cursor-text select-text items-center gap-2 border-border border-b bg-destructive/10 px-4 py-2 text-destructive text-xs"
-        >
-          <span className="min-w-0 flex-1">{layoutRestoreError}</span>
-          <button
-            type="button"
-            className="shrink-0 underline"
-            onClick={() => setLayoutRestoreError(null)}
-          >
-            {t("Dismiss")}
-          </button>
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="central-layout-error"
+          message={layoutRestoreError}
+          onDismiss={() => setLayoutRestoreError(null)}
+        />
       ) : null}
-
-      {editor.error ? (
-        <p
-          data-testid="editor-error"
-          className="shrink-0 cursor-text select-text border-border border-b bg-destructive/10 px-4 py-2 text-destructive text-xs"
-        >
-          {editor.error}
-        </p>
+      {editorError ? (
+        <WindowNotice role="alert" testId="editor-error" message={editorError} />
       ) : null}
 
       {editor.rejectedRead ? (
-        <div
-          data-testid="editor-rejected-read"
-          className="shrink-0 border-border border-b px-4 py-2 text-sm"
-        >
-          <p>{rejectedReadMessage(editor.rejectedRead)}</p>
-          {onAnotherMachine ? null : (
-            <button
-              type="button"
-              className="underline"
-              onClick={() => void editor.revealRejectedRead()}
-            >
-              {t("Reveal in Finder")}
-            </button>
-          )}
-        </div>
+        <WindowNotice
+          testId="editor-rejected-read"
+          role="alert"
+          message={rejectedReadMessage(editor.rejectedRead)}
+          action={
+            onAnotherMachine ? null : (
+              <button
+                type="button"
+                className="underline"
+                onClick={() => void editor.revealRejectedRead()}
+              >
+                {t("Reveal in Finder")}
+              </button>
+            )
+          }
+        />
       ) : null}
 
       <div className="flex min-h-0 flex-1">
@@ -1202,7 +1191,6 @@ export function CentralPanel({
           agents={controller.agentOptions}
           initialAgentId={controller.preferredAgentId}
           pending={controller.pendingAgent}
-          error={controller.launchError}
           gitAvailable={gitAvailable !== false}
           onStart={controller.launchChosenAgent}
           onClose={controller.closeAgentChooser}
@@ -1234,7 +1222,6 @@ function NewAgentDialog({
   agents,
   initialAgentId,
   pending,
-  error,
   gitAvailable,
   onStart,
   onClose,
@@ -1243,7 +1230,6 @@ function NewAgentDialog({
   agents: CentralPanelController["agentOptions"]
   initialAgentId: string
   pending: boolean
-  error: string | null
   gitAvailable: boolean
   onStart: CentralPanelController["launchChosenAgent"]
   onClose: () => void
@@ -1337,11 +1323,8 @@ function NewAgentDialog({
             </label>
           ))}
           {agents.length === 0 ? (
-            <p className="text-destructive text-xs">{t("No agent harnesses are configured.")}</p>
-          ) : null}
-          {error ? (
-            <p data-testid="new-agent-error" className="text-destructive text-xs">
-              {error}
+            <p className="text-muted-foreground text-xs">
+              {t("No agent harnesses are configured.")}
             </p>
           ) : null}
         </div>

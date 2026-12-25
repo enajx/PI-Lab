@@ -5,6 +5,7 @@ import type { ChatStorage } from "../../shared/clientApi"
 import { useTranslate } from "../i18n/language"
 import { localServerOff } from "../machines/localServer"
 import { MachineScope, useMachines } from "../machines/machines"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useTRPC } from "../trpc/react"
 import { RequiresCapability } from "../trpc/serverCapabilities"
 import { CHAT_SEARCH_KEY } from "./useChatResults"
@@ -113,19 +114,26 @@ function Offer({ name }: { name: string }) {
     const timer = window.setInterval(() => claim(), 86_400_000)
     return () => window.clearInterval(timer)
   }, [claim, isPending, offer, claimError])
-  if (!offer && !claimError) return null
-  return <OfferCard name={name} offer={offer} claimError={claimError} close={reset} />
+  if (claimError)
+    return (
+      <WindowNotice
+        role="alert"
+        testId="chat-cleanup-offer-error"
+        message={`${name}: ${claimError.message}`}
+        onDismiss={reset}
+      />
+    )
+  if (!offer) return null
+  return <OfferCard name={name} offer={offer} close={reset} />
 }
 
 function OfferCard({
   name,
   offer,
-  claimError,
   close,
 }: {
   name: string
-  offer: ChatStorage | null | undefined
-  claimError: { message: string } | null
+  offer: ChatStorage
   close: () => void
 }) {
   const t = useTranslate()
@@ -133,22 +141,18 @@ function OfferCard({
   const dismiss = useMutation(trpc.chat.dismissCleanup.mutationOptions())
   const clean = useCleanup()
   // Another client may have cleaned up or changed the period since the offer.
-  const { data: latest } = useChatStorage(
-    !!offer && !clean.data && !dismiss.isSuccess,
-    offer ?? undefined,
-  )
+  const { data: latest } = useChatStorage(!clean.data && !dismiss.isSuccess, offer)
   useEffect(() => {
     if (
       clean.isIdle &&
       latest &&
-      offer &&
       (latest.period !== offer.period || latest.eligibleBytes < offer.eligibleBytes)
     )
       close()
   }, [clean.isIdle, latest, offer, close])
   if (dismiss.isSuccess || (clean.data && !clean.data.skipped)) return null
   const pending = dismiss.isPending || clean.isPending
-  const error = claimError ?? dismiss.error ?? clean.error
+  const error = dismiss.error ?? clean.error
   return (
     <section
       role="status"
@@ -161,17 +165,27 @@ function OfferCard({
       {clean.data ? (
         <p className="mt-2 text-sm">{cleanupResult(clean.data, t)}</p>
       ) : (
-        offer && <OfferText offer={offer} />
+        <OfferText offer={offer} />
       )}
       {error && (
-        <p role="alert" className="mt-2 text-destructive text-sm">
-          {error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="chat-cleanup-error"
+          message={`${name}: ${error.message}`}
+        />
       )}
       <div className="mt-3 flex flex-wrap justify-end gap-2">
-        {offer && !clean.data ? (
+        {!clean.data ? (
           <>
-            <Button size="sm" variant="ghost" disabled={pending} onClick={() => dismiss.mutate()}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={pending}
+              onClick={() => {
+                clean.reset()
+                dismiss.mutate()
+              }}
+            >
               {t("Don't show again")}
             </Button>
             <Button size="sm" variant="outline" disabled={pending} onClick={close}>
@@ -180,7 +194,8 @@ function OfferCard({
             <Button
               size="sm"
               disabled={pending}
-              onClick={() =>
+              onClick={() => {
+                dismiss.reset()
                 clean.mutate(
                   { period: offer.period },
                   {
@@ -189,7 +204,7 @@ function OfferCard({
                     },
                   },
                 )
-              }
+              }}
             >
               {clean.isPending ? t("Cleaning up…") : t("Clean up")}
             </Button>
