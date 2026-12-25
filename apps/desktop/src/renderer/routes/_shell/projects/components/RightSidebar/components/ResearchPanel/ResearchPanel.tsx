@@ -8,7 +8,10 @@ import { DocPanel } from "../DocPanel"
 export function useMainDocument(workspaceId: string) {
   const trpc = useTRPC()
   return useQuery(
-    trpc.projects.getMainDocument.queryOptions({ workspaceId }, { refetchInterval: 5_000 }),
+    trpc.projects.getMainDocument.queryOptions(
+      { workspaceId },
+      { enabled: Boolean(workspaceId), refetchInterval: 5_000 },
+    ),
   )
 }
 

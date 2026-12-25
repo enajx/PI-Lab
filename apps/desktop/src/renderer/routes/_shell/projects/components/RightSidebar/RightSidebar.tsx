@@ -1,7 +1,7 @@
 import { cn } from "@pi-lab/ui"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Check, PanelRightClose, Pin, Settings2, X } from "lucide-react"
+import { Check, PanelRightClose, Pin, Plus, Settings2, X } from "lucide-react"
 import {
   type DragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -21,6 +21,7 @@ import {
   useShowSkillsPanel,
 } from "../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../trpc/react"
+import { FileNameDialog } from "../FileNameDialog"
 import { ArtefactsPanel } from "./components/ArtefactsPanel"
 import { ChangesPanel } from "./components/ChangesPanel"
 import { DocPanel } from "./components/DocPanel"
@@ -99,8 +100,12 @@ const BASE_TABS: readonly PanelTab[] = [
     id: "todos",
     label: "TODOs",
     description: "View the project's selected task Markdown file.",
-    render: ({ projectId, workspaceId, onOpenFile }) => (
-      <TodosPanel projectId={projectId} workspaceId={workspaceId} onOpenFile={onOpenFile} />
+    render: ({ projectId, workspaceId, onOpenFile, editorTabs }) => (
+      <TodosPanel
+        projectId={projectId}
+        workspaceId={workspaceId}
+        onOpenFile={editorTabs?.openInCentre ?? onOpenFile}
+      />
     ),
   },
   {
@@ -394,6 +399,7 @@ export function RightSidebar({
   const [showCodeChanges, setShowCodeChanges] = useShowCodeChanges()
   const [showSkills, setShowSkills] = useShowSkillsPanel()
   const [tabOrder, setTabOrder] = useRightSidebarTabOrder()
+  const [fileRequest, setFileRequest] = useState<{ source: string | null } | null>(null)
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
   const mainDocument = useMainDocument(workspaceId)
   const gitEnabled = gitAvailable !== false
@@ -519,6 +525,11 @@ export function RightSidebar({
   const menuTabIds = [...menuLeading.map((tab) => tab.id), ...tabs.map((tab) => tab.id)]
   const shownIds = menuTabIds.filter(isShown)
   const selectedId = activeLeading ? activeLeading.id : active?.id
+  // Newly pinned files can appear beyond the end of the visible strip.
+  useEffect(() => {
+    if (selectedId)
+      tabButtons.current.get(selectedId)?.scrollIntoView?.({ block: "nearest", inline: "nearest" })
+  }, [selectedId])
   const toggleTab = (id: string) => {
     if (tabVisibility === null) return
     if (!isShown(id)) {
@@ -621,7 +632,11 @@ export function RightSidebar({
                   relPath ? `${t("Pinned Markdown panel showing ")}${relPath}.` : t(tab.description)
                 }
                 title={relPath ?? undefined}
-                onClick={() => selectTab(tab.id)}
+                onClick={() => {
+                  if (relPath && selected && onPinFile && onUnpinFile)
+                    setFileRequest({ source: relPath })
+                  else selectTab(tab.id)
+                }}
                 onKeyDown={(event) => onTabKeyDown(tab.id, event)}
                 {...(relPath === null ? dragProps(tab.id) : {})}
                 className={cn(
@@ -686,6 +701,40 @@ export function RightSidebar({
             )
           })}
         </div>
+        {onPinFile && (
+          <button
+            type="button"
+            data-testid="right-sidebar-new-file"
+            title={t("New file")}
+            aria-label={t("New file")}
+            onClick={() => setFileRequest({ source: null })}
+            className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <Plus className="size-3.5" aria-hidden />
+          </button>
+        )}
+        {fileRequest && (
+          <FileNameDialog
+            workspaceId={workspaceId}
+            source={fileRequest.source}
+            editorTabs={editorTabs}
+            onCancel={() => setFileRequest(null)}
+            onComplete={(path) => {
+              const source = fileRequest.source
+              if (source) {
+                onUnpinFile?.(source)
+                if (editorTabs?.tabs.some((tab) => tab.relPath === source)) {
+                  editorTabs.closeFile(source)
+                  const open = editorTabs.openInCentre ?? onOpenFile
+                  open(path)
+                }
+              }
+              pinFile(path)
+              selectTab(PINNED_PREFIX + path)
+              setFileRequest(null)
+            }}
+          />
+        )}
         <button
           ref={pinRef}
           type="button"

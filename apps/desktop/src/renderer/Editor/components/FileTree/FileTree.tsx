@@ -596,7 +596,8 @@ export function FileTree({
         menu={menu}
         onClose={closeMenu}
         actions={{
-          onOpen: (entry) => onOpenFile(entry.relPath),
+          openInCentre: !!editorTabs?.openInCentre,
+          onOpen: (entry) => (editorTabs?.openInCentre ?? onOpenFile)(entry.relPath),
           onNewFile: (entry) => startDraft("file", entry.relPath),
           onNewFolder: (entry) => startDraft("folder", entry.relPath),
           onReveal: machineId

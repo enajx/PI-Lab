@@ -432,5 +432,7 @@ test("the preview header's terminal and document buttons open them in the Sessio
   await expect(panel.getByTestId("terminal").first()).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("analysis-add-menu").click()
   await window.getByTestId("analysis-add-markdown").click()
-  await expect(panel.getByText("untitled.md").first()).toBeVisible({ timeout: 30_000 })
+  await window.getByLabel("File name", { exact: true }).fill("observations.md")
+  await window.getByLabel("File name", { exact: true }).press("Enter")
+  await expect(panel.getByText("observations.md").first()).toBeVisible({ timeout: 30_000 })
 })
