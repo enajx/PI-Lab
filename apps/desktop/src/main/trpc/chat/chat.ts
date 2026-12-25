@@ -26,6 +26,7 @@ import { chatCleanup } from "./chatCleanup"
 import { chatImport } from "./chatImport"
 import { chatLinks } from "./chatLinks"
 import {
+  activeSavedSessions,
   continueSaved,
   continueWith,
   deleteSaved,
@@ -85,6 +86,10 @@ export const chatRouter = router({
     )
     .output(z.array(chatSearchHitSchema))
     .query(({ ctx, input }) => search(ctx, { ...input, includeUnassigned: !input.projectId })),
+  activeSavedSessions: publicProcedure
+    .input(z.object({ projectId: z.string().min(1) }))
+    .output(z.array(z.string()))
+    .query(({ ctx, input }) => activeSavedSessions(ctx, input.projectId)),
   pastSessions: publicProcedure
     .input(z.object({ projectId: z.string().min(1) }))
     .output(z.array(pastSessionSchema))

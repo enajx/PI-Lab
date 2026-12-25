@@ -105,7 +105,7 @@ function destination(ctx: AppContext, current: string, choice: string | undefine
 }
 
 /** Match the latest conversation, not everything a terminal ran before /clear. */
-function activeSessions(ctx: AppContext) {
+function activeSessions(ctx: AppContext, projectId: string | undefined) {
   const active = ctx.db
     .select({
       sessionId: agentSessions.sessionId,
@@ -115,7 +115,12 @@ function activeSessions(ctx: AppContext) {
     })
     .from(agentSessions)
     .leftJoin(workspaces, eq(agentSessions.workspaceId, workspaces.id))
-    .where(ne(agentSessions.state, "exited"))
+    .where(
+      and(
+        ne(agentSessions.state, "exited"),
+        projectId ? eq(agentSessions.projectId, projectId) : undefined,
+      ),
+    )
     .all()
   const latest = store(ctx).prepare<
     [string],
@@ -137,7 +142,7 @@ export function pastSessions(ctx: AppContext, projectId: string): PastSession[] 
     .get()
   if (!project)
     throw new TRPCError({ code: "NOT_FOUND", message: "The project is no longer available." })
-  const active = activeSessions(ctx)
+  const active = activeSessions(ctx, undefined)
   return storedChats(store(ctx), project.path)
     .filter(
       (chat) =>
@@ -148,16 +153,26 @@ export function pastSessions(ctx: AppContext, projectId: string): PastSession[] 
     .map((chat) => summary(ctx, chat, projectId))
 }
 
-/** Keep current conversations, including the caller’s own prompt, out of agent history. */
-export function activeChats(ctx: AppContext): string[] {
+/** Match live sessions to their current conversation's saved copy. */
+function activeChatCopies(ctx: AppContext, projectId: string | undefined) {
   const find = store(ctx).prepare<[string, string], { id: string }>(
     "SELECT id FROM chats WHERE agent_id=? AND conversation_id=?",
   )
-  return activeSessions(ctx).flatMap((row) => {
+  return activeSessions(ctx, projectId).flatMap((row) => {
     if (!row.conversationId) return []
     const chat = find.get(row.agentId, row.conversationId)
-    return chat ? [chat.id] : []
+    return chat ? [{ sessionId: row.sessionId, chatId: chat.id }] : []
   })
+}
+
+/** Keep current conversations, including the caller’s own prompt, out of agent history. */
+export function activeChats(ctx: AppContext): string[] {
+  return activeChatCopies(ctx, undefined).map((row) => row.chatId)
+}
+
+/** Only live sessions whose current conversation has a saved copy. */
+export function activeSavedSessions(ctx: AppContext, projectId: string): string[] {
+  return activeChatCopies(ctx, projectId).map((row) => row.sessionId)
 }
 
 /** A removed project's chats stay private until its folder is added back to this server. */
