@@ -565,8 +565,6 @@ export function Sidebar() {
 
       {/* Nav body — padded; the header above is full-bleed for the traffic lights. */}
       <div data-testid="sidebar-nav-body" className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3">
-        <ProjectDashboardNav collapsed={collapsed} />
-
         <WorkspaceNav collapsed={collapsed} />
 
         {/* The project list is the scroll region. */}
@@ -981,7 +979,7 @@ function EdgeResizeHandle({
 }
 
 /**
- * Projects Dashboard entry — the top-of-sidebar link to the project cards ("/").
+ * Projects Dashboard entry, inserted after Action needed in the workspace order.
  */
 function ProjectDashboardNav({ collapsed }: { collapsed: boolean }) {
   const t = useTranslate()
@@ -1015,8 +1013,8 @@ function ProjectDashboardNav({ collapsed }: { collapsed: boolean }) {
  *
  * When expanded, every row is drag-reorderable within this list (`useNavOrder`): the
  * cursor shows a move (not a copy "+") and the hovered target row shows a drop line; the
- * collapsed rail keeps a fixed icon order (no DnD). It renders directly below the
- * Dashboard divider — the divider above the group lives on `DashboardNav`.
+ * collapsed rail keeps a fixed icon order (no DnD). The Dashboard is inserted after Action
+ * needed, while the saved order of workspace entries remains intact.
  */
 function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
   const t = useTranslate()
@@ -1059,6 +1057,81 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
     event.preventDefault()
     setEntryMenu({ id: item.id, label: item.label, x: event.clientX, y: event.clientY })
   }
+  const attentionIndex = ordered.findIndex((item) => item.id === "attention")
+  const beforeDashboard = attentionIndex < 0 ? [] : ordered.slice(0, attentionIndex + 1)
+  const afterDashboard = attentionIndex < 0 ? ordered : ordered.slice(attentionIndex + 1)
+  const renderItem = (item: ScienceNavItem) => {
+    const Icon = item.icon
+    const testId =
+      item.id === "workflows"
+        ? "nav-automations"
+        : item.id === "editor"
+          ? "nav-editor"
+          : "science-nav-item"
+    const reorder = collapsed ? null : navRowProps(item.id)
+    if (!item.ready || !item.to) {
+      return (
+        <span
+          key={item.id}
+          data-testid={testId}
+          data-science-tab={item.id}
+          data-ready={false}
+          aria-disabled
+          title={collapsed ? `${t(item.label)} (${t("soon")})` : undefined}
+          data-feature-label={t(item.label)}
+          data-feature-help={t(item.description)}
+          className={cn(
+            navRowClass,
+            "text-muted-foreground/50",
+            "cursor-default",
+            collapsed && "justify-center",
+            reorder?.dropClass,
+          )}
+          {...reorder?.dragProps}
+        >
+          <Icon className="size-4" aria-hidden />
+          {collapsed ? null : (
+            <>
+              <span className="flex-1 truncate">
+                <LatexText text={t(item.label)} />
+              </span>
+              <span className="text-[10px] uppercase tracking-wide">{t("soon")}</span>
+            </>
+          )}
+        </span>
+      )
+    }
+    const isActive = pathname.startsWith(item.to)
+    return (
+      <Link
+        key={item.id}
+        to={item.to}
+        search={item.id === "editor" ? { target: readActiveQuickTarget()?.id } : undefined}
+        data-testid={testId}
+        data-science-tab={item.id}
+        data-ready={true}
+        data-active={isActive}
+        title={collapsed ? t(item.label) : undefined}
+        data-feature-label={t(item.label)}
+        data-feature-help={t(item.description)}
+        onContextMenu={openEntryMenu(item)}
+        className={cn(
+          navRowClass,
+          collapsed && "justify-center",
+          navStateClass(isActive),
+          reorder?.dropClass,
+        )}
+        {...reorder?.dragProps}
+      >
+        <Icon className="size-4" aria-hidden />
+        {collapsed ? null : (
+          <span className="flex-1 truncate">
+            <LatexText text={t(item.label)} />
+          </span>
+        )}
+      </Link>
+    )
+  }
 
   return (
     <>
@@ -1067,78 +1140,9 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
         data-testid="science-nav"
         className="flex shrink-0 flex-col gap-0.5"
       >
-        {ordered.map((item) => {
-          const Icon = item.icon
-          const testId =
-            item.id === "workflows"
-              ? "nav-automations"
-              : item.id === "editor"
-                ? "nav-editor"
-                : "science-nav-item"
-          const reorder = collapsed ? null : navRowProps(item.id)
-          if (!item.ready || !item.to) {
-            return (
-              <span
-                key={item.id}
-                data-testid={testId}
-                data-science-tab={item.id}
-                data-ready={false}
-                aria-disabled
-                title={collapsed ? `${t(item.label)} (${t("soon")})` : undefined}
-                data-feature-label={t(item.label)}
-                data-feature-help={t(item.description)}
-                className={cn(
-                  navRowClass,
-                  "text-muted-foreground/50",
-                  "cursor-default",
-                  collapsed && "justify-center",
-                  reorder?.dropClass,
-                )}
-                {...reorder?.dragProps}
-              >
-                <Icon className="size-4" aria-hidden />
-                {collapsed ? null : (
-                  <>
-                    <span className="flex-1 truncate">
-                      <LatexText text={t(item.label)} />
-                    </span>
-                    <span className="text-[10px] uppercase tracking-wide">{t("soon")}</span>
-                  </>
-                )}
-              </span>
-            )
-          }
-          const isActive = pathname.startsWith(item.to)
-          return (
-            <Link
-              key={item.id}
-              to={item.to}
-              search={item.id === "editor" ? { target: readActiveQuickTarget()?.id } : undefined}
-              data-testid={testId}
-              data-science-tab={item.id}
-              data-ready={true}
-              data-active={isActive}
-              title={collapsed ? t(item.label) : undefined}
-              data-feature-label={t(item.label)}
-              data-feature-help={t(item.description)}
-              onContextMenu={openEntryMenu(item)}
-              className={cn(
-                navRowClass,
-                collapsed && "justify-center",
-                navStateClass(isActive),
-                reorder?.dropClass,
-              )}
-              {...reorder?.dragProps}
-            >
-              <Icon className="size-4" aria-hidden />
-              {collapsed ? null : (
-                <span className="flex-1 truncate">
-                  <LatexText text={t(item.label)} />
-                </span>
-              )}
-            </Link>
-          )
-        })}
+        {beforeDashboard.map(renderItem)}
+        <ProjectDashboardNav collapsed={collapsed} />
+        {afterDashboard.map(renderItem)}
       </nav>
       <NavEntryMenu
         menu={entryMenu}
