@@ -94,6 +94,7 @@ describe("settings.get", () => {
       specCheckAuto: false,
       specCheckAutoProjects: [],
       taskViewMode: "panel",
+      showTasksWindowButton: false,
       overleafCloneLocation: "ask",
       overleafCloneFolder: "",
       researchDiaryFormat: "md",
@@ -244,6 +245,11 @@ describe("settings.updateNotifications", () => {
 })
 
 describe("settings.updateEditor", () => {
+  it("saves whether the Tasks window button is shown", async () => {
+    const result = await harness.caller.settings.updateEditor({ showTasksWindowButton: true })
+    expect(result.showTasksWindowButton).toBe(true)
+  })
+
   it("upserts the singleton row and returns the merged editor settings", async () => {
     const result = await harness.caller.settings.updateEditor({ vim: true, typeChecker: "pyrefly" })
     expect(result).toEqual({
@@ -282,6 +288,7 @@ describe("settings.updateEditor", () => {
       specCheckAuto: false,
       specCheckAutoProjects: [],
       taskViewMode: "panel",
+      showTasksWindowButton: false,
       overleafCloneLocation: "ask",
       overleafCloneFolder: "",
       researchDiaryFormat: "md",
@@ -403,6 +410,7 @@ describe("settings.updateEditor", () => {
       specCheckAuto: false,
       specCheckAutoProjects: [],
       taskViewMode: "panel",
+      showTasksWindowButton: false,
       overleafCloneLocation: "ask",
       overleafCloneFolder: "",
       researchDiaryFormat: "md",

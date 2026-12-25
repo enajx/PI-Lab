@@ -73,6 +73,7 @@ const DEFAULT_SETTINGS: EditorSettings = {
   taskResourceStyle: "list",
   taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
   taskViewMode: "panel",
+  showTasksWindowButton: false,
   confirmSubtaskDelete: true,
   reviewApprover: "user",
   reviewParts: { summary: true, code: true, artefacts: true },

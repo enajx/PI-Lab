@@ -150,6 +150,7 @@ const editorPatch = z.object({
     })
     .optional(),
   taskViewMode: z.enum(["panel", "popup"]).optional(),
+  showTasksWindowButton: z.boolean().optional(),
   taskResourceStyle: z.enum(["list", "tag"]).optional(),
   confirmSubtaskDelete: z.boolean().optional(),
   reviewApprover: z.enum(REVIEW_APPROVERS).optional(),

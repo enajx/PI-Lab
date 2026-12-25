@@ -74,6 +74,14 @@ async function tasksWindowBounds(): Promise<Bounds | null> {
 
 /** Click "Open in new window" in the main window's Tasks tab and return the Tasks window page. */
 async function openTasksWindow(main: Page): Promise<Page> {
+  if ((await main.getByTestId("tasks-open-window").count()) === 0) {
+    await main.getByTestId("nav-settings").click()
+    await main.getByTestId("settings-nav-tasks").click()
+    const toggle = main.getByTestId("settings-task-open-window-button")
+    if ((await toggle.getAttribute("aria-checked")) !== "true") await toggle.click()
+    await main.getByRole("button", { name: "Back" }).click()
+    await expect(main.getByTestId("science-tasks")).toBeVisible({ timeout: 30_000 })
+  }
   const opened = app.waitForEvent("window")
   await main.getByTestId("tasks-open-window").click()
   const page = await opened
@@ -81,6 +89,24 @@ async function openTasksWindow(main: Page): Promise<Page> {
   await expect(page.getByText("Draw the Kanban board").first()).toBeVisible({ timeout: 30_000 })
   return page
 }
+
+test("the Tasks window button is hidden by default and can be enabled in Settings", async () => {
+  const main = await app.firstWindow()
+  await expect(main.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await main.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  await expect(main.getByTestId("science-tasks")).toBeVisible({ timeout: 30_000 })
+  await expect(main.getByTestId("tasks-markdown-switch")).toHaveCount(0)
+  await expect(main.getByTestId("tasks-open-window")).toHaveCount(0)
+
+  await main.getByTestId("nav-settings").click()
+  await main.getByTestId("settings-nav-tasks").click()
+  const toggle = main.getByTestId("settings-task-open-window-button")
+  await expect(toggle).toHaveAttribute("aria-checked", "false")
+  await toggle.click()
+  await expect(toggle).toHaveAttribute("aria-checked", "true")
+  await main.getByRole("button", { name: "Back" }).click()
+  await expect(main.getByTestId("tasks-open-window")).toBeVisible({ timeout: 30_000 })
+})
 
 async function closeTasksWindow(page: Page): Promise<void> {
   const closed = page.waitForEvent("close")
