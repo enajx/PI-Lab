@@ -27,7 +27,7 @@ import { DocPanel } from "./components/DocPanel"
 import { FilesPanel } from "./components/FilesPanel"
 import { PinMenu } from "./components/PinMenu"
 import { ProjectSummaryPanel } from "./components/ProjectSummaryPanel"
-import { ResearchPanel } from "./components/ResearchPanel"
+import { ResearchPanel, useMainDocument } from "./components/ResearchPanel"
 import { SkillsPanel } from "./components/SkillsPanel"
 import { TodosPanel } from "./components/TodosPanel"
 
@@ -93,16 +93,14 @@ const BASE_TABS: readonly PanelTab[] = [
     label: "Research",
     description:
       "Read the project's selected main Markdown file, where durable context and findings are kept.",
-    render: ({ projectId, workspaceId }) => (
-      <ResearchPanel projectId={projectId} workspaceId={workspaceId} />
-    ),
+    render: ({ workspaceId }) => <ResearchPanel workspaceId={workspaceId} />,
   },
   {
     id: "todos",
     label: "TODOs",
     description: "View the project's selected task Markdown file.",
-    render: ({ projectId, workspaceId }) => (
-      <TodosPanel projectId={projectId} workspaceId={workspaceId} />
+    render: ({ projectId, workspaceId, onOpenFile }) => (
+      <TodosPanel projectId={projectId} workspaceId={workspaceId} onOpenFile={onOpenFile} />
     ),
   },
   {
@@ -239,6 +237,7 @@ function movedTabOrder(
  */
 function buildPanelTabs(options: {
   projectPanels: boolean
+  hasMainDocument: boolean
   showFilesPanel: boolean
   showSkills: boolean
   showCodeChanges: boolean
@@ -249,7 +248,7 @@ function buildPanelTabs(options: {
   return orderTabs(
     [
       ...(options.projectPanels ? PROJECT_TABS : []),
-      ...BASE_TABS,
+      ...BASE_TABS.filter((tab) => tab.id !== "research" || options.hasMainDocument),
       ...(options.showFilesPanel ? [] : [FILES_TAB]),
       ...(options.showSkills ? [SKILLS_TAB] : []),
       ...(options.showCodeChanges && options.gitAvailable ? [CODE_CHANGES_TAB] : []),
@@ -297,6 +296,7 @@ export interface RightSidebarPanel {
  * always targets a tab that actually exists.
  */
 export function useRightSidebarPanels(
+  workspaceId: string,
   pinnedPanels: string[],
   gitAvailable: boolean | undefined,
   filesPanelOpen: boolean,
@@ -307,6 +307,7 @@ export function useRightSidebarPanels(
   const [order] = useRightSidebarTabOrder()
   return buildPanelTabs({
     projectPanels: true,
+    hasMainDocument: Boolean(useMainDocument(workspaceId).data),
     showFilesPanel: filesPanelOpen,
     showSkills,
     showCodeChanges,
@@ -386,6 +387,7 @@ export function RightSidebar({
       onSuccess: () => {
         void queryClient.invalidateQueries({ queryKey: trpc.projects.get.queryKey() })
         void queryClient.invalidateQueries({ queryKey: trpc.projects.list.queryKey() })
+        void queryClient.invalidateQueries({ queryKey: trpc.projects.getMainDocument.queryKey() })
       },
     }),
   )
@@ -393,9 +395,11 @@ export function RightSidebar({
   const [showSkills, setShowSkills] = useShowSkillsPanel()
   const [tabOrder, setTabOrder] = useRightSidebarTabOrder()
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
+  const mainDocument = useMainDocument(workspaceId)
   const gitEnabled = gitAvailable !== false
   const tabs = buildPanelTabs({
     projectPanels: projectPanels === true,
+    hasMainDocument: Boolean(mainDocument.data),
     showFilesPanel: filesPanelOpen,
     showSkills,
     showCodeChanges,
