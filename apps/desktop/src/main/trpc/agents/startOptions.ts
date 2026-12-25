@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
 import { promisify, stripVTControlCharacters } from "node:util"
 import { getAgentSettingsOrDefaults, getSettingsOrDefaults, type Project } from "@pi-lab/local-db"
-import { getAgent, type TerminalAgent } from "@pi-lab/shared"
+import { getAgent, isCodexTerminalBypassArg, type TerminalAgent } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
 import { currentBranch, isGitRepo, localBranches } from "../../git"
@@ -93,6 +93,8 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
     workspaceMode,
     model: defaults?.model ?? null,
     effort: defaults?.effort ?? null,
+    terminalBypass:
+      agent.id === "codex" && (defaults?.terminalArgs ?? []).some(isCodexTerminalBypassArg),
     branches: gitAvailable ? await localBranches(dir) : [],
     currentBranch: gitAvailable ? await currentBranch(dir) : null,
     models: await models,
