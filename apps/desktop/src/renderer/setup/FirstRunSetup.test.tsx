@@ -767,3 +767,17 @@ describe("Sign in and Install window: closing and checking again", () => {
     expect(checks).toBe(2)
   })
 })
+
+test("setup offers automatic approvals off by default for the selected agent only", async () => {
+  const update = vi.fn()
+  renderSetup({ "settings.updateAgents": update })
+  const toggle = await screen.findByTestId<HTMLInputElement>("auto-approvals-claude-code")
+  expect(toggle.checked).toBe(false)
+  expect(screen.queryByTestId("yolo-claude-code")).toBeNull()
+  fireEvent.click(toggle)
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith({
+      launchDefaults: { "claude-code": { permissionMode: "auto" } },
+    }),
+  )
+})

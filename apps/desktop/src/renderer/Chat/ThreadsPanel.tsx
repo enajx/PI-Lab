@@ -8,6 +8,8 @@ import { useTRPC, useTRPCClient } from "../trpc/react"
 import { ChatView } from "./ChatView"
 import { ChildThread } from "./ChildThread"
 import { StructuredView } from "./StructuredView"
+import { ThreadArtifacts } from "./ThreadArtifacts"
+import { ThreadConnections } from "./ThreadConnections"
 
 type ThreadProps = { projectId: string; session: LiveAgentStatus; child: Subagent | null }
 type Selection = { projectId: string; sessionId: string; childId: string | null }
@@ -61,8 +63,12 @@ export function ThreadBody({ projectId, session, child }: ThreadProps) {
 export function ThreadView({ projectId, session, child }: ThreadProps) {
   return (
     <>
-      {/* Thread artefacts */}
-      {/* Thread connections */}
+      <ThreadArtifacts
+        projectId={projectId}
+        sessionId={session.sessionId}
+        childId={child?.id ?? null}
+      />
+      <ThreadConnections projectId={projectId} session={session} />
       <ThreadBody projectId={projectId} session={session} child={child} />
     </>
   )

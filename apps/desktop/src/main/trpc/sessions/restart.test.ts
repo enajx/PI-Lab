@@ -757,3 +757,23 @@ test("picker permissions and model survive a server restart", { timeout: 30000 }
     expect.arrayContaining(["--permission-mode", "plan", "--model", "test-model"]),
   )
 })
+
+test("restart drops the implicit full access saved by older pickers", {
+  timeout: 30000,
+}, async () => {
+  const started = await h.caller.sessions.start({
+    projectId,
+    agentId: CLAUDE_STAND_IN.id,
+    origin: "project",
+  })
+  await launched(started.sessionId)
+  h.db
+    .update(agentSessions)
+    .set({ launchChoices: { permissionMode: "full" } })
+    .where(eq(agentSessions.sessionId, started.sessionId))
+    .run()
+  await restartServer([started.sessionId])
+  const restored = await h.caller.sessions.restored({ sessionId: started.sessionId })
+  if (restored.outcome !== "resumed") throw new Error(JSON.stringify(restored))
+  expect((await launched(restored.sessionId)).args).not.toContain("--dangerously-skip-permissions")
+})
