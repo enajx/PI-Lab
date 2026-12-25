@@ -107,11 +107,17 @@ describe("Settings sections", () => {
     const analysis = screen.getByTestId("settings-card-button-analysis")
     const latex = screen.getByTestId("settings-card-button-latex")
     const auto = screen.getByTestId("settings-card-button-auto-research")
+    const timeline = screen.getByTestId("settings-project-card-timeline")
     expect(screen.getByText("Project card buttons")).toBeTruthy()
     expect(tasks.getAttribute("aria-checked")).toBe("true")
     expect(analysis.getAttribute("aria-checked")).toBe("true")
     expect(latex.getAttribute("aria-checked")).toBe("true")
     expect(auto.getAttribute("aria-checked")).toBe("false")
+    expect(timeline.getAttribute("aria-checked")).toBe("false")
+    fireEvent.click(timeline)
+    await waitFor(() =>
+      expect(window.localStorage.getItem("pi-lab.projects.showCardTimeline")).toBe("true"),
+    )
     fireEvent.click(auto)
     await waitFor(() =>
       expect(saved).toContainEqual({

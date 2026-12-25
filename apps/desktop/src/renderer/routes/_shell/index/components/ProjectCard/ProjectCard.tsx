@@ -28,6 +28,7 @@ import {
   useDigitalRainDensity,
   useDigitalRainSpeed,
   useShowAnalysisSection,
+  useShowProjectCardTimeline,
 } from "../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../trpc/react"
 import { type ProjectSummary, useProjectThumbnail } from "../../../../../trpc/useProjectThumbnail"
@@ -118,6 +119,7 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
   const [choosingArtwork, setChoosingArtwork] = useState(false)
   const [editing, setEditing] = useState(false)
   const [showAnalysis] = useShowAnalysisSection()
+  const [showCardTimeline] = useShowProjectCardTimeline()
   const [digitalRainDensity] = useDigitalRainDensity()
   const [digitalRainSpeed] = useDigitalRainSpeed()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -649,12 +651,14 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
         ) : null}
       </div>
 
-      <ProjectStageRow
-        projectId={project.id}
-        stage={project.metadata?.stage ?? null}
-        testId="project-card-stage"
-        className="justify-center px-2.5 pb-1.5"
-      />
+      {showCardTimeline ? (
+        <ProjectStageRow
+          projectId={project.id}
+          stage={project.metadata?.stage ?? null}
+          testId="project-card-stage"
+          className="justify-center px-2.5 pb-1.5"
+        />
+      ) : null}
 
       <ProjectCardMenu
         menu={menu}

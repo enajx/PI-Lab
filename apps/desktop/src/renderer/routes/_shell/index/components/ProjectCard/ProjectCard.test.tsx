@@ -222,7 +222,7 @@ describe("ProjectCard thumbnail", () => {
     expect(tallHeight).toBe(Math.round(baseHeight * 1.5))
   })
 
-  test("the title has its own full-width line, the agent status is on the line below, and the stage row is below the buttons", async () => {
+  test("hides the project stage timeline on cards by default", async () => {
     renderCard(project({ id: "p1", name: "cpp-research", metadata: { stage: "experiments" } }))
     const title = await screen.findByTestId("project-card-title")
     const status = screen.getByTestId("project-card-status")
@@ -231,11 +231,19 @@ describe("ProjectCard thumbnail", () => {
     expect(title.nextElementSibling).toBe(status)
     expect(title.className).toContain("w-full")
     expect(status.textContent).toBe("No active agents")
+    expect(screen.queryByTestId("project-card-stage")).toBeNull()
+  })
+
+  test("shows the project stage timeline when enabled in Settings", async () => {
+    window.localStorage.setItem("pi-lab.projects.showCardTimeline", "true")
+    renderCard(project({ id: "p1", name: "cpp-research", metadata: { stage: "experiments" } }))
+    await screen.findByTestId("project-card-title")
     const stage = screen.getByTestId("project-card-stage")
     expect(screen.getByTestId("project-card-actions").nextElementSibling).toBe(stage)
     expect(
       within(stage).getByTestId("project-card-stage-step-experiments").getAttribute("aria-current"),
     ).toBe("step")
+    window.localStorage.removeItem("pi-lab.projects.showCardTimeline")
   })
 
   test("does not expose the removed card type dropdown or fetch control", async () => {
