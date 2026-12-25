@@ -80,13 +80,15 @@ import {
   useShowEditorSection,
   useShowExperimentsSection,
   useShowFilesPanel,
-  useShowProjectCardTimeline,
   useShowLabSection,
   useShownNavEntries,
+  useShowProjectCardTimeline,
   useShowResearchHeartbeatSection,
   useShowSkillsPanel,
   useShowStatusBar,
   useSidebarFeatureHelp,
+  useSwitchChat,
+  useTerminalChat,
 } from "../../../../preferences/preferences"
 import { type ThemeMode, useTheme } from "../../../../providers/ThemeProvider"
 import {
@@ -2169,6 +2171,8 @@ export function ExperimentalSection() {
   })
   const selectedProject =
     projects.find((project) => project.id === selectedProjectId) ?? projects[0]
+  const [wrapper, setWrapper] = useTerminalChat()
+  const [switchChat, setSwitchChat] = useSwitchChat()
   const [experimentalV2, setExperimentalV2] = useExperimentalV2()
   const [planProjectEnabled, setPlanProjectEnabled] = useExperimentalPlanProject()
   return (
@@ -2177,6 +2181,20 @@ export function ExperimentalSection() {
       title="Experimental"
       description="Preview features that aren't final — they may change or break."
     >
+      <ToggleField
+        testId="settings-terminal-chat"
+        label="Chat view for terminal sessions"
+        description="Show the transcript and send messages while the terminal keeps running."
+        checked={wrapper}
+        onChange={setWrapper}
+      />
+      <ToggleField
+        testId="settings-switch-chat"
+        label="Switch between Terminal and Chat"
+        description="Stop an idle agent and resume the same conversation in the other mode."
+        checked={switchChat}
+        onChange={setSwitchChat}
+      />
       <ToggleField
         testId="settings-experimental-v2"
         label="Experimental v2 features"
