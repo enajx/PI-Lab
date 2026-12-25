@@ -155,7 +155,18 @@ test("saves new notes to another folder and into a project, and shows project fi
   await dialog.getByTestId("save-note-folder-path").fill(otherDir)
   // Enter in the dialog saves (the note's text is not changed by it).
   await window.keyboard.press("Enter")
-  await expect(dialog.getByRole("alert")).toContainText("already exists")
+  const notice = window.getByRole("alert").filter({ hasText: "already exists" })
+  await expect(notice).toBeVisible()
+  await expect(dialog.getByRole("alert")).toHaveCount(0)
+  const upperRight = await notice.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    return Math.abs(innerWidth - box.right) <= 32 && box.top <= 72
+  })
+  expect(upperRight).toBe(true)
+  await notice.getByRole("button", { name: "Dismiss" }).click()
+  await expect(notice).toHaveCount(0)
+  await window.getByTestId("save-note-submit").click()
+  await expect(notice).toBeVisible()
   expect(await readFile(join(otherDir, "Idea.md"), "utf8")).toBe("A note for every project.")
 
   // Save it into the project instead, in md/notes.
@@ -171,4 +182,25 @@ test("saves new notes to another folder and into a project, and shows project fi
   await expect(tree.getByTestId("notes-tree-entry")).toHaveText(["md"])
   await window.getByTestId("notes-back-to-vault").click()
   await expect(window.getByTestId("notes-root")).toHaveAttribute("title", vaultDir)
+})
+
+test("a note save conflict offers Overwrite outside the editor and keeps the draft", async () => {
+  const window = await app.firstWindow()
+  await openVault(window)
+  await window.getByTestId("notes-side-panel").getByText("Reading list").click()
+  const text = window.getByTestId("notes-editor").locator(".cm-content")
+  await expect(text).toContainText("Papers to read")
+  await text.press("ControlOrMeta+End")
+  await window.keyboard.type("My draft")
+  const path = join(vaultDir, "Reading list.md")
+  await writeFile(path, "External change")
+  await window.keyboard.press("ControlOrMeta+S")
+  const notice = window.getByTestId("notes-conflict")
+  await expect(notice).toContainText("changed on disk")
+  await expect(window.getByTestId("notes-view").getByRole("alert")).toHaveCount(0)
+  await expect(text).toContainText("My draft")
+  expect(await readFile(path, "utf8")).toBe("External change")
+  await notice.getByRole("button", { name: "Overwrite" }).click()
+  await expect(notice).toHaveCount(0)
+  expect(await readFile(path, "utf8")).toContain("My draft")
 })

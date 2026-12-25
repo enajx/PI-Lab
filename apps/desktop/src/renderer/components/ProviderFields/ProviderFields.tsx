@@ -8,6 +8,7 @@ import { Button, cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { useTranslate } from "../../i18n/language"
+import { WindowNotice } from "../../notifications/WindowNotice"
 import { useTRPC } from "../../trpc/react"
 
 /** The provider fields an agent saves in its launch defaults. */
@@ -210,15 +211,15 @@ export function ProviderFields({
         </p>
       ) : null}
       {models.error || saveKey.error || removeKey.error ? (
-        <p
+        <WindowNotice
           role="alert"
-          data-testid={`provider-error-${agentId}`}
-          className={cn("text-destructive text-xs", compact ? "mt-1" : "px-4")}
-        >
-          {saveKey.error?.message ??
+          testId={`provider-error-${agentId}`}
+          message={
+            saveKey.error?.message ??
             removeKey.error?.message ??
-            `${models.error?.message ?? ""} ${t("You can type the model name.")}`}
-        </p>
+            `${models.error?.message ?? ""} ${t("You can type the model name.")}`
+          }
+        />
       ) : null}
     </div>
   )

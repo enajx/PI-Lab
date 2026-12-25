@@ -139,9 +139,8 @@ export function ProjectWorkflowDialog({
         projectName={projectName}
         running={run.isPending || Boolean(record?.running)}
         result={record?.result ?? ""}
-        errorMessage={
-          statusQuery.error?.message ?? run.error?.message ?? record?.errorMessage ?? null
-        }
+        requestError={statusQuery.error?.message ?? run.error?.message}
+        errorMessage={record?.errorMessage ?? null}
         lastCheckedAt={record?.lastCheckedAt ?? 0}
         guidance={t(meta.guidance)}
         onRecheck={() => run.mutateAsync({ projectId, task, force: true })}
@@ -338,7 +337,8 @@ export function ProjectWorkflowControl({
             projectName={projectName}
             running={state === "running"}
             result={record?.result ?? ""}
-            errorMessage={run.error?.message ?? record?.errorMessage ?? null}
+            requestError={run.error?.message ?? statusQuery.error?.message}
+            errorMessage={record?.errorMessage ?? null}
             lastCheckedAt={record?.lastCheckedAt ?? 0}
             guidance={t(meta.guidance)}
             onRecheck={recheck}

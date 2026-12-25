@@ -1,6 +1,7 @@
 import { Button } from "@pi-lab/ui"
 import { type FormEvent, useId, useState } from "react"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 
 /**
  * Open a folder of notes as the vault (for example an Obsidian vault). On this
@@ -93,9 +94,12 @@ export function OpenVaultDialog({
           ) : null}
         </div>
         {error ? (
-          <p role="alert" className="cursor-text select-text text-destructive text-xs">
-            {error}
-          </p>
+          <WindowNotice
+            role="alert"
+            testId="open-vault-error"
+            onDismiss={() => setError(null)}
+            message={error}
+          />
         ) : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
