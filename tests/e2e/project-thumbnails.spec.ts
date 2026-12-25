@@ -280,6 +280,33 @@ test("older translucent and offset animated WebP badges preserve alpha and first
   expect(blendedPixel[3]).toBe(255)
 })
 
+test("Artefacts thumbnail and its separate ASCII option require supported files", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  const openChooser = async () => {
+    await window.getByTestId("project-card").click({ button: "right", position: { x: 15, y: 15 } })
+    await window.getByTestId("project-card-menu-thumbnail").click()
+  }
+  const artefacts = window.getByRole("button", { name: "Artefacts", exact: true })
+  const ascii = window.getByRole("checkbox", { name: "ASCII mode" })
+
+  await openChooser()
+  await expect(artefacts).toBeDisabled()
+  await expect(ascii).toBeDisabled()
+  await expect(artefacts).toContainText("No supported artefacts")
+  await expect(window.getByTestId("project-card-artwork-gradient")).toBeEnabled()
+  await expect(window.getByRole("alert")).toHaveCount(0)
+  await window.getByTestId("project-card-artwork-cancel").click()
+
+  await writeFile(join(dataDir, "repo", "new.csv"), "result\n1\n")
+  await openChooser()
+  await expect(artefacts).toBeEnabled()
+  await expect(ascii).toBeEnabled()
+  const bottom = await artefacts.evaluate((button) => button.getBoundingClientRect().bottom)
+  const top = await ascii.evaluate((input) => input.getBoundingClientRect().top)
+  expect(top - bottom).toBeGreaterThanOrEqual(8)
+})
+
 test("Artefacts thumbnail combines project outputs and offers optional ASCII", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })

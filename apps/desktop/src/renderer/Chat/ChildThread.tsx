@@ -3,6 +3,7 @@ import { useState } from "react"
 import { type LiveAgentStatus, needsAgentInput } from "../../shared/agentStatus"
 import type { Subagent } from "../../shared/subagents"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { startOnce } from "../trpc/launch"
 import { useTRPC, useTRPCClient } from "../trpc/react"
 
@@ -74,7 +75,13 @@ export function ChildThread({
   return (
     <>
       <div className="min-h-0 flex-1 space-y-2 overflow-auto p-2 text-xs">
-        {messages.error && <p role="alert">{messages.error.message}</p>}
+        {messages.error && (
+          <WindowNotice
+            role="alert"
+            testId="child-thread-messages-error"
+            message={messages.error.message}
+          />
+        )}
         {messages.data?.length === 0 && <p>{t("No messages reported yet.")}</p>}
         {messages.data?.map((m) => (
           <div key={m.id} className="whitespace-pre-wrap wrap-anywhere">
@@ -101,7 +108,13 @@ export function ChildThread({
             setDraft(e.target.value)
           }}
         />
-        {direct.error && <p role="alert">{direct.error.message}</p>}
+        {direct.error && (
+          <WindowNotice
+            role="alert"
+            testId="child-thread-direct-error"
+            message={direct.error.message}
+          />
+        )}
         {canSend && (
           <button
             type="button"
@@ -113,7 +126,13 @@ export function ChildThread({
           </button>
         )}
         {send.isSuccess && <p role="status">{t("Codex accepted the message.")}</p>}
-        {send.error && <p role="alert">{send.error.message}</p>}
+        {send.error && (
+          <WindowNotice
+            role="alert"
+            testId="child-thread-send-error"
+            message={send.error.message}
+          />
+        )}
         {busy && !canSend && <p>{t("Wait for the parent to be ready.")}</p>}
         <button
           type="button"
@@ -126,7 +145,13 @@ export function ChildThread({
         {relay.isSuccess && (
           <p role="status">{t("Relay requested. Delivery to the subagent is unconfirmed.")}</p>
         )}
-        {relay.error && <p role="alert">{relay.error.message}</p>}
+        {relay.error && (
+          <WindowNotice
+            role="alert"
+            testId="child-thread-relay-error"
+            message={relay.error.message}
+          />
+        )}
       </div>
     </>
   )

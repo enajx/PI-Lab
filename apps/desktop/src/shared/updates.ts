@@ -6,6 +6,7 @@ export interface UpdateSnapshot {
   available: boolean
   checking: boolean
   message: string | null
+  isError: boolean
   revision: number
 }
 

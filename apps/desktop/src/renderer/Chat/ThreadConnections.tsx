@@ -4,6 +4,7 @@ import { GitPullRequest, ListTodo } from "lucide-react"
 import type { LiveAgentStatus } from "../../shared/agentStatus"
 import { useTranslate } from "../i18n/language"
 import { useMachineScope } from "../machines/machines"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useTRPC } from "../trpc/react"
 import { RequiresCapability } from "../trpc/serverCapabilities"
 
@@ -36,11 +37,7 @@ function SessionConnections({ projectId, session }: ThreadConnectionsProps) {
     ),
   )
   if (error) {
-    return (
-      <p role="alert" className="px-2 text-destructive text-xs">
-        {error.message}
-      </p>
-    )
+    return <WindowNotice role="alert" testId="thread-connections-error" message={error.message} />
   }
   if (!data?.pullRequest && !data?.task) return null
 

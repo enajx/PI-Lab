@@ -3,6 +3,7 @@ import { FileText } from "lucide-react"
 import type { ArtifactWindow } from "../../shared/threadArtifacts"
 import { useTranslate } from "../i18n/language"
 import { useMachineScope } from "../machines/machines"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { desktopIpc } from "../trpc/client"
 import { useTRPC } from "../trpc/react"
 
@@ -45,9 +46,7 @@ export function ThreadArtifacts(thread: Thread) {
   })
   if (list.error)
     return (
-      <p role="alert" className="text-xs text-muted-foreground">
-        {list.error.message}
-      </p>
+      <WindowNotice role="alert" testId="thread-artifacts-error" message={list.error.message} />
     )
   if (!list.data?.length) return null
   const thumbnails = new Set(
@@ -59,7 +58,13 @@ export function ThreadArtifacts(thread: Thread) {
   return (
     <section aria-label={t("Artefacts")} className="space-y-1 border-b border-border p-2 text-xs">
       <h3 className="font-medium">{t("Artefacts")}</h3>
-      {open.error ? <p role="alert">{open.error.message}</p> : null}
+      {open.error ? (
+        <WindowNotice
+          role="alert"
+          testId="thread-artifact-open-error"
+          message={open.error.message}
+        />
+      ) : null}
       <ul className="max-h-44 space-y-1 overflow-auto">
         {list.data.map(({ relPath }) => (
           <li key={relPath} className="flex items-center gap-2">

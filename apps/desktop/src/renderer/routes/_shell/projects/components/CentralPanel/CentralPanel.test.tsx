@@ -507,7 +507,7 @@ describe("CentralPanel — panel", () => {
     expect(screen.queryByTestId("start-effort")).toBeNull()
     for (const name of ["never", "danger-full-access", "approve-for-me"])
       expect(screen.queryByRole("option", { name })).toBeNull()
-    expect(screen.getByRole("option", { name: "read-only" })).toBeTruthy()
+    expect(screen.getByRole("option", { name: "Read Only" })).toBeTruthy()
   })
 
   test("robot preselects the remembered harness while plus Agent reopens the chooser", async () => {
@@ -530,7 +530,7 @@ describe("CentralPanel — panel", () => {
     )
     fireEvent.click(screen.getByTestId("central-new-agent"))
     await screen.findByTestId("start-branch")
-    expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("default")
+    expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("auto")
     fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "full" } })
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await screen.findByTestId("terminal")
@@ -543,9 +543,9 @@ describe("CentralPanel — panel", () => {
     fireEvent.click(screen.getByLabelText("Codex"))
     const branch = await screen.findByTestId("start-branch")
     fireEvent.change(branch, { target: { value: "main" } })
-    fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "default" } })
-    fireEvent.change(screen.getByLabelText("Sandbox"), { target: { value: "read-only" } })
-    fireEvent.change(screen.getByLabelText("Approval"), { target: { value: "never" } })
+    expect(screen.queryByLabelText("Sandbox")).toBeNull()
+    expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("approve-for-me")
+    fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "read-only" } })
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await waitFor(() => expect(launchedAgents).toHaveLength(2))
     expect(rememberedAgentId).toBe("claude-code")
@@ -553,7 +553,7 @@ describe("CentralPanel — panel", () => {
 
     fireEvent.click(screen.getByTestId("central-new-agent"))
     expect(((await screen.findByTestId("start-branch")) as HTMLSelectElement).value).toBe("main")
-    expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("default")
+    expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("auto")
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await waitFor(() => expect(launchedAgents).toEqual(["claude-code", "codex", "claude-code"]))
   })
@@ -1277,7 +1277,10 @@ describe("CentralPanel — Cmd+W through the close-tab responder (fake bridge)",
     expect(pressCmdW()).toBe(true)
     const prompt = await screen.findByTestId("close-file-prompt")
     fireEvent.click(within(prompt).getByRole("button", { name: "Save" }))
-    await waitFor(() => expect(prompt.textContent).toContain("Could not save main.py"))
+    await waitFor(() =>
+      expect(screen.getByTestId("editor-error").textContent).toContain("Could not save main.py"),
+    )
+    expect(within(prompt).queryByRole("alert")).toBeNull()
     expect(screen.getByTestId("editor-error").textContent).toContain("disk full")
     expect(screen.getByTestId("central-tab-dirty")).toBeTruthy()
   })

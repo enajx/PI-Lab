@@ -97,8 +97,30 @@ test("Auto-research with no project override uses the persisted Settings agent",
 
 /** Settings and PTY integration uses a CLI fixture that reports its exact argument vector. */
 test.each([
-  [{ permissionMode: "full" }, ["--yolo"]],
+  [{ permissionMode: "full" }, ["--dangerously-bypass-approvals-and-sandbox"]],
   [{ permissionMode: "approve-for-me" }, ["--approve-for-me"]],
+  [
+    { permissionMode: "workspace-write" },
+    [
+      "--sandbox",
+      "workspace-write",
+      "--config",
+      'approval_policy="on-request"',
+      "--config",
+      'approvals_reviewer="user"',
+    ],
+  ],
+  [
+    { permissionMode: "read-only" },
+    [
+      "--sandbox",
+      "read-only",
+      "--config",
+      'approval_policy="on-request"',
+      "--config",
+      'approvals_reviewer="user"',
+    ],
+  ],
   [
     { permissionMode: "default", sandbox: "read-only", approvalPolicy: "on-request" },
     ["--sandbox", "read-only", "--ask-for-approval", "on-request"],
@@ -145,4 +167,38 @@ test.each([
     `ARGV:${JSON.stringify([...expectedPermissions, ...args.slice(1), "test prompt"])}`,
   )
   subscription.unsubscribe()
+})
+
+/** Synthetic Codex executable, real session guard, daemon and persisted Settings. */
+test("permissions stay per model across starts and failed launches cannot change them", async () => {
+  harness = await createHarness(
+    [
+      {
+        id: "codex",
+        label: "Codex",
+        command: process.execPath,
+        detect: "node",
+        defaultArgs: ["-e", "process.stdin.resume()", "--"],
+      },
+    ],
+    { git: false },
+  )
+  const project = await harness.caller.projects.open({ path: harness.repoDir })
+  const start = {
+    origin: "project",
+    projectId: project.id,
+    agentId: "codex",
+    permissionMode: "read-only",
+    model: "alpha",
+    rememberPermission: true,
+  } as const
+  const { sessions, settings } = harness.caller
+  await sessions.start(start)
+  await expect(sessions.start({ ...start, permissionMode: "full" })).rejects.toThrow(/one agent/)
+  await settings.updateAgents({
+    launchDefaults: { codex: { modelPermissions: { beta: "workspace-write" } } },
+  })
+  expect((await settings.get()).agents.launchDefaults.codex).toEqual({
+    modelPermissions: { alpha: "read-only", beta: "workspace-write" },
+  })
 })
