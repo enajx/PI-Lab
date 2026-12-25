@@ -146,6 +146,7 @@ test("with a paper open, the documents column starts collapsed; its expand butto
       "workspaces.ensureMain": () => ({ id: "main-ws" }),
       "projects.capabilities": () => ({ git: true }),
       "projects.get": () => ({ id: "p1", name: "One" }),
+      "projects.getMainDocument": () => "RESEARCH.md",
       "diary.open": () => ({
         relPath: "md/research-diary/diary.md",
         content: "## 2026-11-12\n\n",
@@ -157,10 +158,9 @@ test("with a paper open, the documents column starts collapsed; its expand butto
   expect(column.getAttribute("data-collapsed")).toBe("true")
   fireEvent.click(await screen.findByTestId("latex-diary-expand"))
   const sidebar = await within(screen.getByTestId("latex-diary")).findByTestId("right-sidebar")
-  fireEvent.click(within(sidebar).getByTestId("panel-tab-research"))
-  expect(within(sidebar).getByTestId("panel-tab-research").getAttribute("aria-selected")).toBe(
-    "true",
-  )
+  const researchTab = await within(sidebar).findByTestId("panel-tab-research")
+  fireEvent.click(researchTab)
+  expect(researchTab.getAttribute("aria-selected")).toBe("true")
   // The sidebar's own collapse button collapses the column; there is no second one.
   expect(screen.getAllByTestId("right-sidebar-collapse")).toHaveLength(1)
   fireEvent.click(within(sidebar).getByTestId("right-sidebar-collapse"))
