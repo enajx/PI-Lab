@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   ImagePlus,
+  LayoutGrid,
   ListTodo,
   Pencil,
   ScrollText,
@@ -35,6 +36,7 @@ import { useProjectActivityState } from "../../../-ProjectActivity"
 import { setPendingLaunch } from "../../../projects/-pendingLaunch"
 import type { ProjectState } from "../../utils/deriveProjectState"
 import { hashString, projectGradient, seedPalette } from "../../utils/projectGradient"
+import { composeArtefactThumbnail } from "./composeArtefactThumbnail"
 import { DigitalRainThumbnail } from "./DigitalRainThumbnail"
 import { EditProjectDialog } from "./EditProjectDialog"
 import { useGradientPlayState } from "./hooks/useGradientPlayState"
@@ -48,7 +50,7 @@ import { readImageFileAsDataUrl } from "./utils/readImageFileAsDataUrl"
  *     (`projects.gradient`). The card shows exactly one artwork; right-clicking the
  *     header's **Set thumbnail** action opens an artwork chooser: pick a local
  *     image (including animated `.gif`), generate a fresh gradient (a new seed
- *     and its OKLCH colors), or create a Digital Rain canvas. Dropping an image
+ *     and its OKLCH colors), create Digital Rain, or use a collage of project artefacts. Dropping an image
  *     also sets the thumbnail. Each artwork kind replaces the others (enforced
  *     server-side). A project with none yet gets a default gradient seeded from
  *     its id on first render and persists it, so it stays fixed thereafter.
@@ -329,6 +331,45 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
     artworkGenerationRef.current += 1
     setActionError(null)
     setDigitalRain.mutate({ id: project.id, enabled: true })
+  }
+
+  /** Save a snapshot of recent project outputs as ordinary thumbnail artwork. */
+  const chooseArtefacts = async (ascii: boolean) => {
+    setChoosingArtwork(false)
+    const generation = ++artworkGenerationRef.current
+    setActionError(null)
+    const artwork = await queryClient
+      .fetchQuery({
+        ...trpc.projects.artefactTiles.queryOptions({ id: project.id }),
+        staleTime: 0,
+        gcTime: 0,
+        retry: false,
+      })
+      .then(
+        (tiles) => tiles,
+        () => null,
+      )
+    if (generation !== artworkGenerationRef.current) return
+    if (!artwork) {
+      setActionError(t("Could not read project artefacts."))
+      return
+    }
+    if (!artwork.length) {
+      setActionError(t("No supported artefacts found in this project."))
+      return
+    }
+    await composeArtefactThumbnail(artwork, ascii).then(
+      (dataUrl) => {
+        if (generation === artworkGenerationRef.current) {
+          setThumbnail.mutate({ id: project.id, dataUrl })
+        }
+      },
+      () => {
+        if (generation === artworkGenerationRef.current) {
+          setActionError(t("Could not create the artefacts thumbnail."))
+        }
+      },
+    )
   }
 
   const digitalRainCharactersQuery = useQuery({
@@ -672,6 +713,7 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
           onChooseFile={chooseArtworkFile}
           onGenerateGradient={chooseGradient}
           onChooseDigitalRain={chooseDigitalRain}
+          onChooseArtefacts={(ascii) => void chooseArtefacts(ascii)}
         />
       ) : null}
 
@@ -855,13 +897,16 @@ function ProjectCardArtworkDialog({
   onChooseFile,
   onGenerateGradient,
   onChooseDigitalRain,
+  onChooseArtefacts,
 }: {
   onClose: () => void
   onChooseFile: () => void
   onGenerateGradient: () => void
   onChooseDigitalRain: () => void
+  onChooseArtefacts: (ascii: boolean) => void
 }) {
   const t = useTranslate()
+  const [ascii, setAscii] = useState(false)
   const rootRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -890,9 +935,6 @@ function ProjectCardArtworkDialog({
         className="w-full max-w-sm rounded-xl border border-border bg-card p-4 text-card-foreground shadow-xl"
       >
         <h2 className="font-medium text-foreground text-sm">{t("Set thumbnail")}</h2>
-        <p className="mt-1 text-muted-foreground text-xs">
-          {t("Choose an image file, a new project gradient, or ASCII Digital Rain.")}
-        </p>
         <div className="mt-4 grid gap-2">
           <button
             type="button"
@@ -941,6 +983,30 @@ function ProjectCardArtworkDialog({
               </span>
             </span>
           </button>
+          <div className="rounded-lg border border-border">
+            <button
+              type="button"
+              aria-label={t("Artefacts")}
+              onClick={() => onChooseArtefacts(ascii)}
+              className="flex w-full items-center gap-3 rounded-lg p-3 text-start transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+            >
+              <LayoutGrid className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="font-medium text-sm">{t("Artefacts")}</span>
+                <span className="text-muted-foreground text-xs">
+                  {t("Create a collage of recent project files.")}
+                </span>
+              </span>
+            </button>
+            <label className="flex items-center gap-2 px-3 pb-3 text-muted-foreground text-xs">
+              <input
+                type="checkbox"
+                checked={ascii}
+                onChange={(event) => setAscii(event.target.checked)}
+              />
+              {t("ASCII mode")}
+            </label>
+          </div>
         </div>
         <div className="mt-4 flex justify-end">
           <button

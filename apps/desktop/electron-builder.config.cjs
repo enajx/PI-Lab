@@ -186,6 +186,7 @@ const config = {
   extraResources: [
     { from: "assets/dmg/background.tiff", to: "dmg-background.tiff" },
     { from: "resources", to: ".", filter: ["skills/**/*"] },
+    { from: "out/pi-lab-routine", to: "skills/pi-lab-routine" },
     { from: "resources/Credits.html", to: "Credits.html" },
     { from: "resources/latex", to: "latex", filter: ["manifest.json", "LICENSE", "NOTICE"] },
     { from: "resources/whisper", to: "whisper", filter: ["manifest.json", "LICENSE"] },

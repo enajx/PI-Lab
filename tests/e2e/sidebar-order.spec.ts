@@ -31,7 +31,6 @@ test("sidebar uses the new default order and preserves user reordering", async (
     const defaults = [
       "attention",
       "tasks",
-      "notes",
       "library",
       "analysis",
       "latex",

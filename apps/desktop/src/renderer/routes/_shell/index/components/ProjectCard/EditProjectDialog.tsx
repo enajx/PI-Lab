@@ -1,4 +1,10 @@
-import type { Project, ProjectDetails, ProjectTextTag } from "@pi-lab/local-db"
+import type {
+  ProjectNavigationBadge as NavigationBadge,
+  Project,
+  ProjectDetails,
+  ProjectIcon,
+  ProjectTextTag,
+} from "@pi-lab/local-db"
 import {
   ANALYSIS_FORMAT_LABELS,
   ANALYSIS_FORMATS,
@@ -9,6 +15,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Plus, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import {
+  PROJECT_ICONS,
+  ProjectNavigationBadge,
+} from "../../../../../components/ProjectNavigationBadge"
 import { ProjectStageRow } from "../../../../../components/ProjectStage"
 import { useTranslate } from "../../../../../i18n/language"
 import { useEmojiTagPalette } from "../../../../../preferences/preferences"
@@ -121,6 +131,27 @@ export function EditProjectDialog({
   })
   const existing = project.metadata
   const [name, setName] = useState(project.name)
+  const [navigationBadge, setNavigationBadge] = useState<NavigationBadge | null | undefined>(
+    existing?.navigationBadge,
+  )
+  const monochrome =
+    navigationBadge && navigationBadge.kind !== "letter" ? navigationBadge.monochrome : false
+
+  function chooseNavigationBadge(kind: string) {
+    switch (kind) {
+      case "letter":
+        setNavigationBadge({ kind })
+        break
+      case "icon":
+        setNavigationBadge({ kind, icon: "folder", monochrome })
+        break
+      case "emoji":
+        setNavigationBadge({ kind, emoji: "🔬", monochrome })
+        break
+      default:
+        setNavigationBadge(null)
+    }
+  }
   const [typeId, setTypeId] = useState(
     project.typeId === "paper"
       ? "manuscript"
@@ -256,6 +287,7 @@ export function EditProjectDialog({
       emojiTags,
       textTags,
     }
+    if (navigationBadge !== undefined) details.navigationBadge = navigationBadge
     if (mode === "edit") details.analysisFormat = analysisFormat === "" ? null : analysisFormat
     if (paperDraft.kind === "keep") {
       onSave(details)
@@ -365,6 +397,82 @@ export function EditProjectDialog({
           ) : null}
           {mode === "edit" ? (
             <>
+              <div className="flex items-end gap-2">
+                <label className="flex min-w-0 flex-1 flex-col gap-1 font-medium text-xs">
+                  {t("Navigation badge")}
+                  <select
+                    className={FIELD_CLASS}
+                    value={navigationBadge?.kind ?? ""}
+                    onChange={(event) => chooseNavigationBadge(event.target.value)}
+                  >
+                    <option value="">{t("Automatic")}</option>
+                    <option value="letter">{t("First letter")}</option>
+                    <option value="icon">{t("Icon")}</option>
+                    <option value="emoji">{t("Emoji")}</option>
+                  </select>
+                </label>
+                {navigationBadge?.kind === "icon" ? (
+                  <label className="flex min-w-0 flex-1 flex-col gap-1 font-medium text-xs">
+                    {t("Project icon")}
+                    <select
+                      className={FIELD_CLASS}
+                      value={navigationBadge.icon}
+                      onChange={(event) =>
+                        setNavigationBadge({
+                          ...navigationBadge,
+                          icon: event.target.value as ProjectIcon,
+                        })
+                      }
+                    >
+                      {Object.entries(PROJECT_ICONS).map(([id, { label }]) => (
+                        <option key={id} value={id}>
+                          {t(label)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                {navigationBadge?.kind === "emoji" ? (
+                  <label className="flex min-w-0 flex-1 flex-col gap-1 font-medium text-xs">
+                    {t("Project emoji")}
+                    <select
+                      className={FIELD_CLASS}
+                      value={navigationBadge.emoji}
+                      onChange={(event) =>
+                        setNavigationBadge({ ...navigationBadge, emoji: event.target.value })
+                      }
+                    >
+                      {Array.from(
+                        new Set([...EMOJI_PICKER_OPTIONS, ...paletteChips, navigationBadge.emoji]),
+                      ).map((emoji) => (
+                        <option key={emoji} value={emoji}>
+                          {emoji}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                {navigationBadge ? (
+                  <ProjectNavigationBadge
+                    name={name}
+                    badge={navigationBadge}
+                    thumbnail={null}
+                    className="mb-1 bg-accent"
+                  />
+                ) : null}
+              </div>
+              {navigationBadge && navigationBadge.kind !== "letter" ? (
+                <label className="flex items-center gap-1.5 font-medium text-xs">
+                  <input
+                    type="checkbox"
+                    checked={navigationBadge.monochrome}
+                    onChange={(event) =>
+                      setNavigationBadge({ ...navigationBadge, monochrome: event.target.checked })
+                    }
+                  />
+                  {t("Monochrome")}
+                </label>
+              ) : null}
               <label className="flex flex-col gap-1">
                 <span className="font-medium text-foreground text-xs">{t("Deadline")}</span>
                 <input

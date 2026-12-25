@@ -367,6 +367,12 @@ function buildServerBundle(version, signingArgs) {
     recursive: true,
   })
 
+  cpSync(
+    join(DESKTOP_DIR, "out", "pi-lab-routine"),
+    join(appDir, "resources", "skills", "pi-lab-routine"),
+    { recursive: true },
+  )
+
   const nodeDir = nodeBinary(arch)
   mkdirSync(join(root, "node", "bin"), { recursive: true })
   copyFileSync(join(nodeDir, "bin", "node"), join(root, "node", "bin", "node"))

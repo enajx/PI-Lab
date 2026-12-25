@@ -310,7 +310,7 @@ const NAV_ENTRY_SHOW_PREFS: Record<string, { key: string; fallback: boolean }> =
   skills: { key: "pi-lab.sections.showSkills", fallback: true },
   workflows: { key: "pi-lab.sections.showRoutines", fallback: true },
   editor: { key: SHOW_EDITOR_SECTION_KEY, fallback: false },
-  notes: { key: "pi-lab.sections.showNotes", fallback: true },
+  notes: { key: "pi-lab.sections.showNotes", fallback: false },
 }
 
 function navEntryShowPref(id: string): { key: string; fallback: boolean } {
@@ -583,7 +583,26 @@ export const useNavOrder = (): [string[], (next: string[]) => void] =>
 export const useClusterOrder = (): [string[], (next: string[]) => void] =>
   useOrderPref("pi-lab.cluster.machineOrder", EMPTY_ORDER)
 /** Default project-view right-sidebar tab order; tabs not listed follow in their natural order. */
-const DEFAULT_RIGHT_SIDEBAR_TAB_ORDER: string[] = ["files", "research", "todos"]
+const DEFAULT_RIGHT_SIDEBAR_TAB_ORDER: string[] = [
+  "summary",
+  "files",
+  "research",
+  "todos",
+  "artefacts",
+]
+export const PROJECT_PANEL_LABELS: Record<string, string> = {
+  summary: "Summary",
+  files: "Files",
+  todos: "TODOs",
+  artefacts: "Artefacts",
+  research: "Research",
+  diary: "Diary",
+}
+const DEFAULT_PROJECT_TABS = ["summary", "files", "todos", "artefacts"]
+/** Tabs visible on project open, independent of each project's pinned files. */
+export const useProjectTabDefaults = (): [string[], (next: string[]) => void] =>
+  useOrderPref("pi-lab.projectView.defaultTabs", DEFAULT_PROJECT_TABS)
+
 /** Persisted drag order for the project-view right-sidebar tabs (by tab id), shared by every project. */
 export const useRightSidebarTabOrder = (): [string[], (next: string[]) => void] =>
   useOrderPref("pi-lab.projectView.sidebarTabOrder", DEFAULT_RIGHT_SIDEBAR_TAB_ORDER)
@@ -731,6 +750,10 @@ const EXPERIMENTAL_V2_KEY = "pi-lab.experimentalV2"
 export const readExperimentalV2 = (): boolean => readBoolean(EXPERIMENTAL_V2_KEY, false)
 export const useExperimentalV2 = (): [boolean, (next: boolean) => void] =>
   useBooleanPref(EXPERIMENTAL_V2_KEY, false)
+
+const EXPERIMENTAL_PLAN_PROJECT_KEY = "pi-lab.experimental.planProject"
+export const useExperimentalPlanProject = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref(EXPERIMENTAL_PLAN_PROJECT_KEY, false)
 
 // --- Default agent for new sessions ------------------------------------------
 const DEFAULT_AGENT_KEY = "pi-lab.defaultAgentId"

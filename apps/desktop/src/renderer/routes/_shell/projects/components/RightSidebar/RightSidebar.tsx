@@ -21,10 +21,12 @@ import {
   useShowSkillsPanel,
 } from "../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../trpc/react"
+import { ArtefactsPanel } from "./components/ArtefactsPanel"
 import { ChangesPanel } from "./components/ChangesPanel"
 import { DocPanel } from "./components/DocPanel"
 import { FilesPanel } from "./components/FilesPanel"
 import { PinMenu } from "./components/PinMenu"
+import { ProjectSummaryPanel } from "./components/ProjectSummaryPanel"
 import { ResearchPanel } from "./components/ResearchPanel"
 import { SkillsPanel } from "./components/SkillsPanel"
 import { TodosPanel } from "./components/TodosPanel"
@@ -66,21 +68,25 @@ interface PanelTab {
   render: (context: PanelRenderContext) => ReactNode
 }
 
-/**
- * The right-sidebar tab set for the project view. **Research / TODOs / Files / Diary** are
- * the default panels (shown Files first by default, see {@link orderTabs}); **Code changes** (the git working-tree diff) is hidden by
- * default and toggled on via the gear (persisted in `projectView.showCodeChanges`,
- * also editable in Settings → Project view). The old Status panel was dropped — its
- * content (status header + branch) already lives in Research and the agent tab's
- * kind badge. When the project's left Files column is open (per-project state owned
- * by the project route), Files lives on the left instead, so it's excluded from
- * this tab set.
- *
- * Markdown doc panels (Research, TODOs) read plain files via `files.read`; Files
- * is the workspace tree (opening a file into the central panel); Code changes
- * reads git state via `workspaces.changes`. Each panel owns its own data fetch,
- * so switching tabs is just a render swap.
- */
+/** Project panels available to views that opt in. */
+const PROJECT_TABS: readonly PanelTab[] = [
+  {
+    id: "summary",
+    label: "Summary",
+    description: "Read the project summary and current status.",
+    render: ({ projectId, workspaceId }) => (
+      <ProjectSummaryPanel projectId={projectId} workspaceId={workspaceId} />
+    ),
+  },
+  {
+    id: "artefacts",
+    label: "Artefacts",
+    description: "Open recent figures and reports.",
+    render: ({ workspaceId, onOpenFile }) => (
+      <ArtefactsPanel workspaceId={workspaceId} onOpenFile={onOpenFile} />
+    ),
+  },
+]
 const BASE_TABS: readonly PanelTab[] = [
   {
     id: "research",
@@ -109,7 +115,7 @@ const BASE_TABS: readonly PanelTab[] = [
   },
 ]
 
-/** Id of the right-sidebar Files tab, the tab a project view opens on. */
+/** Id of the right-sidebar Files tab, used by the file tree. */
 export const FILES_TAB_ID = "files"
 
 const FILES_TAB: PanelTab = {
@@ -232,6 +238,7 @@ function movedTabOrder(
  * opt-in; pinned panels come last unless the saved order places them.
  */
 function buildPanelTabs(options: {
+  projectPanels: boolean
   showFilesPanel: boolean
   showSkills: boolean
   showCodeChanges: boolean
@@ -241,6 +248,7 @@ function buildPanelTabs(options: {
 }): PanelTab[] {
   return orderTabs(
     [
+      ...(options.projectPanels ? PROJECT_TABS : []),
       ...BASE_TABS,
       ...(options.showFilesPanel ? [] : [FILES_TAB]),
       ...(options.showSkills ? [SKILLS_TAB] : []),
@@ -298,6 +306,7 @@ export function useRightSidebarPanels(
   const [showSkills] = useShowSkillsPanel()
   const [order] = useRightSidebarTabOrder()
   return buildPanelTabs({
+    projectPanels: true,
     showFilesPanel: filesPanelOpen,
     showSkills,
     showCodeChanges,
@@ -333,7 +342,9 @@ export function RightSidebar({
   filesPanelOpen,
   leadingTabs,
   tabVisibility,
+  projectPanels,
 }: {
+  projectPanels?: boolean
   projectId: string
   workspaceId: string
   onOpenFile: (relPath: string) => void
@@ -363,7 +374,7 @@ export function RightSidebar({
   filesPanelOpen: boolean
   /** Tabs shown first, whose content stays mounted; the project view has none. */
   leadingTabs: RightSidebarLeadingTab[]
-  /** The view's choice of shown tabs, or null to show every tab (the project view). */
+  /** The view's choice of shown tabs, or null to show every tab. */
   tabVisibility: RightSidebarTabVisibility | null
 }) {
   const t = useTranslate()
@@ -384,6 +395,7 @@ export function RightSidebar({
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
   const gitEnabled = gitAvailable !== false
   const tabs = buildPanelTabs({
+    projectPanels: projectPanels === true,
     showFilesPanel: filesPanelOpen,
     showSkills,
     showCodeChanges,
@@ -391,7 +403,14 @@ export function RightSidebar({
     pinnedPanels,
     order: tabOrder,
   })
-  const isShown = (id: string) => tabVisibility === null || tabVisibility.shown(id)
+  // Moving Files to the left can remove the last visible Project tab.
+  const fallback =
+    projectPanels &&
+    tabVisibility &&
+    !tabs.some((tab) => tabVisibility.shown(tab.id)) &&
+    !leadingTabs.some((tab) => tabVisibility.shown(tab.id))
+  const isShown = (id: string) =>
+    tabVisibility === null || tabVisibility.shown(id) || Boolean(fallback && id === "summary")
   const shownTabs = tabs.filter((tab) => isShown(tab.id))
   // A closable leading tab is always shown; the others follow the view's choice.
   const leadingShown = (tab: RightSidebarLeadingTab) => tab.onClose !== null || isShown(tab.id)
@@ -462,16 +481,14 @@ export function RightSidebar({
   // `initialActiveId`. `onActiveIdChange` still fires in both modes for persistence.
   const controlled = controlledActiveId !== undefined
   const [uncontrolledActiveId, setUncontrolledActiveId] = useState<string>(
-    initialActiveId ?? FILES_TAB_ID,
+    initialActiveId ?? (projectPanels ? "summary" : FILES_TAB_ID),
   )
   const activeId = controlled ? (controlledActiveId ?? "") : uncontrolledActiveId
   const selectTab = (id: string) => {
     if (!controlled) setUncontrolledActiveId(id)
     onActiveIdChange?.(id)
   }
-  // The selected tab can vanish (Files toggled to the left, Code changes hidden, a
-  // pinned panel unpinned) or be unset in controlled mode, so fall back to Files, or to
-  // the first tab when Files is in the left column, whenever the stored id no longer resolves.
+  // If the selected tab disappears, prefer Summary in Projects and Files elsewhere.
   // While a leading tab is selected no built-in tab is.
   // The first leading tab is also selected when only leading tabs are shown.
   const activeLeading =
@@ -481,7 +498,7 @@ export function RightSidebar({
   const active = activeLeading
     ? null
     : (shownTabs.find((tab) => tab.id === activeId) ??
-      shownTabs.find((tab) => tab.id === FILES_TAB_ID) ??
+      shownTabs.find((tab) => tab.id === (projectPanels ? "summary" : FILES_TAB_ID)) ??
       shownTabs[0])
 
   // Pinning is a no-op unless the route wired a handler; guard so the pin menu and
@@ -615,14 +632,39 @@ export function RightSidebar({
                 {relPath ? tab.label : t(tab.label)}
               </button>
             )
-            if (relPath === null) return tabButton
+            if (relPath === null) {
+              if (!projectPanels) return tabButton
+              return (
+                <span
+                  key={tab.id}
+                  className={cn("flex shrink-0 items-center rounded-md", selected && "bg-selected")}
+                >
+                  {tabButton}
+                  <button
+                    type="button"
+                    data-testid={`panel-tab-close-${tab.id}`}
+                    aria-label={`${t("Close ")}${t(tab.label)}`}
+                    title={t("Close tab")}
+                    disabled={shownIds.length <= 1}
+                    onClick={() => toggleTab(tab.id)}
+                    className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground/70 hover:bg-accent hover:text-foreground disabled:opacity-30"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                </span>
+              )
+            }
             // Pinned tabs carry an inline unpin affordance (built-in tabs can't be removed);
             // the wrapper is the drag unit so the unpin button moves with its tab.
             return (
               <span
                 key={tab.id}
                 {...dragProps(tab.id)}
-                className={cn("flex min-w-0 flex-1 items-center rounded-md", dropClass(tab.id))}
+                className={cn(
+                  "flex min-w-0 flex-1 items-center rounded-md",
+                  projectPanels && "min-w-24",
+                  dropClass(tab.id),
+                )}
               >
                 {tabButton}
                 <button
