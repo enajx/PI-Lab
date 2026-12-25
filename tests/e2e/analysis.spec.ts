@@ -1034,6 +1034,8 @@ test("Analysis file list and right panel resize from the gaps and keep the size 
   // Tasks shows the same right panel at the saved width.
   await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
   await expect(window.getByTestId("science-tasks")).toBeVisible({ timeout: 30_000 })
+  await window.getByTestId("tasks-project-select").click()
+  await window.getByRole("listbox", { name: "Project filter" }).getByRole("option").nth(1).click()
   await expect.poll(() => widthOf(panel)).toBe(panelBefore + 100)
 })
 
