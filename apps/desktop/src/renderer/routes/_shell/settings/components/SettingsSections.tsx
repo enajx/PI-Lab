@@ -55,6 +55,7 @@ import {
   EDITOR_FONT_MIN_SIZE,
   type LocalEchoPreference,
   type NewSessionKind,
+  PROJECT_PANEL_LABELS,
   useAnalysisChartColors,
   useAnalysisFlatList,
   useDefaultAgentId,
@@ -69,6 +70,7 @@ import {
   useFetchExperimentsInstructions,
   useLocalEcho,
   useNewSessionKind,
+  useProjectTabDefaults,
   useRestoreProjectTabs,
   useShowAnalysisSection,
   useShowClusterSection,
@@ -1807,6 +1809,7 @@ export function ProjectViewSection() {
     projects.find((project) => project.id === selectedProjectId) ?? projects[0]
   const [showCodeChanges, setShowCodeChanges] = useShowCodeChanges()
   const [showSkillsPanel, setShowSkillsPanel] = useShowSkillsPanel()
+  const [defaultTabs, setDefaultTabs] = useProjectTabDefaults()
   const [showFilesPanel, setShowFilesPanel] = useShowFilesPanel()
   return (
     <SettingsSection
@@ -1814,6 +1817,25 @@ export function ProjectViewSection() {
       title="Project view"
       description="What shows in the project workspace."
     >
+      <fieldset>
+        <legend className="px-4 pt-3 text-sm">{t("Default right panel tabs")}</legend>
+        {Object.entries(PROJECT_PANEL_LABELS).map(([id, label]) => (
+          <ToggleField
+            key={id}
+            testId={`settings-tab-${id}`}
+            label={label}
+            checked={defaultTabs.includes(id)}
+            disabled={
+              defaultTabs.includes(id) && !defaultTabs.some((tab) => tab !== id && tab !== "files")
+            }
+            onChange={(checked) =>
+              setDefaultTabs(
+                checked ? [...defaultTabs, id] : defaultTabs.filter((tab) => tab !== id),
+              )
+            }
+          />
+        ))}
+      </fieldset>
       <ToggleField
         testId="settings-show-code-changes"
         label='Show "Code changes" panel'

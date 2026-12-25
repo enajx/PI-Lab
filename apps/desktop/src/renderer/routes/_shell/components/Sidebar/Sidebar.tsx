@@ -22,6 +22,7 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { LatexText } from "../../../../components/LatexText"
+import { ProjectNavigationBadge } from "../../../../components/ProjectNavigationBadge"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { useInterfaceLanguage, useTranslate } from "../../../../i18n/language"
 import { localServerOff } from "../../../../machines/localServer"
@@ -1519,24 +1520,18 @@ function ProjectAgentStatusRing({ status }: { status: ProjectAgentStatus }) {
 }
 
 function ProjectBadge({ project, isActive }: { project: ProjectSummary; isActive: boolean }) {
-  const thumbnail = useProjectThumbnail(project, "badge")
-  const badgeClassName = cn(
-    "flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md text-xs font-medium uppercase",
-    isActive ? "bg-accent-foreground/10" : "bg-accent",
+  const badge = project.metadata?.navigationBadge
+  const thumbnail = useProjectThumbnail(
+    { id: project.id, hasThumbnail: !badge && project.hasThumbnail },
+    "badge",
   )
-
-  if (thumbnail.dataUrl) {
-    return (
-      <span aria-hidden className={badgeClassName}>
-        <img src={thumbnail.dataUrl} alt="" className="size-full object-cover" />
-      </span>
-    )
-  }
-
   return (
-    <span aria-hidden className={badgeClassName}>
-      {project.name.trim().charAt(0) || "?"}
-    </span>
+    <ProjectNavigationBadge
+      name={project.name}
+      badge={badge}
+      thumbnail={thumbnail.dataUrl}
+      className={isActive ? "bg-accent-foreground/10" : "bg-accent"}
+    />
   )
 }
 
