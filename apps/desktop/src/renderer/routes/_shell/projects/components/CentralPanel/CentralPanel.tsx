@@ -8,7 +8,6 @@ import {
   CircleHelp,
   FileText,
   History,
-  MessageSquare,
   NotebookPen,
   PanelLeft,
   PanelLeftOpen,
@@ -1368,20 +1367,6 @@ function NewAgentDialog({
           </div>
           <button type="button" aria-label={t("Close new session")} onClick={onClose}>
             <X className="size-4" aria-hidden />
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-2 border-border border-b p-3">
-          <button type="button" className="rounded border border-primary bg-primary/10 p-2 text-xs">
-            <Bot className="mx-auto mb-1 size-4" aria-hidden />
-            {t("Agent CLI")}
-          </button>
-          <button
-            type="button"
-            disabled
-            className="rounded border border-border p-2 text-muted-foreground text-xs opacity-50"
-          >
-            <MessageSquare className="mx-auto mb-1 size-4" aria-hidden />
-            {t("Chat")}
           </button>
         </div>
         <div className="grid grid-cols-2 gap-2 p-4">

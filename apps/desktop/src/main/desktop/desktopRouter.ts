@@ -2,6 +2,7 @@ import { basename, join } from "node:path"
 import { TRPCError } from "@trpc/server"
 import { app, BrowserWindow, clipboard, dialog, shell } from "electron"
 import { z } from "zod"
+import { type ArtifactWindow, artifactWindowSchema } from "../../shared/threadArtifacts"
 import { electronMicrophone } from "../dictation/electronMicrophone"
 import { nativeText } from "../i18n/nativeLanguage"
 import type { InstallProgress, MachineConnections } from "../machines/machineConnections"
@@ -28,6 +29,8 @@ export interface DesktopRouterDependencies {
   forwards: () => PortForwards
   /** The user's ssh config (`~/.ssh/config`; tests: a temp file), whose Host names Add machine offers. */
   sshConfigPath: string
+  /** Open the artifact preview window and its optional thread panel. */
+  openArtifactWindow: (input: ArtifactWindow) => void
   /** Open the Tasks window on a project (null: all projects), or show it when it is open. */
   openTasksWindow: (input: { projectId: string | null; machineId: string | null }) => void
 }
@@ -67,6 +70,9 @@ export function createDesktopRouter(deps: DesktopRouterDependencies) {
           }),
         )
         .mutation(({ input }) => deps.openTasksWindow(input)),
+      openArtifactWindow: publicProcedure
+        .input(artifactWindowSchema)
+        .mutation(({ input }) => deps.openArtifactWindow(input)),
       machines: router({
         /** Stored machines with their connection state (no tokens). */
         list: publicProcedure.query(() => deps.machines().list()),

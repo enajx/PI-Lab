@@ -66,7 +66,7 @@ test.beforeEach(async () => {
           "process.stdout.write((supportsTrueColor ? '\\x1b[38;2;215;119;87m' : '\\x1b[31m') + 'E2E-TERM-COLOUR\\x1b[0m\\r\\n')",
           "process.stdin.resume()",
           "let received = Buffer.alloc(0)",
-          "process.stdin.on('data', chunk => { received = Buffer.concat([received, chunk]); process.stdout.write('\\r\\nE2E-INPUT-' + received.toString('hex') + '-COUNT-' + received.length + '\\r\\n') })",
+          "process.stdin.on('data', chunk => { if (chunk.toString() === '~') process.stdout.write('\\x1b[?1000h'); received = Buffer.concat([received, chunk]); process.stdout.write('\\r\\nE2E-INPUT-' + received.toString('hex') + '-COUNT-' + received.length + '\\r\\n') })",
         ].join(";"),
       ]),
     },
@@ -105,6 +105,85 @@ test("terminal advertises true colour and renders an application's RGB colour", 
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   const colour = window.getByTestId("terminal").getByText("E2E-TERM-COLOUR", { exact: true })
   await expect(colour).toHaveCSS("color", "rgb(215, 119, 87)")
+})
+
+test("terminal copies a mouse selection on release and confirms only successful writes", async () => {
+  const window = await app.firstWindow()
+  const terminal = window.getByTestId("terminal")
+  await expect(terminal).toContainText(MARKER, { timeout: 30_000 })
+
+  // Keep clipboard state in the renderer so this test never touches the system clipboard.
+  const writes: string[] = []
+  let rejectedWrites = 0
+  let allowCopy = true
+  await window.exposeFunction("testWriteTerminalClipboard", (text: string) => {
+    if (!allowCopy) {
+      rejectedWrites++
+      throw new Error("Clipboard blocked")
+    }
+    writes.push(text)
+  })
+  await window.evaluate(() => {
+    const { testWriteTerminalClipboard } = globalThis as unknown as {
+      testWriteTerminalClipboard: (text: string) => Promise<void>
+    }
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: testWriteTerminalClipboard },
+    })
+  })
+
+  const row = terminal.locator(".xterm-rows > div").filter({ hasText: MARKER })
+  const range = await row.evaluate((element, marker) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+    const node = walker.nextNode()
+    if (node?.textContent?.startsWith(marker) !== true) throw new Error("Missing marker")
+    const range = document.createRange()
+    range.setStart(node, 0)
+    range.setEnd(node, marker.length)
+    const rect = range.getBoundingClientRect()
+    return { x: rect.left, y: rect.top + rect.height / 2, width: rect.width }
+  }, MARKER)
+
+  const notice = window.getByRole("status").filter({ hasText: "to host clipboard" })
+  const start = range.x + 1
+  const end = range.x + range.width + 1
+  await window.mouse.move(start, range.y)
+  await window.mouse.down()
+  await window.mouse.move(end, range.y, { steps: 8 })
+  expect(writes).toEqual([])
+  await expect(notice).toHaveCount(0)
+  await window.mouse.up()
+  await expect(notice).toHaveText(`Copied ${MARKER.length} chars to host clipboard`)
+  expect(writes).toEqual([MARKER])
+  await expect(notice).toHaveCount(0, { timeout: 5_000 })
+
+  await window.mouse.click(end, range.y)
+  expect(writes).toEqual([MARKER])
+
+  allowCopy = false
+  await window.mouse.move(start, range.y)
+  await window.mouse.down()
+  await window.mouse.move(end, range.y, { steps: 8 })
+  await window.mouse.up()
+  await expect.poll(() => rejectedWrites).toBe(1)
+  await expect(notice).toHaveCount(0)
+  expect(writes).toEqual([MARKER])
+
+  if (process.platform === "darwin") {
+    // Mouse reporting forwards ordinary clicks to the PTY and can preserve a
+    // selection made with Cmd+A. Such a click must not copy that selection.
+    const input = terminal.locator(".xterm-helper-textarea")
+    await input.press("~")
+    await expectLatestInput(terminal, "7e")
+    await expect(terminal.locator(".xterm.enable-mouse-events")).toBeAttached()
+    await input.press("Meta+a")
+    const selection = terminal.locator(".xterm-selection > div").first()
+    await expect(selection).toBeAttached()
+    await window.mouse.click(start, range.y)
+    await expect(selection).toBeAttached()
+    await expect(notice).toHaveCount(0)
+    expect(rejectedWrites).toBe(1)
+  }
 })
 
 test("terminal pane sends macOS editing keys to the real PTY exactly once", async () => {

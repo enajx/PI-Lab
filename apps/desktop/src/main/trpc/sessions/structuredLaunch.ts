@@ -47,6 +47,7 @@ export function structuredControls(agentId: string, choices: LaunchOptions): Con
   const { permissionMode: mode, sandbox, approvalPolicy, model } = choices
   if (
     choices.effort ||
+    (mode === "full" && agentId === "gemini") ||
     (mode && mode !== "full" && !structuredModes[agentId]?.includes(mode)) ||
     (sandbox && !["workspace-write", "read-only"].includes(sandbox)) ||
     (approvalPolicy && (approvalPolicy !== "on-request" || !sandbox))
@@ -54,7 +55,7 @@ export function structuredControls(agentId: string, choices: LaunchOptions): Con
     throw Error(
       "This launch setting is not supported in structured chat. Choose another setting or use a terminal.",
     )
-  if (agentId === "gemini") return { model, mode: mode === "full" ? "auto" : mode }
+  if (agentId === "gemini") return { model, mode }
   if (agentId === "claude-code")
     return {
       model,
