@@ -31,6 +31,7 @@ import {
   resolveDefaultBranch,
   runGit,
 } from "../../git"
+import { addGitHubRemote } from "../../git/githubSetup"
 import { remoteUrl } from "../../git/remote"
 import { hasPendingAgentLaunch } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
@@ -674,6 +675,15 @@ export const projectsRouter = router({
       const characters = await sampleDigitalRainCharacters(project.repoPath)
       digitalRainCharactersByProjectId.set(project.id, characters)
       return { characters }
+    }),
+
+  /** Connect an existing GitHub repository to this checkout. */
+  addGitHubRemote: publicProcedure
+    .input(idInput.extend({ url: z.string().trim().max(2048) }))
+    .mutation(async ({ ctx, input }): Promise<void> => {
+      const project = ctx.db.select().from(projects).where(eq(projects.id, input.id)).get()
+      if (!project) throw new TRPCError({ code: "NOT_FOUND", message: "Project not found." })
+      await addGitHubRemote(project.repoPath, input.url)
     }),
 
   /** Explicitly turn a plain-folder project into a Git repository in place. */

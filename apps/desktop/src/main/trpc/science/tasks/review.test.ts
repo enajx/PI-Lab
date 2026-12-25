@@ -186,6 +186,7 @@ describe("science.tasks.reviewChanges", () => {
     expect(review.diff).toContain("-print('v1')")
     expect(review.diff).toContain("+print('v3')")
     expect(review.checkout).toBe(h.repoDir)
+    expect(review.prNote).toBe("Add a GitHub remote to connect this project to GitHub.")
     // The main checkout: artefact paths are the same inside the project.
     expect(review.checkoutInProject).toBe("")
   })

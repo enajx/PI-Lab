@@ -11,8 +11,10 @@ import {
 } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
+import { githubSetupMessage } from "../../../../shared/githubSetup"
 import type { ActivityRegistry } from "../../../activity"
 import { runGit } from "../../../git"
+import { githubCheckoutProblem } from "../../../git/githubSetup"
 import { listTaskSessions } from "../../sessions/taskSessions"
 import { workspaceWorkingDir } from "../../workspaces"
 import type { AgentReviewer, ReviewTarget } from "./agentReview"
@@ -276,6 +278,8 @@ function sessionCheckout(
 async function pullRequest(
   checkout: string,
 ): Promise<{ pr: { number: number; url: string } | null; note: string | null }> {
+  const checkoutProblem = await githubCheckoutProblem(checkout)
+  if (checkoutProblem) return { pr: null, note: checkoutProblem }
   try {
     const { stdout } = await execFileAsync("gh", ["pr", "view", "--json", "number,url"], {
       cwd: checkout,
@@ -288,7 +292,7 @@ async function pullRequest(
     const failure = error as { code?: string; stderr?: string; message?: string }
     if (failure.code === "ENOENT") return { pr: null, note: "GitHub CLI (gh) not found" }
     const reason = (failure.stderr || failure.message || "").trim().split("\n")[0] ?? ""
-    return { pr: null, note: reason || "No pull request" }
+    return { pr: null, note: githubSetupMessage(reason) ?? (reason || "No pull request") }
   }
 }
 
