@@ -20,11 +20,13 @@ import { translateKnownError } from "../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../i18n/language"
 import type { ProjectNotificationSearch } from "../../../notifications/activation"
 import {
+  PROJECT_PANEL_LABELS,
   RIGHT_SIDEBAR_MAX_WIDTH,
   RIGHT_SIDEBAR_MIN_WIDTH,
   readRestoreProjectTabs,
   setCurrentProject,
   useNonGitNoticeDismissed,
+  useProjectTabDefaults,
   useRightSidebarWidth,
   useShowFilesPanel,
   useSidebarCollapsed,
@@ -50,7 +52,7 @@ import { CentralPanel, useCentralPanel } from "./components/CentralPanel"
 import type { CentralPanelRestoreState } from "./components/CentralPanel/useCentralPanel"
 import { ProjectAgentsBox } from "./components/ProjectAgents/ProjectAgentsBox"
 import { ProjectPalette } from "./components/ProjectPalette"
-import { DIARY_TAB_ID, FILES_TAB_ID, RightSidebar } from "./components/RightSidebar"
+import { DIARY_TAB_ID, RightSidebar } from "./components/RightSidebar"
 
 /**
  * Everything binds to the project's **main checkout** — a `kind:"branch"`
@@ -156,10 +158,23 @@ export function ProjectWorkspace({
   const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState(
     () => restoredWorkspaceState?.rightSidebarCollapsed ?? false,
   )
-  // The right-sidebar tab is remembered per project. A project with no saved tab opens on
-  // Files; a saved tab that no longer exists falls back to Files inside the sidebar.
+  // A saved selection wins when it is still visible. Temporary changes last until
+  // the project closes. Pins are already stored per project.
+  const [defaults] = useProjectTabDefaults()
+  const [overrides, setOverrides] = useState<Record<string, boolean>>({})
+  const tabVisibility = {
+    shown: (id: string) =>
+      overrides[id] ?? (!(id in PROJECT_PANEL_LABELS) || defaults.includes(id)),
+    setShown: (id: string, shown: boolean) =>
+      setOverrides((previous) => ({ ...previous, [id]: shown })),
+  }
+  const openPanel = (id: string) => {
+    tabVisibility.setShown(id, true)
+    setRightSidebarActiveId(id)
+    setRightSidebarCollapsed(false)
+  }
   const [rightSidebarActiveId, setRightSidebarActiveId] = useState<string | null>(
-    () => restoredWorkspaceState?.rightSidebarActiveId ?? FILES_TAB_ID,
+    () => restoredWorkspaceState?.rightSidebarActiveId ?? "summary",
   )
   const [savedRightSidebarWidth, persistRightSidebarWidth] = useRightSidebarWidth()
   const [rightSidebarWidth, setRightSidebarWidth] = useState(savedRightSidebarWidth)
@@ -552,8 +567,7 @@ export function ProjectWorkspace({
                     data-feature-label={t("Research diary")}
                     data-feature-help={t("Open the right panel on this project's research diary")}
                     onClick={() => {
-                      setRightSidebarActiveId(DIARY_TAB_ID)
-                      setRightSidebarCollapsed(false)
+                      openPanel(DIARY_TAB_ID)
                     }}
                     className={cn(headerIconButtonClass, diaryShown && "text-foreground")}
                   >
@@ -716,7 +730,8 @@ export function ProjectWorkspace({
                 gitAvailable={gitAvailable}
                 filesPanelOpen={filesPanelOpen}
                 leadingTabs={[]}
-                tabVisibility={null}
+                projectPanels
+                tabVisibility={tabVisibility}
               />
             </div>
           )}
@@ -726,10 +741,7 @@ export function ProjectWorkspace({
             pinnedPanels={pinnedPanels}
             gitAvailable={gitAvailable}
             filesPanelOpen={filesPanelOpen}
-            onSelectPanel={(panelId) => {
-              setRightSidebarActiveId(panelId)
-              setRightSidebarCollapsed(false)
-            }}
+            onSelectPanel={openPanel}
           />
         </div>
       ) : (
