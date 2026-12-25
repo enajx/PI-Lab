@@ -22,7 +22,7 @@ type TelemetryByHost = Map<string, MachineTelemetry>
 function telemetryFrom(
   result: RouterOutputs["science"]["cluster"]["refreshStatus"],
 ): MachineTelemetry {
-  return { gpus: result.gpus, cpuUsage: result.cpuUsage }
+  return { gpus: result.gpus, cpuUsage: result.cpuUsage, slurm: result.slurm }
 }
 
 /** The element type of a cluster-list machine row (live, from the router). */
@@ -82,7 +82,7 @@ export function ScienceCluster() {
   const [findOpen, setFindOpen] = useState(false)
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
-  // Transient GPU / CPU telemetry from the latest probe of each host. Held only
+  // Transient telemetry from the latest probe of each host. Held only
   // in component state (not persisted) since it ages the moment it's read.
   const [telemetry, setTelemetry] = useState<TelemetryByHost>(() => new Map())
   // Persisted custom card order (machine ids) + the live drag-source id.
@@ -242,9 +242,7 @@ export function ScienceCluster() {
             size="sm"
             className="h-8 gap-1.5"
             disabled={machines.length === 0}
-            data-feature-help={t(
-              "Refresh reachability and CPU/GPU telemetry for every visible machine",
-            )}
+            data-feature-help={t("Refresh reachability and telemetry for every visible machine")}
             onClick={() => {
               for (const machine of machines) {
                 if (!machine.hidden) refreshStatus.mutate({ id: machine.id })

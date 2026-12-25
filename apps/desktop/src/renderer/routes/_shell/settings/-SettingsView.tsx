@@ -150,7 +150,9 @@ const SETTINGS_GROUPS = [
         id: "project-template",
         label: "Project template",
         description: "Edit the starter files copied into newly created projects.",
-        render: () => <ProjectTemplateSection />,
+        render: (search: SettingsSearch) => (
+          <ProjectTemplateSection key={search.templateFile} initialFile={search.templateFile} />
+        ),
       },
       {
         id: "tasks",
@@ -392,7 +394,7 @@ export function SettingsView() {
           </div>
         </nav>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-6">{active.render()}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">{active.render(search)}</div>
       </div>
     </div>
   )

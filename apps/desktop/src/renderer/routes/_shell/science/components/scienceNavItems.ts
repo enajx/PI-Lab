@@ -1,5 +1,13 @@
 import type { LinkProps } from "@tanstack/react-router"
-import { ChartArea, FlaskConical, Library, ListTodo, ScrollText, Server } from "lucide-react"
+import {
+  ChartArea,
+  FlaskConical,
+  Library,
+  ListTodo,
+  Microscope,
+  ScrollText,
+  Server,
+} from "lucide-react"
 import type { ComponentType } from "react"
 
 /**
@@ -33,6 +41,14 @@ export const scienceNavItems: ScienceNavItem[] = [
     icon: ListTodo,
     ready: true,
     to: "/science/tasks",
+  },
+  {
+    id: "lab",
+    label: "Lab manager",
+    description: "Chat with a project orchestrator and follow its agents.",
+    icon: Microscope,
+    ready: true,
+    to: "/science/lab",
   },
   {
     id: "latex",

@@ -69,6 +69,7 @@ import {
   useExperimentRunsFile,
   useExperimentRunsSource,
   useFetchExperimentsInstructions,
+  useLabMemory,
   useLocalEcho,
   useNewSessionKind,
   useProjectTabDefaults,
@@ -79,6 +80,8 @@ import {
   useShowEditorSection,
   useShowExperimentsSection,
   useShowFilesPanel,
+  useShowProjectCardTimeline,
+  useShowLabSection,
   useShownNavEntries,
   useShowResearchHeartbeatSection,
   useShowSkillsPanel,
@@ -1037,12 +1040,21 @@ export function AgentsSection() {
       <ChatSettings />
       <SelectField
         testId="settings-default-agent"
-        label="Default agent"
+        label="Default terminal agent"
         description="Used when you open an agent in a project."
         value={defaultAgent}
         options={agents.map((agent) => ({ value: agent.id, label: agent.label }))}
         onChange={setDefaultAgent}
       />
+      {settingsQuery.data && agents.some((agent) => agent.id === defaultAgent) && (
+        <TerminalArgsField
+          key={defaultAgent}
+          args={agentSettings.launchDefaults?.[defaultAgent]?.terminalArgs ?? []}
+          onSave={(terminalArgs) =>
+            updateAgents.mutate({ launchDefaults: { [defaultAgent]: { terminalArgs } } })
+          }
+        />
+      )}
       {agents
         .filter((agent): agent is typeof agent & { id: ApiKeyAgentId } =>
           API_KEY_AGENT_IDS.includes(agent.id as ApiKeyAgentId),
@@ -1170,6 +1182,34 @@ function SecretProtectionField() {
 /** Agents with launch defaults and a Subscription / API key choice in Settings. */
 const API_KEY_AGENT_IDS = ["claude-code", "codex", "gemini", "opencode"] as const
 type ApiKeyAgentId = (typeof API_KEY_AGENT_IDS)[number]
+
+/** Edit one argv entry per line so spaces can be used without quoting. */
+function TerminalArgsField({ args, onSave }: { args: string[]; onSave: (args: string[]) => void }) {
+  const t = useTranslate()
+  const saved = args.join("\n")
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <label className="flex flex-col gap-1 px-4 py-3 text-sm">
+      <span>{t("Default terminal arguments")}</span>
+      <span className="text-muted-foreground text-xs">
+        {t("Enter one argument per line, with no quotes around arguments that contain spaces.")}
+      </span>
+      <textarea
+        data-testid="settings-default-terminal-args"
+        rows={2}
+        className="rounded-md border border-border bg-background px-2 py-1 font-mono text-sm"
+        value={draft ?? saved}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          if (draft === null) return
+          const terminalArgs = draft.split("\n").filter((arg) => arg.trim() !== "")
+          if (terminalArgs.join("\n") !== saved) onSave(terminalArgs)
+          setDraft(null)
+        }}
+      />
+    </label>
+  )
+}
 
 /** Per-provider launch choices; empty values leave the CLI's own defaults intact. */
 function AgentLaunchDefaultsField({
@@ -1899,6 +1939,8 @@ export function ProjectViewSection() {
  */
 export function SectionsSection() {
   const [showCluster, setShowCluster] = useShowClusterSection()
+  const [showLab, setShowLab] = useShowLabSection()
+  const [memory, setMemory] = useLabMemory()
   const [showAnalysis, setShowAnalysis] = useShowAnalysisSection()
   const [showEditor, setShowEditor] = useShowEditorSection()
   const [shownNavEntries, setShownNavEntry] = useShownNavEntries()
@@ -1910,6 +1952,22 @@ export function SectionsSection() {
       title="Sections"
       description="Show or hide the optional app sections in the sidebar."
     >
+      <ToggleField
+        testId="settings-show-lab-section"
+        label="Lab manager"
+        description="Set up an orchestrator for each project. Hiding Lab manager leaves running agents open."
+        checked={showLab}
+        onChange={setShowLab}
+      />
+      {showLab && (
+        <ToggleField
+          testId="settings-lab-memory"
+          label="Include project memory"
+          description="Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device."
+          checked={memory}
+          onChange={setMemory}
+        />
+      )}
       <ToggleField
         testId="settings-show-cluster-section"
         label="Cluster"
@@ -1975,6 +2033,7 @@ const PROJECT_CARD_BUTTON_ROWS: { id: ProjectCardButton; label: string }[] = [
 export function DashboardSection() {
   const t = useTranslate()
   const [shown, setShown, error] = useProjectCardButtons()
+  const [showTimeline, setShowTimeline] = useShowProjectCardTimeline()
   return (
     <SettingsSection
       testId="settings-section-dashboard"
@@ -1990,6 +2049,12 @@ export function DashboardSection() {
           onChange={(next) => setShown(row.id, next)}
         />
       ))}
+      <ToggleField
+        testId="settings-project-card-timeline"
+        label="Show project timeline"
+        checked={showTimeline}
+        onChange={setShowTimeline}
+      />
       {error ? (
         <p role="alert" className="px-4 py-3 text-destructive text-xs">
           {t("Could not save the card buttons:")} {error}

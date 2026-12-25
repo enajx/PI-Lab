@@ -71,6 +71,8 @@ export function ScienceLibrary() {
       ? `folder:${status.folderPath ?? ""}`
       : `zotero:${status?.mode ?? ""}:${status?.libraryType ?? ""}:${status?.libraryId ?? ""}`,
   )
+  const activeTab = viewerTabs.tabs.find((tab) => tab.id === viewerTabs.activeId)
+  const activeItemId = activeTab?.type === "file" ? activeTab.itemId : undefined
   const split = connected && viewerTabs.tabs.length > 0
   const bodyRef = useRef<HTMLDivElement>(null)
   const [bodyWidth, setBodyWidth] = useState(0)
@@ -152,6 +154,7 @@ export function ScienceLibrary() {
                   kind={kind}
                   canWrite={canWrite}
                   rootLabel={rootLabel}
+                  activeItemId={activeItemId}
                   onOpenTab={viewerTabs.open}
                 />
               ) : (
