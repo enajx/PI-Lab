@@ -9,8 +9,18 @@ import {
   useCurrentProject,
   useDefaultAgentId,
   useHeaderShortcuts,
+  useShownNavEntries,
   useTasksProject,
 } from "./preferences"
+
+test("Notes is hidden by default and can be enabled from the sidebar preferences", () => {
+  const { result, unmount } = renderHook(() => useShownNavEntries())
+  expect(result.current[0].has("notes")).toBe(false)
+  act(() => result.current[1]("notes", true))
+  expect(result.current[0].has("notes")).toBe(true)
+  expect(window.localStorage.getItem("pi-lab.sections.showNotes")).toBe("true")
+  unmount()
+})
 
 test("legacy agent preference migrates once and configured changes reach mounted consumers", async () => {
   window.localStorage.setItem("pi-lab.defaultAgentId", "codex")

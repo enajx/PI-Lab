@@ -10,6 +10,7 @@ import {
   statFile,
   type TextSnapshot,
   verifyWrittenText,
+  walkWorkspace,
   writeTextFile,
 } from "@pi-lab/workspace-fs"
 import { TRPCError } from "@trpc/server"
@@ -353,6 +354,28 @@ export const filesRouter = router({
         mtimeMs: entry.mtimeMs,
       }))
   }),
+
+  /** Most recent project figures and reports, excluding hidden and dependency folders. */
+  artefacts: publicProcedure
+    .input(treeInput.pick({ workspaceId: true }))
+    .query(async ({ ctx, input }) => {
+      const workspace = requireWorkspace(ctx.db, input.workspaceId)
+      const base = resolve(workspaceWorkingDir(ctx.db, workspace))
+      const recent: { path: string; mtime: number }[] = []
+      const result = await walkWorkspace(base, { includeHidden: false }, async (entry) => {
+        if (
+          entry.kind === "file" &&
+          /\.(png|jpe?g|gif|svg|webp|pdf|mp4|mov|webm)$/i.test(entry.name)
+        ) {
+          const info = await lstat(entry.path)
+          recent.push({ path: toRelPosix(base, entry.path), mtime: info.mtimeMs })
+          recent.sort((a, b) => b.mtime - a.mtime)
+          if (recent.length > 50) recent.pop()
+        }
+        return "continue" as const
+      })
+      return { paths: recent.map((item) => item.path), partial: result.partial }
+    }),
 
   /**
    * Fuzzy file-name search backing the `⌘F` quick-open palette. Scores every
