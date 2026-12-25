@@ -12,6 +12,7 @@ import {
 import { useTranslate } from "../../../../../../../i18n/language"
 import { useMachineScope } from "../../../../../../../machines/machines"
 import { useCopyPath } from "../../../../../../../machines/useCopyPath"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 
 /**
@@ -42,12 +43,16 @@ export function AnalysisFileMenu({
   const settings = useQuery(trpc.settings.get.queryOptions())
   const editor = settings.data?.editor ?? DEFAULT_EDITOR_SETTINGS
   const confirmDelete = editor.confirmFileDelete ?? DEFAULT_EDITOR_SETTINGS.confirmFileDelete
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ message: string; id: number } | null>(null)
+  const errorSequence = useRef(0)
   const [pendingDelete, setPendingDelete] = useState<TreeEntryRef | null>(null)
   const [renaming, setRenaming] = useState<TreeEntryRef | null>(null)
   const relist = () =>
     void queryClient.invalidateQueries({ queryKey: trpc.science.analysis.listFiles.queryKey() })
-  const report = (cause: { message: string }) => setError(cause.message)
+  const report = ({ message }: { message: string }) => {
+    errorSequence.current += 1
+    setError({ message, id: errorSequence.current })
+  }
   const reveal = useMutation(trpc.files.reveal.mutationOptions({ onError: report }))
   const copyPath = useCopyPath(report)
   const onAnotherMachine = useMachineScope() !== null
@@ -76,7 +81,8 @@ export function AnalysisFileMenu({
   // Every action needs the workspace; until it is known, the menu says so.
   const withWorkspace = (action: (id: string) => void) => {
     setError(null)
-    if (workspaceId === null) setError(t("The project's workspace is still opening; try again."))
+    if (workspaceId === null)
+      report({ message: t("The project's workspace is still opening; try again.") })
     else action(workspaceId)
   }
   const requestDelete = (entry: TreeEntryRef) =>
@@ -114,15 +120,12 @@ export function AnalysisFileMenu({
         }}
       />
       {error ? (
-        <div
+        <WindowNotice
+          key={error.id}
+          message={error.message}
           role="alert"
-          className="fixed right-4 bottom-4 z-50 flex max-w-sm items-start gap-2 rounded-md border border-destructive/40 bg-card px-3 py-2 text-destructive text-xs shadow-lg"
-        >
-          <span className="cursor-text select-text">{error}</span>
-          <button type="button" onClick={() => setError(null)} className="hover:text-foreground">
-            {t("Dismiss")}
-          </button>
-        </div>
+          testId="analysis-file-action-error"
+        />
       ) : null}
       {pendingDelete ? (
         <DeleteConfirmDialog
