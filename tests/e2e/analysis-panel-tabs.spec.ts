@@ -70,13 +70,21 @@ test("Analysis right panel shows Sessions, Files and Diary, and the pin menu sho
   const menu = panel.getByTestId("pin-menu")
   await expect(menu).toBeVisible()
   const rows = menu.getByRole("menuitemcheckbox")
-  await expect(rows).toHaveText(["Sessions", "Files", "Research", "TODOs", "Research journal"])
+  await expect(rows).toHaveText([
+    "Sessions",
+    "Files",
+    "Research",
+    "TODOs",
+    "Research journal",
+    "Code diffs",
+  ])
   for (const [id, checked] of [
     ["sessions", "true"],
     ["files", "true"],
     ["research", "false"],
     ["todos", "false"],
     ["diary", "true"],
+    ["changes", "false"],
   ]) {
     await expect(menu.getByTestId(`pin-menu-tab-${id}`)).toHaveAttribute("aria-checked", checked)
   }

@@ -347,6 +347,7 @@ describe("ScienceSessionPanel", () => {
       ["research", "false"],
       ["todos", "false"],
       ["diary", "true"],
+      ["changes", "false"],
     ])
     // The file search is focused when the menu opens.
     expect(within(menu).getByTestId("pin-menu-search")).toBeTruthy()

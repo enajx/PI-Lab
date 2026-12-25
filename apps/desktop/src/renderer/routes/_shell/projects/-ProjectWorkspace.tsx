@@ -28,6 +28,7 @@ import {
   useNonGitNoticeDismissed,
   useProjectTabDefaults,
   useRightSidebarWidth,
+  useShowCodeChanges,
   useShowFilesPanel,
   useSidebarCollapsed,
 } from "../../../preferences/preferences"
@@ -163,10 +164,12 @@ export function ProjectWorkspace({
   // A saved selection wins when it is still visible. Temporary changes last until
   // the project closes. Pins are already stored per project.
   const [defaults] = useProjectTabDefaults()
+  const [showCodeChanges] = useShowCodeChanges()
   const [overrides, setOverrides] = useState<Record<string, boolean>>({})
   const tabVisibility = {
     shown: (id: string) =>
-      overrides[id] ?? (!(id in PROJECT_PANEL_LABELS) || defaults.includes(id)),
+      overrides[id] ??
+      (id === "changes" ? showCodeChanges : !(id in PROJECT_PANEL_LABELS) || defaults.includes(id)),
     setShown: (id: string, shown: boolean) =>
       setOverrides((previous) => ({ ...previous, [id]: shown })),
   }
