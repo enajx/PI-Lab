@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, test, vi } from "vitest"
 import { setInterfaceLanguage } from "../../../../../i18n/language"
+import { WindowNoticeArea } from "../../../../../notifications/WindowNotice"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fakeTrpcClient"
 import { AutomationsView } from "./AutomationsView"
@@ -21,7 +22,9 @@ function renderView(handlers: FakeHandlers, activation?: { workflowId: string; r
   })
   return render(
     <AppProviders client={client} queryClient={queryClient}>
-      <AutomationsView activation={activation} />
+      <WindowNoticeArea>
+        <AutomationsView activation={activation} />
+      </WindowNoticeArea>
     </AppProviders>,
   )
 }
@@ -106,6 +109,56 @@ describe("AutomationsView", () => {
     await waitFor(() => {
       expect(setEnabled).toHaveBeenCalledWith({ id: "a1", enabled: false })
     })
+  })
+
+  test("failed routine reads show a notice and retry instead of empty results", async () => {
+    const list = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Cannot list routines"))
+      .mockResolvedValue([automation()])
+    renderView({
+      ...baseHandlers,
+      "automations.list": list,
+      "automations.triggerState": () => [],
+      "automations.listRuns": (input) => {
+        if ((input as { limit: number }).limit === 20) throw new Error("Cannot list runs")
+        return []
+      },
+    })
+    await screen.findByText("Cannot list routines")
+    expect(screen.queryByTestId("automations-empty")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    fireEvent.click(await screen.findByTestId("toggle-runs"))
+    await screen.findByText("Cannot list runs")
+    expect(screen.queryByTestId("runs-empty")).toBeNull()
+  })
+
+  test("reports each failed routine action in a window notice, including retries", async () => {
+    renderView({
+      ...baseHandlers,
+      "automations.list": () => [automation()],
+      "automations.triggerState": () => [],
+      "automations.setEnabled": () => {
+        throw new Error("Could not pause")
+      },
+      "automations.runNow": () => {
+        throw new Error("Could not run")
+      },
+    })
+    const toggle = await screen.findByTestId("enabled-checkbox")
+    const run = screen.getByTestId("run-now")
+    for (const [button, reason] of [
+      [toggle, "Could not pause"],
+      [run, "Could not run"],
+      [run, "Could not run"],
+    ] as const) {
+      fireEvent.click(button)
+      const alert = await screen.findByRole("alert")
+      expect(alert.textContent).toContain(reason)
+      expect(screen.getByTestId("automations-view").contains(alert)).toBe(false)
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+      expect(screen.queryByRole("alert")).toBeNull()
+    }
   })
 
   test("run-now fires the runNow mutation", async () => {

@@ -14,9 +14,11 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { targetClient } from "../../../../../components/AgentStart"
 import { HeaderShortcuts } from "../../../../../components/HeaderShortcuts/HeaderShortcuts"
 import { ProjectMarkdownChoice } from "../../../../../components/ProjectMarkdownChoice"
-import { useTranslate } from "../../../../../i18n/language"
+import { translateKnownError } from "../../../../../i18n/errors"
+import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { useMachineScope } from "../../../../../machines/machines"
 import { projectRoute } from "../../../../../machines/projectRoute"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   readDefaultAgentId,
   useSciencePanelWidth,
@@ -63,6 +65,7 @@ import {
 } from "./TasksWorkspace"
 import { type BuildPlace, type TaskPatch, TodoPopup, TodoView } from "./TodoView"
 import { taskPrompt } from "./taskMeta"
+import { useTaskFailure } from "./useTaskFailure"
 import { type RunningAgent, updateAutoLinks } from "./workedOn"
 
 /** Id of the open task's tab in the Tasks right panel. */
@@ -161,6 +164,7 @@ export function ScienceTasks({
   initialTaskId?: string
 }) {
   const t = useTranslate()
+  const [language] = useInterfaceLanguage()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -278,7 +282,8 @@ export function ScienceTasks({
   const syncIssues = useMutation(trpc.science.tasks.syncIssues.mutationOptions(mutationOptions))
   const { mutate: startIssueSync } = syncIssues
   useEffect(() => startIssueSync(undefined), [startIssueSync])
-  const [importError, setImportError] = useState<string | null>(null)
+  // A write can assign a task id and remount its view before the action finishes.
+  const { report, notice } = useTaskFailure("tasks-action-error")
   const row = useSciencePanelRow(
     useSciencePanel("tasks", SUMMARY_TAB_ID),
     useSciencePanelWidth(),
@@ -290,7 +295,6 @@ export function ScienceTasks({
     },
   )
   const panel = row.panel
-  const [shortcutError, setShortcutError] = useState<string | null>(null)
 
   const viewMode: TaskViewMode = forcePanel ? "panel" : savedViewMode
   const tasks = (listing.data?.tasks ?? []) as TaskRecord[]
@@ -311,7 +315,7 @@ export function ScienceTasks({
       setPendingLaunch(selectedSource.projectId, { kind: "new-session" })
       void navigate(projectRoute(machineId, selectedSource.projectId))
     } else {
-      setShortcutError(t("Pick a project to open a session"))
+      report(t("Pick a project to open a session"))
     }
     return true
   })
@@ -362,41 +366,6 @@ export function ScienceTasks({
     linkTask.isPending ||
     startSession.isPending ||
     startingElsewhere
-  const error = useMemo(
-    () =>
-      listing.error?.message ??
-      createTask.error?.message ??
-      updateTask.error?.message ??
-      deleteTask.error?.message ??
-      updateEditor.error?.message ??
-      moveTask.error?.message ??
-      attachFile.error?.message ??
-      addResource.error?.message ??
-      addSubTask.error?.message ??
-      linkTask.error?.message ??
-      startSession.error?.message ??
-      syncIssues.error?.message ??
-      importError ??
-      shortcutError ??
-      null,
-    [
-      listing.error,
-      createTask.error,
-      updateTask.error,
-      deleteTask.error,
-      updateEditor.error,
-      moveTask.error,
-      attachFile.error,
-      addResource.error,
-      addSubTask.error,
-      linkTask.error,
-      startSession.error,
-      syncIssues.error,
-      importError,
-      shortcutError,
-    ],
-  )
-
   const sourceFor = (projectId: string, relPath: string) =>
     sources.find(
       (source) => source.projectId === projectId && (source.relPath ?? "TODO.md") === relPath,
@@ -806,7 +775,7 @@ export function ScienceTasks({
           (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
         )
       if (status !== "sent" && status !== "duplicate") {
-        setShortcutError(
+        report(
           t(
             "The task was sent back, but the note was not sent to the agent ({status}). Type it in the session.",
           ).replace("{status}", status),
@@ -846,9 +815,7 @@ export function ScienceTasks({
       }),
     )
       .then(refresh)
-      .catch((cause: unknown) =>
-        setShortcutError(cause instanceof Error ? cause.message : String(cause)),
-      )
+      .catch(report)
 
   /**
    * Autonomous (Agent menu): the server checks the item's spec, then starts the
@@ -921,9 +888,7 @@ export function ScienceTasks({
         next.delete(key)
         return next
       })
-      void autonomous(ready, waiting.agentId, waiting.choice).catch((cause: unknown) =>
-        setShortcutError(cause instanceof Error ? cause.message : String(cause)),
-      )
+      void autonomous(ready, waiting.agentId, waiting.choice).catch(report)
     }
   })
 
@@ -1026,7 +991,7 @@ export function ScienceTasks({
       userName={userName}
       priorityFormat={priorityFormat}
       busy={busy}
-      error={error}
+      report={report}
       mode={viewMode}
       onSwitchMode={switchViewMode}
       onClose={closeTodo}
@@ -1113,7 +1078,7 @@ export function ScienceTasks({
                 ),
               },
             ]}
-            onError={setShortcutError}
+            onError={report}
             onSkillSessionStarted={(session) => {
               if (!selectedSource) return
               setPendingTaskSession(selectedSource.projectId, {
@@ -1130,11 +1095,27 @@ export function ScienceTasks({
             visible={settings.data?.editor.showTasksWindowButton ?? false}
             projectId={selectedProjectId || null}
             machineId={machineId}
-            onError={setShortcutError}
+            onError={report}
           />
         </>
       }
     >
+      {notice}
+      {syncIssues.error && (
+        <WindowNotice
+          role="alert"
+          testId="tasks-sync-error"
+          message={translateKnownError(language, syncIssues.error.message)}
+        />
+      )}
+      {updateEditor.error && (
+        <WindowNotice
+          key={updateEditor.submittedAt}
+          role="alert"
+          testId="tasks-settings-error"
+          message={translateKnownError(language, updateEditor.error.message)}
+        />
+      )}
       {/* The board and the right panel are separate rounded cards, 12px apart. */}
       <div ref={row.rowRef} className="flex min-h-0 flex-1 gap-3 overflow-hidden">
         <div
@@ -1184,7 +1165,7 @@ export function ScienceTasks({
                 agents={agents.data ?? []}
                 defaultAgentId={readDefaultAgentId()}
                 busy={busy}
-                error={error}
+                error={listing.error?.message}
                 priorityFormat={priorityFormat}
                 onCreate={create}
                 onUpdate={update}
@@ -1212,7 +1193,7 @@ export function ScienceTasks({
                     <ImportIssuesButton
                       key={selectedSource.projectId}
                       projectId={selectedSource.projectId}
-                      onError={setImportError}
+                      onError={report}
                     />
                   ) : null
                 }
@@ -1299,7 +1280,7 @@ export function ScienceTasks({
           session={sessionOfTask(taskSessions, reviewedTask)}
           parts={settings.data?.editor.reviewParts ?? DEFAULT_EDITOR_SETTINGS.reviewParts}
           busy={busy}
-          error={updateTask.error?.message ?? null}
+          report={report}
           onApprove={() => approve(reviewedTask)}
           onSendBack={(note, toAgent) =>
             sendBack(reviewedTask, sessionOfTask(taskSessions, reviewedTask), note, toAgent)
@@ -1320,9 +1301,7 @@ export function ScienceTasks({
           onConfirm={(remember) => {
             setPendingDelete(null)
             if (remember) updateEditor.mutate({ confirmSubtaskDelete: false })
-            void removeAndClose(pendingDelete).catch((cause: unknown) =>
-              console.warn("Task delete failed:", cause),
-            )
+            void removeAndClose(pendingDelete).catch(report)
           }}
         />
       ) : null}
@@ -1337,12 +1316,10 @@ function IssueSyncErrors({ tasks }: { tasks: TaskRecord[] }) {
   const first = failed[0]
   if (!first) return null
   return (
-    <div
-      data-testid="tasks-issue-sync-error"
-      className="border-destructive/30 border-b bg-destructive/10 px-4 py-2 text-destructive text-xs"
-    >
-      {t("{count} linked GitHub issues could not sync").replace("{count}", String(failed.length))}:
-      #{first.issue} {first.issueSync?.error}
-    </div>
+    <WindowNotice
+      role="alert"
+      testId="tasks-issue-sync-error"
+      message={`${t("{count} linked GitHub issues could not sync").replace("{count}", String(failed.length))}: #${first.issue} ${first.issueSync?.error}`}
+    />
   )
 }

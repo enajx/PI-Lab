@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { checkIntervalSchema } from "../../../../../../../../shared/triggers"
 import { useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 
 /** Edit the polling interval from the routine row. */
@@ -74,9 +75,12 @@ export function CheckInterval({ id, minutes }: { id: string; minutes: number }) 
         {t("Cancel")}
       </Button>
       {save.error && (
-        <span role="alert" className="text-destructive">
-          {save.error.message}
-        </span>
+        <WindowNotice
+          role="alert"
+          key={save.submittedAt}
+          testId="automation-interval-error"
+          message={save.error.message}
+        />
       )}
     </form>
   )
