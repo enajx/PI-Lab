@@ -596,7 +596,7 @@ export const PROJECT_PANEL_LABELS: Record<string, string> = {
   todos: "TODOs",
   artefacts: "Artefacts",
   research: "Research",
-  diary: "Diary",
+  diary: "Research journal",
 }
 const DEFAULT_PROJECT_TABS = ["summary", "files", "todos", "artefacts"]
 /** Tabs visible on project open, independent of each project's pinned files. */
