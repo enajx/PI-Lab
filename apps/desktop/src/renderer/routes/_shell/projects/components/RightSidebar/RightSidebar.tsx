@@ -1,16 +1,16 @@
 import { cn } from "@pi-lab/ui"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Check, PanelRightClose, Pin, Settings2, X } from "lucide-react"
+import { Check, PanelRightClose, Pin, X } from "lucide-react"
 import {
   type DragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   useEffect,
-  useId,
   useRef,
   useState,
 } from "react"
+import { ThreadsPanel } from "../../../../../Chat/ThreadsPanel"
 import { ResearchDiaryPanel } from "../../../../../components/ResearchDiary/ResearchDiaryPanel"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import type { FileTreeEditorTabs } from "../../../../../Editor/components/FileTree"
@@ -21,11 +21,13 @@ import {
   useShowSkillsPanel,
 } from "../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../trpc/react"
+import { ArtefactsPanel } from "./components/ArtefactsPanel"
 import { ChangesPanel } from "./components/ChangesPanel"
 import { DocPanel } from "./components/DocPanel"
 import { FilesPanel } from "./components/FilesPanel"
 import { PinMenu } from "./components/PinMenu"
-import { ResearchPanel } from "./components/ResearchPanel"
+import { ProjectSummaryPanel } from "./components/ProjectSummaryPanel"
+import { ResearchPanel, useMainDocument } from "./components/ResearchPanel"
 import { SkillsPanel } from "./components/SkillsPanel"
 import { TodosPanel } from "./components/TodosPanel"
 
@@ -34,7 +36,7 @@ interface PanelRenderContext {
   workspaceId: string
   onOpenFile: (relPath: string) => void
   activeRelPath: string | null
-  /** Pin a `.md` file as a right-sidebar panel (from the Files tree's right-click menu). */
+  /** Pin a file as a right-sidebar panel (from the Files tree's right-click menu). */
   onPinFile: (relPath: string) => void
   onSetMainFile: (relPath: string) => void
   /** Open a data file in the Analysis view (from the Files tree's right-click menu). */
@@ -43,7 +45,7 @@ interface PanelRenderContext {
   editorTabs?: FileTreeEditorTabs
 }
 
-/** Tab-id prefix marking a user-pinned Markdown panel (the rest is its relPath). */
+/** Tab-id prefix marking a user-pinned file panel (the rest is its relPath). */
 const PINNED_PREFIX = "pinned:"
 
 /** The relPath of a pinned tab, or `null` for a built-in tab. */
@@ -66,50 +68,60 @@ interface PanelTab {
   render: (context: PanelRenderContext) => ReactNode
 }
 
-/**
- * The right-sidebar tab set for the project view. **Research / TODOs / Files / Diary** are
- * the default panels (shown Files first by default, see {@link orderTabs}); **Code changes** (the git working-tree diff) is hidden by
- * default and toggled on via the gear (persisted in `projectView.showCodeChanges`,
- * also editable in Settings → Project view). The old Status panel was dropped — its
- * content (status header + branch) already lives in Research and the agent tab's
- * kind badge. When the project's left Files column is open (per-project state owned
- * by the project route), Files lives on the left instead, so it's excluded from
- * this tab set.
- *
- * Markdown doc panels (Research, TODOs) read plain files via `files.read`; Files
- * is the workspace tree (opening a file into the central panel); Code changes
- * reads git state via `workspaces.changes`. Each panel owns its own data fetch,
- * so switching tabs is just a render swap.
- */
+/** Project panels available to views that opt in. */
+const PROJECT_TABS: readonly PanelTab[] = [
+  {
+    id: "threads",
+    label: "Threads",
+    description: "View subagents and chat with project agents.",
+    render: ({ projectId }) => (
+      <ThreadsPanel key={projectId} projectId={projectId} sessionId={null} />
+    ),
+  },
+  {
+    id: "summary",
+    label: "Summary",
+    description: "Read the project summary and current status.",
+    render: ({ projectId, workspaceId }) => (
+      <ProjectSummaryPanel projectId={projectId} workspaceId={workspaceId} />
+    ),
+  },
+  {
+    id: "artefacts",
+    label: "Artefacts",
+    description: "Open recent figures and reports.",
+    render: ({ workspaceId, onOpenFile }) => (
+      <ArtefactsPanel workspaceId={workspaceId} onOpenFile={onOpenFile} />
+    ),
+  },
+]
 const BASE_TABS: readonly PanelTab[] = [
   {
     id: "research",
     label: "Research",
     description:
       "Read the project's selected main Markdown file, where durable context and findings are kept.",
-    render: ({ projectId, workspaceId }) => (
-      <ResearchPanel projectId={projectId} workspaceId={workspaceId} />
-    ),
+    render: ({ workspaceId }) => <ResearchPanel workspaceId={workspaceId} />,
   },
   {
     id: "todos",
     label: "TODOs",
     description: "View the project's selected task Markdown file.",
-    render: ({ projectId, workspaceId }) => (
-      <TodosPanel projectId={projectId} workspaceId={workspaceId} />
+    render: ({ projectId, workspaceId, onOpenFile }) => (
+      <TodosPanel projectId={projectId} workspaceId={workspaceId} onOpenFile={onOpenFile} />
     ),
   },
   {
     id: DIARY_TAB_ID,
-    label: "Diary",
-    description: "Read and edit the project's research diary.",
+    label: "Research journal",
+    description: "Read and edit the project's research journal.",
     render: ({ projectId }) => (
       <ResearchDiaryPanel key={projectId} projectId={projectId} headerActions={null} />
     ),
   },
 ]
 
-/** Id of the right-sidebar Files tab, the tab a project view opens on. */
+/** Id of the right-sidebar Files tab, used by the file tree. */
 export const FILES_TAB_ID = "files"
 
 const FILES_TAB: PanelTab = {
@@ -137,13 +149,13 @@ const FILES_TAB: PanelTab = {
   ),
 }
 
-/** Build a right-sidebar tab that renders one pinned `.md` file through the shared DocPanel. */
+/** Build a right-sidebar tab that renders one pinned file through the shared DocPanel. */
 function pinnedTab(relPath: string): PanelTab {
   const name = basename(relPath)
   return {
     id: `${PINNED_PREFIX}${relPath}`,
     label: name,
-    description: `Pinned Markdown panel showing ${relPath}.`,
+    description: `Pinned file panel showing ${relPath}.`,
     render: ({ workspaceId }) => <PinnedDocPanel workspaceId={workspaceId} relPath={relPath} />,
   }
 }
@@ -155,6 +167,7 @@ function PinnedDocPanel({ workspaceId, relPath }: { workspaceId: string; relPath
       workspaceId={workspaceId}
       relPath={relPath}
       testId={`panel-pinned:${relPath}`}
+      plainText={!/\.(?:md|markdown|mdx)$/i.test(relPath)}
       emptyTitle={`${basename(relPath)} ${t("is empty")}`}
       emptyHint={
         <>
@@ -232,6 +245,8 @@ function movedTabOrder(
  * opt-in; pinned panels come last unless the saved order places them.
  */
 function buildPanelTabs(options: {
+  projectPanels: boolean
+  hasMainDocument: boolean
   showFilesPanel: boolean
   showSkills: boolean
   showCodeChanges: boolean
@@ -241,7 +256,8 @@ function buildPanelTabs(options: {
 }): PanelTab[] {
   return orderTabs(
     [
-      ...BASE_TABS,
+      ...(options.projectPanels ? PROJECT_TABS : []),
+      ...BASE_TABS.filter((tab) => tab.id !== "research" || options.hasMainDocument),
       ...(options.showFilesPanel ? [] : [FILES_TAB]),
       ...(options.showSkills ? [SKILLS_TAB] : []),
       ...(options.showCodeChanges && options.gitAvailable ? [CODE_CHANGES_TAB] : []),
@@ -289,6 +305,7 @@ export interface RightSidebarPanel {
  * always targets a tab that actually exists.
  */
 export function useRightSidebarPanels(
+  workspaceId: string,
   pinnedPanels: string[],
   gitAvailable: boolean | undefined,
   filesPanelOpen: boolean,
@@ -298,6 +315,8 @@ export function useRightSidebarPanels(
   const [showSkills] = useShowSkillsPanel()
   const [order] = useRightSidebarTabOrder()
   return buildPanelTabs({
+    projectPanels: true,
+    hasMainDocument: Boolean(useMainDocument(workspaceId).data),
     showFilesPanel: filesPanelOpen,
     showSkills,
     showCodeChanges,
@@ -309,7 +328,7 @@ export function useRightSidebarPanels(
 
 /**
  * Stacked, bounded-flex sidebar: a tab strip on top (plus a collapse button and a
- * gear opening a view-options menu; tabs reorder by native drag-and-drop or
+ * pin menu with view options; tabs reorder by native drag-and-drop or
  * Alt+Left/Right on a focused tab, saved as one global order), the active panel below in a `min-h-0 flex-1`
  * region so each panel's own `overflow-y-auto` body scrolls without a nested Radix ScrollArea. The collapse button calls `onCollapse` (no button when it is null); the project route
  * owns the collapse state (session state, defaulting to EXPANDED on each project open —
@@ -333,7 +352,9 @@ export function RightSidebar({
   filesPanelOpen,
   leadingTabs,
   tabVisibility,
+  projectPanels,
 }: {
+  projectPanels?: boolean
   projectId: string
   workspaceId: string
   onOpenFile: (relPath: string) => void
@@ -347,9 +368,9 @@ export function RightSidebar({
   /** The collapse button's action, or null for no collapse button (a view whose panel
    * has its collapse button elsewhere). */
   onCollapse: (() => void) | null
-  /** Working-dir-relative `.md` paths pinned as persistent panels (owned by the route). */
+  /** Working-dir-relative file paths pinned as persistent panels (owned by the route). */
   pinnedPanels?: string[]
-  /** Pin a `.md` file as a panel. */
+  /** Pin a file as a panel. */
   onPinFile?: (relPath: string) => void
   /** Remove a pinned panel. */
   onUnpinFile?: (relPath: string) => void
@@ -363,7 +384,7 @@ export function RightSidebar({
   filesPanelOpen: boolean
   /** Tabs shown first, whose content stays mounted; the project view has none. */
   leadingTabs: RightSidebarLeadingTab[]
-  /** The view's choice of shown tabs, or null to show every tab (the project view). */
+  /** The view's choice of shown tabs, or null to show every tab. */
   tabVisibility: RightSidebarTabVisibility | null
 }) {
   const t = useTranslate()
@@ -375,6 +396,7 @@ export function RightSidebar({
       onSuccess: () => {
         void queryClient.invalidateQueries({ queryKey: trpc.projects.get.queryKey() })
         void queryClient.invalidateQueries({ queryKey: trpc.projects.list.queryKey() })
+        void queryClient.invalidateQueries({ queryKey: trpc.projects.getMainDocument.queryKey() })
       },
     }),
   )
@@ -382,8 +404,11 @@ export function RightSidebar({
   const [showSkills, setShowSkills] = useShowSkillsPanel()
   const [tabOrder, setTabOrder] = useRightSidebarTabOrder()
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
+  const mainDocument = useMainDocument(workspaceId)
   const gitEnabled = gitAvailable !== false
   const tabs = buildPanelTabs({
+    projectPanels: projectPanels === true,
+    hasMainDocument: Boolean(mainDocument.data),
     showFilesPanel: filesPanelOpen,
     showSkills,
     showCodeChanges,
@@ -391,7 +416,14 @@ export function RightSidebar({
     pinnedPanels,
     order: tabOrder,
   })
-  const isShown = (id: string) => tabVisibility === null || tabVisibility.shown(id)
+  // Moving Files to the left can remove the last visible Project tab.
+  const fallback =
+    projectPanels &&
+    tabVisibility &&
+    !tabs.some((tab) => tabVisibility.shown(tab.id)) &&
+    !leadingTabs.some((tab) => tabVisibility.shown(tab.id))
+  const isShown = (id: string) =>
+    tabVisibility === null || tabVisibility.shown(id) || Boolean(fallback && id === "summary")
   const shownTabs = tabs.filter((tab) => isShown(tab.id))
   // A closable leading tab is always shown; the others follow the view's choice.
   const leadingShown = (tab: RightSidebarLeadingTab) => tab.onClose !== null || isShown(tab.id)
@@ -462,16 +494,14 @@ export function RightSidebar({
   // `initialActiveId`. `onActiveIdChange` still fires in both modes for persistence.
   const controlled = controlledActiveId !== undefined
   const [uncontrolledActiveId, setUncontrolledActiveId] = useState<string>(
-    initialActiveId ?? FILES_TAB_ID,
+    initialActiveId ?? (projectPanels ? "summary" : FILES_TAB_ID),
   )
   const activeId = controlled ? (controlledActiveId ?? "") : uncontrolledActiveId
   const selectTab = (id: string) => {
     if (!controlled) setUncontrolledActiveId(id)
     onActiveIdChange?.(id)
   }
-  // The selected tab can vanish (Files toggled to the left, Code changes hidden, a
-  // pinned panel unpinned) or be unset in controlled mode, so fall back to Files, or to
-  // the first tab when Files is in the left column, whenever the stored id no longer resolves.
+  // If the selected tab disappears, prefer Summary in Projects and Files elsewhere.
   // While a leading tab is selected no built-in tab is.
   // The first leading tab is also selected when only leading tabs are shown.
   const activeLeading =
@@ -481,7 +511,7 @@ export function RightSidebar({
   const active = activeLeading
     ? null
     : (shownTabs.find((tab) => tab.id === activeId) ??
-      shownTabs.find((tab) => tab.id === FILES_TAB_ID) ??
+      shownTabs.find((tab) => tab.id === (projectPanels ? "summary" : FILES_TAB_ID)) ??
       shownTabs[0])
 
   // Pinning is a no-op unless the route wired a handler; guard so the pin menu and
@@ -492,7 +522,7 @@ export function RightSidebar({
     tabVisibility?.setShown(`${PINNED_PREFIX}${relPath}`, true)
   }
 
-  // The pin menu lists every tab. Hiding the selected tab selects the first other
+  // The pin menu lists every available tab. Hiding the selected tab selects the first other
   // shown tab; the last shown tab cannot be hidden.
   const menuLeading = leadingTabs.filter((tab) => tab.onClose === null)
   const menuTabIds = [...menuLeading.map((tab) => tab.id), ...tabs.map((tab) => tab.id)]
@@ -508,6 +538,21 @@ export function RightSidebar({
     tabVisibility.setShown(id, false)
     const next = shownIds.find((shownId) => shownId !== id)
     if (id === selectedId && next !== undefined) selectTab(next)
+  }
+  const removePin = (relPath: string) => {
+    const id = `${PINNED_PREFIX}${relPath}`
+    if (id === selectedId) {
+      const next = shownIds.find((shownId) => shownId !== id)
+      if (next !== undefined) selectTab(next)
+      else if (tabVisibility !== null) {
+        const fallback = menuTabIds.find((tabId) => pinnedRelPath(tabId) === null)
+        if (fallback !== undefined) {
+          tabVisibility.setShown(fallback, true)
+          selectTab(fallback)
+        }
+      }
+    }
+    onUnpinFile?.(relPath)
   }
   const menuTabs =
     tabVisibility === null
@@ -535,7 +580,7 @@ export function RightSidebar({
         <div
           role="tablist"
           aria-label={t("Project panels")}
-          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
         >
           {shownLeading.map((tab) => {
             const selected = tab.id === activeLeading?.id
@@ -597,7 +642,7 @@ export function RightSidebar({
                 data-active={selected}
                 data-feature-label={pinnedRelPath(tab.id) ? tab.label : t(tab.label)}
                 data-feature-help={
-                  relPath ? `${t("Pinned Markdown panel showing ")}${relPath}.` : t(tab.description)
+                  relPath ? `${t("Pinned file panel showing ")}${relPath}.` : t(tab.description)
                 }
                 title={relPath ?? undefined}
                 onClick={() => selectTab(tab.id)}
@@ -615,14 +660,39 @@ export function RightSidebar({
                 {relPath ? tab.label : t(tab.label)}
               </button>
             )
-            if (relPath === null) return tabButton
+            if (relPath === null) {
+              if (!projectPanels) return tabButton
+              return (
+                <span
+                  key={tab.id}
+                  className={cn("flex shrink-0 items-center rounded-md", selected && "bg-selected")}
+                >
+                  {tabButton}
+                  <button
+                    type="button"
+                    data-testid={`panel-tab-close-${tab.id}`}
+                    aria-label={`${t("Close ")}${t(tab.label)}`}
+                    title={t("Close tab")}
+                    disabled={shownIds.length <= 1}
+                    onClick={() => toggleTab(tab.id)}
+                    className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground/70 hover:bg-accent hover:text-foreground disabled:opacity-30"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                </span>
+              )
+            }
             // Pinned tabs carry an inline unpin affordance (built-in tabs can't be removed);
             // the wrapper is the drag unit so the unpin button moves with its tab.
             return (
               <span
                 key={tab.id}
                 {...dragProps(tab.id)}
-                className={cn("flex min-w-0 flex-1 items-center rounded-md", dropClass(tab.id))}
+                className={cn(
+                  "flex min-w-0 flex-1 items-center rounded-md",
+                  projectPanels && "min-w-24",
+                  dropClass(tab.id),
+                )}
               >
                 {tabButton}
                 <button
@@ -630,8 +700,8 @@ export function RightSidebar({
                   data-testid={`right-sidebar-unpin:${relPath}`}
                   aria-label={`${t("Unpin ")}${tab.label}`}
                   title={t("Unpin panel")}
-                  data-feature-help={t("Remove this pinned Markdown panel from the sidebar")}
-                  onClick={() => onUnpinFile?.(relPath)}
+                  data-feature-help={t("Remove this pinned file from the sidebar")}
+                  onClick={() => removePin(relPath)}
                   className="-ml-1 flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                 >
                   <X className="size-3" aria-hidden />
@@ -646,13 +716,8 @@ export function RightSidebar({
           data-testid="right-sidebar-pin"
           aria-haspopup="menu"
           aria-expanded={pinPickerOpen}
-          aria-label={tabVisibility ? t("Tabs and pinned files") : t("Pin a Markdown panel")}
-          title={tabVisibility ? t("Tabs and pinned files") : t("Pin a Markdown panel")}
-          data-feature-help={
-            tabVisibility
-              ? t("Choose which tabs this panel shows, or pin a Markdown file as a tab")
-              : t("Pin a Markdown file as a persistent panel in this project's sidebar")
-          }
+          aria-label={t("Tabs and pinned files")}
+          title={t("Tabs and pinned files")}
           onClick={() => setPinPickerOpen((value) => !value)}
           className={cn(
             "flex size-6 shrink-0 items-center justify-center rounded transition-colors hover:bg-accent hover:text-foreground",
@@ -661,15 +726,7 @@ export function RightSidebar({
         >
           <Pin className="size-3.5" aria-hidden />
         </button>
-        {settingsMenu ?? (
-          <ViewOptionsMenu
-            showCodeChanges={showCodeChanges}
-            showSkills={showSkills}
-            gitAvailable={gitEnabled}
-            onToggleCodeChanges={() => setShowCodeChanges(!showCodeChanges)}
-            onToggleSkills={() => setShowSkills(!showSkills)}
-          />
-        )}
+        {settingsMenu}
         {onCollapse ? (
           <button
             type="button"
@@ -720,6 +777,19 @@ export function RightSidebar({
           <PinMenu
             workspaceId={workspaceId}
             tabs={menuTabs}
+            pinnedFiles={pinnedPanels}
+            onUnpinFile={removePin}
+            options={
+              settingsMenu === undefined ? (
+                <ViewOptions
+                  showCodeChanges={showCodeChanges}
+                  showSkills={showSkills}
+                  gitAvailable={gitEnabled}
+                  onToggleCodeChanges={() => setShowCodeChanges(!showCodeChanges)}
+                  onToggleSkills={() => setShowSkills(!showSkills)}
+                />
+              ) : null
+            }
             onToggleTab={toggleTab}
             onPinFile={(relPath) => {
               pinFile(relPath)
@@ -732,13 +802,8 @@ export function RightSidebar({
   )
 }
 
-/**
- * Gear-button popover listing the sidebar's toggleable view options (mirrors the
- * editor's settings menu: `aria-haspopup="menu"` trigger + an absolutely
- * positioned `role="menu"` that closes on outside mousedown or Escape). Today it
- * holds a single item — the Code changes panel — but it's shaped to grow.
- */
-function ViewOptionsMenu({
+/** Optional sidebar panels controlled by global preferences. */
+function ViewOptions({
   showCodeChanges,
   showSkills,
   gitAvailable,
@@ -752,62 +817,33 @@ function ViewOptionsMenu({
   onToggleSkills: () => void
 }) {
   const t = useTranslate()
-  const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement | null>(null)
-  const labelId = useId()
-
-  usePopupDismiss(open, [rootRef], () => setOpen(false))
-
   return (
-    <div ref={rootRef} className="relative">
-      <button
-        type="button"
-        data-testid="right-sidebar-settings"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={t("View options")}
-        title={t("View options")}
-        data-feature-help={t("Choose which optional panels appear in the project sidebar")}
-        onClick={() => setOpen((value) => !value)}
-        className={cn(
-          "flex size-6 shrink-0 items-center justify-center rounded transition-colors hover:bg-accent hover:text-foreground",
-          open ? "text-foreground" : "text-muted-foreground",
-        )}
-      >
-        <Settings2 className="size-3.5" aria-hidden />
-      </button>
-
-      {open ? (
-        <div
-          data-testid="right-sidebar-settings-menu"
-          role="menu"
-          aria-labelledby={labelId}
-          className="absolute top-8 end-0 z-50 w-56 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
-        >
-          <p id={labelId} className="px-2 py-1 font-medium text-muted-foreground text-xs">
-            {t("View options")}
-          </p>
-          <ToggleRow
-            testId="right-sidebar-toggle-skills"
-            label="Skills"
-            description="Show project-local and global skills"
-            checked={showSkills}
-            onToggle={onToggleSkills}
-          />
-          <ToggleRow
-            testId="right-sidebar-toggle-changes"
-            label="Code changes"
-            description={
-              gitAvailable
-                ? "Show the git working-tree diff panel"
-                : "Initialize Git to review Code changes."
-            }
-            checked={showCodeChanges}
-            disabled={!gitAvailable}
-            onToggle={onToggleCodeChanges}
-          />
-        </div>
-      ) : null}
+    <div
+      data-testid="right-sidebar-settings-menu"
+      role="menu"
+      aria-label={t("View options")}
+      className="border-border border-t pt-1"
+    >
+      <p className="px-2 py-1 font-medium text-muted-foreground text-xs">{t("View options")}</p>
+      <ToggleRow
+        testId="right-sidebar-toggle-skills"
+        label="Skills"
+        description="Show project-local and global skills"
+        checked={showSkills}
+        onToggle={onToggleSkills}
+      />
+      <ToggleRow
+        testId="right-sidebar-toggle-changes"
+        label="Code changes"
+        description={
+          gitAvailable
+            ? "Show the git working-tree diff panel"
+            : "Initialize Git to review Code changes."
+        }
+        checked={showCodeChanges}
+        disabled={!gitAvailable}
+        onToggle={onToggleCodeChanges}
+      />
     </div>
   )
 }

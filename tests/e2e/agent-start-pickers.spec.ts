@@ -31,7 +31,7 @@ test("Agent start pickers carry project choices across + Agent, Cmd+T and Tasks"
   let app: ElectronApplication | null = null
   try {
     await execFileAsync("git", ["init", "-b", "main", repoDir])
-    // This synthetic repository does not use the host Git hooks.
+    // The synthetic project must not run the developer's global checkout hooks.
     await execFileAsync("git", ["-C", repoDir, "config", "core.hooksPath", "/dev/null"])
     await writeFile(join(repoDir, "notes.md"), "# Notes\n")
     await writeFile(
@@ -88,10 +88,10 @@ exec cat
         ...process.env,
         PI_LAB_TEST_MODE: "1",
         PI_LAB_TEST_HIDE_WINDOWS: "1",
+        GIT_CONFIG_GLOBAL: "/dev/null",
         PI_LAB_DATA_DIR: dataDir,
         PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
         PI_LAB_TEST_OPEN_PROJECT: repoDir,
-        GIT_CONFIG_GLOBAL: "/dev/null",
         CLAUDE_CONFIG_DIR: join(dataDir, "claude-config"),
       },
     })
@@ -113,7 +113,7 @@ exec cat
     const permission = window.getByTestId("start-permission")
     const branch = window.getByTestId("start-branch")
     const worktree = window.getByTestId("start-worktree")
-    await expect(permission).toHaveValue("full")
+    await expect(permission).toHaveValue("default")
     const initialPermission = await permission.inputValue()
     const remember = dialog.getByTestId("start-remember")
     await expect(remember).toHaveValue("project")

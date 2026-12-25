@@ -419,6 +419,22 @@ function attachSession(
   }
 }
 
+/** End a terminal or structured chat as if the user closed its tab. */
+export async function stopTerminalSession(ctx: AppContext, sessionId: string): Promise<void> {
+  if (sessionId.startsWith("structured:")) {
+    if (!ctx.structured) throw new Error("Structured chat unavailable")
+    await ctx.structured.finish(sessionId, false)
+    recordTabClosed(ctx.db, sessionId)
+    ctx.activityMonitor.structuredState(sessionId, { state: "exited" })
+    return
+  }
+  recordTabClosed(ctx.db, sessionId)
+  const client = await ctx.getDaemonClient()
+  await client.kill(sessionId)
+  typingMap(client).delete(sessionId)
+  lastTypedAt.delete(sessionId)
+}
+
 export const terminalRouter = router({
   /**
    * Spawn a PTY. With no explicit `command` we start the user's login shell;
@@ -568,18 +584,7 @@ export const terminalRouter = router({
    * started again.
    */
   kill: publicProcedure.input(sessionIdInput).mutation(async ({ ctx, input }) => {
-    if (input.sessionId.startsWith("structured:")) {
-      if (!ctx.structured) throw new Error("Structured chat unavailable")
-      await ctx.structured.finish(input.sessionId, false)
-      recordTabClosed(ctx.db, input.sessionId)
-      ctx.activityMonitor.structuredState(input.sessionId, { state: "exited" })
-      return { ok: true as const }
-    }
-    recordTabClosed(ctx.db, input.sessionId)
-    const client = await ctx.getDaemonClient()
-    await client.kill(input.sessionId)
-    typingMap(client).delete(input.sessionId)
-    lastTypedAt.delete(input.sessionId)
+    await stopTerminalSession(ctx, input.sessionId)
     return { ok: true as const }
   }),
 

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { expect, test, vi } from "vitest"
 import { AppProviders } from "../providers/AppProviders"
 import { createFakeTrpcClient } from "../test/fakeTrpcClient"
-import { AgentStart } from "./AgentStart"
+import { AgentStart, rememberedChoice } from "./AgentStart"
 
 /** Fake the launch and server while exercising the real form and local storage. */
 test("shares only portable defaults after successful starts and prioritizes project choices", async () => {
@@ -78,4 +78,18 @@ test("shares only portable defaults after successful starts and prioritizes proj
   await screen.findByTestId("start-branch")
   expect(value("effort")).toBe("low")
   expect(screen.getByTestId<HTMLInputElement>("start-main").checked).toBe(true)
+})
+
+test("saved session choices retain a read-only sandbox but never replay automatic or full access", () => {
+  const readOnly = { permissionMode: "default", sandbox: "read-only", approvalPolicy: "on-request" }
+  expect(rememberedChoice(rememberedChoice(readOnly))).toMatchObject({ sandbox: "read-only" })
+  for (const permissionMode of ["full", "auto", "approve-for-me"])
+    expect(rememberedChoice({ permissionMode, model: "example" })).toEqual({ model: "example" })
+  expect(
+    rememberedChoice({
+      permissionMode: "default",
+      sandbox: "danger-full-access",
+      approvalPolicy: "never",
+    }),
+  ).toEqual({})
 })

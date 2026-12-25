@@ -16,6 +16,7 @@ interface SourceLine {
   contentEnd: number
   end: number
   number: number
+  heading?: boolean
   text: string
   eol: string
 }
@@ -34,7 +35,7 @@ export interface ParsedTask extends ScienceTask {
   /** End of the task with its sub-tasks and any deeper indented lines (UTF-16 offset). */
   subtreeEnd: number
   firstLineEnd: number
-  checkbox: " " | "x" | "X" | "~"
+  checkbox: " " | "x" | "X" | "~" | null
   indent: string
   marker: string
   spacing: string
@@ -73,7 +74,7 @@ export function taskRevision(content: string): string {
   return `sha256:${createHash("sha256").update(content, "utf8").digest("hex")}`
 }
 
-/** Parse task checkboxes without imposing a machine-owned Markdown format. */
+/** Parse checkboxes and plain dash tasks without imposing a machine-owned Markdown format. */
 export function parseTaskDocument(
   content: string,
   project: { id: string; name: string },
@@ -123,10 +124,17 @@ export function parseTaskDocument(
       headingIndex += 1
     }
 
-    const match = line.text.match(/^([ \t]*)([-+*]|\d+[.)])([ \t]+)\[([ xX~])\]([ \t]*)(.*)$/)
-    if (!match) continue
-    // Two levels: a checkbox under a sub-task stays part of the sub-task's details.
+    // A nested dash is detail (including resource lists) unless a task id
+    // identifies it as a sub-task, as when dragging a plain task under another.
     if (taskStack.length >= 2) continue
+    const match = line.text.match(/^([ \t]*)([-+*]|\d+[.)])([ \t]+)(?:\[([ xX~])\]([ \t]*))?(.*)$/)
+    if (!match) continue
+    if (!match[4]) {
+      if (match[2] !== "-" || !match[6]?.trim() || /^\s*(?:-\s*){3,}$/.test(line.text)) continue
+      if (taskStack.length > 0) {
+        if (!parseMetadata(match[6]).id) continue
+      } else if (visualIndent(capture(match, 1)) >= 4) continue
+    }
     const heading = [...headingStack].reverse().find(Boolean) ?? null
     starts.push({ lineIndex, match, heading, parentIndex: taskStack.at(-1)?.startIndex ?? null })
     taskStack.push({ indent: visualIndent(capture(match, 1)), startIndex: starts.length - 1 })
@@ -148,7 +156,7 @@ export function parseTaskDocument(
     const rawTail = capture(start.match, 6)
     const parsedMetadata = parseMetadata(rawTail)
     const title = removeRecognizedTags(rawTail).trim()
-    const checkbox = start.match[4] as ParsedTask["checkbox"]
+    const checkbox = (start.match[4] ?? null) as ParsedTask["checkbox"]
     const status = parsedMetadata.status ?? statusFromCheckbox(checkbox)
     const id = parsedMetadata.id
     const sourceStart = line.start
@@ -278,10 +286,14 @@ export function renderUpdatedTask(
   newline: "\n" | "\r\n",
 ): { block: string; id: string } {
   const id = task.id ?? shortTaskId()
-  const checkbox = checkboxForStatus(fields.status)
-  const firstLineEol = task.eol || newline
-  const firstLine = `${task.indent}${task.marker}${task.spacing}[${checkbox}] ${renderTail(fields, id)}${firstLineEol}`
-  const details = renderDetails(fields.details, task.indent, newline, task.block.endsWith("\n"))
+  const checkbox = task.checkbox === null ? "" : `[${checkboxForStatus(fields.status)}] `
+  const firstLineEol = task.eol || (fields.details ? newline : "")
+  const firstLine = `${task.indent}${task.marker}${task.spacing}${checkbox}${renderTail(fields, id)}${firstLineEol}`
+  // Reuse untouched details verbatim, including tabs, blank lines and mixed EOLs.
+  const details =
+    fields.details === task.details
+      ? task.block.slice(task.firstLineEnd - task.source.start)
+      : renderDetails(fields.details, task.indent, newline, task.block.endsWith("\n"))
   return { block: firstLine + details, id }
 }
 
@@ -342,7 +354,7 @@ function blockEndLineIndex(
   for (let i = startIndex + 1; i < limit; i += 1) {
     const candidate = lines[i]
     if (!candidate) break
-    if (isHeading(candidate.text)) break
+    if (candidate.heading) break
     if (candidate.text.trim() === "") {
       endLineIndex = i
       continue
@@ -582,6 +594,7 @@ function parseHeadings(lines: SourceLine[], contentEnd: number): HeadingRecord[]
     if (fenced) continue
     const match = line.text.match(/^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/)
     if (!match) continue
+    line.heading = true
     const depth = capture(match, 1).length
     const label = capture(match, 2).trim()
     stack.splice(depth - 1)
@@ -606,10 +619,6 @@ function parseHeadings(lines: SourceLine[], contentEnd: number): HeadingRecord[]
     heading.directContentEnd = headings[i + 1]?.start ?? contentEnd
   }
   return headings
-}
-
-function isHeading(line: string): boolean {
-  return /^ {0,3}#{1,6}[ \t]+/.test(line)
 }
 
 function capture(match: RegExpMatchArray | RegExpExecArray, index: number): string {

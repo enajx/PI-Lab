@@ -35,6 +35,7 @@ import {
   startSessionResultSchema,
 } from "../../../shared/clientApi"
 import type { ProjectAgentRow } from "../../../shared/projectAgents"
+import { subagentSchema } from "../../../shared/subagents"
 import { recordLaunch } from "../../agents/conversations"
 import { readProjectAgentConfig } from "../../agents/projectConfig"
 import { type Handoff, handoffFiles } from "../../chat/handoffFiles"
@@ -54,6 +55,7 @@ import { launches, launchIdSchema } from "./launchIds"
 import { agentLaunchSetup, paperExtraDirs } from "./launchSetup"
 import { agentRestarts, type RestoredSession } from "./restart"
 import { structuredControls, structuredLaunch } from "./structuredLaunch"
+import { subagentRecords } from "./subagents"
 import {
   listTaskSessions,
   recordSessionTask,
@@ -63,6 +65,8 @@ import {
   taskBaseCommit,
   taskSessionSchema,
 } from "./taskSessions"
+import { threadArtifactPreview, threadArtifacts } from "./threadArtifacts"
+import { threads } from "./threads"
 
 /**
  * Sessions router — the "start agent session" flow.
@@ -87,6 +91,7 @@ const originSchema = z.enum(["project", "latex", "analysis", "tasks", "routine"]
 const liveAgentStatusesSchema = z.array(liveAgentStatusSchema)
 
 export const startChoices = z.object({
+  sessionMode: z.enum(["terminal", "chat"]).optional(),
   model: z.string().regex(/^\S+$/).max(200).nullish(),
   effort: z.string().min(1).nullish(),
   permissionMode: z.string().min(1).nullish(),
@@ -281,6 +286,7 @@ export async function startAgentSession(
     ...(input.model ? { model: input.model } : {}),
     ...(input.effort ? { effort: input.effort } : {}),
     ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
+    ...(input.permissionMode === "full" ? { explicitFullAccess: true } : {}),
     ...(input.sandbox ? { sandbox: input.sandbox } : {}),
     ...(input.approvalPolicy ? { approvalPolicy: input.approvalPolicy } : {}),
   }
@@ -300,13 +306,15 @@ export async function startAgentSession(
       const appSettings = getSettingsOrDefaults(ctx.db)
       const { worktreePerAgent } = appSettings
       const structured =
-        appSettings.editor.structuredChat &&
+        (input.sessionMode ? input.sessionMode === "chat" : appSettings.editor.structuredChat) &&
         // A saved transcript handoff uses files bound to the terminal's hook directory.
         !input.handoff &&
         input.history === undefined &&
         (agent.id === "codex" || agent.id === "claude-code" || agent.id === "gemini")
           ? agent.id
           : null
+      if (input.sessionMode === "chat" && !structured)
+        throw new Error("Chat is unavailable for this launch.")
       const controls = structured ? structuredControls(structured, launchChoices) : null
       if (structured && (!ctx.structured || !appSettings.editor.saveAgentChats))
         throw new Error(
@@ -781,6 +789,13 @@ export function listProjectAgents(ctx: AppContext, projectId: string): ProjectAg
 }
 
 export const sessionsRouter = router({
+  ...threads,
+  threadArtifacts,
+  threadArtifactPreview,
+  subagents: publicProcedure
+    .input(z.object({ projectId: z.string().min(1) }))
+    .output(z.array(subagentSchema))
+    .query(({ ctx, input }) => subagentRecords(ctx, input.projectId)),
   /** The rows of a project's "Project Agents" box (see {@link listProjectAgents}). */
   projectAgents: publicProcedure
     .input(z.object({ projectId: z.string().min(1) }))

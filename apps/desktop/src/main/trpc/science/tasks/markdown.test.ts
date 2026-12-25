@@ -70,10 +70,11 @@ describe("parseTaskDocument", () => {
       "Parent",
       "Child one",
       "Child two",
+      "Plain group",
       "Under a plain bullet",
       "Next",
     ])
-    const [parent, one, two, plain, next] = parsed.tasks
+    const [parent, one, two, group, plain, next] = parsed.tasks
     expect(parent).toMatchObject({ parentKey: null, details: "Parent detail." })
     expect(one).toMatchObject({
       parentKey: parent?.key,
@@ -81,7 +82,7 @@ describe("parseTaskDocument", () => {
       details: "Child detail.\n- [ ] Deep step",
     })
     expect(two).toMatchObject({ parentKey: parent?.key, status: "done" })
-    expect(plain?.parentKey).toBeNull()
+    expect(plain?.parentKey).toBe(group?.key)
     expect(next?.parentKey).toBeNull()
   })
 
@@ -311,4 +312,10 @@ describe("parseTaskDocument", () => {
     expect(written).toBe(`Resources:\n\n- <https://x.org/a>\n- [b](b.pdf)\n- [Paper](<${doi}>)`)
     expect(listResources(written).at(-1)).toEqual({ target: doi, label: "Paper", style: "list" })
   })
+})
+
+test("a heading in a nested fence stays in the moved task block", () => {
+  const block = "- [ ] Parent\n  ~~~md\n  # Sample\n  - example\n  ~~~\n"
+  const document = parseTaskDocument(`${block}  # Next\n- [ ] Other\n`, project, "TODO.md")
+  expect(document.tasks[0]?.subtreeEnd).toBe(block.length)
 })

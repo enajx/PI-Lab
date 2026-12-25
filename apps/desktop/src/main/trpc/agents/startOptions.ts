@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
 import { promisify, stripVTControlCharacters } from "node:util"
 import { getAgentSettingsOrDefaults, getSettingsOrDefaults, type Project } from "@pi-lab/local-db"
-import { getAgent, type TerminalAgent } from "@pi-lab/shared"
+import { getAgent, isCodexTerminalBypassArg, type TerminalAgent } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
 import { currentBranch, isGitRepo, localBranches } from "../../git"
@@ -89,10 +89,15 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
     gitAvailable && kind === "worktree" ? "worktree" : "main"
   return {
     gitAvailable,
+    // Older clients use structuredModes as the default. New clients can override it.
+    chatModes: structuredModes[agent.id],
     structuredModes: appSettings.editor.structuredChat ? structuredModes[agent.id] : undefined,
     workspaceMode,
     model: defaults?.model ?? null,
+    permissionMode: defaults?.permissionMode ?? null,
     effort: defaults?.effort ?? null,
+    terminalBypass:
+      agent.id === "codex" && (defaults?.terminalArgs ?? []).some(isCodexTerminalBypassArg),
     branches: gitAvailable ? await localBranches(dir) : [],
     currentBranch: gitAvailable ? await currentBranch(dir) : null,
     models: await models,

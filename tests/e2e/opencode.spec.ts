@@ -133,6 +133,7 @@ test("OpenCode: install help, provider and model from the setup wizard, a sessio
     pinned.close()
 
     // (d) A session from the project's agent chooser, with the chosen provider and model.
+    await window.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
     await window.getByTestId("project-item").click()
     await startAgent(window, "OpenCode")
     const terminal = window.locator('[data-testid="terminal"]:visible')
@@ -145,7 +146,8 @@ test("OpenCode: install help, provider and model from the setup wizard, a sessio
     expect(launch.config.providers?.["pi-lab-custom"]).toMatchObject({
       settings: { baseURL: providerUrl, apiKey: "{env:PI_LAB_PROVIDER_API_KEY}" },
     })
-    expect(launch.argv).toEqual(expect.arrayContaining(["--standalone", "--auto", "--session"]))
+    expect(launch.argv).toEqual(expect.arrayContaining(["--standalone", "--session"]))
+    expect(launch.argv).not.toContain("--auto")
 
     // (e) Chat view from OpenCode's session database; states from PI Lab's plugin.
     await window.getByTestId("session-view-chat").click()

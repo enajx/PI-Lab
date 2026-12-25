@@ -4,6 +4,7 @@ import { app, dialog, Menu, type MenuItemConstructorOptions } from "electron"
 import { nativeText } from "../i18n/nativeLanguage"
 import { channelFromAppName } from "../identity/channel"
 import { installCommand } from "../quickEdit/installCommand"
+import { showWhatsNew } from "../updates/whatsNew"
 
 interface ReadyUpdateMenuItem {
   version: string
@@ -15,6 +16,44 @@ let userQuitAction: () => void = () => app.quit()
 let stopServerAction: () => void = () => undefined
 // Cmd+W never hides the app; until main installs the close-tab action it does nothing.
 let closeTabAction: () => void = () => {}
+let checkForUpdatesAction: () => void = () => {}
+
+/** Use the same update check as Settings and the command palette. */
+export function setCheckForUpdatesAction(action: () => void): void {
+  checkForUpdatesAction = action
+}
+
+/** Confirm the optional Terminal setup before changing the user's bin directory. */
+async function setUpTerminalCommand(): Promise<void> {
+  const confirmed = await dialog.showMessageBox({
+    type: "info",
+    message: "Set up the pilab Terminal command?",
+    detail:
+      "The PI Lab app is already installed. This adds an optional command that opens files in PI Lab from Terminal, for example: pilab /path/to/file.py",
+    buttons: ["Install Terminal Command", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+  })
+  if (confirmed.response !== 0) return
+
+  const home = homedir()
+  const bin = join(home, ".local", "bin")
+  const script = join(process.resourcesPath, "bin", "pilab")
+  await installCommand(home, script)
+    .then((path) => {
+      const onPath = (process.env.PATH ?? "").split(delimiter).includes(bin)
+      const message = onPath
+        ? `Installed ${path}. Run: pilab /path/to/file.py`
+        : `Installed ${path}. Add this line to your shell setup, then open a new terminal:\n\nexport PATH="$HOME/.local/bin:$PATH"`
+      return dialog.showMessageBox({ type: "info", message })
+    })
+    .catch((error: unknown) =>
+      dialog.showMessageBox({
+        type: "error",
+        message: `Could not install the pilab command: ${String(error)}`,
+      }),
+    )
+}
 
 /** Keep explicit quit behavior when the native menu is rebuilt for updates or language. */
 export function setUserQuitAction(action: () => void): void {
@@ -66,30 +105,26 @@ export function installAppMenu(): void {
             label: appName,
             submenu: [
               stable ? item("about", "About PI Lab") : { role: "about", label: `About ${appName}` },
+              {
+                id: "check-for-updates",
+                label: nativeText("Check for Updates…"),
+                click: () => checkForUpdatesAction(),
+              },
+              {
+                id: "whats-new",
+                label: nativeText("What’s New…"),
+                click: () => {
+                  void showWhatsNew(app.getVersion()).catch((error: unknown) => {
+                    dialog.showErrorBox("What’s New", String(error))
+                  })
+                },
+              },
               ...(app.isPackaged && stable
                 ? [
                     {
-                      label: "Install 'pilab' command",
-                      click: () => {
-                        const home = homedir()
-                        const bin = join(home, ".local", "bin")
-                        const script = join(process.resourcesPath, "bin", "pilab")
-                        void installCommand(home, script)
-                          .then((path) => {
-                            const onPath = (process.env.PATH ?? "").split(delimiter).includes(bin)
-                            const message = onPath
-                              ? `Installed ${path}. Run: pilab /path/to/file.py`
-                              : `Installed ${path}. Add this line to your shell setup, then open a new terminal:\n\nexport PATH="$HOME/.local/bin:$PATH"`
-                            return dialog.showMessageBox({ type: "info", message })
-                          })
-                          .catch((error: unknown) => {
-                            return dialog.showMessageBox({
-                              type: "error",
-                              message: `Could not install the pilab command: ${String(error)}`,
-                            })
-                          })
-                      },
-                    } satisfies MenuItemConstructorOptions,
+                      label: nativeText("Set Up 'pilab' for Terminal…"),
+                      click: () => setUpTerminalCommand(),
+                    },
                   ]
                 : []),
               ...(readyUpdate

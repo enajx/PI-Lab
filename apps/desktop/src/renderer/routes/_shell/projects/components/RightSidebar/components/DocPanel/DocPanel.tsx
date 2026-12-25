@@ -18,6 +18,7 @@ interface DocPanelProps {
   emptyTitle: string
   /** Supporting line under the empty heading. */
   emptyHint: ReactNode
+  plainText?: boolean
 }
 
 /**
@@ -29,7 +30,14 @@ interface DocPanelProps {
  * Scrolling uses a bounded `min-h-0 flex-1` column with a
  * native `overflow-y-auto` body — no Radix ScrollArea.
  */
-export function DocPanel({ workspaceId, relPath, testId, emptyTitle, emptyHint }: DocPanelProps) {
+export function DocPanel({
+  workspaceId,
+  relPath,
+  testId,
+  emptyTitle,
+  emptyHint,
+  plainText,
+}: DocPanelProps) {
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
   const trpc = useTRPC()
@@ -75,7 +83,13 @@ export function DocPanel({ workspaceId, relPath, testId, emptyTitle, emptyHint }
             ) : null}
           </div>
         ) : docQuery.data?.exists && docQuery.data.content.trim().length > 0 ? (
-          <Markdown content={docQuery.data.content} />
+          plainText ? (
+            <pre className="select-text whitespace-pre-wrap break-words font-mono text-xs">
+              {docQuery.data.content}
+            </pre>
+          ) : (
+            <Markdown content={docQuery.data.content} />
+          )
         ) : (
           <div
             data-testid={`${testId}-empty`}

@@ -43,6 +43,7 @@ test("Continue with keeps edits across agent and model changes and applies the n
     "agents.startOptions": () => ({
       gitAvailable: true,
       workspaceMode: "main",
+      terminalBypass: true,
       model: "usual",
       effort: null,
       branches: ["topic"],
@@ -73,6 +74,10 @@ test("Continue with keeps edits across agent and model changes and applies the n
   await waitFor(() => expect(text.value).toBe("Saved request"))
   expect(preview).toHaveBeenCalledWith({ chatId: "source", agentId: "codex", model: "usual" })
   expect(screen.getByRole("dialog").textContent).toMatch(/provider.*tool output.*edit/i)
+  const mode = screen.getByTestId<HTMLSelectElement>("start-permission")
+  expect(mode.value).toBe("full")
+  fireEvent.change(mode, { target: { value: "default" } })
+  expect(mode.value).toBe("default")
   const edit = "Private πππππ"
   fireEvent.change(text, { target: { value: edit } })
   fireEvent.change(screen.getByTestId("start-model"), { target: { value: "small" } })
@@ -94,7 +99,7 @@ test("Continue with keeps edits across agent and model changes and applies the n
     workspaceMode: "worktree",
     branch: "topic",
     model: "usual",
-    permissionMode: "full",
+    permissionMode: "default",
     approvalPolicy: null,
     sandbox: null,
     effort: null,

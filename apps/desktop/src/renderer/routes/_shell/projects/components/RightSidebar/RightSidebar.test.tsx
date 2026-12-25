@@ -1,7 +1,9 @@
 import { QueryClient } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { createTRPCOptionsProxy } from "@trpc/tanstack-react-query"
 import { useEffect, useState } from "react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
+import type { AppRouter } from "../../../../../../main/trpc/appRouter"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fakeTrpcClient"
 import {
@@ -15,7 +17,7 @@ import { RightSidebar } from "./RightSidebar"
  * Component test for the project view's right sidebar (plan "Settings panel,
  * project-view rework"): Research / TODOs / Files are always present, Status is
  * gone, and the Code changes panel is hidden by default but revealed (and
- * persisted) via the gear's View-options menu. Files opens into the central
+ * persisted) via the pin menu. Files opens into the central
  * panel via `onOpenFile`. The collapse button writes the shared
  * `projectView.rightSidebarCollapsed` preference, which the project route reads
  * to drop the sidebar (mirrored by {@link CollapsibleHarness} here).
@@ -42,6 +44,7 @@ function renderSidebar(
   onOpenFile = vi.fn(),
   overrides: FakeHandlers = {},
   props: {
+    projectPanels?: boolean
     gitAvailable?: boolean
     projectId?: string
     pinnedPanels?: string[]
@@ -53,15 +56,22 @@ function renderSidebar(
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const client = createFakeTrpcClient({
     "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
+    "projects.getMainDocument": () => "RESEARCH.md",
     "files.read": () => ({ status: "text", exists: true, content: "# Research\n" }),
     "files.tree": () => [{ name: "main.py", relPath: "main.py", kind: "file" as const }],
     "workspaces.changes": () => [],
     "science.skills.list": () => ({ skills: [], roots: [] }),
     ...overrides,
   })
+  const trpc = createTRPCOptionsProxy<AppRouter>({ client, queryClient })
+  queryClient.setQueryData(
+    trpc.projects.getMainDocument.queryKey({ workspaceId: "ws-1" }),
+    "RESEARCH.md",
+  )
   const view = render(
     <AppProviders client={client} queryClient={queryClient}>
       <RightSidebar
+        projectPanels={props.projectPanels}
         projectId={props.projectId ?? "p1"}
         workspaceId="ws-1"
         onOpenFile={onOpenFile}
@@ -111,6 +121,7 @@ function renderCollapsible() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const client = createFakeTrpcClient({
     "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
+    "projects.getMainDocument": () => "RESEARCH.md",
     "files.read": () => ({ status: "text", exists: true, content: "# Research\n" }),
     "files.tree": () => [{ name: "main.py", relPath: "main.py", kind: "file" as const }],
     "workspaces.changes": () => [],
@@ -128,6 +139,25 @@ beforeEach(() => {
 })
 
 describe("RightSidebar", () => {
+  test("Artefacts opens reports and reveals binary media in Finder (mocked server)", async () => {
+    const reveal = vi.fn()
+    const { onOpenFile } = renderSidebar(
+      vi.fn(),
+      {
+        "files.artefacts": () => ({ paths: ["report.pdf", "results/plot.png"], partial: false }),
+        "files.reveal": reveal,
+      },
+      { projectPanels: true, activeId: "artefacts" },
+    )
+    fireEvent.click(await screen.findByText("report.pdf"))
+    expect(onOpenFile).toHaveBeenCalledWith("report.pdf")
+    fireEvent.click(screen.getByText("results/plot.png"))
+    expect(onOpenFile).toHaveBeenCalledTimes(1)
+    await waitFor(() =>
+      expect(reveal).toHaveBeenCalledWith({ workspaceId: "ws-1", relPath: "results/plot.png" }),
+    )
+  })
+
   test("TODO panel reads a clear discovered task source when no file is selected yet", async () => {
     const readPaths: string[] = []
     renderSidebar(vi.fn(), {
@@ -164,7 +194,7 @@ describe("RightSidebar", () => {
     renderSidebar()
 
     expect(screen.getByTestId("panel-tab-research").textContent).toBe("Forskning")
-    fireEvent.click(screen.getByTestId("right-sidebar-settings"))
+    fireEvent.click(screen.getByTestId("right-sidebar-pin"))
     expect(screen.getByTestId("right-sidebar-settings-menu").textContent).toContain("Visningsvalg")
   })
 
@@ -179,7 +209,7 @@ describe("RightSidebar", () => {
     expect(screen.queryByTestId("panel-tab-skills")).toBeNull()
   })
 
-  test("Diary is the tab after TODOs and shows the project's research diary", async () => {
+  test("Research journal is the tab after TODOs and shows the project's journal", async () => {
     renderSidebar(vi.fn(), {
       "settings.get": () => ({}),
       "diary.open": () => ({
@@ -189,9 +219,10 @@ describe("RightSidebar", () => {
       }),
     })
     expect(tabOrder()).toEqual(["files", "research", "todos", "diary"])
-    expect(screen.getByTestId("panel-tab-diary").textContent).toBe("Diary")
+    expect(screen.getByTestId("panel-tab-diary").textContent).toBe("Research journal")
     fireEvent.click(screen.getByTestId("panel-tab-diary"))
     const panel = await screen.findByTestId("research-diary-panel")
+    expect(within(panel).getByText("Research journal")).toBeTruthy()
     expect(await within(panel).findByText("First entry.")).toBeTruthy()
   })
 
@@ -213,9 +244,11 @@ describe("RightSidebar", () => {
     dragTab("todos", "files")
     expect(tabOrder()).toEqual(["todos", "files", "research", "diary"])
     expect(JSON.parse(window.localStorage.getItem(TAB_ORDER_KEY) ?? "null")).toEqual([
+      "summary",
       "todos",
       "files",
       "research",
+      "artefacts",
       "diary",
     ])
     // The drag did not change the selection; a plain click still selects.
@@ -255,9 +288,11 @@ describe("RightSidebar", () => {
     fireEvent.keyDown(screen.getByTestId("panel-tab-research"), { key: "ArrowLeft", altKey: true })
     expect(tabOrder()).toEqual(["research", "files", "todos", "diary"])
     expect(JSON.parse(window.localStorage.getItem(TAB_ORDER_KEY) ?? "null")).toEqual([
+      "summary",
       "research",
       "files",
       "todos",
+      "artefacts",
       "diary",
     ])
   })
@@ -274,18 +309,18 @@ describe("RightSidebar", () => {
       "Browse workspace files and open them in the built-in editor.",
     )
 
-    fireEvent.click(screen.getByTestId("right-sidebar-settings"))
+    fireEvent.click(screen.getByTestId("right-sidebar-pin"))
     fireEvent.click(screen.getByTestId("right-sidebar-toggle-changes"))
     expect(screen.getByTestId("panel-tab-changes").getAttribute("data-feature-help")).toBe(
       "Review staged, unstaged, and untracked Git changes in this workspace.",
     )
   })
 
-  test("the gear opens a View-options menu whose toggle reveals and persists Code changes", () => {
+  test("the pin opens view options whose toggle reveals and persists Code changes", () => {
     renderSidebar()
     expect(screen.queryByTestId("right-sidebar-settings-menu")).toBeNull()
 
-    fireEvent.click(screen.getByTestId("right-sidebar-settings"))
+    fireEvent.click(screen.getByTestId("right-sidebar-pin"))
     expect(screen.getByTestId("right-sidebar-settings-menu")).toBeTruthy()
 
     const toggle = screen.getByTestId("right-sidebar-toggle-changes")
@@ -299,7 +334,7 @@ describe("RightSidebar", () => {
   test("disables Code changes with an Initialize Git explanation for a non-Git folder", () => {
     renderSidebar(vi.fn(), {}, { gitAvailable: false })
 
-    fireEvent.click(screen.getByTestId("right-sidebar-settings"))
+    fireEvent.click(screen.getByTestId("right-sidebar-pin"))
     const toggle = screen.getByTestId("right-sidebar-toggle-changes")
     expect(toggle.hasAttribute("disabled")).toBe(true)
     expect(toggle.getAttribute("data-feature-help")).toContain("Initialize Git")
@@ -307,9 +342,9 @@ describe("RightSidebar", () => {
     expect(screen.queryByTestId("panel-tab-changes")).toBeNull()
   })
 
-  test("the gear independently reveals and persists the optional Skills panel", () => {
+  test("the pin menu independently reveals and persists the optional Skills panel", () => {
     renderSidebar()
-    fireEvent.click(screen.getByTestId("right-sidebar-settings"))
+    fireEvent.click(screen.getByTestId("right-sidebar-pin"))
 
     const toggle = screen.getByTestId("right-sidebar-toggle-skills")
     expect(toggle.getAttribute("aria-checked")).toBe("false")
@@ -345,7 +380,7 @@ describe("RightSidebar", () => {
         roots: [],
       }),
     })
-    fireEvent.click(screen.getByTestId("right-sidebar-settings"))
+    fireEvent.click(screen.getByTestId("right-sidebar-pin"))
     fireEvent.click(screen.getByTestId("right-sidebar-toggle-skills"))
     fireEvent.click(screen.getByTestId("panel-tab-skills"))
 
@@ -362,7 +397,7 @@ describe("RightSidebar", () => {
 
   test("Skills panel has a clear empty state", async () => {
     renderSidebar()
-    fireEvent.click(screen.getByTestId("right-sidebar-settings"))
+    fireEvent.click(screen.getByTestId("right-sidebar-pin"))
     fireEvent.click(screen.getByTestId("right-sidebar-toggle-skills"))
     fireEvent.click(screen.getByTestId("panel-tab-skills"))
     expect(await screen.findByTestId("panel-skills-empty")).toBeTruthy()
@@ -449,10 +484,10 @@ describe("RightSidebar", () => {
     expect(screen.getByTestId("panel-tab-research").getAttribute("data-active")).toBe("true")
   })
 
-  test("the collapse button sits next to the gear and calls onCollapse", () => {
+  test("the collapse button sits next to the pin and calls onCollapse", () => {
     const { onCollapse } = renderSidebar()
 
-    expect(screen.getByTestId("right-sidebar-settings")).toBeTruthy()
+    expect(screen.getByTestId("right-sidebar-pin")).toBeTruthy()
     fireEvent.click(screen.getByTestId("right-sidebar-collapse"))
 
     expect(onCollapse).toHaveBeenCalledTimes(1)
@@ -486,6 +521,7 @@ describe("RightSidebar", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const client = createFakeTrpcClient({
       "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
+      "projects.getMainDocument": () => "RESEARCH.md",
       "files.read": () => ({ status: "text", exists: true, content: "# Research\n" }),
       "files.tree": () => [],
     })
@@ -516,6 +552,7 @@ describe("RightSidebar", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const client = createFakeTrpcClient({
       "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
+      "projects.getMainDocument": () => "RESEARCH.md",
       "files.read": () => ({ status: "text", exists: true, content: "# Research\n" }),
       "files.tree": () => [],
     })
@@ -571,7 +608,7 @@ describe("RightSidebar", () => {
 })
 
 /**
- * Feature F?? — pin arbitrary `.md` files as persistent per-project right-sidebar
+ * Pin files as persistent per-project right-sidebar
  * panels. `PinnedHarness` mirrors how the project route (`$projectId.tsx`) owns the
  * pinned list: it seeds/reads it from `-workspaceState`, persists on change via
  * `writeProjectWorkspaceViewState`, and threads pin/unpin handlers into the sidebar —
@@ -642,6 +679,7 @@ function renderPinned(projectId: string, overrides: FakeHandlers = {}, withTabVi
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const client = createFakeTrpcClient({
     "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
+    "projects.getMainDocument": () => "RESEARCH.md",
     "files.read": () => ({ status: "text", exists: true, content: "# Pinned notes\n" }),
     "files.tree": () => [{ name: "notes.md", relPath: "notes.md", kind: "file" as const }],
     "files.search": () => ({
@@ -660,7 +698,7 @@ function renderPinned(projectId: string, overrides: FakeHandlers = {}, withTabVi
   )
 }
 
-describe("RightSidebar pinned Markdown panels", () => {
+describe("RightSidebar pinned files", () => {
   test("right-clicking Markdown offers to set the project's main readme", async () => {
     const selected: unknown[] = []
     renderPinned("p-main", {
@@ -678,7 +716,7 @@ describe("RightSidebar pinned Markdown panels", () => {
     )
   })
 
-  test("right-clicking a .md file in the tree offers Pin as panel, which adds a panel", async () => {
+  test("right-clicking a .md file in the tree offers Pin to right side panel, which adds a panel", async () => {
     renderPinned("p-tree")
     fireEvent.click(screen.getByTestId("panel-tab-files"))
 
@@ -694,25 +732,31 @@ describe("RightSidebar pinned Markdown panels", () => {
     expect(await screen.findByText("Pinned notes")).toBeTruthy()
   })
 
-  test("the + control pins a selected .md file (and filters out non-.md hits)", async () => {
-    renderPinned("p-plus")
+  test("the pin menu can pin and unpin non-Markdown files", async () => {
+    renderPinned("p-any-file")
     fireEvent.click(screen.getByTestId("right-sidebar-pin"))
-
-    fireEvent.change(screen.getByTestId("pin-menu-search"), { target: { value: "notes" } })
-    const results = await screen.findAllByTestId("pin-menu-result")
-    // main.py is filtered out; only the .md hit is selectable.
-    expect(results.map((node) => node.getAttribute("data-rel-path"))).toEqual(["notes.md"])
-
-    fireEvent.click(screen.getByTestId("pin-menu-result"))
-    expect(await screen.findByTestId("panel-tab-pinned:notes.md")).toBeTruthy()
+    const menu = screen.getByTestId("pin-menu")
+    expect(
+      within(menu).getByPlaceholderText("Search for files to pin on the right side panel"),
+    ).toBeTruthy()
+    expect(within(menu).queryByTestId("pin-menu-empty")).toBeNull()
+    fireEvent.change(screen.getByTestId("pin-menu-search"), { target: { value: "main.py" } })
+    fireEvent.click(await screen.findByText("main.py"))
+    expect(await screen.findByTestId("panel-tab-pinned:main.py")).toBeTruthy()
     expect(screen.queryByTestId("pin-menu")).toBeNull()
+    fireEvent.click(screen.getByTestId("right-sidebar-pin"))
+    fireEvent.click(
+      within(screen.getByTestId("pin-menu")).getByRole("button", { name: "Unpin main.py" }),
+    )
+    expect(screen.queryByTestId("panel-tab-pinned:main.py")).toBeNull()
   })
 
-  test("in the project view the pin menu is a compact file search with no tab list", async () => {
+  test("without tab visibility the pin menu shows file search and view options", async () => {
     renderPinned("p-plain")
     fireEvent.click(screen.getByTestId("right-sidebar-pin"))
     const menu = screen.getByTestId("pin-menu")
-    expect(within(menu).queryAllByRole("menuitemcheckbox")).toEqual([])
+    expect(within(menu).queryByRole("menu", { name: "Tabs" })).toBeNull()
+    expect(within(menu).getByRole("menu", { name: "View options" })).toBeTruthy()
     expect(document.activeElement).toBe(screen.getByTestId("pin-menu-search"))
     // Anchored under the pin button, not a centered dialog over a backdrop.
     expect(screen.queryByTestId("quick-open-backdrop")).toBeNull()
@@ -724,6 +768,7 @@ describe("RightSidebar pinned Markdown panels", () => {
     const search = screen.getByTestId("pin-menu-search")
     expect(document.activeElement).toBe(search)
     expect(screen.queryByTestId("panel-tab-research")).toBeNull()
+    await screen.findByTestId("pin-menu-tab-research")
     // Files, Research, TODOs, Diary: the first row is highlighted; down once is Research.
     expect(screen.getByTestId("pin-menu-tab-files").getAttribute("data-highlighted")).toBe("true")
     fireEvent.keyDown(search, { key: "ArrowDown" })
@@ -740,9 +785,10 @@ describe("RightSidebar pinned Markdown panels", () => {
     // Enter before the search has run does not toggle the highlighted tab.
     fireEvent.keyDown(search, { key: "Enter" })
     expect(screen.getByTestId("pin-menu-tab-research").getAttribute("aria-checked")).toBe("true")
-    await screen.findByTestId("pin-menu-result")
     await waitFor(() =>
-      expect(screen.getByTestId("pin-menu-result").getAttribute("data-highlighted")).toBe("true"),
+      expect(screen.getAllByTestId("pin-menu-result")[0]?.getAttribute("data-highlighted")).toBe(
+        "true",
+      ),
     )
     fireEvent.keyDown(search, { key: "Enter" })
     // The pinned file is shown as a tab, and the menu closes.
@@ -754,7 +800,7 @@ describe("RightSidebar pinned Markdown panels", () => {
     const view = renderPinned("p-persist")
     fireEvent.click(screen.getByTestId("right-sidebar-pin"))
     fireEvent.change(screen.getByTestId("pin-menu-search"), { target: { value: "notes" } })
-    fireEvent.click(await screen.findByTestId("pin-menu-result"))
+    fireEvent.click(await within(screen.getByTestId("pin-menu")).findByText("notes.md"))
     await screen.findByTestId("panel-tab-pinned:notes.md")
 
     // Persisted through the real workspace-state writer.
@@ -777,6 +823,7 @@ describe("RightSidebar pinned Markdown panels", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const client = createFakeTrpcClient({
       "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
+      "projects.getMainDocument": () => "RESEARCH.md",
       "files.read": () => ({ status: "text", exists: true, content: "# Pinned notes\n" }),
       "files.tree": () => [],
       "files.search": () => ({ hits: [], partial: false, skipped: [] }),

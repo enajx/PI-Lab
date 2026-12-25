@@ -109,22 +109,23 @@ test("open a project, launch an agent, and see its changes", async () => {
     "View the project's selected task Markdown file.",
   )
 
-  // The project view opens on the Files tab; the Research panel reads RESEARCH.md
+  // The project view opens on the Summary tab; the Research panel reads RESEARCH.md
   // from the project's main checkout via the `files` router and renders it as markdown.
-  await expect(window.getByTestId("panel-tab-files")).toHaveAttribute("aria-selected", "true")
+  await expect(window.getByTestId("panel-tab-summary")).toHaveAttribute("aria-selected", "true")
+  await window.getByTestId("right-sidebar-pin").click()
+  await window.getByTestId("pin-menu-tab-research").click()
+  await window.keyboard.press("Escape")
   await window.getByTestId("panel-tab-research").click()
   const research = window.getByTestId("panel-research")
   await expect(research).toBeVisible()
   await expect(research).toContainText(RESEARCH_HEADING, { timeout: 30_000 })
   await expect(research).toContainText(RESEARCH_BODY)
 
-  // The first launch opens the New session chooser, with Agent + Terminal as
-  // peer modes and Chat deliberately present but unavailable. The test override
-  // preselects the deterministic harness without bypassing this first-use UX.
+  // Test Echo is terminal-only. It has no Chat mode.
   await window.getByTestId("launcher-agent").click()
   const newSession = window.getByTestId("new-agent-dialog")
   await expect(newSession).toBeVisible()
-  await expect(newSession.getByRole("button", { name: "Chat" })).toBeDisabled()
+  await expect(newSession.getByTestId("start-interface")).toHaveCount(0)
   await expect(newSession.getByLabel("Test Echo")).toBeChecked()
   await newSession.getByRole("button", { name: "Start agent" }).click()
 
@@ -144,7 +145,7 @@ test("open a project, launch an agent, and see its changes", async () => {
   // The Code changes panel is hidden by default — reveal it via the View-options
   // menu (gear → toggle "Code changes"), close the menu, then open its tab and
   // write a file the polling panel will pick up as untracked.
-  await window.getByTestId("right-sidebar-settings").click()
+  await window.getByTestId("right-sidebar-pin").click()
   await window.getByTestId("right-sidebar-toggle-changes").click()
   await window.keyboard.press("Escape")
   await window.getByTestId("panel-tab-changes").click()

@@ -9,7 +9,6 @@ import {
   type ElectronApplication,
   _electron as electron,
   expect,
-  type Page,
   test,
 } from "./fixtures/playwright"
 import { readServerDiscovery } from "./fixtures/serverClient"
@@ -18,9 +17,8 @@ import { readServerDiscovery } from "./fixtures/serverClient"
  * Whole-app E2E for the connection layer (plan done check "Disconnects", the
  * killed tunnel case): the real build, its detached PI Lab server and PTY
  * daemon. The server closes every client WebSocket at once (test-mode route
- * `POST /test/drop-connections`, as a killed SSH tunnel would); the status bar
- * shows Reconnecting, then Connected, and the open terminal continues with no
- * user action: no output is lost or shown twice.
+ * `POST /test/drop-connections`, as a killed SSH tunnel would); the open
+ * terminal continues with no user action and output appears only once.
  */
 const execFileAsync = promisify(execFile)
 const DESKTOP_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "apps", "desktop")
@@ -53,6 +51,7 @@ test.beforeEach(async () => {
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: repoDir,
@@ -71,15 +70,6 @@ test.afterEach(async () => {
   if (dataDir) await rm(dataDir, { recursive: true, force: true })
 })
 
-async function turnOnStatusBar(page: Page): Promise<void> {
-  await page.keyboard.press("ControlOrMeta+Shift+p")
-  await page.getByTestId("command-palette-input").fill("status bar")
-  const command = page.locator('[data-command-id="settings-status-bar"]')
-  await expect(command).toContainText("Turn on Status bar")
-  await command.click()
-  await expect(page.getByTestId("window-status-bar")).toBeVisible()
-}
-
 /** Close every client WebSocket from the server side. */
 async function dropServerConnections(): Promise<void> {
   const discovery = readServerDiscovery(dataDir)
@@ -96,12 +86,12 @@ function count(text: string, marker: string): number {
   return text.split(marker).length - 1
 }
 
-test("a killed connection shows Reconnecting, then Connected, and the terminal recovers on its own", async () => {
+test("a killed connection leaves the footer quiet and the terminal recovers on its own", async () => {
   const page = await app.firstWindow()
   await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
-  await turnOnStatusBar(page)
+  await expect(page.getByTestId("window-status-bar")).toBeVisible()
   const connection = page.getByTestId("status-bar-connection")
-  await expect(connection).toHaveText("Connected")
+  await expect(connection).toHaveCount(0)
 
   await page.getByTestId("project-item").click()
   await page.getByTestId("central-add-menu").click()
@@ -111,32 +101,18 @@ test("a killed connection shows Reconnecting, then Connected, and the terminal r
   const input = terminal.locator(".xterm-helper-textarea")
   await input.focus()
   // printf with a split argument: the marker appears only in the output, never in the echo.
-  await page.keyboard.insertText("printf 'BEFORE-%s\\n' DROP\r")
+  await page.keyboard.insertText(
+    "printf 'BEFORE-%s\\n' DROP; sleep 2; printf 'RESUMED-%s\\n' DROP\r",
+  )
   await expect(terminal).toContainText("BEFORE-DROP")
   const before = count((await terminal.textContent()) ?? "", "BEFORE-DROP")
 
-  // Record every state the indicator shows; Reconnecting can be brief on loopback.
-  await page.evaluate(() => {
-    const element = document.querySelector('[data-testid="status-bar-connection"]')
-    if (!element) throw new Error("no connection indicator")
-    const seen: string[] = []
-    ;(window as unknown as { connectionStates: string[] }).connectionStates = seen
-    new MutationObserver(() => seen.push(element.textContent ?? "")).observe(element, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-    })
-  })
   await dropServerConnections()
-  await expect
-    .poll(() =>
-      page.evaluate(() => (window as unknown as { connectionStates: string[] }).connectionStates),
-    )
-    .toContain("Reconnecting")
-  await expect(connection).toHaveText("Connected")
+  await expect(terminal).toContainText("RESUMED-DROP")
 
   await input.focus()
   await page.keyboard.insertText("printf 'AFTER-%s\\n' DROP\r")
   await expect(terminal).toContainText("AFTER-DROP")
+  await expect(connection).toHaveCount(0)
   expect(count((await terminal.textContent()) ?? "", "BEFORE-DROP")).toBe(before)
 })

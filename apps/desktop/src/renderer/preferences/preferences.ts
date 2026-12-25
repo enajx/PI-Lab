@@ -261,10 +261,10 @@ export const useDigitalRainSpeed = (): [DigitalRainSpeed, (next: DigitalRainSpee
   return [speed, setStored]
 }
 
-// --- Window status bar (hidden by default) -------------------------------------
+// --- Window status bar (shown by default) -------------------------------------
 const SHOW_STATUS_BAR_KEY = "pi-lab.window.showStatusBar"
 export const useShowStatusBar = (): [boolean, (next: boolean) => void] =>
-  useBooleanPref(SHOW_STATUS_BAR_KEY, false)
+  useBooleanPref(SHOW_STATUS_BAR_KEY, true)
 
 // --- Project view: show the "Code changes" panel (hidden by default) ----------
 const SHOW_CODE_CHANGES_KEY = "pi-lab.projectView.showCodeChanges"
@@ -278,6 +278,18 @@ export const useShowCodeChanges = (): [boolean, (next: boolean) => void] =>
 // Settings renders them as disabled, not-yet-available rows — their toggles are
 // no-ops today (they never write), and the pref simply stays at its default until
 // those sections ship (see the "Sections" settings section).
+const SHOW_LAB_SECTION_KEY = "pi-lab.sections.showLab"
+export const readShowLabSection = (): boolean => readBoolean(SHOW_LAB_SECTION_KEY, false)
+export const useShowLabSection = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref(SHOW_LAB_SECTION_KEY, false)
+
+export const useLabMemory = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.lab.includeMemory", true)
+
+/** Keep the choice with this project's Lab setup. */
+export const useLabDecisions = (projectId: string): [boolean, (next: boolean) => void] =>
+  useBooleanPref(`pi-lab.lab.decisions.${projectId}`, false)
+
 const SHOW_CLUSTER_SECTION_KEY = "pi-lab.sections.showCluster"
 export const readShowClusterSection = (): boolean => readBoolean(SHOW_CLUSTER_SECTION_KEY, true)
 export const useShowClusterSection = (): [boolean, (next: boolean) => void] =>
@@ -299,18 +311,19 @@ export const useShowEditorSection = (): [boolean, (next: boolean) => void] =>
 // One saved flag per sidebar view entry (by nav id). Cluster, Analysis and Editor
 // reuse the Sections flags above, so the Settings toggles and the sidebar's
 // right-click menu read and write the same values. Every entry is shown by
-// default except Editor.
+// default except Editor and Lab manager.
 const NAV_ENTRY_SHOW_PREFS: Record<string, { key: string; fallback: boolean }> = {
   attention: { key: "pi-lab.sections.showAttention", fallback: true },
   tasks: { key: "pi-lab.sections.showTasks", fallback: true },
   latex: { key: "pi-lab.sections.showLatex", fallback: true },
   library: { key: "pi-lab.sections.showLibrary", fallback: true },
+  lab: { key: SHOW_LAB_SECTION_KEY, fallback: false },
   analysis: { key: SHOW_ANALYSIS_SECTION_KEY, fallback: true },
   cluster: { key: SHOW_CLUSTER_SECTION_KEY, fallback: true },
   skills: { key: "pi-lab.sections.showSkills", fallback: true },
   workflows: { key: "pi-lab.sections.showRoutines", fallback: true },
   editor: { key: SHOW_EDITOR_SECTION_KEY, fallback: false },
-  notes: { key: "pi-lab.sections.showNotes", fallback: true },
+  notes: { key: "pi-lab.sections.showNotes", fallback: false },
 }
 
 function navEntryShowPref(id: string): { key: string; fallback: boolean } {
@@ -362,6 +375,10 @@ export function useShownNavEntries(): [ReadonlySet<string>, (id: string, shown: 
 // This controls only whether archived projects are temporarily visible; the
 // durable hidden state itself remains `projects.archivedAt` in the local DB.
 const SHOW_HIDDEN_PROJECTS_KEY = "pi-lab.projects.showHidden"
+const SHOW_PROJECT_CARD_TIMELINE_KEY = "pi-lab.projects.showCardTimeline"
+export const useShowProjectCardTimeline = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref(SHOW_PROJECT_CARD_TIMELINE_KEY, false)
+
 export const useShowHiddenProjects = (
   hiddenCount: number | null,
 ): [boolean, (next: boolean) => void] => {
@@ -583,7 +600,27 @@ export const useNavOrder = (): [string[], (next: string[]) => void] =>
 export const useClusterOrder = (): [string[], (next: string[]) => void] =>
   useOrderPref("pi-lab.cluster.machineOrder", EMPTY_ORDER)
 /** Default project-view right-sidebar tab order; tabs not listed follow in their natural order. */
-const DEFAULT_RIGHT_SIDEBAR_TAB_ORDER: string[] = ["files", "research", "todos"]
+const DEFAULT_RIGHT_SIDEBAR_TAB_ORDER: string[] = [
+  "summary",
+  "files",
+  "research",
+  "todos",
+  "artefacts",
+]
+export const PROJECT_PANEL_LABELS: Record<string, string> = {
+  summary: "Summary",
+  threads: "Threads",
+  files: "Files",
+  todos: "TODOs",
+  artefacts: "Artefacts",
+  research: "Research",
+  diary: "Research journal",
+}
+const DEFAULT_PROJECT_TABS = ["summary", "files", "todos", "artefacts"]
+/** Tabs visible on project open, independent of each project's pinned files. */
+export const useProjectTabDefaults = (): [string[], (next: string[]) => void] =>
+  useOrderPref("pi-lab.projectView.defaultTabs", DEFAULT_PROJECT_TABS)
+
 /** Persisted drag order for the project-view right-sidebar tabs (by tab id), shared by every project. */
 export const useRightSidebarTabOrder = (): [string[], (next: string[]) => void] =>
   useOrderPref("pi-lab.projectView.sidebarTabOrder", DEFAULT_RIGHT_SIDEBAR_TAB_ORDER)
@@ -726,11 +763,21 @@ export const readEmojiTagPalette = (): string[] =>
 export const useEmojiTagPalette = (): [string[], (next: string[]) => void] =>
   useOrderPref(EMOJI_TAG_PALETTE_KEY, DEFAULT_EMOJI_TAG_PALETTE)
 
+/** Both previews are independent of direct Terminal and Chat launches. */
+export const useTerminalChat = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.terminalChat", false)
+export const useSwitchChat = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.switchChat", false)
+
 // --- Experimental: gate v2 surfaces (integrations / teams) --------------------
 const EXPERIMENTAL_V2_KEY = "pi-lab.experimentalV2"
 export const readExperimentalV2 = (): boolean => readBoolean(EXPERIMENTAL_V2_KEY, false)
 export const useExperimentalV2 = (): [boolean, (next: boolean) => void] =>
   useBooleanPref(EXPERIMENTAL_V2_KEY, false)
+
+const EXPERIMENTAL_PLAN_PROJECT_KEY = "pi-lab.experimental.planProject"
+export const useExperimentalPlanProject = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref(EXPERIMENTAL_PLAN_PROJECT_KEY, false)
 
 // --- Default agent for new sessions ------------------------------------------
 const DEFAULT_AGENT_KEY = "pi-lab.defaultAgentId"

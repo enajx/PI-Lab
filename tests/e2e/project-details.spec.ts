@@ -133,3 +133,67 @@ test("opening sibling folders adds each immediately without replacing existing p
     await rm(dataDir, { recursive: true, force: true })
   }
 })
+
+test("project navigation badge supports icons, emoji, and the first letter", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pi-lab-project-badge-"))
+  const folder = join(dataDir, "sample")
+  let app: ElectronApplication | undefined
+  try {
+    await mkdir(folder)
+    app = await electron.launch({
+      executablePath: packagedBinary ?? electronPath,
+      args: packagedBinary ? [] : [join(desktop, "out/main/index.js")],
+      env: {
+        ...process.env,
+        PI_LAB_TEST_MODE: "1",
+        PI_LAB_TEST_HIDE_WINDOWS: "1",
+        PI_LAB_DATA_DIR: dataDir,
+        PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
+        PI_LAB_TEST_OPEN_PROJECT: folder,
+      },
+    })
+    const page = await app.firstWindow()
+    await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+    const edit = async () => {
+      await page
+        .getByTestId("project-card-body")
+        .click({ button: "right", position: { x: 24, y: 24 } })
+      await page.getByTestId("project-card-menu-edit").click()
+    }
+    const save = async () => {
+      await page.getByTestId("edit-project-save").click()
+      await expect(page.getByTestId("edit-project-dialog")).toHaveCount(0)
+    }
+    const badge = page.getByTestId("project-navigation-badge")
+    const kind = page.getByRole("combobox", { name: "Navigation badge", exact: true })
+    await edit()
+    await expect(kind).toBeVisible()
+    await kind.selectOption("icon")
+    await page.getByRole("combobox", { name: "Project icon", exact: true }).selectOption("flask")
+    await save()
+    await expect(badge.locator("svg.lucide-flask-conical.text-brand")).toBeVisible()
+    await page.getByRole("button", { name: "Collapse sidebar" }).click()
+    await expect(badge.locator("svg.lucide-flask-conical.text-brand")).toBeVisible()
+    await page.getByRole("button", { name: "Expand sidebar" }).click()
+
+    await edit()
+    await kind.selectOption("emoji")
+    await page.getByRole("combobox", { name: "Project emoji", exact: true }).selectOption("🧬")
+    await page.getByRole("checkbox", { name: "Monochrome", exact: true }).check()
+    await save()
+    await page.reload()
+    await expect(badge).toHaveText("🧬")
+    await expect(badge.getByText("🧬")).toHaveCSS("filter", "grayscale(1)")
+    await page.getByRole("button", { name: "Collapse sidebar" }).click()
+    await expect(badge).toHaveText("🧬")
+    await page.getByRole("button", { name: "Expand sidebar" }).click()
+
+    await edit()
+    await kind.selectOption("letter")
+    await save()
+    await expect(badge).toHaveText("s")
+  } finally {
+    await app?.close()
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})

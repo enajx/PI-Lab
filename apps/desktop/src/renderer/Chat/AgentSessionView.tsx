@@ -4,7 +4,12 @@ import { ArrowLeftRight, MessageSquare, TerminalSquare } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react"
 import type { PastSession, SessionHistory } from "../../shared/clientApi"
 import { useTranslate } from "../i18n/language"
-import { readSessionView, writeSessionView } from "../preferences/preferences"
+import {
+  readSessionView,
+  useSwitchChat,
+  useTerminalChat,
+  writeSessionView,
+} from "../preferences/preferences"
 import { Terminal } from "../Terminal"
 import type { PiLabTrpcClient } from "../trpc/client"
 import { useTRPC } from "../trpc/react"
@@ -17,10 +22,13 @@ interface AgentSessionViewProps {
   client: PiLabTrpcClient
   sessionId: string
   visible: boolean
+  /** Keep the PTY sized to this pane while its terminal is visible and unfocused. */
+  takesPaneSize?: boolean
   /** Buttons at the left of the bar above the session (e.g. Show in Tasks), or null. */
   actions: ReactNode
   onContinueWith?: (chat: PastSession) => void
   onOpen?: (chat: PastSession) => void
+  onChat?: (sessionId: string, chat: PastSession | null) => void
   onSwitchMode?: () => Promise<void>
 }
 
@@ -32,9 +40,11 @@ export function AgentSessionView({
   client,
   sessionId,
   visible,
+  takesPaneSize,
   actions,
   onContinueWith,
   onOpen,
+  onChat,
   onSwitchMode,
 }: AgentSessionViewProps) {
   const t = useTranslate()
@@ -44,7 +54,7 @@ export function AgentSessionView({
   const [view, setView] = useState(() => readSessionView(sessionId))
   const [history, setHistory] = useState<SessionHistory | null>(null)
   const [historyError, setHistoryError] = useState<string | null>(null)
-  const follow = visible && !!onContinueWith && chatAvailable
+  const follow = chatAvailable && (!!onChat || (visible && !!onContinueWith))
   useEffect(() => {
     if (!follow) return
     const subscription = client.chat.sessionHistory.subscribe(
@@ -52,10 +62,12 @@ export function AgentSessionView({
       {
         onData(next) {
           setHistory(next)
+          onChat?.(sessionId, next?.chat ?? null)
           setHistoryError(null)
         },
         onError(error) {
           setHistory(null)
+          onChat?.(sessionId, null)
           setHistoryError(error.message)
         },
       },
@@ -64,7 +76,7 @@ export function AgentSessionView({
       subscription.unsubscribe()
       setHistory(null)
     }
-  }, [follow, client, sessionId])
+  }, [follow, client, onChat, sessionId])
   // A task can already be open beside a newly saved chat.
   const savedId = history?.chat.chatId
   useEffect(() => {
@@ -74,7 +86,7 @@ export function AgentSessionView({
   // stale immediately for navigation, then refresh once after a burst of saves.
   const workLinks = useServerCapability("chat-links")
   useEffect(() => {
-    if (!workLinks || !history) return
+    if (!visible || !workLinks || !history) return
     const scope = { projectId: history.chat.projectId }
     const listing = trpc.science.analysis.listFiles.queryKey(scope)
     void queryClient.invalidateQueries({ queryKey: listing, refetchType: "none" })
@@ -83,8 +95,11 @@ export function AgentSessionView({
       void queryClient.invalidateQueries({ queryKey: trpc.chat.experimentChats.queryKey(scope) })
     }, 500)
     return () => clearTimeout(timer)
-  }, [history, workLinks, queryClient, trpc])
-  const canSwitch = useServerCapability("structured-chat") && !!onSwitchMode
+  }, [history, visible, workLinks, queryClient, trpc])
+  const [wrapper] = useTerminalChat()
+  const [switchingEnabled] = useSwitchChat()
+  const showWrapper = wrapper && chatAvailable
+  const canSwitch = useServerCapability("structured-chat") && switchingEnabled && !!onSwitchMode
   const structured = sessionId.startsWith("structured:")
   const [switching, setSwitching] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -96,7 +111,7 @@ export function AgentSessionView({
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => setSwitching(false))
   }
-  const shown = structured ? "chat" : chatAvailable ? view : "terminal"
+  const shown = structured ? "chat" : showWrapper ? view : "terminal"
   const choose = (next: "terminal" | "chat"): void => {
     writeSessionView(sessionId, next)
     setView(next)
@@ -118,7 +133,7 @@ export function AgentSessionView({
     ) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {canSwitch || (!structured && chatAvailable) || actions ? (
+      {canSwitch || (!structured && showWrapper) || actions ? (
         <div className="flex h-7 shrink-0 items-center justify-end gap-0.5 border-border border-b px-2">
           <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
             {actions}
@@ -143,7 +158,7 @@ export function AgentSessionView({
                   : t("Switch to structured chat")}
             </button>
           )}
-          {!structured && chatAvailable ? (
+          {!structured && showWrapper ? (
             <>
               <ViewButton
                 testId="session-view-terminal"
@@ -207,7 +222,7 @@ export function AgentSessionView({
               // Kept attached under the chat: the terminal answers the agent's
               // queries (cursor position, ...), which agents wait on (Codex for 2 s).
               visible={visible}
-              takesPaneSize={visible && shown === "chat"}
+              takesPaneSize={visible && (takesPaneSize || shown === "chat")}
             />
           </div>
           {shown === "chat" ? (

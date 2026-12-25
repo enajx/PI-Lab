@@ -56,9 +56,16 @@ test.afterEach(async () => {
   if (dataDir) await rm(dataDir, { recursive: true, force: true })
 })
 
-/** Open Notes from the sidebar and open the test vault by typing its path. */
+/** Enable Notes in Settings, then open the test vault from the sidebar. */
 async function openVault(window: Page): Promise<void> {
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.getByTestId("nav-settings").click()
+  await window.getByTestId("settings-nav-sections").click()
+  const notesToggle = window.getByTestId("settings-show-notes-section")
+  await expect(notesToggle).toHaveAttribute("aria-checked", "false")
+  await notesToggle.click()
+  await expect(notesToggle).toHaveAttribute("aria-checked", "true")
+  await window.getByTestId("settings-back").click()
   await window.locator('[data-science-tab="notes"]').click()
   await expect(window.getByTestId("notes-view")).toBeVisible()
   await window.getByTestId("notes-open-vault").click()

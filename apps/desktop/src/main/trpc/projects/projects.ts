@@ -2,6 +2,7 @@ import type { Stats } from "node:fs"
 import { constants } from "node:fs"
 import { copyFile, cp, mkdir, open, readdir, readFile, realpath, stat } from "node:fs/promises"
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import {
   agentSessions,
   automationRuns,
@@ -17,7 +18,11 @@ import { ANALYSIS_FORMATS } from "@pi-lab/local-db/editor-settings"
 import { TRPCError } from "@trpc/server"
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
 import { z } from "zod"
-import { projectSchema, projectSummarySchema } from "../../../shared/clientApi"
+import {
+  projectNavigationBadgeSchema,
+  projectSchema,
+  projectSummarySchema,
+} from "../../../shared/clientApi"
 import { writeProjectAgentConfig } from "../../agents/projectConfig"
 import {
   currentBranch,
@@ -27,17 +32,22 @@ import {
   resolveDefaultBranch,
   runGit,
 } from "../../git"
+import { addGitHubRemote } from "../../git/githubSetup"
 import { remoteUrl } from "../../git/remote"
 import { hasPendingAgentLaunch } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
+import { requireWorkspace } from "../files/files"
 import { discoverTaskFile, isCanonicalTaskFile } from "../science/tasks/store"
 import {
   resolveInsideTemplate,
   resolveWritableTemplateDir,
   seedWritableTemplate,
 } from "../template"
+import { stopTerminalSession } from "../terminal/terminal"
 import { publicProcedure, router } from "../trpc"
 import { hasRunningProjectWorkflow } from "../workflows/workflows"
+import { workspaceWorkingDir } from "../workspaces/workspaces"
+import { recentArtefactTiles } from "./artefactThumbnail"
 import { planningProcedures } from "./planning"
 import { readStoredThumbnail, validateThumbnail } from "./thumbnailImage"
 
@@ -63,6 +73,7 @@ const projectDetailsInput = z.object({
   emojiTags: z.array(z.string().min(1)).max(50).optional(),
   textTags: z.array(textTagInput).max(50).optional(),
   analysisFormat: z.enum(ANALYSIS_FORMATS).nullable().optional(),
+  navigationBadge: projectNavigationBadgeSchema.nullable().optional(),
 })
 
 function detailsValues(project: Pick<Project, "metadata"> | undefined, details: ProjectDetails) {
@@ -73,6 +84,8 @@ function detailsValues(project: Pick<Project, "metadata"> | undefined, details: 
   if (details.textTags !== undefined) metadata.textTags = details.textTags
   if (details.analysisFormat === null) delete metadata.analysisFormat
   else if (details.analysisFormat !== undefined) metadata.analysisFormat = details.analysisFormat
+  if (details.navigationBadge === null) delete metadata.navigationBadge
+  else if (details.navigationBadge !== undefined) metadata.navigationBadge = details.navigationBadge
   return { name: details.name, typeId: details.typeId, metadata }
 }
 
@@ -223,6 +236,44 @@ const setDocumentPathInput = z.object({
   kind: z.enum(["tasks", "main"]),
   relPath: z.string().min(1).nullable(),
 })
+
+const mainDocumentInput = z.object({ workspaceId: z.string().min(1) })
+const mainDocumentNames = ["RESEARCH.md", "PROJECT.md", "README.md"] as const
+
+/** Look for a project document in the workspace that will render it. */
+async function discoverMainDocument(dir: string, selected: string | null): Promise<string | null> {
+  const names = (await readdir(dir)).sort()
+  const candidates = [
+    ...(selected ? [selected] : []),
+    ...mainDocumentNames.flatMap((filename) =>
+      names.filter((name) => name.toLowerCase() === filename.toLowerCase()),
+    ),
+  ]
+  for (const candidate of new Set(candidates)) {
+    try {
+      return await selectedMarkdownPath(dir, candidate)
+    } catch (error) {
+      if (
+        error instanceof TRPCError &&
+        (error.code === "NOT_FOUND" || error.code === "FORBIDDEN")
+      ) {
+        continue
+      }
+      throw error
+    }
+  }
+  return null
+}
+
+/** Load the workspace directory and the project's optional document override. */
+function mainDocumentLocation(ctx: AppContext, workspaceId: string) {
+  const workspace = requireWorkspace(ctx.db, workspaceId)
+  const dir = workspaceWorkingDir(ctx.db, workspace)
+  const project = ctx.db.select().from(projects).where(eq(projects.id, workspace.projectId)).get()
+  if (!project)
+    throw new TRPCError({ code: "NOT_FOUND", message: `No project ${workspace.projectId}` })
+  return { dir, selected: project.mainRelPath }
+}
 
 /** Validate a selected Markdown file and retain a relative, portable path. */
 async function selectedMarkdownPath(repoPath: string, relPath: string): Promise<string> {
@@ -525,6 +576,54 @@ async function copyOrigin(path: string): Promise<string> {
   return url
 }
 
+/** Read daemon state before the synchronous check of server state. */
+async function projectRemovalSnapshot(ctx: AppContext) {
+  const daemon = await ctx.getDaemonClient()
+  const [sessions, processes] = await Promise.all([daemon.list(), daemon.listProcesses()])
+  return { sessions, processes }
+}
+
+/** Check server state in the same turn that can delete the project row. */
+function projectRemovalWork(
+  ctx: AppContext,
+  projectId: string,
+  { sessions, processes }: Awaited<ReturnType<typeof projectRemovalSnapshot>>,
+) {
+  const projectSessions = new Set(
+    ctx.db
+      .select({ sessionId: agentSessions.sessionId })
+      .from(agentSessions)
+      .where(eq(agentSessions.projectId, projectId))
+      .all()
+      .map((session) => session.sessionId),
+  )
+  const activeAutomation = ctx.db
+    .select({ id: automationRuns.id })
+    .from(automationRuns)
+    .innerJoin(automations, eq(automationRuns.automationId, automations.id))
+    .where(
+      and(
+        eq(automations.projectId, projectId),
+        inArray(automationRuns.state, ["pending", "running"]),
+      ),
+    )
+    .get()
+  const liveSessions = new Set(
+    ctx.activityMonitor.liveAgents(projectId).map((agent) => agent.sessionId),
+  )
+  for (const session of sessions) {
+    if (session.alive && projectSessions.has(session.id)) liveSessions.add(session.id)
+  }
+  return {
+    liveSessions,
+    backgroundWork:
+      Boolean(activeAutomation) ||
+      hasPendingAgentLaunch(projectId) ||
+      hasRunningProjectWorkflow(projectId) ||
+      processes.some((process) => process.metadata.projectId === projectId),
+  }
+}
+
 export const projectsRouter = router({
   copyOrigin: publicProcedure
     .input(z.object({ projectId: z.string().min(1) }))
@@ -626,6 +725,15 @@ export const projectsRouter = router({
       const characters = await sampleDigitalRainCharacters(project.repoPath)
       digitalRainCharactersByProjectId.set(project.id, characters)
       return { characters }
+    }),
+
+  /** Connect an existing GitHub repository to this checkout. */
+  addGitHubRemote: publicProcedure
+    .input(idInput.extend({ url: z.string().trim().max(2048) }))
+    .mutation(async ({ ctx, input }): Promise<void> => {
+      const project = ctx.db.select().from(projects).where(eq(projects.id, input.id)).get()
+      if (!project) throw new TRPCError({ code: "NOT_FOUND", message: "Project not found." })
+      await addGitHubRemote(project.repoPath, input.url)
     }),
 
   /** Explicitly turn a plain-folder project into a Git repository in place. */
@@ -841,6 +949,13 @@ export const projectsRouter = router({
     return await readStoredThumbnail(row.thumbnail, input.variant, ctx.thumbnailImageProcessor)
   }),
 
+  /** Preview recent artefacts only when the user requests a new thumbnail. */
+  artefactTiles: publicProcedure.input(idInput).query(async ({ ctx, input }) => {
+    const project = ctx.db.select().from(projects).where(eq(projects.id, input.id)).get()
+    if (!project) throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.id}` })
+    return recentArtefactTiles(project.repoPath, ctx.thumbnailImageProcessor)
+  }),
+
   /** A single project by id, or throws NOT_FOUND. */
   get: publicProcedure
     .input(idInput)
@@ -858,45 +973,49 @@ export const projectsRouter = router({
    * `onDelete: "cascade"`). The on-disk repo is the user's own and is never
    * touched — PI Lab only forgets it.
    */
-  remove: publicProcedure.input(idInput).mutation(async ({ ctx, input }) => {
-    const daemon = await ctx.getDaemonClient()
-    const [sessions, processes] = await Promise.all([daemon.list(), daemon.listProcesses()])
-    const projectSessions = new Set(
-      ctx.db
-        .select({ sessionId: agentSessions.sessionId })
-        .from(agentSessions)
-        .where(eq(agentSessions.projectId, input.id))
-        .all()
-        .map((session) => session.sessionId),
-    )
-    const activeAutomation = ctx.db
-      .select({ id: automationRuns.id })
-      .from(automationRuns)
-      .innerJoin(automations, eq(automationRuns.automationId, automations.id))
-      .where(
-        and(
-          eq(automations.projectId, input.id),
-          inArray(automationRuns.state, ["pending", "running"]),
-        ),
-      )
-      .get()
-    if (
-      activeAutomation ||
-      hasPendingAgentLaunch(input.id) ||
-      ctx.activityMonitor.liveAgentCount(input.id) > 0 ||
-      hasRunningProjectWorkflow(input.id) ||
-      sessions.some((session) => session.alive && projectSessions.has(session.id)) ||
-      processes.some((process) => process.metadata.projectId === input.id)
-    ) {
-      throw new TRPCError({
-        code: "PRECONDITION_FAILED",
-        message:
-          "Close this project's agents and wait for background work to finish before removing it",
-      })
-    }
-    ctx.db.delete(projects).where(eq(projects.id, input.id)).run()
-    return { ok: true as const }
-  }),
+  remove: publicProcedure
+    .input(idInput.extend({ whenBusy: z.enum(["prompt", "stop-agents"]).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      let work = projectRemovalWork(ctx, input.id, await projectRemovalSnapshot(ctx))
+      if (input.whenBusy === "stop-agents" && !work.backgroundWork && work.liveSessions.size > 0) {
+        const stopping = work.liveSessions
+        await Promise.all([...stopping].map((id) => stopTerminalSession(ctx, id)))
+        // A daemon kill acknowledgement means it sent the signal. Keep the project
+        // until the processes exit and the activity monitor handles those exits.
+        const deadline = Date.now() + 5_000
+        work = projectRemovalWork(ctx, input.id, await projectRemovalSnapshot(ctx))
+        while (
+          !work.backgroundWork &&
+          [...work.liveSessions].some((id) => stopping.has(id)) &&
+          Date.now() < deadline
+        ) {
+          await delay(50)
+          work = projectRemovalWork(ctx, input.id, await projectRemovalSnapshot(ctx))
+        }
+        if ([...work.liveSessions].some((id) => stopping.has(id))) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "Some agents are still stopping. Try removing the project again.",
+          })
+        }
+      }
+
+      if (work.backgroundWork || work.liveSessions.size > 0) {
+        if (input.whenBusy) {
+          return {
+            ok: false as const,
+            agentsRunning: work.liveSessions.size > 0,
+            canStopAgents: !work.backgroundWork,
+          }
+        }
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "This project still has running work.",
+        })
+      }
+      ctx.db.delete(projects).where(eq(projects.id, input.id)).run()
+      return { ok: true as const }
+    }),
 
   /**
    * Hide or restore a project without deleting its row, files, sessions, or
@@ -1046,6 +1165,39 @@ export const projectsRouter = router({
     if (!row) throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.id}` })
     return row
   }),
+
+  getMainDocument: publicProcedure.input(mainDocumentInput).query(({ ctx, input }) => {
+    const { dir, selected } = mainDocumentLocation(ctx, input.workspaceId)
+    return discoverMainDocument(dir, selected)
+  }),
+
+  /** Create a starter document from Settings → Project template when available. */
+  createMainDocument: publicProcedure
+    .input(mainDocumentInput.extend({ filename: z.enum(["RESEARCH.md", "PROJECT.md"]) }))
+    .mutation(async ({ ctx, input }) => {
+      const { dir, selected } = mainDocumentLocation(ctx, input.workspaceId)
+      await seedWritableTemplate()
+      const source = resolveInsideTemplate(resolveWritableTemplateDir(), input.filename)
+      const sourceExists = (await statOrNull(source))?.isFile()
+      const target = join(dir, input.filename)
+      if (await discoverMainDocument(dir, selected)) {
+        throw new TRPCError({ code: "CONFLICT", message: "A main Markdown file already exists." })
+      }
+      try {
+        if (sourceExists) {
+          await copyFile(source, target, constants.COPYFILE_EXCL)
+        } else {
+          const file = await open(target, "wx")
+          await file.close()
+        }
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "EEXIST") {
+          throw new TRPCError({ code: "CONFLICT", message: `${input.filename} already exists.` })
+        }
+        throw error
+      }
+      return input.filename
+    }),
 
   /** Remember a project's chosen task source or main Markdown file. */
   setDocumentPath: publicProcedure

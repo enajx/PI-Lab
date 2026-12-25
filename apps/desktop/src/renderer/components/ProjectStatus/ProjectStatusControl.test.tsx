@@ -68,6 +68,18 @@ async function openCard(): Promise<HTMLElement> {
 }
 
 describe("Project status card", () => {
+  test("groups project activity and counts in a stats section below the summary", async () => {
+    renderStatus({}, { lastOpenedAt: 0, gitAvailable: true })
+    const card = await openCard()
+    const sections = within(card).getAllByRole("heading", { level: 3 })
+    expect(sections.map((heading) => heading.textContent)).toEqual(["Project summary", "Stats"])
+    const stats = within(card).getByRole("region", { name: "Stats" })
+    expect(within(stats).getByTestId("project-status-last-activity")).toBeTruthy()
+    expect(within(stats).getByTestId("project-status-experiment-runs")).toBeTruthy()
+    expect(within(stats).getByTestId("project-status-active-agents")).toBeTruthy()
+    expect(within(stats).getByTestId("project-status-open-tasks")).toBeTruthy()
+  })
+
   test("shows the most recent activity of last opened and agent activity as a relative time", async () => {
     renderStatus(
       {

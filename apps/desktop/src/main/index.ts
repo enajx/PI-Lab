@@ -41,6 +41,7 @@ import {
   QUICK_EDIT_STAT_CHANNEL,
   type QuickEditTarget,
 } from "../shared/quickEdit"
+import type { ArtifactWindow } from "../shared/threadArtifacts"
 import { UPDATE_CHECK_CHANNEL, UPDATE_SNAPSHOT_CHANNEL } from "../shared/updates"
 import type { BackgroundTray } from "./background/tray"
 import {
@@ -74,10 +75,11 @@ import {
   resolveDaemonSockets,
 } from "./terminal/socketPath"
 import { registerAnalysisReportScheme } from "./trpc/science/analysis/reportScheme"
-import { checkForUpdates, updateSnapshot } from "./updates/feedback"
+import { checkForUpdates, publishUpdateMessage, updateSnapshot } from "./updates/feedback"
 import { publicReleaseFromPackage } from "./updates/release"
 import {
   installAppMenu,
+  setCheckForUpdatesAction,
   setCloseTabAction,
   setStopServerAction,
   setUserQuitAction,
@@ -745,6 +747,18 @@ function openTasksWindow(input: { projectId: string | null; machineId: string | 
   runtime.attachWindow(window)
 }
 
+/** Show one artifact in a separate window, optionally with its thread. */
+function openArtifactWindow(input: ArtifactWindow): void {
+  const runtime = fullRuntime
+  if (!runtime) throw new Error("PI Lab has not started")
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(input)) {
+    if (value !== null) search.set(key, String(value))
+  }
+  const window = createMainWindow(appIconPath, "full", search.toString(), "artifact", null)
+  runtime.attachWindow(window)
+}
+
 let publicUpdatesStarted: Promise<void> | null = null
 
 /** Import full-app code only after the quick editor reports a focused caret. */
@@ -756,6 +770,7 @@ function startFullBoot(): Promise<void> {
         getAppIconPath: () => appIconPath,
         ensureMainWindow,
         openTasksWindow,
+        openArtifactWindow,
         initialWindow: () => {
           const existing = userWindow
           if (existing) return existing
@@ -802,10 +817,17 @@ ipcMain.handle(UPDATE_SNAPSHOT_CHANNEL, updateSnapshot)
 ipcMain.on(LOCAL_SERVER_OFF_CHANNEL, (event) => {
   event.returnValue = localServerAtStart(app.getPath("userData")) === "off"
 })
-ipcMain.handle(UPDATE_CHECK_CHANNEL, async () => {
+/** Check after boot, allowing a ready update controller to handle the request. */
+async function requestUpdateCheck(): Promise<void> {
   await fullBootScheduler.startNow()
   if (!updateSnapshot().available) await publicUpdatesStarted
   await checkForUpdates()
+}
+ipcMain.handle(UPDATE_CHECK_CHANNEL, requestUpdateCheck)
+setCheckForUpdatesAction(() => {
+  void requestUpdateCheck().catch((error: unknown) =>
+    publishUpdateMessage(`Could not check for updates: ${String(error)}`, false),
+  )
 })
 
 /** Open the full app in the existing user window or a new one. */
