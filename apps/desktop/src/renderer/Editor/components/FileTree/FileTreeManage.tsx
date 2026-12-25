@@ -37,6 +37,7 @@ export interface EditorTabRef {
  * rename moves clean tabs to the new path, so no tab is left on a missing file.
  */
 export interface FileTreeEditorTabs {
+  openInCentre?: (relPath: string) => void
   tabs: readonly EditorTabRef[]
   /** Close one tab without saving (the tree has already confirmed with the user). */
   closeFile: (relPath: string) => void
@@ -74,6 +75,7 @@ export function isDeleteChord(event: React.KeyboardEvent): boolean {
 
 /** The actions the row menu can run; each closes the menu first. */
 export interface TreeMenuActions {
+  openInCentre?: boolean
   onOpen: (entry: TreeEntryRef) => void
   onNewFile: (entry: TreeEntryRef) => void
   onNewFolder: (entry: TreeEntryRef) => void
@@ -227,7 +229,7 @@ export function FileTreeContextMenu({
       : [
           [
             {
-              label: t("Open"),
+              label: actions.openInCentre ? t("Open in centre") : t("Open"),
               testId: "file-tree-open",
               icon: FileText,
               run: run(() => actions.onOpen(entry)),

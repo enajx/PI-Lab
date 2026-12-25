@@ -38,7 +38,7 @@ export function setPendingOpenFile(projectId: string, relPath: string): void {
   emit(projectId)
 }
 
-/** Ask a mounted or destination project workspace to open an untitled editor buffer. */
+/** Ask a mounted or destination project workspace to ask for a new file name. */
 export function setPendingNewFile(projectId: string): void {
   nextToken += 1
   pendingByProject.set(projectId, { token: nextToken, kind: "new" })
