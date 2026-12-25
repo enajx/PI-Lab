@@ -106,7 +106,7 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
     await expect(window.getByTestId("tasks-heading-board")).toBeVisible({ timeout: 30_000 })
 
-    // Start the agent on the task from its card; its session shows in Tasks.
+    // Start the agent on the task from its card; its session opens in Project view.
     const frame = window
       .locator('[data-testid^="task-card-frame-"]')
       .filter({ hasText: "Plot the loss curves" })
@@ -128,7 +128,7 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     await effort.selectOption("high")
     await window.getByLabel("Main checkout").check()
     await window.getByRole("button", { name: "Start" }).click()
-    const central = window.getByTestId("tasks-agent-session")
+    const central = window.locator('[data-testid="central-session"]:visible')
     await expect(central.getByTestId("terminal")).toContainText("Claude Code stand-in", {
       timeout: 30_000,
     })
@@ -138,6 +138,8 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     expect(launched).toContain("--model test-model")
     expect(launched).toContain("--effort high")
     // The choices are remembered for Claude Code: the TODO view's Agent menu shows them.
+    const tasksNav = window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]')
+    await central.getByRole("button", { name: "Show task in Tasks" }).click()
     const viewAgent = window
       .getByTestId("todo-view")
       .getByRole("button", { name: "Agent", exact: true })
@@ -147,6 +149,8 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     await expect(window.getByLabel("Reasoning effort")).toHaveValue("high")
     await viewAgent.click()
     await expect(window.getByLabel("Reasoning effort")).toBeHidden()
+
+    await frame.getByTestId("task-agent-running").click()
 
     // A turn that ends with the agent asking a question is not finished work.
     await central.getByTestId("session-view-chat").click()
@@ -176,7 +180,7 @@ test("An agent's finished turn puts its task in review; the review shows its wor
       .toMatch(/- \[~\] Plot the loss curves #id\/\w+ #status\/review #rq\/RQ1\n/)
 
     // On the board the card waits for review; its Review button opens the review.
-    await central.getByRole("button", { name: "Back to tasks" }).click()
+    await tasksNav.click()
     await expect(frame.getByTestId("task-review-badge")).toHaveText("Waiting for review", {
       timeout: 30_000,
     })

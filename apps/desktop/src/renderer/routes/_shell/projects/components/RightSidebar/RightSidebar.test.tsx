@@ -845,3 +845,52 @@ describe("RightSidebar pinned files", () => {
     expect(readProjectWorkspaceState("p-unpin", true)?.pinnedPanels).toEqual([])
   })
 })
+
+test("creating a named file selects its new tab and includes it in the pin menu", async () => {
+  const create = vi.fn(() => ({ relPath: "plan.md" }))
+  renderPinned("p-create", { "files.createFile": create }, true)
+  fireEvent.click(screen.getByTestId("right-sidebar-new-file"))
+  fireEvent.change(screen.getByLabelText("File name"), { target: { value: "plan.md" } })
+  fireEvent.click(screen.getByRole("button", { name: "Create and open" }))
+  expect(
+    (await screen.findByTestId("panel-tab-pinned:plan.md")).getAttribute("aria-selected"),
+  ).toBe("true")
+  expect(create).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByTestId("right-sidebar-pin"))
+  expect(
+    within(screen.getByTestId("right-sidebar")).getAllByText("plan.md").length,
+  ).toBeGreaterThan(1)
+})
+
+test("a right tab refuses to rename an unsaved right panel draft", async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  queryClient.setQueryData(["right-sidebar-doc-draft", "ws-1", "notes.md"], {
+    text: "unsaved",
+    base: { status: "text", exists: true, content: "saved" },
+    error: null,
+  })
+  const client = createFakeTrpcClient({
+    "files.read": () => ({ status: "text", exists: true, content: "saved" }),
+  })
+  render(
+    <AppProviders client={client} queryClient={queryClient}>
+      <RightSidebar
+        projectId="p-draft"
+        workspaceId="ws-1"
+        pinnedPanels={["notes.md"]}
+        activeId="pinned:notes.md"
+        onPinFile={vi.fn()}
+        onUnpinFile={vi.fn()}
+        onOpenFile={vi.fn()}
+        onCollapse={null}
+        tabVisibility={null}
+        leadingTabs={[]}
+        filesPanelOpen={false}
+      />
+    </AppProviders>,
+  )
+  fireEvent.click(screen.getByTestId("panel-tab-pinned:notes.md"))
+  expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toContain(
+    "Save your changes",
+  )
+})

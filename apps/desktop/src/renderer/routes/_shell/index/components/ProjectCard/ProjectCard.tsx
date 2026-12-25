@@ -18,6 +18,7 @@ import {
 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useCardGridHeightScale } from "../../../../../components/CardGrid"
+import { useProjectHover } from "../../../../../components/ProjectHoverSummary"
 import { ProjectStageRow } from "../../../../../components/ProjectStage"
 import { ProjectStatusControl } from "../../../../../components/ProjectStatus"
 import { useSkillLink } from "../../../../../components/ProjectWorkflow"
@@ -297,6 +298,12 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
   // until the machine is back.
   const persistDefault = setGradient.mutate
   const machineOffline = machine?.offline === true
+  const hover = useProjectHover({
+    projectId: project.id,
+    projectName: project.name,
+    projectPath: null,
+    offline: machineOffline,
+  })
   useEffect(() => {
     if (!defaultGradient || machineOffline) return
     persistDefault({ id: project.id, gradient: defaultGradient })
@@ -412,7 +419,10 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
         isDragOver && "border-brand ring-2 ring-brand/40",
         project.archivedAt && "opacity-60 saturate-50",
       )}
+      {...hover.pointer}
       onContextMenu={(event) => {
+        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return
+        hover.pointer.onContextMenu()
         event.preventDefault()
         setMenu({ x: event.clientX, y: event.clientY })
       }}
@@ -572,6 +582,7 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
       >
         <button
           type="button"
+          {...hover.focus}
           data-testid="project-card-open"
           data-feature-label={project.name}
           data-feature-help={t(
@@ -732,6 +743,7 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
           onSave={saveDetails}
         />
       ) : null}
+      {hover.tooltip}
     </div>
   )
 }

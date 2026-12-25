@@ -156,3 +156,28 @@ test("a previous connection cannot approve a new request with a reused provider 
   await second.answer(fresh.id, { choice: "yes" })
   expect(approvals).toEqual(["0"])
 })
+
+test("a structured plain text reply only asks for input at the end of its turn", async () => {
+  const session = new StructuredSession(
+    {
+      async start(m) {
+        return m.id
+      },
+      async steer() {},
+      async interrupt() {},
+      async answer() {},
+      async configure() {},
+      async close() {},
+    },
+    () => {},
+  )
+  await session.send({ id: "a", text: "check" }, "queue")
+  session.receive({ type: "assistant", id: "r", text: "Is the plot ready?", at: 1 })
+  expect(session.state().asksQuestion).toBe(false)
+  session.receive({ type: "ended", turnId: "a", reason: "completed" })
+  expect(session.state().asksQuestion).toBe(true)
+  await session.send({ id: "b", text: "yes" }, "queue")
+  expect(session.state().asksQuestion).toBe(false)
+  session.receive({ type: "ended", turnId: "b", reason: "completed" })
+  expect(session.state().asksQuestion).toBe(false)
+})

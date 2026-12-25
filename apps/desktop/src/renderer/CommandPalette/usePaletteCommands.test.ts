@@ -75,7 +75,7 @@ describe("New file palette command", () => {
     expect(navigateToFile).toHaveBeenCalledWith("project-added", "notes/idea.md")
   })
 
-  test("opens an untitled buffer first when the palette runs inside a project", () => {
+  test("asks the active project to create a file when the palette runs inside it", () => {
     const openNewFile = vi.fn()
     const command = createNewFileCommand(openNewFile, vi.fn(), "project-added")
     command.run?.()

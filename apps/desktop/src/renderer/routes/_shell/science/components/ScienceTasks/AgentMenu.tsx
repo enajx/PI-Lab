@@ -36,7 +36,7 @@ interface AgentMenuProps {
   onStart: (agentId: string, place: BuildPlace, choice: LaunchChoice) => Promise<void>
   /**
    * Start the agent autonomously (spec check first, then a new git worktree in
-   * the background), offered next to Supervised; null for a menu without it.
+   * Project view), offered next to Supervised; null for a menu without it.
    */
   onAutonomous: ((agentId: string, choice: LaunchChoice) => Promise<void>) | null
   /** Shows a failed start's message. */
@@ -161,7 +161,7 @@ export function AgentMenu({
               {autonomous ? (
                 <p className="text-muted-foreground text-xs">
                   {t(
-                    "The item's spec is checked first. Then the agent works in a new git worktree in the background; you hear back through Review.",
+                    "The task’s spec is checked first. The agent starts in a new git worktree and opens in Project view.",
                   )}
                 </p>
               ) : null}

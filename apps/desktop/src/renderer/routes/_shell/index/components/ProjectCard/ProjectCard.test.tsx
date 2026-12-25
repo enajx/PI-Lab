@@ -985,6 +985,44 @@ describe("remote card buttons", () => {
   })
 })
 
+test("project hover shows the stored summary and timestamps only this project's unresolved requests", async () => {
+  const since = Date.UTC(2026, 0, 2, 10)
+  const request = {
+    key: "request",
+    projectId: "p1",
+    kind: "agent-waiting",
+    title: "Test Waiting",
+    detail: "permission",
+    since,
+    triage: null,
+  }
+  renderCard(project({ id: "p1", name: "Fixture" }), {
+    "workflows.status": () => ({ ...IDLE_STATUS, summary: { result: "Analysis is ready." } }),
+    "attention.list": () => [
+      request,
+      { ...request, key: "another-request", title: "Second agent" },
+      { ...request, key: "third-request", title: "Third agent" },
+      { ...request, key: "fourth-request", title: "Fourth agent", since: since - 60_000 },
+      { ...request, key: "elsewhere", projectId: "p2", title: "Other project" },
+      { ...request, key: "triaged", triage: { dismissed: true }, title: "Dismissed" },
+      { ...request, key: "finished", detail: "turn-complete", title: "Finished" },
+    ],
+  })
+  const card = await screen.findByTestId("project-card")
+  fireEvent.pointerEnter(card)
+  const summary = await screen.findByTestId("project-hover-summary")
+  await within(summary).findByText("Analysis is ready.")
+  await within(summary).findByText("Test Waiting")
+  expect(summary.querySelector("time")?.dateTime).toBe(new Date(since).toISOString())
+  const fourthRequest = within(summary).getByText("Fourth agent").closest("li")
+  expect(fourthRequest?.querySelector("time")?.dateTime).toBe(
+    new Date(since - 60_000).toISOString(),
+  )
+  expect(summary.textContent).not.toMatch(/Other project|Dismissed|Finished/)
+  fireEvent.keyDown(window, { key: "Escape" })
+  expect(screen.queryByRole("tooltip")).toBeNull()
+})
+
 test("Artefacts thumbnail keeps ASCII off by default and reports an empty project", async () => {
   renderCard(project({ id: "empty", name: "Empty" }), {
     "projects.artefactTiles": () => [],

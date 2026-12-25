@@ -92,7 +92,7 @@ export function useFocusSessionRequest(
   }, [agentId, agentLabel, projectId, sessionId, setRequest])
 }
 
-/** Id of the Sessions tab, first in the Analysis and Tasks right panel. */
+/** Id of the Sessions tab, first in the Analysis right panel. */
 export const SESSIONS_TAB_ID = "sessions"
 
 /** The tabs Analysis shows until the user changes them in the pin menu. */
@@ -105,7 +105,7 @@ function tabShownByDefault(view: SessionPanelView, id: string): boolean {
 
 /**
  * Whether a view's right panel is collapsed, and the tab it shows (a right sidebar
- * tab id; in Analysis and Tasks also {@link SESSIONS_TAB_ID}). Both are the view's own.
+ * tab id; in Analysis also {@link SESSIONS_TAB_ID}). Both are the view's own.
  */
 export interface SciencePanelState {
   collapsed: boolean
@@ -155,7 +155,9 @@ export function useSciencePanel(view: SessionPanelView, defaultTab: string): Sci
   )
   const [documentsTab, setTab] = useState(() => {
     const stored = window.sessionStorage.getItem(panelTabKey(view))
-    return stored !== null && shown(stored) ? stored : defaultTab
+    return stored !== null && !(view === "tasks" && stored === SESSIONS_TAB_ID) && shown(stored)
+      ? stored
+      : defaultTab
   })
   const setDocumentsTab = useCallback(
     (id: string) => {
@@ -388,7 +390,7 @@ export function SciencePanelDiaryButton({
 
 interface ScienceSessionPanelProps {
   view: SessionPanelView
-  /** The project sessions start in, or null when none is chosen (Tasks "All projects"). */
+  /** The selected project, or null for Tasks "All projects". */
   project: { id: string; name: string } | null
   /** Collapsed state and tab, fitted to the row ({@link useSciencePanelRow}). */
   panel: SciencePanelState
@@ -399,16 +401,16 @@ interface ScienceSessionPanelProps {
   /** Called once `openSession` is open, so the caller can clear it. */
   onSessionOpened: () => void
   /**
-   * A closable tab after Sessions (the open task in Tasks), or null. With no
-   * project chosen its content takes the place of the Sessions card.
+   * The open task as a closable tab. With no project, its content is the entire panel.
    */
   taskTab: RightSidebarLeadingTab | null
+  onOpenFile?: (relPath: string) => void
 }
 
 /**
  * The right panel of Tasks and Analysis: one rounded card, the project view's right
- * sidebar with a Sessions tab first, then its own tabs (Files, Research, TODOs, Diary
- * and the pinned panels). The Sessions tab holds the agent and terminal sessions
+ * sidebar with document tabs (Files, Research, TODOs, Diary and pinned panels). Tasks
+ * also shows its open task. The Analysis Sessions tab holds the agent and terminal sessions
  * (the same central panel as the LaTeX Editor, with its "+", agent and terminal
  * buttons), which start in the selected project's main folder. They stay mounted,
  * hidden, while another tab shows or the panel is collapsed, so notebooks and
@@ -418,8 +420,7 @@ interface ScienceSessionPanelProps {
  * opens (a top bar button, ⌘T, a notebook, a file from the Files tab) shows the
  * Sessions tab and opens the panel. ⌘T (Settings → Shortcuts) opens a session here,
  * collapsed or not. Its tabs are kept per project and view, like the LaTeX Editor's.
- * With no project chosen there is only a Sessions card, where ⌘T and the buttons
- * ask to pick one.
+ * With no project chosen in Analysis, ⌘T and the session buttons ask to pick one.
  */
 export function ScienceSessionPanel({
   view,
@@ -429,6 +430,7 @@ export function ScienceSessionPanel({
   openSession,
   onSessionOpened,
   taskTab,
+  onOpenFile,
 }: ScienceSessionPanelProps) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -448,6 +450,7 @@ export function ScienceSessionPanel({
     setDocumentsTab(SESSIONS_TAB_ID)
   }, [setCollapsed, setDocumentsTab])
   const expand = useCallback(() => setCollapsed(false), [setCollapsed])
+  const showSessionTab = view === "analysis"
   const sessionsShown = !collapsed && panel.documentsTab === SESSIONS_TAB_ID
   // A file the Files tab opens, until the Sessions tab has opened it.
   const [fileRequest, setFileRequest] = useState<ScienceSessionRequest | null>(null)
@@ -485,10 +488,13 @@ export function ScienceSessionPanel({
           projectId={project.id}
           // Collapsed, only the Sessions content stays mounted: the other tabs unmount,
           // so the diary saves its unsaved edits on leaving, as it does on a tab switch.
-          activeId={collapsed ? SESSIONS_TAB_ID : panel.documentsTab}
+          activeId={collapsed && showSessionTab ? SESSIONS_TAB_ID : panel.documentsTab}
           onActiveIdChange={setDocumentsTab}
           onCollapse={() => setCollapsed(true)}
-          onOpenFile={(relPath) => setFileRequest({ projectId: project.id, fileRelPath: relPath })}
+          onOpenFile={
+            onOpenFile ??
+            ((relPath) => setFileRequest({ projectId: project.id, fileRelPath: relPath }))
+          }
           tabVisibility={panel.tabVisibility}
           // In Analysis the header's settings are the session editor settings, and the
           // Sessions card has no toolbar row (the preview header has its pane buttons).
@@ -501,33 +507,39 @@ export function ScienceSessionPanel({
             ) : null
           }
           leadingTabs={[
-            {
-              id: SESSIONS_TAB_ID,
-              label: t("Sessions"),
-              description: t("This project's agent and terminal sessions."),
-              content: (
-                <ProjectSessions
-                  view={view}
-                  project={project}
-                  hidden={!sessionsShown}
-                  onExpand={expand}
-                  onShowSessions={showSessions}
-                  openSession={request?.projectId === project.id ? request : null}
-                  onSessionOpened={requestOpened}
-                />
-              ),
-              onClose: null,
-            },
+            ...(showSessionTab
+              ? [
+                  {
+                    id: SESSIONS_TAB_ID,
+                    label: t("Sessions"),
+                    description: t("This project's agent and terminal sessions."),
+                    content: (
+                      <ProjectSessions
+                        view={view}
+                        project={project}
+                        hidden={!sessionsShown}
+                        onExpand={expand}
+                        onShowSessions={showSessions}
+                        openSession={request?.projectId === project.id ? request : null}
+                        onSessionOpened={requestOpened}
+                      />
+                    ),
+                    onClose: null,
+                  },
+                ]
+              : []),
             ...(taskTab ? [taskTab] : []),
           ]}
         />
       ) : (
         <>
-          <NoProjectSessions
-            collapsed={collapsed || taskTab !== null}
-            onCollapse={() => setCollapsed(true)}
-            onExpand={expand}
-          />
+          {showSessionTab ? (
+            <NoProjectSessions
+              collapsed={collapsed || taskTab !== null}
+              onCollapse={() => setCollapsed(true)}
+              onExpand={expand}
+            />
+          ) : null}
           {taskTab && !collapsed ? (
             <div
               data-testid={`panel-${taskTab.id}`}

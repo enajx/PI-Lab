@@ -1976,5 +1976,16 @@
   "Agent finishes": "Un agente termina",
   "Paper added to Zotero": "Se añade un artículo a Zotero",
   "GitHub issue gets a label": "Se añade una etiqueta a una incidencia de GitHub",
-  "GitHub Actions fails": "Falla una ejecución de GitHub Actions"
+  "GitHub Actions fails": "Falla una ejecución de GitHub Actions",
+  "Default terminal agent": "Agente de terminal predeterminado",
+  "Default terminal arguments": "Argumentos de terminal predeterminados",
+  "Enter one argument per line, with no quotes around arguments that contain spaces.": "Introduce un argumento por línea, sin comillas alrededor de los argumentos que contienen espacios.",
+  "Default right panel tabs": "Pestañas predeterminadas del panel derecho",
+  "Lab manager": "Gestor del laboratorio",
+  "Set up an orchestrator for each project. Hiding Lab manager leaves running agents open.": "Configura un orquestador para cada proyecto. Los agentes en ejecución siguen activos al ocultar el gestor del laboratorio.",
+  "Include project memory": "Incluir la memoria del proyecto",
+  "Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device.": "Envía las decisiones guardadas del proyecto seleccionado al iniciar su orquestador. Si desactivas esta opción, las notas se quedan en este dispositivo.",
+  "Show project timeline": "Mostrar la cronología del proyecto",
+  "Find a collection by name": "Buscar una colección por nombre",
+  "Edit collection keys": "Editar las claves de las colecciones"
 }

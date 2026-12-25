@@ -1976,5 +1976,16 @@
   "Agent finishes": "代理完成工作",
   "Paper added to Zotero": "Zotero 中新增论文",
   "GitHub issue gets a label": "GitHub 议题被添加标签",
-  "GitHub Actions fails": "GitHub Actions 运行失败"
+  "GitHub Actions fails": "GitHub Actions 运行失败",
+  "Default terminal agent": "默认终端代理",
+  "Default terminal arguments": "默认终端参数",
+  "Enter one argument per line, with no quotes around arguments that contain spaces.": "每行输入一个参数。包含空格的参数也无需加引号。",
+  "Default right panel tabs": "右侧面板的默认标签页",
+  "Lab manager": "实验室管理器",
+  "Set up an orchestrator for each project. Hiding Lab manager leaves running agents open.": "为每个项目设置一个编排器。隐藏实验室管理器后，正在运行的代理会继续运行。",
+  "Include project memory": "包含项目记忆",
+  "Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device.": "启动所选项目的编排器时发送该项目已保存的决策。关闭此设置后，笔记将保留在这台设备上。",
+  "Show project timeline": "显示项目时间线",
+  "Find a collection by name": "按名称查找集合",
+  "Edit collection keys": "编辑集合键"
 }
