@@ -219,6 +219,9 @@ describe("ScienceSkills", () => {
       },
     })
 
+    expect((await screen.findByRole("alert")).getAttribute("data-testid")).toBe(
+      "science-skills-error",
+    )
     expect((await screen.findByTestId("science-skills-error")).textContent).toContain(
       "skill index unavailable",
     )
@@ -241,14 +244,40 @@ describe("ScienceSkills", () => {
       }),
     })
 
+    expect((await screen.findByRole("alert")).getAttribute("data-testid")).toBe(
+      "science-skills-warnings",
+    )
     expect((await screen.findByTestId("science-skills-warnings")).textContent).toContain(
       "permission denied",
     )
     expect(screen.getByText("partial")).toBeTruthy()
   })
 
+  test("reports unreadable roots even if the list is empty", async () => {
+    renderSkills({
+      "projects.list": () => [project({ id: "p1", name: "alpha" })],
+      "science.skills.list": () => ({
+        skills: [],
+        roots: [
+          {
+            source: "~/.codex/skills",
+            harness: "codex",
+            scope: "global",
+            path: "/home/.codex/skills",
+            status: "unreadable",
+            detail: "Could not read ~/.codex/skills",
+          },
+        ],
+      }),
+    })
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not read ~/.codex/skills",
+    )
+  })
+
   test("⌘F opens a finder over the skills; picking one highlights its card", async () => {
     renderSkills({
+      "science.skills.definition": () => "Write a title and a description.",
       "projects.list": () => [project({ id: "p1", name: "alpha" })],
       "science.skills.list": () =>
         catalog([
@@ -282,5 +311,6 @@ describe("ScienceSkills", () => {
     const selected = cards.filter((el) => el.getAttribute("data-selected") === "true")
     expect(selected).toHaveLength(1)
     expect(selected[0]?.getAttribute("data-skill")).toBe("ticket-format")
+    expect(await screen.findByText("Write a title and a description.")).toBeTruthy()
   })
 })

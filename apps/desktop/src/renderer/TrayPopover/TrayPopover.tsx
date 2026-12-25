@@ -5,6 +5,7 @@ import alphaIcon from "../../../assets/icons/icon-alpha.svg?url"
 import betaIcon from "../../../assets/icons/icon-beta.svg?url"
 import type { BackgroundTrayBridge, BackgroundTraySnapshot } from "../../shared/backgroundTray"
 import "./trayPopover.css"
+import { WindowNotice } from "../notifications/WindowNotice"
 
 const CHANNEL_ICONS = { alpha: alphaIcon, beta: betaIcon, stable: stableIcon } as const
 
@@ -103,11 +104,7 @@ export function TrayPopover() {
       </header>
 
       <section className="tray-projects" aria-label="Projects active in the past seven days">
-        {error ? (
-          <p className="tray-error" role="alert">
-            {error}
-          </p>
-        ) : null}
+        {error ? <WindowNotice role="alert" message={error} persistent={!snapshot} /> : null}
         {snapshot === null ? (
           error ? null : (
             <p className="tray-empty" role="status">

@@ -54,6 +54,22 @@ test.afterEach(async () => {
   if (dataDir) await rm(dataDir, { recursive: true, force: true })
 })
 
+test("Research journal leaves space around its editor in Analysis", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("project-item")).toBeVisible()
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
+  await window.getByTestId("science-sessions-expand").click()
+  await window.getByTestId("panel-tab-diary").click()
+  const panel = window.getByTestId("research-diary-panel")
+  await expect(panel.locator(".cm-content")).toContainText(today())
+  const frame = await panel.boundingBox()
+  const editor = await panel.locator(".cm-editor").boundingBox()
+  if (!frame || !editor) throw new Error("Missing Research journal layout")
+  expect(editor.x - frame.x).toBeGreaterThanOrEqual(8)
+  expect(frame.x + frame.width - editor.x - editor.width).toBeGreaterThanOrEqual(8)
+})
+
 /**
  * Real app and IPC: in the project view the diary is the right sidebar's Diary tab.
  * It is edited in place in Preview (the editor's rendered Markdown), shows an

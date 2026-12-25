@@ -47,6 +47,7 @@ import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
 import { effectiveAnalysisFormat } from "../science/analysis/format"
 import { discoverSkills } from "../science/skills/skills"
+import { writeAgentSettings } from "../settings/settings"
 import { publicProcedure, router } from "../trpc"
 import { findSkill, notLinkedMessage } from "../workflows/planResearchSkill"
 import { runningProjectWorkflowTasks } from "../workflows/running"
@@ -96,6 +97,7 @@ export const startChoices = z.object({
   model: z.string().regex(/^\S+$/).max(200).nullish(),
   effort: z.string().min(1).nullish(),
   permissionMode: z.string().min(1).nullish(),
+  rememberPermission: z.boolean().optional(),
   sandbox: z.string().min(1).nullish(),
   approvalPolicy: z.string().min(1).nullish(),
   branch: z.string().min(1).nullish(),
@@ -498,6 +500,14 @@ export async function startAgentSession(
         .run()
 
       const launchSettings = agentSettings.launchDefaults[agent.id]
+      // Only the picker can request this after a change. Saved launches and restarts
+      // must never replace a newer choice, or change unattended run permissions.
+      if (input.rememberPermission && input.permissionMode) {
+        const model = input.model ?? launchSettings?.model ?? ""
+        writeAgentSettings(ctx.db, {
+          launchDefaults: { [agent.id]: { modelPermissions: { [model]: input.permissionMode } } },
+        })
+      }
       const removed =
         (launchSettings?.authMethod ?? "subscription") === "subscription" &&
         !launchSettings?.shellKeyWarningDismissed

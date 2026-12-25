@@ -42,16 +42,11 @@ function terminalChoices(
           ? "plan"
           : current.permission === "bypassPermissions"
             ? "full"
-            : (current.permission ?? "default"),
+            : current.permission === "default"
+              ? "manual"
+              : (current.permission ?? "default"),
     }
-  if (current.permission === "workspace-write" || current.permission === "read-only")
-    return {
-      ...common,
-      permissionMode: "default",
-      sandbox: current.permission,
-      approvalPolicy: "on-request",
-    }
-  return { ...common, permissionMode: current.permission === "full" ? "full" : "default" }
+  return { ...common, permissionMode: current.permission ?? "default" }
 }
 
 /** Translate terminal launch options into the provider's controls on resume. */
@@ -62,15 +57,14 @@ function chatControls(row: AgentSession): Controls {
   if (row.agentId === "gemini") return { model, mode }
   if (row.agentId === "claude-code") {
     if (mode === "plan") return { model, mode: "plan" }
-    if (mode && !["default", "full", "acceptEdits"].includes(mode))
+    if (mode && !["default", "full", "acceptEdits", "auto", "manual"].includes(mode))
       throw Error("This permission mode cannot be resumed in structured chat")
-    return { model, permission: mode === "full" ? "bypassPermissions" : mode }
+    return {
+      model,
+      permission: mode === "full" ? "bypassPermissions" : mode === "manual" ? "default" : mode,
+    }
   }
-  if (
-    mode === "approve-for-me" ||
-    sandbox === "danger-full-access" ||
-    row.launchChoices?.approvalPolicy === "never"
-  )
+  if (sandbox === "danger-full-access" || row.launchChoices?.approvalPolicy === "never")
     throw Error("This permission mode cannot be resumed in structured chat")
   return { model, permission: sandbox ?? mode }
 }

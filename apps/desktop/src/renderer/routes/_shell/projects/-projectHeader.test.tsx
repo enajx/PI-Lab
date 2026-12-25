@@ -256,6 +256,7 @@ describe("Project header", () => {
     await screen.findByTestId("non-git-project-notice")
     fireEvent.click(screen.getByRole("button", { name: "Dismiss Git notice" }))
     expect(screen.queryByTestId("non-git-project-notice")).toBeNull()
+    expect(window.localStorage.getItem("pi-lab.project.p1.nonGitNoticeDismissed")).toBe("true")
   })
 
   test("keeps Git features disabled and surfaces a capability-check failure", async () => {

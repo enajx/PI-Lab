@@ -1,6 +1,6 @@
 import type { Dirent } from "node:fs"
-import { readdir, readFile, realpath } from "node:fs/promises"
-import { join } from "node:path"
+import { readdir, readFile, realpath, stat } from "node:fs/promises"
+import { basename, join } from "node:path"
 import { projects } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
@@ -197,14 +197,46 @@ export async function discoverSkills(
   return { skills: [...byRealPath.values()].sort(compareSkills), roots }
 }
 
+/** Resolve the project before reading any local or global skill. */
+const projectProcedure = publicProcedure.input(listInput).use(({ ctx, input, next }) => {
+  const project = ctx.db.select().from(projects).where(eq(projects.id, input.projectId)).get()
+  if (!project) {
+    throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.projectId}` })
+  }
+  return next({ ctx: { repoPath: project.repoPath } })
+})
+
 export const skillsRouter = router({
-  list: publicProcedure
-    .input(listInput)
-    .query(async ({ ctx, input }): Promise<ScienceSkillsCatalog> => {
-      const project = ctx.db.select().from(projects).where(eq(projects.id, input.projectId)).get()
-      if (!project) {
-        throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.projectId}` })
+  list: projectProcedure.query(({ ctx }) => discoverSkills(ctx.repoPath, ctx.skillsHomeDir)),
+
+  // Fetch one definition on demand. The client cannot supply an arbitrary path.
+  definition: projectProcedure
+    .input(
+      z.object({
+        scope: z.enum(["global", "project"]),
+        harness: z.enum(["agents", "claude", "codex"]),
+        slug: z
+          .string()
+          .min(1)
+          .refine(
+            (slug) =>
+              slug !== "." &&
+              slug !== ".." &&
+              !slug.includes("/") &&
+              !slug.includes("\\") &&
+              !slug.includes("\0"),
+          ),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const root = rootsFor(ctx.repoPath, ctx.skillsHomeDir).find(
+        (item) => item.harness === input.harness && item.scope === input.scope,
+      )
+      if (!root) throw new TRPCError({ code: "NOT_FOUND", message: "Unknown skill source" })
+      const path = await realpath(join(root.path, input.slug, "SKILL.md"))
+      if (basename(path) !== "SKILL.md" || !(await stat(path)).isFile()) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Expected a SKILL.md file" })
       }
-      return discoverSkills(project.repoPath, ctx.skillsHomeDir)
+      return readFile(path, "utf8")
     }),
 })

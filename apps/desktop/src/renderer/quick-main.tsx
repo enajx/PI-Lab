@@ -2,6 +2,7 @@ import "@pi-lab/ui/styles/globals.css"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { initializeInterfaceLanguage } from "./i18n/language"
+import { WindowNoticeArea } from "./notifications/WindowNotice"
 import { applySavedAppearance, ThemeProvider } from "./providers/ThemeProvider"
 import { QuickEditor } from "./QuickEditor/QuickEditor"
 import { installCloseTabResponder } from "./shortcuts/closeTab"
@@ -16,7 +17,9 @@ void initializeInterfaceLanguage().then(() => {
   createRoot(root).render(
     <StrictMode>
       <ThemeProvider>
-        <QuickEditor fullApp={false} />
+        <WindowNoticeArea>
+          <QuickEditor fullApp={false} />
+        </WindowNoticeArea>
       </ThemeProvider>
     </StrictMode>,
   )
