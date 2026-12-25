@@ -1526,7 +1526,7 @@
   "Uploading…": "Laster opp…",
   "Downloading…": "Laster ned…",
   "Upload files from this Mac into ": "Last opp filer fra denne Mac-en til ",
-  "Multi-machine": "Flere maskiner",
+  "Support remote machines": "Støtt eksterne maskiner",
   "On while a machine is added. Remove all machines to turn it off.": "På så lenge en maskin er lagt til. Fjern alle maskiner for å slå det av.",
   "Run persistent projects on remote machines over SSH": "Kjør varige prosjekter på eksterne maskiner over SSH",
   "Machine settings": "Maskininnstillinger",

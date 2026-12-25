@@ -1526,7 +1526,7 @@
   "Uploading…": "جارٍ الرفع…",
   "Downloading…": "جارٍ التنزيل…",
   "Upload files from this Mac into ": "رفع ملفات من جهاز Mac هذا إلى ",
-  "Multi-machine": "أجهزة متعددة",
+  "Support remote machines": "دعم الأجهزة البعيدة",
   "On while a machine is added. Remove all machines to turn it off.": "مفعّل ما دام هناك جهاز مضاف. أزل كل الأجهزة لإيقافه.",
   "Run persistent projects on remote machines over SSH": "شغّل مشاريع دائمة على أجهزة بعيدة عبر SSH",
   "Machine settings": "إعدادات الجهاز",
