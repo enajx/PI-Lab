@@ -513,7 +513,7 @@ export function PaperEditor({
                 },
                 ...(diaryButton === null
                   ? []
-                  : [{ id: "research-diary", label: t("Research diary"), node: diaryButton }]),
+                  : [{ id: "research-diary", label: t("Research journal"), node: diaryButton }]),
               ]}
             />,
             syncSlot,

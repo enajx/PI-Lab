@@ -877,3 +877,59 @@ describe("task resources", () => {
     )
   })
 })
+
+test("plain dash edits and moves preserve nested Markdown and neighboring bytes", async () => {
+  const { root, project } = await fixture("Dash")
+  const path = join(root, "TODO.md")
+  const prefix = "# Queue\r\n\r\n- - -\r\n~~~\r\n- example\r\n~~~\r\n"
+  const child =
+    "\tNotes  \n\tResources:\r\n\t- [Paper](paper.pdf)\r\n  - [X]   Child\r\n    - deep\r\n"
+  const other = "* [~]  Other #id/o\r\n\r\nFooter"
+  const original = `${prefix}-  Draft\r\n${child}${other}`
+  await writeFile(path, original)
+  const listing = await listProjectTasks([project])
+  expect(listing.tasks.map((task) => task.title)).toEqual(["Draft", "Child", "Other"])
+  expect(listing.tasks[1]?.parentKey).toBe(listing.tasks[0]?.key)
+  const base = { project, relPath: "TODO.md" }
+  const updated = await updateTask({
+    ...base,
+    expectedRevision: taskRevision(original),
+    selector: { sourceStart: prefix.length },
+    patch: { title: "Final" },
+  })
+  const id = updated.task.id
+  if (!id) throw new Error("Missing id")
+  const block = `-  Final #id/${id} #status/planned\r\n${child}`
+  expect(await readFile(path, "utf8")).toBe(prefix + block + other)
+  const moved = await moveTask({
+    ...base,
+    expectedRevision: updated.revision,
+    selector: { id },
+    destination: { mode: "place", anchor: { id: "o" }, position: "after" },
+  })
+  expect(await readFile(path, "utf8")).toBe(`${prefix}* [~]  Other #id/o\r\n${block}\r\nFooter`)
+  await moveTask({
+    ...base,
+    expectedRevision: moved.revision,
+    selector: { id },
+    destination: { mode: "place", anchor: { id: "o" }, position: "before" },
+  })
+  expect(await readFile(path, "utf8")).toBe(prefix + block + other)
+})
+
+test("plain dash can move under a checkbox and keep its status at EOF", async () => {
+  const { root, project } = await fixture("Dash")
+  const path = join(root, "TODO.md")
+  const original = "- [X]  First #id/a\n- Last #id/b #status/wip"
+  await writeFile(path, original)
+  const result = await moveTask({
+    project,
+    relPath: "TODO.md",
+    expectedRevision: taskRevision(original),
+    selector: { id: "b" },
+    destination: { mode: "place", anchor: { id: "a" }, position: "child" },
+  })
+  expect(result.task.parentKey).toBeTruthy()
+  expect(result.task.status).toBe("wip")
+  expect(await readFile(path, "utf8")).toBe(original.replace("- Last", "  - Last"))
+})

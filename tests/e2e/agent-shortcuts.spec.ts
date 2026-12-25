@@ -54,6 +54,7 @@ test.beforeEach(async () => {
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: repo,
@@ -135,6 +136,44 @@ test("⌥Tab opens the agent waiting for input, from the Dashboard", async () =>
   await expect(
     window.locator(`[data-testid="terminal"][data-session-id="${sessionId}"]`),
   ).toBeVisible()
+})
+
+test("the footer highlights a waiting agent and opens Action needed", async () => {
+  test.setTimeout(90_000)
+  const window = await app.firstWindow()
+  await openProject(window)
+  const bar = window.getByTestId("window-status-bar")
+  await expect(bar).toBeVisible()
+  await window.getByTestId("nav-settings").click()
+  await window.getByTestId("settings-nav-appearance").click()
+  const accentOption = window.getByTestId("settings-app-accent-ember")
+  await accentOption.click()
+  await expect(accentOption).toHaveAttribute("aria-pressed", "true")
+  await window.getByTestId("settings-back").click()
+  await window.getByTestId("central-add-menu").click()
+  await window.getByTestId("central-add-agent").click()
+  const chooser = window.getByTestId("new-agent-dialog")
+  await chooser.locator("label", { hasText: "Test Waiting" }).click()
+  await chooser.getByRole("button", { name: "Start agent" }).click()
+  await expect(window.getByTestId("terminal")).toContainText("Do you want to proceed?")
+  const waiting = bar.getByTestId("status-bar-needs-action")
+  const running = bar.getByTestId("status-bar-agents")
+  await expect(waiting).toHaveText("1 agent needs your action", { timeout: 30_000 })
+  await expect(running).toHaveText("1 agent")
+  expect((await waiting.boundingBox())?.x).toBeLessThan((await running.boundingBox())?.x ?? 0)
+
+  const accent = await waiting.evaluate((node) => {
+    const swatch = document.createElement("span")
+    swatch.style.color = "var(--panel-title)"
+    node.append(swatch)
+    const expected = getComputedStyle(swatch).color
+    swatch.remove()
+    return { actual: getComputedStyle(node).color, expected }
+  })
+  expect(accent.actual).toBe(accent.expected)
+
+  await waiting.click()
+  await expect(window).toHaveURL(/\/attention(?:[?#]|$)/)
 })
 
 test("⌥Tab with no waiting agent shows a notice and stays on the Dashboard", async () => {

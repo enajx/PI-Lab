@@ -157,15 +157,6 @@ function remoteUpgradeStatus(token: string): Promise<number> {
   return upgradeStatus(remoteData, token)
 }
 
-async function turnOnStatusBar(page: Page): Promise<void> {
-  await page.keyboard.press("ControlOrMeta+Shift+p")
-  await page.getByTestId("command-palette-input").fill("status bar")
-  const command = page.locator('[data-command-id="settings-status-bar"]')
-  await expect(command).toContainText("Turn on Status bar")
-  await command.click()
-  await expect(page.getByTestId("window-status-bar")).toBeVisible()
-}
-
 interface StoredMachine {
   machineId: string
   deviceId: string
@@ -420,7 +411,7 @@ test("two servers: remote projects show as full cards with a machine label, run 
   const machineId = (await storedMachines())[0]?.machineId ?? ""
   await page.getByTestId("settings-back").click()
   // The status bar hosts item: one machine, connected.
-  await turnOnStatusBar(page)
+  await expect(page.getByTestId("window-status-bar")).toBeVisible()
   await expect(page.getByTestId("status-bar-machine-dot")).toHaveAttribute(
     "data-state",
     "connected",

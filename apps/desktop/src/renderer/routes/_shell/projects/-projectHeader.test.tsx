@@ -83,7 +83,7 @@ describe("Project header", () => {
     const diary = screen.getByTestId("project-view-research-diary")
     expect(status.nextElementSibling).toBe(diary)
     expect(diary.textContent).toBe("")
-    expect(diary.getAttribute("title")).toBe("Research diary")
+    expect(diary.getAttribute("title")).toBe("Research journal")
     // A short divider sets the agents and caffeine buttons apart from the view's own.
     const divider = diary.nextElementSibling
     expect(divider?.getAttribute("data-testid")).toBe("title-bar-controls-divider")
@@ -492,7 +492,7 @@ describe("Project header shortcuts menu", () => {
       "Auto research",
       "Plan research",
       "Project status",
-      "Research diary",
+      "Research journal",
     ])
     expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual([
       "true",

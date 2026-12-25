@@ -130,7 +130,7 @@ describe("Tasks top bar shortcuts", () => {
     },
   })
 
-  test("with All projects, the menu lists only Research diary, and the diary and skill buttons ask to pick a project", async () => {
+  test("with All projects, the menu lists only Research journal, and the diary and skill buttons ask to pick a project", async () => {
     window.localStorage.setItem(
       "pi-lab.tasks.headerShortcuts",
       JSON.stringify(["skill:review-notes"]),
@@ -150,7 +150,7 @@ describe("Tasks top bar shortcuts", () => {
       within(menu)
         .queryAllByRole("menuitemcheckbox")
         .map((item) => item.textContent),
-    ).toEqual(["Research diary"])
+    ).toEqual(["Research journal"])
     fireEvent.click(within(menu).getByRole("button", { name: "Skills" }))
     expect(within(menu).getByText("Pick a project to list its skills")).toBeTruthy()
   })
@@ -271,7 +271,7 @@ describe("Analysis top bar shortcuts", () => {
       "analysis-analyze-experiments": "Analyze experiments",
       "analysis-report": "Report",
       "analysis-fetch-experiments": "Fetch experiments",
-      "analysis-research-diary": "Research diary",
+      "analysis-research-diary": "Research journal",
     }
     // Fetch experiments names itself once the Git check is done.
     await waitFor(() =>
@@ -360,7 +360,7 @@ describe("Analysis top bar shortcuts", () => {
       ["Analyze experiments", "true"],
       ["Report", "true"],
       ["Fetch experiments", "false"],
-      ["Research diary", "false"],
+      ["Research journal", "false"],
     ])
   })
 
@@ -379,7 +379,7 @@ describe("Analysis top bar shortcuts", () => {
       ["Analyze experiments", "true"],
       ["Report", "true"],
       ["Fetch experiments", "true"],
-      ["Research diary", "true"],
+      ["Research journal", "true"],
     ])
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Report" }))
     await waitFor(() => expect(within(banner).queryByTestId("analysis-report")).toBeNull())
@@ -407,7 +407,7 @@ describe("Analysis top bar shortcuts", () => {
       ["Analyze experiments", "true"],
       ["Report", "true"],
       ["Fetch experiments", "true"],
-      ["Research diary", "true"],
+      ["Research journal", "true"],
     ])
 
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Report" }))
@@ -429,7 +429,7 @@ describe("Analysis top bar shortcuts", () => {
       ["Analyze experiments", "true"],
       ["Report", "false"],
       ["Fetch experiments", "true"],
-      ["Research diary", "true"],
+      ["Research journal", "true"],
     ])
   })
 })
