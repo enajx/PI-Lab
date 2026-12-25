@@ -25,6 +25,7 @@ const reply=result=>send({id,result})
 if(method==="initialize"){assert(p.capabilities.experimentalApi);assert(!process.env.OPENAI_API_KEY);reply({})}
 else if(method==="initialized")return
 else if(method==="account/read")reply({account:{type:"chatgpt"}})
+else if(method==="account/rateLimits/read")reply({rateLimits:{secondary:{usedPercent:2,windowDurationMins:10080,resetsAt:1925000000}}})
 else if(method==="thread/resume"){assert.equal(p.threadId,"t");reply({thread:{id:"t"},model:"model",modelProvider:"openai"})}
 else if(method==="model/list")reply({data:[{model:"model",displayName:"Model"}]})
 else if(method==="thread/goal/get")reply({goal:null})
@@ -44,6 +45,7 @@ item("agentMessage","one",{text:"abcde"})
 item("reasoning","two",{summary:["thinking"]})
 item("commandExecution","cmd",{command:"ls",aggregatedOutput:"ok",exitCode:0})
 event("thread/tokenUsage/updated",{tokenUsage:{total:{inputTokens:7,outputTokens:8},last:{totalTokens:15},modelContextWindow:100}})
+event("account/rateLimits/updated",{rateLimits:{primary:{usedPercent:4,windowDurationMins:300,resetsAt:1924500000}}})
 item("contextCompaction","comp",{})
 event("item/tool/requestUserInput",{isBlocking:true,questions:[{id:"q",question:"Which?",options:[{label:"one"}]}]},0)
 }}
@@ -82,6 +84,14 @@ else throw Error(method)
   ])
   for (const type of ["thinking", "tool-call", "tool-result", "compact", "usage"])
     expect(events.some((e) => e.type === type)).toBe(true)
+  expect(events).toContainEqual({
+    type: "limits",
+    limits: { weekly: { used: 2, resetsAt: 1925000000000 } },
+  })
+  expect(events).toContainEqual({
+    type: "limits",
+    limits: { session: { used: 4, resetsAt: 1924500000000 } },
+  })
   for (const [kind, answer] of [
     ["question", { answers: { q: ["one"] } }],
     ["permission", { choice: "decline" }],

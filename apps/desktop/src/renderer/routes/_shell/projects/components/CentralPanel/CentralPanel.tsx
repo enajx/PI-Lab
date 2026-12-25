@@ -476,6 +476,7 @@ export function CentralPanel({
     ) : staying.has(sessionId) ? (
       <OldVersionMark count={staying.size} staying />
     ) : null
+  const [agentFooter, setAgentFooter] = useState<HTMLDivElement | null>(null)
   const dockItems: DockItem[] = [
     ...sessions.map(
       (session): DockItem => ({
@@ -523,6 +524,7 @@ export function CentralPanel({
                 sessionId={session.sessionId}
                 visible={visible}
                 takesPaneSize
+                footerSlot={focusedSession === session ? agentFooter : null}
                 onContinueWith={continueWith}
                 onChat={onSessionChat}
                 onOpen={controller.openSavedChat}
@@ -724,6 +726,11 @@ export function CentralPanel({
       <EditorStatusBar
         label={focusedLabel ?? ""}
         paperFolderItem={paperFolderItem}
+        agentFooter={
+          focusedSession?.kind === "agent" ? (
+            <div ref={setAgentFooter} className="contents" />
+          ) : null
+        }
         pdfMessage={focusedFile?.kind === "pdf" ? pdfMessages[focusedFile.relPath] : null}
         onShowInPdf={
           // The LaTeX Editor footer has no Show in PDF item (double-click still works).
