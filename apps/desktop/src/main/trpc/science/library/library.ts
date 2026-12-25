@@ -517,6 +517,22 @@ export const libraryRouter = router({
       return { ok: true, collections: parseZoteroCollections(res.data) }
     }),
 
+  /** Resolve the current name of a linked Zotero collection from its stable key. */
+  getCollection: publicProcedure
+    .input(z.object({ key: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const source = readSource(ctx.db)
+      if (source?.kind !== "zotero" || !/^[a-z0-9]+$/i.test(input.key)) return null
+
+      const result = await zoteroGet(
+        ctx.httpFetch,
+        source,
+        `${libraryBase(source)}/collections/${input.key}`,
+      )
+      const collection = result.ok ? parseZoteroCollections([result.data])[0] : undefined
+      return collection?.key === input.key ? collection : null
+    }),
+
   /**
    * Attach a file to an existing library item. Zotero only — the two modes write very
    * differently (see `attach.ts`): local runs Zotero's own `linkFromFile` over the debug

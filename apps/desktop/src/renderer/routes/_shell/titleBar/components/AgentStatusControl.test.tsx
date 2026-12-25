@@ -1,10 +1,18 @@
 import { QueryClient } from "@tanstack/react-query"
+import { type Observer, observable } from "@trpc/server/observable"
 import { describe, expect, test, vi } from "vitest"
+import type { LiveAgentStatus } from "../../../../../shared/agentStatus"
 import { AppProviders } from "../../../../providers/AppProviders"
 import { createFakeTrpcClient } from "../../../../test/fakeTrpcClient"
-import { fireEvent, render, screen, waitFor } from "../../../../test/render"
+import { act, fireEvent, render, screen } from "../../../../test/render"
 import { ProjectActivityProvider } from "../../-ProjectActivity"
 import { AgentStatusControl } from "./AgentStatusControl"
+
+const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }))
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => navigate,
+}))
 
 // Mocked: the Sign in window's terminal pane (the PTY is covered by the router
 // tests and the end-to-end test agent-signin.spec.ts).
@@ -41,6 +49,8 @@ describe("AgentStatusControl", () => {
           projectId: "p1",
           projectName: "Photon Drift",
           agentId: "codex",
+          workspaceId: "w1",
+          origin: "latex",
           state: "working",
         },
       ],
@@ -59,9 +69,10 @@ describe("AgentStatusControl", () => {
     expect(control.getAttribute("title")).toBe("Agents status")
     expect(control.getAttribute("data-feature-label")).toBe("Agents status")
     expect(control.getAttribute("data-feature-help")).toBeTruthy()
-    await waitFor(() => expect(control.getAttribute("data-attention")).toBe("true"))
     fireEvent.click(control)
     const panel = screen.getByRole("dialog", { name: "Agents status" })
+    await screen.findByText("Claude Code")
+    await screen.findByText("Photon Drift")
     expect(panel.textContent).toContain("Claude Code")
     expect(panel.textContent).toContain("Sign in needed")
     expect(panel.textContent).toContain("Codex")
@@ -70,6 +81,66 @@ describe("AgentStatusControl", () => {
     const session = screen.getByText("Photon Drift").closest("li")
     expect(session?.querySelector("strong")?.textContent).toBe("Photon Drift")
     expect(session?.querySelector("small")?.textContent).toBe("Codex")
+    fireEvent.click(screen.getByRole("button", { name: /Photon Drift Codex Working/ }))
+    expect(screen.queryByRole("dialog", { name: "Agents status" })).toBeNull()
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "/projects/$projectId",
+        params: { projectId: "p1" },
+        search: expect.objectContaining({
+          notificationSessionId: "s1",
+          notificationWorkspaceId: "w1",
+        }),
+      }),
+    )
+  })
+
+  test("only new waiting sessions turn on the dot after acknowledgment", async () => {
+    let emit: Observer<LiveAgentStatus[], unknown> | undefined
+    const waiting: LiveAgentStatus = {
+      sessionId: "s1",
+      projectId: "p1",
+      projectName: "Fixture",
+      agentId: "codex",
+      workspaceId: "w1",
+      origin: "project",
+      state: "waiting",
+    }
+    const client = createFakeTrpcClient({
+      "setup.environment": () => ({
+        harnesses: [{ id: "codex", label: "Codex", state: "missing" }],
+      }),
+      "sessions.onStatus": () =>
+        observable<LiveAgentStatus[]>((observer) => {
+          emit = observer
+          observer.next([waiting])
+        }),
+    })
+    render(
+      <AppProviders client={client}>
+        <ProjectActivityProvider>
+          <AgentStatusControl />
+        </ProjectActivityProvider>
+      </AppProviders>,
+    )
+    const control = screen.getByRole("button", { name: "Agents status" })
+    fireEvent.click(control)
+    await screen.findByText("Not installed")
+    await screen.findByText("Waiting")
+    fireEvent.click(control)
+    expect(control.getAttribute("data-attention")).toBe("false")
+    act(() => emit?.next([waiting, { ...waiting, sessionId: "s2" }]))
+    expect(control.getAttribute("data-attention")).toBe("true")
+    fireEvent.click(control)
+    expect(control.getAttribute("data-attention")).toBe("false")
+    fireEvent.click(control)
+    act(() => emit?.next([waiting, { ...waiting, sessionId: "s2" }]))
+    expect(control.getAttribute("data-attention")).toBe("false")
+    act(() => emit?.next([{ ...waiting, state: "working" }]))
+    act(() => emit?.next([waiting]))
+    expect(control.getAttribute("data-attention")).toBe("true")
+    act(() => emit?.next([]))
+    expect(control.getAttribute("data-attention")).toBe("false")
   })
 
   test("an agent that needs a sign-in has Sign in, which opens its login window", async () => {
