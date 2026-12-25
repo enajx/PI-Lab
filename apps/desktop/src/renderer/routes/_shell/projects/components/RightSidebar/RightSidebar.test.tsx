@@ -234,9 +234,11 @@ describe("RightSidebar", () => {
     dragTab("todos", "files")
     expect(tabOrder()).toEqual(["todos", "files", "research", "diary"])
     expect(JSON.parse(window.localStorage.getItem(TAB_ORDER_KEY) ?? "null")).toEqual([
+      "summary",
       "todos",
       "files",
       "research",
+      "artefacts",
       "diary",
     ])
     // The drag did not change the selection; a plain click still selects.
@@ -276,9 +278,11 @@ describe("RightSidebar", () => {
     fireEvent.keyDown(screen.getByTestId("panel-tab-research"), { key: "ArrowLeft", altKey: true })
     expect(tabOrder()).toEqual(["research", "files", "todos", "diary"])
     expect(JSON.parse(window.localStorage.getItem(TAB_ORDER_KEY) ?? "null")).toEqual([
+      "summary",
       "research",
       "files",
       "todos",
+      "artefacts",
       "diary",
     ])
   })
