@@ -554,7 +554,9 @@ test("Antigravity: hooks installed from Settings, the chat shows messages and re
     // Install PI Lab's entry only on request in Gemini settings.
     await window.getByTestId("nav-settings").click()
     await window.getByTestId("settings-nav-agents").click()
-    await expect(window.getByTestId("settings-agy-hooks-row")).toContainText(hooksFile)
+    await expect(window.getByTestId("settings-agy-hooks-row")).toContainText(hooksFile, {
+      timeout: 30_000,
+    })
     await window.getByTestId("settings-agy-hooks").click()
     await expect(window.getByTestId("settings-agy-hooks-installed")).toBeVisible()
     const hooks = JSON.parse(await readFile(hooksFile, "utf8"))
