@@ -173,6 +173,7 @@
   "Reopen files and restore terminal and agent tabs when PI Lab relaunches.": "Åpne filer og gjenopprett terminal- og agentfaner når PI Lab starter på nytt.",
   "First-launch setup": "Førstegangsoppsett",
   "Recheck harnesses and local integrations or change initial preferences.": "Sjekk agenter og lokale integrasjoner på nytt, eller endre de første innstillingene.",
+  "You can run the setup wizard again at any time from Settings.": "Du kan når som helst kjøre oppstartsveiviseren på nytt fra Innstillinger.",
   "Run setup again": "Kjør oppsett på nytt",
   "Set up PI Lab": "Sett opp PI Lab",
   "Local-only · no PI Lab account": "Kun lokalt · ingen PI Lab-konto",

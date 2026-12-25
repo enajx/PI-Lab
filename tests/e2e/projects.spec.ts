@@ -145,7 +145,7 @@ test("open a project, launch an agent, and see its changes", async () => {
   // The Code changes panel is hidden by default — reveal it via the View-options
   // menu (gear → toggle "Code changes"), close the menu, then open its tab and
   // write a file the polling panel will pick up as untracked.
-  await window.getByTestId("right-sidebar-settings").click()
+  await window.getByTestId("right-sidebar-pin").click()
   await window.getByTestId("right-sidebar-toggle-changes").click()
   await window.keyboard.press("Escape")
   await window.getByTestId("panel-tab-changes").click()

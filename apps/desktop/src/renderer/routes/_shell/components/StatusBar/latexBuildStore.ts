@@ -5,6 +5,7 @@ export interface LatexBuildSummary {
   state: "building" | "complete" | "failed"
   /** The editor footer's status text, e.g. "Building LaTeX…". */
   message: string
+  log: string
 }
 
 /** The last summary of each mounted workspace, with the order it was published in. */

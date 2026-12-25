@@ -143,7 +143,7 @@ test("skills catalog and optional sidebar show local and global SKILL.md files",
   // The same catalog is available as an optional project-context panel.
   await window.getByTestId("project-item").click()
   await expect(window.getByTestId("right-sidebar")).toBeVisible({ timeout: 30_000 })
-  await window.getByTestId("right-sidebar-settings").click()
+  await window.getByTestId("right-sidebar-pin").click()
   await window.getByTestId("right-sidebar-toggle-skills").click()
   await window.getByTestId("panel-tab-skills").click()
   await expect(window.getByTestId("panel-skills")).toBeVisible({ timeout: 30_000 })

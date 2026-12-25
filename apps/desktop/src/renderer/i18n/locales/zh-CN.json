@@ -173,6 +173,7 @@
   "Reopen files and restore terminal and agent tabs when PI Lab relaunches.": "重新启动 PI Lab 时恢复文件、终端和代理标签页。",
   "First-launch setup": "首次启动设置",
   "Recheck harnesses and local integrations or change initial preferences.": "重新检查代理和本地集成，或更改初始偏好设置。",
+  "You can run the setup wizard again at any time from Settings.": "你可以随时从设置中重新运行设置向导。",
   "Run setup again": "重新运行设置",
   "Set up PI Lab": "设置 PI Lab",
   "Local-only · no PI Lab account": "仅在本地使用 · 无需 PI Lab 账户",

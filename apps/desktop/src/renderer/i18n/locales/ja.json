@@ -173,6 +173,7 @@
   "Reopen files and restore terminal and agent tabs when PI Lab relaunches.": "PI Lab の再起動時にファイル、ターミナル、エージェントのタブを復元します。",
   "First-launch setup": "初回起動時の設定",
   "Recheck harnesses and local integrations or change initial preferences.": "エージェントとローカル連携を再確認するか、初期設定を変更します。",
+  "You can run the setup wizard again at any time from Settings.": "設定からいつでもセットアップウィザードを再実行できます。",
   "Run setup again": "設定を再実行",
   "Set up PI Lab": "PI Lab を設定",
   "Local-only · no PI Lab account": "ローカル専用 · PI Lab アカウント不要",
