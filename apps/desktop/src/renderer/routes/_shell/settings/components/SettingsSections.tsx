@@ -870,8 +870,8 @@ export function EditorSection() {
       />
       <SelectField
         testId="settings-research-diary-format"
-        label="Research diary format"
-        description="File format of each project's research diary (md/research-diary). Switching to or from Quarto renames the diary file when its panel next opens."
+        label="Research journal format"
+        description="File format of each project's research journal (md/research-diary). Switching to or from Quarto renames the journal file when its panel next opens."
         value={editor.researchDiaryFormat}
         options={[
           { value: "md", label: ".md" },

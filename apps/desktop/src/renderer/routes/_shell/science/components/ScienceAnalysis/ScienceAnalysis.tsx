@@ -693,7 +693,7 @@ export function ScienceAnalysis({
               },
               {
                 id: "research-diary",
-                label: t("Research diary"),
+                label: t("Research journal"),
                 node: (
                   <SciencePanelDiaryButton
                     testId="analysis-research-diary"

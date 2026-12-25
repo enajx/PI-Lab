@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { ThreadsPanel } from "../../../../../Chat/ThreadsPanel"
 import { ResearchDiaryPanel } from "../../../../../components/ResearchDiary/ResearchDiaryPanel"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import type { FileTreeEditorTabs } from "../../../../../Editor/components/FileTree"
@@ -71,6 +72,14 @@ interface PanelTab {
 /** Project panels available to views that opt in. */
 const PROJECT_TABS: readonly PanelTab[] = [
   {
+    id: "threads",
+    label: "Threads",
+    description: "View subagents and chat with project agents.",
+    render: ({ projectId }) => (
+      <ThreadsPanel key={projectId} projectId={projectId} sessionId={null} />
+    ),
+  },
+  {
     id: "summary",
     label: "Summary",
     description: "Read the project summary and current status.",
@@ -105,8 +114,8 @@ const BASE_TABS: readonly PanelTab[] = [
   },
   {
     id: DIARY_TAB_ID,
-    label: "Diary",
-    description: "Read and edit the project's research diary.",
+    label: "Research journal",
+    description: "Read and edit the project's research journal.",
     render: ({ projectId }) => (
       <ResearchDiaryPanel key={projectId} projectId={projectId} headerActions={null} />
     ),

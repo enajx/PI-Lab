@@ -80,6 +80,7 @@ import { readOpenProjectOverride } from "../../utils/openProjectOverride"
 import { AddProjectMenu } from "../AddProjectMenu"
 import { ProjectVisibilityToggle } from "../ProjectVisibilityToggle"
 import { useProjectReorder } from "../useProjectReorder"
+import { RemoveProjectDialog } from "./RemoveProjectDialog"
 
 /**
  * Shared layout/typography for every sidebar nav row (Dashboard, Science tabs,
@@ -446,17 +447,35 @@ export function Sidebar() {
       onError: reportMutationError,
     }),
   )
-  // Remove only the project row (the working tree on disk is never touched).
+  const [removal, setRemoval] = useState<{
+    id: string
+    agentsRunning: boolean
+    canStopAgents: boolean
+  } | null>(null)
   const removeProject = useMutation(
     trpc.projects.remove.mutationOptions({
-      onSuccess: () => void invalidateProjects(),
-      onError: reportMutationError,
+      onSuccess: (result, { id }) => {
+        if (result.ok) {
+          setRemoval(null)
+          void invalidateProjects()
+        } else {
+          setRemoval({ id, ...result })
+        }
+      },
+      onError: (error) => {
+        if (!removal) reportMutationError(error)
+      },
     }),
   )
   const setArchived = useMutation(
     trpc.projects.setArchived.mutationOptions({
-      onSuccess: () => void invalidateProjects(),
-      onError: reportMutationError,
+      onSuccess: () => {
+        setRemoval(null)
+        void invalidateProjects()
+      },
+      onError: (error) => {
+        if (!removal) reportMutationError(error)
+      },
     }),
   )
   const [projectMenu, setProjectMenu] = useState<ProjectMenuState | null>(null)
@@ -654,7 +673,7 @@ export function Sidebar() {
           setProjectMenu(null)
         }}
         onRemove={(id) => {
-          removeProject.mutate({ id })
+          removeProject.mutate({ id, whenBusy: "prompt" })
           setProjectMenu(null)
         }}
         onSetHidden={(id, hidden) => {
@@ -666,6 +685,25 @@ export function Sidebar() {
           setProjectMenu(null)
         }}
       />
+
+      {removal ? (
+        <RemoveProjectDialog
+          name={projects.find((project) => project.id === removal.id)?.name ?? ""}
+          agentsRunning={removal.agentsRunning}
+          canStopAgents={removal.canStopAgents}
+          pending={removeProject.isPending || setArchived.isPending}
+          error={removeProject.error?.message ?? setArchived.error?.message ?? null}
+          onCancel={() => setRemoval(null)}
+          onHide={() => {
+            removeProject.reset()
+            setArchived.mutate({ id: removal.id, archived: true })
+          }}
+          onStop={() => {
+            setArchived.reset()
+            removeProject.mutate({ id: removal.id, whenBusy: "stop-agents" })
+          }}
+        />
+      ) : null}
 
       {machineMenu !== null && machineMenuEntry !== null ? (
         <MachineMenu

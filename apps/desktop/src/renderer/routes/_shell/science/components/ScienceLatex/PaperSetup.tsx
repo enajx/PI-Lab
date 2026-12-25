@@ -75,8 +75,16 @@ export function PaperSetup({
   const [url, setUrl] = useState("")
   const [token, setToken] = useState("")
   const [error, setError] = useState<string | null>(null)
-  const tokenStatus = useQuery(trpc.paper.token.status.queryOptions())
-  const needsToken = tokenStatus.data?.configured === false
+  const tokenStatus = useQuery({
+    ...trpc.paper.token.status.queryOptions({ checkGit: true }),
+    retry: false,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+    enabled: /^https:\/\/(?:git@)?git\.overleaf\.com(?::[0-9]+)?\/[^/\s]/i.test(url.trim()),
+  })
+  const needsToken = tokenStatus.isError || tokenStatus.data?.configured === false
   const tokenFromGit = tokenStatus.data?.source === "git"
   const standalone = projectId === null
   const display = useDisplayPath()
@@ -91,7 +99,10 @@ export function PaperSetup({
     void queryClient.invalidateQueries({
       queryKey: trpc.paper.get.queryKey(projectId === null ? undefined : { projectId }),
     })
-    void queryClient.invalidateQueries({ queryKey: trpc.paper.token.status.queryKey() })
+    void queryClient.invalidateQueries({
+      queryKey: trpc.paper.token.status.queryKey(),
+      exact: true,
+    })
   }
   const onError = (cause: { message: string }): void => setError(cause.message)
   const cloneDestination = useOverleafCloneDestination(projectId ?? "")
@@ -287,7 +298,7 @@ export function PaperSetup({
     })
   }
   const canSubmit =
-    !busy && tokenStatus.isSuccess && url.trim() !== "" && (!needsToken || token.trim() !== "")
+    !busy && url.trim() !== "" && (needsToken ? token.trim() !== "" : tokenStatus.isSuccess)
 
   return (
     <div data-testid="paper-setup" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -363,6 +374,7 @@ export function PaperSetup({
                   value={url}
                   onChange={(event) => setUrl(event.target.value)}
                 />
+                {tokenStatus.isLoading ? <p className={cardTextClass}>{t("Checking…")}</p> : null}
                 {needsToken ? (
                   <Input
                     data-testid="paper-overleaf-token"

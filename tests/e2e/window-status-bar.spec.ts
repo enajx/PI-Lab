@@ -58,6 +58,7 @@ test.beforeEach(async () => {
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: repoDir,
@@ -78,16 +79,22 @@ async function openProject(page: Page): Promise<void> {
   await expect(page.getByTestId("project-view")).toBeVisible({ timeout: 30_000 })
 }
 
-test("the status bar is off by default, turns on from the palette and off in Settings, and shows its items", async () => {
+test("the status bar is on by default, toggles from the palette and Settings, and shows its items", async () => {
   const page = await app.firstWindow()
   await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   const bar = page.getByTestId("window-status-bar")
-  await expect(bar).toHaveCount(0)
+  await expect(bar).toBeVisible()
+  await expect(bar.getByTestId("status-bar-connection")).toHaveCount(0)
 
-  // Command palette: Turn on Status bar.
-  await page.keyboard.press("ControlOrMeta+Shift+p")
+  // The footer and keyboard both open the command palette.
+  await bar.getByTestId("status-bar-palette-hint").click()
   await page.getByTestId("command-palette-input").fill("status bar")
   const command = page.locator('[data-command-id="settings-status-bar"]')
+  await expect(command).toContainText("Turn off Status bar")
+  await command.click()
+  await expect(bar).toHaveCount(0)
+  await page.keyboard.press("ControlOrMeta+Shift+p")
+  await page.getByTestId("command-palette-input").fill("status bar")
   await expect(command).toContainText("Turn on Status bar")
   await command.click()
   await expect(bar).toBeVisible()
@@ -105,12 +112,27 @@ test("the status bar is off by default, turns on from the palette and off in Set
   await writeFile(join(repoDir, "changed.txt"), "x\n")
   await expect(branch).toHaveAttribute("data-dirty", "true", { timeout: 20_000 })
   await expect(branch).toHaveText("main*")
+  await branch.click()
+  const branchDetails = page.getByRole("dialog", { name: "Git branch" })
+  await expect(branchDetails).toContainText("The project has uncommitted changes.")
+  await page.keyboard.press("Escape")
+  await expect(branchDetails).toHaveCount(0)
 
   await expect(bar.getByTestId("status-bar-agents")).toHaveText("0 agents")
-  // Caffeine mode follows the title-bar control.
+  const rect = await Promise.all(
+    ["project", "branch", "agents", "caffeine", "hosts", "version", "palette-hint"].map((name) =>
+      bar.getByTestId(`status-bar-${name}`).boundingBox(),
+    ),
+  )
+  const positions = rect.map((box) => box?.x)
+  expect(positions).toEqual([...positions].sort((a, b) => (a ?? 0) - (b ?? 0)))
+  expect(rect[2]?.x).toBeGreaterThan((box?.width ?? 0) / 2)
+  // Both controls show and change the same caffeine mode.
   await expect(bar.getByTestId("status-bar-caffeine")).toHaveText("Caffeine off")
   await page.getByTestId("caffeine-control").first().click()
   await expect(bar.getByTestId("status-bar-caffeine")).toHaveText("Caffeine on")
+  await bar.getByTestId("status-bar-caffeine").click()
+  await expect(bar.getByTestId("status-bar-caffeine")).toHaveText("Caffeine auto")
   await expect(bar.getByTestId("status-bar-version")).toHaveText(/^Alpha ([0-9a-f]{8}|dev)$/)
   await expect(bar.getByTestId("status-bar-palette-hint")).toHaveText(/P Commands$/)
 
@@ -148,6 +170,8 @@ test("the status bar is off by default, turns on from the palette and off in Set
     await expect(bar.getByTestId("status-bar-project")).toHaveText("repo")
     await expect(bar.getByTestId("status-bar-branch")).toHaveText("main*")
   }
+  await bar.getByTestId("status-bar-project").click()
+  await expect(page.getByTestId("project-view")).toBeVisible()
   // Tasks opens on the opened project; All projects and the Dashboard have no selected project.
   await page.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
   await expect(bar.getByTestId("status-bar-project")).toHaveText("repo")
@@ -157,8 +181,12 @@ test("the status bar is off by default, turns on from the palette and off in Set
   await page.getByTestId("nav-dashboard").click()
   await expect(bar.getByTestId("status-bar-project")).toHaveCount(0)
 
+  await bar.getByTestId("status-bar-agents").click()
+  await expect(page).toHaveURL(/\/attention(?:[?#]|$)/)
+
   // Settings > Appearance: the switch is on; turning it off hides the bar.
-  await page.getByTestId("nav-settings").click()
+  await bar.getByTestId("status-bar-version").click()
+  await expect(page.getByTestId("settings-app-version")).toBeVisible()
   await page.getByTestId("settings-nav-appearance").click()
   const toggle = page.getByTestId("settings-status-bar")
   await expect(toggle).toHaveAttribute("aria-checked", "true")
@@ -166,6 +194,41 @@ test("the status bar is off by default, turns on from the palette and off in Set
   await expect(bar).toHaveCount(0)
   await toggle.click()
   await expect(bar).toBeVisible()
+})
+
+test("the window footer opens the LaTeX build log", async () => {
+  const page = await app.firstWindow()
+  await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await page.getByTestId("nav-settings").click()
+  await page.getByTestId("settings-nav-latex").click()
+  const provider = page.getByTestId("settings-latex-provider")
+  await provider.selectOption("system")
+  await expect(provider).toBeEnabled()
+  await expect(provider).toHaveValue("system")
+  await page.getByTestId("settings-back").click()
+
+  await writeFile(
+    join(repoDir, "main.tex"),
+    String.raw`\documentclass{article}
+\begin{document}
+Report fixture.
+\end{document}
+`,
+  )
+  await openProject(page)
+  await page.getByTestId("panel-tab-files").click()
+  await page.getByTestId("file-tree-file").filter({ hasText: "main.tex" }).click()
+  const source = page.getByTestId("central-panel").locator(".cm-content")
+  await source.click()
+  await page.keyboard.press("ControlOrMeta+End")
+  await page.keyboard.insertText("\n% Updated report fixture.\n")
+  await page.keyboard.press("ControlOrMeta+s")
+  const build = page.getByTestId("status-bar-latex")
+  await expect(build).toContainText(/LaTeX build (complete|failed)/, { timeout: 30_000 })
+  await build.click()
+  await expect(page.getByTestId("status-bar-latex-log")).toContainText(/Latexmk|PDFLaTeX/i)
+  await page.keyboard.press("Escape")
+  await expect(page.getByTestId("status-bar-latex-log")).toHaveCount(0)
 })
 
 test("the project stage dots are centered between the title and the first top bar button, and sit after the title when the window is narrow", async () => {
