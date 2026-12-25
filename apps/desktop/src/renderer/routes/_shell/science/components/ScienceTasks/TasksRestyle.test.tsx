@@ -142,6 +142,8 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     onCreate: vi.fn(async () => {}),
     onUpdate: vi.fn(async () => {}),
     onOpen: vi.fn(),
+    onOpenInPanel: vi.fn(),
+    onNewTask: vi.fn(),
     priorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
     onMove: vi.fn(async () => {}),
     onRun: vi.fn(async () => {}),
@@ -368,13 +370,12 @@ describe("Tasks restyle", () => {
     )
   })
 
-  test("with All projects, a status column's + and Add task open the New task dialog with its status", () => {
-    renderWorkspace({ projectId: "" })
+  test("with All projects, a status column's + and Add task open the New task panel with its status", () => {
+    const { props } = renderWorkspace({ projectId: "" })
     openDisplay()
     fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
     fireEvent.click(screen.getByRole("button", { name: "Add task to In Progress" }))
-    const dialog = screen.getByRole("dialog", { name: "New task" })
-    expect((within(dialog).getByLabelText("Stage") as HTMLSelectElement).value).toBe("wip")
+    expect(props.onNewTask).toHaveBeenCalledWith("wip")
   })
 
   test("an Ungrouped section of a file with headings has no Add task", () => {
