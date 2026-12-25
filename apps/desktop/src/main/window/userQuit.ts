@@ -1,3 +1,4 @@
+import { nativeText } from "../i18n/nativeLanguage"
 import type { BusyTerminal } from "../terminal/busyTerminals"
 
 /** Work an explicit Quit would stop: agents (including fetching), busy terminals and notebooks. */
@@ -136,7 +137,11 @@ export function createStopServerAction(dependencies: StopServerDependencies): ()
   return async () => {
     if (running || dependencies.pending()) return
     running = true
-    await withinTime(dependencies.work(), dependencies.workTimeoutMs, SERVER_UNREACHABLE)
+    await withinTime(
+      dependencies.work(),
+      dependencies.workTimeoutMs,
+      nativeText(SERVER_UNREACHABLE),
+    )
       .then(async (work) => {
         if (hasRunningWork(work) && (await dependencies.confirmStop(work)) !== "stop") return
         dependencies.quitAndStop()

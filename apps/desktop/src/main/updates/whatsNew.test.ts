@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events"
 import { afterEach, expect, test, vi } from "vitest"
 
 import { showWhatsNew } from "./whatsNew"
@@ -7,15 +8,19 @@ const release = {
   name: "PI Lab 1.2.3 Beta",
   body: "Intro\n\n### What's new\n\n- Save **agent chats**.\n\n### Included changes\n- Internal fixes",
 }
+const getFocusedWindow = vi.hoisted(() => vi.fn())
 const showMessageBox = vi.hoisted(() => vi.fn(async () => ({ response: 0 })))
 const openExternal = vi.hoisted(() => vi.fn(async () => undefined))
 
 vi.mock("electron", () => ({
+  app: { isHidden: () => false },
+  BrowserWindow: { getFocusedWindow, getAllWindows: () => [] },
   dialog: { showMessageBox },
   shell: { openExternal },
 }))
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
@@ -56,4 +61,31 @@ test("keeps the releases link available when GitHub cannot be reached", async ()
     expect.objectContaining({ message: "Could not load release notes from GitHub." }),
   )
   expect(openExternal).toHaveBeenCalledWith("https://github.com/enajx/PI-Lab/releases")
+})
+
+test("uses the native fallback when a mocked visible renderer does not answer", async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Offline")))
+  const send = vi.fn()
+  getFocusedWindow.mockReturnValueOnce({
+    isDestroyed: () => false,
+    isVisible: () => true,
+    isMinimized: () => false,
+    webContents: {
+      isDestroyed: () => false,
+      isCrashed: () => false,
+      isLoadingMainFrame: () => false,
+      mainFrame: { ipc: new EventEmitter() },
+      send,
+    },
+  })
+  const request = showWhatsNew("1.2.3-beta")
+  await vi.advanceTimersByTimeAsync(1)
+  expect(send).toHaveBeenCalledOnce()
+  expect(showMessageBox).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(3_000)
+  await request
+  expect(showMessageBox).toHaveBeenCalledWith(
+    expect.objectContaining({ message: "Could not load release notes from GitHub." }),
+  )
 })

@@ -62,6 +62,34 @@ test("PI Lab menu checks for updates and shows GitHub release highlights", async
         })
       })
       expect(dialogText).toBe("PI Lab 1.2.3 Beta\n• Save agent chats.")
+      await application.evaluate(() => {
+        const fetch = globalThis.fetch
+        globalThis.fetch = async (url, options) => {
+          if (String(url).startsWith("https://api.github.com/repos/enajx/PI-Lab/releases"))
+            return new Response(null, { status: 503 })
+          return fetch(url, options)
+        }
+      })
+      const offline = () =>
+        application.evaluate(({ Menu }) => {
+          Menu.getApplicationMenu()?.getMenuItemById("whats-new")?.click()
+        })
+      const error = window.getByTestId("desktop-error-notice")
+      await offline()
+      await expect(error).toContainText("Could not load release notes from GitHub.")
+      const inUpperRight = await error.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        return box.right > window.innerWidth - 50 && box.top < window.innerHeight / 4
+      })
+      expect(inUpperRight).toBe(true)
+      await expect(error.getByRole("link", { name: "View on GitHub" })).toHaveAttribute(
+        "href",
+        "https://github.com/enajx/PI-Lab/releases",
+      )
+      await error.getByRole("button", { name: "Dismiss" }).click()
+      await expect(error).toBeHidden()
+      await offline()
+      await expect(error).toBeVisible()
     } finally {
       await application.close()
     }

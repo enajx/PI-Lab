@@ -26,6 +26,12 @@ import {
   isCloseTabRequest,
   isCloseTabResponse,
 } from "../shared/closeTab"
+import {
+  DESKTOP_ERROR_CHANNEL,
+  DESKTOP_ERROR_SHOWN_CHANNEL,
+  type DesktopError,
+  type DesktopErrorBridge,
+} from "../shared/desktopError"
 import { INTERFACE_LANGUAGE_CHANNEL, isInterfaceLanguage } from "../shared/interfaceLanguage"
 import { LOCAL_SERVER_OFF_CHANNEL } from "../shared/localServer"
 import {
@@ -182,6 +188,19 @@ if (process.isMainFrame) {
     preview: (selection) => ipcRenderer.invoke(APP_ICON_PREVIEW_CHANNEL, selection),
   }
 
+  const desktopErrors: DesktopErrorBridge = {
+    subscribe(listener) {
+      const receive = (_event: IpcRendererEvent, notice: DesktopError) => {
+        if (notice.deadline >= Date.now()) listener(notice)
+      }
+      ipcRenderer.on(DESKTOP_ERROR_CHANNEL, receive)
+      return () => ipcRenderer.removeListener(DESKTOP_ERROR_CHANNEL, receive)
+    },
+    shown(id) {
+      if (typeof id === "string") ipcRenderer.send(DESKTOP_ERROR_SHOWN_CHANNEL, id)
+    },
+  }
+
   const updates: UpdatesBridge = {
     snapshot: () => ipcRenderer.invoke(UPDATE_SNAPSHOT_CHANNEL),
     check: () => ipcRenderer.invoke(UPDATE_CHECK_CHANNEL),
@@ -197,6 +216,7 @@ if (process.isMainFrame) {
     platform: process.platform,
     shutdown,
     closeTab,
+    desktopErrors,
     quickEdit,
     backgroundTray,
     appIcon,

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { AppIconBridge } from "../../../../shared/appIcon"
 import type { BackgroundTrayBridge } from "../../../../shared/backgroundTray"
 import type { CloseTabBridge } from "../../../../shared/closeTab"
+import type { DesktopErrorBridge } from "../../../../shared/desktopError"
 import type { QuickEditBridge } from "../../../../shared/quickEdit"
 import type { ShutdownBridge, ShutdownRequest } from "../../../../shared/shutdown"
 import type { UpdatesBridge } from "../../../../shared/updates"
@@ -34,6 +35,7 @@ declare global {
       platform: string
       shutdown: ShutdownBridge
       closeTab?: CloseTabBridge
+      desktopErrors?: DesktopErrorBridge
       getPathForFile?: (file: File) => string
       setInterfaceLanguage?: (language: string) => void
       quickEdit?: QuickEditBridge

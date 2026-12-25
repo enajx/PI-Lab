@@ -62,6 +62,9 @@ test("shows project-opening failures", async () => {
   publish({ projects: [{ id: "alpha", name: "Alpha", state: "working" }] })
   fireEvent.click(await screen.findByRole("button", { name: /Alpha.*Working/ }))
   expect((await screen.findByRole("alert")).textContent).toContain("Project unavailable")
+  publish({ projects: [] })
+  await screen.findByText("No recent projects")
+  expect(screen.getByRole("alert").textContent).toContain("Project unavailable")
 })
 
 test("shows a downloaded update in the tray and offers an approved restart", async () => {
