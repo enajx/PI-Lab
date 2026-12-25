@@ -62,7 +62,7 @@ const PROVIDERS = [
  * real agent starts and no API key is used.
  */
 for (const provider of PROVIDERS) {
-  test(`${provider.label}: saves a terminal chat without opening the view`, async () => {
+  test(`${provider.label}: names and manages a terminal chat from its Project tab`, async () => {
     test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
     test.setTimeout(240_000)
     const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pl-cv-")))
@@ -128,6 +128,14 @@ for (const provider of PROVIDERS) {
       await connection.client.terminal.write.mutate({ sessionId, data: "\r" })
       connection.close()
       await expect(terminal).toContainText("Hello from the stand-in")
+      const tab = window.locator('[data-testid="central-tab"][data-tab-kind="agent"]')
+      await expect(tab).toContainText("hello")
+      await tab.getByTestId("central-tab-select").press("Shift+F10")
+      await window.getByRole("menuitem", { name: "Rename" }).click()
+      const name = window.getByRole("textbox", { name: "Session name" })
+      await name.fill("Weather station")
+      await name.press("Enter")
+      await expect(tab).toContainText("Weather station")
       const file = join(dataDir, "chats.db")
       const saved = () => savedItems(dataDir)
       expect(statSync(file).mode & 0o777).toBe(0o600)
@@ -145,6 +153,26 @@ for (const provider of PROVIDERS) {
       )
       expect(items[3]?.text).toBe("Hello from the stand-in")
       const [folder] = await readdir(join(dataDir, "agent-hooks"))
+      await tab.click({ button: "right" })
+      await window.getByRole("menuitem", { name: "Fork with saved context" }).click()
+      const agentTabs = window.locator('[data-testid="central-tab"][data-tab-kind="agent"]')
+      await expect(agentTabs).toHaveCount(2)
+      await expect(terminal).toContainText(`${provider.label} stand-in`)
+      expect(await terminal.getAttribute("data-session-id")).not.toBe(sessionId)
+      const forkFolder = (await readdir(join(dataDir, "agent-hooks"))).find(
+        (name) => name !== folder,
+      )
+      expect(
+        await readFile(
+          join(dataDir, "agent-hooks", forkFolder ?? "", "handoff", "excerpt.txt"),
+          "utf8",
+        ),
+      ).toContain("You: hello")
+      await agentTabs.filter({ hasNotText: "Weather station" }).click({ button: "right" })
+      await window.getByRole("menuitem", { name: "Close" }).click()
+      await window.getByTestId("close-session-confirm").click()
+      await expect(agentTabs).toHaveCount(1)
+      await expect(agentTabs).toContainText("Weather station")
       const path = await readFile(join(dataDir, "agent-hooks", folder ?? "", "transcript"), "utf8")
       await app.close()
       const last =
@@ -163,9 +191,12 @@ for (const provider of PROVIDERS) {
             }
       await appendFile(path, `${JSON.stringify(last)}\n`)
       app = await launch(false)
-      await expect((await app.firstWindow()).getByTestId("app-ready")).toBeVisible({
-        timeout: 30000,
-      })
+      const reopened = await app.firstWindow()
+      await expect(reopened.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+      await reopened.getByTestId("project-item").click()
+      await expect(
+        reopened.getByRole("button", { name: "Weather station", exact: true }),
+      ).toBeVisible()
       await expect
         .poll(() => saved().map((row) => row.text))
         .toEqual(["hello", items[1]?.text, null, "Hello from the stand-in", "offline"])
