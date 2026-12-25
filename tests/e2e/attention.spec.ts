@@ -205,10 +205,10 @@ test("Decisions sends numbered, arrow and mouse answers to the Claude terminal s
   const chooser = page.getByTestId("new-agent-dialog")
   await chooser.getByLabel("Claude Code").locator("..").click()
   await chooser.getByRole("button", { name: "Start agent" }).click()
-  await expect(page.locator('[data-testid="terminal"]:visible')).toContainText(
-    "Claude Code stand-in",
-    { timeout: 20000 },
-  )
+  // The banner can scroll out of view when the terminal resizes. Wait for the idle prompt.
+  await expect(page.locator('[data-testid="terminal"]:visible')).toContainText(/─+\s*❯\s*─+/, {
+    timeout: 20000,
+  })
   await page.getByTestId("session-view-chat").click()
   const decision = page.getByTestId("decision")
   for (const method of ["number", "arrows", "mouse"]) {
@@ -269,6 +269,7 @@ test("The inbox, footer and Lab agree on plan and plain text requests until answ
   const server = connectServer(dataDir)
   await server.client.settings.updateAgents.mutate({ executableOverrides: { codex: executable } })
   server.close()
+  await page.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
   const project = page.getByTestId("project-item").filter({ hasText: "alpha" })
   await project.click()
   await page.getByTestId("central-add-menu").click()
