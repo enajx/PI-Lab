@@ -65,6 +65,7 @@ import {
   taskBaseCommit,
   taskSessionSchema,
 } from "./taskSessions"
+import { threadArtifactPreview, threadArtifacts } from "./threadArtifacts"
 import { threads } from "./threads"
 
 /**
@@ -785,6 +786,8 @@ export function listProjectAgents(ctx: AppContext, projectId: string): ProjectAg
 
 export const sessionsRouter = router({
   ...threads,
+  threadArtifacts,
+  threadArtifactPreview,
   subagents: publicProcedure
     .input(z.object({ projectId: z.string().min(1) }))
     .output(z.array(subagentSchema))

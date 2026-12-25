@@ -2,6 +2,7 @@ import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { AgentSessionView } from "../../../../../Chat/AgentSessionView"
+import { ThreadArtifacts } from "../../../../../Chat/ThreadArtifacts"
 import { ThreadModel } from "../../../../../Chat/ThreadsPanel"
 import { useTranslate } from "../../../../../i18n/language"
 import {
@@ -171,6 +172,7 @@ function ProjectManager({ projectId, projects, agents, onSelect }: ManagerProps)
             </header>
             {sessionId ? (
               <>
+                <ThreadArtifacts projectId={projectId} sessionId={sessionId} childId={null} />
                 <AgentSessionView
                   key={sessionId}
                   client={client}

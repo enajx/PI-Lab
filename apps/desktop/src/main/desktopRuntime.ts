@@ -17,6 +17,7 @@ import type { BackgroundTraySnapshot } from "../shared/backgroundTray"
 import { INTERFACE_LANGUAGE_CHANNEL } from "../shared/interfaceLanguage"
 import { splitGrantHost } from "../shared/machineUrls"
 import type { QuickEditTarget } from "../shared/quickEdit"
+import type { ArtifactWindow } from "../shared/threadArtifacts"
 import { createDesktopRouter, desktopContext } from "./desktop/desktopRouter"
 import { getNativeLanguage, nativeText, saveNativeLanguage } from "./i18n/nativeLanguage"
 import { channelIdentity, type PiLabChannel } from "./identity/channel"
@@ -58,13 +59,15 @@ import {
 import { SSH_PATH } from "./server/tunnel"
 import { MEDIA_SCHEME, REPORT_SCHEME } from "./trpc/science/analysis/mediaGrants"
 import { publicReleaseFromPackage } from "./updates/release"
-import { isTasksWindow } from "./window/mainWindow"
+import { isSecondaryWindow } from "./window/mainWindow"
 import type { QuitWork, RememberedQuitChoice } from "./window/userQuit"
 
 interface DesktopRuntimeHost {
   getAppIconPath: () => string | null
   ensureMainWindow: () => BrowserWindow
   initialWindow: () => BrowserWindow | null
+  /** Open the artifact preview window and its optional thread panel. */
+  openArtifactWindow: (input: ArtifactWindow) => void
   /** Open or show the Tasks window (see window/tasksWindow.ts). */
   openTasksWindow: (input: { projectId: string | null; machineId: string | null }) => void
   channel: PiLabChannel
@@ -194,6 +197,7 @@ export class DesktopRuntime {
           isTestMode && process.env.PI_LAB_TEST_SSH_CONFIG
             ? process.env.PI_LAB_TEST_SSH_CONFIG
             : join(homedir(), ".ssh", "config"),
+        openArtifactWindow: (input) => this.host.openArtifactWindow(input),
         openTasksWindow: (input) => this.host.openTasksWindow(input),
       }),
       windows: [window],
@@ -354,7 +358,8 @@ export class DesktopRuntime {
     const focus = createAppFocusAdapter({
       hasFocusedWindow: () => BrowserWindow.getFocusedWindow() !== null,
       // A notification click opens its target in the main window, not the Tasks window.
-      getWindows: () => BrowserWindow.getAllWindows().filter((window) => !isTasksWindow(window)),
+      getWindows: () =>
+        BrowserWindow.getAllWindows().filter((window) => !isSecondaryWindow(window)),
       createWindow: this.host.ensureMainWindow,
       focusApp: () => app.focus({ steal: true }),
     })
