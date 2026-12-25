@@ -6,6 +6,7 @@ import { useRef, useState } from "react"
 import type { LibraryCollection, LibraryPaper } from "../../../../../../main/trpc/science/library"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 import type { TaskRecord } from "./TasksWorkspace"
 import {
@@ -406,11 +407,9 @@ function LibraryPicker({
 }
 
 function PickerNote({ text, error }: { text: string; error: boolean }) {
+  if (error) return <WindowNotice role="alert" testId="library-picker-note" message={text} />
   return (
-    <p
-      data-testid="library-picker-note"
-      className={cn("px-1 text-xs", error ? "text-destructive" : "text-muted-foreground")}
-    >
+    <p data-testid="library-picker-note" className="px-1 text-xs text-muted-foreground">
       {text}
     </p>
   )

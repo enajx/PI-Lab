@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { X } from "lucide-react"
 import { useState } from "react"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 import { closeQuickAddTodo, useQuickAddTodo } from "./quickAddTodoStore"
 import { type SpecAnswer, SpecQuestions, type TaskCheck, withAnswers } from "./SpecCheck"
@@ -356,9 +357,7 @@ function QuickAddTodoDialog({ initialProjectId }: { initialProjectId: string }) 
             </>
           )}
           {error ? (
-            <p role="alert" className="cursor-text select-text text-destructive text-xs">
-              {error}
-            </p>
+            <WindowNotice role="alert" testId="quick-add-todo-error" message={error} />
           ) : null}
         </div>
       </section>

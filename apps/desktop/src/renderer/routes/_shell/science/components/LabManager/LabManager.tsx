@@ -6,6 +6,7 @@ import { AgentSessionView } from "../../../../../Chat/AgentSessionView"
 import { ThreadArtifacts } from "../../../../../Chat/ThreadArtifacts"
 import { ThreadModel } from "../../../../../Chat/ThreadsPanel"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   useCurrentProject,
   useLabDecisions,
@@ -39,7 +40,23 @@ export function LabManager() {
       subtitle={project?.name}
     >
       {error ? (
-        <p role="alert">{error.message}</p>
+        <WindowNotice
+          role="alert"
+          testId="lab-load-error"
+          message={error.message}
+          persistent
+          action={
+            <Button
+              size="sm"
+              onClick={() => {
+                if (projects.error) void projects.refetch()
+                if (agents.error) void agents.refetch()
+              }}
+            >
+              {t("Retry")}
+            </Button>
+          }
+        />
       ) : projects.isPending || agents.isPending ? (
         t("Loading…")
       ) : project && projects.data && agents.data ? (
@@ -114,15 +131,28 @@ function ProjectManager({ projectId, projects, agents, onSelect }: ManagerProps)
       },
     }),
   )
-  const error = start.error ?? end.error ?? restore.error
   const agent = agents.find((a) => a.id === lab?.agentId)
   return (
     <div className="flex min-h-0 flex-1 gap-3">
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border">
-        {error && (
-          <p className="p-3 text-destructive text-sm" role="alert">
-            {error.message}
-          </p>
+        {start.error && (
+          <WindowNotice
+            role="alert"
+            key={start.submittedAt}
+            testId="lab-start-error"
+            message={start.error.message}
+          />
+        )}
+        {end.error && (
+          <WindowNotice
+            role="alert"
+            key={end.submittedAt}
+            testId="lab-stop-error"
+            message={end.error.message}
+          />
+        )}
+        {restore.error && (
+          <WindowNotice role="alert" testId="lab-session-error" message={restore.error.message} />
         )}
         {!lab || editing ? (
           <LabSetup
@@ -202,7 +232,9 @@ function ProjectManager({ projectId, projects, agents, onSelect }: ManagerProps)
               <p className="p-4 text-sm">{t("Connecting…")}</p>
             ) : (
               <div className="m-auto flex max-w-sm flex-col items-center gap-3 p-4 text-center text-sm">
-                {result?.outcome === "failed" && <p role="alert">{result.reason}</p>}
+                {result?.outcome === "failed" && (
+                  <WindowNotice role="alert" testId="lab-restore-error" message={result.reason} />
+                )}
                 <p>{agent?.label ?? lab.agentId}</p>
                 <p className="text-muted-foreground">
                   {t("Start a new chat in this project using your configured agent account.")}
