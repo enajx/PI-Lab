@@ -96,6 +96,13 @@ export function AutomationRow({
     }),
   )
   const trigger = automation.trigger
+  const collectionKey = trigger?.source === "zotero" ? trigger.watch : ""
+  const collection = useQuery(
+    trpc.science.library.getCollection.queryOptions(
+      { key: collectionKey },
+      { enabled: Boolean(collectionKey) },
+    ),
+  )
   const rowRef = useRef<HTMLLIElement>(null)
   useEffect(() => {
     if (!targetRunId) return
@@ -181,6 +188,9 @@ export function AutomationRow({
                 ? t(sourceLabels[trigger.source])
                 : automation.scheduleSummary}
             </span>
+            {collectionKey && (
+              <span className="truncate">· {collection.data?.name ?? collectionKey}</span>
+            )}
             {projectName ? <span className="truncate">· {projectName}</span> : null}
             {trigger && <span>{t(actionLabels[trigger.action])}</span>}
             {(!trigger || trigger.action === "agent" || trigger.action === "skill") && (

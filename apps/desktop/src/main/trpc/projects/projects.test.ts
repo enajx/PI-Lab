@@ -315,6 +315,19 @@ describe("project Markdown selections", () => {
     expect(await readFile(join(h.repoDir, "TODO.md"), "utf8")).toBe("# Custom template\n")
   })
 
+  test("does not create TODO.md beside an existing plural TODO file", async () => {
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    await writeFile(join(h.repoDir, "ToDoS.Md"), "# Existing tasks\n")
+
+    await expect(h.caller.projects.createTaskFile({ id: project.id })).rejects.toMatchObject({
+      code: "CONFLICT",
+    })
+    await expect(readFile(join(h.repoDir, "TODO.md"), "utf8")).rejects.toMatchObject({
+      code: "ENOENT",
+    })
+    expect(await readFile(join(h.repoDir, "ToDoS.Md"), "utf8")).toBe("# Existing tasks\n")
+  })
+
   test("remembers one clear root TODO file when a project is opened", async () => {
     await writeFile(join(h.repoDir, "Tasks-TODO.md"), "# Tasks\n")
 
