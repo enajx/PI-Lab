@@ -10,16 +10,18 @@ import { isTasksWindow } from "../../../utils/tasksWindow"
  * the Tasks window itself.
  */
 export function OpenTasksWindowButton({
+  visible,
   projectId,
   machineId,
   onError,
 }: {
+  visible: boolean
   projectId: string | null
   machineId: string | null
   onError: (message: string | null) => void
 }) {
   const t = useTranslate()
-  if (isTasksWindow()) return null
+  if (!visible || isTasksWindow()) return null
   return (
     <button
       type="button"

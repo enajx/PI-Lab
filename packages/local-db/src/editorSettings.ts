@@ -164,6 +164,8 @@ export interface EditorSettings {
    * ("panel", default) or a pop-up over the board ("popup").
    */
   taskViewMode: TaskViewMode
+  /** Show the button that opens Tasks in a separate window (default off). */
+  showTasksWindowButton: boolean
   /**
    * Who approves agent work on a task before it is done (Settings > Review,
    * default "user"). Unless it is "none", when an agent session started for a
@@ -291,6 +293,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   taskResourceStyle: "list",
   taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
   taskViewMode: "panel",
+  showTasksWindowButton: false,
   confirmSubtaskDelete: true,
   reviewApprover: "user",
   reviewParts: { summary: true, code: true, artefacts: true },

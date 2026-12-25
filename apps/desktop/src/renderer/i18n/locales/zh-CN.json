@@ -1987,5 +1987,14 @@
   "Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device.": "启动所选项目的编排器时发送该项目已保存的决策。关闭此设置后，笔记将保留在这台设备上。",
   "Show project timeline": "显示项目时间线",
   "Find a collection by name": "按名称查找集合",
-  "Edit collection keys": "编辑集合键"
+  "Edit collection keys": "编辑集合键",
+  "Choose project card buttons and what appears on project hover.": "选择项目卡片上的按钮，以及将指针悬停在项目上时显示的内容。",
+  "Project hover summary": "项目悬停摘要",
+  "Project summary on hover": "悬停时显示项目摘要",
+  "Waiting agents on project hover": "悬停在项目上时显示等待中的代理",
+  "Allow linking a task to an agent already running in its project.": "允许将任务链接到已在其所属项目中运行的代理。",
+  "Experiment tracker": "实验跟踪器",
+  "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "在分析中显示实验跟踪器按钮。打开仪表板前，请运行 exptrack serve 在本地启动 exp-tracking。",
+  "Show Open in new window in Tasks": "在任务中显示“在新窗口中打开”",
+  "Show the button that opens Tasks in its own window.": "显示在独立窗口中打开任务的按钮。"
 }
