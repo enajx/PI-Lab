@@ -1970,5 +1970,16 @@
   "Agent finishes": "エージェントが作業を終えたとき",
   "Paper added to Zotero": "Zotero に論文が追加されたとき",
   "GitHub issue gets a label": "GitHub の Issue にラベルが追加されたとき",
-  "GitHub Actions fails": "GitHub Actions の実行に失敗したとき"
+  "GitHub Actions fails": "GitHub Actions の実行に失敗したとき",
+  "Default terminal agent": "既定のターミナルエージェント",
+  "Default terminal arguments": "既定のターミナル引数",
+  "Enter one argument per line, with no quotes around arguments that contain spaces.": "引数は1行に1つずつ入力してください。空白を含む引数も引用符で囲まないでください。",
+  "Default right panel tabs": "右パネルの既定のタブ",
+  "Lab manager": "ラボマネージャー",
+  "Set up an orchestrator for each project. Hiding Lab manager leaves running agents open.": "プロジェクトごとにオーケストレーターを設定します。ラボマネージャーを非表示にしても、実行中のエージェントは動作し続けます。",
+  "Include project memory": "プロジェクトのメモリを含める",
+  "Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device.": "選択したプロジェクトのオーケストレーターを起動するときに、保存した決定事項を送信します。この設定をオフにすると、メモはこのデバイスに残ります。",
+  "Show project timeline": "プロジェクトのタイムラインを表示",
+  "Find a collection by name": "名前でコレクションを検索",
+  "Edit collection keys": "コレクションキーを編集"
 }

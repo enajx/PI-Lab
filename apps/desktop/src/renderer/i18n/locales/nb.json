@@ -1970,5 +1970,16 @@
   "Agent finishes": "En agent blir ferdig",
   "Paper added to Zotero": "En artikkel legges til i Zotero",
   "GitHub issue gets a label": "En GitHub-sak får en etikett",
-  "GitHub Actions fails": "En kjøring i GitHub Actions mislykkes"
+  "GitHub Actions fails": "En kjøring i GitHub Actions mislykkes",
+  "Default terminal agent": "Standardagent for terminalen",
+  "Default terminal arguments": "Standardargumenter for terminalen",
+  "Enter one argument per line, with no quotes around arguments that contain spaces.": "Skriv ett argument per linje. Ikke sett anførselstegn rundt argumenter som inneholder mellomrom.",
+  "Default right panel tabs": "Standardfaner i høyre panel",
+  "Lab manager": "Labbehandling",
+  "Set up an orchestrator for each project. Hiding Lab manager leaves running agents open.": "Konfigurer en orkestrator for hvert prosjekt. Agenter som kjører, fortsetter å kjøre når du skjuler labbehandlingen.",
+  "Include project memory": "Inkluder prosjektminne",
+  "Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device.": "Send lagrede beslutninger for det valgte prosjektet når du starter orkestratoren. Hvis du slår av dette, blir notatene på denne enheten.",
+  "Show project timeline": "Vis prosjekttidslinjen",
+  "Find a collection by name": "Finn en samling etter navn",
+  "Edit collection keys": "Rediger samlingsnøkler"
 }
