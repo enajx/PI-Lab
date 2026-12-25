@@ -85,6 +85,7 @@ import {
   setUserQuitAction,
 } from "./window/appMenu"
 import { installCloseTabAction } from "./window/closeTabAction"
+import { showDesktopError } from "./window/desktopError"
 import { createMainWindow, loadWindowPage } from "./window/mainWindow"
 import { installShutdownGuard } from "./window/shutdownGuard"
 import {
@@ -535,7 +536,10 @@ const requestUserQuit = createUserQuitAction({
     else userWindow?.hide()
   },
   error: (error) =>
-    dialog.showErrorBox("Could not quit PI Lab", `The app remains open. ${String(error)}`),
+    showDesktopError(
+      nativeText("Could not quit PI Lab"),
+      `${nativeText("The app remains open.")} ${String(error)}`,
+    ),
 })
 
 const requestStopServer = createStopServerAction({
@@ -607,7 +611,10 @@ const requestQuitAndStopServer = createStopServerAction({
 /** Stopping the server failed: the app stays open. */
 function reportStopFailure(error: unknown): void {
   const reason = error instanceof Error ? error.message : String(error)
-  dialog.showErrorBox("Could not stop the PI Lab server", `The app remains open. ${reason}`)
+  showDesktopError(
+    nativeText("Could not stop the PI Lab server"),
+    `${nativeText("The app remains open.")} ${reason}`,
+  )
 }
 
 setStopServerAction(() => void requestStopServer())

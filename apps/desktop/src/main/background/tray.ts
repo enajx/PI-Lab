@@ -1,10 +1,12 @@
 import { join } from "node:path"
-import { BrowserWindow, dialog, Menu, nativeImage, type Rectangle, screen, Tray } from "electron"
+import { BrowserWindow, Menu, nativeImage, type Rectangle, screen, Tray } from "electron"
 import {
   BACKGROUND_TRAY_CHANGED_CHANNEL,
   type BackgroundTraySnapshot,
 } from "../../shared/backgroundTray"
+import { nativeText } from "../i18n/nativeLanguage"
 import { isTestMode, rendererDevServerUrl } from "../runtime/env"
+import { showDesktopError } from "../window/desktopError"
 import { type TrayMenuActions, trayMenuTemplate } from "./trayMenu"
 
 const POPOVER_WIDTH = 240
@@ -61,7 +63,12 @@ export class BackgroundTray {
     return Menu.buildFromTemplate(
       trayMenuTemplate(this.actions, this.snapshot.updateVersion ?? null, (label, error) => {
         console.error(`[pi-lab] ${label} failed:`, error)
-        dialog.showErrorBox(`${label} failed`, String(error))
+        showDesktopError(
+          nativeText(
+            label === "Open PI Lab" ? "Could not open PI Lab" : "Could not create a new project",
+          ),
+          String(error),
+        )
       }),
     )
   }

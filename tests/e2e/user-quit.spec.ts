@@ -840,6 +840,20 @@ test("with the server not answering, Quit still opens its dialog and Stop Server
     expect(quitDialog?.text).not.toMatch(/notebook/)
 
     await clickStopServer(app)
+    const notice = window.getByTestId("desktop-error-notice")
+    await expect(notice).toContainText(/not reachable\. It may already be stopped/, {
+      timeout: 8_000,
+    })
+    await expect(notice).toContainText("The app remains open.")
+    await notice.getByRole("button", { name: "Dismiss" }).click()
+    await expect(notice).toBeHidden()
+    expect(await shown()).toHaveLength(1)
+
+    // Without a visible window, the same failure still reaches the user.
+    await app.evaluate(({ BrowserWindow }) => {
+      for (const window of BrowserWindow.getAllWindows()) window.hide()
+    })
+    await clickStopServer(app)
     await expect.poll(async () => (await shown()).length, { timeout: 8_000 }).toBe(2)
     const stopError = (await shown())[1]
     expect(stopError?.kind).toBe("error")

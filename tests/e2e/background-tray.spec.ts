@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { BACKGROUND_TRAY_CHANGED_CHANNEL } from "../../apps/desktop/src/shared/backgroundTray"
 import {
   type ElectronApplication,
   _electron as electron,
@@ -53,6 +54,25 @@ test("hidden startup shows the project monitor", async () => {
     await expect(tray.getByRole("button", { name: "Open PI Lab" })).toHaveCount(0)
     await expect(tray.getByRole("button", { name: "Open File" })).toHaveCount(0)
     await expect(tray.getByRole("button", { name: "Quit" })).toHaveCount(0)
+
+    // Inject a stale snapshot. The real server rejects the missing project.
+    await app.evaluate(({ BrowserWindow }, channel) => {
+      const panel = BrowserWindow.getAllWindows().find((window) =>
+        window.webContents.getURL().includes("tray.html"),
+      )
+      if (!panel) throw new Error("Missing tray panel")
+      panel.webContents.send(channel, {
+        projects: [{ id: "removed", name: "Removed project", state: "idle" }],
+      })
+    }, BACKGROUND_TRAY_CHANGED_CHANNEL)
+    await tray.getByRole("button", { name: "Removed project" }).click()
+    const error = tray.getByRole("alert")
+    await expect(error).toContainText("Unknown project")
+    await expect(tray.getByText("No recent projects")).toBeVisible()
+    await expect(error).toBeInViewport({ ratio: 1 })
+    await expect(error.getByRole("button", { name: "Dismiss" })).toBeInViewport({ ratio: 1 })
+    await error.getByRole("button", { name: "Dismiss" }).click()
+    await expect(error).toBeHidden()
     const fullWindow = app.waitForEvent("window", {
       predicate: (window) => window !== tray,
     })
