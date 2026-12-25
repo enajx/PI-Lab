@@ -809,19 +809,31 @@ test("interactive HTML is sandboxed while scripts, relative assets, and network 
     .click()
   const report = window.frameLocator('[data-testid="analysis-preview-html"]')
   await expect(report.locator("#counter")).toHaveText("0", { timeout: 30_000 })
-  await report.locator("#counter").click()
-  await expect(report.locator("#counter")).toHaveText("1")
-  await expect(report.locator("#network")).toHaveText("network-ok")
+  // The button appears before the relative script registers its click handler.
   await expect(report.locator("#capabilities")).toHaveText(
     "require:undefined|process:undefined|piLab:undefined|trpc:undefined",
   )
+  await clickFrameButton(report.locator("#counter"))
+  await expect(report.locator("#counter")).toHaveText("1")
+  await expect(report.locator("#network")).toHaveText("network-ok")
 
   const hostUrl = window.url()
-  await report.locator("#navigate").click()
+  await clickFrameButton(report.locator("#navigate"))
   await expect(report.locator("#popup")).toHaveText("popup-blocked")
   expect(window.url()).toBe(hostUrl)
   await expect(window.getByTestId("science-analysis")).toBeVisible()
 })
+
+/** Wait for the iframe to receive pointer events before clicking. */
+async function clickFrameButton(target: Locator): Promise<void> {
+  await expect
+    .poll(async () => {
+      await target.hover()
+      return target.evaluate((button) => button.matches(":hover"))
+    })
+    .toBe(true)
+  await target.click()
+}
 
 test("marimo starts interactively, stops on artifact switch, and is reaped on app exit", async () => {
   const window = await app.firstWindow()
@@ -838,14 +850,7 @@ test("marimo starts interactively, stops on artifact switch, and is reaped on ap
   const notebook = window.frameLocator('[data-testid="analysis-preview-marimo"]')
   const counter = notebook.locator("#marimo-counter")
   await expect(counter).toHaveText("0", { timeout: 30_000 })
-  // Electron can show the button while pointer events still go to the parent iframe.
-  await expect
-    .poll(async () => {
-      await counter.hover()
-      return counter.evaluate((button) => button.matches(":hover"))
-    })
-    .toBe(true)
-  await counter.click()
+  await clickFrameButton(counter)
   await expect(counter).toHaveText("1")
   await expect.poll(lifecycleLog).toMatch(/start:\d+/)
 
