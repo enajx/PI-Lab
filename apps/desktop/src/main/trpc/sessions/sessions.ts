@@ -281,6 +281,7 @@ export async function startAgentSession(
     ...(input.model ? { model: input.model } : {}),
     ...(input.effort ? { effort: input.effort } : {}),
     ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
+    ...(input.permissionMode === "full" ? { explicitFullAccess: true } : {}),
     ...(input.sandbox ? { sandbox: input.sandbox } : {}),
     ...(input.approvalPolicy ? { approvalPolicy: input.approvalPolicy } : {}),
   }

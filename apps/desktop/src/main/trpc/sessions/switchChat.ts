@@ -18,7 +18,7 @@ import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
 import { workspaceWorkingDir } from "../workspaces"
-import { agentLaunchSetup, paperExtraDirs } from "./launchSetup"
+import { agentLaunchSetup, paperExtraDirs, restoredChoices } from "./launchSetup"
 import { structuredLaunch } from "./structuredLaunch"
 
 /** Carry explicit permissions across the switch. Do not inherit the catalog's bypass flags. */
@@ -27,7 +27,11 @@ function terminalChoices(
   current: Controls,
 ): NonNullable<AgentSession["launchChoices"]> {
   const model = current.model ?? row.launchChoices?.model
-  const common = { model, effort: row.launchChoices?.effort }
+  const common = {
+    model,
+    effort: row.launchChoices?.effort,
+    explicitFullAccess: current.permission === "full" || current.permission === "bypassPermissions",
+  }
   if (row.agentId === "gemini") return { ...common, permissionMode: current.mode ?? "default" }
   if (row.agentId === "claude-code")
     return {
@@ -51,10 +55,10 @@ function terminalChoices(
 
 /** Translate terminal launch options into the provider's controls on resume. */
 function chatControls(row: AgentSession): Controls {
-  const { model, permissionMode: mode, sandbox } = row.launchChoices ?? {}
-  if (row.agentId === "gemini" && mode === "sandbox")
+  const { model, permissionMode: mode, sandbox } = restoredChoices(row) ?? {}
+  if (row.agentId === "gemini" && (mode === "sandbox" || mode === "full"))
     throw Error("This permission mode cannot be resumed in structured chat")
-  if (row.agentId === "gemini") return { model, mode: mode === "full" ? "auto" : mode }
+  if (row.agentId === "gemini") return { model, mode }
   if (row.agentId === "claude-code") {
     if (mode === "plan") return { model, mode: "plan" }
     if (mode && !["default", "full", "acceptEdits"].includes(mode))
@@ -168,7 +172,7 @@ export async function switchChatMode(
       )
         throw Error("The original project workspace is unavailable")
       const cwd = workspaceWorkingDir(ctx.db, workspace)
-      let choices = source.launchChoices
+      let choices = restoredChoices(source)
       let id: string
       let hooks: ReturnType<NonNullable<AppContext["chat"]>["prepareLaunch"]> = null
       if (fromChat) {

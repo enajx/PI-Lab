@@ -265,10 +265,22 @@ const launchDefault = z.object({
     .refine((id) => getProviderPreset(id) !== undefined, "Unknown provider")
     .optional(),
   providerUrl: z.string().trim().max(2048).optional(),
+  permissionMode: z.enum(["default", "auto", "approve-for-me", "full"]).optional(),
   shellKeyWarningDismissed: z.boolean().optional(),
 })
 const launchDefaults = z.record(z.string(), launchDefault).superRefine((defaults, ctx) => {
   for (const [id, values] of Object.entries(defaults)) {
+    const mode = values.permissionMode
+    if (
+      (mode === "full" && id === "opencode") ||
+      (mode === "approve-for-me" && id !== "codex") ||
+      (mode === "auto" && id === "codex")
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: [id, "permissionMode"],
+        message: "Unsupported permission mode",
+      })
     if (
       !AGENT_EFFORT_LEVELS[id] ||
       (values.effort && !AGENT_EFFORT_LEVELS[id].includes(values.effort))

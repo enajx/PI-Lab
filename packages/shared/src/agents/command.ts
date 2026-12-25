@@ -67,17 +67,8 @@ export function newConversationId(agentId: string): string {
 /** Replace only the permission flags. Keep unrelated defaults such as OpenCode's standalone server. */
 export function interactiveArgs(agent: TerminalAgent, options: LaunchOptions): string[] {
   const { sandbox, approvalPolicy } = options
-  const mode = options.permissionMode ?? (sandbox || approvalPolicy ? "default" : "full")
-  const defaults = agent.defaultArgs ?? []
-  if (mode === "full" && !sandbox && !approvalPolicy) return defaults
-  const args = defaults.filter(
-    (arg) =>
-      ![
-        "--dangerously-skip-permissions",
-        "--dangerously-bypass-approvals-and-sandbox",
-        "--auto",
-      ].includes(arg),
-  )
+  const mode = options.permissionMode ?? "default"
+  const args = [...(agent.defaultArgs ?? [])]
   if (agent.id === "codex" && mode === "default") {
     if (sandbox && !["read-only", "workspace-write", "danger-full-access"].includes(sandbox))
       throw new Error("Unknown Codex sandbox")
@@ -90,6 +81,12 @@ export function interactiveArgs(agent: TerminalAgent, options: LaunchOptions): s
   if (sandbox || approvalPolicy)
     throw new Error("Sandbox and approval choices require Codex custom permissions")
   if (mode === "default") return args
+  if (mode === "full") {
+    if (agent.id === "codex") return [...args, "--dangerously-bypass-approvals-and-sandbox"]
+    if (agent.id === "claude-code" || agent.id === "gemini")
+      return [...args, "--dangerously-skip-permissions"]
+  }
+  if (agent.id === "opencode" && mode === "auto") return [...args, "--auto"]
   if (agent.id === "codex" && mode === "approve-for-me") return [...args, "--approve-for-me"]
   if (
     agent.id === "claude-code" &&
@@ -205,27 +202,14 @@ export function buildNonInteractiveLaunchArgv(
 ): string[] {
   const defaults = launchDefaultsArgv(agent, options ?? {})
   if (agent.oneShotArgs) return [agent.command, ...agent.oneShotArgs, prompt]
-  // Permission/approval-bypass flags belong in different positions per CLI:
-  // Claude takes `--dangerously-skip-permissions` as a global flag; Codex needs
-  // `--skip-git-repo-check --dangerously-bypass-approvals-and-sandbox` AFTER the
-  // `exec` subcommand. The interactive `defaultArgs` (catalog) don't apply here.
-  if (agent.id === "claude-code") {
-    // `--dangerously-skip-permissions` rides `defaultArgs` (valid before `-p`).
-    return [agent.command, ...(agent.defaultArgs ?? []), ...defaults, "-p", prompt]
-  }
-  if (agent.id === "opencode") {
-    // `run` takes the same private-server and auto-approve flags as the TUI.
-    return [agent.command, "run", ...(agent.defaultArgs ?? []), ...defaults, prompt]
-  }
-  if (agent.id === "codex") {
-    return [
-      agent.command,
-      "exec",
-      "--skip-git-repo-check",
-      "--dangerously-bypass-approvals-and-sandbox",
-      ...defaults,
-      prompt,
-    ]
-  }
+  // Codex exec does not inherit interactive options such as --profile.
+  const args = interactiveArgs(
+    agent.id === "codex" ? { ...agent, defaultArgs: [] } : agent,
+    options ?? {},
+  )
+  if (agent.id === "claude-code") return [agent.command, ...args, ...defaults, "-p", prompt]
+  if (agent.id === "opencode") return [agent.command, "run", ...args, ...defaults, prompt]
+  if (agent.id === "codex")
+    return [agent.command, "exec", "--skip-git-repo-check", ...args, ...defaults, prompt]
   throw new Error(`${agent.label} does not support non-interactive workflows`)
 }

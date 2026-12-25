@@ -31,6 +31,8 @@ test("Agent start pickers carry project choices across + Agent, Cmd+T and Tasks"
   let app: ElectronApplication | null = null
   try {
     await execFileAsync("git", ["init", "-b", "main", repoDir])
+    // The synthetic project must not run the developer's global checkout hooks.
+    await execFileAsync("git", ["-C", repoDir, "config", "core.hooksPath", "/dev/null"])
     await writeFile(join(repoDir, "notes.md"), "# Notes\n")
     await writeFile(
       todo,
@@ -110,7 +112,7 @@ exec cat
     const permission = window.getByTestId("start-permission")
     const branch = window.getByTestId("start-branch")
     const worktree = window.getByTestId("start-worktree")
-    await expect(permission).toHaveValue("full")
+    await expect(permission).toHaveValue("default")
     await model.fill("fixture-model")
     await effort.selectOption("high")
     await permission.selectOption("plan")

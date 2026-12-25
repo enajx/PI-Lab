@@ -25,6 +25,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useState } from "react"
 import { type CaffeineMode, type CaffeineScope, useCaffeine } from "../../../../caffeine"
 import { type SetupAgentId, useAgentRun } from "../../../../components/AgentRun/AgentRun"
+import { ApprovalChoices } from "../../../../components/ApprovalChoices"
 import { ProjectMarkdownChoice } from "../../../../components/ProjectMarkdownChoice"
 import {
   ProviderFields,
@@ -1049,7 +1050,7 @@ export function AgentsSection() {
             agent={agent}
             configured={agentSettings.launchDefaults?.[agent.id] ?? {}}
             apiKeySaved={apiKeysQuery.data?.[agent.id] ?? false}
-            savingKey={saveApiKey.isPending}
+            savingKey={saveApiKey.isPending || updateAgents.isPending}
             onSave={(value) => updateAgents.mutate({ launchDefaults: { [agent.id]: value } })}
             onSaveKey={(apiKey) =>
               // OpenCode's keys are per provider (ProviderFields), not per agent.
@@ -1181,12 +1182,11 @@ function AgentLaunchDefaultsField({
     model?: string
     effort?: string
     authMethod?: AgentAuthMethod
+    permissionMode?: AgentSettings["launchDefaults"][string]["permissionMode"]
   } & ProviderFieldValues
   apiKeySaved: boolean
   savingKey: boolean
-  onSave: (
-    value: { model?: string; effort?: string; authMethod?: AgentAuthMethod } & ProviderFieldValues,
-  ) => void
+  onSave: (value: AgentSettings["launchDefaults"][string] & ProviderFieldValues) => void
   onSaveKey: (apiKey: string) => Promise<unknown>
 }) {
   const t = useTranslate()
@@ -1335,6 +1335,13 @@ function AgentLaunchDefaultsField({
           />
         </label>
       )}
+      <ApprovalChoices
+        agentId={agent.id}
+        mode={configured.permissionMode}
+        setup={false}
+        pending={savingKey}
+        onChange={(permissionMode) => onSave({ permissionMode })}
+      />
       {effortLevels.length > 0 ? (
         <SelectField
           testId={`settings-agent-effort-${agent.id}`}

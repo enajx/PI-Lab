@@ -242,6 +242,7 @@ export interface AgentSettings {
       provider?: string
       /** The address entered for the "custom" provider. */
       providerUrl?: string
+      permissionMode?: "default" | "auto" | "approve-for-me" | "full"
       /** The user chose "Don't show again" on the warning about key variables in the shell. */
       shellKeyWarningDismissed?: boolean
     }
@@ -1153,6 +1154,8 @@ export const agentSessions = sqliteTable(
       model?: string
       effort?: string
       permissionMode?: string
+      /** Older versions saved full access without asking. */
+      explicitFullAccess?: boolean
       sandbox?: string
       approvalPolicy?: string
     }>(),
