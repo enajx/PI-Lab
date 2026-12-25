@@ -583,7 +583,26 @@ export const useNavOrder = (): [string[], (next: string[]) => void] =>
 export const useClusterOrder = (): [string[], (next: string[]) => void] =>
   useOrderPref("pi-lab.cluster.machineOrder", EMPTY_ORDER)
 /** Default project-view right-sidebar tab order; tabs not listed follow in their natural order. */
-const DEFAULT_RIGHT_SIDEBAR_TAB_ORDER: string[] = ["files", "research", "todos"]
+const DEFAULT_RIGHT_SIDEBAR_TAB_ORDER: string[] = [
+  "summary",
+  "files",
+  "research",
+  "todos",
+  "artefacts",
+]
+export const PROJECT_PANEL_LABELS: Record<string, string> = {
+  summary: "Summary",
+  files: "Files",
+  todos: "TODOs",
+  artefacts: "Artefacts",
+  research: "Research",
+  diary: "Diary",
+}
+const DEFAULT_PROJECT_TABS = ["summary", "files", "todos", "artefacts"]
+/** Tabs visible on project open, independent of each project's pinned files. */
+export const useProjectTabDefaults = (): [string[], (next: string[]) => void] =>
+  useOrderPref("pi-lab.projectView.defaultTabs", DEFAULT_PROJECT_TABS)
+
 /** Persisted drag order for the project-view right-sidebar tabs (by tab id), shared by every project. */
 export const useRightSidebarTabOrder = (): [string[], (next: string[]) => void] =>
   useOrderPref("pi-lab.projectView.sidebarTabOrder", DEFAULT_RIGHT_SIDEBAR_TAB_ORDER)
