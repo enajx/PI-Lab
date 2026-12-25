@@ -106,3 +106,37 @@ describe("AgentStatusControl", () => {
     expect(runs).toEqual([{ agentId: "gemini", kind: "sign-in" }])
   })
 })
+
+test("Agents shows only detected or configured agents and offers the missing CLI", async () => {
+  const runs: unknown[] = []
+  const client = createFakeTrpcClient({
+    "setup.environment": () => ({
+      harnesses: [
+        { id: "claude-code", label: "Claude Code", state: "missing" },
+        { id: "codex", label: "Codex", state: "missing", desktopApp: "ChatGPT" },
+        { id: "gemini", label: "Gemini", state: "missing", configured: true },
+        { id: "opencode", label: "OpenCode", state: "unauthenticated" },
+      ],
+    }),
+    "sessions.onStatus": () => [],
+    "setup.startAgentRun": (input) => {
+      runs.push(input)
+      return { sessionId: "run-1", command: "install" }
+    },
+  })
+  render(
+    <AppProviders client={client} queryClient={new QueryClient()}>
+      <ProjectActivityProvider>
+        <AgentStatusControl />
+      </ProjectActivityProvider>
+    </AppProviders>,
+  )
+  fireEvent.click(screen.getByTestId("agent-status-control"))
+  await screen.findByText("OpenCode")
+  expect(screen.queryByText("Claude Code")).toBeNull()
+  expect(screen.getByTestId("agent-status-install-gemini")).toBeTruthy()
+  expect(screen.getByText(/ChatGPT app detected/)).toBeTruthy()
+  fireEvent.click(screen.getByTestId("agent-status-install-codex"))
+  await screen.findByTestId("agent-run-dialog")
+  expect(runs).toEqual([{ agentId: "codex", kind: "install" }])
+})

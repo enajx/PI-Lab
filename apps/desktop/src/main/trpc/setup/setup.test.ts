@@ -105,6 +105,17 @@ describe("setup router", () => {
     expect(await harness.caller.setup.zotero()).toBe("running")
   })
 
+  test("counts saved preferences but ignores the automatic Claude default", async () => {
+    await harness.caller.settings.initializeDefaultAgent({ agentId: "claude-code" })
+    await harness.caller.settings.updateAgents({
+      launchDefaults: { codex: { authMethod: "shell-key" } },
+    })
+    expect((await harness.caller.setup.environment()).harnesses).toMatchObject([
+      { id: "claude-code", configured: false },
+      { id: "codex", configured: true },
+    ])
+  })
+
   test("encrypts API keys before storing them and surfaces only configured presence", async () => {
     await harness.caller.setup.saveApiKey({ agentId: "codex", apiKey: "sk-local-secret" })
 

@@ -1,4 +1,5 @@
 import { homedir } from "node:os"
+import { join } from "node:path"
 import {
   agentCredentials,
   agentSettings,
@@ -10,10 +11,12 @@ import {
   settings,
 } from "@pi-lab/local-db"
 import { providerChoiceReady, type TerminalAgent } from "@pi-lab/shared"
+import { DEFAULT_AGENT_ID } from "@pi-lab/shared/agents/catalog"
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
 import { agyHomeDir, agyHooksFile, agyHooksInstalled, installAgyHooks } from "../../chat/agyHooks"
 import { readChoiceKeySaved } from "../../providers/providers"
+import { isTestMode, testStandInDir } from "../../runtime/env"
 import { apiKeyLaunchEnvironment, shellCredentialVariables } from "../../setup/apiKeyEnvironment"
 import type { CredentialCipher } from "../../setup/credentials"
 import {
@@ -71,6 +74,29 @@ function apiConfigured(ctx: AppContext): Record<SetupHarnessId, boolean> {
   }
 }
 
+/** A desktop app suggests an agent to set up. Never run a CLI bundled inside it. */
+async function detectDesktopApp(id: SetupHarnessId): Promise<string | undefined> {
+  const names = {
+    "claude-code": ["Claude"],
+    codex: ["Codex", "ChatGPT"],
+    gemini: ["Antigravity", "Antigravity IDE"],
+    opencode: ["OpenCode"],
+  }[id]
+  const folders = isTestMode
+    ? testStandInDir
+      ? [testStandInDir]
+      : []
+    : process.platform === "darwin"
+      ? ["/Applications", join(homedir(), "Applications")]
+      : []
+  for (const name of names) {
+    for (const folder of folders) {
+      if (await liveSetupPathExists(join(folder, `${name}.app`))) return name
+    }
+  }
+  return undefined
+}
+
 async function checkHarnesses(ctx: AppContext): Promise<SetupHarnessesStatus> {
   const settings = getAgentSettingsOrDefaults(ctx.db)
   const harnesses = await detectHarnesses(
@@ -78,7 +104,21 @@ async function checkHarnesses(ctx: AppContext): Promise<SetupHarnessesStatus> {
     settings.executableOverrides,
     await probeDependencies(ctx),
   )
-  return { harnesses, apiConfigured: apiConfigured(ctx) }
+  const savedKeys = apiConfigured(ctx)
+  await Promise.all(
+    harnesses.map(async (agent) => {
+      const id = agent.id
+      // PI Lab writes the built-in default even if the user skips setup.
+      agent.configured = Boolean(
+        savedKeys[id] ||
+          settings.executableOverrides[id]?.trim() ||
+          (settings.defaultAgentId === id && id !== DEFAULT_AGENT_ID) ||
+          Object.values(settings.launchDefaults[id] ?? {}).some(Boolean),
+      )
+      if (agent.state === "missing") agent.desktopApp = await detectDesktopApp(id)
+    }),
+  )
+  return { harnesses, apiConfigured: savedKeys }
 }
 
 async function checkGitHub(ctx: AppContext): Promise<GitHubSetupStatus> {
