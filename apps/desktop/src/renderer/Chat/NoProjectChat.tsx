@@ -6,6 +6,7 @@ import type { PastSession, StartSessionResult } from "../../shared/clientApi"
 import { useTranslate } from "../i18n/language"
 import { useMachineScope } from "../machines/machines"
 import { projectRoute } from "../machines/projectRoute"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useTRPC } from "../trpc/react"
 import { useServerCapability } from "../trpc/serverCapabilities"
 import { type SavedChatTarget, useOpenSavedChat } from "./ChatSearch"
@@ -95,9 +96,11 @@ export default function NoProjectChat({
         </div>
         <div className="flex items-center justify-between gap-3 border-border border-b bg-muted/40 px-4 py-3 text-sm">
           {projects.error ? (
-            <p role="alert" className="text-destructive">
-              {projects.error.message}
-            </p>
+            <WindowNotice
+              role="alert"
+              testId="chat-projects-error"
+              message={projects.error.message}
+            />
           ) : projects.data?.length ? (
             <>
               <div>
