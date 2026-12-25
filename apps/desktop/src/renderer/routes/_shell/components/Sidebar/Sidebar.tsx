@@ -1345,6 +1345,7 @@ function ProjectItem({
   const hover = useProjectHover({
     projectId: project.id,
     projectName: project.name,
+    projectPath: collapsed ? null : toDisplayPath(project.repoPath),
     offline: false,
   })
   const agentSessions = workspaceState?.sessions.filter((session) => session.kind === "agent") ?? []

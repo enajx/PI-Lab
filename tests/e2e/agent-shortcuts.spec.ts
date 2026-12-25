@@ -459,6 +459,11 @@ test("project hover shows a waiting agent and its request time and follows Dashb
   await expect(tooltip).toHaveCount(0)
   await window.getByTestId("project-item").hover()
   await expect(tooltip).toContainText("Test Waiting")
+  await expect(tooltip).toContainText("/repo")
+  await tooltip.hover()
+  await expect(tooltip).toContainText("Test Waiting")
+  await window.keyboard.press("Escape")
+  await expect(tooltip).toHaveCount(0)
 
   await window.getByTestId("nav-settings").click()
   await window.getByTestId("settings-nav-dashboard").click()

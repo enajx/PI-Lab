@@ -15,10 +15,12 @@ import { useTRPC } from "../trpc/react"
 export function useProjectHover({
   projectId,
   projectName,
+  projectPath,
   offline,
 }: {
   projectId: string
   projectName: string
+  projectPath: string | null
   offline: boolean
 }) {
   const id = useId()
@@ -93,6 +95,7 @@ export function useProjectHover({
         id={id}
         projectId={projectId}
         projectName={projectName}
+        projectPath={projectPath}
         anchor={anchor}
         showSummary={showSummary}
         showAttention={showAttention}
@@ -109,6 +112,7 @@ function ProjectHoverSummary({
   id,
   projectId,
   projectName,
+  projectPath,
   anchor,
   showSummary,
   showAttention,
@@ -119,6 +123,7 @@ function ProjectHoverSummary({
   id: string
   projectId: string
   projectName: string
+  projectPath: string | null
   anchor: HTMLElement
   showSummary: boolean
   showAttention: boolean
@@ -177,7 +182,10 @@ function ProjectHoverSummary({
             : { bottom: window.innerHeight - top + 8, maxHeight: top - 16 }),
       }}
     >
-      <strong className="truncate">{projectName}</strong>
+      <div className="min-w-0">
+        <strong className="block truncate">{projectName}</strong>
+        {projectPath && <p className="break-all text-muted-foreground">{projectPath}</p>}
+      </div>
       {offline ? (
         <p className="text-muted-foreground">{t("Disconnected")}</p>
       ) : (

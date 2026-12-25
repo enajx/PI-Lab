@@ -297,6 +297,7 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
   const hover = useProjectHover({
     projectId: project.id,
     projectName: project.name,
+    projectPath: null,
     offline: machineOffline,
   })
   useEffect(() => {

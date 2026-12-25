@@ -118,6 +118,7 @@ function RemoteProjectRow({
   const hover = useProjectHover({
     projectId: project.id,
     projectName: project.name,
+    projectPath: project.repoPath,
     offline,
   })
   return (
