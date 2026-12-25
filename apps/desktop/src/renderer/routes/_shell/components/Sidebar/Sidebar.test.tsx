@@ -359,7 +359,11 @@ describe("Sidebar", () => {
   test("workspace nav uses the requested default order and hides Editor by default", async () => {
     renderSidebar()
     const nav = await screen.findByTestId("science-nav")
-    expect([...nav.children].map((row) => row.getAttribute("data-science-tab"))).toEqual([
+    expect(
+      [...nav.querySelectorAll("[data-science-tab]")].map((row) =>
+        row.getAttribute("data-science-tab"),
+      ),
+    ).toEqual([
       "attention",
       "tasks",
       "library",
@@ -458,7 +462,9 @@ describe("Sidebar", () => {
     )
     renderSidebar()
     const nav = await screen.findByTestId("science-nav")
-    const order = [...nav.children].map((row) => row.getAttribute("data-science-tab"))
+    const order = [...nav.querySelectorAll("[data-science-tab]")].map((row) =>
+      row.getAttribute("data-science-tab"),
+    )
     expect(order.indexOf("latex")).toBe(order.indexOf("tasks") + 1)
   })
 
@@ -1072,7 +1078,9 @@ describe("Sidebar view-entry menu", () => {
     expect(navRow("library")).toBeTruthy()
     // The saved order is kept: Library is back in its place.
     const nav = screen.getByTestId("science-nav")
-    expect(nav.children[3]?.getAttribute("data-science-tab")).toBe("library")
+    expect(nav.querySelectorAll("[data-science-tab]")[2]?.getAttribute("data-science-tab")).toBe(
+      "library",
+    )
   })
 
   test("hiding the entry you are on keeps you on that page", async () => {
