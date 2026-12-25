@@ -33,13 +33,23 @@ export function ConnectOverleafDialog({
   const [url, setUrl] = useState("")
   const [token, setToken] = useState("")
   const [error, setError] = useState<string | null>(null)
-  const tokenStatus = useQuery(trpc.paper.token.status.queryOptions())
-  const needsToken = tokenStatus.data?.configured === false
+  const tokenStatus = useQuery({
+    ...trpc.paper.token.status.queryOptions({ checkGit: true }),
+    retry: false,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+  })
+  const needsToken = tokenStatus.isError || tokenStatus.data?.configured === false
   const connect = useMutation(
     trpc.paper.connectOverleaf.mutationOptions({
       onSuccess: () => {
         void queryClient.invalidateQueries({ queryKey: trpc.paper.get.queryKey({ projectId }) })
-        void queryClient.invalidateQueries({ queryKey: trpc.paper.token.status.queryKey() })
+        void queryClient.invalidateQueries({
+          queryKey: trpc.paper.token.status.queryKey(),
+          exact: true,
+        })
         onClose()
       },
       onError: (cause) => setError(cause.message),
@@ -53,7 +63,7 @@ export function ConnectOverleafDialog({
     connect.mutate({ projectId, url: url.trim(), ...(needsToken ? { token: token.trim() } : {}) })
   }
   const canSubmit =
-    !busy && tokenStatus.isSuccess && url.trim() !== "" && (!needsToken || token.trim() !== "")
+    !busy && url.trim() !== "" && (needsToken ? token.trim() !== "" : tokenStatus.isSuccess)
 
   return (
     <PaperDialog
@@ -114,7 +124,7 @@ export function ConnectOverleafDialog({
           onClick={submit}
           className="rounded bg-primary px-3 py-1.5 text-primary-foreground text-xs hover:bg-primary/90 disabled:opacity-50"
         >
-          {connect.isPending ? t("Connecting…") : t("Connect")}
+          {busy ? t("Connecting…") : tokenStatus.isPending ? t("Checking…") : t("Connect")}
         </button>
       </div>
     </PaperDialog>

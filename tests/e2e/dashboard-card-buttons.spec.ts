@@ -44,6 +44,7 @@ async function launchApp(): Promise<ElectronApplication> {
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: repoDir,
@@ -62,7 +63,7 @@ test.afterEach(async () => {
   if (dataDir) await rm(dataDir, { recursive: true, force: true })
 })
 
-test("Settings > Dashboard chooses the project card buttons and the choice survives a restart", async () => {
+test("Settings > Dashboard chooses card buttons and the project timeline, which survive a restart", async () => {
   let app = await launchApp()
   let window = await app.firstWindow()
   await expect(window.getByTestId("dashboard")).toBeVisible({ timeout: 30_000 })
@@ -73,6 +74,7 @@ test("Settings > Dashboard chooses the project card buttons and the choice survi
   await expect(card.getByTestId("project-card-tasks")).toBeVisible()
   await expect(card.getByTestId("project-card-analysis")).toBeVisible()
   await expect(card.getByTestId("project-card-latex")).toBeVisible()
+  await expect(card.getByTestId("project-card-stage")).toHaveCount(0)
   await expect(card.getByTestId("project-card-auto-research")).toHaveCount(0)
   await card.getByTestId("project-card-body").click({ button: "right", position: { x: 24, y: 24 } })
   const menu = window.getByTestId("project-card-menu")
@@ -86,8 +88,12 @@ test("Settings > Dashboard chooses the project card buttons and the choice survi
   await window.getByTestId("settings-nav-dashboard").click()
   const auto = window.getByTestId("settings-card-button-auto-research")
   const analysis = window.getByTestId("settings-card-button-analysis")
+  const timeline = window.getByTestId("settings-project-card-timeline")
   await expect(auto).toHaveAttribute("aria-checked", "false")
   await expect(analysis).toHaveAttribute("aria-checked", "true")
+  await expect(timeline).toHaveAttribute("aria-checked", "false")
+  await timeline.click()
+  await expect(timeline).toHaveAttribute("aria-checked", "true")
   await auto.click()
   await expect(auto).toHaveAttribute("aria-checked", "true")
   await analysis.click()
@@ -99,6 +105,7 @@ test("Settings > Dashboard chooses the project card buttons and the choice survi
     card = window.getByTestId("project-card")
     await expect(card.getByTestId("project-card-auto-research")).toBeVisible({ timeout: 30_000 })
     await expect(card.getByTestId("project-card-analysis")).toHaveCount(0)
+    await expect(card.getByTestId("project-card-stage")).toBeVisible()
     await card
       .getByTestId("project-card-body")
       .click({ button: "right", position: { x: 24, y: 24 } })

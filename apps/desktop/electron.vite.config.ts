@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { dirname, resolve } from "node:path"
 import tailwindcss from "@tailwindcss/vite"
@@ -200,6 +200,31 @@ export default defineConfig({
       externalizeDepsPlugin({ exclude: [...WORKSPACE_PACKAGES, ...BUNDLED_MAIN_DEPS] }),
       copyMigrationsPlugin(),
       bundlePtyDaemonPlugin(),
+      {
+        name: "pi-lab:routine-skill",
+        apply: "build",
+        async closeBundle() {
+          const outDir = resolve(__dirname, "out/pi-lab-routine")
+          await viteBuild({
+            configFile: false,
+            logLevel: "warn",
+            ssr: { noExternal: true },
+            build: {
+              ssr: resolve(__dirname, "src/server/pi-lab-routine/routine.ts"),
+              outDir,
+              target: "node22",
+              minify: "esbuild",
+              rollupOptions: {
+                output: { format: "es", entryFileNames: "routine.mjs", inlineDynamicImports: true },
+              },
+            },
+          })
+          copyFileSync(
+            resolve(__dirname, "src/server/pi-lab-routine/SKILL.md"),
+            resolve(outDir, "SKILL.md"),
+          )
+        },
+      },
     ],
     build: {
       outDir: "out/main",

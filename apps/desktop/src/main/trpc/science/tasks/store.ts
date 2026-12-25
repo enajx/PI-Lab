@@ -48,7 +48,10 @@ import type {
 } from "./model"
 
 const TODO_MARKDOWN_NAME = /todo.*\.md$/i
-const CANONICAL_NAMES = new Set(["todo.md", "todos.md"])
+/** Whether a root TODO Markdown filename is one of the default names. */
+export function isCanonicalTaskFile(name: string): boolean {
+  return name.toLowerCase() === "todo.md" || name.toLowerCase() === "todos.md"
+}
 
 export interface DiscoveredTaskFile {
   state: TaskSource["state"]
@@ -72,7 +75,7 @@ export async function discoverTaskFile(repoPath: string): Promise<DiscoveredTask
     .sort((a, b) => a.localeCompare(b))
   if (candidates.length === 0) return { state: "missing", relPath: null, candidates }
 
-  const canonical = candidates.filter((name) => CANONICAL_NAMES.has(name.toLowerCase()))
+  const canonical = candidates.filter(isCanonicalTaskFile)
   if (canonical.length === 1) {
     const relPath = canonical[0]
     if (!relPath) throw new Error("Canonical TODO candidate is missing")

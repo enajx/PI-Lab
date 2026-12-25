@@ -93,11 +93,10 @@ test("first-run setup window fits the wizard content and is restored after Finis
     (element) => innerHeight - element.getBoundingClientRect().bottom,
   )
   expect(gap).toBeLessThanOrEqual(40)
-  const scroll = await window.getByTestId("first-run-setup-scroll").evaluate((element) => ({
-    scrollHeight: element.scrollHeight,
-    clientHeight: element.clientHeight,
-  }))
-  expect(scroll.scrollHeight).toBeLessThanOrEqual(scroll.clientHeight)
+  const scroll = window.getByTestId("first-run-setup-scroll")
+  await expect
+    .poll(() => scroll.evaluate((element) => element.scrollHeight - element.clientHeight))
+    .toBeLessThanOrEqual(0)
   await window.screenshot({ path: resolve(".cache", "screens", "setup-wizard.png") })
 
   await finish.click()
@@ -181,4 +180,23 @@ test("language selection persists through setup and can change in Settings", asy
   expect(Math.abs((resizeHandle?.x ?? 0) - (sidebar?.x ?? 0))).toBeLessThan(4)
   await reopened.keyboard.press("ControlOrMeta+Comma")
   await expect(reopened.getByTestId("settings-interface-language")).toHaveValue("ar")
+})
+
+test("the wizard saves Chat as the default for new agents", async () => {
+  if (!app) throw new Error("Electron app did not launch")
+  const window = await app.firstWindow()
+  const view = window.getByLabel("Default agent view")
+  await expect(view).toHaveValue("terminal")
+  await view.selectOption("chat")
+  await window.getByTestId("first-run-setup-finish").click()
+  await expect(window.getByTestId("dashboard")).toBeVisible({ timeout: 30_000 })
+
+  await app.close()
+  app = await launch()
+  const reopened = await app.firstWindow()
+  await expect(reopened.getByTestId("dashboard")).toBeVisible({ timeout: 30_000 })
+  await reopened.keyboard.press("ControlOrMeta+p")
+  await reopened.getByTestId("command-palette-input").fill("Run first-launch setup")
+  await reopened.locator('[data-command-id="open-first-run-setup"]').click()
+  await expect(reopened.getByLabel("Default agent view")).toHaveValue("chat")
 })
