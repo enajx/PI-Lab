@@ -216,3 +216,36 @@ describe("Project open", () => {
     expect((await screen.findByTestId("central-panel-stub")).dataset.openFileFinder).toBe("true")
   })
 })
+
+test("opening files follows visible Research and TODOs tabs and respects a closed tab", async () => {
+  window.localStorage.setItem(
+    "pi-lab.projectView.defaultTabs",
+    JSON.stringify(["research", "todos", "files"]),
+  )
+  const mainDocument = vi.fn(() => "PrOjEcT.md")
+  const first = renderWorkspaceUnderStrictMode({
+    "projects.getMainDocument": mainDocument,
+    "projects.get": () => ({
+      id: "p1",
+      name: "Test",
+      repoPath: "/tmp/test",
+      taskRelPath: "notes/Plan.md",
+    }),
+  })
+  const sidebar = await screen.findByTestId("right-sidebar-stub")
+  await waitFor(() => expect(mainDocument).toHaveBeenCalled())
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+  act(() => setPendingOpenFile("p1", "PrOjEcT.md"))
+  await waitFor(() => expect(sidebar.dataset.activeId).toBe("research"))
+  act(() => setPendingOpenFile("p1", "notes/Plan.md"))
+  await waitFor(() => expect(sidebar.dataset.activeId).toBe("todos"))
+  expect(openFile).not.toHaveBeenCalled()
+  first.unmount()
+  window.localStorage.setItem("pi-lab.projectView.defaultTabs", JSON.stringify(["files"]))
+  renderWorkspaceUnderStrictMode({ "projects.getMainDocument": mainDocument })
+  await screen.findByTestId("central-panel-stub")
+  act(() => setPendingOpenFile("p1", "PrOjEcT.md"))
+  await waitFor(() => expect(openFile).toHaveBeenCalledWith("PrOjEcT.md"))
+})

@@ -279,7 +279,7 @@ export function ChatMode({ warn }: { warn?: boolean }) {
       <div className="flex items-center justify-between gap-4 px-4 py-3">
         <div className="flex min-w-0 flex-col">
           <label htmlFor="settings-chat-mode" className="text-foreground text-sm">
-            {t("New chats")}
+            {t("Default session mode")}
           </label>
           <span id="settings-chat-mode-info" className="text-muted-foreground text-xs">
             {savingOff
@@ -303,9 +303,9 @@ export function ChatMode({ warn }: { warn?: boolean }) {
           }
           className="rounded-md border border-border bg-background px-2 py-1 text-foreground text-sm outline-none"
         >
-          <option value="terminal">{t("Terminal-based chat")}</option>
+          <option value="terminal">{t("Terminal")}</option>
           <option value="structured" disabled={savingOff}>
-            {t("Structured chat")}
+            {t("Chat")}
           </option>
         </select>
       </div>

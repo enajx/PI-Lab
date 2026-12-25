@@ -13,6 +13,7 @@ import { CheckCircle2, CircleAlert, CircleHelp, Loader2, Plus, RefreshCw } from 
 import { useEffect, useRef, useState } from "react"
 import { ChatImport } from "../Chat/ChatImport"
 import { useAgentRun } from "../components/AgentRun/AgentRun"
+import { ApprovalChoices } from "../components/ApprovalChoices"
 import {
   ProviderFields,
   type ProviderFieldValues,
@@ -435,11 +436,25 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
             <div className="mb-2 flex items-center justify-between gap-4">
               <div className="flex min-w-0 items-baseline gap-3">
                 <h2 className="shrink-0 font-medium text-sm">{t("Coding agents")}</h2>
-                <p className="truncate text-muted-foreground text-xs">
-                  {t(
-                    "Detected CLI subscriptions are ready to use. Choose a default only if you want one.",
-                  )}
-                </p>
+                {selectedAgent && settings.data ? (
+                  <ApprovalChoices
+                    agentId={selectedAgent}
+                    mode={settings.data.agents.launchDefaults?.[selectedAgent]?.permissionMode}
+                    setup
+                    pending={updateAgents.isPending}
+                    onChange={(permissionMode) =>
+                      updateAgents.mutate({
+                        launchDefaults: { [selectedAgent]: { permissionMode } },
+                      })
+                    }
+                  />
+                ) : (
+                  <p className="truncate text-muted-foreground text-xs">
+                    {t(
+                      "Detected CLI subscriptions are ready to use. Choose a default only if you want one.",
+                    )}
+                  </p>
+                )}
               </div>
               <Button
                 type="button"

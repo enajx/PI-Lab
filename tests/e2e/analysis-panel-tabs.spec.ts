@@ -28,6 +28,7 @@ test.beforeEach(async () => {
   const repoDir = join(dataDir, "repo")
   await mkdir(join(repoDir, "notes"), { recursive: true })
   await execFileAsync("git", ["init", "-b", "main", repoDir])
+  await writeFile(join(repoDir, "RESEARCH.md"), "# Research fixture\n")
   await writeFile(join(repoDir, "notes", "plan.md"), "# Plan\n\nPinned plan notes.\n")
   app = await electron.launch({
     executablePath: ELECTRON_PATH,

@@ -193,6 +193,7 @@ test("Decisions sends numbered, arrow and mouse answers to the Claude terminal s
     executableOverrides: { "claude-code": executable },
   })
   server.close()
+  await page.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
   await page.getByTestId("project-item").filter({ hasText: "alpha" }).click()
   await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-agent").click()

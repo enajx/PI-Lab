@@ -8,7 +8,6 @@ import {
   CircleHelp,
   FileText,
   History,
-  MessageSquare,
   NotebookPen,
   PanelLeft,
   PanelLeftOpen,
@@ -62,6 +61,7 @@ import { Terminal } from "../../../../../Terminal"
 import type { PiLabTrpcClient } from "../../../../../trpc/client"
 import { startOnce } from "../../../../../trpc/launch"
 import { useServerCapability } from "../../../../../trpc/serverCapabilities"
+import { FileNameDialog } from "../FileNameDialog"
 import { KindBadge } from "../KindBadge"
 import { FilesPanel } from "../RightSidebar/components/FilesPanel"
 import { type DockItem, fileItemId, SplitDock, type SplitDockHandle } from "../SplitDock/SplitDock"
@@ -72,7 +72,7 @@ import { NotebookSurface } from "./NotebookSurface"
 import { useNewSessionShortcut, useOpenNewSession } from "./newSessionShortcut"
 import { pdfBesideSource } from "./pdfBesideSource"
 import { OldVersionMark, RestoreBadge, ResumeFailed } from "./RestoreOutcome"
-import { type SessionTabActions, useSessionTabMenu } from "./SessionTabMenu"
+import { type SessionTabActions, useTabMenu } from "./TabMenu"
 import type { CentralPanelController, SessionPane } from "./useCentralPanel"
 
 /** A new Run tab per run, so each run is placed below the split of the file that ran. */
@@ -295,6 +295,7 @@ export function CentralPanel({
   const runFocusedNow = runFocused && belowEditorRun !== null
 
   // Tab × closes a file tab, asking first when it has unsaved changes.
+  const [renameSource, setRenameSource] = useState<string | null>(null)
   const closeFilePrompt = useCloseFilePrompt({ controller, onSaveUntitled })
   const closeSessionPrompt = useCloseSessionPrompt()
   // Closing a notebook tab stops its server and loses edits not saved in the page.
@@ -560,6 +561,7 @@ export function CentralPanel({
             active={visible}
             onSelect={activate}
             onClose={() => requestCloseNotebook(notebook.id)}
+            onPin={onPinFile ? () => onPinFile(notebook.relPath) : undefined}
           />
         ),
         content: () => <NotebookSurface pane={notebook} workspaceId={workspaceId} />,
@@ -610,11 +612,17 @@ export function CentralPanel({
           <CentralTab
             kind="file"
             label={basename(tab.relPath)}
+            onRename={
+              visible && !editor.buffers.find((buffer) => buffer.relPath === tab.relPath)?.untitled
+                ? () => setRenameSource(tab.relPath)
+                : undefined
+            }
             dirty={tab.dirty}
             notSaved={tab.notSaved}
             active={visible}
             onSelect={activate}
             onClose={() => closeFilePrompt.requestClose(tab.relPath)}
+            onPin={onPinFile ? () => onPinFile(tab.relPath) : undefined}
           />
         ),
         content: ({ visible }) =>
@@ -799,7 +807,11 @@ export function CentralPanel({
       onPinFile={onPinFile}
       onSetMainFile={onSetMainFile}
       onOpenInAnalysis={onOpenInAnalysis}
-      editorTabs={{ tabs: editor.tabs, closeFile: controller.closeFile }}
+      editorTabs={{
+        tabs: editor.tabs,
+        closeFile: controller.closeFile,
+        openInCentre: controller.openInCentre,
+      }}
     />
   )
 
@@ -1217,6 +1229,27 @@ export function CentralPanel({
           }}
         />
       )}
+      {controller.newFileRequested || renameSource ? (
+        <FileNameDialog
+          workspaceId={workspaceId}
+          source={renameSource}
+          editorTabs={{ tabs: editor.tabs, closeFile: controller.closeFile }}
+          onCancel={() => {
+            setRenameSource(null)
+            controller.closeNewFile()
+          }}
+          onComplete={(path) => {
+            if (renameSource) {
+              controller.closeFile(renameSource)
+              controller.onFileRenamed?.(renameSource, path)
+            }
+            const open = controller.openInCentre ?? controller.openFile
+            open(path)
+            controller.closeNewFile()
+            setRenameSource(null)
+          }}
+        />
+      ) : null}
       {controller.agentChooserOpen ? (
         <NewAgentDialog
           projectId={controller.projectId}
@@ -1334,20 +1367,6 @@ function NewAgentDialog({
           </div>
           <button type="button" aria-label={t("Close new session")} onClick={onClose}>
             <X className="size-4" aria-hidden />
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-2 border-border border-b p-3">
-          <button type="button" className="rounded border border-primary bg-primary/10 p-2 text-xs">
-            <Bot className="mx-auto mb-1 size-4" aria-hidden />
-            {t("Agent CLI")}
-          </button>
-          <button
-            type="button"
-            disabled
-            className="rounded border border-border p-2 text-muted-foreground text-xs opacity-50"
-          >
-            <MessageSquare className="mx-auto mb-1 size-4" aria-hidden />
-            {t("Chat")}
           </button>
         </div>
         <div className="grid grid-cols-2 gap-2 p-4">
@@ -1602,6 +1621,7 @@ function isMarkdownPath(relPath: string): boolean {
 }
 
 export interface CentralTabProps {
+  onRename?: () => void
   kind: SessionPane["kind"] | "file" | "notebook" | "history"
   label: string
   active: boolean
@@ -1613,10 +1633,12 @@ export interface CentralTabProps {
   onSelect: () => void
   onClose: () => void
   sessionActions?: SessionTabActions
+  onPin?: () => void
 }
 
 /** One central-panel tab: kind icon, label, a dirty dot for files, close button. */
 export function CentralTab({
+  onRename,
   kind,
   label,
   active,
@@ -1626,9 +1648,10 @@ export function CentralTab({
   onSelect,
   onClose,
   sessionActions,
+  onPin,
 }: CentralTabProps) {
   const t = useTranslate()
-  const menu = useSessionTabMenu(label, sessionActions)
+  const menu = useTabMenu(label, sessionActions, onPin)
   const Icon =
     kind === "agent"
       ? Bot
@@ -1668,17 +1691,31 @@ export function CentralTab({
         type="button"
         data-testid="central-tab-select"
         ref={menu.triggerRef}
-        aria-haspopup={sessionActions ? "menu" : undefined}
+        aria-haspopup={sessionActions || onPin ? "menu" : undefined}
         onKeyDown={menu.onTriggerKeyDown}
         aria-label={label}
         data-feature-label={label}
         data-feature-help={description}
-        onClick={onSelect}
+        onClick={(event) => {
+          if (
+            onRename &&
+            event.target instanceof HTMLElement &&
+            event.target.hasAttribute("data-file-label")
+          )
+            onRename()
+          else onSelect()
+        }}
         className="flex items-center gap-1.5 py-1"
         title={label}
       >
         <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden />
-        <span className="max-w-40 truncate">{label}</span>
+        <span
+          data-file-label=""
+          title={onRename ? t("Rename file") : undefined}
+          className="max-w-40 truncate"
+        >
+          {label}
+        </span>
         {dirty ? (
           <span
             data-testid="central-tab-dirty"

@@ -185,8 +185,24 @@ test("Structured view retires a dropped socket before it can replay the full cha
   expect(screen.queryByText("stale error")).toBeNull()
 })
 
+test("Terminal chat and switching are off by default even on a capable server", () => {
+  const client = {} as PiLabTrpcClient
+  render(
+    <AgentSessionView
+      client={client}
+      sessionId="demo"
+      visible
+      actions={null}
+      onSwitchMode={vi.fn()}
+    />,
+  )
+  expect(screen.queryByTestId("session-view-chat")).toBeNull()
+  expect(screen.queryByText("Switch to structured chat")).toBeNull()
+})
+
 test("Structured view routing keeps terminal-backed chat attached to its existing terminal", () => {
   const subscribe = vi.fn((_input: unknown) => ({ unsubscribe: vi.fn() }))
+  localStorage.setItem("pi-lab.terminalChat", "true")
   const client = { chat: { view: { subscribe } } } as unknown as PiLabTrpcClient
   render(<AgentSessionView client={client} sessionId="terminal-demo" visible actions={null} />)
   expect(screen.getByText("Mounted terminal")).toBeTruthy()

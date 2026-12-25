@@ -9,19 +9,29 @@ import type { MachineItem } from "./attentionList"
 
 const CLIENT_ID = crypto.randomUUID()
 
+interface Question {
+  id: string
+  text: string
+}
+
 interface SessionPrompt {
   client: PiLabTrpcClient
   sessionId: string
   prompt: ChatPrompt | null
+  question: Question | null
+  inactive: boolean
   error: string | null
 }
 
 /** Follow the focused agent's live menu and send answers to the machine that showed it. */
 export function useDecisionOptions(item: MachineItem | undefined): {
   prompt: ChatPrompt | null
+  question: Question | null
+  inactive: boolean
   options: string[]
   loading: boolean
   error: string | null
+  reply: (text: string) => Promise<boolean>
   choose: (index: number, text?: string) => Promise<boolean>
 } {
   const t = useTranslate()
@@ -36,8 +46,27 @@ export function useDecisionOptions(item: MachineItem | undefined): {
     const subscription = client.chat.view.subscribe(
       { sessionId },
       {
-        onData: ({ prompt }) => setView({ client, sessionId, prompt, error: null }),
-        onError: (cause) => setView({ client, sessionId, prompt: null, error: String(cause) }),
+        onData: ({ prompt, items, state }) => {
+          const last = state === "waiting" && !prompt ? items.at(-1) : null
+          const question = last?.kind === "assistant" ? last : null
+          setView({
+            client,
+            sessionId,
+            prompt,
+            question,
+            inactive: state !== "waiting" && !prompt,
+            error: null,
+          })
+        },
+        onError: (cause) =>
+          setView({
+            client,
+            sessionId,
+            prompt: null,
+            question: null,
+            inactive: false,
+            error: String(cause),
+          }),
       },
     )
     return () => subscription.unsubscribe()
@@ -74,7 +103,19 @@ export function useDecisionOptions(item: MachineItem | undefined): {
     }
     return result.status === "sent" && result.finished
   }
+  const question = item?.detail === "question" ? (current?.question ?? null) : null
+  const reply = async (text: string): Promise<boolean> => {
+    if (!question || !sessionId || !text.trim()) throw new Error(t("No active prompt."))
+    const result = await startOnce((messageId) =>
+      client.chat.send.mutate({ sessionId, messageId, text }),
+    )
+    if (result.status === "sent" || result.status === "duplicate") return true
+    throw new Error(t("Answer not sent. Check the thread before trying again."))
+  }
   return {
+    question,
+    reply,
+    inactive: current?.inactive ?? false,
     prompt,
     options,
     choose,
