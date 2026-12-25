@@ -68,6 +68,69 @@ export function ProjectStatusDialog({
   onClose: () => void
 }) {
   const t = useTranslate()
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      // Escape first closes the summary run's window when it is open on top.
+      if (document.querySelector("[data-testid='workflow-result-dialog']")) return
+      onClose()
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [onClose])
+
+  return createPortal(
+    // biome-ignore lint/a11y/noStaticElementInteractions: the backdrop is a click-to-dismiss surface; Escape (bound above) is the keyboard equivalent.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: backdrop dismissal mirrors Escape, which is already handled.
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-background/70 p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${projectName} — ${t("Project status")}`}
+        data-testid="project-status-dialog"
+        className="flex max-h-full w-full max-w-[420px] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xl"
+      >
+        <div className="border-border border-b px-3 py-2">
+          <h2 className="font-medium text-foreground text-sm">{t("Project status")}</h2>
+          <p className="truncate text-muted-foreground text-xs">{projectName}</p>
+        </div>
+
+        <ProjectStatusContent
+          projectId={projectId}
+          projectName={projectName}
+          lastOpenedAt={lastOpenedAt}
+          gitAvailable={gitAvailable}
+          gitDisabledReason={gitDisabledReason}
+          onClose={onClose}
+        />
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+/** Shared status and summary for the dialog and the Project sidebar. */
+export function ProjectStatusContent({
+  projectId,
+  projectName,
+  lastOpenedAt,
+  gitAvailable,
+  gitDisabledReason,
+  onClose,
+}: {
+  projectId: string
+  projectName: string
+  lastOpenedAt: number
+  gitAvailable: boolean
+  gitDisabledReason: string
+  onClose: (() => void) | null
+}) {
+  const t = useTranslate()
   const [language] = useInterfaceLanguage()
   const trpc = useTRPC()
   const activityState = useProjectActivityState(projectId)
@@ -102,17 +165,6 @@ export function ProjectStatusDialog({
     (task) => task.projectId === projectId && task.status !== "done",
   ).length
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
-      // Escape first closes the summary run's window when it is open on top.
-      if (document.querySelector("[data-testid='workflow-result-dialog']")) return
-      onClose()
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [onClose])
-
   const now = Date.now()
   const status = statusQuery.data
   const workflowTimes = [
@@ -133,113 +185,95 @@ export function ProjectStatusDialog({
   const summary = status?.summary ?? null
   const justNow = t("just now")
 
-  return createPortal(
-    // biome-ignore lint/a11y/noStaticElementInteractions: the backdrop is a click-to-dismiss surface; Escape (bound above) is the keyboard equivalent.
-    // biome-ignore lint/a11y/useKeyWithClickEvents: backdrop dismissal mirrors Escape, which is already handled.
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/70 p-4"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${projectName} — ${t("Project status")}`}
-        data-testid="project-status-dialog"
-        className="flex max-h-full w-full max-w-[420px] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xl"
-      >
-        <div className="border-border border-b px-3 py-2">
-          <h2 className="font-medium text-foreground text-sm">{t("Project status")}</h2>
-          <p className="truncate text-muted-foreground text-xs">{projectName}</p>
-        </div>
+  return (
+    <>
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-3 py-3">
+        <p data-testid="project-status-last-activity" className="text-foreground text-sm">
+          <span className="text-muted-foreground">{t("Last activity:")}</span>{" "}
+          {lastActivity > 0
+            ? formatTimeAgo(lastActivity, now, language, justNow)
+            : t("No activity yet")}
+        </p>
+        <p data-testid="project-status-experiment-runs" className="text-foreground text-sm">
+          <span className="text-muted-foreground">{t("Experiment runs:")}</span>{" "}
+          {runsQuery.isError
+            ? `${t("Could not read experiment runs:")} ${runsQuery.error.message}`
+            : !runs
+              ? t("Loading…")
+              : !runs.found
+                ? `${t("No")} ${runs.relPath}`
+                : `${runs.running} ${t("running")}, ${runs.finished} ${t("finished")}, ${runs.failed} ${t("failed")}${
+                    runs.other.length > 0
+                      ? `; ${t("other:")} ${runs.other.map((entry) => `${entry.count} ${entry.status}`).join(", ")}`
+                      : ""
+                  }`}
+        </p>
+        <p data-testid="project-status-active-agents" className="text-foreground text-sm">
+          <span className="text-muted-foreground">{t("Active agents:")}</span>{" "}
+          {liveAgents.error
+            ? `${t("Could not read agent status:")} ${liveAgents.error.message}`
+            : liveAgents.data === undefined
+              ? t("Loading…")
+              : activeAgents}
+        </p>
+        <p data-testid="project-status-open-tasks" className="text-foreground text-sm">
+          <span className="text-muted-foreground">{t("Open tasks:")}</span>{" "}
+          {tasksQuery.isError
+            ? `${t("Could not read tasks:")} ${tasksQuery.error.message}`
+            : tasksQuery.isPending
+              ? t("Loading…")
+              : openTasks}
+        </p>
 
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-3 py-3">
-          <p data-testid="project-status-last-activity" className="text-foreground text-sm">
-            <span className="text-muted-foreground">{t("Last activity:")}</span>{" "}
-            {lastActivity > 0
-              ? formatTimeAgo(lastActivity, now, language, justNow)
-              : t("No activity yet")}
-          </p>
-          <p data-testid="project-status-experiment-runs" className="text-foreground text-sm">
-            <span className="text-muted-foreground">{t("Experiment runs:")}</span>{" "}
-            {runsQuery.isError
-              ? `${t("Could not read experiment runs:")} ${runsQuery.error.message}`
-              : !runs
-                ? t("Loading…")
-                : !runs.found
-                  ? `${t("No")} ${runs.relPath}`
-                  : `${runs.running} ${t("running")}, ${runs.finished} ${t("finished")}, ${runs.failed} ${t("failed")}${
-                      runs.other.length > 0
-                        ? `; ${t("other:")} ${runs.other.map((entry) => `${entry.count} ${entry.status}`).join(", ")}`
-                        : ""
-                    }`}
-          </p>
-          <p data-testid="project-status-active-agents" className="text-foreground text-sm">
-            <span className="text-muted-foreground">{t("Active agents:")}</span>{" "}
-            {liveAgents.error
-              ? `${t("Could not read agent status:")} ${liveAgents.error.message}`
-              : liveAgents.data === undefined
-                ? t("Loading…")
-                : activeAgents}
-          </p>
-          <p data-testid="project-status-open-tasks" className="text-foreground text-sm">
-            <span className="text-muted-foreground">{t("Open tasks:")}</span>{" "}
-            {tasksQuery.isError
-              ? `${t("Could not read tasks:")} ${tasksQuery.error.message}`
-              : tasksQuery.isPending
-                ? t("Loading…")
-                : openTasks}
-          </p>
-
-          <section className="flex flex-col gap-2">
-            <h3 className="font-medium text-foreground text-sm">{t("Project summary")}</h3>
-            {statusQuery.isError ? (
-              <p role="alert" className="text-destructive text-sm">
-                {t("Could not read the project summary:")} {statusQuery.error.message}
-              </p>
-            ) : statusQuery.isPending ? (
-              <p className="text-muted-foreground text-sm">{t("Loading…")}</p>
-            ) : summary?.errorMessage ? (
+        <section className="flex flex-col gap-2">
+          <h3 className="font-medium text-foreground text-sm">{t("Project summary")}</h3>
+          {statusQuery.isError ? (
+            <p role="alert" className="text-destructive text-sm">
+              {t("Could not read the project summary:")} {statusQuery.error.message}
+            </p>
+          ) : statusQuery.isPending ? (
+            <p className="text-muted-foreground text-sm">{t("Loading…")}</p>
+          ) : summary?.errorMessage ? (
+            <p
+              data-testid="project-status-summary-error"
+              className="cursor-text select-text whitespace-pre-wrap text-destructive text-sm"
+            >
+              {t("The last summary update failed:")} {summary.errorMessage}
+            </p>
+          ) : summary?.result ? (
+            <>
+              <div data-testid="project-status-summary">
+                <Markdown content={summary.result} />
+              </div>
               <p
-                data-testid="project-status-summary-error"
-                className="cursor-text select-text whitespace-pre-wrap text-destructive text-sm"
+                data-testid="project-status-summary-author"
+                className="text-muted-foreground text-xs"
               >
-                {t("The last summary update failed:")} {summary.errorMessage}
+                {summary.agentLabel
+                  ? `${t("Written by")} ${summary.agentLabel}, ${formatTimeAgo(summary.lastCheckedAt, now, language, justNow)}`
+                  : `${t("Written")} ${formatTimeAgo(summary.lastCheckedAt, now, language, justNow)}`}
               </p>
-            ) : summary?.result ? (
-              <>
-                <div data-testid="project-status-summary">
-                  <Markdown content={summary.result} />
-                </div>
-                <p
-                  data-testid="project-status-summary-author"
-                  className="text-muted-foreground text-xs"
-                >
-                  {summary.agentLabel
-                    ? `${t("Written by")} ${summary.agentLabel}, ${formatTimeAgo(summary.lastCheckedAt, now, language, justNow)}`
-                    : `${t("Written")} ${formatTimeAgo(summary.lastCheckedAt, now, language, justNow)}`}
-                </p>
-              </>
-            ) : (
-              <p data-testid="project-status-no-summary" className="text-muted-foreground text-sm">
-                {t("No project summary yet")}
-              </p>
-            )}
-          </section>
-        </div>
+            </>
+          ) : (
+            <p data-testid="project-status-no-summary" className="text-muted-foreground text-sm">
+              {t("No project summary yet")}
+            </p>
+          )}
+        </section>
+      </div>
 
-        <div className="flex items-center justify-end gap-2 border-border border-t px-3 py-2">
-          <ProjectWorkflowControl
-            projectId={projectId}
-            projectName={projectName}
-            task="summary"
-            variant="labeled"
-            testId="project-status-update-summary"
-            label={t("Use agent to generate project summary")}
-            disabled={!gitAvailable}
-            disabledReason={gitAvailable ? undefined : gitDisabledReason}
-          />
+      <div className="flex items-center justify-end gap-2 border-border border-t px-3 py-2">
+        <ProjectWorkflowControl
+          projectId={projectId}
+          projectName={projectName}
+          task="summary"
+          variant="labeled"
+          testId={onClose ? "project-status-update-summary" : "panel-update-summary"}
+          label={t("Use agent to generate project summary")}
+          disabled={!gitAvailable}
+          disabledReason={gitAvailable ? undefined : gitDisabledReason}
+        />
+        {onClose && (
           <button
             type="button"
             data-testid="project-status-close"
@@ -248,9 +282,8 @@ export function ProjectStatusDialog({
           >
             {t("Close")}
           </button>
-        </div>
+        )}
       </div>
-    </div>,
-    document.body,
+    </>
   )
 }
