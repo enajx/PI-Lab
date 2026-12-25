@@ -88,6 +88,7 @@ import { AnalysisPreview } from "./components/AnalysisPreview"
 import { useAnalysisTabs } from "./components/AnalysisTabs/useAnalysisTabs"
 import { ExperimentsStructureSelect } from "./components/ExperimentsStructure"
 import { AnalysisFileMenu } from "./components/FileMenu/AnalysisFileMenu"
+import { ExperimentTracker } from "./ExperimentTracker"
 import "./selectFolderPrompt.css"
 
 /** The preview column's smallest width in px, beside the resizable file list. */
@@ -704,6 +705,9 @@ export function ScienceAnalysis({
               },
             ]}
           />
+          {machineId === null ? (
+            <ExperimentTracker repoPath={selectedProject?.repoPath ?? null} />
+          ) : null}
           {shortcutError ? (
             <span
               role="alert"
