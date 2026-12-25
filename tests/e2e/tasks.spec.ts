@@ -32,6 +32,7 @@ async function initRepo(dir: string): Promise<void> {
   const run = (args: string[]) => execFileAsync("git", ["-C", dir, ...args])
   await run(["config", "user.email", "test@pi-lab.local"])
   await run(["config", "user.name", "PI Lab Test"])
+  await writeFile(join(dir, "AGENTS.md"), "# Instructions\n\nThis repository is a test fixture.\n")
   await writeFile(
     join(dir, "TODO.md"),
     [
