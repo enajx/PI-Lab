@@ -1,5 +1,5 @@
 import { Input } from "@pi-lab/ui"
-import { useQuery } from "@tanstack/react-query"
+import { useQueries, useQuery } from "@tanstack/react-query"
 import { useId } from "react"
 import {
   actions,
@@ -26,8 +26,9 @@ export const initialTrigger: Trigger = {
   cwd: "policy",
   target: "",
 }
-const field = "flex flex-col gap-1.5 text-xs text-muted-foreground"
-const select = "h-9 rounded-md border border-input px-3 bg-background text-sm text-foreground"
+const field = "flex min-w-0 flex-col gap-1 text-xs text-muted-foreground"
+const select =
+  "h-8 w-full rounded-md border border-input px-2 bg-background text-sm text-foreground"
 
 /** Source and action choices share the same project and event data. */
 export function TriggerFields({
@@ -52,6 +53,12 @@ export function TriggerFields({
   )
   const sessions = live.data?.filter((s) => s.projectId === projectId)
   const collections = settings.data?.collections[projectId] ?? []
+  const collectionNames = useQueries({
+    queries:
+      source === "zotero"
+        ? collections.map((key) => trpc.science.library.getCollection.queryOptions({ key }))
+        : [],
+  })
   const setSource = (next: Source) =>
     change({
       source: next,
@@ -72,7 +79,7 @@ export function TriggerFields({
       <Input
         id={id + key}
         data-testid={`automation-${key}`}
-        className="text-foreground"
+        className="h-8 min-w-0 text-foreground"
         required={required}
         placeholder={placeholder}
         value={value[key] ?? ""}
@@ -86,7 +93,7 @@ export function TriggerFields({
       <Input
         id={id + key}
         type="number"
-        className="text-foreground"
+        className="h-8 w-24 text-foreground"
         required
         data-testid={key === "maxRuns" ? "automation-max-runs" : "automation-interval"}
         min={1}
@@ -97,7 +104,7 @@ export function TriggerFields({
     </label>
   )
   return (
-    <fieldset className="grid grid-cols-1 gap-4 rounded-md bg-muted/40 p-4 sm:col-span-2 sm:grid-cols-2">
+    <fieldset className="grid min-w-0 grid-cols-1 items-end gap-2 rounded-md bg-muted/40 p-2 sm:col-span-2 sm:grid-cols-2">
       <label className={field}>
         {t("Trigger")}
         <select
@@ -222,8 +229,10 @@ export function TriggerFields({
                 ? "Choose a collection"
                 : "Link collections in Settings → Triggers"}
             </option>
-            {collections.map((key) => (
-              <option key={key}>{key}</option>
+            {collections.map((key, index) => (
+              <option key={key} value={key}>
+                {collectionNames[index]?.data?.name ?? key}
+              </option>
             ))}
           </select>
         </label>

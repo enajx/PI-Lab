@@ -92,6 +92,7 @@ function Collections({
   const trpc = useTRPC()
   const [value, setValue] = useState(linked.join(", "))
   const [trail, setTrail] = useState<string[]>([])
+  const [search, setSearch] = useState("")
   const keys = [...new Set(value.split(/[\s,]+/).filter(Boolean))]
   const save = useMutation(trpc.automations.setCollections.mutationOptions({ onSuccess: refresh }))
   const status = useQuery(trpc.science.library.getStatus.queryOptions())
@@ -100,50 +101,79 @@ function Collections({
     ...trpc.science.library.listCollections.queryOptions({ parentKey: trail.at(-1) }),
     enabled: !!enabled,
   })
+  const visibleCollections = list.data?.ok
+    ? list.data.collections.filter((collection) =>
+        collection.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+      )
+    : []
+  const navigate = (next: string[]) => {
+    setTrail(next)
+    setSearch("")
+  }
+  const keyField = (
+    <label htmlFor="collection-keys" className="flex flex-col gap-1">
+      {t("Collection keys, separated by commas")}
+      <Input
+        id="collection-keys"
+        data-testid="project-collections"
+        value={value}
+        placeholder={t("ABCD1234, EFGH5678")}
+        onChange={(e) => setValue(e.target.value)}
+      />
+    </label>
+  )
   return (
     <>
-      <label htmlFor="collection-keys" className="flex flex-col gap-1">
-        {t("Collection keys, separated by commas")}
-        <Input
-          id="collection-keys"
-          data-testid="project-collections"
-          value={value}
-          placeholder={t("ABCD1234, EFGH5678")}
-          onChange={(e) => setValue(e.target.value)}
-        />
-      </label>
+      {!enabled && keyField}
       {enabled && (
-        <div className="max-h-52 overflow-y-auto">
-          {trail.length > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => setTrail(trail.slice(0, -1))}>
-              {t("Back")}
-            </Button>
-          )}
-          {list.data?.ok
-            ? list.data.collections.map((c) => (
-                <div key={c.key} className="flex items-center justify-between gap-2">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={keys.includes(c.key)}
-                      onChange={(e) =>
-                        setValue(
-                          (e.target.checked
-                            ? [...keys, c.key]
-                            : keys.filter((key) => key !== c.key)
-                          ).join(", "),
-                        )
-                      }
-                    />{" "}
-                    {c.name} · {c.key}
-                  </label>
-                  <Button size="sm" variant="ghost" onClick={() => setTrail([...trail, c.key])}>
-                    {t("Subcollections")}
-                  </Button>
-                </div>
-              ))
-            : list.data?.message}
-        </div>
+        <>
+          <label htmlFor="collection-name-search" className="flex flex-col gap-1">
+            {t("Find a collection by name")}
+            <Input
+              id="collection-name-search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+          <div className="max-h-52 overflow-y-auto">
+            {trail.length > 0 && (
+              <Button size="sm" variant="ghost" onClick={() => navigate(trail.slice(0, -1))}>
+                {t("Back")}
+              </Button>
+            )}
+            {list.data?.ok
+              ? visibleCollections.map((c) => (
+                  <div key={c.key} className="flex items-center justify-between gap-2">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={keys.includes(c.key)}
+                        onChange={(e) =>
+                          setValue(
+                            (e.target.checked
+                              ? [...keys, c.key]
+                              : keys.filter((key) => key !== c.key)
+                            ).join(", "),
+                          )
+                        }
+                      />{" "}
+                      {c.name}
+                    </label>
+                    {c.subcollectionCount > 0 && (
+                      <Button size="sm" variant="ghost" onClick={() => navigate([...trail, c.key])}>
+                        {t("Subcollections")}
+                      </Button>
+                    )}
+                  </div>
+                ))
+              : list.data?.message}
+            {list.data?.ok && visibleCollections.length === 0 && t("No matching collections")}
+          </div>
+          <details>
+            <summary className="cursor-pointer">{t("Edit collection keys")}</summary>
+            {keyField}
+          </details>
+        </>
       )}
       {[status.error, list.error, save.error].map(
         (error) =>
