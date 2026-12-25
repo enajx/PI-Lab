@@ -98,15 +98,17 @@ async function detectDesktopApp(id: SetupHarnessId): Promise<string | undefined>
 
 async function checkHarnesses(ctx: AppContext): Promise<SetupHarnessesStatus> {
   const settings = getAgentSettingsOrDefaults(ctx.db)
+  const dependencies = await probeDependencies(ctx)
   const harnesses = await detectHarnesses(
     ctx.agentCatalog,
     settings.executableOverrides,
-    await probeDependencies(ctx),
+    dependencies,
   )
   const savedKeys = apiConfigured(ctx)
   await Promise.all(
     harnesses.map(async (agent) => {
       const id = agent.id
+      agent.shellConfigured = shellCredentialVariables(id, dependencies.environment).length > 0
       // PI Lab writes the built-in default even if the user skips setup.
       agent.configured = Boolean(
         savedKeys[id] ||
