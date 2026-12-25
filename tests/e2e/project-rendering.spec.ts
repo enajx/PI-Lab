@@ -63,10 +63,10 @@ async function takeRenderCalls(session: CDPSession): Promise<RenderCalls> {
       const range = fn.ranges[0]
       if (!range) continue
       // V8 also reports the whole module as an unnamed function. Count only
-      // the component function, whose generated name changes under minification.
+      // the Markdown line decorator, whose generated name changes under minification.
       if (range.startOffset === 0 && range.endOffset === scriptSource.length) continue
       const body = scriptSource.slice(range.startOffset, range.endOffset)
-      if (/["']data-testid["']\s*:\s*["']markdown["']/.test(body)) {
+      if (body.includes("cm-md-list") && body.includes("cm-md-source-mark")) {
         calls.markdownFunctions += 1
         calls.markdownCalls += range.count
       }
@@ -124,13 +124,15 @@ test("sidebar drag persists once and Python typing preserves Markdown and lint c
   await expect(window.getByTestId("panel-tab-summary")).toHaveAttribute("aria-selected", "true")
   await window.getByTestId("panel-tab-files").click()
   await window.getByTestId("file-tree-file").filter({ hasText: PY_FILE }).click()
-  const buffer = window.getByTestId("editor-buffer")
+  const buffer = window.getByTestId("central-panel").getByTestId("editor-buffer")
   await expect(buffer).toContainText("return 1")
   await window.getByTestId("right-sidebar-pin").click()
   await window.getByTestId("pin-menu-tab-research").click()
   await window.keyboard.press("Escape")
   await window.getByTestId("panel-tab-research").click()
-  await expect(window.getByRole("heading", { name: "Rendering fixture" })).toBeVisible()
+  const heading = window.getByTestId("panel-research").locator(".cm-md-heading-1")
+  await expect(heading).toBeVisible()
+  await expect(heading).toContainText("Rendering fixture")
   const initialCalls = await takeRenderCalls(session)
   expect(initialCalls.markdownFunctions).toBe(1)
   expect(initialCalls.markdownCalls).toBeGreaterThan(0)
@@ -151,6 +153,7 @@ test("sidebar drag persists once and Python typing preserves Markdown and lint c
   // counts above prove both targets were observed in this same renderer session.
   expect(typingCalls.markdownCalls).toBe(0)
   expect(typingCalls.compartmentCalls).toBe(0)
+  await expect(heading).toBeVisible()
   await session.send("Profiler.stopPreciseCoverage")
   await session.detach()
   await window.keyboard.press("ControlOrMeta+s")
