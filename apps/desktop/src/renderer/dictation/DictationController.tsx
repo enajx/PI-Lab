@@ -1,13 +1,14 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 import { History } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { QuickFind, type QuickFindItem } from "../QuickFind"
 import { rememberSettingsReturnRoute } from "../routes/_shell/-settingsReturnRoute"
 import { eventMatchesShortcut } from "../shortcuts/shortcuts"
 import { useTRPC, useTRPCClient } from "../trpc/react"
 import { DictationPill } from "./DictationPill"
+import { DictationControlsContext } from "./DictationShortcut"
 import {
   afterRefusedDownload,
   type DictationEvent,
@@ -19,7 +20,12 @@ import {
 } from "./dictationMachine"
 import { closeDictationHistory, useDictationHistoryOpen } from "./historyPicker"
 import { type Recording, startRecording } from "./recorder"
-import { type DictationTarget, focusedDictationTarget, lastFocusedDictationTarget } from "./targets"
+import {
+  clickedDictationTarget,
+  type DictationTarget,
+  focusedDictationTarget,
+  lastFocusedDictationTarget,
+} from "./targets"
 
 const IS_MAC = /Mac/.test(navigator.platform)
 
@@ -33,7 +39,7 @@ const MICROPHONE_OFF =
  * sends the audio to the local engine, and puts the text into the pane that was focused
  * when the shortcut was pressed. Also renders the "Dictation history" picker.
  */
-export function DictationController() {
+export function DictationController({ children }: { children: ReactNode }) {
   const trpc = useTRPC()
   const client = useTRPCClient()
   const queryClient = useQueryClient()
@@ -45,6 +51,12 @@ export function DictationController() {
         const download = query.state.data?.download.state
         return download === "downloading" || download === "verifying" ? 250 : false
       },
+    }),
+  )
+  const select = useMutation(
+    trpc.dictation.selectModel.mutationOptions({
+      onSuccess: () =>
+        queryClient.invalidateQueries({ queryKey: trpc.dictation.status.queryKey() }),
     }),
   )
   const [state, setState] = useState<DictationState>(IDLE)
@@ -233,7 +245,7 @@ export function DictationController() {
     [fail],
   )
 
-  const onShortcut = useCallback((): void => {
+  const onShortcut = (fallbackModel?: string): void => {
     const phase = stateRef.current.phase
     if (phase === "listening") {
       step((current) => stopAndTranscribe("toggle", current))
@@ -273,7 +285,11 @@ export function DictationController() {
       fail("The dictation engine is not part of this build.", "none")
       return
     }
-    const choice = startChoice(data.models, data.selectedModel)
+    const preferred = startChoice(data.models, data.selectedModel)
+    const choice =
+      preferred.kind === "prompt" && fallbackModel
+        ? ({ kind: "select", key: fallbackModel } as const)
+        : preferred
     const next = dispatch({
       type: "toggle",
       modelInstalled: choice.kind !== "prompt",
@@ -282,7 +298,7 @@ export function DictationController() {
     if (next.phase !== "listening") return
     if (choice.kind === "select") step((current) => selectAndListen(choice.key, current))
     else step(beginListening)
-  }, [beginListening, dispatch, fail, queryClient, selectAndListen, step, stopAndTranscribe, trpc])
+  }
 
   // Capture phase on window, installed before the shell's own listeners (child effects
   // run first), so the keys dictation uses never reach the terminal or the editor.
@@ -425,6 +441,17 @@ export function DictationController() {
     }
   }
 
+  const toggleFromButton = (scope: HTMLElement | null): boolean => {
+    if (stateRef.current.phase === "idle") {
+      const destination = clickedDictationTarget(scope)
+      if (!destination) return false
+      target.current = destination
+      destination.focus()
+    }
+    onShortcut(statusRef.current?.models.find((model) => model.installed)?.key)
+    return true
+  }
+
   const anchor = target.current?.element
   const pill =
     state.phase !== "idle" && anchor?.isConnected ? (
@@ -444,20 +471,35 @@ export function DictationController() {
         onCloseReview={cancel}
         onErrorAction={onErrorAction}
         onOpenSettings={openDictationSettings}
+        onTranscribe={() => onEnterRef.current()}
       />
     ) : null
 
   return (
-    <>
+    <DictationControlsContext.Provider
+      value={{
+        ready: !!status.data,
+        bundled: status.data?.engine.bundled === true,
+        models: status.data?.models ?? [],
+        selected: status.data?.selectedModel ?? null,
+        phase: state.phase,
+        error: (select.error ?? status.error)?.message ?? null,
+        selecting: select.isPending,
+        toggle: toggleFromButton,
+        select: (key) => select.mutate({ key }),
+        openSettings: openDictationSettings,
+      }}
+    >
+      {children}
       {pill ? createPortal(pill, document.body) : null}
       <DictationHistoryPicker />
-    </>
+    </DictationControlsContext.Provider>
   )
 }
 
 /**
  * The command palette's "Dictation history" picker. Choosing an entry inserts it into the
- * terminal or editor that had focus before the palette opened.
+ * terminal, editor or agent message that had focus before the palette opened.
  */
 function DictationHistoryPicker() {
   const open = useDictationHistoryOpen()
@@ -480,7 +522,7 @@ function DictationHistoryPicker() {
   const emptyText = history.error
     ? `Could not load dictation history: ${history.error.message}`
     : !destination
-      ? "Focus a terminal or editor first, then open Dictation history."
+      ? "Focus a terminal, editor or agent message first, then open Dictation history."
       : history.isPending
         ? "Loading…"
         : entries.length === 0

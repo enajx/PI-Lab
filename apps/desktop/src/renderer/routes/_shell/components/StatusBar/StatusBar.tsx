@@ -5,6 +5,7 @@ import { Bot, Coffee, FolderGit2, GitBranch, Server } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
 import { nextCaffeineMode, useCaffeine } from "../../../../caffeine"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
+import { DictationShortcut } from "../../../../dictation/DictationShortcut"
 import { LatexBuildStatus } from "../../../../Editor/components/LatexBuildStatus/LatexBuildStatus"
 import { useTranslate } from "../../../../i18n/language"
 import { CONNECTION_DOTS, CONNECTION_LABELS } from "../../../../machines/MachineControls"
@@ -134,6 +135,7 @@ export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
         <LatexItem />
         <HostsItem />
         <VersionItem />
+        <DictationShortcut testId="footer-dictation" />
         <Item
           testId="status-bar-palette-hint"
           icon={null}

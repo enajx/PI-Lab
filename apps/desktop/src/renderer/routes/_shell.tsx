@@ -200,25 +200,26 @@ function ShellLayout() {
             <WorkspaceRecoveryController />
             {/* Notification clicks open their target in the main window only. */}
             {isTasksWindow() ? null : <NotificationBridge />}
-            <DictationController />
             <AgentShortcuts pathname={location.pathname} search={location.search} />
-            {redirectToSetup || awaitingSetupDecision ? (
-              <div
-                data-testid="setup-gate-loading"
-                className="flex h-screen w-screen bg-background text-foreground"
-              />
-            ) : (
-              <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
-                <div className="flex min-h-0 flex-1 overflow-hidden">
-                  {isFullScreen ? null : <Sidebar />}
-                  {content}
+            <DictationController>
+              {redirectToSetup || awaitingSetupDecision ? (
+                <div
+                  data-testid="setup-gate-loading"
+                  className="flex h-screen w-screen bg-background text-foreground"
+                />
+              ) : (
+                <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
+                  <div className="flex min-h-0 flex-1 overflow-hidden">
+                    {isFullScreen ? null : <Sidebar />}
+                    {content}
+                  </div>
+                  {showStatusBar && !isSetup && !redirectToSetup ? (
+                    <StatusBar onOpenPalette={() => setPaletteOpen(true)} />
+                  ) : null}
+                  {!isSetup && !isTasksWindow() && <ChatCleanupNotices />}
                 </div>
-                {showStatusBar && !isSetup && !redirectToSetup ? (
-                  <StatusBar onOpenPalette={() => setPaletteOpen(true)} />
-                ) : null}
-                {!isSetup && !isTasksWindow() && <ChatCleanupNotices />}
-              </div>
-            )}
+              )}
+            </DictationController>
             {settings.data === undefined && settings.isPending ? <ServerStartingNotice /> : null}
             {paletteOpen ? (
               <Suspense fallback={null}>
