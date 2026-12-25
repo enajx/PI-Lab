@@ -4,11 +4,11 @@ import { UpdateNotice } from "./UpdateNotice"
 
 afterEach(() => vi.useRealTimers())
 
-test("a ready-update notice closes after three seconds or on dismissal", () => {
+test("a ready-update notice closes after ten seconds or on dismissal", () => {
   vi.useFakeTimers()
   const { rerender } = render(<UpdateNotice message="PI Lab 1.2 is ready to install on restart." />)
   expect(screen.getByRole("status").textContent).toContain("ready to install on restart")
-  act(() => vi.advanceTimersByTime(2999))
+  act(() => vi.advanceTimersByTime(9999))
   expect(screen.queryByRole("status")).not.toBeNull()
   act(() => vi.advanceTimersByTime(1))
   expect(screen.queryByRole("status")).toBeNull()

@@ -36,6 +36,7 @@ export function ProjectSummaryPanel({
             : t("Initialize Git to run Git-state-aware project routines.")
         }
         onClose={null}
+        workspaceId={workspaceId}
       />
     </div>
   )

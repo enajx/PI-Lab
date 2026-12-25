@@ -12,6 +12,7 @@ import type {
 } from "../../../../../../../trpc/types"
 import { CreateAutomationForm } from "../CreateAutomationForm"
 import { RunsHistory } from "../RunsHistory"
+import { CheckInterval } from "./CheckInterval"
 import { type TriggerState, TriggerStatus } from "./TriggerStatus"
 
 interface AutomationRowProps {
@@ -36,6 +37,25 @@ function formatNextRun(nextRunAt: number | null, language: string): string {
     hour: "numeric",
     minute: "2-digit",
   })
+}
+
+/** Present a stored check or firing time, or the empty state if it has never happened. */
+function RoutineTime({
+  timestamp,
+  language,
+  empty,
+}: {
+  timestamp: number | null
+  language: string
+  empty: string
+}) {
+  if (timestamp === null) return empty
+  const date = new Date(timestamp)
+  return (
+    <time dateTime={date.toISOString()}>
+      {date.toLocaleString(language, { dateStyle: "medium", timeStyle: "medium" })}
+    </time>
+  )
 }
 
 /**
@@ -200,13 +220,37 @@ export function AutomationRow({
               </label>
             )}
             {trigger && trigger.source !== "time" ? (
-              <span>
-                {automation.enabled ? `Check every ${trigger.intervalMinutes} min` : t("paused")}
-              </span>
+              <>
+                {automation.enabled ? (
+                  <CheckInterval id={automation.id} minutes={trigger.intervalMinutes} />
+                ) : (
+                  <span>{t("paused")}</span>
+                )}
+                {state && (
+                  <span data-testid="routine-last-checked">
+                    {t("Last checked:")}{" "}
+                    <RoutineTime
+                      timestamp={state.checkedAt ?? null}
+                      language={language}
+                      empty={t("Never")}
+                    />
+                  </span>
+                )}
+              </>
             ) : (
               <span data-testid="next-run">
                 · {t("Next:")}{" "}
                 {automation.enabled ? formatNextRun(automation.nextRunAt, language) : t("paused")}
+              </span>
+            )}
+            {runsQuery.isSuccess && (
+              <span data-testid="routine-last-triggered">
+                {t("Last triggered:")}{" "}
+                <RoutineTime
+                  timestamp={latest?.createdAt ?? null}
+                  language={language}
+                  empty={t("Never")}
+                />
               </span>
             )}
           </div>
