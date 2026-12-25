@@ -133,6 +133,7 @@ test("structured launches reject unsupported choices before preparing the worksp
       permissionMode,
     })),
     { agentId: "gemini", permissionMode: "sandbox" },
+    { agentId: "gemini", permissionMode: "full" },
   ])
     await expect(
       h.caller.sessions.start({

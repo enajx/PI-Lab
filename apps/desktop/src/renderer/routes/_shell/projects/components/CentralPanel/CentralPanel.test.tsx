@@ -478,7 +478,7 @@ describe("CentralPanel — panel", () => {
           workspaceMode: "main",
           model: null,
           effort: "high",
-          structuredModes: ["default"],
+          chatModes: ["default"],
         }),
       }),
     )
@@ -487,7 +487,8 @@ describe("CentralPanel — panel", () => {
     )
     fireEvent.click(screen.getByTestId("central-new-agent"))
     await screen.findByTestId("start-branch")
-    fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "default" } })
+    expect(screen.getByTestId("start-effort")).toBeTruthy()
+    fireEvent.change(screen.getByTestId("start-interface"), { target: { value: "chat" } })
     expect(screen.queryByTestId("start-effort")).toBeNull()
     for (const name of ["never", "danger-full-access", "approve-for-me"])
       expect(screen.queryByRole("option", { name })).toBeNull()
@@ -540,7 +541,7 @@ describe("CentralPanel — panel", () => {
     await waitFor(() => expect(launchedAgents).toEqual(["claude-code", "codex", "claude-code"]))
   })
 
-  test("New session shows Agent CLI, disabled Chat, and lets a launch choose Main or Worktree", async () => {
+  test("New session omits placeholder modes and lets a launch choose Main or Worktree", async () => {
     renderPanel()
     await waitFor(() =>
       expect(screen.getByTestId("launcher-agent").hasAttribute("disabled")).toBe(false),
@@ -548,7 +549,7 @@ describe("CentralPanel — panel", () => {
     fireEvent.click(screen.getByTestId("central-add-menu"))
     fireEvent.click(screen.getByTestId("central-add-agent"))
     const dialog = await screen.findByTestId("new-agent-dialog")
-    expect(within(dialog).getByRole("button", { name: "Chat" }).hasAttribute("disabled")).toBe(true)
+    expect(within(dialog).queryByRole("button", { name: "Chat" })).toBeNull()
     expect(within(dialog).queryByRole("button", { name: "Terminal" })).toBeNull()
     expect(within(dialog).getByLabelText("Main")).toBeTruthy()
 
@@ -1463,7 +1464,19 @@ describe("CentralPanel — left Files panel", () => {
     expect(screen.getByTestId("buffer-path").textContent).toBe("main.py")
   })
 
-  test("the left tree's right-click 'Pin as panel' works when onPinFile is threaded through", async () => {
+  test("right-clicking an editor file tab pins the file", async () => {
+    const onPinFile = vi.fn()
+    renderPanel(baseHandlers(), DEFAULT_SETTINGS, () => {}, undefined, undefined, onPinFile)
+    fireEvent.click(screen.getByTestId("central-files-toggle"))
+    const files = screen.getByTestId("central-files-panel")
+    fireEvent.click(await within(files).findByRole("button", { name: "main.py" }))
+    const tab = await screen.findByTestId("central-tab-select")
+    fireEvent.contextMenu(tab)
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin to right side panel" }))
+    expect(onPinFile).toHaveBeenCalledWith("main.py")
+  })
+
+  test("the left tree's right-click pin action works when onPinFile is threaded through", async () => {
     const pinned: string[] = []
     renderPanel(
       baseHandlers("notes.md"),
@@ -2609,6 +2622,8 @@ const switchHandlers: FakeHandlers = {
 }
 
 test("explicit agent mode switch preserves the pane, reports busy turns, and closes the replacement", async () => {
+  localStorage.setItem("pi-lab.switchChat", "true")
+  localStorage.setItem("pi-lab.terminalChat", "true")
   const switches: string[] = []
   const killed: string[] = []
   renderPanel(
@@ -2699,6 +2714,7 @@ test("explicit agent mode switch restores a task pane without launch settings th
 
 test("explicit agent mode switch closes an unclaimed replacement if the pane closes mid-switch", async () => {
   const killed: string[] = []
+  localStorage.setItem("pi-lab.switchChat", "true")
   let finish!: (value: { sessionId: string }) => void
   const result = new Promise<{ sessionId: string }>((resolve) => {
     finish = resolve

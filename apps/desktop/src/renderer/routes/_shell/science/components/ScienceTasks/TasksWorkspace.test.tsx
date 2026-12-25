@@ -808,7 +808,7 @@ describe("TasksWorkspace", () => {
         "codex",
         "Custom task prompt",
         "main",
-        expect.objectContaining({ permissionMode: "full" }),
+        expect.objectContaining({ permissionMode: "default" }),
       ),
     )
   })

@@ -114,10 +114,13 @@ for (const provider of PROVIDERS) {
       await pinned.client.settings.updateAgents.mutate({
         executableOverrides: { [provider.agentId]: standIn },
       })
+      await pinned.client.settings.updateEditor.mutate({ structuredChat: true })
       pinned.close()
 
       await window.getByTestId("project-item").click()
-      await startAgent(window, provider.label)
+      await startAgent(window, provider.label, "chat")
+      await expect(window.getByTestId("session-view-chat")).toHaveCount(0)
+      await expect(window.getByText("Switch to structured chat")).toHaveCount(0)
       const terminal = window.locator('[data-testid="terminal"]:visible')
       await expect(terminal).toContainText(`${provider.label} stand-in`, { timeout: 20_000 })
 
@@ -266,8 +269,9 @@ for (const provider of PROVIDERS) {
       })
       pinned.close()
 
+      await window.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
       await window.getByTestId("project-item").click()
-      await startAgent(window, provider.label)
+      await startAgent(window, provider.label, "terminal")
       const terminal = window.locator('[data-testid="terminal"]:visible')
       await expect(terminal).toContainText(`${provider.label} stand-in`, { timeout: 20_000 })
 
@@ -470,11 +474,17 @@ for (const provider of PROVIDERS) {
   })
 }
 
-async function startAgent(window: Page, label: string): Promise<void> {
+async function startAgent(
+  window: Page,
+  label: string,
+  initial: "chat" | "terminal",
+): Promise<void> {
   await window.getByTestId("central-add-menu").click()
   await window.getByTestId("central-add-agent").click()
   const chooser = window.getByTestId("new-agent-dialog")
   await chooser.getByLabel(label).locator("..").click()
+  await expect(chooser.getByTestId("start-interface")).toHaveValue(initial)
+  await chooser.getByTestId("start-interface").selectOption("terminal")
   await chooser.getByRole("button", { name: "Start agent" }).click()
   await expect(chooser).toBeHidden()
 }
@@ -542,8 +552,9 @@ test("Antigravity: hooks installed from the setup wizard, the chat shows message
     await window.getByTestId("first-run-setup-finish").click()
     await expect(window.getByTestId("first-run-setup")).toHaveCount(0)
 
+    await window.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
     await window.getByTestId("project-item").click()
-    await startAgent(window, "Gemini")
+    await startAgent(window, "Gemini", "terminal")
     const terminal = window.locator('[data-testid="terminal"]:visible')
     await expect(terminal).toContainText("Gemini stand-in", { timeout: 20_000 })
     await window.getByTestId("session-view-chat").click()
