@@ -541,16 +541,16 @@ export function ProjectWorkspace({
               },
               {
                 id: "research-diary",
-                label: t("Research diary"),
+                label: t("Research journal"),
                 node: (
                   <button
                     type="button"
                     data-testid="project-view-research-diary"
-                    aria-label={t("Research diary")}
+                    aria-label={t("Research journal")}
                     aria-pressed={diaryShown}
-                    title={t("Research diary")}
-                    data-feature-label={t("Research diary")}
-                    data-feature-help={t("Open the right panel on this project's research diary")}
+                    title={t("Research journal")}
+                    data-feature-label={t("Research journal")}
+                    data-feature-help={t("Open the right panel on this project's research journal")}
                     onClick={() => {
                       setRightSidebarActiveId(DIARY_TAB_ID)
                       setRightSidebarCollapsed(false)
