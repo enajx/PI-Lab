@@ -49,6 +49,7 @@ test.beforeEach(async () => {
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: repoDir,
@@ -113,6 +114,11 @@ test("creates an empty TODO.md when the project template has no task file", asyn
   // The panel text above shows before the server has written the file.
   await expect.poll(() => existsSync(join(repoDir, "TODO.md"))).toBe(true)
   expect(await readFile(join(repoDir, "TODO.md"), "utf8")).toBe("")
+  await expect(
+    window
+      .getByTestId("project-markdown-choice-tasks")
+      .getByRole("button", { name: "Create TODO.md" }),
+  ).toHaveCount(0)
 })
 
 test("copies the configured task template bytes when creating TODO.md", async () => {
@@ -133,3 +139,18 @@ test("copies the configured task template bytes when creating TODO.md", async ()
   expect(await readFile(taskPath)).toEqual(template)
   await expect(window.getByTestId("panel-todos")).toContainText("Measure café signal")
 })
+
+for (const filename of ["todo.md", "todos.md", "TODO.md", "TODOs.md", "ToDoS.Md"]) {
+  test(`detects ${filename} and hides Create TODO.md`, async () => {
+    const window = await app.firstWindow()
+    await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+    await writeFile(join(repoDir, filename), "# Tasks\n- [ ] Existing task\n")
+    await window.getByTestId("project-item").click()
+    await window.getByTestId("panel-tab-todos").click()
+
+    const taskChoice = window.getByTestId("project-markdown-choice-tasks")
+    await expect(taskChoice).toContainText(filename)
+    await expect(window.getByTestId("panel-todos")).toContainText("Existing task")
+    await expect(taskChoice.getByRole("button", { name: "Create TODO.md" })).toHaveCount(0)
+  })
+}
