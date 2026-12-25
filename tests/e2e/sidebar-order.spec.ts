@@ -39,6 +39,37 @@ test("sidebar uses the new default order and preserves user reordering", async (
       "cluster",
     ]
     await expect.poll(order).toEqual(defaults)
+    const sidebar = page.getByTestId("app-sidebar")
+    await page.getByTestId("sidebar-collapse-toggle").click()
+    await expect(sidebar).toHaveAttribute("data-collapsed", "true")
+    const dashboardTitle = page.getByTestId("dashboard").getByRole("heading", {
+      name: "Projects Dashboard",
+    })
+    const sidebarBox = await sidebar.boundingBox()
+    const titleBox = await dashboardTitle.boundingBox()
+    expect(sidebarBox).not.toBeNull()
+    expect(titleBox).not.toBeNull()
+    expect(
+      Math.abs((titleBox?.x ?? 0) - ((sidebarBox?.x ?? 0) + (sidebarBox?.width ?? 0)) - 24),
+    ).toBeLessThan(3)
+    expect(titleBox?.y ?? 0).toBeGreaterThan(24)
+    await page.getByTestId("sidebar-collapse-toggle").click()
+    await expect
+      .poll(() =>
+        page.getByTestId("app-sidebar").evaluate((sidebar) => {
+          const actionNeeded = sidebar.querySelector('[data-science-tab="attention"]')
+          const dashboard = sidebar.querySelector('[data-testid="nav-dashboard"]')
+          const tasks = sidebar.querySelector('[data-science-tab="tasks"]')
+          return Boolean(
+            actionNeeded &&
+              dashboard &&
+              tasks &&
+              actionNeeded.compareDocumentPosition(dashboard) & Node.DOCUMENT_POSITION_FOLLOWING &&
+              dashboard.compareDocumentPosition(tasks) & Node.DOCUMENT_POSITION_FOLLOWING,
+          )
+        }),
+      )
+      .toBe(true)
     await nav
       .locator('[data-science-tab="cluster"]')
       .dragTo(nav.locator('[data-science-tab="attention"]'), { targetPosition: { x: 20, y: 2 } })

@@ -1,8 +1,9 @@
 import { cn } from "@pi-lab/ui"
 import { useQueryClient } from "@tanstack/react-query"
 import { ArrowLeftRight, MessageSquare, TerminalSquare } from "lucide-react"
-import { type ReactNode, useEffect, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import type { PastSession, SessionHistory } from "../../shared/clientApi"
+import { DictationShortcut } from "../dictation/DictationShortcut"
 import { useTranslate } from "../i18n/language"
 import {
   readSessionView,
@@ -48,6 +49,7 @@ export function AgentSessionView({
   onSwitchMode,
 }: AgentSessionViewProps) {
   const t = useTranslate()
+  const scope = useRef<HTMLDivElement>(null)
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const chatAvailable = useServerCapability("chat-view")
@@ -132,7 +134,7 @@ export function AgentSessionView({
       </button>
     ) : null
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={scope} className="flex min-h-0 flex-1 flex-col">
       {canSwitch || (!structured && showWrapper) || actions ? (
         <div className="flex h-7 shrink-0 items-center justify-end gap-0.5 border-border border-b px-2">
           <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
@@ -232,6 +234,11 @@ export function AgentSessionView({
           ) : null}
         </div>
       )}
+      {visible ? (
+        <div className="flex h-6 shrink-0 items-center justify-end px-2 text-xs empty:hidden">
+          <DictationShortcut testId="agent-session-dictation" scope={scope} />
+        </div>
+      ) : null}
     </div>
   )
 }

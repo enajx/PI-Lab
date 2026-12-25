@@ -69,9 +69,31 @@ test("Agent start pickers carry project choices across + Agent, Cmd+T and Tasks"
     ])
     await execFileAsync("git", ["-C", repoDir, "switch", "main"])
     const record = join(rootDir, "launches")
+    const modelCatalog = join(rootDir, "catalog.cjs")
+    await writeFile(
+      modelCatalog,
+      `const { createInterface } = require("node:readline")
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const request = JSON.parse(line)
+  if (request.request?.subtype === "initialize") {
+    console.log(JSON.stringify({
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: request.request_id,
+        response: { models: [{ value: "fixture-model", displayName: "Fixture Model" }] },
+      },
+    }))
+  }
+})
+`,
+    )
     await writeFile(
       standIn,
       `#!/bin/sh
+case "$*" in
+  *--output-format*stream-json*) exec node '${modelCatalog}';;
+esac
 printf '%s|%s|%s|%s\\n' "$(pwd -P)" "$(git branch --show-current)" "$(git log -1 --format=%s)" "$*" >> '${record}'
 exec cat
 `,
@@ -125,7 +147,8 @@ exec cat
       (await dialog.getByLabel("Claude Code").locator("..").boundingBox())?.height,
     ).toBeLessThan(42)
     expect((await permission.boundingBox())?.width).toBeLessThan(250)
-    await model.fill("fixture-model")
+    await expect(model.getByRole("option", { name: "Fixture Model" })).toHaveCount(1)
+    await model.selectOption({ label: "Fixture Model" })
     await effort.selectOption("high")
     await permission.selectOption("plan")
     await worktree.check()

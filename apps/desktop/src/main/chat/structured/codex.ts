@@ -552,6 +552,45 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
   return {
     start: (message) => start(message, current.mode),
     steer,
+    async childInput(childId, parentId) {
+      const tree = asString(asRecord(defaults.thread)?.sessionId)
+      if (!tree || childId === threadId) return null
+      let cursor: string | null = null
+      do {
+        const page = await rpc.request("thread/loaded/list", { cursor })
+        if (Array.isArray(page.data) && page.data.includes(childId)) break
+        cursor = asString(page.nextCursor)
+        if (!cursor) return null
+      } while (cursor)
+      const result = await rpc.request("thread/read", { threadId: childId, includeTurns: false })
+      const child = asRecord(result.thread)
+      if (
+        child?.id !== childId ||
+        child.sessionId !== tree ||
+        child.parentThreadId !== parentId ||
+        child.canAcceptDirectInput !== true
+      )
+        return null
+      const status = asRecord(child.status)?.type
+      if (status !== "idle" && status !== "active") return null
+      return async (text) => {
+        const params = { threadId: childId, ...input({ id: randomUUID(), text }) }
+        if (status === "active") {
+          const page = await rpc.request("thread/turns/list", { threadId: childId, limit: 1 })
+          const latest = Array.isArray(page.data) ? asRecord(page.data[0]) : null
+          const expectedTurnId = asString(latest?.id)
+          if (!expectedTurnId || latest?.status !== "inProgress")
+            throw Error("No active child turn")
+          const reply = await rpc.request("turn/steer", { ...params, expectedTurnId })
+          if (reply.turnId !== expectedTurnId)
+            throw Error("Cannot confirm delivery to the child turn")
+        } else {
+          const reply = await rpc.request("turn/start", params)
+          if (!asString(asRecord(reply.turn)?.id))
+            throw Error("Cannot confirm delivery to the child thread")
+        }
+      }
+    },
     async interrupt(turnId) {
       // A turn/start reply can arrive before Codex accepts interrupts.
       if (activeTurn !== turnId) await once(active, turnId, { signal: AbortSignal.timeout(5000) })

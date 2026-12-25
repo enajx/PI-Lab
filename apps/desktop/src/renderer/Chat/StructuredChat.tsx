@@ -9,6 +9,7 @@ import type {
   Prompt,
   Question,
 } from "../../main/chat/structured/protocol"
+import { useTextareaDictation } from "../dictation/useTextareaDictation"
 import { useTranslate } from "../i18n/language"
 import { Markdown } from "../routes/_shell/projects/components/RightSidebar/components/Markdown"
 
@@ -216,6 +217,7 @@ export function StructuredComposer({
   const { busy, run, error } = useRequest()
   const [text, setText] = useState("")
   const stop = useRequest()
+  const dictation = useTextareaDictation(setText, !disabled && !busy)
   const draft = useRef<Message | null>(null)
   const send = (delivery: "steer" | "queue") => {
     if (!text.trim() || disabled) return
@@ -252,6 +254,7 @@ export function StructuredComposer({
           </ol>
         )}
         <textarea
+          ref={dictation}
           data-testid="chat-input"
           readOnly={busy}
           aria-label={t("Message the agent")}

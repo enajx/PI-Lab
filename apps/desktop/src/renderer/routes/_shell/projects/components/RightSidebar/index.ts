@@ -5,5 +5,6 @@ export {
   type RightSidebarLeadingTab,
   type RightSidebarPanel,
   type RightSidebarTabVisibility,
+  SUMMARY_TAB_ID,
   useRightSidebarPanels,
 } from "./RightSidebar"

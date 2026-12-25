@@ -14,7 +14,8 @@ type Child = Pick<Subagent, "name" | "status" | "model"> & {
   conversationId: string
   transcriptPath: string | null
 }
-type SubagentRecord = Subagent & Child & { agentId: string }
+type SubagentRecord = Subagent &
+  Child & { agentId: string; root: string; parentConversationId: string }
 type Children = (parent: string) => Promise<Child[]>
 const safeId = /^[a-zA-Z0-9_-]+$/
 
@@ -160,6 +161,8 @@ export async function subagentRecords(
         seen.add(child.conversationId)
         const row = {
           ...child,
+          root,
+          parentConversationId: parent.conversationId,
           agentId,
           sessionId,
           id: `${sessionId}:${child.conversationId}`,

@@ -83,6 +83,7 @@ export interface Launch {
   provider?: string
   providerUrl?: string
 }
+export type ChildInput = (text: string) => Promise<void>
 /** A start returns the turn id as soon as accepted. Completion arrives separately. */
 export interface Adapter {
   start(message: Message): Promise<string>
@@ -90,6 +91,7 @@ export interface Adapter {
   interrupt(turnId: string): Promise<void>
   answer(id: string, answer: Answer): Promise<void>
   configure(controls: Controls): Promise<void>
+  childInput?(childId: string, parentId: string): Promise<ChildInput | null>
   goal?(command: GoalCommand): Promise<void>
   close(): Promise<void>
 }

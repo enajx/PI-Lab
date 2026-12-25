@@ -110,6 +110,8 @@ async function startApp(
     await writeFile(join(modelsDir, file), "")
     await truncate(join(modelsDir, file), sizeBytes)
   }
+  const sshConfig = join(dataDir, "ssh-config")
+  await writeFile(sshConfig, "")
   const speech = join(dataDir, "speech.wav")
   await writeFile(speech, await withLeadingSilence(SPEECH, 0.6))
   app = await electron.launch({
@@ -125,6 +127,8 @@ async function startApp(
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
+      PI_LAB_TEST_SSH_CONFIG: sshConfig,
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       ...env,
@@ -204,6 +208,92 @@ async function dictate(window: Page): Promise<void> {
   await record(window)
   await expect(window.getByTestId("dictation-pill")).toHaveCount(0, { timeout: 60_000 })
 }
+
+/** Turn on the optional window footer through the command palette. */
+async function showFooter(window: Page): Promise<void> {
+  const footer = window.getByTestId("window-status-bar")
+  if (await footer.isVisible()) return
+  await window.keyboard.press("ControlOrMeta+Shift+p")
+  await window.getByTestId("command-palette-input").fill("status bar")
+  await window.locator('[data-command-id="settings-status-bar"]').click()
+  await expect(footer).toBeVisible()
+}
+
+test("the footer opens dictation setup without an installed model", async () => {
+  const window = await startApp(TERMINAL_PROBE, [], [])
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await showFooter(window)
+  await window.getByTestId("footer-dictation").click()
+  await window.getByRole("button", { name: "Set up dictation" }).click()
+  await expect(window.getByTestId("settings-section-dictation")).toBeVisible()
+})
+
+test("the footer shows the selected model and starts dictation with a larger Enter control", async () => {
+  const window = await launch(TERMINAL_PROBE, [])
+  await showFooter(window)
+  await focusTerminal(window)
+  const trigger = window.getByTestId("footer-dictation")
+  await expect(trigger).toContainText("Tiny")
+  await trigger.click()
+  await expect(window.getByRole("combobox", { name: "Dictation model" })).toHaveValue("tiny.en")
+  await window.getByRole("button", { name: "Start dictation" }).click()
+  const enter = window.getByRole("button", { name: "Transcribe (Enter)" })
+  await expect(enter).toBeVisible()
+  await expect.poll(async () => (await enter.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(28)
+  await window.waitForTimeout(2500)
+  await enter.click()
+  await expect
+    .poll(
+      async () => latestTerminalInput((await window.getByTestId("terminal").textContent()) ?? ""),
+      { timeout: 60_000 },
+    )
+    .toMatch(/hello,? world/i)
+})
+
+test("the agent-session shortcut selects models and starts in its own terminal", async () => {
+  const project = await mkdtemp(join(tmpdir(), "pi-lab-e2e-dictation-project-"))
+  try {
+    await execFileAsync("git", ["init", "-b", "main", project])
+    await execFileAsync("git", [
+      "-C",
+      project,
+      "-c",
+      "user.name=PI Lab Test",
+      "-c",
+      "user.email=test@pi-lab.local",
+      "commit",
+      "--allow-empty",
+      "-m",
+      "Initial",
+    ])
+    // This catalog-sized model stands in for another installed model; only tiny.en runs.
+    const window = await launch(
+      { PI_LAB_TEST_OPEN_PROJECT: project, PI_LAB_TEST_AGENT_ID: "test-activity" },
+      [{ file: "ggml-base.en.bin", sizeBytes: 147964211 }],
+    )
+    await window.getByTestId("project-item").click()
+    await window.getByTestId("launcher-agent").click()
+    await window
+      .getByTestId("new-agent-dialog")
+      .getByRole("button", { name: "Start agent" })
+      .click()
+    const terminal = window.getByTestId("terminal")
+    await expect(terminal).toContainText("AGENT-ACTIVE", { timeout: 30_000 })
+    const trigger = window.getByTestId("agent-session-dictation")
+    await trigger.click()
+    const models = window.getByRole("combobox", { name: "Dictation model" })
+    await models.selectOption("base.en")
+    await expect(trigger).toContainText("Base English")
+    await models.selectOption("tiny.en")
+    await expect(trigger).toContainText("Tiny English")
+    await window.getByRole("button", { name: "Start dictation" }).click()
+    await expect(window.getByTestId("dictation-pill")).toHaveAttribute("data-phase", "listening")
+    await expect(terminal.locator(".xterm-helper-textarea")).toBeFocused()
+    await window.keyboard.press("Escape")
+  } finally {
+    await rm(project, { recursive: true, force: true })
+  }
+})
 
 test("Cmd+D does not split the terminal and Ctrl+D still reaches it as end-of-input", async () => {
   const window = await launch(TERMINAL_PROBE, [])

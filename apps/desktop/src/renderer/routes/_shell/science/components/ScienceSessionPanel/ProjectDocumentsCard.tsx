@@ -31,6 +31,7 @@ export function ProjectDocumentsCard({
   leadingTabs,
   tabVisibility,
   settingsMenu,
+  showSummary,
 }: {
   projectId: string
   activeId: string
@@ -41,6 +42,8 @@ export function ProjectDocumentsCard({
   tabVisibility: RightSidebarTabVisibility | null
   /** Shown in place of the header's View options menu, or null for that menu. */
   settingsMenu: ReactNode | null
+  /** Whether the view offers the Project Summary tab. */
+  showSummary?: boolean
 }) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -86,6 +89,7 @@ export function ProjectDocumentsCard({
   return (
     <RightSidebar
       projectId={projectId}
+      showSummary={showSummary}
       workspaceId={workspaceId}
       onOpenFile={onOpenFile}
       activeId={activeId}

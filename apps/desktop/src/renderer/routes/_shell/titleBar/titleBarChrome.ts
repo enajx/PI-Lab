@@ -1,14 +1,11 @@
-/** Shared draggable main-panel headers, with extra traffic-light clearance when collapsed. */
-export const TITLEBAR_LIGHTS_CLEARANCE = "pl-20"
-
-/** Keep the flush header draggable in either sidebar layout. */
+/** Shared draggable main-panel headers, aligned to the main panel in either sidebar layout. */
 export function titleBarHeaderClass(collapsed: boolean): string {
-  return collapsed ? `app-drag ${TITLEBAR_LIGHTS_CLEARANCE} pr-6` : "app-drag px-6"
+  return collapsed ? "app-drag px-6 pt-7 pb-3" : "app-drag px-6"
 }
 
-/** Keep inset headers draggable while clearing the collapsed traffic lights. */
+/** Keep inset headers aligned to the main panel in either sidebar layout. */
 export function titleBarInsetHeaderClass(collapsed: boolean): string {
-  return collapsed ? `app-drag ${TITLEBAR_LIGHTS_CLEARANCE}` : "app-drag"
+  return collapsed ? "app-drag pt-7" : "app-drag"
 }
 
 /** Exclude interactive header controls from the window drag region. */
