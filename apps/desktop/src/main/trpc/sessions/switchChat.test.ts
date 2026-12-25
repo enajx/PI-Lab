@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { agentSessions, resolveChatMigrationsDir, runChatMigrations } from "@pi-lab/local-db"
+import { DaemonError } from "@pi-lab/pty-daemon"
 import { eq } from "drizzle-orm"
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import { StructuredChats } from "../../chat/structured/service"
 import { createHarness } from "../testHarness"
 import { switchChatMode } from "./switchChat"
@@ -43,11 +44,12 @@ test("switching chat resumes the same conversation once and keeps the task and w
     rmSync(cwd, { recursive: true, force: true })
   })
   const projectId = (await h.caller.projects.open({ path: h.repoDir })).id
-  await h.caller.settings.updateEditor({ structuredChat: true })
+
   const { sessionId } = await h.caller.sessions.start({
     projectId,
     agentId: "gemini",
     origin: "project",
+    sessionMode: "chat",
   })
   const get = (id: string) =>
     ctx.db.select().from(agentSessions).where(eq(agentSessions.sessionId, id)).get()
@@ -90,10 +92,18 @@ test("switching chat resumes the same conversation once and keeps the task and w
   expect(await ctx.sessionState(terminal.sessionId)).toBe("alive")
   ctx.resolveAgentExecutable = resolve
   ctx.db.update(agentSessions).set({ conversationId: "thread" }).where(terminalRow).run()
+  // Simulate a daemon that reaped the idle terminal between list and kill.
+  const kill = h.client.kill.bind(h.client)
+  vi.spyOn(h.client, "kill").mockImplementationOnce(async (id) => {
+    await kill(id)
+    await vi.waitFor(async () => expect(await ctx.sessionState(id)).toBe("gone"))
+    throw new DaemonError("unknown-session", `no session ${id}`)
+  })
   const attempts = await Promise.allSettled([
     switchChatMode(ctx, terminal.sessionId),
     switchChatMode(ctx, terminal.sessionId),
   ])
+  expect(h.client.kill).toHaveBeenCalledTimes(1)
   const successes = attempts.flatMap((a) => (a.status === "fulfilled" ? [a.value.sessionId] : []))
   expect(
     successes,

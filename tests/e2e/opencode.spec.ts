@@ -133,6 +133,7 @@ test("OpenCode: install help, provider and model from the setup wizard, a sessio
     pinned.close()
 
     // (d) A session from the project's agent chooser, with the chosen provider and model.
+    await window.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
     await window.getByTestId("project-item").click()
     await startAgent(window, "OpenCode")
     const terminal = window.locator('[data-testid="terminal"]:visible')

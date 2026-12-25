@@ -38,7 +38,7 @@ import { desktopIpc } from "../trpc/client"
 import { useTRPC, useTRPCClient } from "../trpc/react"
 
 interface FirstRunSetupProps {
-  onClose: () => void
+  onClose: (outcome: "finished" | "skipped") => void
 }
 
 const PLACEHOLDER_HARNESSES: HarnessStatus[] = [
@@ -267,7 +267,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
           ...(structuredChatChoice === undefined ? {} : { structuredChat: structuredChatChoice }),
         })
         await queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
-        onClose()
+        onClose("finished")
       })
       .catch(() => undefined)
   }
@@ -276,7 +276,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
     void skip.mutateAsync().then(
       async () => {
         await queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
-        onClose()
+        onClose("skipped")
       },
       () => undefined,
     )

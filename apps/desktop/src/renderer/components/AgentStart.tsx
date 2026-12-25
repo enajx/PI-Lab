@@ -16,6 +16,7 @@ import { useTRPCClient } from "../trpc/react"
 
 export type BuildPlace = "main" | "worktree"
 export const launchChoiceSchema = z.object({
+  sessionMode: z.enum(["terminal", "chat"]).optional(),
   model: z.string().nullable(),
   effort: z.string().nullable(),
   permissionMode: z.string(),
@@ -402,7 +403,17 @@ function PickerFields({
     : git
       ? (place ?? data?.workspaceMode ?? "main")
       : "main"
-  const structured = terminalHandoff ? undefined : data?.structuredModes
+  const [selectedMode, selectMode] = useState<"terminal" | "chat" | null>(null)
+  const canChoose = dialog && !terminalHandoff && !!data?.chatModes
+  const sessionMode = canChoose
+    ? (selectedMode ?? (data.structuredModes ? "chat" : "terminal"))
+    : undefined
+  const structured =
+    terminalHandoff || sessionMode === "terminal"
+      ? undefined
+      : sessionMode === "chat"
+        ? data?.chatModes
+        : data?.structuredModes
   const modes = structured ?? MODES[agentId]
   // Remember the two launch paths separately so terminal bypass flags cannot carry over.
   const key = `${prefix}.${agentId}${structured ? ".structured" : ""}`
@@ -429,6 +440,7 @@ function PickerFields({
   const codex = agentId === "codex" && mode === "default"
   const levels = structured ? [] : (AGENT_EFFORT_LEVELS[agentId] ?? [])
   const choice: LaunchChoice = {
+    ...(sessionMode ? { sessionMode } : {}),
     model: draft.model === undefined ? (data?.model ?? null) : draft.model,
     effort: structured ? null : draft.effort === undefined ? (data?.effort ?? null) : draft.effort,
     permissionMode: mode,
@@ -467,6 +479,23 @@ function PickerFields({
   return (
     <>
       <div className="grid grid-cols-2 gap-2 text-xs">
+        {sessionMode && (
+          <label className="col-span-2">
+            {t("Session mode")}
+            <select
+              data-testid="start-interface"
+              value={sessionMode}
+              className={SELECT}
+              onChange={(event) => {
+                setDraft({})
+                selectMode(event.target.value === "chat" ? "chat" : "terminal")
+              }}
+            >
+              <option value="terminal">{t("Terminal")}</option>
+              <option value="chat">{t("Chat")}</option>
+            </select>
+          </label>
+        )}
         {modes ? (
           <>
             <label className={levels.length ? "min-w-0" : "col-span-2"}>

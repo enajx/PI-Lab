@@ -25,7 +25,9 @@ import {
  * Claude Code wraps in its own tags (slash commands, their output, `!`
  * commands, system reminders).
  */
-export function createClaudeTranscriptParser(): TranscriptParser {
+export function createClaudeTranscriptParser(options?: {
+  includeSidechain: boolean
+}): TranscriptParser {
   const lineId = createLineId()
   let custom: string | null = null
   let generated: string | null = null
@@ -43,7 +45,11 @@ export function createClaudeTranscriptParser(): TranscriptParser {
       if (type === "system") {
         return record.subtype === "turn_duration" ? [{ type: "turn-end", at }] : []
       }
-      if ((type !== "user" && type !== "assistant") || record.isSidechain === true) return []
+      if (
+        (type !== "user" && type !== "assistant") ||
+        (record.isSidechain === true && !options?.includeSidechain)
+      )
+        return []
       const message = asRecord(record.message)
       if (message === null) return []
       const id = asString(record.uuid) ?? asString(message.id) ?? lineId(line)

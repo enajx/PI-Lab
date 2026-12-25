@@ -62,7 +62,7 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
       "brew install --cask claude-code",
     ],
     about:
-      "Claude Code is Anthropic's coding agent for the terminal. PI Lab starts it in your projects, and it signs in with your Claude subscription or an API key.",
+      "Claude Code is Anthropic's coding agent for the terminal. PI Lab needs the CLI even if you have the Claude app. Use a paid Claude plan with Claude Code access or a separately billed Anthropic API key.",
   },
   {
     id: "codex",
@@ -76,7 +76,7 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
       "npm install -g @openai/codex",
     ],
     about:
-      "Codex is OpenAI's coding agent for the terminal. PI Lab starts it in your projects, and it signs in with your ChatGPT plan or an API key.",
+      "Codex is OpenAI's coding agent for the terminal. PI Lab needs the CLI even if you have the ChatGPT or Codex app. Sign in with ChatGPT (including Free) or use a separately billed OpenAI API key.",
   },
   {
     // Google Antigravity CLI.
@@ -92,7 +92,7 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
       "brew install --cask antigravity-cli",
     ],
     about:
-      "agy is the command-line agent of Google Antigravity. PI Lab starts it in your projects, and it signs in with your Google account or a Gemini API key.",
+      "agy is the command-line agent of Google Antigravity. PI Lab needs the CLI even if you have the Antigravity app. Use an eligible Google account (a free tier is available) or a Gemini API key.",
   },
   {
     // OpenCode, for models from other providers (OpenRouter, DeepSeek, ...).
@@ -110,7 +110,7 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
     // OpenCode 2's routes on opencode.ai/docs.
     installCommands: ["npm install -g @opencode/cli", "brew install anomalyco/tap/opencode-v2"],
     about:
-      "OpenCode is an open-source coding agent for the terminal. PI Lab starts it to use models from other providers, such as OpenRouter or DeepSeek, with your own API key.",
+      "OpenCode is an open-source coding agent for the terminal. PI Lab needs the CLI even if you have the desktop app. Connect a provider with your own API key or use a local model without a subscription.",
   },
 ] as const
 

@@ -7,6 +7,7 @@ import {
   projects,
   workspaces,
 } from "@pi-lab/local-db"
+import { DaemonError } from "@pi-lab/pty-daemon"
 import { buildLaunchArgv, getAgent } from "@pi-lab/shared"
 import { and, eq, ne } from "drizzle-orm"
 import { spawnWithChatSearch } from "../../../server/agentChatSearch"
@@ -116,7 +117,11 @@ async function stopTerminal(ctx: AppContext, source: AgentSession): Promise<void
     (row.waitingReason !== "turn-complete" && row.waitingReason !== "initial-prompt")
   )
     throw Error("Switch when the agent is idle and has no pending questions")
-  await client.kill(id)
+  // The terminal may have exited since the live check. Confirm that below
+  // before starting another owner, even if the daemon already removed it.
+  await client.kill(id).catch((error: unknown) => {
+    if (!(error instanceof DaemonError) || error.code !== "unknown-session") throw error
+  })
   const until = Date.now() + 5000
   while ((await ctx.sessionState(id)) !== "gone") {
     if (Date.now() >= until)

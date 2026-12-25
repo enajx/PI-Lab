@@ -1,10 +1,11 @@
 import { cn } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
-import { useParams, useSearch } from "@tanstack/react-router"
-import { Bot, Coffee, FileText, FolderGit2, GitBranch, Server } from "lucide-react"
+import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router"
+import { Bot, Coffee, FolderGit2, GitBranch, Server } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
-import { useCaffeine } from "../../../../caffeine"
+import { nextCaffeineMode, useCaffeine } from "../../../../caffeine"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
+import { LatexBuildStatus } from "../../../../Editor/components/LatexBuildStatus/LatexBuildStatus"
 import { useTranslate } from "../../../../i18n/language"
 import { CONNECTION_DOTS, CONNECTION_LABELS } from "../../../../machines/MachineControls"
 import {
@@ -14,10 +15,11 @@ import {
   useMachineState,
   useMachines,
 } from "../../../../machines/machines"
+import { projectRoute } from "../../../../machines/projectRoute"
 import { formatBinding, getBinding } from "../../../../shortcuts/shortcuts"
-import { useConnectionState } from "../../../../trpc/connectionStatus"
 import { useTRPC } from "../../../../trpc/react"
 import { useAgentStatus } from "../../-ProjectActivity"
+import { rememberSettingsReturnRoute } from "../../-settingsReturnRoute"
 import { readSshConfigPathOverride } from "../../utils/sshConfigPathOverride"
 import { useLatestLatexBuild } from "./latexBuildStore"
 import { useViewProject } from "./viewProjectStore"
@@ -35,6 +37,10 @@ function Item({
   title,
   help,
   className,
+  onClick,
+  disabled,
+  expanded,
+  dirty,
   children,
 }: {
   testId: string
@@ -42,72 +48,114 @@ function Item({
   title: string
   help: string
   className: string
+  onClick: () => void
+  disabled?: boolean
+  expanded?: boolean
+  dirty?: boolean
   children: ReactNode
 }) {
   return (
-    <span
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-expanded={expanded}
+      data-dirty={dirty}
       data-testid={testId}
       title={title}
       data-feature-label={title}
       data-feature-help={help}
-      className={cn("inline-flex min-w-0 items-center gap-1 truncate", className)}
+      className={cn(
+        "inline-flex min-w-0 cursor-pointer items-center gap-1 rounded hover:bg-muted disabled:cursor-default",
+        className,
+      )}
     >
       {icon}
       <span className="truncate">{children}</span>
-    </span>
+    </button>
   )
 }
 
-/**
- * The window status bar: one small-font row at the bottom of the window,
- * shown when it is turned on in Settings or the command palette. It reads the
- * data the app already has: the project the current view has selected (the
- * project view or a science tab's picker, see `viewProjectStore`; `projects.get`) and its Git
- * branch and dirty state (`projects.gitState`), the live agent sessions (the
- * shell's shared subscription), caffeine (`useCaffeine`), the last LaTeX build
- * of a mounted editor, the channel and version, the command palette shortcut,
- * and the hosts of `~/.ssh/config` in a popover.
- */
-export function StatusBar() {
+/** The bottom row shows the selected project on the left and app controls on the right. */
+export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
   const t = useTranslate()
+  const navigate = useNavigate()
   const projectId = useViewProject()
-  // A remote machine's project view (route param) or Tasks, Analysis or LaTeX
-  // view (search value): its project and branch come from that machine.
+  const sessions = useAgentStatus()
+  const running = sessions.data ?? []
+  const waiting = running.filter((session) => session.state === "waiting").length
+  const openAttention = () => void navigate({ to: "/attention" })
+  // Read the project and branch from the machine selected by the route.
   const params = useParams({ strict: false }) as { machineId?: string }
   const search = useSearch({ strict: false }) as { machineId?: string }
+  const machineId = params.machineId ?? search.machineId ?? null
   return (
     <footer
       data-testid="window-status-bar"
-      className="flex h-6 shrink-0 select-none items-center gap-4 bg-sidebar px-3 text-[11px] text-muted-foreground"
+      className="flex h-6 shrink-0 select-none items-center justify-between gap-4 bg-sidebar px-3 text-[11px] text-muted-foreground"
     >
-      {projectId ? (
-        <MachineScope machineId={params.machineId ?? search.machineId ?? null}>
-          <ProjectItems projectId={projectId} />
-        </MachineScope>
-      ) : null}
-      <AgentsItem />
-      <CaffeineItem />
-      <LatexItem />
-      <span className="ms-auto" />
-      <ConnectionItem />
-      <HostsItem />
-      <VersionItem />
-      <Item
-        testId="status-bar-palette-hint"
-        icon={null}
-        title={t("Command palette")}
-        help={t("Press this shortcut to search PI Lab's commands and projects.")}
-        className="shrink-0"
-      >
-        {`${formatBinding(getBinding("command-palette"))} ${t("Commands")}`}
-      </Item>
+      <div className="flex min-w-0 items-center gap-3">
+        {waiting > 0 ? (
+          <Item
+            testId="status-bar-needs-action"
+            icon={<Bot className="size-3 shrink-0" aria-hidden />}
+            title={t("Action needed")}
+            help={t("Open Action needed to see which agents are waiting for you.")}
+            className="shrink-0 font-medium text-[var(--panel-title,var(--primary))]"
+            onClick={openAttention}
+          >
+            {`${waiting} ${waiting === 1 ? t("agent needs your action") : t("agents need your actions")}`}
+          </Item>
+        ) : null}
+        {projectId ? (
+          <MachineScope machineId={machineId}>
+            <ProjectItems projectId={projectId} machineId={machineId} />
+          </MachineScope>
+        ) : null}
+      </div>
+      <div className="ms-auto flex min-w-0 items-center justify-end gap-3">
+        {sessions.error ? (
+          <span role="alert" className="truncate text-destructive">
+            {t("Could not check sessions:")} {sessions.error.message}
+          </span>
+        ) : (
+          <Item
+            testId="status-bar-agents"
+            icon={<Bot className="size-3 shrink-0" aria-hidden />}
+            title={t("Running agents")}
+            help={t("Agent sessions running now. Click to open Action needed.")}
+            className="shrink-0"
+            onClick={openAttention}
+          >
+            {`${running.length} ${running.length === 1 ? t("agent") : t("agents")}`}
+          </Item>
+        )}
+        <CaffeineItem />
+        <LatexItem />
+        <HostsItem />
+        <VersionItem />
+        <Item
+          testId="status-bar-palette-hint"
+          icon={null}
+          title={t("Command palette")}
+          help={t("Click to search PI Lab's commands and projects.")}
+          className="shrink-0"
+          onClick={onOpenPalette}
+        >
+          {`${formatBinding(getBinding("command-palette"))} ${t("Commands")}`}
+        </Item>
+      </div>
     </footer>
   )
 }
 
 /** The open project's name, and its Git branch with `*` when the working tree has changes. */
-function ProjectItems({ projectId }: { projectId: string }) {
+function ProjectItems({ projectId, machineId }: { projectId: string; machineId: string | null }) {
   const t = useTranslate()
+  const navigate = useNavigate()
+  const [branchOpen, setBranchOpen] = useState(false)
+  const branchRef = useRef<HTMLDivElement | null>(null)
+  usePopupDismiss(branchOpen, [branchRef], () => setBranchOpen(false))
   const trpc = useTRPC()
   const project = useQuery(trpc.projects.get.queryOptions({ id: projectId }))
   const git = useQuery(
@@ -118,82 +166,68 @@ function ProjectItems({ projectId }: { projectId: string }) {
   )
   return (
     <>
-      <Item
-        testId="status-bar-project"
-        icon={<FolderGit2 className="size-3 shrink-0" aria-hidden />}
-        title={t("Current project")}
-        help={t("The project this view shows.")}
-        className=""
-      >
-        {project.data?.name ?? ""}
-      </Item>
+      {project.data ? (
+        <Item
+          testId="status-bar-project"
+          icon={<FolderGit2 className="size-3 shrink-0" aria-hidden />}
+          title={t("Current project")}
+          help={t("Open the project this view shows.")}
+          className=""
+          onClick={() => void navigate(projectRoute(machineId, projectId))}
+        >
+          {project.data.name}
+        </Item>
+      ) : null}
       {git.isError ? (
         <span role="alert" className="truncate text-destructive">
           {t("Could not read Git:")} {git.error.message}
         </span>
       ) : git.data ? (
-        <span
-          data-testid="status-bar-branch"
-          data-dirty={git.data.dirty}
-          title={t("Git branch")}
-          data-feature-label={t("Git branch")}
-          data-feature-help={
-            git.data.dirty
-              ? t("The project's checked-out branch. * means it has uncommitted changes.")
-              : t("The project's checked-out branch. It has no uncommitted changes.")
-          }
-          className="inline-flex min-w-0 items-center gap-1"
-        >
-          <GitBranch className="size-3 shrink-0" aria-hidden />
-          <span className="truncate">
+        <div ref={branchRef} className="relative flex min-w-0">
+          <Item
+            testId="status-bar-branch"
+            icon={<GitBranch className="size-3 shrink-0" aria-hidden />}
+            title={t("Git branch")}
+            help={t("Show the project's branch and whether it has uncommitted changes.")}
+            className=""
+            dirty={git.data.dirty}
+            expanded={branchOpen}
+            onClick={() => setBranchOpen((current) => !current)}
+          >
             {`${git.data.branch ?? t("detached HEAD")}${git.data.dirty ? "*" : ""}`}
-          </span>
-        </span>
+          </Item>
+          {branchOpen ? (
+            <div
+              role="dialog"
+              aria-label={t("Git branch")}
+              className="absolute start-0 bottom-7 z-50 w-64 rounded-lg border border-border bg-popover p-3 text-xs text-popover-foreground shadow-xl"
+            >
+              <h2 className="break-words font-semibold">{git.data.branch ?? t("detached HEAD")}</h2>
+              <p className="mt-1">
+                {git.data.dirty
+                  ? t("The project has uncommitted changes.")
+                  : t("The project has no uncommitted changes.")}
+              </p>
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </>
   )
 }
 
-/** How many agent sessions are running, and how many wait for input. */
-function AgentsItem() {
-  const t = useTranslate()
-  const sessions = useAgentStatus()
-  if (sessions.error) {
-    return (
-      <span role="alert" className="truncate text-destructive">
-        {t("Could not check sessions:")} {sessions.error.message}
-      </span>
-    )
-  }
-  // The live list holds only running sessions (working or waiting).
-  const running = sessions.data ?? []
-  const waiting = running.filter((session) => session.state === "waiting").length
-  return (
-    <Item
-      testId="status-bar-agents"
-      icon={<Bot className="size-3 shrink-0" aria-hidden />}
-      title={t("Running agents")}
-      help={t("Agent sessions running now, and how many wait for your input.")}
-      className={waiting > 0 ? "text-amber-600 dark:text-amber-400" : ""}
-    >
-      {`${running.length} ${running.length === 1 ? t("agent") : t("agents")}`}
-      {waiting > 0 ? ` · ${waiting} ${t("need attention")}` : ""}
-    </Item>
-  )
-}
-
 function CaffeineItem() {
   const t = useTranslate()
-  const { status } = useCaffeine()
+  const { status, setMode, isChanging } = useCaffeine()
   return (
     <Item
       testId="status-bar-caffeine"
       icon={<Coffee className="size-3 shrink-0" aria-hidden />}
       title={t("Caffeine")}
-      help={t(
-        "Prevent the computer from sleeping. Change it with the coffee button in the top bar.",
-      )}
+      help={t("Prevent the computer from sleeping. Click to cycle through off, on and auto.")}
       className="shrink-0"
+      disabled={isChanging}
+      onClick={() => setMode(nextCaffeineMode(status.mode))}
     >
       {`${t("Caffeine")} ${t(status.mode)}`}
     </Item>
@@ -206,21 +240,21 @@ function LatexItem() {
   const build = useLatestLatexBuild()
   if (build === null) return null
   return (
-    <Item
-      testId="status-bar-latex"
-      icon={<FileText className="size-3 shrink-0" aria-hidden />}
-      title={t("LaTeX build")}
-      help={t("The state of the last LaTeX build in an open editor.")}
-      className={build.state === "failed" ? "text-destructive" : ""}
+    <div
+      data-feature-label={t("LaTeX build")}
+      data-feature-help={t("Show the output of the last LaTeX build in an open editor.")}
+      className={cn("min-w-0", build.state === "failed" && "text-destructive")}
     >
-      {t(build.message)}
-    </Item>
+      <LatexBuildStatus status={build} inWindowBar />
+    </div>
   )
 }
 
 /** The app channel and version, e.g. "Beta 0.1.0"; Alpha shows its build commit, e.g. "Alpha 59ed026e". */
 function VersionItem() {
   const t = useTranslate()
+  const navigate = useNavigate()
+  const location = useLocation()
   const trpc = useTRPC()
   const info = useQuery(trpc.system.appInfo.queryOptions())
   if (info.error) {
@@ -240,32 +274,12 @@ function VersionItem() {
         "The PI Lab release channel and version you are running. Alpha builds show their git commit.",
       )}
       className="shrink-0"
+      onClick={() => {
+        rememberSettingsReturnRoute(location)
+        void navigate({ to: "/settings", search: { section: "general" } })
+      }}
     >
       {`${CHANNEL_NAMES[info.data.channel]} ${info.data.commit ?? info.data.version}`}
-    </Item>
-  )
-}
-
-/** The state of this window's sockets to the PI Lab server: a dot and a word. */
-function ConnectionItem() {
-  const t = useTranslate()
-  const state = useConnectionState()
-  return (
-    <Item
-      testId="status-bar-connection"
-      icon={
-        <span
-          className={cn("size-1.5 shrink-0 rounded-full", CONNECTION_DOTS[state])}
-          aria-hidden
-        />
-      }
-      title={t("Server connection")}
-      help={t(
-        "The connection between this window and the PI Lab server. After a drop it reconnects on its own.",
-      )}
-      className={cn("shrink-0", state === "disconnected" ? "text-destructive" : "")}
-    >
-      {t(CONNECTION_LABELS[state])}
     </Item>
   )
 }

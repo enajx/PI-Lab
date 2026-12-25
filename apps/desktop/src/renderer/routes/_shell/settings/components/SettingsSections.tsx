@@ -81,13 +81,15 @@ import {
   useShowEditorSection,
   useShowExperimentsSection,
   useShowFilesPanel,
-  useShowProjectCardTimeline,
   useShowLabSection,
   useShownNavEntries,
+  useShowProjectCardTimeline,
   useShowResearchHeartbeatSection,
   useShowSkillsPanel,
   useShowStatusBar,
   useSidebarFeatureHelp,
+  useSwitchChat,
+  useTerminalChat,
 } from "../../../../preferences/preferences"
 import { type ThemeMode, useTheme } from "../../../../providers/ThemeProvider"
 import {
@@ -421,27 +423,35 @@ export function GeneralSection() {
         checked={restoreProjectTabs}
         onChange={setRestoreProjectTabs}
       />
-      <div className="flex items-center justify-between gap-4 px-4 py-3">
-        <div>
-          <p className="text-sm">{t("First-launch setup")}</p>
-          <p className="text-muted-foreground text-xs">
-            {t("Recheck harnesses and local integrations or change initial preferences.")}
-          </p>
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          data-testid="settings-run-setup"
-          onClick={() => {
-            window.location.hash = "#/setup"
-          }}
-        >
-          {t("Run setup again")}
-        </Button>
-      </div>
+      <RunSetupAgainField />
       <AlphaTestingResets />
     </SettingsSection>
+  )
+}
+
+/** Reopen the setup wizard from General or Agents settings. */
+function RunSetupAgainField() {
+  const t = useTranslate()
+  return (
+    <div className="flex items-center justify-between gap-4 px-4 py-3">
+      <div>
+        <p className="text-sm">{t("First-launch setup")}</p>
+        <p className="text-muted-foreground text-xs">
+          {t("Recheck harnesses and local integrations or change initial preferences.")}
+        </p>
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        data-testid="settings-run-setup"
+        onClick={() => {
+          window.location.hash = "#/setup"
+        }}
+      >
+        {t("Run setup again")}
+      </Button>
+    </div>
   )
 }
 
@@ -863,8 +873,8 @@ export function EditorSection() {
       />
       <SelectField
         testId="settings-research-diary-format"
-        label="Research diary format"
-        description="File format of each project's research diary (md/research-diary). Switching to or from Quarto renames the diary file when its panel next opens."
+        label="Research journal format"
+        description="File format of each project's research journal (md/research-diary). Switching to or from Quarto renames the journal file when its panel next opens."
         value={editor.researchDiaryFormat}
         options={[
           { value: "md", label: ".md" },
@@ -1038,6 +1048,7 @@ export function AgentsSection() {
       title="Agents & worktrees"
       description="Defaults for launching external CLI agents."
     >
+      <RunSetupAgainField />
       <ChatSettings />
       <SelectField
         testId="settings-default-agent"
@@ -2167,6 +2178,8 @@ export function ExperimentalSection() {
   })
   const selectedProject =
     projects.find((project) => project.id === selectedProjectId) ?? projects[0]
+  const [wrapper, setWrapper] = useTerminalChat()
+  const [switchChat, setSwitchChat] = useSwitchChat()
   const [experimentalV2, setExperimentalV2] = useExperimentalV2()
   const [planProjectEnabled, setPlanProjectEnabled] = useExperimentalPlanProject()
   return (
@@ -2175,6 +2188,20 @@ export function ExperimentalSection() {
       title="Experimental"
       description="Preview features that aren't final — they may change or break."
     >
+      <ToggleField
+        testId="settings-terminal-chat"
+        label="Chat view for terminal sessions"
+        description="Show the transcript and send messages while the terminal keeps running."
+        checked={wrapper}
+        onChange={setWrapper}
+      />
+      <ToggleField
+        testId="settings-switch-chat"
+        label="Switch between Terminal and Chat"
+        description="Stop an idle agent and resume the same conversation in the other mode."
+        checked={switchChat}
+        onChange={setSwitchChat}
+      />
       <ToggleField
         testId="settings-experimental-v2"
         label="Experimental v2 features"

@@ -11,6 +11,8 @@ export interface HarnessSetupStatus {
   id: SetupHarnessId
   label: string
   executable: string
+  configured?: boolean
+  desktopApp?: string
   state: SetupConnectionState
   method?: string
   account?: string

@@ -15,3 +15,16 @@ export interface LiveAgentStatus {
   /** Why a waiting agent waits; left out while it works. */
   waitingReason?: WaitingReason
 }
+
+/** Older status feeds omit the reason. A known idle or completed turn needs no answer. */
+export function needsAgentInput(session: {
+  state: string
+  waitingReason?: WaitingReason | null
+}): boolean {
+  return (
+    session.state === "waiting" &&
+    (session.waitingReason === "permission" ||
+      session.waitingReason === "question" ||
+      session.waitingReason === undefined)
+  )
+}

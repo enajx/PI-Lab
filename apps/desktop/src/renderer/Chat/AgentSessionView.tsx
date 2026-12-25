@@ -4,7 +4,12 @@ import { ArrowLeftRight, MessageSquare, TerminalSquare } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react"
 import type { PastSession, SessionHistory } from "../../shared/clientApi"
 import { useTranslate } from "../i18n/language"
-import { readSessionView, writeSessionView } from "../preferences/preferences"
+import {
+  readSessionView,
+  useSwitchChat,
+  useTerminalChat,
+  writeSessionView,
+} from "../preferences/preferences"
 import { Terminal } from "../Terminal"
 import type { PiLabTrpcClient } from "../trpc/client"
 import { useTRPC } from "../trpc/react"
@@ -91,7 +96,10 @@ export function AgentSessionView({
     }, 500)
     return () => clearTimeout(timer)
   }, [history, visible, workLinks, queryClient, trpc])
-  const canSwitch = useServerCapability("structured-chat") && !!onSwitchMode
+  const [wrapper] = useTerminalChat()
+  const [switchingEnabled] = useSwitchChat()
+  const showWrapper = wrapper && chatAvailable
+  const canSwitch = useServerCapability("structured-chat") && switchingEnabled && !!onSwitchMode
   const structured = sessionId.startsWith("structured:")
   const [switching, setSwitching] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -103,7 +111,7 @@ export function AgentSessionView({
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => setSwitching(false))
   }
-  const shown = structured ? "chat" : chatAvailable ? view : "terminal"
+  const shown = structured ? "chat" : showWrapper ? view : "terminal"
   const choose = (next: "terminal" | "chat"): void => {
     writeSessionView(sessionId, next)
     setView(next)
@@ -125,7 +133,7 @@ export function AgentSessionView({
     ) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {canSwitch || (!structured && chatAvailable) || actions ? (
+      {canSwitch || (!structured && showWrapper) || actions ? (
         <div className="flex h-7 shrink-0 items-center justify-end gap-0.5 border-border border-b px-2">
           <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
             {actions}
@@ -150,7 +158,7 @@ export function AgentSessionView({
                   : t("Switch to structured chat")}
             </button>
           )}
-          {!structured && chatAvailable ? (
+          {!structured && showWrapper ? (
             <>
               <ViewButton
                 testId="session-view-terminal"

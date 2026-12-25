@@ -261,10 +261,10 @@ export const useDigitalRainSpeed = (): [DigitalRainSpeed, (next: DigitalRainSpee
   return [speed, setStored]
 }
 
-// --- Window status bar (hidden by default) -------------------------------------
+// --- Window status bar (shown by default) -------------------------------------
 const SHOW_STATUS_BAR_KEY = "pi-lab.window.showStatusBar"
 export const useShowStatusBar = (): [boolean, (next: boolean) => void] =>
-  useBooleanPref(SHOW_STATUS_BAR_KEY, false)
+  useBooleanPref(SHOW_STATUS_BAR_KEY, true)
 
 // --- Project view: show the "Code changes" panel (hidden by default) ----------
 const SHOW_CODE_CHANGES_KEY = "pi-lab.projectView.showCodeChanges"
@@ -285,6 +285,10 @@ export const useShowLabSection = (): [boolean, (next: boolean) => void] =>
 
 export const useLabMemory = (): [boolean, (next: boolean) => void] =>
   useBooleanPref("pi-lab.lab.includeMemory", true)
+
+/** Keep the choice with this project's Lab setup. */
+export const useLabDecisions = (projectId: string): [boolean, (next: boolean) => void] =>
+  useBooleanPref(`pi-lab.lab.decisions.${projectId}`, false)
 
 const SHOW_CLUSTER_SECTION_KEY = "pi-lab.sections.showCluster"
 export const readShowClusterSection = (): boolean => readBoolean(SHOW_CLUSTER_SECTION_KEY, true)
@@ -605,11 +609,12 @@ const DEFAULT_RIGHT_SIDEBAR_TAB_ORDER: string[] = [
 ]
 export const PROJECT_PANEL_LABELS: Record<string, string> = {
   summary: "Summary",
+  threads: "Threads",
   files: "Files",
   todos: "TODOs",
   artefacts: "Artefacts",
   research: "Research",
-  diary: "Diary",
+  diary: "Research journal",
 }
 const DEFAULT_PROJECT_TABS = ["summary", "files", "todos", "artefacts"]
 /** Tabs visible on project open, independent of each project's pinned files. */
@@ -757,6 +762,12 @@ export const readEmojiTagPalette = (): string[] =>
   readOrder(EMOJI_TAG_PALETTE_KEY, DEFAULT_EMOJI_TAG_PALETTE)
 export const useEmojiTagPalette = (): [string[], (next: string[]) => void] =>
   useOrderPref(EMOJI_TAG_PALETTE_KEY, DEFAULT_EMOJI_TAG_PALETTE)
+
+/** Both previews are independent of direct Terminal and Chat launches. */
+export const useTerminalChat = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.terminalChat", false)
+export const useSwitchChat = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.switchChat", false)
 
 // --- Experimental: gate v2 surfaces (integrations / teams) --------------------
 const EXPERIMENTAL_V2_KEY = "pi-lab.experimentalV2"

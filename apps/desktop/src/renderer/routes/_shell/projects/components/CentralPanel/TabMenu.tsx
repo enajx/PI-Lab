@@ -18,8 +18,12 @@ export interface SessionTabActions {
   fork?: () => void
 }
 
-/** Context menu for a Project session tab. Escape returns focus to its tab. */
-export function useSessionTabMenu(label: string, actions: SessionTabActions | undefined) {
+/** Context menu for a Project file or session tab. Escape returns focus to its tab. */
+export function useTabMenu(
+  label: string,
+  actions: SessionTabActions | undefined,
+  pin: (() => void) | undefined,
+) {
   const t = useTranslate()
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState(false)
@@ -52,16 +56,17 @@ export function useSessionTabMenu(label: string, actions: SessionTabActions | un
     triggerRef.current?.focus()
     action()
   }
+  const hasActions = Boolean(actions || pin)
   const fork = actions?.fork
   const itemClass =
     "block w-full rounded px-2 py-1.5 text-left hover:bg-accent focus-visible:bg-accent"
-  const popup = actions && (
+  const popup = hasActions && (
     <>
       {position &&
         createPortal(
           <div
             role="menu"
-            aria-label={t("Session actions")}
+            aria-label={actions ? t("Session actions") : label}
             ref={menuRef}
             className="fixed z-50 w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground text-sm shadow-xl"
             style={{ left: position.x, top: position.y }}
@@ -78,36 +83,51 @@ export function useSessionTabMenu(label: string, actions: SessionTabActions | un
               items[(index + items.length + offset) % items.length]?.focus()
             }}
           >
-            <button
-              type="button"
-              role="menuitem"
-              className={itemClass}
-              onClick={() => choose(() => setRenaming(true))}
-            >
-              {t("Rename")}
-            </button>
-            {fork && (
+            {pin && (
               <button
                 type="button"
                 role="menuitem"
                 className={itemClass}
-                onClick={() => choose(fork)}
+                onClick={() => choose(pin)}
               >
-                {t("Fork with saved context")}
+                {t("Pin to right side panel")}
               </button>
             )}
-            <button
-              type="button"
-              role="menuitem"
-              className={itemClass}
-              onClick={() => choose(actions.close)}
-            >
-              {t("Close")}
-            </button>
+            {actions && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={itemClass}
+                  onClick={() => choose(() => setRenaming(true))}
+                >
+                  {t("Rename")}
+                </button>
+                {fork && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={itemClass}
+                    onClick={() => choose(fork)}
+                  >
+                    {t("Fork with saved context")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={itemClass}
+                  onClick={() => choose(actions.close)}
+                >
+                  {t("Close")}
+                </button>
+              </>
+            )}
           </div>,
           document.body,
         )}
       {renaming &&
+        actions &&
         createPortal(
           <RenameSession
             label={label}
@@ -122,8 +142,8 @@ export function useSessionTabMenu(label: string, actions: SessionTabActions | un
     </>
   )
   return {
-    open: actions ? open : undefined,
-    onTriggerKeyDown: actions ? onTriggerKeyDown : undefined,
+    open: hasActions ? open : undefined,
+    onTriggerKeyDown: hasActions ? onTriggerKeyDown : undefined,
     popup,
     triggerRef,
   }
