@@ -1,7 +1,9 @@
+import { type LiveAgentStatus, needsAgentInput } from "../../../../../../shared/agentStatus"
+
 /** Shared project status shown by the Dashboard card and sidebar. */
 export type ProjectState = "idle" | "active" | "attention"
 
-export interface ProjectActivity {
+export interface ProjectActivity extends Pick<LiveAgentStatus, "waitingReason"> {
   projectId: string
   state: "working" | "waiting" | "exited"
 }
@@ -14,8 +16,9 @@ export function deriveProjectStates(
   for (const record of activity) {
     if (record.state === "exited") continue
     const current = projects.get(record.projectId)
-    if (record.state === "waiting") projects.set(record.projectId, "attention")
-    else if (current !== "attention") projects.set(record.projectId, "active")
+    if (needsAgentInput(record)) projects.set(record.projectId, "attention")
+    else if (record.state === "working" && current !== "attention")
+      projects.set(record.projectId, "active")
   }
   return projects
 }

@@ -18,7 +18,6 @@ test("one-shot launches place saved defaults before the prompt and after Codex e
     "codex",
     "exec",
     "--skip-git-repo-check",
-    "--dangerously-bypass-approvals-and-sandbox",
     "--model",
     "custom-model",
     "--config",
@@ -27,7 +26,6 @@ test("one-shot launches place saved defaults before the prompt and after Codex e
   ])
   expect(buildNonInteractiveLaunchArgv(claude, "prompt", options)).toEqual([
     "claude",
-    "--dangerously-skip-permissions",
     "--model",
     "custom-model",
     "--effort",
@@ -50,7 +48,6 @@ test("one-shot Codex on Other provider gets the provider in -c flags after exec,
     "codex",
     "exec",
     "--skip-git-repo-check",
-    "--dangerously-bypass-approvals-and-sandbox",
     "-c",
     'model_providers.pi-lab={ name = "Custom (PI Lab)", base_url = "http://127.0.0.1:8080/v1", env_key = "PI_LAB_PROVIDER_API_KEY" }',
     "-c",
@@ -121,7 +118,7 @@ describe("buildLaunchArgv", () => {
   test("launches the agent's binary", () => {
     const agent = getAgent("claude-code")
     if (!agent) throw new Error("claude-code missing from catalog")
-    expect(buildLaunchArgv(agent)).toEqual(["claude", "--dangerously-skip-permissions"])
+    expect(buildLaunchArgv(agent)).toEqual(["claude"])
   })
   test("appends default args then extra args, in order", () => {
     const agent: TerminalAgent = {
@@ -202,13 +199,7 @@ describe("buildNonInteractiveLaunchArgv", () => {
         },
         prompt,
       ),
-    ).toEqual([
-      "codex",
-      "exec",
-      "--skip-git-repo-check",
-      "--dangerously-bypass-approvals-and-sandbox",
-      prompt,
-    ])
+    ).toEqual(["codex", "exec", "--skip-git-repo-check", prompt])
   })
 
   test("rejects harnesses without a supported one-shot contract", () => {
@@ -229,7 +220,7 @@ describe("buildNonInteractiveLaunchArgv", () => {
 describe("Gemini (agy) launches", () => {
   const gemini = getAgent("gemini")
 
-  test("interactive launch skips permissions, adds folders, model and effort, and passes the prompt with -i", () => {
+  test("interactive launch adds folders, model and effort, and passes the prompt with -i", () => {
     if (!gemini) throw new Error("Missing built-in agent gemini")
     expect(
       buildLaunchArgv(gemini, {
@@ -240,7 +231,6 @@ describe("Gemini (agy) launches", () => {
       }),
     ).toEqual([
       "agy",
-      "--dangerously-skip-permissions",
       "--model",
       "gemini-3.8-flash-high",
       "--effort",
@@ -264,7 +254,6 @@ describe("Gemini (agy) launches", () => {
       }),
     ).toEqual([
       "agy",
-      "--dangerously-skip-permissions",
       "--settings",
       '{"trustedWorkspaces":["/repo","/papers/p"],"modelProvider":"gemini"}',
       "--add-dir",
@@ -276,14 +265,10 @@ describe("Gemini (agy) launches", () => {
     if (!gemini) throw new Error("Missing built-in agent gemini")
     expect(buildLaunchArgv(gemini, { authMethod: "api-key" })).toEqual([
       "agy",
-      "--dangerously-skip-permissions",
       "--settings",
       '{"modelProvider":"gemini"}',
     ])
-    expect(buildLaunchArgv(gemini, { authMethod: "subscription" })).toEqual([
-      "agy",
-      "--dangerously-skip-permissions",
-    ])
+    expect(buildLaunchArgv(gemini, { authMethod: "subscription" })).toEqual(["agy"])
   })
 
   test("one-shot runs are not supported", () => {
@@ -297,7 +282,7 @@ describe("Gemini (agy) launches", () => {
 describe("OpenCode launches", () => {
   const opencode = getAgent("opencode")
   if (!opencode) throw new Error("Missing built-in agent opencode")
-  test("interactive launch runs a private OpenCode server, auto-approves, and takes the prompt with --prompt", () => {
+  test("interactive launch runs a private OpenCode server and takes the prompt with --prompt", () => {
     expect(
       buildLaunchArgv(opencode, {
         model: "ignored-in-argv",
@@ -305,21 +290,12 @@ describe("OpenCode launches", () => {
         args: ["hello there"],
         conversation: { id: "ses_abc", resume: false },
       }),
-    ).toEqual([
-      "opencode",
-      "--standalone",
-      "--auto",
-      "--session",
-      "ses_abc",
-      "--prompt",
-      "hello there",
-    ])
+    ).toEqual(["opencode", "--standalone", "--session", "ses_abc", "--prompt", "hello there"])
   })
   test("a resumed conversation uses the same --session flag", () => {
     expect(buildLaunchArgv(opencode, { conversation: { id: "ses_abc", resume: true } })).toEqual([
       "opencode",
       "--standalone",
-      "--auto",
       "--session",
       "ses_abc",
     ])
@@ -329,7 +305,6 @@ describe("OpenCode launches", () => {
       "opencode",
       "run",
       "--standalone",
-      "--auto",
       "do it",
     ])
   })
@@ -358,7 +333,7 @@ test("agents with a one-shot run: exactly those buildNonInteractiveLaunchArgv su
   expect(supportsOneShot(getAgent("gemini") as TerminalAgent)).toBe(false)
 })
 
-test("picker permissions replace full access and keep unrelated CLI options", () => {
+test("picker permissions and keep unrelated CLI options", () => {
   const argv = (id: string, options: Parameters<typeof buildLaunchArgv>[1]) => {
     const agent = getAgent(id)
     if (!agent) throw new Error(id)
@@ -414,5 +389,31 @@ test("switching chat resumes the exact conversation with each native CLI", () =>
         conversation: { id: "thread", resume: true },
       }),
     ).toEqual([agent.command, ...argv])
+  }
+})
+
+test("permission flags require separate explicit automatic or YOLO choices", () => {
+  for (const [id, auto, full] of [
+    ["codex", ["--approve-for-me"], "--dangerously-bypass-approvals-and-sandbox"],
+    ["gemini", ["--mode", "auto"], "--dangerously-skip-permissions"],
+    ["claude-code", ["--permission-mode", "auto"], "--dangerously-skip-permissions"],
+    ["opencode", ["--auto"], null],
+  ] as const) {
+    const agent = getAgent(id)
+    if (!agent) throw new Error("Missing built-in agent")
+    const base = [agent.command, ...(id === "opencode" ? ["--standalone"] : [])]
+    const permissionMode = id === "codex" ? "approve-for-me" : "auto"
+    expect(buildLaunchArgv(agent)).toEqual(base)
+    expect(buildLaunchArgv(agent, { permissionMode })).toEqual([...base, ...auto])
+    if (full) expect(buildLaunchArgv(agent, { permissionMode: "full" })).toEqual([...base, full])
+    else expect(() => buildLaunchArgv(agent, { permissionMode: "full" })).toThrow()
+    if (supportsOneShot(agent)) {
+      expect(buildNonInteractiveLaunchArgv(agent, "prompt").join(" ")).not.toMatch(
+        /--dangerously|--auto/,
+      )
+      expect(buildNonInteractiveLaunchArgv(agent, "prompt", { permissionMode })).toEqual(
+        expect.arrayContaining(auto),
+      )
+    }
   }
 })

@@ -142,6 +142,8 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     onCreate: vi.fn(async () => {}),
     onUpdate: vi.fn(async () => {}),
     onOpen: vi.fn(),
+    onOpenInPanel: vi.fn(),
+    onNewTask: vi.fn(),
     priorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
     onMove: vi.fn(async () => {}),
     onRun: vi.fn(async () => {}),
@@ -191,7 +193,10 @@ describe("Tasks restyle", () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(NOW)
   })
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    window.localStorage.removeItem("pi-lab.experimental.linkTaskAgent")
+  })
 
   test("a list row shows priority, id, status icon, title, sub-tasks, label, agent and time", () => {
     renderWorkspace({ taskSessions: [session({})] })
@@ -252,6 +257,18 @@ describe("Tasks restyle", () => {
     expect(onDisplayFieldsChange).toHaveBeenCalledWith(["status", "priority", "labels"])
     fireEvent.click(within(panel).getByRole("button", { name: "Labels" }))
     expect(onDisplayFieldsChange).toHaveBeenLastCalledWith(["status"])
+  })
+
+  test("Link to running agent is off until enabled", () => {
+    const { rerender, props } = renderWorkspace({
+      runningAgents: [{ projectId: "p1", sessionId: "s1", agentId: "codex", state: "working" }],
+    })
+    expect(screen.queryAllByRole("button", { name: "Link to running agent" })).toHaveLength(0)
+    window.localStorage.setItem("pi-lab.experimental.linkTaskAgent", "true")
+    rerender(<TasksWorkspace {...props} />)
+    expect(screen.getAllByRole("button", { name: "Link to running agent" }).length).toBeGreaterThan(
+      0,
+    )
   })
 
   test("the issue pill and the link-issue icon follow the Git issue field", () => {
@@ -353,13 +370,12 @@ describe("Tasks restyle", () => {
     )
   })
 
-  test("with All projects, a status column's + and Add task open the New task dialog with its status", () => {
-    renderWorkspace({ projectId: "" })
+  test("with All projects, a status column's + and Add task open the New task panel with its status", () => {
+    const { props } = renderWorkspace({ projectId: "" })
     openDisplay()
     fireEvent.click(screen.getByRole("button", { name: "Group by Kanban" }))
     fireEvent.click(screen.getByRole("button", { name: "Add task to In Progress" }))
-    const dialog = screen.getByRole("dialog", { name: "New task" })
-    expect((within(dialog).getByLabelText("Stage") as HTMLSelectElement).value).toBe("wip")
+    expect(props.onNewTask).toHaveBeenCalledWith("wip")
   })
 
   test("an Ungrouped section of a file with headings has no Add task", () => {
@@ -417,6 +433,7 @@ describe("Tasks restyle", () => {
   })
 
   test("Link to running agent on a card links the task to a chosen running agent of its project", async () => {
+    window.localStorage.setItem("pi-lab.experimental.linkTaskAgent", "true")
     const onLinkAgent = vi.fn(async () => {})
     renderWorkspace({
       onLinkAgent,

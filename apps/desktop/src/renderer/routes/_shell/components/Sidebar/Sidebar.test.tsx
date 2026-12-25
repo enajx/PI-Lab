@@ -362,7 +362,6 @@ describe("Sidebar", () => {
     expect([...nav.children].map((row) => row.getAttribute("data-science-tab"))).toEqual([
       "attention",
       "tasks",
-      "notes",
       "library",
       "analysis",
       "latex",
@@ -776,13 +775,15 @@ describe("Sidebar", () => {
       row.id === "hidden" ? { ...row, archivedAt: Date.now() } : row,
     )
     renderSidebar({ "projects.list": () => projects })
-    await screen.findByTitle("Visible")
-    expect(screen.queryByTitle("Hidden")).toBeNull()
+    await screen.findByRole("link", { name: "Visible" })
+    expect(screen.queryByRole("link", { name: "Hidden" })).toBeNull()
     expect(screen.getByTestId("sidebar-show-hidden-projects").getAttribute("aria-label")).toBe(
       "Show hidden projects (1)",
     )
     fireEvent.click(screen.getByTestId("sidebar-show-hidden-projects"))
-    expect((await screen.findByTitle("Hidden")).getAttribute("data-hidden")).toBe("true")
+    expect((await screen.findByRole("link", { name: "Hidden" })).getAttribute("data-hidden")).toBe(
+      "true",
+    )
   })
 
   test("shows a rejected project menu action and leaves the project visible", async () => {
@@ -981,7 +982,7 @@ describe("Sidebar", () => {
       "projects.list": () => [{ id: "a", name: "Alpha", repoPath: "/a" }],
       "projects.remove": (input) => {
         removeInput = input
-        return { id: "a", name: "Alpha", repoPath: "/a" }
+        return { ok: true }
       },
     })
     await waitFor(() => expect(screen.getByTestId("project-item")).toBeTruthy())
@@ -992,7 +993,7 @@ describe("Sidebar", () => {
     expect(screen.getByTestId("project-context-menu")).toBeTruthy()
 
     fireEvent.click(screen.getByTestId("project-remove"))
-    await waitFor(() => expect(removeInput).toEqual({ id: "a" }))
+    await waitFor(() => expect(removeInput).toEqual({ id: "a", whenBusy: "prompt" }))
     // Removing closes the menu.
     expect(screen.queryByTestId("project-context-menu")).toBeNull()
   })
@@ -1036,7 +1037,7 @@ describe("Sidebar view-entry menu", () => {
     expect(menuEntries()).toEqual([
       { label: "Action needed", checked: "true" },
       { label: "Tasks", checked: "true" },
-      { label: "Notes", checked: "true" },
+      { label: "Notes", checked: "false" },
       { label: "Library", checked: "true" },
       { label: "Analysis", checked: "true" },
       { label: "LaTeX Editor", checked: "true" },

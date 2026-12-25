@@ -128,7 +128,7 @@ function renderTasks(record: TaskRecord, handlers: FakeHandlers) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <AppProviders client={client} queryClient={queryClient}>
-      <ScienceTasks initialProjectId="p1" focusSession={null} />
+      <ScienceTasks initialProjectId="p1" />
     </AppProviders>,
   )
 }

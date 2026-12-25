@@ -75,6 +75,8 @@ export interface SessionPane {
   kind: "agent" | "terminal"
   sessionId: string
   label: string
+  /** A name chosen by the user, ahead of the transcript title. */
+  sessionName?: string
   /** For agents: the worktree-policy outcome surfaced as a kind badge. */
   wsKind?: "branch" | "worktree"
   /** Saved launch configuration used only when the recorded PTY is no longer live. */
@@ -153,6 +155,7 @@ export interface CentralPanelController {
   openFile: (relPath: string) => void
   closeFile: (relPath: string) => void
   closeSession: (id: string) => void
+  renameSession: (id: string, name: string) => void
   switchSessionMode: (sessionId: string) => Promise<void>
   /** Close whichever tab is currently active (Ctrl+W); a no-op when none is. */
   closeActiveTab: () => void
@@ -169,6 +172,10 @@ export interface CentralPanelController {
   agentOptions: AgentOption[]
   preferredAgentId: string
   openTerminal: () => void
+  openInCentre?: (relPath: string) => void
+  onFileRenamed?: (source: string, destination: string) => void
+  newFileRequested: boolean
+  closeNewFile: () => void
   openNewMarkdown: () => void
   runPython: (destination?: PythonRunDestination) => void
   belowEditorRun: BelowEditorRun | null
@@ -689,6 +696,15 @@ export function useCentralPanel({
     [killTerminal],
   )
 
+  const renameSession = useCallback(
+    (id: string, name: string) => {
+      updateSessions((panes) =>
+        panes.map((pane) => (pane.id === id ? { ...pane, sessionName: name } : pane)),
+      )
+    },
+    [updateSessions],
+  )
+
   const notebookTabs = useNotebookTabs(client, workspaceId)
   const openNotebookTab = notebookTabs.open
   const closeNotebookTab = notebookTabs.close
@@ -846,15 +862,8 @@ export function useCentralPanel({
     )
   }, [workspaceId, spawnTerminal, nextPaneId, updateSessions])
 
-  const openNewMarkdown = useCallback(() => {
-    let name = "untitled.md"
-    let i = 1
-    while (editor.tabs.some((tab) => tab.relPath === name)) {
-      name = `untitled-${i++}.md`
-    }
-    editor.openUntitled(name)
-    setActive({ type: "file", relPath: name })
-  }, [editor, editor.tabs])
+  const [newFileRequested, setNewFileRequested] = useState(false)
+  const openNewMarkdown = useCallback(() => setNewFileRequested(true), [])
 
   const runPython = useCallback(
     (override?: PythonRunDestination) => {
@@ -948,6 +957,7 @@ export function useCentralPanel({
     openFile,
     closeFile,
     closeSession,
+    renameSession,
     switchSessionMode,
     closeActiveTab,
     projectId,
@@ -963,6 +973,8 @@ export function useCentralPanel({
     },
     preferredAgentId: projectChoiceQuery.data?.agentId ?? resolveLaunchAgentId(defaultAgentId),
     openTerminal,
+    newFileRequested,
+    closeNewFile: () => setNewFileRequested(false),
     openNewMarkdown,
     runPython,
     belowEditorRun,

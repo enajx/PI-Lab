@@ -7,6 +7,7 @@ import {
   defaultSshConfigPath,
   type GpuSnapshot,
   readSshConfig,
+  type SlurmSnapshot,
   type SshConfigHost,
   type SshExec,
 } from "../../../lib/ssh-config"
@@ -44,6 +45,8 @@ export interface MachineProbeResult {
   gpus?: GpuSnapshot[]
   /** Overall CPU-busy percentage (0–100) when it could be read. */
   cpuUsage?: number
+  /** Node states reported by Slurm when detected on the login host. */
+  slurm?: SlurmSnapshot
 }
 
 const idInput = z.object({ id: z.string().min(1) })
@@ -283,5 +286,5 @@ async function probeAndRecord(
     .where(eq(machines.id, machine.id))
     .returning()
     .get()
-  return { machine: row, gpus: result.gpus, cpuUsage: result.cpuUsage }
+  return { machine: row, gpus: result.gpus, cpuUsage: result.cpuUsage, slurm: result.slurm }
 }

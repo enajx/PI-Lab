@@ -11,7 +11,7 @@ import {
 } from "@pi-lab/local-db"
 import { describeSchedule, isValidRrule, nextOccurrence, upcomingOccurrences } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
-import { and, desc, eq } from "drizzle-orm"
+import { and, desc, eq, exists, or } from "drizzle-orm"
 import { z } from "zod"
 import {
   automationDetailSchema,
@@ -171,13 +171,29 @@ const previewInput = z.object({
 
 export const automationsRouter = router({
   ...triggerProcedures,
-  /** All automations, newest first, with their cadence summary. */
+  /** All routines, or the enabled and previously run routines of one project. */
   list: publicProcedure
+    .input(z.object({ projectId: z.string().min(1) }).optional())
     .output(z.array(automationListItemSchema))
-    .query(({ ctx }): AutomationListItem[] =>
+    .query(({ ctx, input }): AutomationListItem[] =>
       ctx.db
         .select()
         .from(automations)
+        .where(
+          input &&
+            and(
+              eq(automations.projectId, input.projectId),
+              or(
+                eq(automations.enabled, true),
+                exists(
+                  ctx.db
+                    .select({ id: automationRuns.id })
+                    .from(automationRuns)
+                    .where(eq(automationRuns.automationId, automations.id)),
+                ),
+              ),
+            ),
+        )
         .orderBy(desc(automations.createdAt))
         .all()
         .map((row) => toListItem(ctx.db, row)),

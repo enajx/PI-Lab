@@ -54,6 +54,7 @@ test.beforeEach(async () => {
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: repo,
@@ -137,6 +138,44 @@ test("⌥Tab opens the agent waiting for input, from the Dashboard", async () =>
   ).toBeVisible()
 })
 
+test("the footer highlights a waiting agent and opens Action needed", async () => {
+  test.setTimeout(90_000)
+  const window = await app.firstWindow()
+  await openProject(window)
+  const bar = window.getByTestId("window-status-bar")
+  await expect(bar).toBeVisible()
+  await window.getByTestId("nav-settings").click()
+  await window.getByTestId("settings-nav-appearance").click()
+  const accentOption = window.getByTestId("settings-app-accent-ember")
+  await accentOption.click()
+  await expect(accentOption).toHaveAttribute("aria-pressed", "true")
+  await window.getByTestId("settings-back").click()
+  await window.getByTestId("central-add-menu").click()
+  await window.getByTestId("central-add-agent").click()
+  const chooser = window.getByTestId("new-agent-dialog")
+  await chooser.locator("label", { hasText: "Test Waiting" }).click()
+  await chooser.getByRole("button", { name: "Start agent" }).click()
+  await expect(window.getByTestId("terminal")).toContainText("Do you want to proceed?")
+  const waiting = bar.getByTestId("status-bar-needs-action")
+  const running = bar.getByTestId("status-bar-agents")
+  await expect(waiting).toHaveText("1 agent needs your action", { timeout: 30_000 })
+  await expect(running).toHaveText("1 agent")
+  expect((await waiting.boundingBox())?.x).toBeLessThan((await running.boundingBox())?.x ?? 0)
+
+  const accent = await waiting.evaluate((node) => {
+    const swatch = document.createElement("span")
+    swatch.style.color = "var(--panel-title)"
+    node.append(swatch)
+    const expected = getComputedStyle(swatch).color
+    swatch.remove()
+    return { actual: getComputedStyle(node).color, expected }
+  })
+  expect(accent.actual).toBe(accent.expected)
+
+  await waiting.click()
+  await expect(window).toHaveURL(/\/attention(?:[?#]|$)/)
+})
+
 test("⌥Tab with no waiting agent shows a notice and stays on the Dashboard", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
@@ -217,34 +256,24 @@ test("⌘T opens a plain terminal when Settings > Shortcuts chooses Terminal", a
   }
 })
 
-test("⌘T in Tasks asks for a project, then opens a session in the Tasks session panel", async () => {
+test("⌘T in Tasks asks for a project, then opens the new session in Project view", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
   await expect(window.getByTestId("science-tasks")).toBeVisible({ timeout: 30_000 })
-  const panel = window.getByTestId("science-sessions")
-  // The panel starts open (the diary is on by default); collapse it first.
-  await expect(panel).toHaveAttribute("data-collapsed", "false")
-  await panel.getByTestId("science-sessions-collapse").click()
-  await expect(panel).toHaveAttribute("data-collapsed", "true")
 
-  // "All projects" has no project to start a session in.
   await blurFocus(window)
   await window.keyboard.press("ControlOrMeta+t")
-  await expect(window.getByTestId("science-sessions-notice")).toHaveText(
-    "Pick a project to open a session",
-  )
+  await expect(window.getByText("Pick a project to open a session")).toBeVisible()
 
   await window.getByTestId("tasks-project-select").click()
   await window.getByRole("listbox", { name: "Project filter" }).getByRole("option").nth(1).click()
-  // With a project the panel is the project view's right sidebar, with its own collapse button.
-  await panel.getByTestId("right-sidebar-collapse").click()
+  await expect(window.getByTestId("right-sidebar")).toBeVisible()
+  await expect(window.getByTestId("panel-tab-sessions")).toHaveCount(0)
   await blurFocus(window)
   await window.keyboard.press("ControlOrMeta+t")
-  await expect(window.getByTestId("new-agent-dialog")).toBeVisible({
-    timeout: 30_000,
-  })
-  await expect(panel).toHaveAttribute("data-collapsed", "false")
+  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
+  await expect(window.getByTestId("new-agent-dialog")).toBeVisible({ timeout: 30_000 })
 })
 
 test("⌘T in Analysis opens a terminal in the session panel, kept after leaving the view", async () => {
@@ -431,4 +460,49 @@ test("Project Agents lists external PTY stand-ins once and drops them on exit", 
   await expect(
     window.locator('[data-testid="project-agent-row"][data-origin="analysis"]'),
   ).toContainText("Codex")
+})
+
+test("project hover shows a waiting agent and its request time and follows Dashboard settings", async () => {
+  test.setTimeout(90_000)
+  const window = await app.firstWindow()
+  await openProject(window)
+  await window.getByTestId("central-add-menu").click()
+  await window.getByTestId("central-add-agent").click()
+  const chooser = window.getByTestId("new-agent-dialog")
+  await chooser.locator("label", { hasText: "Test Waiting" }).click()
+  await chooser.getByRole("button", { name: "Start agent" }).click()
+  await expect(window.getByTestId("terminal")).toContainText("Do you want to proceed?")
+  await expect(window.getByTestId("project-agent-status")).toHaveAttribute(
+    "data-status",
+    "paused",
+    { timeout: 30_000 },
+  )
+
+  await window.getByTestId("nav-dashboard").click()
+  const tooltip = window.getByTestId("project-hover-summary")
+  const card = window.getByTestId("project-card")
+  await card.hover()
+  await expect(tooltip).toContainText("Test Waiting")
+  await expect(tooltip.locator("time")).toHaveAttribute("datetime", /^\d{4}-/)
+  await window.keyboard.press("Escape")
+  await expect(tooltip).toHaveCount(0)
+  await window.getByTestId("project-item").hover()
+  await expect(tooltip).toContainText("Test Waiting")
+  await expect(tooltip).toContainText("/repo")
+  await tooltip.hover()
+  await expect(tooltip).toContainText("Test Waiting")
+  await window.keyboard.press("Escape")
+  await expect(tooltip).toHaveCount(0)
+
+  await window.getByTestId("nav-settings").click()
+  await window.getByTestId("settings-nav-dashboard").click()
+  const attentionSetting = window.getByTestId("settings-project-hover-attention")
+  await expect(attentionSetting).toHaveAttribute("aria-checked", "true")
+  await attentionSetting.click()
+  await expect(attentionSetting).toHaveAttribute("aria-checked", "false")
+  await window.getByTestId("settings-back").click()
+  await expect(window.getByTestId("dashboard")).toBeVisible()
+  await card.hover()
+  await expect(tooltip).toContainText("No project summary yet")
+  await expect(tooltip).not.toContainText("Test Waiting")
 })

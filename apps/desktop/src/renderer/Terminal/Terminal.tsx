@@ -37,6 +37,9 @@ const RESIZE_RETRY_MS = 3_100
 /** Agent terminals show the compose line on their own over this round trip, unless the user chose. */
 const COMPOSE_DEFAULT_ROUND_TRIP_MS = 80
 
+/** How long the terminal shows confirmation after writing to the clipboard. */
+const COPY_NOTICE_MS = 1_500
+
 /**
  * Live terminal pane wired end-to-end to the `terminal` tRPC
  * router. It streams a PTY session's bytes into xterm.js,
@@ -103,9 +106,8 @@ interface TerminalProps {
   /** Whether the pane is on screen (a dock tab in front); hidden panes get no output. */
   visible: boolean
   /**
-   * The PTY follows this pane's size even when the pane has no focus: an
-   * agent shown as a chat (the terminal is laid out under the chat, unseen).
-   * Without it only the focused pane resizes the PTY.
+   * Keep the PTY sized to this pane when focus is outside the terminal.
+   * Without it only the focused terminal resizes the PTY.
    */
   takesPaneSize?: boolean
   /** Called once when the session's program ends (the agent Sign in and Install windows). */
@@ -157,6 +159,7 @@ export function Terminal({
     engineRef.current?.setMode(localEcho)
   }, [localEcho])
   const [notices, setNotices] = useState<Partial<Record<NoticeKind, Notice>>>({})
+  const [copiedCharacters, setCopiedCharacters] = useState<number | null>(null)
   /** The pane's session, once spawned or attached. */
   const [boundSession, setBoundSession] = useState<string | null>(null)
   /** The user's compose-line choice for this session (remembered), or null before one. */
@@ -186,12 +189,13 @@ export function Terminal({
   const machine = useMachineScope()
   const optionsRef = useRef({ client, inputKind, sessionId, cwd, command, args, machine, onExit })
   optionsRef.current = { client, inputKind, sessionId, cwd, command, args, machine, onExit }
-  const takesPaneSizeRef = useRef(takesPaneSize === true)
-  takesPaneSizeRef.current = takesPaneSize === true
+  const keepsPaneSize = shown && takesPaneSize === true
+  const takesPaneSizeRef = useRef(keepsPaneSize)
+  takesPaneSizeRef.current = keepsPaneSize
   const takeSizeRef = useRef<(() => void) | null>(null)
   useEffect(() => {
-    if (takesPaneSize) takeSizeRef.current?.()
-  }, [takesPaneSize])
+    if (keepsPaneSize) takeSizeRef.current?.()
+  }, [keepsPaneSize])
 
   // Track the app's resolved mode and CSS-token palette so the terminal follows
   // Appearance changes without re-attaching the session.
@@ -270,6 +274,7 @@ export function Terminal({
     let inputDisposable: { dispose: () => void } | null = null
     const viewDisposables: { dispose: () => void }[] = []
     let resizeObserver: ResizeObserver | null = null
+    let resizeRetry: ReturnType<typeof setTimeout> | undefined
     let unregisterDictation: (() => void) | null = null
     const showNotice = (kind: NoticeKind, text: string, detail: string | null): void => {
       if (cancelled) return
@@ -284,6 +289,46 @@ export function Terminal({
         return next
       })
     }
+    let selectionStarted = false
+    let copyNoticeTimer: number | undefined
+    const onSelectionStart = (event: MouseEvent): void => {
+      if (event.button !== 0) return
+      // In mouse-reporting mode an ordinary click can leave an earlier
+      // selection intact while the click is sent to the terminal program.
+      const forceSelection = isMacOSPlatform(navigator.platform)
+        ? event.altKey && xterm.options.macOptionClickForcesSelection
+        : event.shiftKey
+      selectionStarted =
+        (xterm.modes.mouseTrackingMode === "none" || forceSelection === true) &&
+        event.target instanceof Element &&
+        event.target.closest(".xterm-screen") !== null
+    }
+    const cancelSelection = (): void => {
+      selectionStarted = false
+    }
+    const copySelection = (event: MouseEvent): void => {
+      if (event.button !== 0 || !selectionStarted) return
+      cancelSelection()
+      const text = xterm.getSelection()
+      if (text.length === 0) return
+      void navigator.clipboard?.writeText(text).then(
+        () => {
+          if (cancelled) return
+          let count = 0
+          for (const _ of new Intl.Segmenter().segment(text)) count++
+          setCopiedCharacters(count)
+          window.clearTimeout(copyNoticeTimer)
+          copyNoticeTimer = window.setTimeout(() => setCopiedCharacters(null), COPY_NOTICE_MS)
+        },
+        () => undefined,
+      )
+    }
+    container.addEventListener("mousedown", onSelectionStart, true)
+    // xterm finishes the selection on document mouseup. Listen above it so
+    // the final selection is available even when the drag ends outside the pane.
+    window.addEventListener("mouseup", copySelection)
+    window.addEventListener("blur", cancelSelection)
+
     const errorText = (error: unknown): string =>
       error instanceof Error ? error.message : String(error)
     const reportTransportFailure = (operation: "write" | "resize", error: unknown): void => {
@@ -377,8 +422,11 @@ export function Terminal({
           (reply) => {
             clearNotice("resize")
             // Refused while another client typed: a pane that keeps the size tries again after.
-            if (!reply.applied && takesPaneSizeRef.current) {
-              setTimeout(takeSize, RESIZE_RETRY_MS)
+            if (!reply.applied && !cancelled && takesPaneSizeRef.current && !resizeRetry) {
+              resizeRetry = setTimeout(() => {
+                resizeRetry = undefined
+                if (takesPaneSizeRef.current) takeSize()
+              }, RESIZE_RETRY_MS)
             }
           },
           (error: unknown) => reportTransportFailure("resize", error),
@@ -542,9 +590,14 @@ export function Terminal({
 
     return () => {
       cancelled = true
+      window.clearTimeout(copyNoticeTimer)
+      container.removeEventListener("mousedown", onSelectionStart, true)
+      window.removeEventListener("mouseup", copySelection)
+      window.removeEventListener("blur", cancelSelection)
       container.removeEventListener("dragover", onDragOver)
       container.removeEventListener("drop", onDrop)
       resizeObserver?.disconnect()
+      clearTimeout(resizeRetry)
       focusTarget?.removeEventListener("focus", takeSize)
       inputDisposable?.dispose()
       for (const disposable of viewDisposables) disposable.dispose()
@@ -603,6 +656,17 @@ export function Terminal({
           data-session-id={sessionId}
           style={{ ...paneStyle, background: "var(--background)" }}
         />
+        {copiedCharacters !== null ? (
+          <div
+            role="status"
+            className="pointer-events-none absolute bottom-2 left-2 z-10 rounded-md border border-border bg-background px-2 py-1 text-muted-foreground text-xs"
+          >
+            {t("Copied {count} chars to host clipboard").replace(
+              "{count}",
+              String(copiedCharacters),
+            )}
+          </div>
+        ) : null}
         {boundSession !== null ? (
           <button
             type="button"

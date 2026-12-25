@@ -72,6 +72,7 @@ function handlers(): FakeHandlers {
     "files.tree": () => [],
     "files.read": () => ({ content: "", exists: false }),
     "projects.get": () => ({ id: "p-1", name: "Project 1" }),
+    "projects.getMainDocument": () => "RESEARCH.md",
     "projects.capabilities": () => ({ git: true }),
     "diary.open": () => ({
       relPath: "md/research-diary/diary.md",
@@ -176,18 +177,18 @@ describe("ScienceSessionPanel", () => {
   })
 
   test("keeps its tabs when the view is left and opened again", async () => {
-    const first = renderPanel("tasks", { id: "p-1", name: "Project 1" }, handlers())
+    const first = renderPanel("analysis", { id: "p-1", name: "Project 1" }, handlers())
     await agentReady()
     fireEvent.keyDown(window, { key: "t", metaKey: true })
     await screen.findByTestId("start-branch")
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await screen.findByTestId("terminal")
-    expect(started[0]?.origin).toBe("tasks")
+    expect(started[0]?.origin).toBe("analysis")
     first.unmount()
 
     // The agent's PTY is still alive, so the restored tab reattaches to it.
     renderPanel(
-      "tasks",
+      "analysis",
       { id: "p-1", name: "Project 1" },
       {
         ...handlers(),
@@ -203,7 +204,7 @@ describe("ScienceSessionPanel", () => {
   })
 
   test("with no project, ⌘T and the panel buttons ask to pick a project", async () => {
-    renderPanel("tasks", null, handlers())
+    renderPanel("analysis", null, handlers())
 
     act(() => {
       fireEvent.keyDown(window, { key: "t", metaKey: true })
@@ -267,15 +268,15 @@ describe("ScienceSessionPanel", () => {
     expect(tabSelected("diary")).toBe("true")
   })
 
-  test("the panel is the project view's right sidebar with Sessions first, one collapse button, and the pins the project view saved", async () => {
+  test("Tasks shows the project’s right sidebar tabs and saved pins", async () => {
     window.localStorage.removeItem("pi-lab.researchDiary.open")
     writeProjectPinnedPanels("p-1", ["notes/plan.md"])
     renderPanel("tasks", { id: "p-1", name: "Project 1" }, handlers())
     const aside = screen.getByTestId("science-sessions")
     const sidebar = await within(aside).findByTestId("right-sidebar")
     const tabs = within(sidebar).getAllByRole("tab")
-    expect(tabs[0]?.getAttribute("data-testid")).toBe("panel-tab-sessions")
-    expect(within(sidebar).getByTestId("panel-tab-research")).toBeTruthy()
+    expect(tabs[0]?.getAttribute("data-testid")).toBe("panel-tab-files")
+    expect(await within(sidebar).findByTestId("panel-tab-research")).toBeTruthy()
     expect(within(sidebar).getByTestId("panel-tab-todos")).toBeTruthy()
     expect(within(sidebar).getByTestId("panel-tab-files")).toBeTruthy()
     expect(within(sidebar).getByTestId("panel-tab-pinned:notes/plan.md")).toBeTruthy()
@@ -302,8 +303,10 @@ describe("ScienceSessionPanel", () => {
 
   test("sessions stay mounted while another tab shows, and a new session shows the Sessions tab", async () => {
     window.localStorage.removeItem("pi-lab.researchDiary.open")
-    renderPanel("tasks", { id: "p-3", name: "Project 3" }, handlers())
+    renderPanel("analysis", { id: "p-3", name: "Project 3" }, handlers())
+    await expandPanel()
     await agentReady()
+    fireEvent.click(screen.getByTestId("panel-tab-diary"))
     expect(tabSelected("diary")).toBe("true")
     const sessions = screen.getByTestId("panel-sessions")
     expect(sessions.hidden).toBe(true)
@@ -323,7 +326,7 @@ describe("ScienceSessionPanel", () => {
     expect(terminal.isConnected).toBe(true)
   })
 
-  test("Analysis shows only the Sessions, Files and Diary tabs by default; Tasks shows them all", async () => {
+  test("Analysis shows only the Sessions, Files and Diary tabs by default; Tasks shows the document tabs", async () => {
     window.localStorage.removeItem("pi-lab.researchDiary.open")
     writeProjectPinnedPanels("p-4", ["notes/plan.md"])
     const analysis = renderPanel("analysis", { id: "p-4", name: "Project 4" }, handlers())
@@ -332,15 +335,8 @@ describe("ScienceSessionPanel", () => {
     analysis.unmount()
 
     renderPanel("tasks", { id: "p-4", name: "Project 4" }, handlers())
-    await screen.findByTestId("right-sidebar")
-    expect(tabIds()).toEqual([
-      "sessions",
-      "files",
-      "research",
-      "todos",
-      "diary",
-      "pinned:notes/plan.md",
-    ])
+    await screen.findByTestId("panel-tab-research")
+    expect(tabIds()).toEqual(["files", "research", "todos", "diary", "pinned:notes/plan.md"])
   })
 
   test("the pin menu lists the tabs with which are shown, and a shown tab is kept per view", async () => {
@@ -349,6 +345,7 @@ describe("ScienceSessionPanel", () => {
     await expandPanel()
     fireEvent.click(screen.getByTestId("right-sidebar-pin"))
     const menu = screen.getByTestId("pin-menu")
+    await within(menu).findByTestId("pin-menu-tab-research")
     const rows = within(menu).getAllByRole("menuitemcheckbox")
     expect(
       rows.map((row) => [row.getAttribute("data-tab-id"), row.getAttribute("aria-checked")]),
@@ -359,7 +356,7 @@ describe("ScienceSessionPanel", () => {
       ["todos", "false"],
       ["diary", "true"],
     ])
-    // The file search is below the tab list.
+    // The file search is focused when the menu opens.
     expect(within(menu).getByTestId("pin-menu-search")).toBeTruthy()
 
     fireEvent.click(within(menu).getByTestId("pin-menu-tab-research"))
@@ -372,11 +369,12 @@ describe("ScienceSessionPanel", () => {
     // Kept after a reload, and only for Analysis.
     const second = renderPanel("analysis", { id: "p-5", name: "Project 5" }, handlers())
     await expandPanel()
+    await screen.findByTestId("panel-tab-research")
     expect(tabIds()).toEqual(["sessions", "files", "research", "diary"])
     second.unmount()
     renderPanel("tasks", { id: "p-5", name: "Project 5" }, handlers())
-    await screen.findByTestId("right-sidebar")
-    expect(tabIds()).toEqual(["sessions", "files", "research", "todos", "diary"])
+    await screen.findByTestId("panel-tab-research")
+    expect(tabIds()).toEqual(["files", "research", "todos", "diary"])
   })
 
   test("hiding the shown tab moves to another tab, and a tab that is asked for shows again", async () => {
@@ -397,11 +395,11 @@ describe("ScienceSessionPanel", () => {
     expect(tabSelected("diary")).toBe("true")
   })
 
-  test("with no project, the diary button is disabled and the panel shows only Sessions", async () => {
+  test("with no project, Tasks has no Sessions or Diary", async () => {
     renderPanel("tasks", null, handlers())
     expect(screen.getByTestId("diary-button").hasAttribute("disabled")).toBe(true)
-    fireEvent.click(screen.getByTestId("science-sessions-expand"))
     expect(screen.queryByTestId("research-diary-panel")).toBeNull()
     expect(screen.queryByTestId("right-sidebar")).toBeNull()
+    expect(screen.queryByTestId("science-sessions-new-agent")).toBeNull()
   })
 })

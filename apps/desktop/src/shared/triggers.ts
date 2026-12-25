@@ -10,12 +10,13 @@ export const sources = [
   "ci",
 ] as const
 export const actions = ["agent", "skill", "message", "script", "notification", "todo"] as const
+export const checkIntervalSchema = z.number().int().min(1).max(43200)
 export const triggerSchema = z.object({
   source: z.enum(sources),
   action: z.enum(actions),
   watch: z.string(),
   pattern: z.string(),
-  intervalMinutes: z.number().int().min(1).max(43200),
+  intervalMinutes: checkIntervalSchema,
   maxRuns: z.number().int().min(1).max(1000),
   group: z.boolean(),
   contains: z.string(),

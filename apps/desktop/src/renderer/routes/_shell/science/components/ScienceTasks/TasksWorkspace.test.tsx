@@ -11,6 +11,7 @@ import { setInterfaceLanguage } from "../../../../../i18n/language"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient } from "../../../../../test/fakeTrpcClient"
 import {
+  NewTaskPanel,
   type TaskRecord,
   type TaskSessionInfo,
   type TaskSource,
@@ -113,6 +114,8 @@ function renderWorkspace(overrides: Partial<ComponentProps<typeof TasksWorkspace
     onCreate: vi.fn(async () => {}),
     onUpdate: vi.fn(async () => {}),
     onOpen: vi.fn(),
+    onOpenInPanel: vi.fn(),
+    onNewTask: vi.fn(),
     priorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
     onMove: vi.fn(async () => {}),
     onRun: vi.fn(async () => {}),
@@ -762,11 +765,20 @@ describe("TasksWorkspace", () => {
 
   test("creates a normal task in a missing project's canonical TODO.md", async () => {
     const onCreate = vi.fn(async () => {})
-    renderWorkspace({ onCreate })
-    fireEvent.click(screen.getByRole("button", { name: "New task" }))
+    render(
+      <NewTaskPanel
+        sources={sources}
+        initialProjectId=""
+        initialStatus="planned"
+        format={DEFAULT_TASK_PRIORITY_FORMAT}
+        busy={false}
+        onClose={vi.fn()}
+        onSave={onCreate}
+      />,
+    )
 
     fireEvent.change(screen.getByLabelText("Project"), { target: { value: "p3" } })
-    expect((screen.getByLabelText("TODO file") as HTMLSelectElement).value).toBe("TODO.md")
+    expect(screen.queryByLabelText("TODO file")).toBeNull()
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Write results" } })
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
 
@@ -775,7 +787,6 @@ describe("TasksWorkspace", () => {
         "p3",
         "TODO.md",
         expect.objectContaining({ title: "Write results", status: "planned" }),
-        null,
       ),
     )
   })
@@ -797,7 +808,7 @@ describe("TasksWorkspace", () => {
         "codex",
         "Custom task prompt",
         "main",
-        expect.objectContaining({ permissionMode: "full" }),
+        expect.objectContaining({ permissionMode: "default" }),
       ),
     )
   })
@@ -805,8 +816,17 @@ describe("TasksWorkspace", () => {
   test("keeps a failed task draft open and reports the rejected action", async () => {
     const failure = new Error("TODO Markdown changed since it was loaded")
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    renderWorkspace({ onCreate: vi.fn().mockRejectedValue(failure) })
-    fireEvent.click(screen.getByRole("button", { name: "New task" }))
+    render(
+      <NewTaskPanel
+        sources={sources}
+        initialProjectId=""
+        initialStatus="planned"
+        format={DEFAULT_TASK_PRIORITY_FORMAT}
+        busy={false}
+        onClose={vi.fn()}
+        onSave={vi.fn().mockRejectedValue(failure)}
+      />,
+    )
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Keep this draft" } })
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(warn).toHaveBeenCalledWith("Task action failed:", failure))
@@ -1110,4 +1130,10 @@ describe("Split by state on the board by headings", () => {
       within(boards[1] as HTMLElement).getByRole("region", { name: "TODO / Experiments" }),
     ).toBeTruthy()
   })
+})
+
+test("empty list describes plain dash tasks", () => {
+  renderWorkspace({ tasks: [] })
+  fireEvent.click(screen.getByRole("button", { name: "List view" }))
+  expect(screen.getByTestId("tasks-empty").textContent).toContain("dashes or checkboxes")
 })

@@ -31,7 +31,7 @@ import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
 import { workspaceWorkingDir } from "../workspaces"
-import { agentLaunchSetup, paperExtraDirs } from "./launchSetup"
+import { agentLaunchSetup, paperExtraDirs, restoredChoices } from "./launchSetup"
 import { recordSessionTask } from "./taskSessions"
 
 export type RestoredSession = z.infer<typeof restoredSessionSchema>
@@ -232,7 +232,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
       const extraDirs = await paperExtraDirs(project, row.origin, dir)
       const [, ...args] = buildLaunchArgv(agent, {
         ...agentSettings.launchDefaults[agent.id],
-        ...row.launchChoices,
+        ...restoredChoices(row),
         workingDir: dir,
         extraDirs,
         ...(conversation ? { conversation } : {}),
@@ -264,7 +264,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
         rows: 24,
       })
       recordLaunch(ctx.db, session.id, {
-        launchChoices: row.launchChoices,
+        launchChoices: restoredChoices(row),
         conversationId: conversation?.id ?? null,
         bootId: ctx.bootId,
         daemonInstance: ctx.daemonInstanceOf(session.id),

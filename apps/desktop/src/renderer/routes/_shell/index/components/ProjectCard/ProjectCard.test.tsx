@@ -222,7 +222,7 @@ describe("ProjectCard thumbnail", () => {
     expect(tallHeight).toBe(Math.round(baseHeight * 1.5))
   })
 
-  test("the title has its own full-width line, the agent status is on the line below, and the stage row is below the buttons", async () => {
+  test("hides the project stage timeline on cards by default", async () => {
     renderCard(project({ id: "p1", name: "cpp-research", metadata: { stage: "experiments" } }))
     const title = await screen.findByTestId("project-card-title")
     const status = screen.getByTestId("project-card-status")
@@ -231,11 +231,19 @@ describe("ProjectCard thumbnail", () => {
     expect(title.nextElementSibling).toBe(status)
     expect(title.className).toContain("w-full")
     expect(status.textContent).toBe("No active agents")
+    expect(screen.queryByTestId("project-card-stage")).toBeNull()
+  })
+
+  test("shows the project stage timeline when enabled in Settings", async () => {
+    window.localStorage.setItem("pi-lab.projects.showCardTimeline", "true")
+    renderCard(project({ id: "p1", name: "cpp-research", metadata: { stage: "experiments" } }))
+    await screen.findByTestId("project-card-title")
     const stage = screen.getByTestId("project-card-stage")
     expect(screen.getByTestId("project-card-actions").nextElementSibling).toBe(stage)
     expect(
       within(stage).getByTestId("project-card-stage-step-experiments").getAttribute("aria-current"),
     ).toBe("step")
+    window.localStorage.removeItem("pi-lab.projects.showCardTimeline")
   })
 
   test("does not expose the removed card type dropdown or fetch control", async () => {
@@ -975,4 +983,55 @@ describe("remote card buttons", () => {
     const menu = screen.getByTestId("project-card-menu")
     expect(within(menu).getByTestId("project-card-menu-auto-research")).toBeTruthy()
   })
+})
+
+test("project hover shows the stored summary and timestamps only this project's unresolved requests", async () => {
+  const since = Date.UTC(2026, 0, 2, 10)
+  const request = {
+    key: "request",
+    projectId: "p1",
+    kind: "agent-waiting",
+    title: "Test Waiting",
+    detail: "permission",
+    since,
+    triage: null,
+  }
+  renderCard(project({ id: "p1", name: "Fixture" }), {
+    "workflows.status": () => ({ ...IDLE_STATUS, summary: { result: "Analysis is ready." } }),
+    "attention.list": () => [
+      request,
+      { ...request, key: "another-request", title: "Second agent" },
+      { ...request, key: "third-request", title: "Third agent" },
+      { ...request, key: "fourth-request", title: "Fourth agent", since: since - 60_000 },
+      { ...request, key: "elsewhere", projectId: "p2", title: "Other project" },
+      { ...request, key: "triaged", triage: { dismissed: true }, title: "Dismissed" },
+      { ...request, key: "finished", detail: "turn-complete", title: "Finished" },
+    ],
+  })
+  const card = await screen.findByTestId("project-card")
+  fireEvent.pointerEnter(card)
+  const summary = await screen.findByTestId("project-hover-summary")
+  await within(summary).findByText("Analysis is ready.")
+  await within(summary).findByText("Test Waiting")
+  expect(summary.querySelector("time")?.dateTime).toBe(new Date(since).toISOString())
+  const fourthRequest = within(summary).getByText("Fourth agent").closest("li")
+  expect(fourthRequest?.querySelector("time")?.dateTime).toBe(
+    new Date(since - 60_000).toISOString(),
+  )
+  expect(summary.textContent).not.toMatch(/Other project|Dismissed|Finished/)
+  fireEvent.keyDown(window, { key: "Escape" })
+  expect(screen.queryByRole("tooltip")).toBeNull()
+})
+
+test("Artefacts thumbnail keeps ASCII off by default and reports an empty project", async () => {
+  renderCard(project({ id: "empty", name: "Empty" }), {
+    "projects.artefactTiles": () => [],
+  })
+  fireEvent.contextMenu(await screen.findByTestId("project-card"))
+  fireEvent.click(screen.getByTestId("project-card-menu-thumbnail"))
+  expect((screen.getByRole("checkbox", { name: "ASCII mode" }) as HTMLInputElement).checked).toBe(
+    false,
+  )
+  fireEvent.click(screen.getByRole("button", { name: "Artefacts" }))
+  expect((await screen.findByRole("alert")).textContent).toContain("No supported artefacts found")
 })

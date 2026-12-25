@@ -81,7 +81,16 @@ test.beforeEach(async () => {
   papers = []
   zotero = createServer((req, res) => {
     res.setHeader("Content-Type", "application/json")
-    res.end(JSON.stringify(req.url?.includes("/collections/ABC/") ? papers : []))
+    const collection = { key: "ABC", data: { name: "Research Methods" } }
+    const path = req.url?.split("?")[0]
+    const result = path?.endsWith("/collections/top")
+      ? [collection]
+      : path?.endsWith("/collections/ABC")
+        ? collection
+        : path?.includes("/collections/ABC/")
+          ? papers
+          : []
+    res.end(JSON.stringify(result))
   })
   zotero.listen(0, "127.0.0.1")
   await once(zotero, "listening")
@@ -374,12 +383,24 @@ test("choose a trigger and action on Routines and grant access in Settings", asy
         (await connection.client.automations.triggerSettings.query()).collections[projectId],
     )
     .toEqual(["ABC", "DEF"])
+  await connection.client.science.library.connect.mutate({
+    kind: "zotero",
+    mode: "local",
+    libraryType: "user",
+    libraryId: "0",
+  })
+  expect(await connection.client.science.library.getStatus.query()).toMatchObject({
+    connected: true,
+    kind: "zotero",
+    mode: "local",
+  })
   await field("settings-back").click()
   await field("nav-automations").click()
   await field("new-automation").click()
   await field("automation-name-input").fill("Watch my data")
+  await expect(field("automation-trigger").locator('option[value="zotero"]')).toBeEnabled()
   await field("automation-trigger").selectOption("zotero")
-  await expect(field("automation-interval")).toHaveValue("60")
+  await expect(field("automation-interval")).toHaveValue("5")
   await field("automation-watch").selectOption("DEF")
   await field("automation-trigger").selectOption("file")
   await field("automation-watch").fill("data")
@@ -397,6 +418,56 @@ test("choose a trigger and action on Routines and grant access in Settings", asy
   await field("edit-automation").click()
   await expect(field("automation-stopFile")).toHaveValue("STOP")
 })
+test("create routine has a compact form on a wide window", async () => {
+  const page = await app.firstWindow()
+  const field = (key: string) => page.getByTestId(key)
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await field("nav-automations").click()
+  await field("new-automation").click()
+  const form = field("create-automation-form")
+  await expect(form).toBeVisible()
+  expect((await form.boundingBox())?.width).toBeLessThanOrEqual(640)
+  expect((await field("schedule-time").boundingBox())?.width).toBeLessThanOrEqual(120)
+  await field("automation-trigger").selectOption("file")
+  expect((await field("automation-interval").boundingBox())?.width).toBeLessThanOrEqual(112)
+})
+
+test("create and edit a paper-added routine by collection name", async () => {
+  const c = connection.client
+  await c.science.library.connect.mutate({
+    kind: "zotero",
+    mode: "local",
+    libraryType: "user",
+    libraryId: "0",
+  })
+  const page = await app.firstWindow()
+  const field = (key: string) => page.getByTestId(key)
+  await field("nav-settings").click()
+  await field("settings-nav-triggers").click()
+  await page.getByRole("textbox", { name: "Find a collection by name" }).fill("research methods")
+  await page.getByRole("checkbox", { name: "Research Methods", exact: true }).check()
+  await field("save-collections").click()
+  await expect
+    .poll(async () => (await c.automations.triggerSettings.query()).collections[projectId])
+    .toEqual(["ABC"])
+
+  await field("settings-back").click()
+  await field("nav-automations").click()
+  await field("new-automation").click()
+  await field("automation-name-input").fill("Review papers")
+  await field("automation-trigger").selectOption("zotero")
+  await field("automation-watch").selectOption({ label: "Research Methods" })
+  await field("automation-action").selectOption("notification")
+  await field("automation-prompt").fill("Review {{title}}")
+  await field("create-automation-submit").click()
+  await expect(field("automation-row")).toContainText("Research Methods")
+  expect(
+    (await c.automations.list.query()).find((row) => row.name === "Review papers")?.trigger,
+  ).toMatchObject({ source: "zotero", watch: "ABC" })
+  await field("edit-automation").click()
+  await expect(field("automation-watch").locator("option:checked")).toHaveText("Research Methods")
+})
+
 test("a time trigger can run a script with the scheduled instant", async () => {
   const api = connection.client.automations
   const row = await api.create.mutate({
@@ -589,4 +660,59 @@ test("a routine cannot answer an agent's pending permission prompt", async () =>
     .poll(async () => (await c.automations.listRuns.query({ automationId: id }))[0]?.error)
     .toContain("waiting")
   expect((await c.terminal.screenText.query({ sessionId })).text).not.toContain("approval.csv")
+})
+
+test("edit the check interval inline and see independent routine timestamps", async () => {
+  test.setTimeout(90000)
+  const id = await start(config("file"), save)
+  const page = await app.firstWindow()
+  await page.getByTestId("nav-automations").click()
+  const row = page.getByTestId("automation-row")
+  await row.getByRole("button", { name: "Check every 1 min" }).click({ timeout: 5000 })
+  const interval = row.getByRole("spinbutton", { name: "Check every (minutes)" })
+  await interval.fill("9")
+  await interval.press("Escape")
+  await expect(row.getByRole("button", { name: "Check every 1 min" })).toBeVisible()
+  await row.getByRole("button", { name: "Check every 1 min" }).click()
+  await interval.fill("0")
+  await expect(row.getByRole("button", { name: "Save" })).toBeDisabled()
+  await interval.fill("2")
+  await interval.press("Enter")
+  await expect(row.getByRole("button", { name: "Check every 2 min" })).toBeVisible()
+  await expect(row.getByTestId("automation-trigger")).toHaveCount(0)
+  const api = connection.client.automations
+  expect((await api.get.query({ id })).trigger).toEqual({
+    ...config("file"),
+    intervalMinutes: 2,
+  })
+
+  const lastChecked = row.getByTestId("routine-last-checked")
+  const lastTriggered = row.getByTestId("routine-last-triggered")
+  await expect(lastChecked).toContainText("Last checked:")
+  await expect(lastChecked.locator("time")).toBeVisible()
+  await expect(lastTriggered).toContainText("Last triggered: Never")
+  await writeFile(join(repo, "data/new.csv"), "")
+  await expect.poll(() => output("result")).toContain("new.csv")
+  const run = (await api.listRuns.query({ automationId: id }))[0]
+  const triggeredAt = new Date(run.createdAt).toISOString()
+  await expect(lastTriggered.locator("time")).toHaveAttribute("datetime", triggeredAt, {
+    timeout: 12000,
+  })
+  await expect
+    .poll(
+      async () => Date.parse((await lastChecked.locator("time").getAttribute("datetime")) ?? ""),
+      { timeout: 12000 },
+    )
+    .toBeGreaterThan(run.createdAt)
+  await expect(lastTriggered.locator("time")).toHaveAttribute("datetime", triggeredAt)
+
+  connection.close()
+  await app.close()
+  const reopened = await launch()
+  await reopened.getByTestId("nav-automations").click()
+  await expect(reopened.getByRole("button", { name: "Check every 2 min" })).toBeVisible()
+  await expect(reopened.getByTestId("routine-last-triggered").locator("time")).toHaveAttribute(
+    "datetime",
+    triggeredAt,
+  )
 })

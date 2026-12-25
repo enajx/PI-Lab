@@ -3,6 +3,7 @@ import { createFileRoute, Navigate } from "@tanstack/react-router"
 import { MachineScope } from "../../../../../machines/machines"
 import { projectNotificationSearchSchema } from "../../../../../notifications/activation"
 import { useTRPC } from "../../../../../trpc/react"
+import { ProjectActivityProvider } from "../../../-ProjectActivity"
 import { useEscapeToDashboard } from "../../../projects/-escapeToDashboard"
 import { ProjectWorkspace } from "../../../projects/-ProjectWorkspace"
 
@@ -28,11 +29,13 @@ function MachineProjectRoute() {
   }
   return (
     <MachineScope machineId={machineId}>
-      <ProjectWorkspace
-        key={`${machineId}/${projectId}`}
-        projectId={projectId}
-        activation={activation}
-      />
+      <ProjectActivityProvider>
+        <ProjectWorkspace
+          key={`${machineId}/${projectId}`}
+          projectId={projectId}
+          activation={activation}
+        />
+      </ProjectActivityProvider>
     </MachineScope>
   )
 }

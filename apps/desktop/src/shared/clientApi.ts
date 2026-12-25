@@ -379,7 +379,9 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  * - `chat-import`: preview and copy sessions started outside PI Lab on this server.
  * - `chat-links`: open saved chats from the tasks and experiments they worked on.
  * - `chat-handoff`: continue a saved or running chat with a different agent.
+ * - `chat-fork`: fork the current saved context into a new session with the same agent.
  * - `chat-search`: search saved messages and commands in this server's projects.
+ * - `thread-connections`: find the task and workspace PR linked to a thread's session.
  */
 export const SERVER_CAPABILITIES = [
   "devices",
@@ -395,10 +397,12 @@ export const SERVER_CAPABILITIES = [
   "chat-search",
   "agent-chat-search",
   "chat-handoff",
+  "chat-fork",
   "chat-links",
   "chat-cleanup",
   "chat-import",
   "structured-chat",
+  "thread-connections",
 ] as const
 
 /**
@@ -639,8 +643,24 @@ const tableSettingsSchema = z.object({
   chartColors: z.string().nullable().optional(),
 })
 
+/** A project badge chosen in Edit project. */
+export const projectNavigationBadgeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("letter") }),
+  z.object({
+    kind: z.literal("icon"),
+    icon: z.enum(["folder", "flask", "code", "book", "chart", "telescope"]),
+    monochrome: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal("emoji"),
+    emoji: z.string().min(1).max(32),
+    monochrome: z.boolean(),
+  }),
+])
+
 /** User-entered project metadata, stored as one JSON blob. */
 export const projectMetadataSchema = z.object({
+  navigationBadge: projectNavigationBadgeSchema.optional(),
   textTags: z.array(z.object({ label: z.string(), color: tagColorSchema })).optional(),
   collaborators: z.string().optional(),
   venue: z.string().optional(),

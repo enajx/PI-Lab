@@ -97,14 +97,14 @@ interface TodoViewProps {
   ) => Promise<void>
   /** Open the review of the agent's work, or null when there is nothing to review. */
   onReview: ((task: TaskRecord) => void) | null
-  /** Start an agent on the task and show its session in the Tasks view. */
+  /** Start an agent on the task and open its session in Project view. */
   onAgent: (
     task: TaskRecord,
     agentId: string,
     place: BuildPlace,
     choice: LaunchChoice,
   ) => Promise<void>
-  /** Start an agent on the task autonomously: spec check first, then in the background. */
+  /** Start an agent on the task autonomously: spec check first, then opens Project view. */
   onAutonomous: (task: TaskRecord, agentId: string, choice: LaunchChoice) => Promise<void>
   /** Run the spec check of the task (`force`: also when a verdict is kept). */
   onCheck: (task: TaskRecord, force: boolean) => void
@@ -219,9 +219,7 @@ export function TodoView({
               label={t("Agent")}
               selectLabel={t("Agent to start")}
               icon={<Bot className="size-4" />}
-              help={t(
-                "Start an agent on this task and follow its session here in Tasks, with this task in the right panel. The task is marked WIP.",
-              )}
+              help={t("Start an agent on this task in Project view. The task is marked WIP.")}
               trigger="button"
               agents={agents}
               defaultAgentId={defaultAgentId}
@@ -392,7 +390,7 @@ export function TodoView({
               </Property>
             ) : null}
             <Property label={t("Git issue")}>
-              <IssueProperty task={task} report={report} />
+              <IssueProperty key={task.key} task={task} report={report} />
             </Property>
           </aside>
         </div>

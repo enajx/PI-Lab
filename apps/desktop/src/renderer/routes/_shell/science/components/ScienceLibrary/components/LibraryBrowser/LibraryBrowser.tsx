@@ -25,6 +25,8 @@ interface LibraryBrowserProps {
   canWrite: boolean
   /** Root-breadcrumb label (the folder name for a folder source, else "Zotero library"). */
   rootLabel: string
+  /** The paper shown in the active viewer tab, when it is visible in this list. */
+  activeItemId?: string
   /** Open a viewer tab on the right (a paper's local file, or its URL when none is on disk). */
   onOpenTab: (tab: ViewerTab) => void
 }
@@ -63,7 +65,13 @@ type Row =
  * the text, and Escape clears it, or goes up one level when nothing is typed. Keys are ignored
  * while an overlay is open or focus is in a text field or the viewer pane (`data-library-viewer`).
  */
-export function LibraryBrowser({ kind, canWrite, rootLabel, onOpenTab }: LibraryBrowserProps) {
+export function LibraryBrowser({
+  kind,
+  canWrite,
+  rootLabel,
+  activeItemId,
+  onOpenTab,
+}: LibraryBrowserProps) {
   const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
@@ -160,6 +168,12 @@ export function LibraryBrowser({ kind, canWrite, rootLabel, onOpenTab }: Library
   // Clamp the raw cursor for reading (rows can shrink on refresh between view resets).
   const cursor = rows.length > 0 ? Math.min(Math.max(selectedIndex, 0), rows.length - 1) : 0
   const selectedRow: Row | undefined = rows[cursor]
+
+  useEffect(() => {
+    if (!activeItemId) return
+    const activeIndex = rows.findIndex((row) => row.type === "paper" && row.id === activeItemId)
+    if (activeIndex >= 0) setSelectedIndex(activeIndex)
+  }, [activeItemId, rows])
 
   const openCollection = (c: Crumb) => {
     setViewAll(false)

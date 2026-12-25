@@ -223,12 +223,14 @@ export function QuickOpen({
               ))
             )
           ) : hits.length === 0 ? (
-            <li
-              data-testid="quick-open-empty"
-              className="px-4 py-2 text-muted-foreground/70 text-xs"
-            >
-              {debounced.trim().length === 0 ? t("Type to search files") : t("No matching files")}
-            </li>
+            debounced.trim().length > 0 && searchQuery.isSuccess ? (
+              <li
+                data-testid="quick-open-empty"
+                className="px-4 py-2 text-muted-foreground/70 text-xs"
+              >
+                {t("No matching files")}
+              </li>
+            ) : null
           ) : (
             hits.map((hit, index) => (
               <li key={hit.relPath}>

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { expect, test, vi } from "vitest"
 import type { Prompt } from "../../main/chat/structured/protocol"
+import { focusedDictationTarget } from "../dictation/targets"
 import {
   StructuredComposer,
   type StructuredComposerProps,
@@ -185,4 +186,19 @@ test("Structured chat can interrupt while an in-flight steer awaits the provider
   expect(stop.matches(":disabled")).toBe(false)
   fireEvent.click(stop)
   await waitFor(() => expect(props.onInterrupt).toHaveBeenCalledTimes(1))
+})
+
+test("dictated text replaces the selected part of the agent draft without submitting", () => {
+  const props = fixture()
+  render(<StructuredComposer {...props} />)
+  const box = screen.getByTestId<HTMLTextAreaElement>("chat-input")
+  fireEvent.change(box, { target: { value: "Before replace after" } })
+  box.focus()
+  box.setSelectionRange(7, 14)
+  const target = focusedDictationTarget()
+  expect(target?.kind).toBe("composer")
+  act(() => target?.insert("speech"))
+  expect(box.value).toBe("Before speech after")
+  expect(box.selectionStart).toBe(13)
+  expect(props.onSend).not.toHaveBeenCalled()
 })

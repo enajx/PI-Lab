@@ -9,6 +9,7 @@ import {
 } from "@pi-lab/local-db"
 import type { TerminalAgent } from "@pi-lab/shared"
 import { desc, eq } from "drizzle-orm"
+import { needsAgentInput } from "../../../shared/agentStatus"
 import {
   type AttentionItem,
   DEADLINE_WARNING_DAYS,
@@ -86,7 +87,7 @@ async function taskItems(db: PiLabDatabase, rows: Project[]): Promise<UntriagedI
   return items
 }
 
-/** Agents waiting for a permission, an answer or the user's next turn. */
+/** Agents waiting for permission or an answer. */
 function agentItems(
   db: PiLabDatabase,
   names: Map<string, string>,
@@ -101,7 +102,7 @@ function agentItems(
       const projectName = names.get(session.projectId)
       const reason = session.waitingReason
       if (projectName === undefined) return []
-      if (reason !== "permission" && reason !== "question" && reason !== "turn-complete") return []
+      if (!needsAgentInput(session)) return []
       return [
         {
           key: `agent-waiting:${session.sessionId}`,

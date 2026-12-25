@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient } from "../../../../../test/fakeTrpcClient"
-import type { FocusSessionRequest } from "../ScienceSessionPanel"
 import type { TaskRecord, TaskSource } from "./TasksWorkspace"
 
 /**
@@ -72,7 +71,7 @@ function task(projectId: string, projectName: string, title: string): TaskRecord
 /** Mount the Tasks tab with two projects, one task each. */
 function renderTasks(
   initialProjectId: string | undefined,
-  focusSession?: FocusSessionRequest,
+  taskViewMode?: "panel" | "popup",
   showTasksWindowButton = false,
 ) {
   const client = createFakeTrpcClient({
@@ -84,7 +83,11 @@ function renderTasks(
     "agents.list": () => [],
     "workspaces.ensureMain": () => ({ id: "ws-2" }),
     "settings.get": () => ({
-      editor: { ...DEFAULT_EDITOR_SETTINGS, showTasksWindowButton },
+      editor: {
+        ...DEFAULT_EDITOR_SETTINGS,
+        taskViewMode: taskViewMode ?? "panel",
+        showTasksWindowButton,
+      },
       agents: { defaultAgentId: "claude-code" },
     }),
     "system.homeDir": () => "/Users/ada",
@@ -95,7 +98,7 @@ function renderTasks(
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <AppProviders client={client} queryClient={queryClient}>
-      <ScienceTasks initialProjectId={initialProjectId} focusSession={focusSession ?? null} />
+      <ScienceTasks initialProjectId={initialProjectId} />
     </AppProviders>,
   )
 }
@@ -139,12 +142,7 @@ test("a saved chat opens the exact task even with no current session and shared 
   })
   render(
     <AppProviders client={client}>
-      <ScienceTasks
-        initialProjectId="p2"
-        initialTaskId="sample"
-        initialTaskRelPath="TODO.md"
-        focusSession={null}
-      />
+      <ScienceTasks initialProjectId="p2" initialTaskId="sample" initialTaskRelPath="TODO.md" />
     </AppProviders>,
   )
   const button = await screen.findByTestId("todo-chat")
@@ -186,6 +184,9 @@ test("with no current project the top bar picker shows All projects and narrows 
   expect(screen.getAllByTestId("tasks-heading-project")).toHaveLength(1)
   fireEvent.click(screen.getByRole("button", { name: "New task" }))
   expect((screen.getByLabelText("Project") as HTMLSelectElement).value).toBe("p2")
+  expect(screen.queryByLabelText("Stage")).toBeNull()
+  expect(screen.queryByLabelText("TODO file")).toBeNull()
+  expect(screen.getByTestId("panel-todo").contains(screen.getByLabelText("Title"))).toBe(true)
 })
 
 test("the new-window button appears when enabled in Tasks settings", async () => {
@@ -220,19 +221,26 @@ test("opens on the current project", async () => {
   expect(cardTitles()).toEqual([expect.stringContaining("Build parser")])
 })
 
-test("arriving with an agent to focus opens it as the active tab of the session panel", async () => {
-  renderTasks("p2", { sessionId: "agent-9", agentId: "claude-code", agentLabel: "Claude Code" })
-  const terminal = await screen.findByTestId("terminal")
-  expect(terminal.getAttribute("data-session-id")).toBe("agent-9")
-  expect(screen.getByTestId("science-sessions").getAttribute("data-collapsed")).toBe("false")
-  const tab = screen.getByTestId("central-tab")
-  expect(tab.getAttribute("data-active")).toBe("true")
-  expect(tab.textContent).toContain("Claude Code")
+test("Tasks shows project documents without a Sessions tab", async () => {
+  renderTasks("p2")
+  await screen.findByTestId("panel-tab-diary")
+  expect(screen.queryByTestId("panel-tab-sessions")).toBeNull()
+  expect(screen.queryByTestId("terminal")).toBeNull()
+})
+
+test("the new-session shortcut from Tasks opens the selected project", async () => {
+  renderTasks("p1")
+  await screen.findByTestId("science-sessions")
+  fireEvent.keyDown(window, { key: "t", metaKey: true })
+  expect(mocks.navigate).toHaveBeenCalledWith({
+    to: "/projects/$projectId",
+    params: { projectId: "p1" },
+  })
 })
 
 test("the right panel collapses to a thin bar card beside the board, and its button opens it again", async () => {
   renderTasks("p1")
-  const aside = screen.getByTestId("science-sessions")
+  const aside = await screen.findByTestId("science-sessions")
   expect(aside.getAttribute("data-collapsed")).toBe("false")
   expect(screen.queryByTestId("tasks-collapsed-bar")).toBeNull()
   fireEvent.click(await within(aside).findByTestId("right-sidebar-collapse"))
@@ -243,4 +251,17 @@ test("the right panel collapses to a thin bar card beside the board, and its but
   fireEvent.click(within(bar).getByTestId("science-sessions-expand"))
   expect(aside.getAttribute("data-collapsed")).toBe("false")
   expect(screen.queryByTestId("tasks-collapsed-bar")).toBeNull()
+})
+
+test("right-clicking a card opens the full editor in the panel even with popup preference", async () => {
+  renderTasks(undefined, "popup")
+  const board = await screen.findByTestId("tasks-heading-board")
+  const card = await within(board).findByText("Run benchmark")
+  fireEvent.contextMenu(card)
+  const panel = screen.getByTestId("panel-todo")
+  expect(within(panel).getByLabelText("Title")).toHaveProperty("value", "Run benchmark")
+  expect(within(panel).getByLabelText("Status")).toBeTruthy()
+  expect(screen.queryByTestId("todo-popup")).toBeNull()
+  fireEvent.click(within(board).getByText("Build parser"))
+  expect(screen.getByTestId("todo-popup")).toBeTruthy()
 })

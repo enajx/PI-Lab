@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { agentSessions } from "@pi-lab/local-db"
+import { getAgent } from "@pi-lab/shared"
 import { eq } from "drizzle-orm"
 import { afterEach, expect, test } from "vitest"
 import { createHarness, FAKE_AGENT, type Harness } from "../testHarness"
@@ -92,4 +93,56 @@ test("Auto-research with no project override uses the persisted Settings agent",
       .where(eq(agentSessions.sessionId, launched.sessionId))
       .get()?.agentId,
   ).toBe(FAKE_AGENT.id)
+})
+
+/** Settings and PTY integration uses a CLI fixture that reports its exact argument vector. */
+test.each([
+  [{ permissionMode: "full" }, ["--yolo"]],
+  [{ permissionMode: "approve-for-me" }, ["--approve-for-me"]],
+  [
+    { permissionMode: "default", sandbox: "read-only", approvalPolicy: "on-request" },
+    ["--sandbox", "read-only", "--ask-for-approval", "on-request"],
+  ],
+] as const)("saved terminal arguments respect %j", async (permissions, expectedPermissions) => {
+  const fixture = {
+    id: "codex",
+    label: "Fixture",
+    command: process.execPath,
+    detect: "node",
+    defaultArgs: [
+      "-e",
+      "process.stdout.write('ARGV:'+JSON.stringify(process.argv.slice(1))+'\\n');process.stdin.resume()",
+      "--",
+      ...(getAgent("codex")?.defaultArgs ?? []),
+    ],
+  }
+  harness = await createHarness([fixture], { git: false })
+  const args = ["--yolo", "--fixture-flag", "argument with spaces"]
+  await harness.caller.settings.updateAgents({
+    defaultAgentId: "codex",
+    launchDefaults: { codex: { terminalArgs: args } },
+  })
+  expect((await harness.caller.settings.get()).agents.launchDefaults.codex?.terminalArgs).toEqual(
+    args,
+  )
+  const project = await harness.caller.projects.open({ path: harness.repoDir })
+  const session = await harness.caller.sessions.start({
+    origin: "project",
+    projectId: project.id,
+    agentId: "codex",
+    ...permissions,
+    prompt: "test prompt",
+  })
+  let output = ""
+  const stream = await harness.caller.terminal.onData({ sessionId: session.sessionId })
+  const subscription = stream.subscribe({
+    next: (event) => {
+      if (event.type === "data") output += event.chunk
+    },
+  })
+  await expect.poll(() => output).toContain('"test prompt"]')
+  expect(output).toContain(
+    `ARGV:${JSON.stringify([...expectedPermissions, ...args.slice(1), "test prompt"])}`,
+  )
+  subscription.unsubscribe()
 })

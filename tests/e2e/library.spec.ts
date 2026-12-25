@@ -132,6 +132,10 @@ test("library: type to filter, Escape goes up, Enter opens a PDF in a viewer tab
   const viewerTabs = window.getByTestId("library-viewer-tab")
   await expect(viewerTabs).toHaveCount(2)
   await expect(viewerTabs.nth(1)).toHaveAttribute("data-active", "true")
+  await expect(window.getByTestId("library-item").filter({ hasText: "beta" })).toHaveAttribute(
+    "data-selected",
+    "true",
+  )
 
   // ⌘1 / ⌘2 switch tabs; the first PDF is still loaded, so it shows at once.
   await window.keyboard.press("Meta+1")

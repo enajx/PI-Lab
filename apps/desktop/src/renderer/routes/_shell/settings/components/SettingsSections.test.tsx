@@ -11,6 +11,7 @@ import {
   CaffeineSection,
   DashboardSection,
   EditorSection,
+  ExperimentalSection,
   GeneralSection,
   NotificationsSection,
   ProjectViewSection,
@@ -63,7 +64,7 @@ describe("Settings sections", () => {
     expect(screen.queryByTestId("settings-chat-mode")).toBeNull()
   })
 
-  test("Terminal lets users choose structured chat or terminal-based chat for new chats", async () => {
+  test("Terminal lets users choose the default session mode", async () => {
     let editor = { structuredChat: false }
     renderSection(<TerminalSection />, {
       "server.hello": () => ({ capabilities: ["structured-chat"] }),
@@ -73,7 +74,7 @@ describe("Settings sections", () => {
         return editor
       },
     })
-    const mode = await screen.findByLabelText<HTMLSelectElement>("New chats")
+    const mode = await screen.findByLabelText<HTMLSelectElement>("Default session mode")
     await waitFor(() => expect(mode.disabled).toBe(false))
     expect(mode.value).toBe("terminal")
     fireEvent.change(mode, { target: { value: "structured" } })
@@ -89,9 +90,7 @@ describe("Settings sections", () => {
     expect(
       await screen.findByText("Turn on chat saving in Agents & worktrees to use structured chat."),
     ).toBeTruthy()
-    expect(
-      screen.getByRole<HTMLOptionElement>("option", { name: "Structured chat" }).disabled,
-    ).toBe(true)
+    expect(screen.getByRole<HTMLOptionElement>("option", { name: "Chat" }).disabled).toBe(true)
   })
   test("Dashboard shows the default card buttons and saves a changed list", async () => {
     const saved: unknown[] = []
@@ -107,11 +106,17 @@ describe("Settings sections", () => {
     const analysis = screen.getByTestId("settings-card-button-analysis")
     const latex = screen.getByTestId("settings-card-button-latex")
     const auto = screen.getByTestId("settings-card-button-auto-research")
+    const timeline = screen.getByTestId("settings-project-card-timeline")
     expect(screen.getByText("Project card buttons")).toBeTruthy()
     expect(tasks.getAttribute("aria-checked")).toBe("true")
     expect(analysis.getAttribute("aria-checked")).toBe("true")
     expect(latex.getAttribute("aria-checked")).toBe("true")
     expect(auto.getAttribute("aria-checked")).toBe("false")
+    expect(timeline.getAttribute("aria-checked")).toBe("false")
+    fireEvent.click(timeline)
+    await waitFor(() =>
+      expect(window.localStorage.getItem("pi-lab.projects.showCardTimeline")).toBe("true"),
+    )
     fireEvent.click(auto)
     await waitFor(() =>
       expect(saved).toContainEqual({
@@ -1510,6 +1515,29 @@ describe("Settings sections", () => {
     expect(window.localStorage.getItem("pi-lab.projectView.showSkillsPanel")).toBe("true")
   })
 
+  test("Plan project is off by default and its action is in Experimental", async () => {
+    renderSection(
+      <>
+        <ExperimentalSection />
+        <ProjectViewSection />
+      </>,
+      { "projects.list": () => [{ id: "p1", name: "Alpha", mainRelPath: null }] },
+    )
+    await screen.findAllByRole("option", { name: "Alpha" })
+    const toggle = screen.getByTestId("settings-experimental-plan-project")
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+    expect(screen.queryByRole("button", { name: "Plan this project" })).toBeNull()
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute("aria-checked")).toBe("true")
+    await screen.findAllByRole("option", { name: "Alpha" })
+    expect(
+      within(screen.getByTestId("settings-section-experimental")).getByRole("button", {
+        name: "Plan this project",
+      }),
+    ).toBeTruthy()
+    expect(window.localStorage.getItem("pi-lab.experimental.planProject")).toBe("true")
+  })
+
   test("Project view selects the main Markdown file for the chosen project", async () => {
     const selected: unknown[] = []
     renderSection(<ProjectViewSection />, {
@@ -1543,7 +1571,7 @@ describe("Settings sections", () => {
     expect(screen.queryByTestId("settings-project-type")).toBeNull()
   })
 
-  test("Sections shows four rows; Cluster/Analysis toggle, Experiments/Research Heartbeat not-yet-available", () => {
+  test("Sections enables live entries and disables unfinished entries", () => {
     renderSection(<SectionsSection />)
 
     // All four rows are present, defaulting to shown.
@@ -1564,6 +1592,15 @@ describe("Settings sections", () => {
     expect(window.localStorage.getItem("pi-lab.sections.showCluster")).toBe("false")
     fireEvent.click(analysis)
     expect(window.localStorage.getItem("pi-lab.sections.showAnalysis")).toBe("false")
+  })
+
+  test("Sections lets the user enable Notes in the sidebar", () => {
+    renderSection(<SectionsSection />)
+    const notes = screen.getByTestId("settings-show-notes-section")
+    expect(notes.getAttribute("aria-checked")).toBe("false")
+    fireEvent.click(notes)
+    expect(notes.getAttribute("aria-checked")).toBe("true")
+    expect(window.localStorage.getItem("pi-lab.sections.showNotes")).toBe("true")
   })
 
   test("Sections has an Editor toggle, off by default, that shows the Editor row", () => {

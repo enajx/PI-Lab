@@ -99,3 +99,30 @@ test("central headers drag the window while their controls stay clickable", asyn
     await expect(caffeine).not.toHaveAttribute("data-mode", previous ?? "off")
   }
 })
+
+test("Settings groups sections and searches across groups without the help box", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("dashboard")).toBeVisible({ timeout: 30_000 })
+  await window.keyboard.press("ControlOrMeta+,")
+
+  const nav = window.getByRole("navigation", { name: "Settings sections" })
+  const search = nav.getByRole("searchbox", { name: "Search settings" })
+  await expect(search).toBeVisible()
+  await expect(nav.getByRole("group", { name: "App" }).getByRole("button").first()).toHaveText(
+    "General",
+  )
+  await expect(nav.getByRole("group", { name: "Research" })).toBeVisible()
+  await expect(nav.getByRole("region", { name: "Feature help" })).toHaveCount(0)
+
+  await search.fill("  PDF  ")
+  await expect(nav.getByRole("button", { name: "Library", exact: true })).toBeVisible()
+  await expect(nav.getByRole("button", { name: "LaTeX", exact: true })).toBeVisible()
+  await expect(nav.getByRole("group", { name: "App" })).toHaveCount(0)
+  await nav.getByRole("button", { name: "Library", exact: true }).click()
+  await expect(window.getByRole("heading", { name: "Library", exact: true })).toBeVisible()
+
+  await search.fill("no matching section")
+  await expect(nav.getByRole("status")).toHaveText("No matching settings")
+  await search.fill("")
+  await expect(nav.getByRole("button", { name: "General", exact: true })).toBeVisible()
+})

@@ -61,10 +61,10 @@ import {
   displayRemoteUrl,
   gitHasOverleafCredential,
   isOverleafUrl,
-  OVERLEAF_TOKEN_REQUIRED,
   type OverleafAuth,
   type OverleafTokenStatus,
   overleafUrlProblem,
+  readGitOverleafToken,
   remoteEnv,
   requireSyncEnabled,
   writeAskpassScript,
@@ -831,15 +831,55 @@ function tokenConfigured(db: PiLabDatabase): boolean {
   )
 }
 
-/**
- * Where the Overleaf credential comes from: a saved token wins (checked
- * without decrypting it), else a credential the user's own Git has for
- * git.overleaf.com. The secret is never part of the result.
- */
-async function tokenStatus(db: PiLabDatabase): Promise<OverleafTokenStatus> {
-  if (tokenConfigured(db)) return { configured: true, source: "saved" }
-  if (await gitHasOverleafCredential(process.env)) return { configured: true, source: "git" }
-  return { configured: false, source: null }
+/** Read the saved token status without decrypting it or starting Git. */
+function savedTokenStatus(db: PiLabDatabase): OverleafTokenStatus {
+  return tokenConfigured(db)
+    ? { configured: true, source: "saved" }
+    : { configured: false, source: null }
+}
+
+interface ConnectionCredential {
+  lookup: Promise<string | null>
+  expiry: NodeJS.Timeout | null
+}
+
+/** Keep one helper lookup in memory while the connection form is being filled. */
+const connectionCredentials = new WeakMap<PiLabDatabase, ConnectionCredential>()
+const CONNECTION_CREDENTIAL_TTL_MS = 60_000
+
+/** Discard a connection lookup and stop its expiry timer. */
+function discardConnectionCredential(db: PiLabDatabase): void {
+  const credential = connectionCredentials.get(db)
+  if (credential?.expiry) clearTimeout(credential.expiry)
+  connectionCredentials.delete(db)
+}
+
+/** Reuse an in-flight or recent lookup for this Overleaf connection. */
+function connectionCredential(db: PiLabDatabase): Promise<string | null> {
+  const existing = connectionCredentials.get(db)
+  if (existing) return existing.lookup
+
+  const lookup = readGitOverleafToken(process.env)
+  const credential: ConnectionCredential = { lookup, expiry: null }
+  connectionCredentials.set(db, credential)
+  const discard = (): void => {
+    if (connectionCredentials.get(db) === credential) discardConnectionCredential(db)
+  }
+  void lookup.then((token) => {
+    if (connectionCredentials.get(db) !== credential) return
+    if (token) credential.expiry = setTimeout(discard, CONNECTION_CREDENTIAL_TTL_MS).unref()
+    else discard()
+  }, discard)
+  return lookup
+}
+
+/** Check Git only when asked by an Overleaf connection form. */
+async function tokenStatus(db: PiLabDatabase, checkGit: boolean): Promise<OverleafTokenStatus> {
+  const saved = savedTokenStatus(db)
+  if (!saved.configured && checkGit && (await connectionCredential(db))) {
+    return { configured: true, source: "git" }
+  }
+  return saved
 }
 
 /**
@@ -861,7 +901,7 @@ async function overleafAuth(ctx: AppContext): Promise<OverleafAuth> {
 async function tokenAuth(token: string | null): Promise<OverleafAuth> {
   if (token) {
     const askpassPath = await writeAskpassScript(join(resolveDataDir(), "git"))
-    return { source: "saved", token, askpassPath }
+    return { source: "token", token, askpassPath }
   }
   return (await gitHasOverleafCredential(process.env)) ? { source: "git" } : null
 }
@@ -1049,36 +1089,45 @@ async function withOverleafAuth<T>(
   token: string | undefined,
   run: (options: RemoteCallOptions) => Promise<T>,
 ): Promise<T> {
-  if (token === undefined) {
-    if (!(await tokenStatus(ctx.db)).configured) {
-      throw new TRPCError({ code: "PRECONDITION_FAILED", message: OVERLEAF_TOKEN_REQUIRED })
-    }
-    return run(await remoteOptions(ctx, [url]))
+  let connectionToken = token ?? readToken(ctx)
+  if (connectionToken) discardConnectionCredential(ctx.db)
+  else {
+    const lookup = connectionCredential(ctx.db)
+    connectionToken = await lookup
+    if (connectionCredentials.get(ctx.db)?.lookup === lookup) discardConnectionCredential(ctx.db)
   }
-  const result = await run({ env: remoteEnv([url], await tokenAuth(token)) })
-  saveToken(ctx, token)
+  const auth = connectionToken ? await tokenAuth(connectionToken) : null
+  const result = await run({ env: remoteEnv([url], auth) })
+  if (token !== undefined) saveToken(ctx, token)
   return result
 }
 
 const tokenRouter = router({
   /**
-   * Whether an Overleaf credential is available and where it comes from (a
-   * saved token wins over the user's Git). The secret itself is never returned.
+   * Whether PI Lab has a saved token. An explicit connection check can also
+   * look for a credential in Git when no token is saved.
    */
-  status: publicProcedure.query(({ ctx }): Promise<OverleafTokenStatus> => tokenStatus(ctx.db)),
+  status: publicProcedure
+    .input(z.object({ checkGit: z.boolean() }).optional())
+    .query(
+      ({ ctx, input }): Promise<OverleafTokenStatus> =>
+        tokenStatus(ctx.db, input?.checkGit === true),
+    ),
 
   /** Save (or replace) the Overleaf Git token, encrypted with the OS keychain. */
   set: publicProcedure
     .input(z.object({ token: tokenInput }))
     .mutation(({ ctx, input }): OverleafTokenStatus => {
       saveToken(ctx, input.token)
+      discardConnectionCredential(ctx.db)
       return { configured: true, source: "saved" }
     }),
 
-  /** Delete the saved Overleaf token and return the status after it (Git may still have one). */
-  clear: publicProcedure.mutation(({ ctx }): Promise<OverleafTokenStatus> => {
+  /** Delete the saved Overleaf token without looking up Git credentials. */
+  clear: publicProcedure.mutation(({ ctx }): OverleafTokenStatus => {
     ctx.db.delete(serviceCredentials).where(eq(serviceCredentials.service, OVERLEAF_SERVICE)).run()
-    return tokenStatus(ctx.db)
+    discardConnectionCredential(ctx.db)
+    return savedTokenStatus(ctx.db)
   }),
 })
 

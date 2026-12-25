@@ -8,7 +8,6 @@ import {
   CircleHelp,
   FileText,
   History,
-  MessageSquare,
   NotebookPen,
   PanelLeft,
   PanelLeftOpen,
@@ -18,7 +17,16 @@ import {
   TerminalSquare,
   X,
 } from "lucide-react"
-import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 import type { PastSession, StartSessionResult } from "../../../../../../shared/clientApi"
 import { AgentSessionView } from "../../../../../Chat/AgentSessionView"
 import { ContinueWithDialog } from "../../../../../Chat/ContinueWithDialog"
@@ -51,6 +59,9 @@ import { overlayIsOpen } from "../../../../../shortcuts/keyGuards"
 import { eventMatchesShortcut } from "../../../../../shortcuts/shortcuts"
 import { Terminal } from "../../../../../Terminal"
 import type { PiLabTrpcClient } from "../../../../../trpc/client"
+import { startOnce } from "../../../../../trpc/launch"
+import { useServerCapability } from "../../../../../trpc/serverCapabilities"
+import { FileNameDialog } from "../FileNameDialog"
 import { KindBadge } from "../KindBadge"
 import { FilesPanel } from "../RightSidebar/components/FilesPanel"
 import { type DockItem, fileItemId, SplitDock, type SplitDockHandle } from "../SplitDock/SplitDock"
@@ -61,6 +72,7 @@ import { NotebookSurface } from "./NotebookSurface"
 import { useNewSessionShortcut, useOpenNewSession } from "./newSessionShortcut"
 import { pdfBesideSource } from "./pdfBesideSource"
 import { OldVersionMark, RestoreBadge, ResumeFailed } from "./RestoreOutcome"
+import { type SessionTabActions, useTabMenu } from "./TabMenu"
 import type { CentralPanelController, SessionPane } from "./useCentralPanel"
 
 /** A new Run tab per run, so each run is placed below the split of the file that ran. */
@@ -207,6 +219,57 @@ export function CentralPanel({
       { agentId, warning: result.warning, shellKeyWarning: result.shellKeyWarning },
     )
 
+  const forkSupported = useServerCapability("chat-fork")
+  const [sessionChats, setSessionChats] = useState<Record<string, PastSession>>({})
+  const [forkError, setForkError] = useState<string | null>(null)
+  const [forkPending, setForkPending] = useState(false)
+  const forkInFlight = useRef(false)
+  const onSessionChat = useCallback((sessionId: string, chat: PastSession | null) => {
+    setSessionChats((previous) => {
+      const old = previous[sessionId]
+      if (chat && old?.chatId === chat.chatId && old.title === chat.title) return previous
+      if (!chat && !old) return previous
+      const next = { ...previous }
+      if (chat) next[sessionId] = chat
+      else delete next[sessionId]
+      return next
+    })
+  }, [])
+  useEffect(() => {
+    setSessionChats((previous) => {
+      const ids = new Set(sessions.map((session) => session.sessionId))
+      const entries = Object.entries(previous).filter(([id]) => ids.has(id))
+      return entries.length === Object.keys(previous).length
+        ? previous
+        : Object.fromEntries(entries)
+    })
+  }, [sessions])
+  const sessionLabel = (pane: SessionPane): string =>
+    pane.sessionName ?? sessionChats[pane.sessionId]?.title ?? pane.label
+  const forkSession = (pane: SessionPane, chat: PastSession): void => {
+    if (forkInFlight.current) return
+    forkInFlight.current = true
+    setForkPending(true)
+    setForkError(null)
+    void startOnce((launchId) =>
+      client.chat.forkSession.mutate({ chatId: chat.chatId, sessionId: pane.sessionId, launchId }),
+    )
+      .then((result) => attach(chat, result))
+      .catch((error: unknown) =>
+        setForkError(error instanceof Error ? error.message : String(error)),
+      )
+      .finally(() => {
+        forkInFlight.current = false
+        setForkPending(false)
+      })
+  }
+
+  const forkAction = (pane: SessionPane): (() => void) | undefined => {
+    const chat = sessionChats[pane.sessionId]
+    if (!forkSupported || forkPending || !chat || pane.restore?.outcome === "failed") return
+    return () => forkSession(pane, chat)
+  }
+
   const [quickOpen, setQuickOpen] = useState(false)
   const [addMenuOpen, setAddMenuOpen] = useState(false)
   const addMenuRef = useRef<HTMLDivElement | null>(null)
@@ -232,6 +295,7 @@ export function CentralPanel({
   const runFocusedNow = runFocused && belowEditorRun !== null
 
   // Tab × closes a file tab, asking first when it has unsaved changes.
+  const [renameSource, setRenameSource] = useState<string | null>(null)
   const closeFilePrompt = useCloseFilePrompt({ controller, onSaveUntitled })
   const closeSessionPrompt = useCloseSessionPrompt()
   // Closing a notebook tab stops its server and loses edits not saved in the page.
@@ -242,6 +306,14 @@ export function CentralPanel({
       kind: "notebook",
       label: basename(notebook.relPath),
       close: () => controller.closeNotebook(id),
+    })
+  }
+
+  const requestCloseSession = (session: SessionPane): void => {
+    closeSessionPrompt.requestClose({
+      kind: session.kind,
+      label: sessionLabel(session),
+      close: () => controller.closeSession(session.id),
     })
   }
 
@@ -276,11 +348,7 @@ export function CentralPanel({
     const session =
       active?.type === "session" ? sessions.find((pane) => pane.id === active.id) : undefined
     if (!session) return false
-    closeSessionPrompt.requestClose({
-      kind: session.kind,
-      label: session.label,
-      close: () => controller.closeSession(session.id),
-    })
+    requestCloseSession(session)
     return true
   }
   // A hidden panel leaves Cmd+W to the view that is shown.
@@ -418,7 +486,7 @@ export function CentralPanel({
         tab: ({ visible, activate }) => (
           <CentralTab
             kind={session.kind}
-            label={session.label}
+            label={sessionLabel(session)}
             badge={
               (session.kind === "agent" && (session.wsKind || session.restore)) ||
               oldMark(session.sessionId) ? (
@@ -436,6 +504,11 @@ export function CentralPanel({
             active={visible}
             onSelect={activate}
             onClose={() => controller.closeSession(session.id)}
+            sessionActions={{
+              rename: (name) => controller.renameSession(session.id, name),
+              close: () => requestCloseSession(session),
+              fork: forkAction(session),
+            }}
           />
         ),
         content: ({ visible }) => (
@@ -452,7 +525,9 @@ export function CentralPanel({
                 client={client}
                 sessionId={session.sessionId}
                 visible={visible}
+                takesPaneSize
                 onContinueWith={continueWith}
+                onChat={onSessionChat}
                 onOpen={controller.openSavedChat}
                 onSwitchMode={
                   session.launch?.type === "agent" &&
@@ -469,6 +544,7 @@ export function CentralPanel({
                 inputKind={session.kind}
                 sessionId={session.sessionId}
                 visible={visible}
+                takesPaneSize={visible}
               />
             )}
           </div>
@@ -485,6 +561,7 @@ export function CentralPanel({
             active={visible}
             onSelect={activate}
             onClose={() => requestCloseNotebook(notebook.id)}
+            onPin={onPinFile ? () => onPinFile(notebook.relPath) : undefined}
           />
         ),
         content: () => <NotebookSurface pane={notebook} workspaceId={workspaceId} />,
@@ -535,11 +612,17 @@ export function CentralPanel({
           <CentralTab
             kind="file"
             label={basename(tab.relPath)}
+            onRename={
+              visible && !editor.buffers.find((buffer) => buffer.relPath === tab.relPath)?.untitled
+                ? () => setRenameSource(tab.relPath)
+                : undefined
+            }
             dirty={tab.dirty}
             notSaved={tab.notSaved}
             active={visible}
             onSelect={activate}
             onClose={() => closeFilePrompt.requestClose(tab.relPath)}
+            onPin={onPinFile ? () => onPinFile(tab.relPath) : undefined}
           />
         ),
         content: ({ visible }) =>
@@ -618,6 +701,7 @@ export function CentralPanel({
                   inputKind="terminal"
                   sessionId={belowEditorRun.sessionId}
                   visible={visible}
+                  takesPaneSize={visible}
                 />
               </div>
             ),
@@ -723,7 +807,11 @@ export function CentralPanel({
       onPinFile={onPinFile}
       onSetMainFile={onSetMainFile}
       onOpenInAnalysis={onOpenInAnalysis}
-      editorTabs={{ tabs: editor.tabs, closeFile: controller.closeFile }}
+      editorTabs={{
+        tabs: editor.tabs,
+        closeFile: controller.closeFile,
+        openInCentre: controller.openInCentre,
+      }}
     />
   )
 
@@ -985,12 +1073,13 @@ export function CentralPanel({
         </div>
       </div>
 
-      {controller.launchError ? (
+      {forkError || controller.launchError ? (
         <p
+          role="alert"
           data-testid="central-error"
           className="shrink-0 cursor-text select-text border-border border-b bg-destructive/10 px-4 py-2 text-destructive text-xs"
         >
-          {controller.launchError}
+          {forkError ?? controller.launchError}
         </p>
       ) : null}
 
@@ -1140,6 +1229,27 @@ export function CentralPanel({
           }}
         />
       )}
+      {controller.newFileRequested || renameSource ? (
+        <FileNameDialog
+          workspaceId={workspaceId}
+          source={renameSource}
+          editorTabs={{ tabs: editor.tabs, closeFile: controller.closeFile }}
+          onCancel={() => {
+            setRenameSource(null)
+            controller.closeNewFile()
+          }}
+          onComplete={(path) => {
+            if (renameSource) {
+              controller.closeFile(renameSource)
+              controller.onFileRenamed?.(renameSource, path)
+            }
+            const open = controller.openInCentre ?? controller.openFile
+            open(path)
+            controller.closeNewFile()
+            setRenameSource(null)
+          }}
+        />
+      ) : null}
       {controller.agentChooserOpen ? (
         <NewAgentDialog
           projectId={controller.projectId}
@@ -1242,44 +1352,30 @@ function NewAgentDialog({
       }}
     >
       <div className="max-h-full overflow-y-auto w-full max-w-md rounded-lg border border-border bg-background shadow-xl">
-        <div className="flex items-start justify-between border-border border-b p-4">
+        <div className="flex items-start justify-between border-border border-b px-4 py-2">
           <div>
             <h2 id="new-agent-title" className="font-semibold text-sm">
               {t("New session")}
             </h2>
-            <p className="mt-1 text-muted-foreground text-xs">
-              {gitAvailable
-                ? t("Start a CLI coding agent in the project’s main checkout or its own worktree.")
-                : t(
-                    "Start one CLI coding agent in this folder. Initialize Git to use worktrees or concurrent agents.",
-                  )}
-            </p>
+            {!gitAvailable && (
+              <p className="mt-1 text-muted-foreground text-xs">
+                {t(
+                  "Start one CLI coding agent in this folder. Initialize Git to use worktrees or concurrent agents.",
+                )}
+              </p>
+            )}
           </div>
           <button type="button" aria-label={t("Close new session")} onClick={onClose}>
             <X className="size-4" aria-hidden />
           </button>
         </div>
-        <div className="grid grid-cols-2 gap-2 border-border border-b p-3">
-          <button type="button" className="rounded border border-primary bg-primary/10 p-2 text-xs">
-            <Bot className="mx-auto mb-1 size-4" aria-hidden />
-            {t("Agent CLI")}
-          </button>
-          <button
-            type="button"
-            disabled
-            className="rounded border border-border p-2 text-muted-foreground text-xs opacity-50"
-          >
-            <MessageSquare className="mx-auto mb-1 size-4" aria-hidden />
-            {t("Chat")}
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-2 p-4">
+        <div className="grid grid-cols-2 gap-2 px-4 py-2">
           {agents.map((agent) => (
             <label
               key={agent.id}
               data-available={agent.available}
               className={cn(
-                "flex rounded-lg border p-3",
+                "flex min-w-0 items-center rounded-md border px-2 py-1.5 focus-within:ring-1",
                 selected === agent.id
                   ? "cursor-pointer border-primary bg-primary/5"
                   : "cursor-pointer border-border hover:bg-accent/40",
@@ -1296,7 +1392,9 @@ function NewAgentDialog({
               />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-3 text-sm">
-                  {agent.label}
+                  <span className="truncate" title={agent.label}>
+                    {agent.label}
+                  </span>
                   {!away &&
                     (agent.available ? (
                       <CheckCircle2
@@ -1310,16 +1408,6 @@ function NewAgentDialog({
                       />
                     ))}
                 </span>
-                {!away && (
-                  <span
-                    className={cn(
-                      "mt-1 block text-xs",
-                      agent.available ? "text-emerald-600" : "text-muted-foreground",
-                    )}
-                  >
-                    {agent.available ? t("Detected") : t("Not detected")}
-                  </span>
-                )}
               </span>
             </label>
           ))}
@@ -1525,6 +1613,7 @@ function isMarkdownPath(relPath: string): boolean {
 }
 
 export interface CentralTabProps {
+  onRename?: () => void
   kind: SessionPane["kind"] | "file" | "notebook" | "history"
   label: string
   active: boolean
@@ -1535,10 +1624,13 @@ export interface CentralTabProps {
   badge?: ReactNode
   onSelect: () => void
   onClose: () => void
+  sessionActions?: SessionTabActions
+  onPin?: () => void
 }
 
 /** One central-panel tab: kind icon, label, a dirty dot for files, close button. */
 export function CentralTab({
+  onRename,
   kind,
   label,
   active,
@@ -1547,8 +1639,11 @@ export function CentralTab({
   badge,
   onSelect,
   onClose,
+  sessionActions,
+  onPin,
 }: CentralTabProps) {
   const t = useTranslate()
+  const menu = useTabMenu(label, sessionActions, onPin)
   const Icon =
     kind === "agent"
       ? Bot
@@ -1570,8 +1665,10 @@ export function CentralTab({
             ? t("Past sessions")
             : t("Switch to this open file in the built-in editor.")
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: The tab button also opens this menu by keyboard.
     <div
       data-testid="central-tab"
+      onContextMenu={menu.open}
       data-tab-kind={kind}
       data-active={active}
       data-dirty={dirty ?? false}
@@ -1585,15 +1682,32 @@ export function CentralTab({
       <button
         type="button"
         data-testid="central-tab-select"
+        ref={menu.triggerRef}
+        aria-haspopup={sessionActions || onPin ? "menu" : undefined}
+        onKeyDown={menu.onTriggerKeyDown}
         aria-label={label}
         data-feature-label={label}
         data-feature-help={description}
-        onClick={onSelect}
+        onClick={(event) => {
+          if (
+            onRename &&
+            event.target instanceof HTMLElement &&
+            event.target.hasAttribute("data-file-label")
+          )
+            onRename()
+          else onSelect()
+        }}
         className="flex items-center gap-1.5 py-1"
         title={label}
       >
         <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden />
-        <span className="max-w-40 truncate">{label}</span>
+        <span
+          data-file-label=""
+          title={onRename ? t("Rename file") : undefined}
+          className="max-w-40 truncate"
+        >
+          {label}
+        </span>
         {dirty ? (
           <span
             data-testid="central-tab-dirty"
@@ -1627,6 +1741,7 @@ export function CentralTab({
       >
         <X className="size-3" aria-hidden />
       </button>
+      {menu.popup}
     </div>
   )
 }
