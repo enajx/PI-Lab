@@ -35,6 +35,7 @@ import {
 import { remoteUrl } from "../../git/remote"
 import { hasPendingAgentLaunch } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
+import { requireWorkspace } from "../files/files"
 import { discoverTaskFile, isCanonicalTaskFile } from "../science/tasks/store"
 import {
   resolveInsideTemplate,
@@ -44,6 +45,7 @@ import {
 import { stopTerminalSession } from "../terminal/terminal"
 import { publicProcedure, router } from "../trpc"
 import { hasRunningProjectWorkflow } from "../workflows/workflows"
+import { workspaceWorkingDir } from "../workspaces/workspaces"
 import { recentArtefactTiles } from "./artefactThumbnail"
 import { planningProcedures } from "./planning"
 import { readStoredThumbnail, validateThumbnail } from "./thumbnailImage"
@@ -233,6 +235,44 @@ const setDocumentPathInput = z.object({
   kind: z.enum(["tasks", "main"]),
   relPath: z.string().min(1).nullable(),
 })
+
+const mainDocumentInput = z.object({ workspaceId: z.string().min(1) })
+const mainDocumentNames = ["RESEARCH.md", "PROJECT.md", "README.md"] as const
+
+/** Look for a project document in the workspace that will render it. */
+async function discoverMainDocument(dir: string, selected: string | null): Promise<string | null> {
+  const names = (await readdir(dir)).sort()
+  const candidates = [
+    ...(selected ? [selected] : []),
+    ...mainDocumentNames.flatMap((filename) =>
+      names.filter((name) => name.toLowerCase() === filename.toLowerCase()),
+    ),
+  ]
+  for (const candidate of new Set(candidates)) {
+    try {
+      return await selectedMarkdownPath(dir, candidate)
+    } catch (error) {
+      if (
+        error instanceof TRPCError &&
+        (error.code === "NOT_FOUND" || error.code === "FORBIDDEN")
+      ) {
+        continue
+      }
+      throw error
+    }
+  }
+  return null
+}
+
+/** Load the workspace directory and the project's optional document override. */
+function mainDocumentLocation(ctx: AppContext, workspaceId: string) {
+  const workspace = requireWorkspace(ctx.db, workspaceId)
+  const dir = workspaceWorkingDir(ctx.db, workspace)
+  const project = ctx.db.select().from(projects).where(eq(projects.id, workspace.projectId)).get()
+  if (!project)
+    throw new TRPCError({ code: "NOT_FOUND", message: `No project ${workspace.projectId}` })
+  return { dir, selected: project.mainRelPath }
+}
 
 /** Validate a selected Markdown file and retain a relative, portable path. */
 async function selectedMarkdownPath(repoPath: string, relPath: string): Promise<string> {
@@ -1115,6 +1155,39 @@ export const projectsRouter = router({
     if (!row) throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.id}` })
     return row
   }),
+
+  getMainDocument: publicProcedure.input(mainDocumentInput).query(({ ctx, input }) => {
+    const { dir, selected } = mainDocumentLocation(ctx, input.workspaceId)
+    return discoverMainDocument(dir, selected)
+  }),
+
+  /** Create a starter document from Settings → Project template when available. */
+  createMainDocument: publicProcedure
+    .input(mainDocumentInput.extend({ filename: z.enum(["RESEARCH.md", "PROJECT.md"]) }))
+    .mutation(async ({ ctx, input }) => {
+      const { dir, selected } = mainDocumentLocation(ctx, input.workspaceId)
+      await seedWritableTemplate()
+      const source = resolveInsideTemplate(resolveWritableTemplateDir(), input.filename)
+      const sourceExists = (await statOrNull(source))?.isFile()
+      const target = join(dir, input.filename)
+      if (await discoverMainDocument(dir, selected)) {
+        throw new TRPCError({ code: "CONFLICT", message: "A main Markdown file already exists." })
+      }
+      try {
+        if (sourceExists) {
+          await copyFile(source, target, constants.COPYFILE_EXCL)
+        } else {
+          const file = await open(target, "wx")
+          await file.close()
+        }
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "EEXIST") {
+          throw new TRPCError({ code: "CONFLICT", message: `${input.filename} already exists.` })
+        }
+        throw error
+      }
+      return input.filename
+    }),
 
   /** Remember a project's chosen task source or main Markdown file. */
   setDocumentPath: publicProcedure

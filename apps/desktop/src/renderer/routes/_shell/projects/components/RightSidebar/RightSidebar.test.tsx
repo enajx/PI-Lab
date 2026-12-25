@@ -1,7 +1,9 @@
 import { QueryClient } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { createTRPCOptionsProxy } from "@trpc/tanstack-react-query"
 import { useEffect, useState } from "react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
+import type { AppRouter } from "../../../../../../main/trpc/appRouter"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fakeTrpcClient"
 import {
@@ -54,12 +56,18 @@ function renderSidebar(
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const client = createFakeTrpcClient({
     "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
+    "projects.getMainDocument": () => "RESEARCH.md",
     "files.read": () => ({ status: "text", exists: true, content: "# Research\n" }),
     "files.tree": () => [{ name: "main.py", relPath: "main.py", kind: "file" as const }],
     "workspaces.changes": () => [],
     "science.skills.list": () => ({ skills: [], roots: [] }),
     ...overrides,
   })
+  const trpc = createTRPCOptionsProxy<AppRouter>({ client, queryClient })
+  queryClient.setQueryData(
+    trpc.projects.getMainDocument.queryKey({ workspaceId: "ws-1" }),
+    "RESEARCH.md",
+  )
   const view = render(
     <AppProviders client={client} queryClient={queryClient}>
       <RightSidebar
@@ -113,6 +121,7 @@ function renderCollapsible() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const client = createFakeTrpcClient({
     "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
+    "projects.getMainDocument": () => "RESEARCH.md",
     "files.read": () => ({ status: "text", exists: true, content: "# Research\n" }),
     "files.tree": () => [{ name: "main.py", relPath: "main.py", kind: "file" as const }],
     "workspaces.changes": () => [],
@@ -511,6 +520,7 @@ describe("RightSidebar", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const client = createFakeTrpcClient({
       "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
+      "projects.getMainDocument": () => "RESEARCH.md",
       "files.read": () => ({ status: "text", exists: true, content: "# Research\n" }),
       "files.tree": () => [],
     })
@@ -541,6 +551,7 @@ describe("RightSidebar", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const client = createFakeTrpcClient({
       "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
+      "projects.getMainDocument": () => "RESEARCH.md",
       "files.read": () => ({ status: "text", exists: true, content: "# Research\n" }),
       "files.tree": () => [],
     })
@@ -667,6 +678,7 @@ function renderPinned(projectId: string, overrides: FakeHandlers = {}, withTabVi
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const client = createFakeTrpcClient({
     "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
+    "projects.getMainDocument": () => "RESEARCH.md",
     "files.read": () => ({ status: "text", exists: true, content: "# Pinned notes\n" }),
     "files.tree": () => [{ name: "notes.md", relPath: "notes.md", kind: "file" as const }],
     "files.search": () => ({
@@ -802,6 +814,7 @@ describe("RightSidebar pinned Markdown panels", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const client = createFakeTrpcClient({
       "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
+      "projects.getMainDocument": () => "RESEARCH.md",
       "files.read": () => ({ status: "text", exists: true, content: "# Pinned notes\n" }),
       "files.tree": () => [],
       "files.search": () => ({ hits: [], partial: false, skipped: [] }),
