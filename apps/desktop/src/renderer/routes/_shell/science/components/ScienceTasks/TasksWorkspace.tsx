@@ -44,6 +44,7 @@ import { AgentStart } from "../../../../../components/AgentStart"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
+import { useLinkTaskAgent } from "../../../../../preferences/preferences"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
 import { IssuePill, type IssueSyncInfo, LinkIssueButton } from "./IssueSection"
 import { SpecCheckMark, type TaskCheck } from "./SpecCheck"
@@ -238,7 +239,7 @@ interface TasksWorkspaceProps {
   taskSessions: TaskSessionInfo[]
   /** The pull requests of those sessions' branches. */
   pullRequests: TaskPullRequest[]
-  /** A card's Agent button: start an agent on the task and show its session in Tasks. */
+  /** Start an agent on the task and open its session in Project view. */
   onAgent: (
     task: TaskRecord,
     agentId: string,
@@ -247,7 +248,7 @@ interface TasksWorkspaceProps {
   ) => Promise<void>
   /** A card's Agent button in Autonomous mode: check the spec, then start in the background. */
   onAutonomous: (task: TaskRecord, agentId: string, choice: LaunchChoice) => Promise<void>
-  /** Show a task's running agent session in Tasks. */
+  /** Open a task's running agent session in Project view. */
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
   /** Open the review of the agent's work on a task waiting for review. */
   onReview: (task: TaskRecord) => void
@@ -356,7 +357,7 @@ interface CardAgentState {
   onReview: (task: TaskRecord) => void
   runningAgents: RunningAgent[]
   autoLinks: ReadonlyMap<string, string>
-  onLinkAgent: (task: TaskRecord, sessionId: string) => Promise<void>
+  onLinkAgent: ((task: TaskRecord, sessionId: string) => Promise<void>) | null
 }
 
 const CardAgentContext = createContext<CardAgentState | null>(null)
@@ -509,6 +510,7 @@ export function TasksWorkspace({
   autoLinks,
   onLinkAgent,
 }: TasksWorkspaceProps) {
+  const [linkTaskAgent] = useLinkTaskAgent()
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
   const [view, setView] = useState<ViewMode>("board")
@@ -647,7 +649,7 @@ export function TasksWorkspace({
                   onReview,
                   runningAgents,
                   autoLinks,
-                  onLinkAgent,
+                  onLinkAgent: linkTaskAgent ? onLinkAgent : null,
                 }}
               >
                 <section
@@ -2491,7 +2493,7 @@ function AgentAvatar({ task, className }: { task: TaskRecord; className: string 
     </span>
   )
   const session = running?.session
-  if (!running || !session) return avatar
+  if (!running || !session?.workspaceId) return avatar
   return (
     <button
       type="button"
@@ -2499,7 +2501,7 @@ function AgentAvatar({ task, className }: { task: TaskRecord; className: string 
       data-state={running.state}
       aria-label={t("Show agent session")}
       title={`${name}: ${running.state === "working" ? t("Agent working") : t("Agent waiting")}`}
-      data-feature-help={t("Show the agent session started for this task, here in Tasks")}
+      data-feature-help={t("Open the agent session in Project view")}
       onClick={(event) => {
         event.stopPropagation()
         state.onShowSession(task, session)
@@ -2521,6 +2523,7 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
   const state = useContext(CardAgentContext)
   if (!state) throw new Error("CardAgentControls needs the card agent state")
   const { fields } = useDisplay()
+  const linkAgent = state.onLinkAgent
   const running = state.runningAgents.filter((agent) => agent.projectId === task.projectId)
   return (
     // An open pop-up (issue or agent link) keeps the controls shown when the pointer leaves the card.
@@ -2531,11 +2534,11 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
           className="grid size-6 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
         />
       ) : null}
-      {running.length > 0 ? (
+      {linkAgent && running.length > 0 ? (
         <LinkAgentMenu
           agents={running}
           names={state.agents}
-          onLink={(sessionId) => state.onLinkAgent(task, sessionId)}
+          onLink={(sessionId) => linkAgent(task, sessionId)}
         />
       ) : null}
       <AgentMenu
@@ -2543,9 +2546,7 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
         label={t("Agent")}
         selectLabel={t("Agent to start")}
         icon={<Bot className="size-3.5" />}
-        help={t(
-          "Start an agent on this task and follow its session here in Tasks, with this task in the right panel. The task is marked WIP.",
-        )}
+        help={t("Start an agent on this task in Project view. The task is marked WIP.")}
         trigger="icon"
         agents={state.agents}
         defaultAgentId={state.defaultAgentId}

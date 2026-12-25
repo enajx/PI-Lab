@@ -71,6 +71,7 @@ import {
   useExperimentRunsSource,
   useFetchExperimentsInstructions,
   useLabMemory,
+  useLinkTaskAgent,
   useLocalEcho,
   useNewSessionKind,
   useProjectTabDefaults,
@@ -2205,6 +2206,7 @@ export function ExperimentalSection() {
   const [wrapper, setWrapper] = useTerminalChat()
   const [switchChat, setSwitchChat] = useSwitchChat()
   const [experimentalV2, setExperimentalV2] = useExperimentalV2()
+  const [linkTaskAgent, setLinkTaskAgent] = useLinkTaskAgent()
   const [planProjectEnabled, setPlanProjectEnabled] = useExperimentalPlanProject()
   return (
     <SettingsSection
@@ -2232,6 +2234,13 @@ export function ExperimentalSection() {
         description="Enable upcoming v2 surfaces (integrations, teams) as they become available."
         checked={experimentalV2}
         onChange={setExperimentalV2}
+      />
+      <ToggleField
+        testId="settings-link-task-agent"
+        label="Link to running agent"
+        description="Allow linking a task to an agent already running in its project."
+        checked={linkTaskAgent}
+        onChange={setLinkTaskAgent}
       />
       <ToggleField
         testId="settings-experimental-plan-project"

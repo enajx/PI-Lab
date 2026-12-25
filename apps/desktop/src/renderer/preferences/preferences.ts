@@ -773,6 +773,10 @@ export const readEmojiTagPalette = (): string[] =>
 export const useEmojiTagPalette = (): [string[], (next: string[]) => void] =>
   useOrderPref(EMOJI_TAG_PALETTE_KEY, DEFAULT_EMOJI_TAG_PALETTE)
 
+/** Whether task cards can link manually to a running agent. */
+export const useLinkTaskAgent = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.experimental.linkTaskAgent", false)
+
 /** Both previews are independent of direct Terminal and Chat launches. */
 export const useTerminalChat = (): [boolean, (next: boolean) => void] =>
   useBooleanPref("pi-lab.terminalChat", false)

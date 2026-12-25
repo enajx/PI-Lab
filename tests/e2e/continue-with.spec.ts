@@ -286,7 +286,7 @@ for (const agent of ["Gemini", "OpenCode"]) {
   })
 }
 
-test("A usage limit inside Tasks also offers the dialog and opens the new session in the project", async ({
+test("An agent started from Tasks can continue with another agent in Project view", async ({
   profile,
 }) => {
   await writeFile(
@@ -303,7 +303,7 @@ test("A usage limit inside Tasks also offers the dialog and opens the new sessio
   await page.getByLabel("Agent to start").selectOption({ label: "Claude Code" })
   await page.getByLabel("Main checkout").check()
   await page.getByRole("button", { name: "Start", exact: true }).click()
-  const card = page.getByTestId("tasks-agent-session")
+  const card = page.locator('[data-testid="central-session"]:visible')
   await expect(card.getByTestId("terminal")).toContainText("Claude Code stand-in")
   const id = await card.getByTestId("terminal").getAttribute("data-session-id")
   if (!id) throw Error("Missing session")
