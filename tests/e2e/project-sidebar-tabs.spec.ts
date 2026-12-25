@@ -43,6 +43,7 @@ async function launch(project: string): Promise<Page> {
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: project,
