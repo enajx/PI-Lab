@@ -127,3 +127,20 @@ test("plain folders work and Git features unlock after Initialize Git", async ()
     window.getByTestId("new-agent-dialog").getByLabel("Worktree", { exact: true }),
   ).toBeEnabled()
 })
+
+test("the Initialize Git notice uses the theme accent", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.getByTestId("project-item").click()
+  const notice = window.getByTestId("non-git-project-notice")
+  await expect(notice).toBeVisible()
+  const colors = await notice.evaluate((element) => {
+    const probe = document.createElement("span")
+    probe.style.backgroundColor = "color-mix(in oklab, var(--accent-brand) 8%, transparent)"
+    element.append(probe)
+    const expected = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return { actual: getComputedStyle(element).backgroundColor, expected }
+  })
+  expect(colors.actual).toBe(colors.expected)
+})

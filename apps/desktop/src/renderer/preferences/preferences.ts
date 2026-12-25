@@ -261,10 +261,10 @@ export const useDigitalRainSpeed = (): [DigitalRainSpeed, (next: DigitalRainSpee
   return [speed, setStored]
 }
 
-// --- Window status bar (hidden by default) -------------------------------------
+// --- Window status bar (shown by default) -------------------------------------
 const SHOW_STATUS_BAR_KEY = "pi-lab.window.showStatusBar"
 export const useShowStatusBar = (): [boolean, (next: boolean) => void] =>
-  useBooleanPref(SHOW_STATUS_BAR_KEY, false)
+  useBooleanPref(SHOW_STATUS_BAR_KEY, true)
 
 // --- Project view: show the "Code changes" panel (hidden by default) ----------
 const SHOW_CODE_CHANGES_KEY = "pi-lab.projectView.showCodeChanges"
@@ -605,11 +605,12 @@ const DEFAULT_RIGHT_SIDEBAR_TAB_ORDER: string[] = [
 ]
 export const PROJECT_PANEL_LABELS: Record<string, string> = {
   summary: "Summary",
+  threads: "Threads",
   files: "Files",
   todos: "TODOs",
   artefacts: "Artefacts",
   research: "Research",
-  diary: "Diary",
+  diary: "Research journal",
 }
 const DEFAULT_PROJECT_TABS = ["summary", "files", "todos", "artefacts"]
 /** Tabs visible on project open, independent of each project's pinned files. */

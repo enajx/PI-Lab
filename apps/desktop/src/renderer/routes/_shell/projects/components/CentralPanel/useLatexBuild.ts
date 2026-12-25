@@ -111,15 +111,13 @@ export function useLatexBuild(
         : state === "failed"
           ? "LaTeX build failed"
           : "LaTeX build complete"
-    publishLatexBuild(scope.workspaceId, { state, message })
+    const log = [scope.streamError, state === "building" && liveLog !== "" ? liveLog : finishedLog]
+      .filter((part) => part !== null)
+      .join("\n")
+    publishLatexBuild(scope.workspaceId, { state, message, log })
     setSnapshot({
       scope,
-      status: {
-        message,
-        log: [scope.streamError, state === "building" && liveLog !== "" ? liveLog : finishedLog]
-          .filter((part) => part !== null)
-          .join("\n"),
-      },
+      status: { message, log },
       pdfBuildState: { state, failedOutputs: { ...scope.failedOutputs } },
     })
   }, [scope])

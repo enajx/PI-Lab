@@ -64,13 +64,13 @@ test("Analysis right panel shows Sessions, Files and Diary, and the pin menu sho
   // Analysis opens with the right panel collapsed.
   await window.getByTestId("science-sessions-expand").click()
   const tabs = panel.getByRole("tab")
-  await expect(tabs).toHaveText(["Sessions", "Files", "Diary"], { timeout: 30_000 })
+  await expect(tabs).toHaveText(["Sessions", "Files", "Research journal"], { timeout: 30_000 })
 
   await panel.getByTestId("right-sidebar-pin").click()
   const menu = panel.getByTestId("pin-menu")
   await expect(menu).toBeVisible()
   const rows = menu.getByRole("menuitemcheckbox")
-  await expect(rows).toHaveText(["Sessions", "Files", "Research", "TODOs", "Diary"])
+  await expect(rows).toHaveText(["Sessions", "Files", "Research", "TODOs", "Research journal"])
   for (const [id, checked] of [
     ["sessions", "true"],
     ["files", "true"],
@@ -91,7 +91,7 @@ test("Analysis right panel shows Sessions, Files and Diary, and the pin menu sho
 
   await menu.getByTestId("pin-menu-tab-research").click()
   await expect(menu.getByTestId("pin-menu-tab-research")).toHaveAttribute("aria-checked", "true")
-  await expect(tabs).toHaveText(["Sessions", "Files", "Research", "Diary"])
+  await expect(tabs).toHaveText(["Sessions", "Files", "Research", "Research journal"])
   await window.keyboard.press("Escape")
   await expect(menu).toHaveCount(0)
 
@@ -99,7 +99,7 @@ test("Analysis right panel shows Sessions, Files and Diary, and the pin menu sho
   await window.reload()
   await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("science-sessions-expand").click()
-  await expect(tabs).toHaveText(["Sessions", "Files", "Research", "Diary"], { timeout: 30_000 })
+  await expect(tabs).toHaveText(["Sessions", "Files", "Research", "Research journal"], { timeout: 30_000 })
 
   // The file search pins a Markdown file as a shown tab.
   await panel.getByTestId("right-sidebar-pin").click()
@@ -111,7 +111,7 @@ test("Analysis right panel shows Sessions, Files and Diary, and the pin menu sho
   )
   await window.keyboard.press("Enter")
   await expect(menu).toHaveCount(0)
-  await expect(tabs).toHaveText(["Sessions", "Files", "Research", "Diary", "plan.md"])
+  await expect(tabs).toHaveText(["Sessions", "Files", "Research", "Research journal", "plan.md"])
   await panel.getByTestId("panel-tab-pinned:notes/plan.md").click()
   await expect(panel.getByTestId("panel-pinned:notes/plan.md")).toContainText("Pinned plan notes")
 })

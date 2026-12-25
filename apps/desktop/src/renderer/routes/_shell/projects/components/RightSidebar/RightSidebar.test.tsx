@@ -209,7 +209,7 @@ describe("RightSidebar", () => {
     expect(screen.queryByTestId("panel-tab-skills")).toBeNull()
   })
 
-  test("Diary is the tab after TODOs and shows the project's research diary", async () => {
+  test("Research journal is the tab after TODOs and shows the project's journal", async () => {
     renderSidebar(vi.fn(), {
       "settings.get": () => ({}),
       "diary.open": () => ({
@@ -219,9 +219,10 @@ describe("RightSidebar", () => {
       }),
     })
     expect(tabOrder()).toEqual(["files", "research", "todos", "diary"])
-    expect(screen.getByTestId("panel-tab-diary").textContent).toBe("Diary")
+    expect(screen.getByTestId("panel-tab-diary").textContent).toBe("Research journal")
     fireEvent.click(screen.getByTestId("panel-tab-diary"))
     const panel = await screen.findByTestId("research-diary-panel")
+    expect(within(panel).getByText("Research journal")).toBeTruthy()
     expect(await within(panel).findByText("First entry.")).toBeTruthy()
   })
 

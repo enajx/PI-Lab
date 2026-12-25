@@ -420,27 +420,35 @@ export function GeneralSection() {
         checked={restoreProjectTabs}
         onChange={setRestoreProjectTabs}
       />
-      <div className="flex items-center justify-between gap-4 px-4 py-3">
-        <div>
-          <p className="text-sm">{t("First-launch setup")}</p>
-          <p className="text-muted-foreground text-xs">
-            {t("Recheck harnesses and local integrations or change initial preferences.")}
-          </p>
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          data-testid="settings-run-setup"
-          onClick={() => {
-            window.location.hash = "#/setup"
-          }}
-        >
-          {t("Run setup again")}
-        </Button>
-      </div>
+      <RunSetupAgainField />
       <AlphaTestingResets />
     </SettingsSection>
+  )
+}
+
+/** Reopen the setup wizard from General or Agents settings. */
+function RunSetupAgainField() {
+  const t = useTranslate()
+  return (
+    <div className="flex items-center justify-between gap-4 px-4 py-3">
+      <div>
+        <p className="text-sm">{t("First-launch setup")}</p>
+        <p className="text-muted-foreground text-xs">
+          {t("Recheck harnesses and local integrations or change initial preferences.")}
+        </p>
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        data-testid="settings-run-setup"
+        onClick={() => {
+          window.location.hash = "#/setup"
+        }}
+      >
+        {t("Run setup again")}
+      </Button>
+    </div>
   )
 }
 
@@ -862,8 +870,8 @@ export function EditorSection() {
       />
       <SelectField
         testId="settings-research-diary-format"
-        label="Research diary format"
-        description="File format of each project's research diary (md/research-diary). Switching to or from Quarto renames the diary file when its panel next opens."
+        label="Research journal format"
+        description="File format of each project's research journal (md/research-diary). Switching to or from Quarto renames the journal file when its panel next opens."
         value={editor.researchDiaryFormat}
         options={[
           { value: "md", label: ".md" },
@@ -1037,6 +1045,7 @@ export function AgentsSection() {
       title="Agents & worktrees"
       description="Defaults for launching external CLI agents."
     >
+      <RunSetupAgainField />
       <ChatSettings />
       <SelectField
         testId="settings-default-agent"

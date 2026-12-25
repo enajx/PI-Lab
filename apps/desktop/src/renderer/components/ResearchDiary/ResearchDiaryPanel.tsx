@@ -136,7 +136,7 @@ export function ResearchDiaryPanel({
           className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs"
           title={loaded?.relPath ?? undefined}
         >
-          <span className="truncate">{t("Research diary")}</span>
+          <span className="truncate">{t("Research journal")}</span>
           {dirty ? (
             <span
               data-testid="research-diary-dirty"

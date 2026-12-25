@@ -48,6 +48,21 @@ function renderSetupWith(handlers: FakeHandlers, autoDetect: boolean) {
 const OVERLEAF_URL = "https://git@git.overleaf.com/6ae5e243374fe1802d83e27a"
 
 describe("PaperSetup (mocked server)", () => {
+  test("checks Git credentials only after an Overleaf URL is entered", async () => {
+    const status = vi.fn(() => ({ configured: false, source: null }))
+    renderSetup({ "paper.token.status": status })
+    const input = await screen.findByTestId("paper-overleaf-url")
+    expect(status).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: "https://github.com/example/demo" } })
+    expect(status).not.toHaveBeenCalled()
+    fireEvent.change(input, {
+      target: { value: OVERLEAF_URL.replace("git.overleaf.com", "git.overleaf.com:443") },
+    })
+    await screen.findByTestId("paper-overleaf-token")
+    fireEvent.change(input, { target: { value: `${OVERLEAF_URL}2` } })
+    expect(status).toHaveBeenCalledExactlyOnceWith({ checkGit: true })
+  })
+
   test("asks for the Overleaf token when none is saved, and sends it with the clone (not saved first)", async () => {
     const setToken = vi.fn(() => undefined)
     const addOverleaf = vi.fn(() => undefined)
@@ -442,6 +457,9 @@ describe("PaperSetup (mocked server)", () => {
     expect(overleaf.textContent).not.toContain("Clone your Overleaf project")
     expect(folder.textContent).toContain("Open a paper folder.")
     expect(screen.getByTestId("paper-use-folder").textContent).toBe("Open folder…")
+    fireEvent.change(await screen.findByTestId("paper-overleaf-url"), {
+      target: { value: OVERLEAF_URL },
+    })
     await screen.findByTestId("paper-overleaf-token")
     expect(overleaf.textContent).not.toContain("keychain")
   })
@@ -464,6 +482,9 @@ describe("PaperSetup (mocked server)", () => {
     // The folder line and the token links wrap onto a second line when the card is narrow.
     expect((folder.parentElement as HTMLElement).className).toContain("flex-wrap")
     const card = screen.getByTestId("paper-setup-overleaf")
+    fireEvent.change(await screen.findByTestId("paper-overleaf-url"), {
+      target: { value: OVERLEAF_URL },
+    })
     const links = (await within(card).findByRole("link", { name: "Get a Git token" }))
       .parentElement as HTMLElement
     expect(links.className).toContain("flex-wrap")
@@ -475,6 +496,9 @@ describe("PaperSetup (mocked server)", () => {
       "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null }),
     })
     const card = await screen.findByTestId("paper-setup-overleaf")
+    fireEvent.change(await screen.findByTestId("paper-overleaf-url"), {
+      target: { value: OVERLEAF_URL },
+    })
     const token = await within(card).findByRole("link", { name: "Get a Git token" })
     const docs = within(card).getByRole("link", { name: "How Overleaf Git works" })
     expect(token.getAttribute("href")).toBe("https://www.overleaf.com/user/settings")
@@ -495,15 +519,15 @@ describe("PaperSetup (mocked server)", () => {
       "paper.addOverleaf": addOverleaf,
       "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null }),
     })
+    fireEvent.change(await screen.findByTestId("paper-overleaf-url"), {
+      target: { value: OVERLEAF_URL },
+    })
     expect((await screen.findByTestId("paper-overleaf-token-found")).textContent).toBe(
       "Overleaf Git detected",
     )
     expect(screen.queryByTestId("paper-overleaf-token")).toBeNull()
     const card = screen.getByTestId("paper-setup-overleaf")
     expect(within(card).queryByRole("link")).toBeNull()
-    fireEvent.change(await screen.findByTestId("paper-overleaf-url"), {
-      target: { value: OVERLEAF_URL },
-    })
     fireEvent.click(screen.getByTestId("paper-overleaf-add"))
     await waitFor(() =>
       expect(addOverleaf).toHaveBeenCalledWith({ projectId: "p1", url: OVERLEAF_URL, dir: null }),
