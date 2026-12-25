@@ -233,6 +233,8 @@ export interface AgentSettings {
     {
       model?: string
       effort?: string
+      /** Additional arguments for interactive terminal launches. */
+      terminalArgs?: string[]
       authMethod?: "subscription" | "api-key" | "shell-key" | "other-provider"
       /**
        * With "api-key" for OpenCode, or "other-provider" for Claude Code and Codex: the

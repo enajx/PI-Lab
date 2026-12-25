@@ -266,6 +266,14 @@ const launchDefault = z.object({
     .optional(),
   providerUrl: z.string().trim().max(2048).optional(),
   shellKeyWarningDismissed: z.boolean().optional(),
+  terminalArgs: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .refine((arg) => !arg.includes("\0")),
+    )
+    .optional(),
 })
 const launchDefaults = z.record(z.string(), launchDefault).superRefine((defaults, ctx) => {
   for (const [id, values] of Object.entries(defaults)) {
