@@ -1976,5 +1976,16 @@
   "Agent finishes": "에이전트 작업 완료",
   "Paper added to Zotero": "Zotero에 논문 추가",
   "GitHub issue gets a label": "GitHub 이슈에 레이블 추가",
-  "GitHub Actions fails": "GitHub Actions 실행 실패"
+  "GitHub Actions fails": "GitHub Actions 실행 실패",
+  "Default terminal agent": "기본 터미널 에이전트",
+  "Default terminal arguments": "기본 터미널 인수",
+  "Enter one argument per line, with no quotes around arguments that contain spaces.": "한 줄에 인수를 하나씩 입력하세요. 공백이 포함된 인수도 따옴표로 묶지 마세요.",
+  "Default right panel tabs": "오른쪽 패널의 기본 탭",
+  "Lab manager": "랩 관리자",
+  "Set up an orchestrator for each project. Hiding Lab manager leaves running agents open.": "프로젝트마다 오케스트레이터를 설정합니다. 랩 관리자를 숨겨도 실행 중인 에이전트는 계속 실행됩니다.",
+  "Include project memory": "프로젝트 메모리 포함",
+  "Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device.": "선택한 프로젝트의 오케스트레이터를 시작할 때 저장된 결정 사항을 보냅니다. 이 설정을 끄면 메모가 이 기기에 남습니다.",
+  "Show project timeline": "프로젝트 타임라인 표시",
+  "Find a collection by name": "이름으로 컬렉션 찾기",
+  "Edit collection keys": "컬렉션 키 편집"
 }
