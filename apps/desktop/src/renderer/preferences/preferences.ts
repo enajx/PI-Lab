@@ -769,6 +769,10 @@ export const useTerminalChat = (): [boolean, (next: boolean) => void] =>
 export const useSwitchChat = (): [boolean, (next: boolean) => void] =>
   useBooleanPref("pi-lab.switchChat", false)
 
+/** Show the local experiment tracker in Analysis only when enabled. */
+export const useExperimentTracker = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.experimentTracker", false)
+
 // --- Experimental: gate v2 surfaces (integrations / teams) --------------------
 const EXPERIMENTAL_V2_KEY = "pi-lab.experimentalV2"
 export const readExperimentalV2 = (): boolean => readBoolean(EXPERIMENTAL_V2_KEY, false)

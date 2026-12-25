@@ -69,6 +69,7 @@ import {
   useExperimentalV2,
   useExperimentRunsFile,
   useExperimentRunsSource,
+  useExperimentTracker,
   useFetchExperimentsInstructions,
   useLabMemory,
   useLocalEcho,
@@ -2164,7 +2165,7 @@ export function ExperimentsSection() {
   )
 }
 
-/** Experimental — gate v2 surfaces (integrations / teams) as they ship. */
+/** Optional previews have independent switches. */
 export function ExperimentalSection() {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -2180,6 +2181,8 @@ export function ExperimentalSection() {
     projects.find((project) => project.id === selectedProjectId) ?? projects[0]
   const [wrapper, setWrapper] = useTerminalChat()
   const [switchChat, setSwitchChat] = useSwitchChat()
+
+  const [tracker, setTracker] = useExperimentTracker()
   const [experimentalV2, setExperimentalV2] = useExperimentalV2()
   const [planProjectEnabled, setPlanProjectEnabled] = useExperimentalPlanProject()
   return (
@@ -2257,6 +2260,13 @@ export function ExperimentalSection() {
           )}
         </div>
       ) : null}
+      <ToggleField
+        testId="settings-experiment-tracker"
+        label="Experiment tracker"
+        description="Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard."
+        checked={tracker}
+        onChange={setTracker}
+      />
     </SettingsSection>
   )
 }
