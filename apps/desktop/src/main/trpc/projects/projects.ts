@@ -31,7 +31,7 @@ import {
 import { remoteUrl } from "../../git/remote"
 import { hasPendingAgentLaunch } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
-import { discoverTaskFile } from "../science/tasks/store"
+import { discoverTaskFile, isCanonicalTaskFile } from "../science/tasks/store"
 import {
   resolveInsideTemplate,
   resolveWritableTemplateDir,
@@ -282,6 +282,15 @@ const createFromTemplateInput = z.object({
   /** Absolute files picked for this project only. */
   externalFiles: z.array(z.string().min(1)).optional(),
 })
+
+/** Check the root for a default task file before offering or attempting to create one. */
+async function canCreateTaskFile(repoPath: string): Promise<boolean> {
+  const discovered = await discoverTaskFile(repoPath)
+  if (discovered.state === "error") {
+    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: discovered.error })
+  }
+  return !discovered.candidates.some(isCanonicalTaskFile)
+}
 
 /**
  * Register the canonical selected folder, even when it sits inside a larger Git repo.
@@ -1146,6 +1155,13 @@ export const projectsRouter = router({
       return row
     }),
 
+  /** Report whether the default TODO file can be created. */
+  canCreateTaskFile: publicProcedure.input(idInput).query(async ({ ctx, input }) => {
+    const project = ctx.db.select().from(projects).where(eq(projects.id, input.id)).get()
+    if (!project) throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.id}` })
+    return await canCreateTaskFile(project.repoPath)
+  }),
+
   /** Create TODO.md from the user's template, or empty when no template exists. */
   createTaskFile: publicProcedure
     .input(idInput)
@@ -1155,8 +1171,15 @@ export const projectsRouter = router({
       await seedWritableTemplate()
       const source = resolveInsideTemplate(resolveWritableTemplateDir(), "TODO.md")
       const target = join(project.repoPath, "TODO.md")
+      const templateExists = (await statOrNull(source))?.isFile()
+      if (!(await canCreateTaskFile(project.repoPath))) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "TODO.md already exists in this project",
+        })
+      }
       try {
-        if ((await statOrNull(source))?.isFile()) {
+        if (templateExists) {
           await copyFile(source, target, constants.COPYFILE_EXCL)
         } else {
           const file = await open(target, "wx")
