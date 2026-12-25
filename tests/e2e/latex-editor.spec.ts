@@ -1111,6 +1111,53 @@ sleep 11
   }
 })
 
+/** A local Git remote and isolated helper exercise the real connection form. */
+test("LaTeX Editor reuses the Git credential checked by the Overleaf form", async () => {
+  test.setTimeout(120_000)
+  const root = await realpath(await mkdtemp(join(tmpdir(), "pi-lab-overleaf-credential-")))
+  const { project } = await setUp(root)
+  await execFileAsync("git", ["init", project])
+  const url = "https://git@git.overleaf.com/test"
+  const helper = join(root, "credential-helper")
+  const calls = join(root, "credential-helper-calls")
+  await writeFile(
+    helper,
+    `#!/bin/sh
+echo "$1" >> "${calls}"
+printf 'username=git\\npassword=fixture\\n'
+`,
+    { mode: 0o700 },
+  )
+  const config = join(root, "gitconfig")
+  await writeFile(
+    config,
+    `[credential]\n\thelper = ${helper}\n[url "${join(root, "remote.git")}"]\n\tinsteadOf = ${url}\n`,
+  )
+  let app: ElectronApplication | null = null
+  try {
+    app = await launch(root, project, root, {
+      GIT_CONFIG_GLOBAL: config,
+      GIT_CONFIG_NOSYSTEM: "1",
+    })
+    const page = await app.firstWindow()
+    await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+    await openLatexEditor(page)
+    expect(existsSync(calls)).toBe(false)
+
+    await page.getByTestId("paper-overleaf-url").fill(url)
+    await expect(page.getByTestId("paper-overleaf-token-found")).toBeVisible()
+    await expect(page.getByTestId("paper-overleaf-token")).toHaveCount(0)
+    await page.getByTestId("paper-overleaf-add").click()
+    await page.getByTestId("overleaf-clone-ok").click()
+    await expect(page.getByTestId("paper-editor")).toBeVisible({ timeout: 30_000 })
+    expect(existsSync(join(project, "paper", "main.tex"))).toBe(true)
+    expect(await readFile(calls, "utf8")).toBe("get\n")
+  } finally {
+    if (app) await close(app)
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 /**
  * A paper added with no project, through the real app: New paper… in the
  * LaTeX Editor picker, Start draft into a folder typed in the folder question,

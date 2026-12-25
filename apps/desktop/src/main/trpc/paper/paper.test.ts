@@ -152,7 +152,7 @@ describe("token", () => {
     expect(await h.caller.paper.token.status()).toEqual({ configured: false, source: null })
   })
 
-  test("background token status skips the Git credential helper and an explicit clone checks once", async () => {
+  test("background status skips the helper and an explicit clone reuses the credential it checked", async () => {
     const helper = join(h.dataDir, "credential-helper.sh")
     const calls = join(h.dataDir, "credential-helper-calls")
     await writeFile(
@@ -169,11 +169,16 @@ printf 'username=git\\npassword=helper-secret\\n'
     expect(await h.caller.paper.token.clear()).toEqual({ configured: false, source: null })
     expect(existsSync(calls)).toBe(false)
 
+    expect(await h.caller.paper.token.status({ checkGit: true })).toEqual({
+      configured: true,
+      source: "git",
+    })
     const url = "https://git@git.overleaf.com/test"
     await useOverleafStandIn(url, bare)
     const result = await h.caller.paper.addOverleaf({ projectId, url, dir: null })
     expect(result.paper?.dir).toBe(join(h.repoDir, "paper"))
     expect(await readFile(calls, "utf8")).toBe("called\n")
+    expect(h.db.select().from(serviceCredentials).all()).toHaveLength(0)
   })
 
   test("finds an Overleaf credential in the user's Git (test helper), never returns or stores it, and a saved token wins", async () => {

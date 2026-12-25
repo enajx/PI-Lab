@@ -9,9 +9,8 @@ import { TRPCError } from "@trpc/server"
  * GIT_ASKPASS script that reads it from an environment variable set only for
  * the git call, so the token never appears in a command line or a file.
  * Without a saved token, PI Lab uses a credential the user's own Git already
- * has for git.overleaf.com (for example in the macOS keychain from an earlier
- * `git clone`): git calls then run with the user's credential helper, and PI
- * Lab never reads, stores or returns that secret.
+ * has for git.overleaf.com. Connecting uses the result of the helper lookup
+ * for that operation. Sync uses the user's Git credential helper directly.
  */
 
 /** Host of Overleaf's Git bridge. */
@@ -35,10 +34,22 @@ export function requireSyncEnabled(syncEnabled: boolean | undefined): void {
 export const OVERLEAF_TOKEN_REQUIRED = "overleaf-token-required"
 
 const ASKPASS_SCRIPT = `#!/bin/sh
-# Written by PI Lab. Answers Git's Overleaf credential prompts.
+# Written by PI Lab. Answer only Git prompts for Overleaf HTTPS credentials.
+url=$(printf '%s\\n' "$1" | cut -d "'" -f 2)
+case "$url" in
+  https://*) authority="\${url#https://}"; authority="\${authority%%/*}" ;;
+  *) exit 1 ;;
+esac
+authority="\${authority#git@}"
+host=$(printf '%s\\n' "\${authority%%:*}" | tr '[:upper:]' '[:lower:]')
+[ "$host" = "${OVERLEAF_HOST}" ] || exit 1
+case "$authority" in
+  *:*) case "\${authority#*:}" in ""|*[!0-9]*) exit 1 ;; esac ;;
+esac
 case "$1" in
   Username*) printf '%s\\n' git ;;
-  *) printf '%s\\n' "$${OVERLEAF_TOKEN_ENV}" ;;
+  Password*) printf '%s\\n' "$${OVERLEAF_TOKEN_ENV}" ;;
+  *) exit 1 ;;
 esac
 `
 
@@ -53,11 +64,11 @@ export interface OverleafTokenStatus {
 }
 
 /**
- * How an Overleaf git call authenticates: the saved token through our askpass
+ * How an Overleaf git call authenticates: a token through our askpass
  * script, the user's own Git credential helper, or nothing (null).
  */
 export type OverleafAuth =
-  | { source: "saved"; token: string; askpassPath: string }
+  | { source: "token"; token: string; askpassPath: string }
   | { source: "git" }
   | null
 
@@ -122,11 +133,10 @@ export async function writeAskpassScript(dir: string): Promise<string> {
  * fill` with `env` (normally `process.env`), so the user's configured
  * credential helpers answer. Git terminal and askpass prompts and Git Credential
  * Manager interaction are disabled. Other configured helpers may open their
- * own prompt, so call this only during an Overleaf connection or sync. Only
- * whether a non-empty password came back is returned.
- * A timeout leaves the token form available. Other Git failures surface.
+ * own prompt, so call this only during an Overleaf connection or sync.
+ * The credential remains in memory. A timeout returns null. Other Git failures surface.
  */
-export function gitHasOverleafCredential(env: NodeJS.ProcessEnv): Promise<boolean> {
+export function readGitOverleafToken(env: NodeJS.ProcessEnv): Promise<string | null> {
   return new Promise((done, reject) => {
     const child = execFile(
       "git",
@@ -146,18 +156,24 @@ export function gitHasOverleafCredential(env: NodeJS.ProcessEnv): Promise<boolea
       (error, stdout, stderr) => {
         if (error) {
           if (error.killed) {
-            done(false)
+            done(null)
             return
           }
           const reason = stderr.trim() || error.message
           reject(new Error(`Could not check Git credentials for ${OVERLEAF_HOST}: ${reason}`))
           return
         }
-        done(stdout.split("\n").some((line) => /^password=.+/.test(line)))
+        const password = stdout.split("\n").find((line) => line.startsWith("password="))
+        done(password?.slice("password=".length) || null)
       },
     )
     child.stdin?.end(`protocol=https\nhost=${OVERLEAF_HOST}\nusername=git\n\n`)
   })
+}
+
+/** Check for an Overleaf Git credential without keeping the secret. */
+export async function gitHasOverleafCredential(env: NodeJS.ProcessEnv): Promise<boolean> {
+  return (await readGitOverleafToken(env)) !== null
 }
 
 /**
@@ -165,7 +181,7 @@ export function gitHasOverleafCredential(env: NodeJS.ProcessEnv): Promise<boolea
  * URLs). Every call disables the terminal prompt so git fails instead of
  * waiting for input. Only when every URL is Overleaf does `auth` apply;
  * otherwise the call runs with the user's own git config, so the token is
- * never sent to another host. With a saved token the call gets the askpass
+ * never sent to another host. With a supplied token the call gets the askpass
  * script and the token, and the credential helpers are turned off for that
  * call, so a stale saved password (for example in the macOS keychain) is not
  * used and the token is not saved there. With "git" the call uses the user's
@@ -180,6 +196,7 @@ export function remoteEnv(urls: string[], auth: OverleafAuth): Record<string, st
   return {
     GIT_TERMINAL_PROMPT: "0",
     GIT_ASKPASS: auth.askpassPath,
+    LC_ALL: "C",
     [OVERLEAF_TOKEN_ENV]: auth.token,
     GIT_CONFIG_COUNT: "1",
     GIT_CONFIG_KEY_0: "credential.helper",
