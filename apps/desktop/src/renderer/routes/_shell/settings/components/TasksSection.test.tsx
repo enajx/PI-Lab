@@ -55,6 +55,33 @@ test("Open tasks in shows the saved choice and saves a new one", async () => {
   await waitFor(() => expect(select.value).toBe("panel"))
 })
 
+test("Open Tasks in a new window shows the saved choice and saves a new one", async () => {
+  let show = false
+  const update = vi.fn((input: unknown) => {
+    const patch = input as { showTasksWindowButton?: boolean }
+    if (patch.showTasksWindowButton !== undefined) show = patch.showTasksWindowButton
+    return { ...DEFAULT_EDITOR_SETTINGS, showTasksWindowButton: show }
+  })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <AppProviders
+      client={createFakeTrpcClient({
+        "settings.get": () => ({
+          editor: { ...DEFAULT_EDITOR_SETTINGS, showTasksWindowButton: show },
+        }),
+        "settings.updateEditor": update,
+      })}
+      queryClient={queryClient}
+    >
+      <TasksSection />
+    </AppProviders>,
+  )
+  const toggle = await screen.findByRole("switch", { name: "Show Open in new window in Tasks" })
+  expect(toggle.getAttribute("aria-checked")).toBe("false")
+  fireEvent.click(toggle)
+  await waitFor(() => expect(update).toHaveBeenCalledWith({ showTasksWindowButton: true }))
+})
+
 test("Shown on rows and cards saves the default fields of every project", async () => {
   const update = vi.fn(() => DEFAULT_EDITOR_SETTINGS)
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
