@@ -1,11 +1,13 @@
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { type ReactNode, useEffect, useState } from "react"
+import { type ReactNode, useEffect, useSyncExternalStore } from "react"
 import { useTranslate } from "../../../../../i18n/language"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 import {
   readProjectPinnedPanels,
+  readProjectWorkspaceState,
+  subscribeProjectWorkspaceState,
   writeProjectPinnedPanels,
 } from "../../../projects/-workspaceState"
 import {
@@ -57,8 +59,14 @@ export function ProjectDocumentsCard({
   useEffect(() => loadWorkspace({ projectId }), [loadWorkspace, projectId])
   const workspaceId = ensureMain.data?.id
 
-  const [pinnedPanels, setPinnedPanels] = useState(() => readProjectPinnedPanels(projectId))
-  useEffect(() => writeProjectPinnedPanels(projectId, pinnedPanels), [projectId, pinnedPanels])
+  const pinnedPanels =
+    useSyncExternalStore(
+      subscribeProjectWorkspaceState,
+      () => readProjectWorkspaceState(projectId, true)?.pinnedPanels,
+    ) ?? []
+  function setPinnedPanels(update: (paths: string[]) => string[]) {
+    writeProjectPinnedPanels(projectId, update(readProjectPinnedPanels(projectId)))
+  }
 
   if (hidden && ensureMain.error) return null
   if (!workspaceId) {

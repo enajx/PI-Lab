@@ -73,8 +73,8 @@ import {
   type ProjectWorkspaceState,
   readProjectWorkspaceState,
   subscribeProjectWorkspaceState,
-  writeProjectWorkspaceState,
 } from "../../projects/-workspaceState"
+import { SessionRow } from "../../projects/components/CentralPanel/SessionRow"
 import { KindBadge } from "../../projects/components/KindBadge"
 import { type ScienceNavItem, scienceNavItems } from "../../science/components/scienceNavItems"
 import { readOpenProjectOverride } from "../../utils/openProjectOverride"
@@ -1439,13 +1439,6 @@ function ProjectItem({
     )
   }
 
-  const openSession = (id: string) => {
-    if (workspaceState) {
-      writeProjectWorkspaceState(project.id, { ...workspaceState, active: { type: "session", id } })
-    }
-    void navigate({ to: "/projects/$projectId", params: { projectId: project.id } })
-  }
-
   return (
     <div className={reorder?.dropClass} {...reorder?.dragProps}>
       {/* The whole row opens the project; dragging needs a held button and movement. */}
@@ -1516,17 +1509,26 @@ function ProjectItem({
       {sessionsExpanded && agentSessions.length > 0 ? (
         <div data-testid="project-sessions" className="ms-6 flex flex-col gap-0.5 py-1">
           {agentSessions.map((session) => (
-            <button
-              type="button"
-              key={session.id}
-              data-testid="project-session"
-              onClick={() => openSession(session.id)}
+            <SessionRow
+              key={session.sessionId}
+              projectId={project.id}
+              sessionId={session.sessionId}
+              origin="project"
+              testId="project-session"
+              label={session.label}
+              onOpen={() =>
+                void navigate({ to: "/projects/$projectId", params: { projectId: project.id } })
+              }
               className="flex min-w-0 items-center gap-2 rounded-md py-1 text-start text-muted-foreground text-xs transition-colors hover:bg-accent hover:text-accent-foreground"
             >
-              <Bot className="size-3.5 shrink-0" aria-hidden />
-              <span className="truncate">{session.label}</span>
-              {session.wsKind ? <KindBadge kind={session.wsKind} /> : null}
-            </button>
+              {(name) => (
+                <>
+                  <Bot className="size-3.5 shrink-0" aria-hidden />
+                  <span className="truncate">{name}</span>
+                  {session.wsKind ? <KindBadge kind={session.wsKind} /> : null}
+                </>
+              )}
+            </SessionRow>
           ))}
         </div>
       ) : null}

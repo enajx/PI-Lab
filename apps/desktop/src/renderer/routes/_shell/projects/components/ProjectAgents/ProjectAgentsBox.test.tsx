@@ -9,7 +9,11 @@ import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fak
  * Component tests for the Project view's "Project Agents" box. The tRPC server
  * and the router are fakes (mocked); the e2e test covers the real app.
  */
-const mocks = vi.hoisted(() => ({ navigate: vi.fn() }))
+const mocks = vi.hoisted(() => ({ navigate: vi.fn(), machine: vi.fn() }))
+vi.mock("../../../../../machines/machines", async (original) => ({
+  ...(await original<typeof import("../../../../../machines/machines")>()),
+  useMachineScope: mocks.machine,
+}))
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }))
 
 const { ProjectAgentsBox, formatLastActive } = await import("./ProjectAgentsBox")
@@ -167,5 +171,33 @@ describe("formatLastActive", () => {
     expect(formatLastActive(now - 2 * HOUR, now)).toBe("2h ago")
     expect(formatLastActive(now - 24 * HOUR, now)).toBe("1 day ago")
     expect(formatLastActive(now - 7 * 24 * HOUR, now)).toBe("7 days ago")
+  })
+})
+
+test("a remote Project Agents action stays on the machine hosting the session", async () => {
+  mocks.machine.mockReturnValue({ machineId: "machine-1" })
+  mocks.navigate.mockClear()
+  renderBox(
+    [
+      {
+        kind: "agent",
+        sessionId: "s-remote",
+        agentId: "codex",
+        workspaceId: "ws",
+        origin: "routine",
+        name: "Codex",
+        status: "waiting",
+        lastActiveAt: Date.now(),
+      },
+    ],
+    {},
+  )
+  fireEvent.contextMenu(await screen.findByTestId("project-agent-row"))
+  fireEvent.click(screen.getByRole("menuitem", { name: "Close" }))
+  mocks.machine.mockReset()
+  expect(mocks.navigate).toHaveBeenCalledWith({
+    to: "/m/$machineId/projects/$projectId",
+    params: { machineId: "machine-1", projectId: "p1" },
+    search: expect.objectContaining({ notificationSessionId: "s-remote" }),
   })
 })

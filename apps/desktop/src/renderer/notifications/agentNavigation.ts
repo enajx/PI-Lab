@@ -1,11 +1,13 @@
 import type { AgentSessionOrigin } from "@pi-lab/local-db"
 import type { useNavigate } from "@tanstack/react-router"
+import { projectRoute } from "../machines/projectRoute"
 
 /** The router's navigate function, as returned by `useNavigate()`. */
 export type Navigate = ReturnType<typeof useNavigate>
 
 /** A live agent to open with its tab focused. */
 export interface AgentTarget {
+  machineId?: string
   projectId: string
   /** Required for an agent that opens in the project view (origin "project" or "routine"). */
   workspaceId: string | null
@@ -33,7 +35,7 @@ const VIEW_FOR_ORIGIN = {
  * workspace, which the project view cannot attach.
  */
 export function navigateToAgent(navigate: Navigate, target: AgentTarget, requestId: string): void {
-  if (target.origin === "latex" || target.origin === "analysis") {
+  if (!target.machineId && (target.origin === "latex" || target.origin === "analysis")) {
     void navigate({
       to: VIEW_FOR_ORIGIN[target.origin],
       search: {
@@ -45,7 +47,7 @@ export function navigateToAgent(navigate: Navigate, target: AgentTarget, request
     })
     return
   }
-  if (target.workspaceId === null) {
+  if (!target.machineId && target.workspaceId === null) {
     throw new Error(`Agent session ${target.sessionId} has no workspace to open`)
   }
   navigateToProjectAgent(navigate, target, requestId)
@@ -58,8 +60,7 @@ export function navigateToProjectAgent(
   requestId: string,
 ): void {
   void navigate({
-    to: "/projects/$projectId",
-    params: { projectId: target.projectId },
+    ...projectRoute(target.machineId ?? null, target.projectId),
     search: {
       notificationId: requestId,
       notificationKind: "agent",
