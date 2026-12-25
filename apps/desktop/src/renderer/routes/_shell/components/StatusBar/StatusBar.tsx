@@ -18,6 +18,7 @@ import {
   useMachines,
 } from "../../../../machines/machines"
 import { projectRoute } from "../../../../machines/projectRoute"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { formatBinding, getBinding } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
 import { useAgentStatus } from "../../-ProjectActivity"
@@ -117,9 +118,11 @@ export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
       </div>
       <div className="ms-auto flex min-w-0 items-center justify-end gap-3">
         {sessions.error ? (
-          <span role="alert" className="truncate text-destructive">
-            {t("Could not check sessions:")} {sessions.error.message}
-          </span>
+          <WindowNotice
+            role="alert"
+            testId="status-sessions-error"
+            message={`${t("Could not check sessions:")} ${sessions.error.message}`}
+          />
         ) : (
           <Item
             testId="status-bar-agents"
@@ -182,9 +185,11 @@ function ProjectItems({ projectId, machineId }: { projectId: string; machineId: 
         </Item>
       ) : null}
       {git.isError ? (
-        <span role="alert" className="truncate text-destructive">
-          {t("Could not read Git:")} {git.error.message}
-        </span>
+        <WindowNotice
+          role="alert"
+          testId="status-git-error"
+          message={`${t("Could not read Git:")} ${git.error.message}`}
+        />
       ) : git.data ? (
         <div ref={branchRef} className="relative flex min-w-0">
           <Item
@@ -262,9 +267,11 @@ function VersionItem() {
   const info = useQuery(trpc.system.appInfo.queryOptions())
   if (info.error) {
     return (
-      <span role="alert" className="truncate text-destructive">
-        {t("Could not read the version:")} {info.error.message}
-      </span>
+      <WindowNotice
+        role="alert"
+        testId="status-version-error"
+        message={`${t("Could not read the version:")} ${info.error.message}`}
+      />
     )
   }
   if (!info.data) return null
@@ -342,9 +349,11 @@ function HostsItem() {
   usePopupDismiss(open, [hostRef], () => setOpen(false))
   if (hosts.isError) {
     return (
-      <span role="alert" className="truncate text-destructive">
-        {t("Could not read the SSH config:")} {hosts.error.message}
-      </span>
+      <WindowNotice
+        role="alert"
+        testId="status-ssh-error"
+        message={`${t("Could not read the SSH config:")} ${hosts.error.message}`}
+      />
     )
   }
   const list = hosts.data ?? []

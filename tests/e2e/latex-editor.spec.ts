@@ -952,6 +952,7 @@ test("LaTeX Editor creates a paper from the template and connects it to a blank 
     await expect(page.getByTestId("latex-engine-bundled")).toHaveCount(0)
 
     // Update paper (top bar) starts a write-research agent as a focused tab.
+    await page.getByTestId("latex-actions").click()
     await page.getByTestId("paper-update").click()
     const updateTab = page.getByTestId("central-tab").filter({ hasText: "Update paper" })
     await expect(updateTab).toHaveAttribute("data-active", "true", { timeout: 15_000 })

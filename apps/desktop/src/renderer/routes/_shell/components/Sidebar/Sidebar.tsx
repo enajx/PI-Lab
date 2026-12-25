@@ -47,7 +47,6 @@ import {
 } from "../../../../machines/RemoteProjects"
 import { WindowNotice } from "../../../../notifications/WindowNotice"
 import {
-  dismissNonGitNotice,
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
   useNavOrder,
@@ -366,7 +365,6 @@ function useDragReorder(
 /** A right-click target on a project row (the menu is rendered once at the sidebar root). */
 interface ProjectMenuState {
   id: string
-  name: string
   hidden: boolean
   x: number
   y: number
@@ -606,7 +604,6 @@ export function Sidebar() {
                   event.preventDefault()
                   setProjectMenu({
                     id: project.id,
-                    name: project.name,
                     hidden: Boolean(project.archivedAt),
                     x: event.clientX,
                     y: event.clientY,
@@ -678,10 +675,6 @@ export function Sidebar() {
         }}
         onSetHidden={(id, hidden) => {
           setArchived.mutate({ id, archived: hidden })
-          setProjectMenu(null)
-        }}
-        onDismissGitNotice={(id) => {
-          dismissNonGitNotice(id)
           setProjectMenu(null)
         }}
       />
@@ -815,28 +808,19 @@ function CollapseToggle({
   )
 }
 
-/**
- * The right-click menu for a project row, rendered once at the sidebar root and
- * positioned at the cursor: Edit project… (the Dashboard card's dialog), Dismiss Git
- * warning, Hide/Unhide, and Remove from PI Lab (`projects.remove`, the DB row only;
- * the folder on disk is left untouched).
- * Closes on outside mousedown or Escape; clicks inside (the action) don't close it
- * early thanks to the `rootRef` containment check.
- */
+/** Edit, hide or restore, and remove a project from the sidebar's right-click menu. */
 function ProjectContextMenu({
   menu,
   onClose,
   onEdit,
   onRemove,
   onSetHidden,
-  onDismissGitNotice,
 }: {
   menu: ProjectMenuState | null
   onClose: () => void
   onEdit: (id: string) => void
   onRemove: (id: string) => void
   onSetHidden: (id: string, hidden: boolean) => void
-  onDismissGitNotice: (id: string) => void
 }) {
   const t = useTranslate()
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -861,16 +845,6 @@ function ProjectContextMenu({
       >
         <Pencil className="size-4 shrink-0" aria-hidden />
         <span className="min-w-0 truncate">{t("Edit project…")}</span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        data-testid="project-dismiss-git-notice"
-        onClick={() => onDismissGitNotice(menu.id)}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors hover:bg-accent/60"
-      >
-        <X className="size-4 shrink-0" aria-hidden />
-        <span className="min-w-0 truncate">{t("Dismiss Git warning")}</span>
       </button>
       <button
         type="button"
@@ -908,11 +882,6 @@ function ProjectContextMenu({
         <Trash2 className="size-4 shrink-0" aria-hidden />
         <span className="min-w-0 truncate">{t("Remove from PI Lab")}</span>
       </button>
-      <p className="cursor-text select-text px-2 py-1 text-[11px] text-muted-foreground leading-snug">
-        {t("Removes “")}
-        {menu.name}
-        {t("” from the app only — the files on disk are left untouched.")}
-      </p>
     </div>
   )
 }

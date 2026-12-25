@@ -87,7 +87,11 @@ test("Tasks edits TODO Markdown in the right panel and protects disk changes", a
   const changed = `${INITIAL}- [ ] Typed in Markdown\n- [ ] Changed again on disk\n`
   await writeFile(todo, changed)
   await panel.getByRole("button", { name: "Save", exact: true }).click()
-  await expect(panel.getByRole("alert")).toContainText("changed on disk")
+  const conflict = window.getByTestId("panel-pinned:TODO.md-save-error")
+  await expect(conflict).toContainText("changed on disk")
+  await expect(panel).not.toContainText("changed on disk")
+  await conflict.getByRole("button", { name: "Dismiss" }).click()
+  await expect(conflict).toHaveCount(0)
   await expect(editor).toContainText("My unsaved edit")
   expect(await readFile(todo, "utf8")).toBe(changed)
 
@@ -95,6 +99,7 @@ test("Tasks edits TODO Markdown in the right panel and protects disk changes", a
   await sidebar.getByTestId("panel-tab-summary").click()
   await pinnedTab.click()
   await expect(editor).toContainText("My unsaved edit")
+  await expect(conflict).toHaveCount(0)
   await panel.getByRole("button", { name: "Reload from file" }).click()
   await expect(editor).toContainText("Changed again on disk")
   await expect(editor).not.toContainText("My unsaved edit")

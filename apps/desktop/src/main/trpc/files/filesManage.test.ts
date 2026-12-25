@@ -87,6 +87,78 @@ describe("files.trash", () => {
 })
 
 describe("files.rename", () => {
+  test("keeps selected project documents when renaming a file and its folder", async () => {
+    const { id: workspaceId } = await h.caller.workspaces.ensureMain({ projectId })
+    await mkdir(join(h.repoDir, "notes"))
+    await writeFile(join(h.repoDir, "notes/Tasks.md"), "- [ ] Example")
+    await writeFile(join(h.repoDir, "notes/Overview.md"), "# Example")
+    await h.caller.projects.setDocumentPath({
+      id: projectId,
+      kind: "tasks",
+      relPath: "notes/Tasks.md",
+    })
+    await h.caller.projects.setDocumentPath({
+      id: projectId,
+      kind: "main",
+      relPath: "notes/Overview.md",
+    })
+
+    await h.caller.files.rename({
+      workspaceId,
+      relPath: "./notes/Tasks.md",
+      newRelPath: "notes/Work.md",
+    })
+    await h.caller.files.rename({ workspaceId, relPath: "notes", newRelPath: "docs" })
+    expect(await h.caller.projects.get({ id: projectId })).toMatchObject({
+      taskRelPath: "docs/Work.md",
+      mainRelPath: "docs/Overview.md",
+    })
+    expect(await h.caller.projects.getMainDocument({ workspaceId })).toBe("docs/Overview.md")
+    expect((await h.caller.science.tasks.list()).tasks).toMatchObject([{ relPath: "docs/Work.md" }])
+  })
+
+  test("leaves project selections alone on conflicts, similar names and worktree renames", async () => {
+    const { id: workspaceId } = await h.caller.workspaces.ensureMain({ projectId })
+    const worktree = await makeWorkspace()
+    await writeFile(join(h.repoDir, "Tasks.md"), "- [ ] Example")
+    await writeFile(join(h.repoDir, "Tasks"), "copy")
+    await writeFile(join(worktree.dir, "Tasks.md"), "worktree copy")
+    await h.caller.projects.setDocumentPath({ id: projectId, kind: "tasks", relPath: "Tasks.md" })
+
+    await expect(
+      h.caller.files.rename({ workspaceId, relPath: "Tasks.md", newRelPath: "Tasks" }),
+    ).rejects.toMatchObject({ code: "CONFLICT" })
+    await h.caller.files.rename({ workspaceId, relPath: "Tasks", newRelPath: "Backup.md" })
+    await h.caller.files.rename({
+      workspaceId: worktree.id,
+      relPath: "Tasks.md",
+      newRelPath: "Other.md",
+    })
+    expect((await h.caller.projects.get({ id: projectId })).taskRelPath).toBe("Tasks.md")
+  })
+
+  test("clears document selections that no longer point to project Markdown files", async () => {
+    const { id: workspaceId } = await h.caller.workspaces.ensureMain({ projectId })
+    await mkdir(join(h.repoDir, "notes"))
+    await writeFile(join(h.repoDir, "Work.md"), "- [ ] Example")
+    await writeFile(join(h.dataDir, "Work.md"), "outside")
+    await symlink("../Work.md", join(h.repoDir, "notes/Link.md"))
+    await h.caller.projects.setDocumentPath({
+      id: projectId,
+      kind: "main",
+      relPath: "notes/Link.md",
+    })
+    await h.caller.projects.setDocumentPath({ id: projectId, kind: "tasks", relPath: "Work.md" })
+
+    await h.caller.files.rename({ workspaceId, relPath: "notes/Link.md", newRelPath: "Link.md" })
+    await h.caller.files.rename({ workspaceId, relPath: "Work.md", newRelPath: "Work.txt" })
+    expect(await h.caller.projects.get({ id: projectId })).toMatchObject({
+      taskRelPath: null,
+      mainRelPath: null,
+    })
+    expect(await readFile(join(h.repoDir, "Work.txt"), "utf8")).toBe("- [ ] Example")
+  })
+
   test("renames a file and a folder inside the workspace", async () => {
     const ws = await makeWorkspace()
     await mkdir(join(ws.dir, "notes"))

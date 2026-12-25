@@ -4,6 +4,7 @@ import { type ReactNode, useState } from "react"
 import { ProjectMarkdownChoice } from "../../../../../../../components/ProjectMarkdownChoice"
 import { translateKnownError } from "../../../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 import { DocPanel } from "../DocPanel"
 import { GroupedTodos, type TodoGroupBy } from "./GroupedTodos"
@@ -57,9 +58,11 @@ export function TodosPanel({
     return <p className="px-4 py-3 text-muted-foreground text-sm">{t("Loading task source…")}</p>
   if (project.isError)
     return (
-      <p role="alert" className="px-4 py-3 text-destructive text-sm">
-        {translateKnownError(language, project.error.message)}
-      </p>
+      <WindowNotice
+        role="alert"
+        testId="panel-todos-project-error"
+        message={translateKnownError(language, project.error.message)}
+      />
     )
   const source = listing.data?.sources.find((candidate) => candidate.projectId === projectId)
   const relPath = project.data.taskRelPath ?? (source?.state === "ready" ? source.relPath : null)
@@ -119,6 +122,13 @@ export function TodosPanel({
           </fieldset>
         ) : null}
       </div>
+      {listing.isError && (!relPath || view === "grouped") ? (
+        <WindowNotice
+          role="alert"
+          testId="panel-todos-list-error"
+          message={translateKnownError(language, listing.error.message)}
+        />
+      ) : null}
       {relPath && view === "grouped" ? (
         listing.data ? (
           <GroupedTodos
@@ -131,18 +141,9 @@ export function TodosPanel({
             groupBy={groupBy}
           />
         ) : (
-          <p
-            role={listing.isError ? "alert" : undefined}
-            className={
-              listing.isError
-                ? "px-4 py-3 text-destructive text-sm"
-                : "px-4 py-3 text-muted-foreground text-sm"
-            }
-          >
-            {listing.isError
-              ? translateKnownError(language, listing.error.message)
-              : t("Loading tasks…")}
-          </p>
+          !listing.isError && (
+            <p className="px-4 py-3 text-muted-foreground text-sm">{t("Loading tasks…")}</p>
+          )
         )
       ) : relPath ? (
         <DocPanel
@@ -156,18 +157,22 @@ export function TodosPanel({
         />
       ) : (
         <section data-testid="panel-todos" className="px-4 py-3 text-muted-foreground text-sm">
-          {listing.isPending
-            ? t("Finding the project's task Markdown file…")
-            : listing.isError
-              ? translateKnownError(language, listing.error.message)
-              : source?.state === "ambiguous"
-                ? t("Several TODO files found: {paths}. Select one above.").replace(
-                    "{paths}",
-                    source.candidates.join(", "),
-                  )
-                : source?.state === "error"
-                  ? translateKnownError(language, source.error ?? "Could not read task source")
-                  : t("Create TODO.md from your template or select a project Markdown file above.")}
+          {listing.isPending ? (
+            t("Finding the project's task Markdown file…")
+          ) : listing.isError ? null : source?.state === "ambiguous" ? (
+            t("Several TODO files found: {paths}. Select one above.").replace(
+              "{paths}",
+              source.candidates.join(", "),
+            )
+          ) : source?.state === "error" ? (
+            <WindowNotice
+              role="alert"
+              testId="panel-todos-source-error"
+              message={translateKnownError(language, source.error ?? "Could not read task source")}
+            />
+          ) : (
+            t("Create TODO.md from your template or select a project Markdown file above.")
+          )}
         </section>
       )}
     </div>

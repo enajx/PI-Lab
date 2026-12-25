@@ -35,6 +35,7 @@ import {
   RemoteProjectCards,
   shownProjects,
 } from "../../../../../machines/RemoteProjects"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   useMachineFilter,
   useShowHiddenProjects,
@@ -224,13 +225,12 @@ export function Dashboard() {
           </p>
         ) : null}
         {reorderError ? (
-          <p
+          <WindowNotice
             role="alert"
-            data-testid="dashboard-reorder-error"
-            className="mb-3 text-destructive text-xs"
-          >
-            {reorderError}
-          </p>
+            testId="dashboard-reorder-error"
+            message={reorderError}
+            onDismiss={() => setReorderError(null)}
+          />
         ) : null}
         <CardGrid
           surface="dashboard"

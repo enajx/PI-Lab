@@ -362,7 +362,19 @@ for (const provider of PROVIDERS) {
       await expect(card).toHaveCount(0)
       // A message while the agent asks would answer its menu: nothing is sent.
       await send(window, "not now")
-      await expect(chat.getByTestId("chat-error")).toContainText("Answer it above")
+      const notice = window.getByTestId("chat-error")
+      await expect(notice).toContainText("Answer it above")
+      await expect(notice).toHaveRole("alert")
+      const upperRight = await notice.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        return rect.top < globalThis.innerHeight / 2 && rect.left > globalThis.innerWidth / 2
+      })
+      expect(upperRight).toBe(true)
+      await expect(chat.getByTestId("chat-error")).toHaveCount(0)
+      await notice.getByRole("button", { name: "Dismiss" }).click()
+      await expect(notice).toHaveCount(0)
+      await send(window, "not now")
+      await expect(notice).toContainText("Answer it above")
       await expect(bar).toBeVisible()
       await bar.getByRole("button", { name: "Allow", exact: true }).click()
       await expect(bar).toHaveCount(0)
@@ -426,7 +438,7 @@ for (const provider of PROVIDERS) {
       await expect(terminal).toContainText("half typed")
       await window.getByTestId("session-view-chat").click()
       await send(window, "from chat")
-      await expect(chat.getByTestId("chat-error")).toContainText("did not send")
+      await expect(notice).toContainText("did not send")
       await expect(chat.getByTestId("chat-user").last()).toHaveText("size")
 
       // A chat message whose Enter the agent does not take: the chat says so, and
@@ -441,11 +453,11 @@ for (const provider of PROVIDERS) {
         // Codex completes `@notes` to a file name, and the Enter picks the file:
         // the text changed and stayed in the input line, so nothing was sent.
         await send(window, "Summarize @notes")
-        await expect(chat.getByTestId("chat-error")).toContainText("was not sent", {
+        await expect(notice).toContainText("was not sent", {
           timeout: 15_000,
         })
         await send(window, "next message")
-        await expect(chat.getByTestId("chat-error")).toContainText("did not send")
+        await expect(notice).toContainText("did not send")
         await window.getByTestId("session-view-terminal").click()
         await terminal.locator(".xterm-helper-textarea").focus()
         for (let index = 0; index < "Summarize notes.md".length; index += 1) {
@@ -454,13 +466,13 @@ for (const provider of PROVIDERS) {
         await window.getByTestId("session-view-chat").click()
       }
       await send(window, "ignore enter")
-      await expect(chat.getByTestId("chat-error")).toContainText("was not sent", {
+      await expect(notice).toContainText("was not sent", {
         timeout: 15_000,
       })
       // The send did not start a turn: the agent is not shown as working.
       await expect(chat.getByTestId("chat-state")).toHaveText("Done")
       await send(window, "another")
-      await expect(chat.getByTestId("chat-error")).toContainText("did not send")
+      await expect(notice).toContainText("did not send")
 
       // The hooks PI Lab passed at launch ran: the server read the transcript
       // path from their events and kept it in the launch's hook folder.
@@ -484,8 +496,8 @@ async function startAgent(
   await window.getByTestId("central-add-agent").click()
   const chooser = window.getByTestId("new-agent-dialog")
   await chooser.getByLabel(label).locator("..").click()
-  await expect(chooser.getByTestId("start-interface")).toHaveValue(initial)
-  await chooser.getByTestId("start-interface").selectOption("terminal")
+  await expect(chooser.getByTestId(`start-${initial}`)).toBeChecked()
+  await chooser.getByTestId("start-terminal").check()
   await chooser.getByRole("button", { name: "Start agent" }).click()
   await expect(chooser).toBeHidden()
 }

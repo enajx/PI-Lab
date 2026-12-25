@@ -25,12 +25,17 @@ const reply=result=>send({id,result})
 if(method==="initialize"){assert(p.capabilities.experimentalApi);assert(!process.env.OPENAI_API_KEY);reply({})}
 else if(method==="initialized")return
 else if(method==="account/read")reply({account:{type:"chatgpt"}})
+else if(method==="account/rateLimits/read")reply({rateLimits:{secondary:{usedPercent:2,windowDurationMins:10080,resetsAt:1925000000}}})
 else if(method==="thread/resume"){assert.equal(p.threadId,"t");reply({thread:{id:"t"},model:"model",modelProvider:"openai"})}
 else if(method==="model/list")reply({data:[{model:"model",displayName:"Model"}]})
 else if(method==="thread/goal/get")reply({goal:null})
-else if(method==="thread/settings/update"){assert.equal(p.sandboxPolicy.type,"readOnly");configured=true;reply({})}
+else if(method==="thread/settings/update"){assert.equal(p.approvalPolicy,"on-request")
+assert.equal(p.approvalsReviewer,configured?"auto_review":"user")
+assert.equal(p.sandboxPolicy.type,configured?"workspaceWrite":"readOnly")
+configured=true;reply({})}
 else if(method==="thread/goal/set"){assert(configured);assert.equal(p.origin,"user");reply({goal:{...p,tokensUsed:0,timeUsedSeconds:0,status:"active"}})}
 else if(method==="turn/start"){
+assert.equal(p.approvalsReviewer,"auto_review")
 const turn={id:p.collaborationMode.mode==="plan"?"a":"b"}
 reply({turn});setTimeout(()=>{running=true;event("turn/started",{turn})},turn.id==="a"?0:40)
 if(turn.id==="a"){
@@ -40,6 +45,7 @@ item("agentMessage","one",{text:"abcde"})
 item("reasoning","two",{summary:["thinking"]})
 item("commandExecution","cmd",{command:"ls",aggregatedOutput:"ok",exitCode:0})
 event("thread/tokenUsage/updated",{tokenUsage:{total:{inputTokens:7,outputTokens:8},last:{totalTokens:15},modelContextWindow:100}})
+event("account/rateLimits/updated",{rateLimits:{primary:{usedPercent:4,windowDurationMins:300,resetsAt:1924500000}}})
 item("contextCompaction","comp",{})
 event("item/tool/requestUserInput",{isBlocking:true,questions:[{id:"q",question:"Which?",options:[{label:"one"}]}]},0)
 }}
@@ -64,6 +70,7 @@ else throw Error(method)
     (e) => events.push(e),
   )
   onTestFinished(() => adapter.close())
+  await adapter.configure({ permission: "approve-for-me" })
   await adapter.goal?.({ action: "set", objective: "demo" })
   expect(events).toContainEqual(
     expect.objectContaining({ type: "goal", goal: expect.objectContaining({ objective: "demo" }) }),
@@ -77,6 +84,14 @@ else throw Error(method)
   ])
   for (const type of ["thinking", "tool-call", "tool-result", "compact", "usage"])
     expect(events.some((e) => e.type === type)).toBe(true)
+  expect(events).toContainEqual({
+    type: "limits",
+    limits: { weekly: { used: 2, resetsAt: 1925000000000 } },
+  })
+  expect(events).toContainEqual({
+    type: "limits",
+    limits: { session: { used: 4, resetsAt: 1924500000000 } },
+  })
   for (const [kind, answer] of [
     ["question", { answers: { q: ["one"] } }],
     ["permission", { choice: "decline" }],

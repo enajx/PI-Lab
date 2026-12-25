@@ -119,6 +119,7 @@ import { LibrarySourceChooser } from "../../science/components/ScienceLibrary/co
 import { AlphaTestingResets } from "./AlphaTestingResets"
 import { AppThemeGallery } from "./AppThemeGallery"
 import { ChatMode, ChatSettings } from "./ChatSettings"
+import { ResetApp } from "./ResetApp"
 import {
   FieldLabel,
   SelectField,
@@ -429,6 +430,7 @@ export function GeneralSection() {
       />
       <RunSetupAgainField />
       <AlphaTestingResets />
+      <ResetApp />
     </SettingsSection>
   )
 }
@@ -1241,7 +1243,8 @@ function AgentLaunchDefaultsField({
     model?: string
     effort?: string
     authMethod?: AgentAuthMethod
-    permissionMode?: AgentSettings["launchDefaults"][string]["permissionMode"]
+    permissionMode?: string
+    modelPermissions?: Record<string, string>
   } & ProviderFieldValues
   apiKeySaved: boolean
   savingKey: boolean
@@ -1397,6 +1400,8 @@ function AgentLaunchDefaultsField({
       <ApprovalChoices
         agentId={agent.id}
         mode={configured.permissionMode}
+        modelPermissions={configured.modelPermissions}
+        onModelChange={(model, permission) => onSave({ modelPermissions: { [model]: permission } })}
         setup={false}
         pending={savingKey}
         onChange={(permissionMode) => onSave({ permissionMode })}

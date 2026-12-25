@@ -209,7 +209,7 @@ async function addMachine(page: Page, sshHost: string, name: string): Promise<vo
   await expect(row).toHaveAttribute("data-state", "connected", { timeout: 60_000 })
 }
 
-test("multi-machine toggle: off on a fresh app with no machine UI; on shows Add machine; locked on while a machine is added; off again hides it", async () => {
+test("Support remote machines starts on, can be turned off and locks on while a machine is added", async () => {
   test.setTimeout(120_000)
   const page = await launch({})
   if (!sshd) throw new Error("not started")
@@ -220,6 +220,9 @@ test("multi-machine toggle: off on a fresh app with no machine UI; on shows Add 
 
   await openMachinesToggle(page)
   const toggle = page.getByTestId("settings-multi-machine")
+  await expect(toggle).toBeChecked()
+  await expect(page.getByTestId("settings-add-machine")).toBeVisible()
+  await toggle.click()
   await expect(toggle).toHaveAttribute("aria-checked", "false")
   await expect(page.getByTestId("settings-local-server")).toBeVisible()
   await expect(page.getByTestId("settings-add-machine")).toHaveCount(0)
@@ -493,8 +496,7 @@ test("two servers: remote projects show as full cards with a machine label, run 
   // Open the remote project and run a terminal on that machine's server.
   await remoteCard.getByTestId("project-card-open").click()
   await expect(page).toHaveURL(new RegExp(`#/m/${machineId}/projects/`))
-  await page.getByTestId("central-add-menu").click()
-  await page.getByTestId("central-add-terminal").click()
+  await page.getByTestId("central-new-terminal").click()
   const terminal = page.locator('[data-testid="terminal"]:visible')
   await expect(terminal).toBeVisible({ timeout: 30_000 })
   await terminal.locator(".xterm-helper-textarea").focus()
@@ -1216,7 +1218,6 @@ test("Search chats scopes results, opens a hit on a second server and names a di
   const localItem = page.getByTestId("project-item").filter({ hasText: "Observatory" })
   await localCards(page).filter({ hasText: "Observatory" }).getByTestId("project-card-open").click()
   await expect(localItem).toHaveAttribute("data-active", "true")
-  await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-past-sessions").click()
   const input = page.locator('[data-testid="chat-search-input"]:visible')
   await expect(input).toBeVisible()
@@ -1241,7 +1242,6 @@ test("Search chats scopes results, opens a hit on a second server and names a di
   )
   await expect(page.locator('[data-chat-match="true"]:visible')).toContainText("dawn")
   await expect(page.getByTestId("terminal")).toHaveCount(0)
-  await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-past-sessions").click()
   await input.fill("cloud")
   await expect(hits.first()).toContainText("dawn")
@@ -1251,7 +1251,6 @@ test("Search chats scopes results, opens a hit on a second server and names a di
   await expect(page).toHaveURL(new RegExp(`#/projects/${home.id}`))
   await expect(localItem).toHaveAttribute("data-active", "true")
   await expect(page.locator('[data-chat-match="true"]:visible')).toContainText("midday")
-  await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-past-sessions").click()
   await setMachineStopped(machineId, true)
   await expect(page.getByTestId("remote-project-item")).toHaveAttribute("data-offline", "true", {
