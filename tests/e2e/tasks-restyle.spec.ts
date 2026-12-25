@@ -229,12 +229,8 @@ test("A [~] task shows a still bar; a running agent's task, one turned [~] while
   await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
   await window.getByLabel("Main checkout").check()
   await window.getByRole("button", { name: "Start" }).click()
-  await expect(window.getByTestId("tasks-agent-session")).toBeVisible({ timeout: 30_000 })
-  // The TODO view's spec check ran the one-shot stand-in, not a real agent.
-  await expect(window.getByTestId("todo-view")).toContainText("How do we know it is done?", {
-    timeout: 30_000,
-  })
-  await window.getByRole("button", { name: "Back to tasks" }).click()
+  await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 10_000 })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
   await expect(bar("Parse human Markdown")).toHaveAttribute("data-state", "working", {
     timeout: 30_000,
   })
@@ -254,6 +250,16 @@ test("A [~] task shows a still bar; a running agent's task, one turned [~] while
   })
 
   // Link to running agent on a card links it by hand, through the session's task columns.
+  await frame("Tune the rates").hover()
+  const linkAgent = frame("Tune the rates").getByRole("button", { name: "Link to running agent" })
+  await expect(linkAgent).toHaveCount(0)
+  await window.getByRole("link", { name: "Settings", exact: true }).click()
+  await window.getByTestId("settings-nav-experimental").click()
+  const toggle = window.getByTestId("settings-link-task-agent")
+  await expect(toggle).toHaveAttribute("data-checked", "false")
+  await toggle.click()
+  await expect(toggle).toHaveAttribute("data-checked", "true")
+  await window.getByTestId("settings-back").click()
   await frame("Tune the rates").hover()
   await frame("Tune the rates").getByRole("button", { name: "Link to running agent" }).click()
   await window

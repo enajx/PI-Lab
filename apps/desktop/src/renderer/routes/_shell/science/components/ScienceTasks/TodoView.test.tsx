@@ -126,7 +126,7 @@ function renderTasks(record: TaskRecord | (() => TaskRecord), handlers: FakeHand
   lastQueryClient = queryClient
   return render(
     <AppProviders client={client} queryClient={queryClient}>
-      <ScienceTasks initialProjectId="p1" focusSession={null} />
+      <ScienceTasks initialProjectId="p1" />
     </AppProviders>,
   )
 }
@@ -183,8 +183,8 @@ test("the view's button saves the pop-up choice, and with it set the task opens 
   const popup = await screen.findByTestId("todo-popup")
   expect(within(popup).getByTestId("todo-view")).toBeTruthy()
   expect(screen.queryByTestId("panel-tab-todo")).toBeNull()
-  // The panel shows Sessions again.
-  expect(screen.getByTestId("panel-tab-sessions").getAttribute("aria-selected")).toBe("true")
+  // The panel shows the Diary again.
+  expect(screen.getByTestId("panel-tab-diary").getAttribute("aria-selected")).toBe("true")
   expect(screen.getByTestId("tasks-heading-board")).toBeTruthy()
 
   // Escape in the title field is the field's own (it puts the saved title back).
@@ -222,13 +222,13 @@ function viewModeHandlers(initial: "panel" | "popup") {
   }
 }
 
-test("coming back to Tasks after the panel showed a task, the panel shows Sessions", async () => {
+test("coming back to Tasks after the panel showed a task, the panel shows the Diary", async () => {
   // The panel's last tab is kept for the app session; the task tab is not.
   window.sessionStorage.setItem("pi-lab.sciencePanel.tab.tasks", "todo")
   renderTasks(task({}), {})
   await screen.findByRole("button", { name: /Sweep learning rates/ })
   await waitFor(() =>
-    expect(screen.getByTestId("panel-tab-sessions").getAttribute("aria-selected")).toBe("true"),
+    expect(screen.getByTestId("panel-tab-diary").getAttribute("aria-selected")).toBe("true"),
   )
   window.sessionStorage.clear()
 })
@@ -799,7 +799,7 @@ test("Build starts the chosen agent in a new worktree and marks the task WIP wit
   await waitFor(() => expect(mocks.navigate).toHaveBeenCalled())
 })
 
-test("Agent starts the chosen agent on the task, records the task with the session and shows it in Tasks", async () => {
+test("Agent starts the chosen agent on the task, records the task with the session and opens Project view", async () => {
   let current = task({})
   const update = vi.fn(() => {
     current = task({ id: "abc123", status: "wip", revision: "sha256:two" })
@@ -819,7 +819,7 @@ test("Agent starts the chosen agent on the task, records the task with the sessi
   await screen.findByTestId("start-branch")
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
 
-  const central = await screen.findByTestId("tasks-agent-session")
+  await waitFor(() => expect(mocks.navigate).toHaveBeenCalled())
   expect(update).toHaveBeenCalledWith(expect.objectContaining({ status: "wip" }))
   expect((update.mock.calls[0] as unknown[] | undefined)?.[0]).not.toHaveProperty("owner")
   expect(start).toHaveBeenCalledWith(
@@ -829,27 +829,10 @@ test("Agent starts the chosen agent on the task, records the task with the sessi
       task: { relPath: "TODO.md", id: "abc123" },
     }),
   )
-  // It stays in Tasks: the session in the central area, the task in the right panel.
-  expect(mocks.navigate).not.toHaveBeenCalled()
-  expect(within(central).getByTestId("terminal")).toBeTruthy()
-  expect(screen.getByTestId("panel-todo").contains(screen.getByTestId("todo-view"))).toBe(true)
-  expect(screen.getByTestId("tasks-board").hidden).toBe(true)
-
-  // "Open in project view" goes to the session's tab there; ✕ goes back to the board.
-  fireEvent.click(within(central).getByRole("button", { name: "Open in project view" }))
-  expect(mocks.navigate).toHaveBeenCalledWith(
-    expect.objectContaining({
-      to: "/projects/$projectId",
-      params: { projectId: "p1" },
-      search: expect.objectContaining({
-        notificationKind: "agent",
-        notificationSessionId: "s-1",
-        notificationWorkspaceId: "ws-1",
-        notificationAgentId: "codex",
-      }),
-    }),
-  )
-  fireEvent.click(within(central).getByRole("button", { name: "Back to tasks" }))
+  expect(mocks.navigate).toHaveBeenCalledWith({
+    to: "/projects/$projectId",
+    params: { projectId: "p1" },
+  })
   expect(screen.queryByTestId("tasks-agent-session")).toBeNull()
   expect(screen.getByTestId("tasks-board").hidden).toBe(false)
 })
@@ -1112,7 +1095,7 @@ test("opening an unchecked item checks its spec; answers to its questions go int
   )
 })
 
-test("Autonomous in the Agent menu waits for the answers when the item needs input, then starts", async () => {
+test("Autonomous waits for the answers and opens the session in Project view", async () => {
   let details = ""
   const starts: unknown[] = []
   let listed: Check = READY
@@ -1158,6 +1141,12 @@ test("Autonomous in the Agent menu waits for the answers when the item needs inp
   })
   fireEvent.click(within(spec).getByRole("button", { name: "Add answers and check again" }))
   await waitFor(() => expect(starts).toHaveLength(2))
+  await waitFor(() =>
+    expect(mocks.navigate).toHaveBeenCalledWith({
+      to: "/projects/$projectId",
+      params: { projectId: "p1" },
+    }),
+  )
   // The waiting start keeps the chosen model and effort.
   expect(starts[1]).toMatchObject({ model: "opus-test", effort: "high" })
   fireEvent.click(within(view).getByRole("button", { name: "Agent" }))

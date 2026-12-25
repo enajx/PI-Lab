@@ -114,6 +114,17 @@ exec cat
     const branch = window.getByTestId("start-branch")
     const worktree = window.getByTestId("start-worktree")
     await expect(permission).toHaveValue("default")
+    const initialPermission = await permission.inputValue()
+    const remember = dialog.getByTestId("start-remember")
+    await expect(remember).toHaveValue("project")
+    await remember.selectOption("all")
+    expect((await remember.boundingBox())?.y).toBe(
+      (await dialog.getByTestId("start-machine").boundingBox())?.y,
+    )
+    expect(
+      (await dialog.getByLabel("Claude Code").locator("..").boundingBox())?.height,
+    ).toBeLessThan(42)
+    expect((await permission.boundingBox())?.width).toBeLessThan(250)
     await model.fill("fixture-model")
     await effort.selectOption("high")
     await permission.selectOption("plan")
@@ -189,6 +200,35 @@ exec cat
     await window.getByTestId("start-main").check()
     await dialog.getByRole("button", { name: "Start agent" }).click()
     await checkLaunch(3, "main")
+    // A later project-only start must leave the cross-project defaults intact.
+    const second = join(rootDir, "second")
+    await execFileAsync("git", ["init", "-b", "main", second])
+    await execFileAsync("git", ["-C", second, "config", "core.hooksPath", "/dev/null"])
+    await execFileAsync("git", [
+      "-C",
+      second,
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=test@example.org",
+      "commit",
+      "--allow-empty",
+      "-m",
+      "second fixture",
+    ])
+    const server = connectServer(dataDir)
+    await server.client.projects.open.mutate({ path: second })
+    server.close()
+    await window.reload()
+    await window.getByTestId("project-item").filter({ hasText: "second" }).click({ timeout: 15000 })
+    await window.getByTestId("central-new-agent").click()
+    await dialog.getByLabel("Claude Code").locator("..").click()
+    await expect(model).toHaveValue("fixture-model")
+    await expect(effort).toHaveValue("high")
+    await expect(worktree).toBeChecked()
+    await expect(branch).toHaveValue("")
+    await expect(permission).toHaveValue(initialPermission)
+    await expect(remember).toHaveValue("project")
   } finally {
     await app?.close()
     await rm(rootDir, { recursive: true, force: true })

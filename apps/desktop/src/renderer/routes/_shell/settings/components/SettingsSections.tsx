@@ -71,6 +71,7 @@ import {
   useExperimentRunsSource,
   useFetchExperimentsInstructions,
   useLabMemory,
+  useLinkTaskAgent,
   useLocalEcho,
   useNewSessionKind,
   useProjectTabDefaults,
@@ -84,6 +85,8 @@ import {
   useShowLabSection,
   useShownNavEntries,
   useShowProjectCardTimeline,
+  useShowProjectHoverAttention,
+  useShowProjectHoverSummary,
   useShowResearchHeartbeatSection,
   useShowSkillsPanel,
   useShowStatusBar,
@@ -2082,6 +2085,28 @@ export function DashboardSection() {
   )
 }
 
+/** Choose which information appears when pointing at or focusing a project. */
+export function ProjectHoverSettingsSection() {
+  const [showSummary, setShowSummary] = useShowProjectHoverSummary()
+  const [showAttention, setShowAttention] = useShowProjectHoverAttention()
+  return (
+    <SettingsSection title="Project hover summary">
+      <ToggleField
+        testId="settings-project-hover-summary"
+        label="Project summary on hover"
+        checked={showSummary}
+        onChange={setShowSummary}
+      />
+      <ToggleField
+        testId="settings-project-hover-attention"
+        label="Waiting agents on project hover"
+        checked={showAttention}
+        onChange={setShowAttention}
+      />
+    </SettingsSection>
+  )
+}
+
 /**
  * Remote experiments — configure the "Fetch remote experiments" button. Only the
  * extra instructions text is user-editable; the scaffolded skill name/path stays
@@ -2181,6 +2206,7 @@ export function ExperimentalSection() {
   const [wrapper, setWrapper] = useTerminalChat()
   const [switchChat, setSwitchChat] = useSwitchChat()
   const [experimentalV2, setExperimentalV2] = useExperimentalV2()
+  const [linkTaskAgent, setLinkTaskAgent] = useLinkTaskAgent()
   const [planProjectEnabled, setPlanProjectEnabled] = useExperimentalPlanProject()
   return (
     <SettingsSection
@@ -2208,6 +2234,13 @@ export function ExperimentalSection() {
         description="Enable upcoming v2 surfaces (integrations, teams) as they become available."
         checked={experimentalV2}
         onChange={setExperimentalV2}
+      />
+      <ToggleField
+        testId="settings-link-task-agent"
+        label="Link to running agent"
+        description="Allow linking a task to an agent already running in its project."
+        checked={linkTaskAgent}
+        onChange={setLinkTaskAgent}
       />
       <ToggleField
         testId="settings-experimental-plan-project"

@@ -22,6 +22,7 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { LatexText } from "../../../../components/LatexText"
+import { useProjectHover } from "../../../../components/ProjectHoverSummary"
 import { ProjectNavigationBadge } from "../../../../components/ProjectNavigationBadge"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { useInterfaceLanguage, useTranslate } from "../../../../i18n/language"
@@ -1394,6 +1395,12 @@ function ProjectItem({
   const isActive = params.machineId === undefined && params.projectId === project.id
   const navigate = useNavigate()
   const [sessionsExpanded, setSessionsExpanded] = useState(true)
+  const hover = useProjectHover({
+    projectId: project.id,
+    projectName: project.name,
+    projectPath: collapsed ? null : toDisplayPath(project.repoPath),
+    offline: false,
+  })
   const agentSessions = workspaceState?.sessions.filter((session) => session.kind === "agent") ?? []
   const hasUnsavedEdits =
     workspaceState?.buffers.some(
@@ -1410,28 +1417,36 @@ function ProjectItem({
 
   if (collapsed) {
     return (
-      <Link
-        {...target}
-        data-testid="project-item"
-        data-project-id={project.id}
-        data-active={isActive}
-        data-hidden={Boolean(project.archivedAt)}
-        onContextMenu={onContextMenu}
-        className={cn(
-          "flex justify-center rounded-md py-1.5 transition-colors",
-          navStateClass(isActive),
-          project.archivedAt && "opacity-60 saturate-50",
-        )}
-        title={project.name}
-        data-feature-label={project.name}
-        data-feature-help={openHelp}
-      >
-        <span className="relative">
-          <ProjectBadge project={project} isActive={isActive} />
-          {hasUnsavedEdits ? <UnsavedProjectMarker /> : null}
-        </span>
-        <span className="sr-only">{project.name}</span>
-      </Link>
+      <>
+        <Link
+          {...target}
+          data-testid="project-item"
+          data-project-id={project.id}
+          data-active={isActive}
+          data-hidden={Boolean(project.archivedAt)}
+          {...hover.pointer}
+          {...hover.focus}
+          onContextMenu={(event) => {
+            hover.pointer.onContextMenu()
+            onContextMenu(event)
+          }}
+          className={cn(
+            "flex justify-center rounded-md py-1.5 transition-colors",
+            navStateClass(isActive),
+            project.archivedAt && "opacity-60 saturate-50",
+          )}
+          title={hover.enabled ? undefined : project.name}
+          data-feature-label={project.name}
+          data-feature-help={openHelp}
+        >
+          <span className="relative">
+            <ProjectBadge project={project} isActive={isActive} />
+            {hasUnsavedEdits ? <UnsavedProjectMarker /> : null}
+          </span>
+          <span className="sr-only">{project.name}</span>
+        </Link>
+        {hover.tooltip}
+      </>
     )
   }
 
@@ -1453,7 +1468,11 @@ function ProjectItem({
           if (event.target instanceof Element && event.target.closest("a, button")) return
           void navigate(target)
         }}
-        onContextMenu={onContextMenu}
+        {...hover.pointer}
+        onContextMenu={(event) => {
+          hover.pointer.onContextMenu()
+          onContextMenu(event)
+        }}
         className={cn(
           "flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5",
           navStateClass(isActive),
@@ -1482,6 +1501,7 @@ function ProjectItem({
         </button>
         <Link
           {...target}
+          {...hover.focus}
           data-testid="project-item"
           data-project-id={project.id}
           data-active={isActive}
@@ -1490,7 +1510,7 @@ function ProjectItem({
             "min-w-0 flex-1 truncate text-start text-sm",
             project.archivedAt && "opacity-60",
           )}
-          title={project.repoPath}
+          title={hover.enabled ? undefined : project.repoPath}
           data-feature-label={project.name}
           data-feature-help={
             paperOnly
@@ -1503,6 +1523,7 @@ function ProjectItem({
         {hasUnsavedEdits ? <UnsavedProjectMarker /> : null}
         <ProjectAgentStatusRing status={agentStatus} />
       </div>
+      {hover.tooltip}
       {sessionsExpanded && agentSessions.length > 0 ? (
         <div data-testid="project-sessions" className="ms-6 flex flex-col gap-0.5 py-1">
           {agentSessions.map((session) => (
