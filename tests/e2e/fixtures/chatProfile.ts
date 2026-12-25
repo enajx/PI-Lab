@@ -11,6 +11,7 @@ import {
   type ElectronApplication,
   _electron as electron,
   expect,
+  type Locator,
   type Page,
 } from "./playwright"
 import { connectServer } from "./serverClient"
@@ -127,6 +128,20 @@ export function saved(profile: Profile): string[] {
   }
 }
 
+/** Wait for the stand-in agent to accept input. */
+export async function waitForAgentReady(terminal: Locator, label: string): Promise<void> {
+  // A resize can scroll the banner away while the input prompt stays visible.
+  const prompts: Record<string, RegExp | string> = {
+    "Claude Code": /─+\s*❯\s*─+/,
+    Codex: /›\s*\? for shortcuts/,
+    Gemini: /─+\s*>\s*─+/,
+    OpenCode: "ctrl+p commands",
+  }
+  const prompt = prompts[label]
+  if (!prompt) throw new Error(`Unknown stand-in agent: ${label}`)
+  await expect(terminal).toContainText(prompt, { timeout: 20000 })
+}
+
 export async function startAgent(page: Page, label: string, ...before: string[]): Promise<string> {
   await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-agent").click()
@@ -138,9 +153,7 @@ export async function startAgent(page: Page, label: string, ...before: string[])
   await expect
     .poll(async () => before.includes((await terminal.getAttribute("data-session-id")) ?? ""))
     .toBe(false)
-  // A resize can scroll Claude’s banner away while its input prompt stays visible.
-  const ready = label === "Claude Code" ? /─+\s*❯\s*─+/ : `${label} stand-in`
-  await expect(terminal).toContainText(ready, { timeout: 20000 })
+  await waitForAgentReady(terminal, label)
   const id = await terminal.getAttribute("data-session-id")
   if (!id) throw new Error("Missing session id")
   return id

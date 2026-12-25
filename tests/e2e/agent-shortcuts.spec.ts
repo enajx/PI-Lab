@@ -192,8 +192,11 @@ test("⌘Escape opens the Dashboard from a project view and the Library, but not
   await openProject(window)
 
   // Focus inside the CodeMirror editor keeps the key.
-  await window.getByText("RESEARCH.md", { exact: true }).first().click()
-  await window.locator(".cm-content").first().click()
+  await window.getByTestId("panel-tab-files").click()
+  await window.getByTestId("file-tree-file").filter({ hasText: "RESEARCH.md" }).click()
+  const editor = window.getByTestId("editor-buffer").locator(".cm-content")
+  await editor.click()
+  await expect(editor).toBeFocused()
   await window.keyboard.press("ControlOrMeta+Escape")
   await expect(window.getByTestId("project-view")).toBeVisible()
   await expect(window.getByTestId("dashboard")).toHaveCount(0)

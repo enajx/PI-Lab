@@ -17,10 +17,6 @@ const PdfViewer = lazy(() =>
   })),
 )
 
-export function isArtifactWindow(): boolean {
-  return new URLSearchParams(window.location.search).get("window") === "artifact"
-}
-
 /** The native artifact window has its own server connection and no project navigation. */
 export function ArtifactWindow() {
   const t = useTranslate()

@@ -45,7 +45,8 @@ async function confirmDetails(window: Page): Promise<void> {
 async function openPlanning(window: Page): Promise<void> {
   await window.getByTestId("project-item").click()
   await window.getByTestId("nav-settings").click()
-  await window.getByTestId("settings-nav-project-view").click()
+  await window.getByTestId("settings-nav-experimental").click()
+  await window.getByTestId("settings-experimental-plan-project").click()
   await window.getByRole("button", { name: "Plan this project" }).click()
 }
 
@@ -159,7 +160,7 @@ test("runs a one-shot CLI draft and applies its reviewed proposal", async () => 
   await window.getByTestId("project-item").click()
   if (await window.getByTestId("nav-settings").isVisible())
     await window.getByTestId("nav-settings").click()
-  await window.getByTestId("settings-nav-project-view").click()
+  await window.getByTestId("settings-nav-experimental").click()
   await window.getByRole("button", { name: "Plan this project" }).click()
   wizard = window.getByTestId("project-setup-wizard")
   await expect(wizard.getByText("Review project files")).toBeVisible({ timeout: 30_000 })
@@ -172,7 +173,7 @@ test("runs a one-shot CLI draft and applies its reviewed proposal", async () => 
 
   if (await window.getByTestId("nav-settings").isVisible())
     await window.getByTestId("nav-settings").click()
-  await window.getByTestId("settings-nav-project-view").click()
+  await window.getByTestId("settings-nav-experimental").click()
   await window.getByRole("button", { name: "Plan this project" }).click()
   await expect(wizard).toBeVisible()
   await wizard.getByLabel("Short description").fill("Refine the description.")

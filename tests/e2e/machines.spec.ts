@@ -409,6 +409,8 @@ test("two servers: remote projects show as full cards with a machine label, run 
 
   await addMachine(page, sshd.host, "Lab server")
   const machineId = (await storedMachines())[0]?.machineId ?? ""
+  await page.getByTestId("settings-nav-dashboard").click()
+  await page.getByTestId("settings-project-card-timeline").click()
   await page.getByTestId("settings-back").click()
   // The status bar hosts item: one machine, connected.
   await expect(page.getByTestId("window-status-bar")).toBeVisible()
@@ -1010,6 +1012,19 @@ case "$1" in
     exit 0 ;;
   --version) echo '2.1.0'; exit 0 ;;
   --help) exit 0 ;;
+esac
+case "$*" in
+  *--output-format*stream-json*)
+    # The SDK checks the model list before an interactive start.
+    exec ${quote(process.execPath)} -e '
+      require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+        const { request, request_id } = JSON.parse(line)
+        if (request?.subtype === "initialize") console.log(JSON.stringify({
+          type: "control_response",
+          response: { subtype: "success", request_id, response: { models: [] } },
+        }))
+      })
+    ' ;;
 esac
 pwd -P >> ${quote(join(rootDir, "starts"))}
 echo "REMOTE-CLAUDE-READY"

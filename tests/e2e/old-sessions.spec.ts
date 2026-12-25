@@ -96,6 +96,8 @@ function flagValue(launch: Launch | undefined, flag: string): string | undefined
 function standInScript(log: string): string {
   return [
     "#!/bin/sh",
+    // The model picker also calls Claude. Only log interactive launches.
+    'case "$*" in *--output-format*stream-json*) exit 1;; esac',
     `printf '%s|%s\\n' "$(/bin/pwd -P)" "$*" >> '${log}'`,
     'previous=""',
     'for arg in "$@"; do',

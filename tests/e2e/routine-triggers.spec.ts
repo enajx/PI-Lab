@@ -383,12 +383,9 @@ test("choose a trigger and action on Routines and grant access in Settings", asy
         (await connection.client.automations.triggerSettings.query()).collections[projectId],
     )
     .toEqual(["ABC", "DEF"])
-  await connection.client.science.library.connect.mutate({
-    kind: "zotero",
-    mode: "local",
-    libraryType: "user",
-    libraryId: "0",
-  })
+  await field("settings-nav-library").click()
+  await field("zotero-use-local").click()
+  await expect(field("settings-library-disconnect")).toBeVisible()
   expect(await connection.client.science.library.getStatus.query()).toMatchObject({
     connected: true,
     kind: "zotero",

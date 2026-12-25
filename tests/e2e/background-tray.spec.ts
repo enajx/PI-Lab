@@ -318,7 +318,7 @@ test("tray Dashboard navigation preserves the existing renderer and unsaved draf
   }
 })
 
-/** Inject only the activity snapshot; wheel routing uses the real tray renderer and CSS. */
+/** Seed the projects so each tray refresh keeps the list scrollable. */
 test("tray project list scrolls from its padding when more than six projects are active", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-lab-tray-scroll-"))
   let app: ElectronApplication | null = null
@@ -336,17 +336,15 @@ test("tray project list scrolls from its padding when more than six projects are
     })
     const page = await app.firstWindow()
     await expect(page.getByTestId("tray-popover")).toBeVisible()
-    await app.evaluate(({ BrowserWindow }) => {
-      const tray = BrowserWindow.getAllWindows()[0]
-      tray.setSize(240, 273)
-      tray.webContents.send("background-tray:changed", {
-        projects: Array.from({ length: 12 }, (_, index) => ({
-          id: `project-${index}`,
-          name: `Project ${index}`,
-          state: "working",
-        })),
-      })
-    })
+    const now = Date.now()
+    const projects = Array.from(
+      { length: 12 },
+      (_, i) => `('project-${i}', '/fixture/project-${i}', 'Project ${i}', ${now}, ${now}, ${now})`,
+    )
+    await execFileAsync("/usr/bin/sqlite3", [
+      join(dir, "app-data", "local.db"),
+      `INSERT INTO projects(id,repo_path,name,last_opened_at,created_at,updated_at) VALUES ${projects.join(",")}`,
+    ])
     await expect(page.locator(".tray-project-row")).toHaveCount(12)
     const list = page.locator(".tray-projects")
     const bounds = await list.boundingBox()

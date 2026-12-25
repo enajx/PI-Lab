@@ -1,13 +1,16 @@
 import "@pi-lab/ui/styles/globals.css"
 import { RouterProvider } from "@tanstack/react-router"
-import { StrictMode, useEffect } from "react"
+import { lazy, StrictMode, Suspense, useEffect } from "react"
 import { createRoot } from "react-dom/client"
-import { ArtifactWindow, isArtifactWindow } from "./Chat/ArtifactWindow"
 import { initializeInterfaceLanguage } from "./i18n/language"
 import { AppProviders } from "./providers/AppProviders"
 import { createAppRouter } from "./router"
 import { isTasksWindow } from "./routes/_shell/utils/tasksWindow"
 import { installCloseTabResponder } from "./shortcuts/closeTab"
+
+const ArtifactWindow = lazy(() =>
+  import("./Chat/ArtifactWindow").then(({ ArtifactWindow }) => ({ default: ArtifactWindow })),
+)
 
 const rootElement = document.getElementById("root")
 if (!rootElement) {
@@ -62,7 +65,8 @@ const closeTabBridge = window.piLab?.closeTab
 if (closeTabBridge) installCloseTabResponder(closeTabBridge)
 
 void initializeInterfaceLanguage().then(() => {
-  const router = isArtifactWindow() ? null : createAppRouter()
+  const isArtifactWindow = new URLSearchParams(window.location.search).get("window") === "artifact"
+  const router = isArtifactWindow ? null : createAppRouter()
   createRoot(rootElement).render(
     <StrictMode>
       <AppProviders>
@@ -72,7 +76,9 @@ void initializeInterfaceLanguage().then(() => {
             <RouterProvider router={router} />
           </>
         ) : (
-          <ArtifactWindow />
+          <Suspense fallback={null}>
+            <ArtifactWindow />
+          </Suspense>
         )}
       </AppProviders>
     </StrictMode>,
