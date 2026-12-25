@@ -120,15 +120,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
   }
   const settings = useQuery(trpc.settings.get.queryOptions())
   const startAtLogin = useQuery(trpc.system.startAtLogin.queryOptions())
-  const appChannel = useQuery({
-    queryKey: ["setup-app-channel"],
-    queryFn: async () => (await window.piLab?.appIcon?.getChannel()) ?? "alpha",
-  })
-  const updateGeneral = useMutation(
-    trpc.settings.updateGeneral.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
-    }),
-  )
   const [, setDefaultAgent, defaultAgentError, defaultAgentPending] = useDefaultAgentId()
   const [selectedAgent, setSelectedAgent] = useState<HarnessId | null>(null)
   const [selectionTouched, setSelectionTouched] = useState(false)
@@ -300,8 +291,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
     githubCheck.error ??
     zoteroCheck.error ??
     settings.error ??
-    appChannel.error ??
-    updateGeneral.error ??
     startAtLogin.error ??
     setStartAtLogin.error ??
     setMultiMachine.error ??
@@ -338,7 +327,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
           size="sm"
           className="app-no-drag ms-auto"
           onClick={skipSetup}
-          disabled={skip.isPending || setStartAtLogin.isPending || updateGeneral.isPending}
+          disabled={skip.isPending || setStartAtLogin.isPending}
         >
           {t("Skip setup")}
         </Button>
@@ -400,35 +389,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                   </option>
                 </select>
               </label>
-              {appChannel.data && appChannel.data !== "alpha" ? (
-                <div className="col-span-2 flex flex-col gap-1 text-xs sm:col-span-4">
-                  <label className="flex items-center gap-2">
-                    <span className="shrink-0">{t("Update channel")}</span>
-                    <select
-                      aria-label={t("Update channel")}
-                      value={settings.data?.publicUpdateChannel ?? "stable"}
-                      disabled={!settings.data || updateGeneral.isPending}
-                      onChange={(event) =>
-                        updateGeneral.mutate({
-                          publicUpdateChannel: event.target.value as "stable" | "beta",
-                        })
-                      }
-                      className={cn(selectClass, "w-40")}
-                    >
-                      <option value="stable">{t("Stable")}</option>
-                      <option value="beta">{t("Beta")}</option>
-                    </select>
-                  </label>
-                  <p className="text-[11px] text-muted-foreground">
-                    {t(
-                      "Stable for everyday work; Beta for trying new features. Both use your projects and settings.",
-                    )}{" "}
-                    {t(
-                      "This selects future updates. Switching to Stable will not install an older version. You can change this later in Settings.",
-                    )}
-                  </p>
-                </div>
-              ) : null}
             </div>
           </section>
 
@@ -715,7 +675,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
               variant="ghost"
               size="sm"
               onClick={skipSetup}
-              disabled={skip.isPending || setStartAtLogin.isPending || updateGeneral.isPending}
+              disabled={skip.isPending || setStartAtLogin.isPending}
             >
               {t("Skip setup")}
             </Button>
@@ -728,7 +688,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                 defaultAgentPending ||
                 complete.isPending ||
                 saveApiKey.isPending ||
-                updateGeneral.isPending ||
                 updateAgents.isPending ||
                 setStartAtLogin.isPending ||
                 setMultiMachine.isPending

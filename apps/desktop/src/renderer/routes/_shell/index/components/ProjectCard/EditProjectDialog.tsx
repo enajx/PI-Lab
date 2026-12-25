@@ -21,6 +21,7 @@ import {
 } from "../../../../../components/ProjectNavigationBadge"
 import { ProjectStageRow } from "../../../../../components/ProjectStage"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useEmojiTagPalette } from "../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../trpc/react"
 import { ConnectOverleafDialog } from "../../../science/components/ScienceLatex/ConnectOverleaf"
@@ -198,6 +199,8 @@ export function EditProjectDialog({
   const [paperDraft, setPaperDraft] = useState<PaperFolderDraft>({ kind: "keep" })
   const [paperError, setPaperError] = useState<string | null>(null)
   const [connectOpen, setConnectOpen] = useState(false)
+  const agentError = agents.error ?? choice.error
+  const saveError = paperError ?? error
   const savedPaper = paperState.data?.paper ?? null
   const canConnect =
     paperDraft.kind === "keep" &&
@@ -390,10 +393,12 @@ export function EditProjectDialog({
                 ))}
             </select>
           </label>
-          {agents.error || choice.error ? (
-            <p role="alert" className="text-xs text-destructive">
-              {(agents.error ?? choice.error)?.message}
-            </p>
+          {agentError ? (
+            <WindowNotice
+              role="alert"
+              testId="edit-project-agent-error"
+              message={agentError.message}
+            />
           ) : null}
           {mode === "edit" ? (
             <>
@@ -646,16 +651,21 @@ export function EditProjectDialog({
                 ) : null}
               </div>
               {paperState.error ? (
-                <p role="alert" className="text-destructive text-xs">
-                  {paperState.error.message}
-                </p>
+                <WindowNotice
+                  role="alert"
+                  testId="edit-project-paper-error"
+                  message={paperState.error.message}
+                />
               ) : null}
             </div>
           ) : null}
-          {error || paperError ? (
-            <p role="alert" className="text-destructive text-xs">
-              {paperError ?? error}
-            </p>
+          {saveError ? (
+            <WindowNotice
+              role="alert"
+              testId="edit-project-error"
+              message={saveError}
+              onDismiss={() => setPaperError(null)}
+            />
           ) : null}
         </fieldset>
 

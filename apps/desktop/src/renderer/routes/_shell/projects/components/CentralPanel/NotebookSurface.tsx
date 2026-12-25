@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query"
 import { useTranslate } from "../../../../../i18n/language"
 import { useMachineScope } from "../../../../../machines/machines"
 import { useMachinePageUrl } from "../../../../../machines/useMachinePageUrl"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 import type { NotebookPane } from "./useNotebookTabs"
 
@@ -39,12 +40,12 @@ export function NotebookSurface({
   }
   if (pane.status === "error") {
     return (
-      <pre
-        data-testid="notebook-error"
-        className="cursor-text select-text whitespace-pre-wrap break-words p-4 font-mono text-destructive text-xs"
-      >
-        {pane.error}
-      </pre>
+      <WindowNotice
+        role="alert"
+        testId="notebook-error"
+        persistent
+        message={pane.error ?? t("Notebook")}
+      />
     )
   }
 
@@ -94,24 +95,19 @@ export function NotebookSurface({
           {t("Running uv add…")}
         </p>
       ) : null}
-      {addResult ? (
+      {addResult?.ok ? (
         <pre
           data-testid="notebook-add-output"
           data-ok={addResult.ok}
-          className={`max-h-40 shrink-0 cursor-text select-text overflow-auto whitespace-pre-wrap border-border border-b px-3 py-1.5 font-mono text-xs ${addResult.ok ? "text-muted-foreground" : "text-destructive"}`}
+          className="max-h-40 shrink-0 cursor-text select-text overflow-auto whitespace-pre-wrap border-border border-b px-3 py-1.5 font-mono text-muted-foreground text-xs"
         >
-          {addResult.ok
-            ? `${addResult.output}\n${t("Close and reopen the notebook to use the project's environment.")}`
-            : addResult.output}
+          {`${addResult.output}\n${t("Close and reopen the notebook to use the project's environment.")}`}
         </pre>
+      ) : addResult ? (
+        <WindowNotice role="alert" testId="notebook-add-output" message={addResult.output} />
       ) : null}
       {addError ? (
-        <p
-          role="alert"
-          className="shrink-0 cursor-text select-text px-3 py-1.5 text-destructive text-xs"
-        >
-          {addError}
-        </p>
+        <WindowNotice role="alert" testId="notebook-action-error" message={addError} />
       ) : null}
       {frame.url ? (
         <iframe

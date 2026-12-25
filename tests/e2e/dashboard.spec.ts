@@ -552,6 +552,10 @@ test("a hidden project disappears everywhere, can be revealed and restored, and 
   await window.getByTestId("project-card").click()
   await expect(window.getByTestId("project-view")).toBeVisible()
   await window.getByTestId("project-item").click({ button: "right" })
+  const menu = window.getByTestId("project-context-menu")
+  const actions = ["Edit project…", "Hide project", "Remove from PI Lab"]
+  await expect(menu.getByRole("menuitem")).toHaveText(actions)
+  await expect(menu).toHaveText(actions.join(""))
   await window.getByTestId("project-hide").click()
   await expect(window.getByTestId("project-item")).toHaveCount(0)
   await expect(window.getByTestId("project-view")).toBeVisible()
