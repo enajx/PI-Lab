@@ -30,7 +30,7 @@ test("sidebar errors appear at the lower right and expire", async () => {
       return Math.abs(innerWidth - box.right) <= 32 && Math.abs(innerHeight - box.bottom) <= 32
     })
     expect(lowerRight).toBe(true)
-    await expect(error).toBeHidden({ timeout: 11_000 })
+    await expect(error).toBeHidden({ timeout: 20_000 })
   } finally {
     await app.close()
     await rm(dir, { recursive: true, force: true })

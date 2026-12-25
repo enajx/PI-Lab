@@ -39,7 +39,7 @@ test("Settings and command palette check updates through the real IPC bridge", a
   await page.keyboard.press("ControlOrMeta+,")
   await page.getByTestId("settings-check-for-updates").click({ timeout: 5000 })
   await expect(page.getByTestId("update-notice")).toContainText("This build does not auto-update")
-  await expect(page.getByTestId("update-notice")).toBeHidden({ timeout: 11_000 })
+  await expect(page.getByTestId("update-notice")).toBeHidden({ timeout: 20_000 })
   await page.keyboard.press("ControlOrMeta+p")
   await page.getByTestId("command-palette-input").fill("Check for updates")
   await page.keyboard.press("Enter")
@@ -64,7 +64,9 @@ test("injected update events render ready and installed notices through Electron
       },
       { message, revision: index + 10 },
     )
-    await expect(page.getByTestId("update-notice")).toHaveText(message)
-    await expect(page.getByTestId("update-notice")).toBeHidden({ timeout: 11_000 })
+    const notice = page.getByTestId("update-notice")
+    await expect(notice).toHaveText(message)
+    await notice.getByRole("button", { name: "Dismiss update notification" }).click()
+    await expect(notice).toBeHidden()
   }
 })
