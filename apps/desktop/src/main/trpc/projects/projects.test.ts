@@ -624,6 +624,12 @@ describe("projects.list / get / touch / remove", () => {
     await expect(h.caller.projects.remove({ id: project.id })).rejects.toMatchObject({
       code: "PRECONDITION_FAILED",
     })
+    expect(await h.caller.projects.remove({ id: project.id, whenBusy: "stop-agents" })).toEqual({
+      ok: false,
+      agentsRunning: false,
+      canStopAgents: false,
+    })
+    expect(await h.caller.projects.get({ id: project.id })).toMatchObject({ id: project.id })
   })
 
   test("remove preserves a project with a live agent", async () => {
@@ -639,6 +645,45 @@ describe("projects.list / get / touch / remove", () => {
       code: "PRECONDITION_FAILED",
     })
     expect((await h.caller.projects.get({ id: project.id })).id).toBe(project.id)
+  })
+
+  test("remove asks before stopping live agents and removes only their project", async () => {
+    await h.dispose()
+    h = await createHarness([LONG_FAKE_AGENT])
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    const workspace = await h.caller.workspaces.ensureMain({ projectId: project.id })
+    const session = await h.caller.workspaces.launchAgent({
+      workspaceId: workspace.id,
+      agentId: LONG_FAKE_AGENT.id,
+    })
+    const otherPath = join(h.repoDir, "other-project")
+    await mkdir(otherPath)
+    const other = await h.caller.projects.open({ path: otherPath })
+    const otherWorkspace = await h.caller.workspaces.ensureMain({ projectId: other.id })
+    const otherSession = await h.caller.workspaces.launchAgent({
+      workspaceId: otherWorkspace.id,
+      agentId: LONG_FAKE_AGENT.id,
+    })
+
+    expect(await h.caller.projects.remove({ id: project.id, whenBusy: "prompt" })).toEqual({
+      ok: false,
+      agentsRunning: true,
+      canStopAgents: true,
+    })
+    expect(await h.caller.projects.get({ id: project.id })).toMatchObject({ id: project.id })
+    expect(await h.client.list()).toContainEqual(
+      expect.objectContaining({ id: session.sessionId, alive: true }),
+    )
+    expect(await h.caller.projects.remove({ id: project.id, whenBusy: "stop-agents" })).toEqual({
+      ok: true,
+    })
+    expect(await h.caller.projects.list()).toMatchObject([{ id: other.id }])
+    expect(await h.client.list()).not.toContainEqual(
+      expect.objectContaining({ id: session.sessionId, alive: true }),
+    )
+    expect(await h.client.list()).toContainEqual(
+      expect.objectContaining({ id: otherSession.sessionId, alive: true }),
+    )
   })
 
   test("remove waits for a background result to be acknowledged, even after process exit", async () => {
