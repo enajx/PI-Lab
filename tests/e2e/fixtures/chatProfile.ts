@@ -138,7 +138,9 @@ export async function startAgent(page: Page, label: string, ...before: string[])
   await expect
     .poll(async () => before.includes((await terminal.getAttribute("data-session-id")) ?? ""))
     .toBe(false)
-  await expect(terminal).toContainText(`${label} stand-in`, { timeout: 20000 })
+  // A resize can scroll Claude’s banner away while its input prompt stays visible.
+  const ready = label === "Claude Code" ? /─+\s*❯\s*─+/ : `${label} stand-in`
+  await expect(terminal).toContainText(ready, { timeout: 20000 })
   const id = await terminal.getAttribute("data-session-id")
   if (!id) throw new Error("Missing session id")
   return id
