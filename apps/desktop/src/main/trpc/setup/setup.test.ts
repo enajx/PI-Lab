@@ -126,6 +126,17 @@ describe("setup router", () => {
     })
   })
 
+  test("setup completion changes the new session mode only when selected", async () => {
+    expect(getSettingsOrDefaults(harness.db).editor.structuredChat).toBe(false)
+    await harness.caller.setup.complete({ sound: "silent", structuredChat: true })
+    expect(getSettingsOrDefaults(harness.db).editor.structuredChat).toBe(true)
+    await harness.caller.setup.skip()
+    await harness.caller.setup.complete({ sound: "silent" })
+    expect(getSettingsOrDefaults(harness.db).editor.structuredChat).toBe(true)
+    await harness.caller.setup.complete({ sound: "silent", structuredChat: false })
+    expect(getSettingsOrDefaults(harness.db).editor.structuredChat).toBe(false)
+  })
+
   test("complete persists the Silent default atomically and skip records only completion", async () => {
     await harness.caller.setup.complete({ sound: "silent" })
     expect(getAgentSettingsOrDefaults(harness.db).setupCompleted).toBe(true)

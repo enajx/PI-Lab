@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { delimiter, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
   type ElectronApplication,
@@ -49,12 +49,44 @@ test.beforeEach(async () => {
   sshConfigPath = join(dataDir, "ssh-config")
   await writeFile(sshConfigPath, SSH_CONFIG_FIXTURE)
 
+  await writeFile(
+    join(dataDir, "nvidia-smi"),
+    "#!/bin/sh\nprintf '%s\\n' '0, Fixture GPU, 25, 100, 250'\n",
+    { mode: 0o700 },
+  )
+  const sshPath = join(dataDir, "ssh")
+  await writeFile(
+    sshPath,
+    `#!/bin/sh
+while [ "$1" != "--" ]; do
+  [ "$#" -gt 0 ] || exit 2
+  shift
+done
+PATH="\${0%/*}"
+case "$2" in
+  gpu-box)
+    sinfo() {
+      [ ! -f "\${0%/*}/slurm-unavailable" ] || return 1
+      printf '%s\n' 'node01|idle' 'node01|idle' 'node02|allocated' 'node03|down*'
+    }
+    ;;
+  laptop) ;;
+  *) exit 2 ;;
+esac
+uptime() { printf '%s\n' 'fixture uptime'; }
+eval "$3"
+`,
+    { mode: 0o700 },
+  )
+
   app = await electron.launch({
     executablePath: ELECTRON_PATH,
     args: [MAIN_ENTRY],
     env: {
       ...process.env,
+      PATH: [dataDir, process.env.PATH].join(delimiter),
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       // Seed the Cluster tab from the fixture ssh-config (not the real one).
@@ -106,4 +138,32 @@ test("cluster tab imports machines from a fixture ssh-config", async () => {
   await window.keyboard.press("ArrowDown")
   await expect(window.getByTestId("cluster-grid")).toHaveAttribute("data-card-grid-height", "1.1")
   await expect(firstItem).toHaveAttribute("data-card-span", "1x1")
+})
+
+test("cluster cards show Slurm node states and ordinary SSH telemetry", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="cluster"]').click()
+
+  const cluster = window.locator('[data-testid="machine-card"][data-host="gpu-box"]')
+  const host = window.locator('[data-testid="machine-card"][data-host="laptop"]')
+  await cluster.getByTestId("refresh-machine").click()
+  await expect(cluster.getByTestId("slurm-node-states")).toContainText("idle")
+  await expect(cluster.getByTestId("slurm-node-states")).toContainText("allocated")
+  await expect(cluster.getByTestId("slurm-node-states")).toContainText("down*")
+  await expect(cluster.getByTestId("slurm-node-states").getByRole("listitem")).toHaveText([
+    "allocated 1",
+    "down* 1",
+    "idle 1",
+  ])
+  await expect(cluster.getByTestId("gpu-summary")).toHaveCount(0)
+
+  await writeFile(join(dataDir, "slurm-unavailable"), "")
+  await window.getByTestId("refresh-all").click()
+  await expect(cluster.getByText("Slurm status unavailable")).toBeVisible()
+  await expect(cluster.getByTestId("machine-status")).toHaveAttribute("data-reachable", "true")
+  await expect(cluster.getByTestId("slurm-node-states")).toHaveCount(0)
+
+  await expect(host.getByTestId("gpu-row")).toContainText("Fixture GPU")
+  await expect(host.getByTestId("slurm-node-states")).toHaveCount(0)
 })

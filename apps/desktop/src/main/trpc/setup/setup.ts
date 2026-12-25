@@ -5,7 +5,6 @@ import {
   agentSettings,
   getAgentSettingsOrDefaults,
   getSettingsOrDefaults,
-  type NotificationSound,
   type PiLabDatabase,
   SETTINGS_ROW_ID,
   settings,
@@ -131,6 +130,7 @@ function checkZotero(ctx: AppContext): Promise<LocalZoteroState> {
 
 const completeInput = z.object({
   sound: z.enum(["chime", "pulse", "success", "alert", "silent"]),
+  structuredChat: z.boolean().optional(),
 })
 
 const apiKeyInput = z.object({
@@ -158,7 +158,10 @@ export function saveApiCredential(
     .run()
 }
 
-export function persistSetupCompletion(db: PiLabDatabase, sound: NotificationSound): void {
+function persistSetupCompletion(
+  db: PiLabDatabase,
+  { sound, structuredChat }: z.infer<typeof completeInput>,
+): void {
   const currentSettings = getSettingsOrDefaults(db)
   const currentAgents = getAgentSettingsOrDefaults(db)
   const notifications = {
@@ -167,15 +170,23 @@ export function persistSetupCompletion(db: PiLabDatabase, sound: NotificationSou
     terminalCompletion: { ...currentSettings.notifications.terminalCompletion, sound },
     workflowCompletion: { ...currentSettings.notifications.workflowCompletion, sound },
   }
+  if (structuredChat && !currentSettings.editor.saveAgentChats) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "Turn on chat saving in Agents & worktrees to use structured chat.",
+    })
+  }
+  const editorPatch =
+    structuredChat === undefined ? {} : { editor: { ...currentSettings.editor, structuredChat } }
   const agents = { ...currentAgents, setupCompleted: true }
   const updatedAt = Date.now()
   db.transaction((transaction) => {
     transaction
       .insert(settings)
-      .values({ id: SETTINGS_ROW_ID, notifications, updatedAt })
+      .values({ id: SETTINGS_ROW_ID, notifications, ...editorPatch, updatedAt })
       .onConflictDoUpdate({
         target: settings.id,
-        set: { notifications, updatedAt },
+        set: { notifications, ...editorPatch, updatedAt },
       })
       .run()
     transaction
@@ -362,9 +373,9 @@ export const setupRouter = router({
     return { configured: true }
   }),
 
-  /** Finish applies the completion sound and marker atomically. */
+  /** Finish applies the chosen defaults and completion marker atomically. */
   complete: publicProcedure.input(completeInput).mutation(({ ctx, input }): { completed: true } => {
-    persistSetupCompletion(ctx.db, input.sound)
+    persistSetupCompletion(ctx.db, input)
     return { completed: true }
   }),
 

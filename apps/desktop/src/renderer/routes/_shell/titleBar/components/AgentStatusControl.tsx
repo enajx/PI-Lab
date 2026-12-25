@@ -7,6 +7,7 @@ import { useRef, useState } from "react"
 import { useAgentRun } from "../../../../components/AgentRun/AgentRun"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../i18n/language"
+import { navigateToProjectAgent } from "../../../../notifications/agentNavigation"
 import { useTRPC } from "../../../../trpc/react"
 import { useAgentStatus } from "../../-ProjectActivity"
 
@@ -37,11 +38,7 @@ export function AgentStatusControl() {
   const sessions = useAgentStatus()
   const agentRun = useAgentRun()
   const label = t("Agents status")
-  const attention = Boolean(
-    environment.isError ||
-      environment.data?.harnesses.some((agent) => agent.state !== "authenticated") ||
-      sessions.data?.some((session) => session.state === "waiting"),
-  )
+  const attention = !open && sessions.unreadWaiting.size > 0
 
   usePopupDismiss(open, [hostRef], () => setOpen(false))
 
@@ -56,7 +53,10 @@ export function AgentStatusControl() {
         title={label}
         data-feature-label={label}
         data-feature-help={t("See which CLI agents are signed in and the current agent sessions")}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => {
+          sessions.acknowledgeWaiting()
+          setOpen((current) => !current)
+        }}
         className="app-no-drag relative inline-flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground hover:bg-muted hover:text-hover-foreground"
       >
         <Bot className="size-4" aria-hidden />
@@ -165,28 +165,42 @@ export function AgentStatusControl() {
             <p className="mt-2 text-muted-foreground text-xs">No current sessions.</p>
           ) : (
             <ul className="mt-2 max-h-48 space-y-2 overflow-y-auto">
-              {sessions.data?.map((session) => (
-                <li
-                  key={session.sessionId}
-                  className="flex items-start justify-between gap-2 text-xs"
-                >
-                  <span className="min-w-0">
-                    <strong
-                      className="block truncate font-medium text-sm"
-                      title={session.projectName}
+              {sessions.data?.map((session) => {
+                const agentLabel =
+                  environment.data?.harnesses.find((agent) => agent.id === session.agentId)
+                    ?.label ?? session.agentId
+                return (
+                  <li key={session.sessionId}>
+                    <button
+                      type="button"
+                      className="flex w-full items-start justify-between gap-2 rounded px-1 py-1 text-left text-xs hover:bg-accent/60"
+                      onClick={() => {
+                        setOpen(false)
+                        navigateToProjectAgent(
+                          navigate,
+                          { ...session, label: agentLabel },
+                          crypto.randomUUID(),
+                        )
+                      }}
                     >
-                      {session.projectName}
-                    </strong>
-                    <small className="block truncate text-muted-foreground text-xs">
-                      {environment.data?.harnesses.find((agent) => agent.id === session.agentId)
-                        ?.label ?? session.agentId}
-                    </small>
-                  </span>
-                  <span className="shrink-0 text-muted-foreground">
-                    {SESSION_LABELS[session.state] ?? session.state}
-                  </span>
-                </li>
-              ))}
+                      <span className="min-w-0">
+                        <strong
+                          className="block truncate font-medium text-sm"
+                          title={session.projectName}
+                        >
+                          {session.projectName}
+                        </strong>
+                        <small className="block truncate text-muted-foreground text-xs">
+                          {agentLabel}
+                        </small>
+                      </span>
+                      <span className="shrink-0 text-muted-foreground">
+                        {SESSION_LABELS[session.state] ?? session.state}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
             </ul>
           )}
         </div>
