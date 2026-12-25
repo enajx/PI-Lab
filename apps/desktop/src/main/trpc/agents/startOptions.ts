@@ -6,6 +6,7 @@ import { getAgentSettingsOrDefaults, getSettingsOrDefaults, type Project } from 
 import { getAgent, isCodexTerminalBypassArg, type TerminalAgent } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
+import { currentModels } from "../../agents/currentModels"
 import { currentBranch, isGitRepo, localBranches } from "../../git"
 import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import type { AppContext } from "../context"
@@ -122,7 +123,7 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
           .createCaller(ctx)
           .models({ agentId, providerId, providerUrl: defaults.providerUrl })
           .then((models) => models.map((id) => ({ id, label: id })))
-      : cliModels(ctx, agent, dir)
+      : cliModels(ctx, agent, dir).then((models) => currentModels(agentId, models))
   const models = modelList.catch((error: unknown) => {
     console.warn(`Could not list models for ${agent.label}: ${String(error)}`)
     return []

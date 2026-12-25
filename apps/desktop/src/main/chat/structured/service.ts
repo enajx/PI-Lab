@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3"
 import type { z } from "zod"
+import { currentModels } from "../../agents/currentModels"
 import type { ChatOrigin } from "../chatStore"
 import type { commandSchema } from "./commands"
 import { Journal, type JournalPage } from "./journal"
@@ -92,6 +93,8 @@ export class StructuredChats {
       switch (event.type) {
         case "controls":
           status.controls = { ...status.controls, ...event }
+          if (event.models && launch.auth !== "other-provider")
+            status.controls.models = currentModels(agentId, event.models)
           break
         case "goal":
           status.goal = event.goal
