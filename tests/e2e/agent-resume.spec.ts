@@ -60,6 +60,8 @@ function flagValue(launch: Launch | undefined, flag: string): string | undefined
 function standInScript(log: string): string {
   return [
     "#!/bin/sh",
+    // The model picker also calls Claude. Only log interactive launches.
+    'case "$*" in *--output-format*stream-json*) exit 1;; esac',
     `printf '%s|%s\\n' "$(/bin/pwd -P)" "$*" >> '${log}'`,
     'previous=""',
     'for arg in "$@"; do',
@@ -79,6 +81,8 @@ async function startClaude(window: Page): Promise<void> {
   await window.getByTestId("central-add-agent").click()
   const chooser = window.getByTestId("new-agent-dialog")
   await chooser.getByLabel("Claude Code").locator("..").click()
+  await expect(chooser.getByTestId("start-branch")).toBeVisible()
+  await chooser.getByTestId("start-main").check()
   await chooser.getByRole("button", { name: "Start agent" }).click()
   await expect(chooser).toBeHidden()
 }
