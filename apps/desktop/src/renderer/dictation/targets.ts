@@ -1,10 +1,10 @@
 /**
  * Places dictated text can go. Terminal and editor panes register themselves here while
  * mounted; the dictation shortcut picks the one that holds keyboard focus. The kind list
- * is open so the agent chat composer can register as a target once it exists.
+ * includes agent chat composers.
  */
 
-export type DictationTargetKind = "terminal" | "editor"
+export type DictationTargetKind = "terminal" | "editor" | "composer"
 
 export interface DictationTarget {
   kind: DictationTargetKind
@@ -48,4 +48,19 @@ export function focusedDictationTarget(): DictationTarget | null {
  */
 export function lastFocusedDictationTarget(): DictationTarget | null {
   return lastFocused
+}
+
+/** Resolve the visible pane for a clicked shortcut. A session shortcut stays in its own pane. */
+export function clickedDictationTarget(scope: HTMLElement | null): DictationTarget | null {
+  const visible = (target: DictationTarget | null): target is DictationTarget =>
+    target?.element.isConnected === true &&
+    target.element.checkVisibility({ visibilityProperty: true }) &&
+    (scope === null || scope.contains(target.element))
+  const focused = focusedDictationTarget()
+  if (visible(focused)) return focused
+  if (visible(lastFocused)) return lastFocused
+  if (scope) {
+    for (const target of targets) if (visible(target)) return target
+  }
+  return null
 }
