@@ -191,6 +191,7 @@ test("A live Codex chat continues in Claude Code without ending the original", a
   profile,
 }) => {
   const page = await profile.launch()
+  await page.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
   await page.getByTestId("project-item").click()
   const original = await startAgent(page, "Codex")
   await turn(profile, page, original, "Continue the temperature check")

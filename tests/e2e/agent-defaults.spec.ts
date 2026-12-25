@@ -26,6 +26,8 @@ test("Settings defaults reach new agents and a one-off provider leaves the proje
   let app: ElectronApplication | undefined
   try {
     await execFileAsync("git", ["init", "-b", "main", repoDir])
+    // The synthetic project must not run the developer's global checkout hooks.
+    await execFileAsync("git", ["-C", repoDir, "config", "core.hooksPath", "/dev/null"])
     await writeFile(join(repoDir, "notes.md"), "# Agent defaults fixture\n")
     await execFileAsync("git", ["-C", repoDir, "add", "."])
     await execFileAsync("git", [
@@ -83,6 +85,16 @@ exec /bin/cat
     await window.getByTestId("settings-agent-model-codex").fill("fixture-model")
     await window.getByTestId("settings-agent-model-codex").blur()
     await window.getByTestId("settings-agent-effort-codex").selectOption("high")
+    const auto = window.getByTestId("auto-approvals-codex")
+    const yolo = window.getByTestId("yolo-codex")
+    await expect(auto).not.toBeChecked()
+    await expect(yolo).not.toBeChecked()
+    await expect(window.getByTestId("yolo-opencode")).toHaveCount(0)
+    await yolo.click()
+    await expect(yolo).toBeChecked()
+    await auto.click()
+    await expect(auto).toBeChecked()
+    await expect(yolo).not.toBeChecked()
     await window.getByTestId("settings-back").click()
     await window.getByTestId("project-item").click()
     await window.getByTestId("central-new-agent").click()
@@ -91,6 +103,9 @@ exec /bin/cat
     await expect(
       window.getByTestId("new-agent-dialog").locator('datalist option[value="listed-model"]'),
     ).toHaveCount(1)
+    await expect(window.getByTestId("start-permission")).toHaveValue("approve-for-me")
+    await window.getByTestId("start-permission").selectOption("full")
+    await expect(window.getByTestId("start-permission")).toHaveValue("full")
     await window.getByTestId("start-permission").selectOption("default")
     await window.getByRole("combobox", { name: "Sandbox", exact: true }).selectOption("read-only")
     await window.getByRole("combobox", { name: "Approval", exact: true }).selectOption("never")
@@ -119,6 +134,9 @@ exec /bin/cat
       .getByRole("button", { name: "Start agent" })
       .click()
     await expect(window.locator('[data-testid="terminal"]:visible')).toContainText(
+      "ARG:--session-id",
+    )
+    await expect(window.locator('[data-testid="terminal"]:visible')).not.toContainText(
       "ARG:--dangerously-skip-permissions",
     )
     await expect(window.locator('[data-testid="terminal"]:visible')).not.toContainText(

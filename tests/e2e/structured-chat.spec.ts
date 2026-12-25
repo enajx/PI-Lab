@@ -69,20 +69,13 @@ for (const restart of [false, true])
         server = connectServer(dataDir)
         const { client } = server
         await client.settings.updateAgents.mutate({ executableOverrides: { gemini: standIn } })
-        await window.getByTestId("nav-settings").click()
-        await window.getByTestId("settings-nav-terminal").click()
-        const mode = window.getByTestId("settings-chat-mode")
-        await expect(mode).toHaveValue("terminal")
-        await mode.selectOption("structured")
-        await expect
-          .poll(async () => (await client.settings.get.query()).editor.structuredChat)
-          .toBe(true)
-        await window.getByTestId("settings-back").click()
         await window.getByTestId("project-item").click()
         await window.getByTestId("central-add-menu").click()
         await window.getByTestId("central-add-agent").click()
         const chooser = window.getByTestId("new-agent-dialog")
         await chooser.getByLabel("Gemini").locator("..").click()
+        await expect(chooser.getByRole("button", { name: "Chat", exact: true })).toHaveCount(0)
+        await chooser.getByTestId("start-interface").selectOption("chat")
         await chooser.getByRole("button", { name: "Start agent" }).click()
         const chat = window.getByTestId("chat-view")
         await expect(chat).toBeVisible({ timeout: 20000 })
@@ -154,6 +147,7 @@ for (const restart of [false, true])
               agentId: "gemini",
               projectId: project.id,
               origin: "project",
+              sessionMode: "chat",
             }),
           ).rejects.toThrow(/requires chat saving/)
         }
@@ -171,12 +165,18 @@ for (const restart of [false, true])
         expect(await server.client.terminal.list.query()).toHaveLength(0)
         if (!restart) {
           await client.settings.updateEditor.mutate({ saveAgentChats: true })
+          await expect(window.getByText("Switch to terminal mode")).toHaveCount(0)
+          await window.getByTestId("nav-settings").click()
+          await window.getByTestId("settings-nav-experimental").click()
+          await window.getByTestId("settings-switch-chat").click()
+          await window.getByTestId("settings-back").click()
           await window.getByRole("button", { name: "Switch to terminal mode" }).click()
           await expect(window.getByTestId("terminal")).toBeVisible()
           await expect
             .poll(async () => readFile(log, "utf8"))
             .toContain("Terminal synthetic-session")
           await expect.poll(async () => (await client.terminal.list.query()).length).toBe(1)
+          await expect(window.getByTestId("session-view-chat")).toHaveCount(0)
           await window.getByRole("button", { name: "Switch to structured chat" }).click()
           await expect(replies).toHaveText(["Reading notes", "Allowed", "Queued reply"])
           await expect(chat.getByTestId("chat-user")).toHaveText(["First", "Second"])
