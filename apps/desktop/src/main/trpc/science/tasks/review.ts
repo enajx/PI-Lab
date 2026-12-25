@@ -16,6 +16,7 @@ import type { ActivityRegistry } from "../../../activity"
 import { asksUser } from "../../../activity/asksUser"
 import { runGit } from "../../../git"
 import { githubCheckoutProblem } from "../../../git/githubSetup"
+import { branchPullRequest, type PullRequest } from "../../../git/pullRequest"
 import { listTaskSessions } from "../../sessions/taskSessions"
 import { workspaceWorkingDir } from "../../workspaces"
 import type { AgentReviewer, ReviewTarget } from "./agentReview"
@@ -287,10 +288,8 @@ async function pullRequest(
 }
 
 /** The pull request of a task's newest agent session. */
-export interface TaskPullRequest {
+export interface TaskPullRequest extends PullRequest {
   sessionId: string
-  number: number
-  url: string
 }
 
 /**
@@ -305,7 +304,7 @@ export async function taskPullRequests(
   db: PiLabDatabase,
   logger: Pick<Console, "warn">,
 ): Promise<TaskPullRequest[]> {
-  const lookups = new Map<string, Promise<{ number: number; url: string } | null | "no-gh">>()
+  const lookups = new Map<string, Promise<PullRequest | null>>()
   const found = await Promise.all(
     listTaskSessions(db).map(async (session) => {
       const workspace = session.workspaceId
@@ -320,36 +319,8 @@ export async function taskPullRequests(
         lookups.set(key, lookup)
       }
       const pr = await lookup
-      return pr === null || pr === "no-gh" ? null : { sessionId: session.sessionId, ...pr }
+      return pr === null ? null : { sessionId: session.sessionId, ...pr }
     }),
   )
   return found.filter((entry): entry is TaskPullRequest => entry !== null)
-}
-
-async function branchPullRequest(
-  repoPath: string,
-  branch: string,
-  logger: Pick<Console, "warn">,
-): Promise<{ number: number; url: string } | null | "no-gh"> {
-  const result = await execFileAsync("gh", ["pr", "view", branch, "--json", "number,url"], {
-    cwd: repoPath,
-    timeout: 10_000,
-    windowsHide: true,
-  }).then(
-    ({ stdout }) => ({ ok: true as const, stdout }),
-    (error: { code?: string; stderr?: string; message?: string }) => ({
-      ok: false as const,
-      error,
-    }),
-  )
-  if (result.ok) {
-    const parsed = JSON.parse(result.stdout) as { number: number; url: string }
-    return { number: parsed.number, url: parsed.url }
-  }
-  if (result.error.code === "ENOENT") return "no-gh"
-  const reason = (result.error.stderr || result.error.message || "").trim()
-  if (!/no pull requests? found/i.test(reason)) {
-    logger.warn(`[pi-lab] pull request of ${branch} in ${repoPath} not read: ${reason}`)
-  }
-  return null
 }
