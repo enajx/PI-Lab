@@ -775,13 +775,15 @@ describe("Sidebar", () => {
       row.id === "hidden" ? { ...row, archivedAt: Date.now() } : row,
     )
     renderSidebar({ "projects.list": () => projects })
-    await screen.findByTitle("Visible")
-    expect(screen.queryByTitle("Hidden")).toBeNull()
+    await screen.findByRole("link", { name: "Visible" })
+    expect(screen.queryByRole("link", { name: "Hidden" })).toBeNull()
     expect(screen.getByTestId("sidebar-show-hidden-projects").getAttribute("aria-label")).toBe(
       "Show hidden projects (1)",
     )
     fireEvent.click(screen.getByTestId("sidebar-show-hidden-projects"))
-    expect((await screen.findByTitle("Hidden")).getAttribute("data-hidden")).toBe("true")
+    expect((await screen.findByRole("link", { name: "Hidden" })).getAttribute("data-hidden")).toBe(
+      "true",
+    )
   })
 
   test("shows a rejected project menu action and leaves the project visible", async () => {

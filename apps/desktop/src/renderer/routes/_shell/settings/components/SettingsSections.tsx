@@ -85,6 +85,8 @@ import {
   useShowLabSection,
   useShownNavEntries,
   useShowProjectCardTimeline,
+  useShowProjectHoverAttention,
+  useShowProjectHoverSummary,
   useShowResearchHeartbeatSection,
   useShowSkillsPanel,
   useShowStatusBar,
@@ -2079,6 +2081,28 @@ export function DashboardSection() {
           {t("Could not save the card buttons:")} {error}
         </p>
       ) : null}
+    </SettingsSection>
+  )
+}
+
+/** Choose which information appears when pointing at or focusing a project. */
+export function ProjectHoverSettingsSection() {
+  const [showSummary, setShowSummary] = useShowProjectHoverSummary()
+  const [showAttention, setShowAttention] = useShowProjectHoverAttention()
+  return (
+    <SettingsSection title="Project hover summary">
+      <ToggleField
+        testId="settings-project-hover-summary"
+        label="Project summary on hover"
+        checked={showSummary}
+        onChange={setShowSummary}
+      />
+      <ToggleField
+        testId="settings-project-hover-attention"
+        label="Waiting agents on project hover"
+        checked={showAttention}
+        onChange={setShowAttention}
+      />
     </SettingsSection>
   )
 }

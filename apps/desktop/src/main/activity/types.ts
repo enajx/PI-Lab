@@ -48,7 +48,7 @@ export interface RegisterAgentActivity {
 }
 
 export type ScreenClassification =
-  | { kind: "normal-prompt"; fingerprint: string }
+  | { kind: "normal-prompt"; fingerprint: string; asksQuestion?: true }
   | { kind: "permission"; fingerprint: string }
   | { kind: "question"; fingerprint: string }
   | { kind: "fatal"; fingerprint: string; message: string }

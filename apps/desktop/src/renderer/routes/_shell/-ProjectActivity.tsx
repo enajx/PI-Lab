@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from "react"
-import type { LiveAgentStatus } from "../../../shared/agentStatus"
+import { type LiveAgentStatus, needsAgentInput } from "../../../shared/agentStatus"
 import { useTRPCClient } from "../../trpc/react"
 import { deriveProjectStates, type ProjectState } from "./index/utils/deriveProjectState"
 
@@ -42,16 +42,14 @@ export function ProjectActivityProvider({ children }: { children: ReactNode }) {
       onData: (data) =>
         setSnapshot((previous) => {
           const alreadyWaiting = new Set(
-            previous.data
-              ?.filter((session) => session.state === "waiting")
-              .map((session) => session.sessionId),
+            previous.data?.filter(needsAgentInput).map((session) => session.sessionId),
           )
           const unreadWaiting = new Set<string>()
           // The first snapshot describes existing sessions. Only later transitions need attention.
           if (previous.data) {
             for (const session of data) {
               if (
-                session.state === "waiting" &&
+                needsAgentInput(session) &&
                 (!alreadyWaiting.has(session.sessionId) ||
                   previous.unreadWaiting.has(session.sessionId))
               ) {

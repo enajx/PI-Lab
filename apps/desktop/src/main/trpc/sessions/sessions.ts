@@ -41,6 +41,7 @@ import { readProjectAgentConfig } from "../../agents/projectConfig"
 import { type Handoff, handoffFiles } from "../../chat/handoffFiles"
 import { HOOK_DIR_VARIABLE } from "../../chat/hookLaunch"
 import { currentBranch, isGitRepo, localBranches, runGit } from "../../git"
+import { branchPullRequest } from "../../git/pullRequest"
 import { applyAuthEnvironment, shellCredentialVariables } from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
@@ -803,6 +804,43 @@ export const sessionsRouter = router({
     .query(async ({ ctx, input }): Promise<ProjectAgentRow[]> => {
       const external = await externalAgents(ctx, input.projectId)
       return [...listProjectAgents(ctx, input.projectId), ...external]
+    }),
+  /** Connections of the thread's owning session (shared by subagents in that session). */
+  threadConnections: publicProcedure
+    .input(z.object({ projectId: z.string().min(1), sessionId: z.string().min(1) }))
+    .output(
+      z
+        .object({
+          task: sessionTaskSchema.nullable(),
+          pullRequest: z
+            .object({ number: z.number().int().positive(), url: z.string() })
+            .nullable(),
+        })
+        .nullable(),
+    )
+    .query(async ({ ctx, input }) => {
+      const row = ctx.db
+        .select()
+        .from(agentSessions)
+        .where(
+          and(
+            eq(agentSessions.sessionId, input.sessionId),
+            eq(agentSessions.projectId, input.projectId),
+          ),
+        )
+        .get()
+      if (!row) return null
+      const task =
+        row.taskRelPath && row.taskId ? { relPath: row.taskRelPath, id: row.taskId } : null
+      const workspace = row.workspaceId
+        ? ctx.db.select().from(workspaces).where(eq(workspaces.id, row.workspaceId)).get()
+        : undefined
+      const project = ctx.db.select().from(projects).where(eq(projects.id, input.projectId)).get()
+      if (!workspace || !project || workspace.branch === project.defaultBranch) {
+        return { task, pullRequest: null }
+      }
+      const pullRequest = await branchPullRequest(project.repoPath, workspace.branch, console)
+      return { task, pullRequest }
     }),
   /** The newest agent session of each TODO item that had one (see {@link listTaskSessions}). */
   taskSessions: publicProcedure
