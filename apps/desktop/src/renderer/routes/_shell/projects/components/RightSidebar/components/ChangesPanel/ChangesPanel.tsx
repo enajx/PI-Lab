@@ -26,7 +26,7 @@ export function ChangesPanel({ workspaceId }: { workspaceId: string }) {
     <section data-testid="panel-changes" className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center justify-between px-3 pt-3 pb-1">
         <span className="font-medium text-[10px] text-muted-foreground/60 uppercase tracking-wide">
-          {t("Code changes")}
+          {t("Code diffs")}
         </span>
         <span data-testid="changes-count" className="text-muted-foreground text-xs tabular-nums">
           {changes.length}

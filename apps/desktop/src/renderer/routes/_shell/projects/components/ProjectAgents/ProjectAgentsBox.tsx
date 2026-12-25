@@ -11,6 +11,7 @@ import { ProjectWorkflowDialog, workflowTaskLabel } from "../../../../../compone
 import { useTranslate } from "../../../../../i18n/language"
 import { useMachineScope } from "../../../../../machines/machines"
 import { navigateToAgent } from "../../../../../notifications/agentNavigation"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 import { SessionRow } from "../CentralPanel/SessionRow"
 
@@ -98,13 +99,11 @@ export function ProjectAgentsBox({
 
   if (query.isError) {
     return (
-      <p
+      <WindowNotice
         role="alert"
-        data-testid="project-agents-error"
-        className={cn("cursor-text select-text text-destructive text-xs", className)}
-      >
-        {t("Could not list project agents:")} {query.error.message}
-      </p>
+        testId="project-agents-error"
+        message={`${t("Could not list project agents:")} ${query.error.message}`}
+      />
     )
   }
   if (rows.length === 0) return dialog

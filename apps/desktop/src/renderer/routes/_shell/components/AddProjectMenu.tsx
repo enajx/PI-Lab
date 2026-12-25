@@ -22,6 +22,7 @@ import {
   useDeviceMachineSettings,
   useMachines,
 } from "../../../machines/machines"
+import { WindowNotice } from "../../../notifications/WindowNotice"
 import { useTRPC } from "../../../trpc/react"
 import { EditProjectDialog } from "../index/components/ProjectCard/EditProjectDialog"
 
@@ -228,24 +229,22 @@ function AddProjectMenuBody({
     enabled: previewFilePath !== null,
   })
 
-  const pending =
-    pickDirectory.isPending ||
-    pickFile.isPending ||
-    openProject.isPending ||
-    cloneProject.isPending ||
-    templateProject.isPending ||
-    updateTemplateSettings.isPending
-  const error =
-    pickDirectory.error ??
-    pickFile.error ??
-    openProject.error ??
-    cloneProject.error ??
-    templateProject.error ??
-    updateTemplateSettings.error
+  const operations = [
+    openProject,
+    pickDirectory,
+    pickFile,
+    cloneProject,
+    templateProject,
+    updateTemplateSettings,
+  ]
+  const pending = operations.some((operation) => operation.isPending)
+  // A previous failure must not hide the result of the user's latest action.
+  const latest = operations.sort((a, b) => b.submittedAt - a.submittedAt)[0]
+  const error = latest?.error
 
   // Place the menu's top-left corner at the click point, shifted left/up only as
   // far as needed to stay inside the window. Re-run when the step changes size.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: mode and error change the menu size
+  // biome-ignore lint/correctness/useExhaustiveDependencies: mode changes the menu size
   useLayoutEffect(() => {
     if (!anchored || !clickAnchor || !menuRef.current) {
       setAnchorPlacement(null)
@@ -265,7 +264,7 @@ function AddProjectMenuBody({
     setAnchorPlacement((current) =>
       current && current.x === next.x && current.y === next.y ? current : next,
     )
-  }, [anchored, clickAnchor, mode, error, open, setup])
+  }, [anchored, clickAnchor, mode, open, setup])
 
   useEffect(() => {
     if (open) return
@@ -286,6 +285,7 @@ function AddProjectMenuBody({
     openProject.reset()
     cloneProject.reset()
     templateProject.reset()
+    updateTemplateSettings.reset()
   }, [
     open,
     pickDirectory.reset,
@@ -293,6 +293,7 @@ function AddProjectMenuBody({
     openProject.reset,
     cloneProject.reset,
     templateProject.reset,
+    updateTemplateSettings.reset,
     setClickAnchor,
   ])
 
@@ -866,13 +867,13 @@ function AddProjectMenuBody({
                 </form>
               ) : null}
 
-              {error ? (
-                <p
-                  data-testid="add-project-error"
-                  className="cursor-text select-text px-2 py-1 text-destructive text-xs leading-relaxed"
-                >
-                  {translateKnownError(language, error.message)}
-                </p>
+              {error && !pending ? (
+                <WindowNotice
+                  role="alert"
+                  testId="add-project-error"
+                  message={translateKnownError(language, error.message)}
+                  key={latest?.submittedAt}
+                />
               ) : null}
             </div>,
           )}
@@ -921,7 +922,11 @@ function AddProjectMenuBody({
           canPickPaperFolder
           project={{ name: setup.name, typeId: "general", metadata: null, agentConfig: null }}
           pending={pending}
-          error={error ? translateKnownError(language, error.message) : null}
+          error={
+            error && (latest === cloneProject || latest === templateProject)
+              ? translateKnownError(language, error.message)
+              : null
+          }
           onClose={cancelSetup}
           onSave={addProject}
         />

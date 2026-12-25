@@ -44,6 +44,7 @@ import { AgentStart } from "../../../../../components/AgentStart"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useLinkTaskAgent } from "../../../../../preferences/preferences"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
 import { IssuePill, type IssueSyncInfo, LinkIssueButton } from "./IssueSection"
@@ -60,6 +61,7 @@ import {
   shortAge,
 } from "./TaskFields"
 import { PRIORITY_LABEL, taskPriorityLevel, taskPrompt } from "./taskMeta"
+import { ReportTaskFailure, useTaskFailure } from "./useTaskFailure"
 import { inProgress, type RunningAgent, runningAgentOf, type TaskRunningAgent } from "./workedOn"
 
 /** `review`: an agent's work waits for the user's review (`#status/review`). */
@@ -476,7 +478,18 @@ function taskMatches(
   return fuzzyMatch(query, searchable) !== null
 }
 
-export function TasksWorkspace({
+/** Share a single notice for actions on the board, list and their menus. */
+export function TasksWorkspace(props: TasksWorkspaceProps) {
+  const { report, notice } = useTaskFailure("tasks-workspace-error")
+  return (
+    <ReportTaskFailure.Provider value={report}>
+      {notice}
+      <TaskBoardAndList {...props} />
+    </ReportTaskFailure.Provider>
+  )
+}
+
+function TaskBoardAndList({
   tasks,
   sources,
   projectId,
@@ -511,6 +524,7 @@ export function TasksWorkspace({
   onLinkAgent,
 }: TasksWorkspaceProps) {
   const [linkTaskAgent] = useLinkTaskAgent()
+  const reportTaskActionFailure = useContext(ReportTaskFailure)
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
   const [view, setView] = useState<ViewMode>("board")
@@ -822,7 +836,13 @@ export function TasksWorkspace({
                     {toolbarEnd ? <div className="-me-2 flex shrink-0">{toolbarEnd}</div> : null}
                   </div>
 
-                  {error ? <ErrorBanner message={translateKnownError(language, error)} /> : null}
+                  {error ? (
+                    <WindowNotice
+                      role="alert"
+                      testId="tasks-load-error"
+                      message={translateKnownError(language, error)}
+                    />
+                  ) : null}
                   <SourceNotices sources={shownSources} />
 
                   <section
@@ -1947,6 +1967,7 @@ function BoardColumn({
   onDrop: (event: DragEvent) => void
   onEdit: (task: TaskRecord) => void
 }) {
+  const reportTaskActionFailure = useContext(ReportTaskFailure)
   const t = useTranslate()
   const add = useContext(AddTaskContext)
   if (!add) throw new Error("A board column needs the add action")
@@ -2049,6 +2070,7 @@ function AddTaskField({
   editing: boolean
   onEditingChange: (editing: boolean) => void
 }) {
+  const reportTaskActionFailure = useContext(ReportTaskFailure)
   const t = useTranslate()
   const add = useContext(AddTaskContext)
   if (!add) throw new Error("Add task needs the add action")
@@ -2157,7 +2179,7 @@ function BoardCards({
       <div
         key={task.key}
         data-testid={`task-card-frame-${task.key}`}
-        className={cn("group/card relative min-w-0", attached && "pl-5")}
+        className={cn("hover-overlay-group group/card relative min-w-0", attached && "pl-5")}
       >
         {attached ? (
           <span aria-hidden data-testid="task-tree-line">
@@ -2204,7 +2226,7 @@ function BoardCards({
               }}
               onClick={() => onEdit(task)}
               className={cn(
-                "relative flex w-full min-w-0 cursor-pointer flex-col gap-2 overflow-hidden rounded-[10px] border border-border bg-background px-3 py-2.5 text-left shadow-sm data-[dragging=true]:opacity-50 data-[drop=child]:ring-2 data-[drop=child]:ring-primary",
+                "hover-overlay relative flex w-full min-w-0 cursor-pointer flex-col gap-2 overflow-hidden rounded-[10px] border border-border bg-background px-3 py-2.5 text-left shadow-sm data-[dragging=true]:opacity-50 data-[drop=child]:ring-2 data-[drop=child]:ring-primary",
                 workedOn && "bg-blue-50 dark:bg-blue-950/40",
                 done && "opacity-60",
               )}
@@ -2519,6 +2541,7 @@ function AgentAvatar({ task, className }: { task: TaskRecord; className: string 
  * agent on the task.
  */
 function CardAgentControls({ task }: { task: TaskRecord }) {
+  const reportTaskActionFailure = useContext(ReportTaskFailure)
   const t = useTranslate()
   const state = useContext(CardAgentContext)
   if (!state) throw new Error("CardAgentControls needs the card agent state")
@@ -2569,6 +2592,7 @@ function LinkAgentMenu({
   names: AgentChoice[]
   onLink: (sessionId: string) => Promise<void>
 }) {
+  const reportTaskActionFailure = useContext(ReportTaskFailure)
   const t = useTranslate()
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -2687,35 +2711,30 @@ function TaskBadges({ task }: { task: TaskRecord }) {
 
 function SourceNotices({ sources }: { sources: TaskSource[] }) {
   const t = useTranslate()
-  const notices = sources.filter(
-    (source) => source.state === "ambiguous" || source.state === "error",
-  )
-  if (notices.length === 0) return null
+  const ambiguous = sources.filter((source) => source.state === "ambiguous")
+  const failed = sources.filter((source) => source.state === "error")
   return (
-    <div className="border-amber-500/30 border-b bg-amber-500/10 px-4 py-2 text-amber-700 text-xs dark:text-amber-300">
-      {notices.map((source) => (
-        <p key={source.projectId}>
-          <strong>{source.projectName}:</strong>{" "}
-          {source.state === "ambiguous"
-            ? `${t("multiple TODO Markdown files found")} (${source.candidates.join(", ")}); ${t("resolve the duplicate before editing tasks in PI Lab.")}`
-            : (source.error ?? t("TODO Markdown could not be read."))}
-        </p>
+    <>
+      {failed.map((source) => (
+        <WindowNotice
+          role="alert"
+          key={source.projectId}
+          testId="tasks-source-error"
+          message={`${source.projectName}: ${source.error ?? t("TODO Markdown could not be read.")}`}
+        />
       ))}
-    </div>
+      {ambiguous.length > 0 && (
+        <div className="border-amber-500/30 border-b bg-amber-500/10 px-4 py-2 text-amber-700 text-xs dark:text-amber-300">
+          {ambiguous.map((source) => (
+            <p key={source.projectId}>
+              <strong>{source.projectName}:</strong>{" "}
+              {`${t("multiple TODO Markdown files found")} (${source.candidates.join(", ")}); ${t("resolve the duplicate before editing tasks in PI Lab.")}`}
+            </p>
+          ))}
+        </div>
+      )}
+    </>
   )
-}
-
-function ErrorBanner({ message }: { message: string }) {
-  return (
-    <div className="border-destructive/30 border-b bg-destructive/10 px-4 py-2 text-destructive text-xs">
-      {message}
-    </div>
-  )
-}
-
-/** Handle rejected UI actions; the owning mutation supplies the visible error banner. */
-function reportTaskActionFailure(error: unknown): void {
-  console.warn("Task action failed:", error)
 }
 
 /** The New task panel; an existing task is edited in its TODO view. */
@@ -2737,6 +2756,7 @@ export function NewTaskPanel({
   onSave: (projectId: string, relPath: string, draft: TaskDraft) => Promise<void>
 }) {
   const t = useTranslate()
+  const { report, notice } = useTaskFailure("new-task-error")
   const initialSource =
     sources.find((source) => source.projectId === initialProjectId) ?? sources[0]
   const [projectId, setProjectId] = useState(initialSource?.projectId ?? "")
@@ -2769,7 +2789,7 @@ export function NewTaskPanel({
   return (
     <form
       aria-label={t("New task")}
-      onSubmit={(event) => void submit(event).catch(reportTaskActionFailure)}
+      onSubmit={(event) => void submit(event).catch(report)}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           if (expanded) setExpanded(null)
@@ -2778,6 +2798,7 @@ export function NewTaskPanel({
       }}
       className="flex min-h-0 flex-col gap-3 overflow-auto p-4"
     >
+      {notice}
       <h2 className="font-semibold text-sm">{t("New task")}</h2>
       <Field label={t("Project")}>
         <select
@@ -2917,6 +2938,7 @@ function RunTaskDialog({
   onClose: () => void
   onRun: (agentId: string, prompt: string, place: BuildPlace, choice: LaunchChoice) => Promise<void>
 }) {
+  const reportTaskActionFailure = useContext(ReportTaskFailure)
   const t = useTranslate()
   const [agentId, setAgentId] = useState(
     agents.some((agent) => agent.id === defaultAgentId) ? defaultAgentId : (agents[0]?.id ?? ""),

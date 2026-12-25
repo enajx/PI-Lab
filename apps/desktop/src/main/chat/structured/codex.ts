@@ -11,6 +11,7 @@ import type {
   Goal,
   Launch,
   Message,
+  PlanLimits,
   Question,
 } from "./protocol"
 import { Rpc } from "./rpc"
@@ -21,11 +22,11 @@ const modes = [
   { id: "default", label: "Default" },
   { id: "plan", label: "Plan" },
 ]
-const permissions = [
-  { id: "default", label: "CLI settings" },
-  { id: "read-only", label: "Read only" },
-  { id: "workspace-write", label: "Workspace write" },
-  { id: "full", label: "Full access" },
+const permissionChoices = [
+  { id: "workspace-write", label: "Ask for approval" },
+  { id: "approve-for-me", label: "Approve for me" },
+  { id: "full", label: "Full Access" },
+  { id: "read-only", label: "Read Only" },
 ]
 
 /** Never write account credentials to Codex's login store. */
@@ -79,11 +80,14 @@ function overrides(current: Controls, defaults: Data) {
     case "read-only":
       return {
         approvalPolicy: "on-request",
+        approvalsReviewer: "user",
         sandboxPolicy: { type: "readOnly", networkAccess: false },
       }
     case "workspace-write":
+    case "approve-for-me":
       return {
         approvalPolicy: "on-request",
+        approvalsReviewer: current.permission === "approve-for-me" ? "auto_review" : "user",
         sandboxPolicy: {
           type: "workspaceWrite",
           networkAccess: false,
@@ -93,7 +97,11 @@ function overrides(current: Controls, defaults: Data) {
         },
       }
     default:
-      return { approvalPolicy: defaults.approvalPolicy, sandboxPolicy: defaults.sandbox }
+      return {
+        approvalPolicy: defaults.approvalPolicy,
+        approvalsReviewer: defaults.approvalsReviewer,
+        sandboxPolicy: defaults.sandbox,
+      }
   }
 }
 
@@ -142,6 +150,7 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
     lastStarted = turnId
     emit({ type: "started", turnId })
   }
+  const permissions = [...permissionChoices]
   let current: Controls = {}
   let defaults: Data = {}
   const pending = new Map<string, Reply>()
@@ -382,6 +391,24 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
     }
   }
 
+  /** Merge only the account's reported five-hour and weekly windows. Updates can be sparse. */
+  function publishLimits(data: Data): void {
+    const bucket = asRecord(data.rateLimits)
+    if (!bucket || (bucket.limitId && bucket.limitId !== "codex")) return
+    const limits: PlanLimits = {}
+    for (const raw of [bucket.primary, bucket.secondary]) {
+      const value = asRecord(raw)
+      if (!value || typeof value.usedPercent !== "number") continue
+      const { windowDurationMins: minutes, usedPercent: used, resetsAt } = value
+      if (minutes !== 300 && minutes !== 10080) continue
+      limits[minutes === 300 ? "session" : "weekly"] = {
+        used,
+        resetsAt: typeof resetsAt === "number" ? resetsAt * 1000 : undefined,
+      }
+    }
+    if (limits.session || limits.weekly) emit({ type: "limits", limits })
+  }
+
   /** Translate thread-scoped notifications and reverse requests. */
   function receive(method: string, p: Data, id: string | number | undefined) {
     if (p.threadId && p.threadId !== threadId) {
@@ -427,6 +454,9 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
         break
       case "thread/goal/cleared":
         publishGoal(null)
+        break
+      case "account/rateLimits/updated":
+        publishLimits(p)
         break
       case "thread/tokenUsage/updated": {
         const usage = asRecord(p.tokenUsage)
@@ -539,6 +569,8 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
         models.push({ id: String(model.model), label: String(model.displayName) })
       cursor = page.nextCursor
     } while (cursor)
+    if (current.permission === "default")
+      permissions.unshift({ id: "default", label: "CLI settings" })
     emit({ type: "controls", current, modes, permissions, models })
     if (launch.resume) {
       const result = await rpc.request("thread/goal/get", { threadId })
@@ -549,6 +581,12 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
     await rpc.close()
     throw error
   })
+  if (launch.auth === "subscription") {
+    // Plan limits are optional. A slow or older CLI must not delay starting a conversation.
+    void rpc.request("account/rateLimits/read", {}).then(publishLimits, () => {
+      console.warn("Codex plan limits unavailable")
+    })
+  }
   return {
     start: (message) => start(message, current.mode),
     steer,

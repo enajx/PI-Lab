@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
+import { WindowNoticeArea } from "../../../notifications/WindowNotice"
 import { AppProviders } from "../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../test/fakeTrpcClient"
 import { FileTree } from "./FileTree"
@@ -18,7 +19,9 @@ function renderTree(handlers: FakeHandlers, onOpenFile = vi.fn()) {
   const client = createFakeTrpcClient(handlers)
   render(
     <AppProviders client={client} queryClient={queryClient}>
-      <FileTree workspaceId="ws-1" onOpenFile={onOpenFile} />
+      <WindowNoticeArea>
+        <FileTree workspaceId="ws-1" onOpenFile={onOpenFile} />
+      </WindowNoticeArea>
     </AppProviders>,
   )
   return { onOpenFile }
@@ -106,7 +109,7 @@ describe("FileTree creation and sorting", () => {
     expect(window.localStorage.getItem("pi-lab.fileTree.sort")).toBe("modified")
   })
 
-  test("keeps duplicate and invalid-name failures visible inline", async () => {
+  test("keeps invalid names inline and reports duplicate files outside the tree", async () => {
     renderTree({
       "files.tree": () => [],
       "files.createFile": () => {
@@ -119,15 +122,19 @@ describe("FileTree creation and sorting", () => {
     const input = screen.getByRole("textbox", { name: "New file name" })
     fireEvent.change(input, { target: { value: "../duplicate.md" } })
     fireEvent.keyDown(input, { key: "Enter" })
-    expect((await screen.findByTestId("file-tree-create-error")).textContent).toContain(
-      "Names cannot contain path separators",
-    )
+    expect(
+      within(screen.getByTestId("file-tree-create-row")).getByTestId("file-tree-create-error")
+        .textContent,
+    ).toContain("Names cannot contain path separators")
 
     fireEvent.change(input, { target: { value: "duplicate.md" } })
     fireEvent.keyDown(input, { key: "Enter" })
     await waitFor(() =>
       expect(screen.getByTestId("file-tree-create-error").textContent).toContain("already exists"),
     )
+    expect(
+      within(screen.getByTestId("file-tree-create-row")).queryByTestId("file-tree-create-error"),
+    ).toBeNull()
     expect(within(screen.getByTestId("file-tree-create-row")).getByRole("textbox")).toBeTruthy()
   })
 })

@@ -25,13 +25,25 @@ export function alphaProjectsHaveUnsavedWork(
   recovery: Pick<WorkspaceRecoveryStore, "read" | "warnings">,
 ): boolean {
   if (recovery.warnings().length > 0) return true
+  return (
+    projectsHaveDrafts(projectIds, recovery) ||
+    projectIds
+      .flatMap(workspaceKeys)
+      .some((id) => Boolean(recovery.read(id, true)?.omittedBuffers?.length))
+  )
+}
+
+/** Ignore saved tabs of removed projects. Their drafts remain in the local backup. */
+export function projectsHaveDrafts(
+  projectIds: string[],
+  recovery: Pick<WorkspaceRecoveryStore, "read">,
+): boolean {
   return projectIds
     .flatMap((id) => workspaceKeys(id))
     .some((id) => {
       const state = recovery.read(id, true)
       return Boolean(
-        state?.buffers.some((buffer) => isDirtyBuffer(buffer) || isUntitledBuffer(buffer)) ||
-          state?.omittedBuffers?.length,
+        state?.buffers.some((buffer) => isDirtyBuffer(buffer) || isUntitledBuffer(buffer)),
       )
     })
 }

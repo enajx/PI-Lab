@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import type { DocumentTool } from "../../../main/documents/tools"
 import { useTranslate } from "../../i18n/language"
 import { useMachineScope } from "../../machines/machines"
+import { WindowNotice } from "../../notifications/WindowNotice"
 import { useTRPC } from "../../trpc/react"
 
 /**
@@ -89,7 +90,7 @@ export function InstallToolButton({ tool }: { tool: DocumentTool }) {
       >
         {`${t("Install")} ${name}`}
       </Button>
-      {installation?.message ? (
+      {installation?.message && !installation.error ? (
         <span role="status" className="min-w-0 truncate text-muted-foreground">
           {installation.message}
         </span>
@@ -103,9 +104,11 @@ export function InstallToolButton({ tool }: { tool: DocumentTool }) {
         />
       ) : null}
       {installation?.error || install.error ? (
-        <span role="alert" className="min-w-0 cursor-text select-text text-destructive">
-          {installation?.error ?? install.error?.message}
-        </span>
+        <WindowNotice
+          role="alert"
+          testId="document-install-error"
+          message={install.error?.message ?? installation?.error ?? ""}
+        />
       ) : null}
     </div>
   )
@@ -133,9 +136,7 @@ export function RenderControl({
   const render = useMutation(trpc.documents.render.mutationOptions())
   if (status.error) {
     return (
-      <span role="alert" className="text-destructive text-xs">
-        {status.error.message}
-      </span>
+      <WindowNotice role="alert" testId="document-tools-error" message={status.error.message} />
     )
   }
   if (!status.data) return null
@@ -191,9 +192,11 @@ export function RenderedDocument({
             {`${t("Rendered with")} ${DOCUMENT_TOOL_NAMES[result.tool]}`}
           </span>
         ) : (
-          <span role="alert" className="min-w-0 flex-1 text-destructive">
-            {t("Render failed. See the build log.")}
-          </span>
+          <WindowNotice
+            role="alert"
+            testId="document-render-error"
+            message={t("Render failed. See the build log.")}
+          />
         )}
         {outputRelPath && !onAnotherMachine ? (
           <Button
@@ -219,9 +222,11 @@ export function RenderedDocument({
         </Button>
       </div>
       {openInBrowser.error ? (
-        <p role="alert" className="shrink-0 px-3 py-1 text-destructive text-xs">
-          {openInBrowser.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="document-browser-error"
+          message={openInBrowser.error.message}
+        />
       ) : null}
       <details open={!outputRelPath} className="shrink-0 border-border border-b px-3 py-1 text-xs">
         <summary className="cursor-pointer text-muted-foreground">{t("Build log")}</summary>

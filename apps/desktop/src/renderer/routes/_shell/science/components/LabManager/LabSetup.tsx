@@ -2,6 +2,7 @@ import { Button } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { readDefaultAgentId } from "../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../trpc/react"
 import type { AgentOption } from "../../../../../trpc/types"
@@ -71,7 +72,13 @@ export function LabSetup({ projectId, lab, agents, includeMemory, onSave, onCanc
             </p>
             <fieldset className="flex max-h-48 flex-col gap-2 overflow-auto">
               <legend className="mb-2 font-medium">{t("Skills to use when needed")}</legend>
-              {skills.error && <p role="alert">{skills.error.message}</p>}
+              {skills.error && (
+                <WindowNotice
+                  role="alert"
+                  testId="lab-skills-error"
+                  message={skills.error.message}
+                />
+              )}
               {skills.isPending ? t("Loading…") : options.size === 0 && t("No skills found.")}
               {Array.from(options, ([path, name]) => (
                 <label className="flex items-center gap-2 text-xs" key={path} title={path}>

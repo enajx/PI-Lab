@@ -1,5 +1,5 @@
-import { AGENT_EFFORT_LEVELS } from "@pi-lab/shared/agents/command"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { AGENT_EFFORT_LEVELS, AGENT_PERMISSIONS as MODES } from "@pi-lab/shared/agents/command"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useState } from "react"
 import { z } from "zod"
@@ -8,11 +8,13 @@ import { localServerOff } from "../machines/localServer"
 import { machineRuntime } from "../machines/machineRuntime"
 import { MACHINES_QUERY_KEY, useMachineScope } from "../machines/machines"
 import { projectRoute } from "../machines/projectRoute"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { setPendingTaskSession } from "../routes/_shell/projects/-pendingTaskSession"
 import { AddMachineForm } from "../routes/_shell/settings/components/MachinesSection"
 import { createPiLabTrpcClient, desktopIpc } from "../trpc/client"
 import { startOnce } from "../trpc/launch"
-import { useTRPCClient } from "../trpc/react"
+import { useTRPC, useTRPCClient } from "../trpc/react"
+import { PermissionOptions, preferredPermission } from "./ApprovalChoices"
 
 export type BuildPlace = "main" | "worktree"
 export const launchChoiceSchema = z.object({
@@ -25,7 +27,10 @@ export const launchChoiceSchema = z.object({
   branch: z.string().nullable(),
 })
 type Target = { machineId: string | null; projectId: string }
-export type LaunchChoice = z.infer<typeof launchChoiceSchema> & { target?: Target }
+export type LaunchChoice = z.infer<typeof launchChoiceSchema> & {
+  target?: Target
+  rememberPermission?: boolean
+}
 
 /** Connect through the selected machine's PI Lab server, including when returning to this Mac. */
 export function targetClient(target: Pick<Target, "machineId">) {
@@ -39,7 +44,7 @@ type StartProps = {
   dialog: boolean
   gitAvailable: boolean
   onStart: (place: BuildPlace, choice: LaunchChoice) => Promise<void>
-  rememberAcrossProjects?: boolean
+  machineField?: ReactNode
   onMachineChange?: (away: boolean) => void
   onModelChange?: (model: string | null) => void
   children: (start: () => void, disabled: boolean, remote?: boolean) => ReactNode
@@ -59,7 +64,6 @@ function MachinePicker(props: StartProps) {
   const t = useTranslate()
   const source = useMachineScope()?.machineId ?? "local"
   const preference = `pi-lab.agentStart.${source}.${props.projectId}.machine`
-  const [rememberAcrossProjects, remember] = useState(false)
   const [selected, select] = useState(() => localStorage.getItem(preference) ?? source)
   const machines = useQuery({
     queryKey: MACHINES_QUERY_KEY,
@@ -80,9 +84,41 @@ function MachinePicker(props: StartProps) {
   useEffect(() => changed?.(!same), [changed, same])
   const known =
     selected === "local" ? !localServerOff() : machines.data?.some((m) => m.machineId === selected)
+  const machineField = (
+    <label className="block min-w-0 text-xs">
+      {t("Machine")}
+      <select
+        data-testid="start-machine"
+        className={SELECT}
+        value={selected}
+        onChange={(e) => select(e.target.value)}
+      >
+        {!localServerOff() && <option value="local">{t("This Mac")}</option>}
+        {machines.data?.map((m) => (
+          <option key={m.machineId} value={m.machineId}>
+            {m.name}
+          </option>
+        ))}
+        {otherHosts.length > 0 && (
+          <optgroup label={t("Other Hosts")}>
+            {otherHosts.map((name) => (
+              <option key={name} value={`ssh:${name}`}>
+                {name}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {!known && !host && (
+          <option disabled value={selected}>
+            {t("Unavailable")}
+          </option>
+        )}
+      </select>
+    </label>
+  )
   const common = {
     ...props,
-    rememberAcrossProjects,
+    machineField,
     onStart: async (place: BuildPlace, choice: LaunchChoice) => {
       await props.onStart(place, choice)
       localStorage.setItem(preference, selected)
@@ -90,61 +126,13 @@ function MachinePicker(props: StartProps) {
   }
   return (
     <>
-      <div className="mb-2 grid grid-cols-2 gap-2 text-xs">
-        <label className="min-w-0">
-          {t("Machine")}
-          <select
-            data-testid="start-machine"
-            className={SELECT}
-            value={selected}
-            onChange={(e) => select(e.target.value)}
-          >
-            {!localServerOff() && <option value="local">{t("This Mac")}</option>}
-            {machines.data?.map((m) => (
-              <option key={m.machineId} value={m.machineId}>
-                {m.name}
-              </option>
-            ))}
-            {otherHosts.length > 0 && (
-              <optgroup label={t("Other Hosts")}>
-                {otherHosts.map((name) => (
-                  <option key={name} value={`ssh:${name}`}>
-                    {name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {!known && !host && (
-              <option disabled value={selected}>
-                {t("Unavailable")}
-              </option>
-            )}
-          </select>
-        </label>
-        <label className="min-w-0">
-          {t("Remember choices")}
-          <select
-            data-testid="start-remember"
-            className={SELECT}
-            value={rememberAcrossProjects ? "all" : "project"}
-            onChange={(event) => remember(event.target.value === "all")}
-          >
-            <option value="project">{t("This project")}</option>
-            <option value="all">{t("All projects")}</option>
-          </select>
-        </label>
-        {rememberAcrossProjects && (
-          <p className="col-span-2 text-muted-foreground">
-            {t(
-              "Share model, effort and checkout defaults on this machine. Project choices take priority.",
-            )}
-          </p>
-        )}
-      </div>
+      {!same && !known && machineField}
       {hosts.error && !host && (
-        <p role="alert">
-          {t("Could not read ~/.ssh/config")} {hosts.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="agent-hosts-error"
+          message={`${t("Could not read ~/.ssh/config")} ${hosts.error.message}`}
+        />
       )}
       {host && (
         <AddMachineForm
@@ -153,7 +141,9 @@ function MachinePicker(props: StartProps) {
           onAdded={(machine) => select(machine.machineId)}
         />
       )}
-      {machines.error && <p role="alert">{machines.error.message}</p>}
+      {machines.error && (
+        <WindowNotice role="alert" testId="agent-machines-error" message={machines.error.message} />
+      )}
       {same && source !== "local" && MODES[props.agentId] ? (
         <TargetPicker
           key={props.agentId}
@@ -228,7 +218,10 @@ function ProjectCopy(props: StartProps & { source: string; selected: string }) {
     )
   return (
     <>
-      {copy.error && <p role="alert">{copy.error.message}</p>}
+      {props.machineField}
+      {copy.error && (
+        <WindowNotice role="alert" testId="agent-copy-error" message={copy.error.message} />
+      )}
       {copy.isFetching ? (
         t("Loading…")
       ) : !open ? (
@@ -261,7 +254,9 @@ function ProjectCopy(props: StartProps & { source: string; selected: string }) {
           >
             {link ? t("Link folder") : t("Clone")}
           </button>
-          {setup.error && <p role="alert">{setup.error.message}</p>}
+          {setup.error && (
+            <WindowNotice role="alert" testId="agent-setup-error" message={setup.error.message} />
+          )}
         </fieldset>
       )}
       {children(() => {}, true, true)}
@@ -316,6 +311,7 @@ function TargetPicker(props: StartProps & { target: Target; source: string; sour
   if (!status?.ready || check.error || check.isFetching)
     return (
       <>
+        {props.machineField}
         {check.isFetching ? (
           t("Loading…")
         ) : (
@@ -337,7 +333,9 @@ function TargetPicker(props: StartProps & { target: Target; source: string; sour
                 {status.message}
               </>
             )}
-            {check.error && <p role="alert">{check.error.message}</p>}
+            {check.error && (
+              <WindowNotice role="alert" testId="agent-check-error" message={check.error.message} />
+            )}
             <button type="button" className={SELECT} onClick={() => void check.refetch()}>
               {t("Check again")}
             </button>
@@ -355,19 +353,14 @@ function TargetPicker(props: StartProps & { target: Target; source: string; sour
       >
         {(start, disabled) => children(start, disabled || launch.isPending, true)}
       </PickerFields>
-      {launch.error && <p role="alert">{launch.error.message}</p>}
+      {launch.error && (
+        <WindowNotice role="alert" testId="agent-launch-error" message={launch.error.message} />
+      )}
     </>
   )
 }
 
 const SELECT = "h-8 w-full min-w-0 rounded-md border border-border bg-background px-2 text-sm"
-const MODES: Record<string, string[]> = {
-  "claude-code": ["default", "acceptEdits", "auto", "manual", "dontAsk", "plan"],
-  gemini: ["default", "accept-edits", "auto", "plan", "sandbox"],
-  opencode: ["default", "auto"],
-  codex: ["default", "approve-for-me"],
-}
-
 /** Never carry elevated permissions into another session, including old implicit full access. */
 export function rememberedChoice(choice: Partial<LaunchChoice>): Partial<LaunchChoice> {
   const { permissionMode, sandbox, approvalPolicy, ...rest } = choice
@@ -391,7 +384,7 @@ export function rememberedChoice(choice: Partial<LaunchChoice>): Partial<LaunchC
 /** Pick launch settings for one project. Only a successful start updates the defaults. */
 function PickerFields({
   terminalHandoff,
-  rememberAcrossProjects,
+  machineField,
   target,
   projectId,
   agentId,
@@ -440,7 +433,17 @@ function PickerFields({
       : sessionMode === "chat"
         ? data?.chatModes
         : data?.structuredModes
-  const modes = structured ?? MODES[agentId]
+  const modes = structured
+    ? MODES[agentId]?.filter(
+        (mode) =>
+          structured.includes(mode) ||
+          (mode === "full" && agentId !== "gemini") ||
+          (mode === "manual" && structured.includes("default")) ||
+          (agentId === "codex" && (mode === "workspace-write" || mode === "read-only")),
+      )
+    : MODES[agentId]
+  const cache = useQueryClient()
+  const trpc = useTRPC()
   // Remember the two launch paths separately so terminal bypass flags cannot carry over.
   const suffix = `.${agentId}${structured ? ".structured" : ""}`
   const key = `${prefix}${suffix}`
@@ -459,7 +462,9 @@ function PickerFields({
   const [changes, setDraft] = useState<Partial<LaunchChoice>>({})
   const [enterModelId, setEnterModelId] = useState(false)
   const draft = { ...savedDraft, ...changes }
-  const supportsFull = agentId !== "opencode" && !(structured && agentId === "gemini")
+  const selectedModel = draft.model === undefined ? (data?.model ?? null) : draft.model
+  const model = selectedModel ?? data?.model
+  const modelPermission = data?.modelPermissions?.[model ?? ""]
   // Servers with configurable terminal arguments may report an explicit --yolo.
   const terminalBypass =
     !structured &&
@@ -467,29 +472,33 @@ function PickerFields({
     data &&
     "terminalBypass" in data &&
     data.terminalBypass === true
+  const legacy =
+    savedDraft.model === selectedModel
+      ? (savedDraft.sandbox ?? savedDraft.permissionMode)
+      : undefined
   const saved =
-    draft.permissionMode ?? data?.permissionMode ?? (terminalBypass ? "full" : "default")
-  const mode = (saved === "full" ? supportsFull : modes?.includes(saved)) ? saved : "default"
-  const codex = agentId === "codex" && mode === "default"
+    changes.permissionMode ??
+    modelPermission ??
+    legacy ??
+    data?.permissionMode ??
+    (terminalBypass ? "full" : undefined)
+  const preferred = preferredPermission(agentId, saved)
+  const mode = modes?.includes(preferred) ? preferred : preferredPermission(agentId, "default")
   const levels = structured ? [] : (AGENT_EFFORT_LEVELS[agentId] ?? [])
+  // Older PI Lab servers accept these choices through their original fields.
+  const oldServer = data && !("modelPermissions" in data)
+  const oldSandbox =
+    oldServer && agentId === "codex" && (mode === "workspace-write" || mode === "read-only")
+  const oldManual = oldServer && structured && mode === "manual"
   const choice: LaunchChoice = {
     ...(sessionMode ? { sessionMode } : {}),
-    model: draft.model === undefined ? (data?.model ?? null) : draft.model,
+    model: selectedModel,
     effort: structured ? null : draft.effort === undefined ? (data?.effort ?? null) : draft.effort,
-    permissionMode: mode,
-    sandbox: codex
-      ? structured && draft.sandbox === "danger-full-access"
-        ? "read-only"
-        : (draft.sandbox ?? "workspace-write")
-      : null,
-    approvalPolicy: codex
-      ? structured
-        ? "on-request"
-        : (draft.approvalPolicy ?? "on-request")
-      : null,
+    permissionMode: oldSandbox || oldManual ? "default" : mode,
+    sandbox: oldSandbox ? mode : null,
+    approvalPolicy: oldSandbox ? "on-request" : null,
     branch: git ? (draft.branch ?? null) : null,
   }
-  const model = choice.model ?? data?.model
   const models = data?.models ?? []
   const hasModels = models.length > 0
   const modelId = `${id}-model`
@@ -498,18 +507,22 @@ function PickerFields({
   useLayoutEffect(() => {
     if (model !== undefined) onModelChange?.(model)
   }, [model, onModelChange])
-  const patch = (changes: Partial<LaunchChoice>) => setDraft((prev) => ({ ...prev, ...changes }))
+  const patch = (changes: Partial<LaunchChoice>) =>
+    setDraft((prev) => ({
+      ...prev,
+      ...changes,
+      ...("model" in changes && { permissionMode: undefined }),
+    }))
   const missing = !!choice.branch && !!data && !data.branches.includes(choice.branch)
   const start = () => {
-    void onStart(workspace, choice).then(
+    const changed = changes.permissionMode !== undefined && !oldServer
+    void onStart(workspace, changed ? { ...choice, rememberPermission: true } : choice).then(
       () => {
-        if (rememberAcrossProjects) {
-          const { model, effort } = choice
-          localStorage.setItem(defaultsKey, JSON.stringify({ model, effort }))
-          if (!autonomous && git) localStorage.setItem(shared, workspace)
-        }
-        const { branch, ...agentChoice } = choice
-        localStorage.setItem(key, JSON.stringify(rememberedChoice(agentChoice)))
+        if (changed) void cache.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
+        const { branch, model, effort } = choice
+        // Keep pre-upgrade project choices local until the user changes them.
+        const local = legacy && !changed && !modelPermission ? savedDraft : {}
+        localStorage.setItem(key, JSON.stringify({ ...local, model, effort, branch: undefined }))
         if (branch) localStorage.setItem(`${prefix}.branch`, branch)
         else localStorage.removeItem(`${prefix}.branch`)
         if (!autonomous) localStorage.setItem(prefix, workspace)
@@ -522,23 +535,23 @@ function PickerFields({
   return (
     <>
       <div className="grid grid-cols-2 gap-2 text-xs">
+        {machineField && (
+          <div className={sessionMode ? "min-w-0" : "col-span-2"}>{machineField}</div>
+        )}
         {sessionMode && (
-          <label className="col-span-2">
-            {t("Session mode")}
-            <select
-              data-testid="start-interface"
-              value={sessionMode}
-              className={SELECT}
-              onChange={(event) => {
-                setDraft({})
-                setEnterModelId(false)
-                selectMode(event.target.value === "chat" ? "chat" : "terminal")
-              }}
-            >
-              <option value="terminal">{t("Terminal")}</option>
-              <option value="chat">{t("Chat")}</option>
-            </select>
-          </label>
+          <LaunchToggle
+            title={t("Session mode")}
+            selected={sessionMode}
+            options={[
+              { value: "terminal", label: t("Terminal") },
+              { value: "chat", label: t("Chat") },
+            ]}
+            onSelect={(value) => {
+              setDraft({})
+              setEnterModelId(false)
+              selectMode(value)
+            }}
+          />
         )}
         {modes ? (
           <>
@@ -602,77 +615,32 @@ function PickerFields({
                 value={mode}
                 onChange={(e) => patch({ permissionMode: e.target.value })}
               >
-                {supportsFull ? (
-                  <option value="full">{t("YOLO (skip permission checks)")}</option>
-                ) : null}
-                {modes.map((value) => (
-                  <option key={value} value={value}>
-                    {value === "default" && agentId === "codex"
-                      ? t("Choose approval and sandbox")
-                      : value === "approve-for-me" || value === "auto"
-                        ? t("Automatic approvals")
-                        : value}
-                  </option>
-                ))}
+                <PermissionOptions agentId={agentId} modes={modes} />
               </select>
             </label>
           </>
         ) : null}
         {!autonomous ? (
-          <fieldset className="flex min-w-0 flex-wrap items-center gap-x-2">
-            <legend className="mb-1">{t("Where the agent works")}</legend>
-            {(["main", "worktree"] as const).map((value) => {
-              const label =
-                value === "main"
-                  ? t(dialog ? "Main" : "Main checkout")
-                  : t(dialog ? "Worktree" : "New git worktree")
-              return (
-                <label key={value} className="flex items-center gap-1">
-                  <input
-                    data-testid={`start-${value}`}
-                    type="radio"
-                    name={id}
-                    aria-label={label}
-                    checked={workspace === value}
-                    disabled={!git && value === "worktree"}
-                    onChange={() => setPlace(value)}
-                  />
-                  {label}
-                </label>
-              )
-            })}
-          </fieldset>
+          <LaunchToggle
+            title={t("Where the agent works")}
+            fullWidth={!dialog || !modes}
+            selected={workspace}
+            options={[
+              { value: "main", label: t(dialog ? "Main" : "Main checkout") },
+              {
+                value: "worktree",
+                label: t(dialog ? "Worktree" : "New git worktree"),
+                disabled: !git,
+              },
+            ]}
+            onSelect={setPlace}
+          />
         ) : null}
-        {codex ? (
-          <>
-            <label>
-              {t("Sandbox")}
-              <select
-                className={SELECT}
-                value={choice.sandbox ?? ""}
-                onChange={(e) => patch({ sandbox: e.target.value })}
-              >
-                {(structured
-                  ? ["read-only", "workspace-write"]
-                  : ["read-only", "workspace-write", "danger-full-access"]
-                ).map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t("Approval")}
-              <select
-                className={SELECT}
-                value={choice.approvalPolicy ?? ""}
-                onChange={(e) => patch({ approvalPolicy: e.target.value })}
-              >
-                <option>on-request</option>
-                {!structured && <option>never</option>}
-              </select>
-            </label>
-          </>
-        ) : null}
+        {!oldServer && changes.permissionMode !== undefined && (
+          <p className="col-span-2 text-muted-foreground">
+            {t("Starting saves this permission for this model across projects.")}
+          </p>
+        )}
         {git && data ? (
           <label className="col-span-2">
             {t(workspace === "main" ? "Branch to check out" : "Start worktree from")}
@@ -700,12 +668,51 @@ function PickerFields({
           <p className="col-span-2 text-muted-foreground">{t("Loading…")}</p>
         ) : null}
         {options.error ? (
-          <p role="alert" className="col-span-2 text-destructive">
-            {options.error.message}
-          </p>
+          <WindowNotice role="alert" testId="agent-options-error" message={options.error.message} />
         ) : null}
       </div>
       {children(start, !data || !!options.error || missing || (autonomous && !git))}
     </>
+  )
+}
+
+/** A single tab stop with native arrow keys and a full-size hit area for each segment. */
+function LaunchToggle<const T extends string>({
+  title,
+  fullWidth,
+  selected,
+  options,
+  onSelect,
+}: {
+  title: string
+  fullWidth?: boolean
+  selected: T
+  options: { value: T; label: string; disabled?: boolean }[]
+  onSelect: (value: T) => void
+}) {
+  const name = useId()
+  return (
+    <fieldset className={fullWidth ? "col-span-2 min-w-0" : "min-w-0"}>
+      <legend>{title}</legend>
+      <div className="grid min-h-8 grid-cols-2 gap-0.5 rounded-md border border-border bg-muted/60 p-0.5">
+        {options.map(({ value, label, disabled }) => (
+          <label key={value} className="relative flex min-w-0">
+            <input
+              type="radio"
+              name={name}
+              aria-label={label}
+              data-testid={`start-${value}`}
+              checked={selected === value}
+              onChange={() => onSelect(value)}
+              disabled={disabled}
+              className="peer absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+            />
+            <span className="pointer-events-none flex w-full items-center justify-center rounded px-1 py-1 text-center text-muted-foreground peer-checked:bg-primary peer-checked:font-medium peer-checked:text-primary-foreground peer-checked:shadow-sm peer-[:enabled:hover:not(:checked)]:text-foreground peer-disabled:opacity-40 peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
+              {label}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   )
 }

@@ -26,16 +26,11 @@ import {
   useTranslate,
 } from "../i18n/language"
 import { localServerOff } from "../machines/localServer"
-import {
-  DEVICE_SETTINGS_QUERY_KEY,
-  useDeviceMachineSettings,
-  useMachines,
-} from "../machines/machines"
 import { NOTIFICATION_SOUND_OPTIONS, playNotificationSound } from "../notifications/sounds"
 import { useDefaultAgentId } from "../preferences/preferences"
 import { type ThemeMode, useTheme } from "../providers/ThemeProvider"
-import { desktopIpc } from "../trpc/client"
 import { useTRPC, useTRPCClient } from "../trpc/react"
+import { SetupActionDialog } from "./SetupActionDialog"
 
 interface FirstRunSetupProps {
   onClose: (outcome: "finished" | "skipped") => void
@@ -106,12 +101,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
   const harnessCheck = useQuery(trpc.setup.harnesses.queryOptions(undefined, { staleTime: 0 }))
   const githubCheck = useQuery(trpc.setup.github.queryOptions(undefined, { staleTime: 0 }))
   const zoteroCheck = useQuery(trpc.setup.zotero.queryOptions(undefined, { staleTime: 0 }))
-  const agyHooks = useQuery(trpc.setup.agyHooks.queryOptions(undefined, { staleTime: 0 }))
-  const installAgyHooks = useMutation(
-    trpc.setup.installAgyHooks.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.setup.agyHooks.queryKey() }),
-    }),
-  )
   const checkingHarnesses = harnessCheck.isFetching
   const recheckAll = () => {
     void harnessCheck.refetch()
@@ -120,15 +109,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
   }
   const settings = useQuery(trpc.settings.get.queryOptions())
   const startAtLogin = useQuery(trpc.system.startAtLogin.queryOptions())
-  const appChannel = useQuery({
-    queryKey: ["setup-app-channel"],
-    queryFn: async () => (await window.piLab?.appIcon?.getChannel()) ?? "alpha",
-  })
-  const updateGeneral = useMutation(
-    trpc.settings.updateGeneral.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
-    }),
-  )
   const [, setDefaultAgent, defaultAgentError, defaultAgentPending] = useDefaultAgentId()
   const [selectedAgent, setSelectedAgent] = useState<HarnessId | null>(null)
   const [selectionTouched, setSelectionTouched] = useState(false)
@@ -234,18 +214,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
   const [startAtLoginChoice, setStartAtLoginChoice] = useState(true)
   const loginAvailable = startAtLogin.data !== undefined && startAtLogin.data.available !== false
 
-  /** Multi-machine: off for a new device; saved only when setup finishes. Locked on while a machine is added. */
-  const deviceSettings = useDeviceMachineSettings()
-  const machines = useMachines(false)
-  const multiMachineLocked = (machines ?? []).length > 0
-  const [multiMachineTouched, setMultiMachineTouched] = useState<boolean | null>(null)
-  const multiMachineChoice =
-    multiMachineLocked || (multiMachineTouched ?? deviceSettings?.multiMachine === true)
-  const setMultiMachine = useMutation({
-    mutationFn: (on: boolean) => desktopIpc().desktop.machines.setMultiMachine.mutate({ on }),
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: DEVICE_SETTINGS_QUERY_KEY }),
-  })
-
   const chooseAgent = (agentId: HarnessId) => {
     setSelectionTouched(true)
     setSelectedAgent((current) => (current === agentId ? null : agentId))
@@ -258,9 +226,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
         if (!ok) return
         if (loginAvailable && startAtLogin.data?.enabled !== startAtLoginChoice) {
           await setStartAtLogin.mutateAsync({ enabled: startAtLoginChoice })
-        }
-        if (deviceSettings !== null && deviceSettings.multiMachine !== multiMachineChoice) {
-          await setMultiMachine.mutateAsync(multiMachineChoice)
         }
         await complete.mutateAsync({
           sound: completionSound,
@@ -300,11 +265,8 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
     githubCheck.error ??
     zoteroCheck.error ??
     settings.error ??
-    appChannel.error ??
-    updateGeneral.error ??
     startAtLogin.error ??
     setStartAtLogin.error ??
-    setMultiMachine.error ??
     saveApiKey.error ??
     updateAgents.error ??
     (defaultAgentError ? new Error(defaultAgentError) : null) ??
@@ -338,7 +300,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
           size="sm"
           className="app-no-drag ms-auto"
           onClick={skipSetup}
-          disabled={skip.isPending || setStartAtLogin.isPending || updateGeneral.isPending}
+          disabled={skip.isPending || setStartAtLogin.isPending}
         >
           {t("Skip setup")}
         </Button>
@@ -400,35 +362,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                   </option>
                 </select>
               </label>
-              {appChannel.data && appChannel.data !== "alpha" ? (
-                <div className="col-span-2 flex flex-col gap-1 text-xs sm:col-span-4">
-                  <label className="flex items-center gap-2">
-                    <span className="shrink-0">{t("Update channel")}</span>
-                    <select
-                      aria-label={t("Update channel")}
-                      value={settings.data?.publicUpdateChannel ?? "stable"}
-                      disabled={!settings.data || updateGeneral.isPending}
-                      onChange={(event) =>
-                        updateGeneral.mutate({
-                          publicUpdateChannel: event.target.value as "stable" | "beta",
-                        })
-                      }
-                      className={cn(selectClass, "w-40")}
-                    >
-                      <option value="stable">{t("Stable")}</option>
-                      <option value="beta">{t("Beta")}</option>
-                    </select>
-                  </label>
-                  <p className="text-[11px] text-muted-foreground">
-                    {t(
-                      "Stable for everyday work; Beta for trying new features. Both use your projects and settings.",
-                    )}{" "}
-                    {t(
-                      "This selects future updates. Switching to Stable will not install an older version. You can change this later in Settings.",
-                    )}
-                  </p>
-                </div>
-              ) : null}
             </div>
           </section>
 
@@ -534,49 +467,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
             {selectedAgent === null && !checkingHarnesses ? (
               <p className="mt-2 text-muted-foreground text-xs">{t("No default selected.")}</p>
             ) : null}
-            <div
-              data-testid="setup-agy-hooks-row"
-              className="mt-2 flex items-center justify-between gap-3 text-xs"
-            >
-              <p className="min-w-0 text-muted-foreground">
-                {t(
-                  "Chat view for Antigravity: PI Lab adds its own entry to agy's hooks file. It does nothing in agy sessions PI Lab did not start.",
-                )}{" "}
-                <span className="cursor-text select-text font-mono">
-                  {agyHooks.data?.file ?? ""}
-                </span>
-                {installAgyHooks.error ? (
-                  <span role="alert" className="block text-destructive">
-                    {installAgyHooks.error.message}
-                  </span>
-                ) : null}
-              </p>
-              {agyHooks.data?.installed ? (
-                <span
-                  data-testid="setup-agy-hooks-installed"
-                  className="shrink-0 text-muted-foreground"
-                >
-                  {t("Installed")}
-                </span>
-              ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-testid="setup-agy-hooks"
-                  disabled={installAgyHooks.isPending || agyHooks.data === undefined}
-                  onClick={() => installAgyHooks.mutate()}
-                >
-                  {t("Install hooks")}
-                </Button>
-              )}
-            </div>
-            {!localServerOff() && (
-              <ChatImport
-                machine={t("This Mac")}
-                className="-mx-3 -mb-3 mt-3 border-border border-t p-3"
-              />
-            )}
           </section>
 
           <section className="rounded-lg border border-border bg-card p-3">
@@ -611,40 +501,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
             </div>
           </section>
 
-          <div className="grid gap-2.5 sm:grid-cols-3">
-            <section
-              data-testid="first-run-multi-machine-card"
-              className="flex flex-col gap-1 rounded-lg border border-border bg-card p-3 text-xs"
-            >
-              <h2 className="font-medium text-sm">{t("Multi-machine")}</h2>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-label={t("Multi-machine")}
-                  aria-checked={multiMachineChoice}
-                  data-testid="setup-multi-machine"
-                  disabled={deviceSettings === null || multiMachineLocked}
-                  onClick={() => setMultiMachineTouched(!multiMachineChoice)}
-                  className={cn(
-                    "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full disabled:opacity-50",
-                    multiMachineChoice ? "bg-primary" : "bg-muted",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "inline-block size-4 transform rounded-full bg-background shadow transition-transform",
-                      multiMachineChoice ? "translate-x-4" : "translate-x-0.5",
-                    )}
-                  />
-                </button>
-                <span className="text-[11px] text-muted-foreground">
-                  {multiMachineLocked
-                    ? t("On while a machine is added. Remove all machines to turn it off.")
-                    : t("Run persistent projects on remote machines over SSH")}
-                </span>
-              </div>
-            </section>
+          <div className="grid gap-2.5 sm:grid-cols-2">
             <section
               data-testid="first-run-start-at-login-card"
               className="flex flex-col gap-1 rounded-lg border border-border bg-card p-3 text-xs"
@@ -715,7 +572,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
               variant="ghost"
               size="sm"
               onClick={skipSetup}
-              disabled={skip.isPending || setStartAtLogin.isPending || updateGeneral.isPending}
+              disabled={skip.isPending || setStartAtLogin.isPending}
             >
               {t("Skip setup")}
             </Button>
@@ -728,10 +585,8 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                 defaultAgentPending ||
                 complete.isPending ||
                 saveApiKey.isPending ||
-                updateGeneral.isPending ||
                 updateAgents.isPending ||
-                setStartAtLogin.isPending ||
-                setMultiMachine.isPending
+                setStartAtLogin.isPending
               }
             >
               {t("Finish setup")}
@@ -798,6 +653,8 @@ function HarnessCard({
   /** Runs the agent's official install command in a terminal window. */
   onInstall: () => void
 }) {
+  const [installOpen, setInstallOpen] = useState(false)
+  const agent = getAgent(harness.id)
   const signedIn = !checking && harness.state === "authenticated"
   const opencode = harness.id === "opencode"
   // OpenCode's "api-key" is its provider choice; Claude Code and Codex have "other-provider".
@@ -834,7 +691,7 @@ function HarnessCard({
           type="button"
           data-card-select
           data-no-hover
-          className="min-w-36 flex-1 text-start"
+          className="flex min-h-9 min-w-36 flex-1 flex-col text-start"
           onClick={detected ? onSelect : undefined}
           disabled={!detected}
         >
@@ -872,6 +729,67 @@ function HarnessCard({
             </span>
           ) : null}
         </button>
+        {harness.state === "authenticated" && !localServerOff() && (
+          <ChatImport machine={t("This Mac")} agent={harness} />
+        )}
+        {!checking && harness.state === "missing" && agent?.installCommands && (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid={`setup-install-show-${harness.id}`}
+              onClick={() => setInstallOpen(true)}
+            >
+              {t("Install")}
+            </Button>
+            {installOpen && (
+              <SetupActionDialog
+                title={`${t("Install")} · ${harness.label}`}
+                pending={false}
+                onClose={() => setInstallOpen(false)}
+              >
+                <div
+                  data-testid={`setup-install-${harness.id}`}
+                  className="space-y-3 text-muted-foreground text-xs"
+                >
+                  {agent.about && <p>{t(agent.about)}</p>}
+                  <p>{t("Official install commands (Install runs the first):")}</p>
+                  {agent.installCommands.map((command) => (
+                    <code
+                      key={command}
+                      className="block cursor-text select-text break-all rounded-md bg-muted p-2 font-mono text-foreground"
+                      dir="ltr"
+                    >
+                      {command}
+                    </code>
+                  ))}
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setInstallOpen(false)}
+                    >
+                      {t("Cancel")}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      data-testid={`setup-install-run-${harness.id}`}
+                      onClick={() => {
+                        setInstallOpen(false)
+                        onInstall()
+                      }}
+                    >
+                      {t("Install")}
+                    </Button>
+                  </div>
+                </div>
+              </SetupActionDialog>
+            )}
+          </>
+        )}
         <fieldset
           aria-label={`${harness.label} ${t("sign-in method")}`}
           className="m-0 flex min-w-0 shrink-0 overflow-hidden p-0 rounded-md border border-border text-[11px]"
@@ -924,38 +842,6 @@ function HarnessCard({
           >
             {t("Sign in")}
           </Button>
-        </div>
-      ) : null}
-      {!checking && harness.state === "missing" && getAgent(harness.id)?.installCommands ? (
-        <div
-          data-testid={`setup-install-${harness.id}`}
-          className="mt-2 rounded-md bg-muted/60 p-2 text-[11px] text-muted-foreground"
-        >
-          <p>{t(getAgent(harness.id)?.about ?? "")}</p>
-          <div className="mt-1 flex items-end gap-2">
-            <div className="min-w-0 flex-1">
-              {t("Official install commands (Install runs the first):")}
-              {(getAgent(harness.id)?.installCommands ?? []).map((command) => (
-                <code
-                  key={command}
-                  className="mt-1 block cursor-text select-text break-all font-mono text-foreground"
-                  dir="ltr"
-                >
-                  {command}
-                </code>
-              ))}
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid={`setup-install-run-${harness.id}`}
-              title={(getAgent(harness.id)?.installCommands ?? [])[0]}
-              onClick={onInstall}
-            >
-              {t("Install")}
-            </Button>
-          </div>
         </div>
       ) : null}
       {providerChoice && authMethod === (opencode ? "api-key" : "other-provider") ? (

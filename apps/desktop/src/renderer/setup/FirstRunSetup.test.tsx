@@ -55,87 +55,51 @@ describe("FirstRunSetup", () => {
   test("chat import waits for a request and skipping setup never copies the preview", async () => {
     const preview = vi.fn(() => ({
       token: "setup",
-      sources: [{ app: "Codex", count: 1, bytes: 1500, headlessCount: 0, headlessBytes: 0 }],
+      sources: [{ app: "Claude Code", count: 1, bytes: 1500, headlessCount: 0, headlessBytes: 0 }],
       unreadable: 0,
     }))
     const copy = vi.fn()
     const { onClose } = renderSetup({
-      "server.hello": () => ({ capabilities: ["chat-import"] }),
+      "server.hello": () => ({ capabilities: ["chat-import", "chat-import-agent"] }),
       "chat.previewImport": preview,
       "chat.importChats": copy,
       "setup.skip": () => undefined,
     })
-    const scan = await screen.findByTestId("chat-import-scan")
+    const scan = await screen.findByTestId("setup-import-claude-code")
+    expect(scan.textContent).toBe("Import threads")
+    expect(screen.queryByTestId("setup-import-codex")).toBeNull()
     expect(preview).not.toHaveBeenCalled()
     fireEvent.click(scan)
     expect((await screen.findByTestId("chat-import-source")).textContent).toContain("1.5 KB")
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Skip setup" }))
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(preview).toHaveBeenCalledWith("claude-code")
     expect(preview).toHaveBeenCalledOnce()
     expect(copy).not.toHaveBeenCalled()
   })
 
-  test("keeps the initialized Beta choice and saves a Stable choice for future updates", async () => {
+  test("leaves the public update channel in Settings when finishing setup", async () => {
     const previous = window.piLab
     window.piLab = {
       ...previous,
-      appIcon: { ...previous?.appIcon, getChannel: async () => "stable" },
+      appIcon: { ...previous?.appIcon, getChannel: async () => "beta" },
     } as NonNullable<typeof window.piLab>
     const update = vi.fn((input: unknown) => input)
     try {
-      renderSetup({
+      const { onClose } = renderSetup({
         "settings.get": () => ({
-          publicUpdateChannel: "beta",
+          publicUpdateChannel: "stable",
           agents: { setupCompleted: false },
         }),
         "settings.updateGeneral": update,
+        "setup.complete": () => ({ ok: true }),
       })
-      const channel = await screen.findByLabelText<HTMLSelectElement>("Update channel")
-      expect(channel.value).toBe("beta")
-      expect(update).not.toHaveBeenCalled()
-      fireEvent.change(channel, { target: { value: "stable" } })
-      await waitFor(() => expect(update).toHaveBeenCalledWith({ publicUpdateChannel: "stable" }))
-    } finally {
-      window.piLab = previous
-    }
-  })
-
-  test("does not offer public update channels in Alpha", async () => {
-    const previous = window.piLab
-    const getChannel = vi.fn(async () => "alpha" as const)
-    window.piLab = {
-      ...previous,
-      appIcon: { ...previous?.appIcon, getChannel },
-    } as NonNullable<typeof window.piLab>
-    try {
-      renderSetup({})
-      await waitFor(() => expect(getChannel).toHaveBeenCalled())
+      await screen.findByText("Detected")
       expect(screen.queryByLabelText("Update channel")).toBeNull()
-    } finally {
-      window.piLab = previous
-    }
-  })
-
-  test("shows a channel save error and keeps the saved choice", async () => {
-    const previous = window.piLab
-    window.piLab = {
-      ...previous,
-      appIcon: { ...previous?.appIcon, getChannel: async () => "stable" },
-    } as NonNullable<typeof window.piLab>
-    try {
-      renderSetup({
-        "settings.get": () => ({
-          publicUpdateChannel: "beta",
-          agents: { setupCompleted: false },
-        }),
-        "settings.updateGeneral": () => {
-          throw new Error("Could not save update channel")
-        },
-      })
-      const channel = await screen.findByLabelText<HTMLSelectElement>("Update channel")
-      fireEvent.change(channel, { target: { value: "stable" } })
-      expect(await screen.findByText("Could not save update channel")).toBeTruthy()
-      expect(channel.value).toBe("beta")
+      fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(update).not.toHaveBeenCalled()
     } finally {
       window.piLab = previous
     }
@@ -429,6 +393,9 @@ describe("OpenCode in the setup wizard", () => {
 
   test("shows how to install OpenCode when it is missing", async () => {
     renderSetup(withOpencode("missing"))
+    const install = await screen.findByTestId("setup-install-show-opencode")
+    expect(screen.queryByTestId("setup-install-opencode")).toBeNull()
+    fireEvent.click(install)
     const help = await screen.findByTestId("setup-install-opencode")
     expect(help.textContent).toContain("npm install -g @opencode/cli")
     expect(help.textContent).toContain("brew install anomalyco/tap/opencode-v2")
@@ -673,6 +640,9 @@ describe("Sign in and Install in the setup wizard", () => {
       }),
       "terminal.kill": () => ({ ok: true }),
     })
+    const install = await screen.findByTestId("setup-install-show-codex")
+    expect(screen.queryByTestId("setup-install-codex")).toBeNull()
+    fireEvent.click(install)
     const help = await screen.findByTestId("setup-install-codex")
     expect(help.textContent).toContain("Codex is OpenAI's coding agent for the terminal.")
     expect(help.textContent).toContain("curl -fsSL https://chatgpt.com/codex/install.sh | sh")
@@ -759,6 +729,7 @@ describe("Sign in and Install window: closing and checking again", () => {
       },
       "terminal.kill": () => ({ ok: true }),
     })
+    fireEvent.click(await screen.findByTestId("setup-install-show-codex"))
     fireEvent.click(await screen.findByTestId("setup-install-run-codex"))
     fireEvent.click(await screen.findByRole("button", { name: "end run run-1" }))
     fireEvent.click(await screen.findByTestId("agent-run-recheck"))
@@ -768,16 +739,16 @@ describe("Sign in and Install window: closing and checking again", () => {
   })
 })
 
-test("setup offers automatic approvals off by default for the selected agent only", async () => {
+test("setup offers automatic approvals on by default for the selected agent only", async () => {
   const update = vi.fn()
   renderSetup({ "settings.updateAgents": update })
   const toggle = await screen.findByTestId<HTMLInputElement>("auto-approvals-claude-code")
-  expect(toggle.checked).toBe(false)
+  expect(toggle.checked).toBe(true)
   expect(screen.queryByTestId("yolo-claude-code")).toBeNull()
   fireEvent.click(toggle)
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith({
-      launchDefaults: { "claude-code": { permissionMode: "auto" } },
+      launchDefaults: { "claude-code": { permissionMode: "manual" } },
     }),
   )
 })

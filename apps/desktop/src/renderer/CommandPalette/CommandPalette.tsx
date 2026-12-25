@@ -2,6 +2,7 @@ import { fuzzyMatch, highlightSegments } from "@pi-lab/shared/search/fuzzy"
 import { cn } from "@pi-lab/ui"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { type PaletteCommand, type PaletteSubmenu, usePaletteCommands } from "./usePaletteCommands"
 
 interface CommandPaletteProps {
@@ -249,9 +250,12 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
           className="shrink-0 border-border border-b bg-transparent px-4 py-3 text-foreground text-sm outline-none placeholder:text-muted-foreground"
         />
         {actionError ? (
-          <p role="alert" className="px-4 py-2 text-destructive text-sm">
-            {actionError}
-          </p>
+          <WindowNotice
+            role="alert"
+            testId="command-palette-error"
+            onDismiss={() => setActionError(null)}
+            message={actionError}
+          />
         ) : null}
         <ul ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-1">
           {ranked.length === 0 ? (

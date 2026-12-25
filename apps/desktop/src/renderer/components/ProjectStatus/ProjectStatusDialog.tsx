@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useEffect, useId } from "react"
 import { createPortal } from "react-dom"
 import { useInterfaceLanguage, useTranslate } from "../../i18n/language"
+import { WindowNotice } from "../../notifications/WindowNotice"
 import {
   DEFAULT_EXPERIMENT_RUNS_FILE,
   useExperimentRunsFile,
@@ -196,9 +197,11 @@ export function ProjectStatusContent({
         <section className="flex flex-col gap-2">
           <h3 className="font-medium text-foreground text-sm">{t("Project summary")}</h3>
           {statusQuery.isError ? (
-            <p role="alert" className="text-destructive text-sm">
-              {t("Could not read the project summary:")} {statusQuery.error.message}
-            </p>
+            <WindowNotice
+              role="alert"
+              testId="project-status-error"
+              message={`${t("Could not read the project summary:")} ${statusQuery.error.message}`}
+            />
           ) : statusQuery.isPending ? (
             <p className="text-muted-foreground text-sm">{t("Loading…")}</p>
           ) : summary?.errorMessage ? (
@@ -262,7 +265,7 @@ export function ProjectStatusContent({
           >
             <span className="text-muted-foreground">{t("Experiment runs:")}</span>{" "}
             {runsQuery.isError
-              ? `${t("Could not read experiment runs:")} ${runsQuery.error.message}`
+              ? "-"
               : !runs
                 ? t("Loading…")
                 : !runs.found
@@ -273,28 +276,41 @@ export function ProjectStatusContent({
                         : ""
                     }`}
           </p>
+          {runsQuery.isError ? (
+            <WindowNotice
+              role="alert"
+              testId="project-experiment-runs-error"
+              message={`${t("Could not read experiment runs:")} ${runsQuery.error.message}`}
+            />
+          ) : null}
           <p
             data-testid="project-status-active-agents"
             className="break-words text-foreground text-xs"
           >
             <span className="text-muted-foreground">{t("Active agents:")}</span>{" "}
-            {liveAgents.error
-              ? `${t("Could not read agent status:")} ${liveAgents.error.message}`
-              : liveAgents.data === undefined
-                ? t("Loading…")
-                : activeAgents}
+            {liveAgents.error ? "-" : liveAgents.data === undefined ? t("Loading…") : activeAgents}
           </p>
+          {liveAgents.error ? (
+            <WindowNotice
+              role="alert"
+              testId="project-active-agents-error"
+              message={`${t("Could not read agent status:")} ${liveAgents.error.message}`}
+            />
+          ) : null}
           <p
             data-testid="project-status-open-tasks"
             className="break-words text-foreground text-xs"
           >
             <span className="text-muted-foreground">{t("Open tasks:")}</span>{" "}
-            {tasksQuery.isError
-              ? `${t("Could not read tasks:")} ${tasksQuery.error.message}`
-              : tasksQuery.isPending
-                ? t("Loading…")
-                : openTasks}
+            {tasksQuery.isError ? "-" : tasksQuery.isPending ? t("Loading…") : openTasks}
           </p>
+          {tasksQuery.isError ? (
+            <WindowNotice
+              role="alert"
+              testId="project-open-tasks-error"
+              message={`${t("Could not read tasks:")} ${tasksQuery.error.message}`}
+            />
+          ) : null}
         </section>
         {workspaceId && <ProjectEnvironmentSummary workspaceId={workspaceId} />}
       </div>

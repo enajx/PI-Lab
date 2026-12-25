@@ -3,6 +3,7 @@ import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import {
   Database,
+  enableGeminiHooks,
   type Profile,
   previousInstall,
   saved,
@@ -19,12 +20,11 @@ test.beforeEach(() => test.setTimeout(120_000))
 
 /** Open the current project's saved chats from the central panel. */
 async function pastSessions(page: Page): Promise<void> {
-  await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-past-sessions").click({ timeout: 5000 })
   await expect(page.getByTestId("past-sessions")).toBeVisible()
 }
 
-test("Past sessions opens from the project menu and palette and reads a missing transcript", async ({
+test("Past sessions opens from the project toolbar and palette and reads a missing transcript", async ({
   profile,
 }, info) => {
   const path = await previousInstall(profile, true)
@@ -120,12 +120,7 @@ for (const label of ["Claude Code", "Codex", "Gemini", "OpenCode"]) {
   }, info) => {
     const page = await profile.launch()
     if (label === "Gemini") {
-      await page.keyboard.press("ControlOrMeta+p")
-      await page.getByTestId("command-palette-input").fill("Run first-launch setup")
-      await page.locator('[data-command-id="open-first-run-setup"]').click()
-      await page.getByTestId("setup-agy-hooks").click()
-      await expect(page.getByTestId("setup-agy-hooks-installed")).toBeVisible()
-      await page.getByTestId("first-run-setup-finish").click()
+      await enableGeminiHooks(page)
     }
     await page.getByTestId("project-item").click()
     const id = await startAgent(page, label)

@@ -25,7 +25,7 @@ import {
   TASK_DISPLAY_FIELDS,
   TASK_SWIMLANE_PROJECTS,
 } from "@pi-lab/local-db/editor-settings"
-import { AGENT_EFFORT_LEVELS, getProviderPreset } from "@pi-lab/shared"
+import { AGENT_EFFORT_LEVELS, AGENT_PERMISSIONS, getProviderPreset } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
@@ -266,7 +266,8 @@ const launchDefault = z.object({
     .refine((id) => getProviderPreset(id) !== undefined, "Unknown provider")
     .optional(),
   providerUrl: z.string().trim().max(2048).optional(),
-  permissionMode: z.enum(["default", "auto", "approve-for-me", "full"]).optional(),
+  permissionMode: z.string().optional(),
+  modelPermissions: z.record(z.string().max(256), z.string()).optional(),
   shellKeyWarningDismissed: z.boolean().optional(),
   terminalArgs: z
     .array(
@@ -279,11 +280,12 @@ const launchDefault = z.object({
 })
 const launchDefaults = z.record(z.string(), launchDefault).superRefine((defaults, ctx) => {
   for (const [id, values] of Object.entries(defaults)) {
-    const mode = values.permissionMode
+    const modes = [values.permissionMode, ...Object.values(values.modelPermissions ?? {})]
     if (
-      (mode === "full" && id === "opencode") ||
-      (mode === "approve-for-me" && id !== "codex") ||
-      (mode === "auto" && id === "codex")
+      modes.some(
+        (mode) =>
+          mode !== undefined && mode !== "default" && !AGENT_PERMISSIONS[id]?.includes(mode),
+      )
     )
       ctx.addIssue({
         code: "custom",
@@ -420,7 +422,14 @@ export function writeAgentSettings(
   const current = getAgentSettingsOrDefaults(db)
   const launchDefaults = { ...current.launchDefaults }
   for (const [id, values] of Object.entries(patch.launchDefaults ?? {})) {
-    launchDefaults[id] = { ...launchDefaults[id], ...values }
+    const current = launchDefaults[id]
+    launchDefaults[id] = {
+      ...current,
+      ...values,
+      ...(values.modelPermissions && {
+        modelPermissions: { ...current?.modelPermissions, ...values.modelPermissions },
+      }),
+    }
   }
   const next: AgentSettings = {
     defaultAgentId: patch.defaultAgentId ?? current.defaultAgentId,

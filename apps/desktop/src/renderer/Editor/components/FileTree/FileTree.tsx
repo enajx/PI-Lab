@@ -18,6 +18,7 @@ import { createContext, type ReactNode, useCallback, useContext, useState } from
 import { useTranslate } from "../../../i18n/language"
 import { useMachineScope } from "../../../machines/machines"
 import { useCopyPath } from "../../../machines/useCopyPath"
+import { WindowNotice } from "../../../notifications/WindowNotice"
 import { type FileTreeSort, useFileTreeSort } from "../../../preferences/preferences"
 import { desktopIpc } from "../../../trpc/client"
 import { useTRPC } from "../../../trpc/react"
@@ -324,11 +325,16 @@ export function FileTree({
         )
         setRename(null)
         void invalidateTree()
+        void queryClient.invalidateQueries({ queryKey: trpc.projects.get.queryKey() })
+        void queryClient.invalidateQueries({ queryKey: trpc.projects.list.queryKey() })
+        void queryClient.invalidateQueries({ queryKey: trpc.projects.getMainDocument.queryKey() })
+        void queryClient.invalidateQueries({ queryKey: trpc.science.tasks.list.queryKey() })
+        void queryClient.invalidateQueries({ queryKey: trpc.sessions.taskSessions.queryKey() })
       },
-      onError: (error) =>
-        setRename((current) =>
-          current ? { ...current, pending: false, error: error.message } : current,
-        ),
+      onError: (error) => {
+        reportActionError(error)
+        setRename((current) => (current ? { ...current, pending: false } : current))
+      },
     }),
   )
 
@@ -383,6 +389,7 @@ export function FileTree({
       return
     }
     const parent = parentRelPath(rename.entry.relPath)
+    setActionError(null)
     setRename({ ...rename, error: null, pending: true })
     renameEntry.mutate({
       workspaceId,
@@ -439,8 +446,7 @@ export function FileTree({
     if (draft.kind === "file") createFile.mutate(input)
     else createFolder.mutate(input)
   }
-  const createError =
-    validationError ?? createFile.error?.message ?? createFolder.error?.message ?? null
+  const createError = createFile.error ?? createFolder.error
   const creating = createFile.isPending || createFolder.isPending
 
   return (
@@ -518,14 +524,16 @@ export function FileTree({
         </button>
         {headerEnd}
       </div>
+      {createError ? (
+        <WindowNotice role="alert" testId="file-tree-create-error" message={createError.message} />
+      ) : null}
       {actionError ? (
-        <p
+        <WindowNotice
           role="alert"
-          data-testid="file-tree-action-error"
-          className="shrink-0 cursor-text select-text border-border border-b px-3 py-1.5 text-destructive text-xs leading-snug"
-        >
-          {actionError}
-        </p>
+          testId="file-tree-action-error"
+          onDismiss={() => setActionError(null)}
+          message={actionError}
+        />
       ) : null}
       {upload.isPending || download.isPending || transferNotice ? (
         <p
@@ -578,7 +586,7 @@ export function FileTree({
             }
             draft={draft}
             draftName={draftName}
-            createError={createError}
+            createError={validationError}
             creating={creating}
             sort={sort}
             onDraftNameChange={(name) => {
@@ -719,14 +727,7 @@ function TreeLevel({
     return <LevelMessage depth={depth} testId="file-tree-loading" text={t("Loading…")} />
   }
   if (query.isError && !hasDraft) {
-    return (
-      <LevelMessage
-        depth={depth}
-        testId="file-tree-error"
-        text={query.error.message}
-        tone="error"
-      />
-    )
+    return <WindowNotice role="alert" testId="file-tree-error" message={query.error.message} />
   }
   const listed = query.data ?? []
   const entries = sortEntries(
@@ -1168,26 +1169,12 @@ function CodIcon({ src, className }: { src: string; className?: string }) {
   )
 }
 
-function LevelMessage({
-  depth,
-  testId,
-  text,
-  tone,
-}: {
-  depth: number
-  testId: string
-  text: string
-  tone?: "error"
-}) {
+function LevelMessage({ depth, testId, text }: { depth: number; testId: string; text: string }) {
   return (
     <p
       data-testid={testId}
       style={{ paddingLeft: `${depth * 0.75 + 0.75}rem` }}
-      className={
-        tone === "error"
-          ? "cursor-text select-text py-1 text-destructive text-xs"
-          : "py-1 text-muted-foreground/70 text-xs"
-      }
+      className="py-1 text-muted-foreground/70 text-xs"
     >
       {text}
     </p>

@@ -3,6 +3,7 @@ import { type FocusEvent, type PointerEvent, useEffect, useId, useRef, useState 
 import { createPortal } from "react-dom"
 import { ATTENTION_REFRESH_MS } from "../Attention/useAttentionItems"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import {
   DEFAULT_EXPERIMENT_RUNS_FILE,
   useExperimentRunsFile,
@@ -190,23 +191,30 @@ function ProjectHoverSummary({
         <p className="text-muted-foreground">{t("Disconnected")}</p>
       ) : (
         <>
-          {showSummary && (
+          {showSummary && status.isError && (
+            <WindowNotice
+              role="alert"
+              testId="hover-project-summary-error"
+              message={`${t("Could not read the project summary.")} ${status.error.message}`}
+            />
+          )}
+          {showSummary && !status.isError && (
             <p className="line-clamp-3 whitespace-pre-line break-words text-muted-foreground">
-              {status.isError
-                ? t("Could not read the project summary.")
-                : status.isPending
-                  ? t("Loading…")
-                  : summary || t("No project summary yet")}
+              {status.isPending ? t("Loading…") : summary || t("No project summary yet")}
             </p>
           )}
+          {showAttention && attention.isError && (
+            <WindowNotice
+              role="alert"
+              testId="hover-waiting-agents-error"
+              message={`${t("Could not read waiting agents.")} ${attention.error.message}`}
+            />
+          )}
           {showAttention &&
-            (attention.isError || attention.isPending || waiting.length === 0 ? (
+            !attention.isError &&
+            (attention.isPending || waiting.length === 0 ? (
               <p className="text-muted-foreground">
-                {attention.isError
-                  ? t("Could not read waiting agents.")
-                  : attention.isPending
-                    ? t("Loading…")
-                    : t("No agents need input.")}
+                {attention.isPending ? t("Loading…") : t("No agents need input.")}
               </p>
             ) : (
               <div>

@@ -1,3 +1,4 @@
+import { Box, ChevronDown, ListChecks, ShieldCheck, Square, Target } from "lucide-react"
 import { useRef, useState } from "react"
 import type {
   Answer,
@@ -9,9 +10,10 @@ import type {
   Prompt,
   Question,
 } from "../../main/chat/structured/protocol"
-import { useTextareaDictation } from "../dictation/useTextareaDictation"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { Markdown } from "../routes/_shell/projects/components/RightSidebar/components/Markdown"
+import { ChatDraft } from "./ChatDraft"
 
 const button =
   "rounded-md border border-border bg-background px-2.5 py-1 text-foreground text-xs hover:bg-muted disabled:opacity-50"
@@ -34,9 +36,7 @@ function useRequest() {
     busy,
     run,
     error: error ? (
-      <p role="alert" className="text-destructive text-xs">
-        {error}
-      </p>
+      <WindowNotice role="alert" testId="structured-request-error" message={error} />
     ) : null,
   }
 }
@@ -217,7 +217,6 @@ export function StructuredComposer({
   const { busy, run, error } = useRequest()
   const [text, setText] = useState("")
   const stop = useRequest()
-  const dictation = useTextareaDictation(setText, !disabled && !busy)
   const draft = useRef<Message | null>(null)
   const send = (delivery: "steer" | "queue") => {
     if (!text.trim() || disabled) return
@@ -229,55 +228,52 @@ export function StructuredComposer({
     })
   }
   const menus = [
-    ["model", "Model", controls.models],
-    ["mode", "Mode", controls.modes],
-    ["permission", "Permissions", controls.permissions],
+    ["model", "Model", controls.models, Box],
+    ["mode", "Mode", controls.modes, ListChecks],
+    ["permission", "Permissions", controls.permissions, ShieldCheck],
   ] as const
   return (
-    <div className="border-border border-t px-4 py-2">
-      <fieldset disabled={disabled} className="mx-auto flex min-w-0 max-w-3xl flex-col gap-2">
-        {onGoal && (
-          <fieldset disabled={busy}>
-            <GoalPanel goal={goal ?? null} command={(command) => run(() => onGoal(command))} />
-          </fieldset>
-        )}
-        {queued.length > 0 && (
-          <ol
-            aria-label={t("Queued messages")}
-            className="max-h-24 overflow-auto text-muted-foreground text-xs"
-          >
-            {queued.map((m) => (
-              <li key={m.id} className="break-words whitespace-pre-wrap">
-                {m.text}
-              </li>
-            ))}
-          </ol>
-        )}
-        <textarea
-          ref={dictation}
-          data-testid="chat-input"
-          readOnly={busy}
-          aria-label={t("Message the agent")}
-          rows={2}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              send("queue")
-            }
-          }}
-          placeholder={t("Message the agent (Enter sends, Shift+Enter adds a line)")}
-          className="w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-foreground text-sm outline-none focus:border-foreground/40"
-        />
-        <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-          {menus.map(([key, label, items]) => {
-            if (!items?.length) return null
-            const value = controls.current[key] ?? ""
-            return (
+    <fieldset
+      disabled={disabled}
+      className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-1.5 px-4 pt-1 pb-2"
+    >
+      {onGoal && (
+        <fieldset disabled={busy}>
+          <GoalPanel goal={goal ?? null} command={(command) => run(() => onGoal(command))} />
+        </fieldset>
+      )}
+      {queued.length > 0 && (
+        <ol
+          aria-label={t("Queued messages")}
+          className="max-h-24 overflow-auto text-muted-foreground text-xs"
+        >
+          {queued.map((m) => (
+            <li key={m.id} className="break-words whitespace-pre-wrap">
+              {m.text}
+            </li>
+          ))}
+        </ol>
+      )}
+      <ChatDraft
+        text={text}
+        setText={setText}
+        disabled={!!disabled}
+        busy={busy}
+        queue={working}
+        onSubmit={() => send("queue")}
+      />
+      <div className="flex flex-wrap items-center gap-1 text-muted-foreground text-xs empty:hidden">
+        {menus.map(([key, label, items, Icon]) => {
+          if (!items?.length) return null
+          const value = controls.current[key] ?? ""
+          return (
+            <label
+              key={key}
+              className="relative flex min-w-0 max-w-full items-center rounded-lg hover:bg-muted hover:text-foreground focus-within:text-foreground"
+            >
+              <Icon aria-hidden className="pointer-events-none absolute start-2 size-3.5" />
               <select
-                key={key}
-                className="max-w-44 rounded bg-background py-1 text-foreground"
+                className="field-sizing-content h-7 min-w-0 max-w-48 cursor-pointer appearance-none truncate rounded-lg bg-transparent ps-7 pe-6 disabled:opacity-50"
                 aria-label={t(label)}
                 disabled={busy}
                 title={t(label)}
@@ -295,43 +291,35 @@ export function StructuredComposer({
                   </option>
                 ))}
               </select>
-            )
-          })}
-          <div className="ml-auto flex flex-wrap gap-2">
-            {working && (
-              <>
-                <button
-                  type="button"
-                  className={button}
-                  disabled={stop.busy}
-                  onClick={() => stop.run(onInterrupt)}
-                >
-                  {t("Interrupt")}
-                </button>
-                <button
-                  type="button"
-                  className={button}
-                  disabled={busy || !text.trim()}
-                  onClick={() => send("steer")}
-                >
-                  {t("Steer")}
-                </button>
-              </>
-            )}
+              <ChevronDown aria-hidden className="pointer-events-none absolute end-1.5 size-3" />
+            </label>
+          )
+        })}
+        {working && (
+          <div className="ms-auto flex flex-wrap items-center gap-1">
             <button
               type="button"
-              className={button}
-              disabled={busy || !text.trim()}
-              onClick={() => send("queue")}
+              className="flex h-7 items-center gap-1.5 rounded-lg px-2 hover:bg-muted hover:text-foreground disabled:opacity-50"
+              disabled={stop.busy}
+              onClick={() => stop.run(onInterrupt)}
             >
-              {working ? t("Queue") : t("Send")}
+              <Square aria-hidden className="size-2.5 fill-current" />
+              {t("Interrupt")}
+            </button>
+            <button
+              type="button"
+              className="h-7 rounded-lg px-2 hover:bg-muted hover:text-foreground disabled:opacity-50"
+              disabled={busy || !text.trim()}
+              onClick={() => send("steer")}
+            >
+              {t("Steer")}
             </button>
           </div>
-        </div>
-        {error}
-        {stop.error}
-      </fieldset>
-    </div>
+        )}
+      </div>
+      {error}
+      {stop.error}
+    </fieldset>
   )
 }
 
@@ -370,7 +358,13 @@ function GoalPanel({
     )
   return (
     <div>
-      <button type="button" aria-expanded={open} className={button} onClick={() => setOpen(!open)}>
+      <button
+        type="button"
+        aria-expanded={open}
+        className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-muted-foreground text-xs hover:bg-muted hover:text-foreground"
+        onClick={() => setOpen(!open)}
+      >
+        <Target aria-hidden className="size-3.5" />
         {t("Goal Mode")}
       </button>
       {open && (

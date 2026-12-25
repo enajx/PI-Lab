@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronDown, ChevronRight, Pencil, Play, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { actionLabels, sourceLabels } from "../../../../../../../triggerLabels"
 import { useTRPC } from "../../../../../../../trpc/react"
 import type {
@@ -261,7 +262,10 @@ export function AutomationRow({
           variant="ghost"
           data-testid="edit-automation"
           title={t("Edit routine")}
-          onClick={() => setEditing(!editing)}
+          onClick={() => {
+            edit.reset()
+            setEditing(!editing)
+          }}
         >
           <Pencil aria-hidden />
         </Button>
@@ -309,23 +313,35 @@ export function AutomationRow({
         </Button>
       </div>
 
-      {(setExecutionMode.error || setEnabled.error || runNow.error || remove.error) && (
-        <p role="alert" className="px-4 pb-3 text-xs text-destructive">
-          {(setExecutionMode.error ?? setEnabled.error ?? runNow.error ?? remove.error)?.message}
-        </p>
+      {[setExecutionMode, setEnabled, runNow, remove, edit].map(
+        ({ error, submittedAt }) =>
+          error && (
+            <WindowNotice
+              key={submittedAt}
+              role="alert"
+              testId="automation-action-error"
+              message={`${automation.name}: ${error.message}`}
+            />
+          ),
       )}
       {state && <TriggerStatus state={state} />}
       {editing &&
         (detail.error ? (
-          <p role="alert">{detail.error.message}</p>
+          <WindowNotice
+            role="alert"
+            testId="automation-detail-error"
+            message={detail.error.message}
+          />
         ) : detail.data && !detail.isFetching ? (
           <CreateAutomationForm
             initial={{ ...detail.data, trigger: detail.data.trigger ?? undefined }}
             agents={agents}
             projects={projects}
-            error={edit.error?.message}
             isPending={edit.isPending}
-            onCancel={() => setEditing(false)}
+            onCancel={() => {
+              edit.reset()
+              setEditing(false)
+            }}
             onSubmit={(values) => edit.mutate({ ...values, id: automation.id })}
           />
         ) : (

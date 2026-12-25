@@ -209,6 +209,7 @@ test("creates files and folders inline and restores the global file sort after r
   await window.getByRole("textbox", { name: "New file name" }).fill("notes.md")
   await window.getByRole("textbox", { name: "New file name" }).press("Enter")
   await expect(window.getByTestId("file-tree-create-error")).toContainText("already exists")
+  await expect(fileTree.getByTestId("file-tree-create-error")).toHaveCount(0)
   await window.getByRole("textbox", { name: "New file name" }).press("Escape")
 
   const sort = window.getByTestId("file-tree-sort")

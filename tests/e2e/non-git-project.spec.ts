@@ -66,8 +66,8 @@ test("plain folders work and Git features unlock after Initialize Git", async ()
   await expect(window.getByTestId("project-view-fetch-experiments")).toHaveCount(0)
 
   await window.getByTestId("right-sidebar-pin").click()
-  await expect(window.getByTestId("right-sidebar-toggle-changes")).toBeDisabled()
-  await expect(window.getByTestId("right-sidebar-toggle-changes")).toHaveAttribute(
+  await expect(window.getByTestId("pin-menu-tab-changes")).toBeDisabled()
+  await expect(window.getByTestId("pin-menu-tab-changes")).toHaveAttribute(
     "data-feature-help",
     /Initialize Git/,
   )
@@ -118,7 +118,7 @@ test("plain folders work and Git features unlock after Initialize Git", async ()
   await expect(window.getByTestId("project-view-plan-research")).toBeEnabled()
 
   await window.getByTestId("right-sidebar-pin").click()
-  await expect(window.getByTestId("right-sidebar-toggle-changes")).toBeEnabled()
+  await expect(window.getByTestId("pin-menu-tab-changes")).toBeEnabled()
   await window.keyboard.press("Escape")
 
   await window.getByTestId("central-add-menu").click()
@@ -134,13 +134,32 @@ test("the Initialize Git notice uses the theme accent", async () => {
   await window.getByTestId("project-item").click()
   const notice = window.getByTestId("non-git-project-notice")
   await expect(notice).toBeVisible()
-  const colors = await notice.evaluate((element) => {
-    const probe = document.createElement("span")
-    probe.style.backgroundColor = "color-mix(in oklab, var(--accent-brand) 8%, transparent)"
-    element.append(probe)
-    const expected = getComputedStyle(probe).backgroundColor
-    probe.remove()
-    return { actual: getComputedStyle(element).backgroundColor, expected }
-  })
+  await expect(
+    window.getByTestId("project-view").getByTestId("non-git-project-notice"),
+  ).toHaveCount(0)
+  const colors = await notice
+    .getByRole("button", { name: "Initialize Git" })
+    .evaluate((element) => {
+      const box = element.closest('[role="status"]')?.getBoundingClientRect()
+      if (!box) throw new Error("Git prompt should appear in a status notification")
+      const lowerRight = innerWidth - box.right <= 32 && innerHeight - box.bottom <= 48
+      const probe = document.createElement("span")
+      probe.style.backgroundColor = "color-mix(in oklab, var(--accent-brand) 8%, transparent)"
+      element.append(probe)
+      const expected = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return { actual: getComputedStyle(element).backgroundColor, expected, lowerRight }
+    })
+  expect(colors.lowerRight).toBe(true)
   expect(colors.actual).toBe(colors.expected)
+  await notice.getByRole("button", { name: "Initialize Git" }).click()
+  await expect
+    .poll(() =>
+      access(join(folderDir, ".git")).then(
+        () => true,
+        () => false,
+      ),
+    )
+    .toBe(true)
+  await expect(notice).toBeHidden()
 })

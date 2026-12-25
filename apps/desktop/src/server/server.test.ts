@@ -121,6 +121,7 @@ test("a client with the local token gets the hello and project data over loopbac
     "chat-links",
     "chat-cleanup",
     "chat-import",
+    "chat-import-agent",
     "structured-chat",
     "thread-connections",
   ])
@@ -944,6 +945,7 @@ test("uncertain first delivery opens the structured chat for review without laun
   if(method==="initialize")reply({})
   else if(method==="initialized")return
   else if(method==="account/read")reply({account:{type:"chatgpt"}})
+  else if(method==="account/rateLimits/read")reply({})
   else if(method==="thread/start")reply({thread:{id:"lost-ack"},model:"model",modelProvider:"openai"})
   else if(method==="model/list")reply({data:[]})
   else if(method==="thread/goal/get")reply({goal:null})

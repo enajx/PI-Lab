@@ -157,6 +157,25 @@ function tabIds(): string[] {
 }
 
 describe("ScienceSessionPanel", () => {
+  test("can retry loading the workspace after a failure in a collapsed panel", async () => {
+    const ensure = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Workspace unavailable"))
+      .mockResolvedValue({ id: "ws-1" })
+    renderPanel(
+      "analysis",
+      { id: "p-1", name: "Project 1" },
+      { ...handlers(), "workspaces.ensureMain": ensure },
+    )
+    await waitFor(() => expect(ensure).toHaveBeenCalled())
+    expect(screen.queryByText("Workspace unavailable")).toBeNull()
+    fireEvent.click(screen.getByTestId("science-sessions-expand"))
+    await screen.findByText("Workspace unavailable")
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    await screen.findByTestId("right-sidebar")
+    expect(screen.queryByText("Workspace unavailable")).toBeNull()
+  })
+
   test("starts collapsed, and ⌘T opens an agent in the project and shows the Sessions tab", async () => {
     renderPanel("analysis", { id: "p-1", name: "Project 1" }, handlers())
     await agentReady()
@@ -347,6 +366,7 @@ describe("ScienceSessionPanel", () => {
       ["research", "false"],
       ["todos", "false"],
       ["diary", "true"],
+      ["changes", "false"],
     ])
     // The file search is focused when the menu opens.
     expect(within(menu).getByTestId("pin-menu-search")).toBeTruthy()

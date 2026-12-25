@@ -12,6 +12,7 @@ import {
 import { type ReactNode, useRef, useState } from "react"
 import { usePopupDismiss } from "../../../components/usePopupDismiss"
 import { useTranslate } from "../../../i18n/language"
+import { WindowNotice } from "../../../notifications/WindowNotice"
 import type { RouterOutputs } from "../../../trpc/types"
 import type { PythonRuntimeState } from "../../hooks/useEditorBuffers/useEditorBuffers"
 import type { DiagnosticCounts } from "../../utils/pythonDiagnostics"
@@ -58,6 +59,7 @@ interface EditorStatusBarProps {
   onMarkdownModeChange?: (mode: "render" | "source") => void
   /** The LaTeX Editor's footer items (Sync status, output folder, paper folder); the project view leaves it out. */
   paperFolderItem?: ReactNode
+  agentFooter?: ReactNode
 }
 
 /**
@@ -91,12 +93,13 @@ export function EditorStatusBar({
   onMarkdownModeChange,
   latexBuildStatus,
   paperFolderItem,
+  agentFooter,
 }: EditorStatusBarProps) {
   const t = useTranslate()
   return (
     <div
       data-testid="editor-status-bar"
-      className="flex h-6 shrink-0 items-center justify-end gap-3 border-border border-t bg-muted/30 px-3 text-[11px] text-muted-foreground"
+      className="@container flex h-6 shrink-0 items-center justify-end gap-3 border-border border-t bg-muted/30 px-3 text-[11px] text-muted-foreground"
     >
       <span data-testid="editor-status-label" className="mr-auto min-w-16 truncate">
         {label}
@@ -107,9 +110,7 @@ export function EditorStatusBar({
         </div>
       ) : null}
       {syncError ? (
-        <span role="alert" className="min-w-0 select-text truncate text-destructive">
-          {syncError}
-        </span>
+        <WindowNotice role="alert" testId="editor-sync-error" message={syncError} />
       ) : null}
       {onShowInPdf ? (
         <button
@@ -125,7 +126,8 @@ export function EditorStatusBar({
         </button>
       ) : null}
       {paperFolderItem}
-      <div className="flex shrink-0 items-center gap-3">
+      {agentFooter}
+      <div className="flex shrink-0 items-center gap-3 empty:hidden">
         {isPython ? (
           <>
             <PythonRuntimeSummary
@@ -251,6 +253,13 @@ function PythonRuntimeSummary({
         {label}
         <ChevronDown className="size-3" aria-hidden />
       </button>
+      {state.error ? (
+        <WindowNotice
+          role="alert"
+          testId="python-environment-selection-error"
+          message={state.error}
+        />
+      ) : null}
       {open ? (
         <div
           role="menu"
@@ -262,17 +271,7 @@ function PythonRuntimeSummary({
           </div>
           {loading ? <div className="px-2 py-2 text-muted-foreground">{t("Checking…")}</div> : null}
           {menuError ? (
-            <div className="px-2 py-2 text-destructive" title={menuError}>
-              {t("Environments unavailable")}
-            </div>
-          ) : null}
-          {state.error ? (
-            <div
-              data-testid="python-environment-selection-error"
-              className="mx-1 mb-1 rounded bg-destructive/10 px-2 py-1.5 text-destructive text-xs"
-            >
-              {state.error}
-            </div>
+            <WindowNotice role="alert" testId="python-environments-error" message={menuError} />
           ) : null}
           {!loading
             ? options.map((option) => {

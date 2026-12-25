@@ -7,6 +7,7 @@ import { CodeMirrorBuffer } from "../../Editor/components/CodeMirrorBuffer"
 import { MarkdownModeToggle } from "../../Editor/components/MarkdownModeToggle"
 import { translateKnownError } from "../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../i18n/language"
+import { WindowNotice } from "../../notifications/WindowNotice"
 import { Markdown } from "../../routes/_shell/projects/components/RightSidebar/components/Markdown"
 import { InteractivePreview } from "../../routes/_shell/science/components/ScienceAnalysis/components/AnalysisPreview/AnalysisPreview"
 import { useTRPC, useTRPCClient } from "../../trpc/react"
@@ -159,22 +160,18 @@ export function ResearchDiaryPanel({
         </div>
       </div>
       {saveDiary.error ? (
-        <p
+        <WindowNotice
           role="alert"
-          data-testid="research-diary-save-error"
-          className="shrink-0 cursor-text select-text border-border border-b px-3 py-2 text-destructive text-xs"
-        >
-          {translateKnownError(language, saveDiary.error.message)}
-        </p>
+          testId="research-diary-save-error"
+          message={translateKnownError(language, saveDiary.error.message)}
+        />
       ) : null}
       {openError ? (
-        <p
+        <WindowNotice
           role="alert"
-          data-testid="research-diary-error"
-          className="cursor-text select-text px-3 py-2 text-destructive text-xs"
-        >
-          {translateKnownError(language, openError)}
-        </p>
+          testId="research-diary-error"
+          message={translateKnownError(language, openError)}
+        />
       ) : !loaded ? (
         <p className="px-3 py-2 text-muted-foreground text-xs">{t("Loading…")}</p>
       ) : rendered ? (
@@ -206,7 +203,7 @@ export function ResearchDiaryPanel({
           <Markdown content={splitFrontMatter(draft).body} />
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="m-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md">
           <CodeMirrorBuffer
             autoFocus={quarto}
             relPath={loaded.relPath}

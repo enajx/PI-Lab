@@ -3,6 +3,7 @@ import { cn } from "@pi-lab/ui"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Fragment } from "react"
 import { useTranslate } from "../../i18n/language"
+import { WindowNotice } from "../../notifications/WindowNotice"
 import { useTRPC } from "../../trpc/react"
 
 /** The project stages, in order, with their display names. */
@@ -141,9 +142,11 @@ export function ProjectStageRow({
         })}
       </div>
       {setStage.isError ? (
-        <span role="alert" className="truncate text-destructive text-xs">
-          {t("Could not save the stage:")} {setStage.error.message}
-        </span>
+        <WindowNotice
+          role="alert"
+          testId="project-stage-error"
+          message={`${t("Could not save the stage:")} ${setStage.error.message}`}
+        />
       ) : null}
     </div>
   )

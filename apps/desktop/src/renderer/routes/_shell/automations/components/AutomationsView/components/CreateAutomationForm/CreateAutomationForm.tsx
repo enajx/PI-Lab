@@ -24,7 +24,6 @@ interface CreateAutomationFormProps {
   projects: ProjectOption[]
   agents: AgentOption[]
   isPending?: boolean
-  error?: string | null
   onSubmit: (values: CreateAutomationValues) => void
   onCancel: () => void
 }
@@ -44,7 +43,6 @@ export function CreateAutomationForm({
   projects,
   agents,
   isPending,
-  error,
   onSubmit,
   onCancel,
 }: CreateAutomationFormProps) {
@@ -226,8 +224,6 @@ export function CreateAutomationForm({
       {trigger.source === "time" && (
         <ScheduleBuilder value={recurrenceRule} onChange={setRecurrenceRule} timezone={timezone} />
       )}
-
-      {error ? <p className="cursor-text select-text text-destructive text-xs">{error}</p> : null}
 
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>

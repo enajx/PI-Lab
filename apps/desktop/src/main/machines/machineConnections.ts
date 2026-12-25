@@ -192,7 +192,7 @@ export class MachineConnections {
   /** Save the multi-machine toggle. Off is refused while any machine is added. */
   setMultiMachine(on: boolean): void {
     if (!on && this.#machines.size > 0) {
-      throw new Error("Remove all machines before turning multi-machine off")
+      throw new Error("Remove all machines before turning off remote machine support")
     }
     this.#multiMachine = on
     this.#save()

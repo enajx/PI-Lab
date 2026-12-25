@@ -273,6 +273,29 @@ async function openBenchmarkTodo(window: Window, mode: TodoViewMode) {
   }
 }
 
+test("hovering a task title or padding highlights the whole card", async () => {
+  const window = await app.firstWindow()
+  await openTasks(window)
+  const card = window.getByTestId("task-card").filter({ hasText: "Parse human Markdown" })
+  const title = card.getByRole("button", { name: "Parse human Markdown" })
+  const background = (element: typeof card) =>
+    element.evaluate(async (node) => {
+      await Promise.all(node.getAnimations().map((animation) => animation.finished))
+      return getComputedStyle(node).backgroundImage
+    })
+  const idle = await background(card)
+  const idleTitle = await background(title)
+  await title.hover()
+  const highlight = await background(card)
+  expect(highlight).not.toBe(idle)
+  expect(await background(title)).toBe(idleTitle)
+  await card.hover({ position: { x: 6, y: 6 } })
+  expect(await background(card)).toBe(highlight)
+  const frame = window.getByTestId(/^task-card-frame-/).filter({ has: card })
+  await frame.getByRole("button", { name: "Agent", exact: true }).hover()
+  expect(await background(card)).toBe(highlight)
+})
+
 test("Tasks starts on Summary and can pin a project file", async () => {
   const window = await app.firstWindow()
   await openTasks(window)
@@ -690,9 +713,20 @@ test("When Build fails to start, the task's status is put back and the error sho
   // Without Git the new worktree cannot be made, so the agent does not start.
   await rm(join(repoDir, ".git"), { recursive: true, force: true })
   await window.getByRole("button", { name: "Start" }).click()
-  await expect(view.getByText("Worktree agents require Git", { exact: false })).toBeVisible({
-    timeout: 30_000,
+  const failure = window.getByRole("alert").filter({ hasText: "Worktree agents require Git" })
+  await expect(failure).toBeVisible({ timeout: 10_000 })
+  await expect(window.getByText("Worktree agents require Git", { exact: false })).toHaveCount(1)
+  await expect(
+    window.getByTestId("science-tasks").getByText("Worktree agents require Git", { exact: false }),
+  ).toHaveCount(0)
+  const upperRight = await failure.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    return innerWidth - box.right <= 32 && box.top < innerHeight / 2
   })
+  expect(upperRight).toBe(true)
+  await failure.getByRole("button", { name: "Dismiss" }).click()
+  await expect(failure).toBeHidden()
+  await expect(view).toBeVisible()
   await expect
     .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
     .toMatch(/- \[ \] Parse human Markdown #id\/\w+ #status\/planned\n/)

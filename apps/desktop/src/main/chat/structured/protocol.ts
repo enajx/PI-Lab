@@ -36,6 +36,15 @@ export interface Controls {
   mode?: string
   permission?: string
 }
+/** Account limits stay in the live session. Reset timestamps are milliseconds since epoch. */
+export interface PlanWindow {
+  used: number
+  resetsAt?: number
+}
+export interface PlanLimits {
+  session?: PlanWindow
+  weekly?: PlanWindow
+}
 export interface Goal {
   objective: string
   status: string
@@ -60,6 +69,7 @@ export type Event =
       error?: string
     }
   | { type: "usage"; input: number; output: number; context?: number; limit?: number }
+  | { type: "limits"; limits: PlanLimits }
   | { type: "compact"; id: string; at: number }
   | { type: "goal"; goal: Goal | null }
   | {

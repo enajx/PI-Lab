@@ -1,7 +1,7 @@
 import type { Stats } from "node:fs"
 import { constants } from "node:fs"
 import { copyFile, cp, mkdir, open, readdir, readFile, realpath, stat } from "node:fs/promises"
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { basename, extname, isAbsolute, join, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import {
   agentSessions,
@@ -48,6 +48,7 @@ import { publicProcedure, router } from "../trpc"
 import { hasRunningProjectWorkflow } from "../workflows/workflows"
 import { workspaceWorkingDir } from "../workspaces/workspaces"
 import { recentArtefactTiles } from "./artefactThumbnail"
+import { selectedMarkdownPath } from "./documentPaths"
 import { planningProcedures } from "./planning"
 import { readStoredThumbnail, validateThumbnail } from "./thumbnailImage"
 
@@ -273,39 +274,6 @@ function mainDocumentLocation(ctx: AppContext, workspaceId: string) {
   if (!project)
     throw new TRPCError({ code: "NOT_FOUND", message: `No project ${workspace.projectId}` })
   return { dir, selected: project.mainRelPath }
-}
-
-/** Validate a selected Markdown file and retain a relative, portable path. */
-async function selectedMarkdownPath(repoPath: string, relPath: string): Promise<string> {
-  if (extname(relPath).toLowerCase() !== ".md") {
-    throw new TRPCError({ code: "BAD_REQUEST", message: "Select a project Markdown file" })
-  }
-  const root = await realpath(repoPath)
-  const candidate = resolve(root, relPath)
-  const storedPath = relative(root, candidate)
-  if (
-    storedPath === "" ||
-    storedPath === ".." ||
-    storedPath.startsWith(`..${sep}`) ||
-    isAbsolute(storedPath)
-  ) {
-    throw new TRPCError({ code: "FORBIDDEN", message: "File is outside this project" })
-  }
-  const file = await statOrNull(candidate)
-  if (!file?.isFile()) {
-    throw new TRPCError({ code: "NOT_FOUND", message: `Markdown file not found: ${relPath}` })
-  }
-  const realCandidate = await realpath(candidate)
-  const realRelative = relative(root, realCandidate)
-  if (
-    realRelative === "" ||
-    realRelative === ".." ||
-    realRelative.startsWith(`..${sep}`) ||
-    isAbsolute(realRelative)
-  ) {
-    throw new TRPCError({ code: "FORBIDDEN", message: "File is outside this project" })
-  }
-  return storedPath.split(sep).join("/")
 }
 
 const cloneInput = z.object({

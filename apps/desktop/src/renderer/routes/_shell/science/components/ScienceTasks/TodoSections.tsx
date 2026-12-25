@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Check, CornerLeftUp } from "lucide-react"
 import { useState } from "react"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 import type { TaskRecord, TaskStatus } from "./TasksWorkspace"
 
@@ -181,7 +182,9 @@ export function Activity({ task }: { task: TaskRecord }) {
   let body: React.ReactNode
   if (id === null) body = message(t("No activity yet"))
   else if (activity.error)
-    body = <p className="text-destructive text-xs">{activity.error.message}</p>
+    body = (
+      <WindowNotice role="alert" testId="todo-activity-error" message={activity.error.message} />
+    )
   else if (!activity.data) body = message(t("Loading activity…"))
   else if (activity.data.state === "not-git") {
     body = message(t("This project is not a git repository, so there is no activity to show."))

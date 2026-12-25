@@ -97,6 +97,7 @@ describe("RenderControl", () => {
     )
     expect(await screen.findByRole("button", { name: "Install Quarto" })).toBeTruthy()
     expect((await screen.findByRole("alert")).textContent).toContain("verification failed")
+    expect(screen.queryByText("Quarto installation failed.")).toBeNull()
   })
 })
 

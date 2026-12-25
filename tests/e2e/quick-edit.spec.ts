@@ -1049,8 +1049,14 @@ test("full-app Editor has one closable file tab and protects unsaved edits", asy
     await closeDialog.getByRole("button", { name: "Save" }).click()
     await expect(closeDialog).toHaveCount(0)
     await expect(window.getByRole("alert")).toContainText("changed on disk")
+    const inlineAlerts = await window
+      .getByTestId("quick-editor-full-app")
+      .getByRole("alert")
+      .count()
     await window.getByRole("button", { name: "Overwrite disk" }).click()
     await expect.poll(() => readFile(filePath, "utf8")).toContain("value = 2")
+    expect(inlineAlerts).toBe(0)
+    await expect(window.getByTestId("quick-editor-error")).toHaveCount(0)
 
     await editor.press("ControlOrMeta+End")
     await window.keyboard.type("value = 4\n")
