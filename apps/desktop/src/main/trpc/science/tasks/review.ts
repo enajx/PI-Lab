@@ -13,6 +13,7 @@ import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { githubSetupMessage } from "../../../../shared/githubSetup"
 import type { ActivityRegistry } from "../../../activity"
+import { asksUser } from "../../../activity/asksUser"
 import { runGit } from "../../../git"
 import { githubCheckoutProblem } from "../../../git/githubSetup"
 import { listTaskSessions } from "../../sessions/taskSessions"
@@ -82,17 +83,6 @@ export function watchTaskReviews(options: {
 
 /** Attempts at writing `#status/review` when another write changed the TODO file meanwhile. */
 const REVIEW_WRITE_ATTEMPTS = 3
-
-/**
- * Whether an agent's message asks the user something: its last line ends with
- * a question mark (Markdown marks and quotes after it aside), or it has the
- * "NEED FROM YOU" marker.
- */
-export function asksUser(message: string): boolean {
-  if (/NEED FROM YOU/i.test(message)) return true
-  const lastLine = message.trim().split("\n").at(-1) ?? ""
-  return /\?[\s*_`'"»”)\]]*$/.test(lastLine)
-}
 
 /**
  * Put the session's task in review; returns the task when this did it, else

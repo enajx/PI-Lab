@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { asksUser } from "../../activity/asksUser"
 import type {
   Adapter,
   Answer,
@@ -22,6 +23,7 @@ export class StructuredSession {
   #turn: string | null = null
   #starting = false
   #finishedDuringStart: string | null = null
+  #question = false
   #closed = false
   #paused = false
   constructor(adapter: Adapter, emit: Emit) {
@@ -33,6 +35,7 @@ export class StructuredSession {
   state() {
     return {
       turnId: this.#turn,
+      asksQuestion: this.#question && !this.#turn && !this.#starting,
       queued: [...this.#queue],
       prompts: [...this.#prompts.values()],
       closed: this.#closed,
@@ -51,11 +54,19 @@ export class StructuredSession {
   receive(event: Event): void {
     if (this.#closed) return
     switch (event.type) {
+      case "assistant":
+        this.#question = asksUser(event.text)
+        break
+      case "tool-call":
+        this.#question = false
+        break
       case "started":
         if (this.#turn === event.turnId) return
+        this.#question = false
         this.#turn = event.turnId
         break
       case "ended":
+        if (event.reason !== "completed") this.#question = false
         if (this.#starting) this.#finishedDuringStart = event.turnId
         if (this.#turn === event.turnId) this.#turn = null
         break
@@ -63,6 +74,7 @@ export class StructuredSession {
         this.#closed = true
         break
       case "prompt": {
+        this.#question = false
         // RPC ids can repeat after a restart. A stale card must never approve a new request.
         const prompt = { ...event, id: this.#prompts.get(event.id)?.id ?? randomUUID() }
         this.#prompts.set(event.id, prompt)
@@ -148,6 +160,7 @@ export class StructuredSession {
       this.#answering.size
     )
       return
+    this.#question = false
     this.#starting = true
     this.#finishedDuringStart = null
     const at = Date.now()
