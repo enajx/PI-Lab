@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { ChatBuilder } from "../../main/chat/build"
 import type { Event } from "../../main/chat/structured/protocol"
 import type { ChatItem } from "../../shared/clientApi"
@@ -7,6 +7,7 @@ import { useTranslate } from "../i18n/language"
 import type { PiLabTrpcClient } from "../trpc/client"
 import { useTRPC } from "../trpc/react"
 import type { RouterInputs } from "../trpc/types"
+import { ChatUsage } from "./ChatUsage"
 import { ChatItemRow } from "./ChatView"
 import { StructuredComposer, StructuredPrompt } from "./StructuredChat"
 
@@ -66,10 +67,12 @@ export function StructuredView({
   client,
   sessionId,
   visible,
+  renderFooter,
 }: {
   client: PiLabTrpcClient
   sessionId: string
   visible: boolean
+  renderFooter?: (stats: ReactNode) => ReactNode
 }) {
   const t = useTranslate()
   const settings = useQuery(useTRPC().settings.get.queryOptions())
@@ -143,6 +146,7 @@ export function StructuredView({
     />
   ))
   const uncertain = view?.uncertain
+  const stats = <ChatUsage usage={usage} limits={view?.limits} />
   return (
     <div data-testid="chat-view" className="flex min-h-0 flex-1 flex-col bg-background">
       <div
@@ -189,7 +193,7 @@ export function StructuredView({
         </div>
       </div>
       {style === "bar" && prompts}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-1 text-muted-foreground text-xs">
+      <div className="mx-auto w-full max-w-3xl px-4 py-1 text-muted-foreground text-xs">
         {view && (
           <span data-testid="chat-state">
             {view.closed
@@ -199,18 +203,6 @@ export function StructuredView({
                 : view.working
                   ? t("Working")
                   : t("Ready")}
-          </span>
-        )}
-        {usage && (
-          <span>
-            {t("Input")} {usage.input} · {t("Output")} {usage.output}
-            {usage.context != null && (
-              <>
-                {" "}
-                · {t("Context")} {usage.context}
-                {usage.limit != null && <> / {usage.limit}</>}
-              </>
-            )}
           </span>
         )}
       </div>
@@ -249,6 +241,11 @@ export function StructuredView({
             view.agentId === "codex" ? (command) => send({ type: "goal", command }) : undefined
           }
         />
+      )}
+      {renderFooter ? (
+        renderFooter(stats)
+      ) : (
+        <div className="@container px-3 text-end text-xs empty:hidden">{stats}</div>
       )}
     </div>
   )

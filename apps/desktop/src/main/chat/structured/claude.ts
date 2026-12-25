@@ -9,7 +9,16 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk"
 import { handshake } from "./handshake"
-import type { Adapter, Answer, Controls, Emit, Launch, Message, Prompt } from "./protocol"
+import type {
+  Adapter,
+  Answer,
+  Controls,
+  Emit,
+  Launch,
+  Message,
+  PlanLimits,
+  Prompt,
+} from "./protocol"
 
 const modes = [
   { id: "default", label: "Default" },
@@ -185,10 +194,39 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
     }
     emit({ type: "controls", current })
   }
+  let nextCheck = 0
+  /** Read the subscription's /usage windows, without a transcript scan or blocking the turn. */
+  function refreshLimits(): void {
+    if (launch.auth !== "subscription" || Date.now() < nextCheck) return
+    nextCheck = Date.now() + 60_000
+    void sdk
+      .usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
+      .then(
+        ({ rate_limits }) => {
+          if (closed || !rate_limits) return
+          const limits: PlanLimits = {}
+          for (const [name, value] of [
+            ["session", rate_limits.five_hour],
+            ["weekly", rate_limits.seven_day],
+          ] as const) {
+            if (typeof value?.utilization !== "number") continue
+            limits[name] = {
+              used: value.utilization,
+              resetsAt: value.resets_at ? Date.parse(value.resets_at) : undefined,
+            }
+          }
+          if (limits.session || limits.weekly) emit({ type: "limits", limits })
+        },
+        () => {
+          if (!closed) console.warn("Claude plan limits unavailable")
+        },
+      )
+  }
   let messageId = ""
   let index = 0
   let partial = ""
   let context: number | undefined
+  let contextModel: string | undefined
   /** Claude delivers a complete assistant block immediately before its stream stop. */
   function receive(msg: SDKMessage): void {
     if ("parent_tool_use_id" in msg && msg.parent_tool_use_id) return
@@ -224,12 +262,14 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
       }
     } else if (msg.type === "assistant") {
       const { usage } = msg.message
-      if (usage)
+      if (usage) {
+        contextModel = msg.message.model
         context =
           usage.input_tokens +
           (usage.cache_creation_input_tokens ?? 0) +
           (usage.cache_read_input_tokens ?? 0) +
           usage.output_tokens
+      }
       for (const [offset, b] of msg.message.content.entries()) {
         const id =
           messageId === msg.message.id ? `${messageId}:${index + offset}` : `${msg.uuid}:${offset}`
@@ -253,13 +293,18 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
     } else if (msg.type === "result" && active) {
       const turnId = active
       active = undefined
+      refreshLimits()
       const failed = msg.is_error || msg.subtype !== "success"
+      // Model usage is cumulative. The latest assistant message identifies this context.
+      const model = contextModel ? msg.modelUsage[contextModel] : undefined
+      const onlyModel =
+        Object.keys(msg.modelUsage).length === 1 ? Object.values(msg.modelUsage)[0] : undefined
       emit({
         type: "usage",
         input: msg.usage.input_tokens,
         output: msg.usage.output_tokens,
         context,
-        limit: Object.values(msg.modelUsage)[0]?.contextWindow,
+        limit: (model ?? onlyModel)?.contextWindow,
       })
       emit({
         type: "ended",
@@ -286,6 +331,7 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
     () => lost("Claude Code exited"),
     (error) => lost(String(error)),
   )
+  refreshLimits()
   function send(message: Message, priority: "later" | "now"): void {
     if (closed) throw new Error("Claude Code is closed")
     stream.write({
@@ -303,6 +349,8 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
     async start(message) {
       if (active) throw new Error("Claude is busy")
       interrupted = false
+      context = undefined
+      contextModel = undefined
       send(message, "later")
       active = message.id
       return message.id

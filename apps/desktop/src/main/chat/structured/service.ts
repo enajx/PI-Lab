@@ -3,7 +3,7 @@ import type { z } from "zod"
 import type { ChatOrigin } from "../chatStore"
 import type { commandSchema } from "./commands"
 import { Journal, type JournalPage } from "./journal"
-import type { ChildInput, Event, Goal, Launch, Message, Prompt } from "./protocol"
+import type { ChildInput, Event, Goal, Launch, Message, PlanLimits, Prompt } from "./protocol"
 import { openRecoverable } from "./recovery"
 import type { StructuredSession } from "./session"
 
@@ -18,6 +18,7 @@ export interface Update {
   page: JournalPage
   controls: ControlsEvent
   goal: Goal | null
+  limits?: PlanLimits
   working: boolean
   closed: boolean
   prompts: Prompt[]
@@ -31,7 +32,7 @@ interface Entry {
   session: StructuredSession
   journal: Journal
   changes: Set<() => void>
-  status: Pick<Update, "agentId" | "controls" | "goal" | "error" | "interrupted">
+  status: Pick<Update, "agentId" | "controls" | "goal" | "limits" | "error" | "interrupted">
 }
 
 /** One owner per server. Clients only see journal rows and current state, never launch credentials. */
@@ -92,6 +93,9 @@ export class StructuredChats {
       switch (event.type) {
         case "controls":
           status.controls = { ...status.controls, ...event }
+          break
+        case "limits":
+          status.limits = { ...status.limits, ...event.limits }
           break
         case "goal":
           status.goal = event.goal

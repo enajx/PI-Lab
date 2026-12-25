@@ -2,6 +2,7 @@ import { cn } from "@pi-lab/ui"
 import { useQueryClient } from "@tanstack/react-query"
 import { ArrowLeftRight, MessageSquare, TerminalSquare } from "lucide-react"
 import { type ReactNode, useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import type { PastSession, SessionHistory } from "../../shared/clientApi"
 import { DictationShortcut } from "../dictation/DictationShortcut"
 import { useTranslate } from "../i18n/language"
@@ -25,6 +26,8 @@ interface AgentSessionViewProps {
   visible: boolean
   /** Keep the PTY sized to this pane while its terminal is visible and unfocused. */
   takesPaneSize?: boolean
+  /** Only the focused pane can populate the shared Project footer. Lab has its own row. */
+  footerSlot?: HTMLElement | null
   /** Buttons at the left of the bar above the session (e.g. Show task in Tasks), or null. */
   actions: ReactNode
   onContinueWith?: (chat: PastSession) => void
@@ -42,6 +45,7 @@ export function AgentSessionView({
   sessionId,
   visible,
   takesPaneSize,
+  footerSlot,
   actions,
   onContinueWith,
   onOpen,
@@ -112,6 +116,22 @@ export function AgentSessionView({
     void onSwitchMode()
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => setSwitching(false))
+  }
+  function renderFooter(stats: ReactNode): ReactNode {
+    if (!visible || footerSlot === null) return null
+    const content = (
+      <>
+        {stats}
+        <DictationShortcut testId="agent-session-dictation" scope={scope} />
+      </>
+    )
+    return footerSlot ? (
+      createPortal(content, footerSlot)
+    ) : (
+      <div className="@container flex h-6 shrink-0 items-center justify-end gap-3 px-2 text-xs empty:hidden">
+        {content}
+      </div>
+    )
   }
   const shown = structured ? "chat" : showWrapper ? view : "terminal"
   const choose = (next: "terminal" | "chat"): void => {
@@ -200,7 +220,13 @@ export function AgentSessionView({
         </p>
       )}
       {structured ? (
-        <StructuredView key={sessionId} sessionId={sessionId} visible={visible} client={client} />
+        <StructuredView
+          key={sessionId}
+          sessionId={sessionId}
+          visible={visible}
+          client={client}
+          renderFooter={renderFooter}
+        />
       ) : (
         <div className="relative min-h-0 flex-1">
           <div
@@ -234,11 +260,7 @@ export function AgentSessionView({
           ) : null}
         </div>
       )}
-      {visible ? (
-        <div className="flex h-6 shrink-0 items-center justify-end px-2 text-xs empty:hidden">
-          <DictationShortcut testId="agent-session-dictation" scope={scope} />
-        </div>
-      ) : null}
+      {!structured && renderFooter(null)}
     </div>
   )
 }

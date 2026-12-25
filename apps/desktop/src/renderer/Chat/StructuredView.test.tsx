@@ -99,6 +99,10 @@ test("Structured view replaces streamed items across reconnects, retaining histo
   expect(subscribe.mock.calls[1]?.[0]).toEqual({ sessionId, cursor: 4 })
   const delta = {
     ...snapshot,
+    limits: {
+      session: { used: 4, resetsAt: Date.now() + 60_000 },
+      weekly: { used: 0 },
+    },
     page: {
       cursor: 6,
       reset: false,
@@ -118,10 +122,15 @@ test("Structured view replaces streamed items across reconnects, retaining histo
   expect(screen.getByText("partial")).toBeTruthy()
   expect(screen.getByText("Hello")).toBeTruthy()
   expect(screen.getByText("Context compacted")).toBeTruthy()
-  expect(screen.getByText(/22 \/ 100/)).toBeTruthy()
+  expect(screen.getByText(/Context 22% used/)).toBeTruthy()
+  expect(screen.getByText(/session 96% left/)).toBeTruthy()
+  expect(screen.getByText(/weekly 100% left/)).toBeTruthy()
+  expect(screen.getByTestId("chat-usage").title).toMatch(/resets \d\d:\d\d/)
+  expect(screen.queryByText(/Input 5/)).toBeNull()
   push({ ...snapshot, page: { cursor: 9, reset: true, items: [reply("final")] } })
   expect(screen.queryByText("Hello")).toBeNull()
   expect(screen.getByText("final")).toBeTruthy()
+  expect(screen.queryByTestId("chat-usage")).toBeNull()
 })
 
 test("Structured view only answers fresh requests, acknowledges uncertain delivery and sends structured commands", async () => {
