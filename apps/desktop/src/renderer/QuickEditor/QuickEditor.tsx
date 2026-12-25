@@ -4,6 +4,7 @@ import { Settings2 } from "lucide-react"
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import type { QuickEditTarget } from "../../shared/quickEdit"
 import { CodeMirrorBuffer } from "../Editor/components/CodeMirrorBuffer"
+import { WindowNotice } from "../notifications/WindowNotice"
 import {
   editorVimChoicePending,
   settleEditorVimChoice,
@@ -811,19 +812,32 @@ export function QuickEditor({
         </div>
       ) : null}
       {error ? (
-        <div role="alert" className="flex items-center gap-3 border-b px-4 py-2 text-sm">
-          <span className="flex-1">{error}</span>
-          {active?.conflict ? (
-            <>
-              <button type="button" onClick={() => void reload()}>
-                Reload disk
-              </button>
-              <button type="button" onClick={() => void save(true)}>
-                Overwrite disk
-              </button>
-            </>
-          ) : null}
-        </div>
+        <WindowNotice
+          role="alert"
+          testId="quick-editor-error"
+          message={error}
+          persistent={active?.conflict || (!active && !untitled)}
+          action={
+            active?.conflict ? (
+              <>
+                <button
+                  type="button"
+                  className="rounded border px-2 py-1 hover:bg-accent"
+                  onClick={() => void reload()}
+                >
+                  Reload disk
+                </button>
+                <button
+                  type="button"
+                  className="rounded border px-2 py-1 hover:bg-accent"
+                  onClick={() => void save(true)}
+                >
+                  Overwrite disk
+                </button>
+              </>
+            ) : null
+          }
+        />
       ) : null}
       {pendingOpen ? (
         <div role="status" className="border-b px-4 py-2 text-sm">
@@ -877,9 +891,9 @@ export function QuickEditor({
             onSave={() => void saveUntitledAndOpen()}
             onReady={reportReady}
           />
-        ) : (
+        ) : error ? null : (
           <div role="status" className="p-4 text-sm">
-            {error ?? "Opening file…"}
+            Opening file…
           </div>
         )}
       </div>

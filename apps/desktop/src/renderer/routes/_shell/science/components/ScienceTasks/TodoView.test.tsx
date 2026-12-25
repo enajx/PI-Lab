@@ -889,7 +889,7 @@ test("when Build fails to start, the task's status is put back, the owner is not
   fireEvent.click(screen.getByLabelText("New git worktree"))
   await screen.findByTestId("start-branch")
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
-  await within(view).findByText("Could not create the worktree")
+  await screen.findByText("Could not create the worktree")
   await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
   expect(update.mock.calls[0]?.[0]).toMatchObject({ status: "wip" })
   expect((update.mock.calls[0] as unknown[] | undefined)?.[0]).not.toHaveProperty("owner")
@@ -914,7 +914,7 @@ test("a refused title save keeps the typed text in the field and shows the error
   fireEvent.change(title, { target: { value: "Sweep rates" } })
   fireEvent.blur(title)
   await waitFor(() => expect(update).toHaveBeenCalled())
-  await within(view).findByText("TODO Markdown changed since it was loaded")
+  await screen.findByText("TODO Markdown changed since it was loaded")
   expect((within(view).getByLabelText("Title") as HTMLInputElement).value).toBe("Sweep rates")
   warn.mockRestore()
 })
@@ -930,7 +930,7 @@ test("a refused description save keeps the typed text", async () => {
   fireEvent.change(description, { target: { value: "New text." } })
   fireEvent.blur(description)
   await waitFor(() => expect(update).toHaveBeenCalled())
-  await within(view).findByText("TODO Markdown changed since it was loaded")
+  await screen.findByText("TODO Markdown changed since it was loaded")
   expect((within(view).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(
     "New text.",
   )
@@ -998,7 +998,7 @@ test("a description changed in the file during an edit is not overwritten withou
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
   fireEvent.blur(description)
-  await within(view).findByText(/changed in the TODO file while you were editing/)
+  await screen.findByText(/changed in the TODO file while you were editing/)
   expect(update).not.toHaveBeenCalled()
   expect((within(view).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(
     "Old. Mine.",
@@ -1035,7 +1035,7 @@ test("two quick label adds keep both labels", async () => {
   expect(update.mock.calls[1]?.[0]).toMatchObject({ labels: ["ml", "a", "b"] })
 })
 
-test("a failed file pick shows its error in the view", async () => {
+test("a failed file pick shows its error in a window notice", async () => {
   renderTasks(task({}), {
     "system.pickFile": () => {
       throw new Error("The file picker could not open")
@@ -1044,7 +1044,7 @@ test("a failed file pick shows its error in the view", async () => {
   const view = await openTask()
   fireEvent.click(within(view).getByRole("button", { name: "Add document or link" }))
   fireEvent.click(screen.getByRole("button", { name: "Choose file…" }))
-  await within(view).findByText("The file picker could not open")
+  await screen.findByText("The file picker could not open")
 })
 
 type Check = TaskCheck

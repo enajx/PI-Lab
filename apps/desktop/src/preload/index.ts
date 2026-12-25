@@ -1,6 +1,7 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron"
 import { ELECTRON_TRPC_CHANNEL } from "trpc-electron/main"
 import {
+  APP_ICON_BADGE_CHANNEL,
   APP_ICON_GET_CHANNEL,
   APP_ICON_IDENTITY_CHANNEL,
   APP_ICON_PREVIEW_CHANNEL,
@@ -58,6 +59,7 @@ import {
 import {
   isShutdownRequest,
   isShutdownResponse,
+  RESET_APP_CHANNEL,
   SHUTDOWN_REQUEST_CHANNEL,
   SHUTDOWN_RESPONSE_CHANNEL,
   type ShutdownBridge,
@@ -93,6 +95,7 @@ if (process.isMainFrame) {
   )
 
   const shutdown: ShutdownBridge = {
+    resetApp: () => ipcRenderer.invoke(RESET_APP_CHANNEL),
     subscribe(listener: (request: ShutdownRequest) => void): () => void {
       const receive = (_event: IpcRendererEvent, value: unknown): void => {
         if (isShutdownRequest(value)) listener({ requestId: value.requestId, intent: value.intent })
@@ -178,6 +181,7 @@ if (process.isMainFrame) {
   }
 
   const appIcon: AppIconBridge = {
+    setBadgeCount: (count) => ipcRenderer.send(APP_ICON_BADGE_CHANNEL, count),
     getChannel: () => ipcRenderer.invoke(APP_ICON_IDENTITY_CHANNEL),
     get: () => ipcRenderer.invoke(APP_ICON_GET_CHANNEL),
     set: (selection) => ipcRenderer.invoke(APP_ICON_SET_CHANNEL, selection),

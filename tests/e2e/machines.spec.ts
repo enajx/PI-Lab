@@ -496,8 +496,7 @@ test("two servers: remote projects show as full cards with a machine label, run 
   // Open the remote project and run a terminal on that machine's server.
   await remoteCard.getByTestId("project-card-open").click()
   await expect(page).toHaveURL(new RegExp(`#/m/${machineId}/projects/`))
-  await page.getByTestId("central-add-menu").click()
-  await page.getByTestId("central-add-terminal").click()
+  await page.getByTestId("central-new-terminal").click()
   const terminal = page.locator('[data-testid="terminal"]:visible')
   await expect(terminal).toBeVisible({ timeout: 30_000 })
   await terminal.locator(".xterm-helper-textarea").focus()
@@ -823,6 +822,10 @@ test("Tasks, Analysis and LaTeX follow a project on another machine; its HTML re
 
   // Action needed: the remote project's task in review, under its machine; dismissing
   // it is kept by the remote server.
+  const pending = page.getByTestId("attention-pending")
+  const badge = () => app?.evaluate(({ app }) => app.getBadgeCount())
+  await expect(pending).toBeVisible({ timeout: 30_000 })
+  if (process.platform === "darwin") await expect.poll(badge).toBe(1)
   await page.locator('[data-testid="science-nav-item"][data-science-tab="attention"]').click()
   const remoteItem = page.getByTestId("attention-item").filter({ hasText: "Remote review task" })
   await expect(remoteItem).toBeVisible({ timeout: 30_000 })
@@ -832,6 +835,8 @@ test("Tasks, Analysis and LaTeX follow a project on another machine; its HTML re
   await remoteItem.hover()
   await remoteItem.getByTestId("attention-dismiss").click()
   await expect(remoteItem).toHaveCount(0)
+  await expect(pending).toHaveCount(0)
+  if (process.platform === "darwin") await expect.poll(badge).toBe(0)
   const triagedRemote = connectServer(remoteData)
   const remoteItems = await triagedRemote.client.attention.list.query({
     experimentsRelPath: "EXPERIMENTS.md",
@@ -1213,7 +1218,6 @@ test("Search chats scopes results, opens a hit on a second server and names a di
   const localItem = page.getByTestId("project-item").filter({ hasText: "Observatory" })
   await localCards(page).filter({ hasText: "Observatory" }).getByTestId("project-card-open").click()
   await expect(localItem).toHaveAttribute("data-active", "true")
-  await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-past-sessions").click()
   const input = page.locator('[data-testid="chat-search-input"]:visible')
   await expect(input).toBeVisible()
@@ -1238,7 +1242,6 @@ test("Search chats scopes results, opens a hit on a second server and names a di
   )
   await expect(page.locator('[data-chat-match="true"]:visible')).toContainText("dawn")
   await expect(page.getByTestId("terminal")).toHaveCount(0)
-  await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-past-sessions").click()
   await input.fill("cloud")
   await expect(hits.first()).toContainText("dawn")
@@ -1248,7 +1251,6 @@ test("Search chats scopes results, opens a hit on a second server and names a di
   await expect(page).toHaveURL(new RegExp(`#/projects/${home.id}`))
   await expect(localItem).toHaveAttribute("data-active", "true")
   await expect(page.locator('[data-chat-match="true"]:visible')).toContainText("midday")
-  await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-past-sessions").click()
   await setMachineStopped(machineId, true)
   await expect(page.getByTestId("remote-project-item")).toHaveAttribute("data-offline", "true", {

@@ -496,8 +496,8 @@ async function startAgent(
   await window.getByTestId("central-add-agent").click()
   const chooser = window.getByTestId("new-agent-dialog")
   await chooser.getByLabel(label).locator("..").click()
-  await expect(chooser.getByTestId("start-interface")).toHaveValue(initial)
-  await chooser.getByTestId("start-interface").selectOption("terminal")
+  await expect(chooser.getByTestId(`start-${initial}`)).toBeChecked()
+  await chooser.getByTestId("start-terminal").check()
   await chooser.getByRole("button", { name: "Start agent" }).click()
   await expect(chooser).toBeHidden()
 }
@@ -509,13 +509,13 @@ async function send(window: Page, text: string): Promise<void> {
 }
 
 /**
- * agy (Gemini) chat view: hooks installed once from the setup wizard into
+ * agy (Gemini) chat view: hooks installed once from Settings into
  * agy's hooks file (here in a temp GEMINI_HOME, never the user's ~/.gemini),
  * then a session shown as a chat with messages and replies only. The stand-in
  * (format "agy") runs PI Lab's entry from that file and writes agy's
  * transcript steps.
  */
-test("Antigravity: hooks installed from the setup wizard, the chat shows messages and replies", async () => {
+test("Antigravity: hooks installed from Settings, the chat shows messages and replies", async () => {
   test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
   test.setTimeout(240_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pl-cv-")))
@@ -551,19 +551,18 @@ test("Antigravity: hooks installed from the setup wizard, the chat shows message
     await pinned.client.settings.updateAgents.mutate({ executableOverrides: { gemini: standIn } })
     pinned.close()
 
-    // Setup wizard: install PI Lab's hooks entry once.
-    await window.keyboard.press("ControlOrMeta+p")
-    await window.getByTestId("command-palette-input").fill("Run first-launch setup")
-    await window.locator('[data-command-id="open-first-run-setup"]').click()
-    await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
-    await expect(window.getByTestId("setup-agy-hooks-row")).toContainText(hooksFile)
-    await window.getByTestId("setup-agy-hooks").click()
-    await expect(window.getByTestId("setup-agy-hooks-installed")).toBeVisible()
+    // Install PI Lab's entry only on request in Gemini settings.
+    await window.getByTestId("nav-settings").click()
+    await window.getByTestId("settings-nav-agents").click()
+    await expect(window.getByTestId("settings-agy-hooks-row")).toContainText(hooksFile, {
+      timeout: 30_000,
+    })
+    await window.getByTestId("settings-agy-hooks").click()
+    await expect(window.getByTestId("settings-agy-hooks-installed")).toBeVisible()
     const hooks = JSON.parse(await readFile(hooksFile, "utf8"))
     expect(hooks["my-hooks"]).toEqual(mine["my-hooks"])
     expect(Object.keys(hooks["pi-lab"])).toEqual(["SessionStart", "PreInvocation", "Stop"])
-    await window.getByTestId("first-run-setup-finish").click()
-    await expect(window.getByTestId("first-run-setup")).toHaveCount(0)
+    await window.getByTestId("settings-back").click()
 
     await window.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
     await window.getByTestId("project-item").click()

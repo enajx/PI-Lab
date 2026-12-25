@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Plus, Workflow } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useSidebarCollapsed } from "../../../../../preferences/preferences"
 import { QuickFind, type QuickFindItem } from "../../../../../QuickFind"
 import { eventMatchesShortcut } from "../../../../../shortcuts/shortcuts"
@@ -107,19 +108,48 @@ export function AutomationsView({
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6">
-        {states.error && <p role="alert">{states.error.message}</p>}
+        {listQuery.error && (
+          <WindowNotice
+            role="alert"
+            testId="automation-list-error"
+            message={listQuery.error.message}
+            persistent={!listQuery.data}
+            action={
+              <Button size="sm" onClick={() => void listQuery.refetch()}>
+                {t("Retry")}
+              </Button>
+            }
+          />
+        )}
+        {states.error && (
+          <WindowNotice
+            role="alert"
+            testId="automation-trigger-state-error"
+            message={states.error.message}
+          />
+        )}
+        {create.error && (
+          <WindowNotice
+            role="alert"
+            key={create.submittedAt}
+            testId="automation-create-error"
+            message={create.error.message}
+          />
+        )}
         {creating ? (
           <CreateAutomationForm
             projects={projects}
             agents={agents}
             isPending={create.isPending}
-            error={create.error?.message ?? null}
-            onCancel={() => setCreating(false)}
+            onCancel={() => {
+              create.reset()
+              setCreating(false)
+            }}
             onSubmit={(values) => create.mutate(values)}
           />
         ) : null}
 
-        {automations.length === 0 && !creating ? (
+        {listQuery.data && automations.length === 0 && !creating ? (
           <AutomationsEmptyState canCreate={canCreate} onCreate={() => setCreating(true)} />
         ) : (
           <ul data-testid="automations-list" className="flex flex-col gap-2">

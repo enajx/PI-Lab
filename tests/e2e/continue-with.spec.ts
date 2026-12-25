@@ -3,6 +3,7 @@ import { readdir, readFile, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import {
   Database,
+  enableGeminiHooks,
   type Profile,
   previousInstall,
   saved,
@@ -73,7 +74,6 @@ async function contextFiles(profile: Profile) {
 }
 
 async function openList(page: Page) {
-  await page.getByTestId("central-add-menu").click()
   await page.getByTestId("central-add-past-sessions").click()
   await expect(page.getByTestId("past-sessions")).toBeVisible()
 }
@@ -255,12 +255,7 @@ for (const agent of ["Gemini", "OpenCode"]) {
     await history(profile, false)
     const page = await profile.launch()
     if (agent === "Gemini") {
-      await page.keyboard.press("ControlOrMeta+p")
-      await page.getByTestId("command-palette-input").fill("Run first-launch setup")
-      await page.locator('[data-command-id="open-first-run-setup"]').click()
-      await page.getByTestId("setup-agy-hooks").click()
-      await expect(page.getByTestId("setup-agy-hooks-installed")).toBeVisible()
-      await page.getByTestId("first-run-setup-finish").click()
+      await enableGeminiHooks(page)
     }
     await page.getByTestId("project-item").click()
     await openList(page)

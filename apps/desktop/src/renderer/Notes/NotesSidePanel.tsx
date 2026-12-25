@@ -12,6 +12,7 @@ import {
 import { useState } from "react"
 import { useTranslate } from "../i18n/language"
 import { projectRoute } from "../machines/projectRoute"
+import { WindowNotice } from "../notifications/WindowNotice"
 import type { NotesPanel } from "../preferences/preferences"
 import { useTRPC } from "../trpc/react"
 
@@ -77,9 +78,11 @@ export function NotesSidePanel({
           {projects.isPending ? (
             <p className="px-3 py-2 text-muted-foreground text-xs">{t("Loading projects…")}</p>
           ) : projects.isError ? (
-            <p role="alert" className="px-3 py-2 text-destructive text-xs">
-              {projects.error.message}
-            </p>
+            <WindowNotice
+              role="alert"
+              testId="notes-projects-error"
+              message={projects.error.message}
+            />
           ) : projects.data.length === 0 ? (
             <p className="px-3 py-2 text-muted-foreground text-xs">{t("No projects yet.")}</p>
           ) : (
@@ -178,15 +181,7 @@ function FolderChildren({
       </p>
     )
   if (tree.isError)
-    return (
-      <p
-        role="alert"
-        style={indent}
-        className="cursor-text select-text py-1 pr-2 text-destructive text-xs"
-      >
-        {tree.error.message}
-      </p>
-    )
+    return <WindowNotice role="alert" testId="notes-tree-error" message={tree.error.message} />
   if (!tree.data.exists)
     return (
       <p

@@ -1,7 +1,8 @@
-import { Badge } from "@pi-lab/ui"
+import { Badge, Button } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef } from "react"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 
 interface RunsHistoryProps {
@@ -45,6 +46,21 @@ export function RunsHistory({ automationId, targetRunId }: RunsHistoryProps) {
 
   if (runsQuery.isLoading) {
     return <p className="text-muted-foreground text-xs">{t("Loading runs…")}</p>
+  }
+  if (runsQuery.error && !runsQuery.data) {
+    return (
+      <WindowNotice
+        role="alert"
+        testId="automation-runs-error"
+        message={runsQuery.error.message}
+        persistent
+        action={
+          <Button size="sm" onClick={() => void runsQuery.refetch()}>
+            {t("Retry")}
+          </Button>
+        }
+      />
+    )
   }
   if (runs.length === 0) {
     return (

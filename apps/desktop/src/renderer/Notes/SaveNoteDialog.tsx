@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { type FormEvent, useId, useState } from "react"
 import { translateKnownError } from "../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useTRPC, useTRPCClient } from "../trpc/react"
 import { joinPath, noteFileName } from "./noteState"
 
@@ -19,7 +20,7 @@ const fieldClass =
  * Save a new note: pick the default notes folder (Settings), the opened vault
  * (when it is another folder), a project (in its `md/notes` folder unless
  * changed) or another folder. The file name comes from the title. An existing
- * file is never replaced: the dialog says so and keeps the note.
+ * file is never replaced. A notice explains why and the dialog keeps the note.
  */
 export function SaveNoteDialog({
   title,
@@ -228,9 +229,12 @@ export function SaveNoteDialog({
           </p>
         ) : null}
         {error ? (
-          <p role="alert" className="cursor-text select-text text-destructive text-xs">
-            {translateKnownError(language, error)}
-          </p>
+          <WindowNotice
+            role="alert"
+            testId="save-note-error"
+            onDismiss={() => setError(null)}
+            message={translateKnownError(language, error)}
+          />
         ) : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>

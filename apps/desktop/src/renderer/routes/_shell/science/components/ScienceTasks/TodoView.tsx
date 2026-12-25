@@ -17,10 +17,10 @@ import {
   Trash2,
   X,
 } from "lucide-react"
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react"
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react"
 import { TaskChats } from "../../../../../Chat/WorkChats"
-import { translateKnownError } from "../../../../../i18n/errors"
-import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
+import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { KEEPS_ESCAPE, OPEN_OVERLAY } from "../../../../../shortcuts/keyGuards"
 import { useTRPC } from "../../../../../trpc/react"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
@@ -36,6 +36,7 @@ import {
   resolveResearchBranch,
   taskPriorityLevel,
 } from "./taskMeta"
+import { ReportTaskFailure } from "./useTaskFailure"
 
 export type { BuildPlace }
 
@@ -68,7 +69,7 @@ interface TodoViewProps {
   userName: string | null
   priorityFormat: TaskPriorityFormat
   busy: boolean
-  error: string | null
+  report: (cause: unknown) => void
   /** Where the view is shown: a tab in the Tasks right panel, or a pop-up. */
   mode: TaskViewMode
   /**
@@ -142,7 +143,7 @@ export function TodoView({
   userName,
   priorityFormat,
   busy,
-  error,
+  report,
   mode,
   onSwitchMode,
   onClose,
@@ -168,17 +169,6 @@ export function TodoView({
   onToggleSubTask,
 }: TodoViewProps) {
   const t = useTranslate()
-  const [language] = useInterfaceLanguage()
-  // A failure that is not a write's error (those come in `error`), e.g. the file picker.
-  const [failure, setFailure] = useState<string | null>(null)
-  // A successful write gives the task a new revision, which clears the old failure.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: cleared on each new revision.
-  useEffect(() => setFailure(null), [task.revision])
-  const report = (cause: unknown) => {
-    console.warn("Task action failed:", cause)
-    setFailure(cause instanceof Error ? cause.message : String(cause))
-  }
-  const shownError = error ?? failure
   // Opening an item that has no verdict for its text checks it (not done items), once
   // per text: the list can still show no verdict for a moment after the check ends.
   const needsCheck = task.status !== "done" && task.check === null && !checking
@@ -191,7 +181,7 @@ export function TodoView({
     onCheck(task, false)
   }, [checkedText, needsCheck])
   return (
-    <ReportFailure.Provider value={report}>
+    <ReportTaskFailure.Provider value={report}>
       <div data-testid="todo-view" className="@container flex min-h-0 flex-1 flex-col">
         <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-border border-b px-3 py-2">
           <span className="order-1 min-w-0 flex-1 truncate text-muted-foreground text-xs">
@@ -281,11 +271,6 @@ export function TodoView({
             </IconButton>
           </div>
         </header>
-        {shownError ? (
-          <div className="border-destructive/30 border-b bg-destructive/10 px-4 py-2 text-destructive text-xs">
-            {translateKnownError(language, shownError)}
-          </div>
-        ) : null}
         <div className="min-h-0 flex-1 overflow-auto @2xl:flex @2xl:overflow-hidden">
           <main className="min-w-0 px-5 py-4 @2xl:flex-1 @2xl:overflow-auto @2xl:px-8 @2xl:py-6">
             <TitleField task={task} onSave={(title) => onUpdate(task, { title })} />
@@ -395,7 +380,7 @@ export function TodoView({
           </aside>
         </div>
       </div>
-    </ReportFailure.Provider>
+    </ReportTaskFailure.Provider>
   )
 }
 
@@ -487,11 +472,6 @@ export function TodoPopup({
   )
 }
 
-/** Shows a failed action's message in the view's error banner. */
-const ReportFailure = createContext<(cause: unknown) => void>((cause) => {
-  console.warn("Task action failed:", cause)
-})
-
 function Property({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
@@ -510,7 +490,7 @@ function TitleField({
   onSave: (title: string) => Promise<void>
 }) {
   const t = useTranslate()
-  const report = useContext(ReportFailure)
+  const report = useContext(ReportTaskFailure)
   const [draft, setDraft] = useState<{ text: string; base: string } | null>(null)
   // The typed text stays in the field until the save succeeds, so a refused save loses nothing.
   const commit = () => {
@@ -560,7 +540,7 @@ function DescriptionField({
   onSave: (details: string) => Promise<void>
 }) {
   const t = useTranslate()
-  const report = useContext(ReportFailure)
+  const report = useContext(ReportTaskFailure)
   const [draft, setDraft] = useState<{ text: string; base: string } | null>(null)
   const value = draft?.text ?? task.details
   return (
@@ -611,7 +591,7 @@ function PriorityProperty({
   onChange: (priority: string | null) => Promise<void>
 }) {
   const t = useTranslate()
-  const report = useContext(ReportFailure)
+  const report = useContext(ReportTaskFailure)
   const level = taskPriorityLevel(value, format)
   // An unparsable value stays selected as itself until another level is chosen.
   const selected = level ?? (value === null ? "" : `raw:${value}`)
@@ -664,7 +644,7 @@ function AssigneeProperty({
   onChange: (owner: string | null) => Promise<void>
 }) {
   const t = useTranslate()
-  const report = useContext(ReportFailure)
+  const report = useContext(ReportTaskFailure)
   const [other, setOther] = useState<string | null>(null)
   const known = userName ? [{ id: userName, label: `${userName} (${t("you")})` }] : []
   const isKnown = value === null || known.some((choice) => choice.id === value)
@@ -729,7 +709,7 @@ function LabelsProperty({
   onChange: (change: (current: string[]) => string[]) => Promise<void>
 }) {
   const t = useTranslate()
-  const report = useContext(ReportFailure)
+  const report = useContext(ReportTaskFailure)
   const [draft, setDraft] = useState("")
   return (
     <Property label={t("Labels")}>
@@ -794,7 +774,7 @@ function ResearchProperty({
   onChange: (rq: string | null) => Promise<void>
 }) {
   const t = useTranslate()
-  const report = useContext(ReportFailure)
+  const report = useContext(ReportTaskFailure)
   const trpc = useTRPC()
   const index = useQuery(
     trpc.science.tasks.researchQuestions.queryOptions({ projectId: task.projectId }),
@@ -836,7 +816,7 @@ function ResearchProperty({
         ) : null}
       </select>
       {index.isError ? (
-        <p className="text-destructive text-xs">{index.error.message}</p>
+        <WindowNotice role="alert" testId="todo-research-error" message={index.error.message} />
       ) : current && data ? (
         <div data-testid="todo-research-branch" className="flex flex-col gap-1.5 text-xs">
           {branch ? (

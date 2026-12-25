@@ -9,8 +9,8 @@ import { HOOK_COMMAND } from "./hookLaunch"
  * agy (Antigravity CLI) hooks. agy reads hooks only from `.agents/hooks.json`
  * in the workspace, `<agy home>/config/hooks.json` and plugins (agy hooks docs,
  * 2026-12-12), so they cannot be passed at launch. PI Lab adds its own named
- * entry, `pi-lab`, to the user-level file, once, from the setup wizard (as Orca
- * and Paradev do). Its command is PI Lab's hook command, which does nothing
+ * entry, `pi-lab`, to the user-level file on request in Settings.
+ * Its command is PI Lab's hook command, which does nothing
  * outside sessions PI Lab started (no `PI_LAB_HOOK_DIR`). The user's other
  * entries are kept.
  */

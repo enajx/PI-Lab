@@ -126,6 +126,8 @@ test("automatic reload preserves edits made while its read is pending", async ()
   await act(async () => reload.resolve(text("external edit")))
   expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("new draft")
   expect(screen.getByRole("alert").textContent).toContain("changed on disk")
+  await act(async () => vi.advanceTimersByTimeAsync(11_000))
+  expect(screen.getByRole("button", { name: "Overwrite disk" })).toBeTruthy()
 })
 
 test("save completion updates the remounted quick draft baseline without replacing newer edits", async () => {

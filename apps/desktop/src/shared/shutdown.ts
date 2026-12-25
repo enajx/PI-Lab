@@ -11,7 +11,10 @@ export interface ShutdownResponse {
   allow: boolean
 }
 
+export const RESET_APP_CHANNEL = "pi-lab:reset-app"
+
 export interface ShutdownBridge {
+  resetApp?: () => Promise<string | null>
   subscribe: (listener: (request: ShutdownRequest) => void) => () => void
   respond: (response: ShutdownResponse) => void
 }

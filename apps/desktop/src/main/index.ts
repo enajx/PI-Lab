@@ -5,6 +5,7 @@ import { basename, join, resolve } from "node:path"
 import { resolveDataDir } from "@pi-lab/local-db/paths"
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, powerMonitor, screen } from "electron"
 import {
+  APP_ICON_BADGE_CHANNEL,
   APP_ICON_GET_CHANNEL,
   APP_ICON_IDENTITY_CHANNEL,
   APP_ICON_PREVIEW_CHANNEL,
@@ -41,6 +42,7 @@ import {
   QUICK_EDIT_STAT_CHANNEL,
   type QuickEditTarget,
 } from "../shared/quickEdit"
+import { RESET_APP_CHANNEL } from "../shared/shutdown"
 import type { ArtifactWindow } from "../shared/threadArtifacts"
 import { UPDATE_CHECK_CHANNEL, UPDATE_SNAPSHOT_CHANNEL } from "../shared/updates"
 import type { BackgroundTray } from "./background/tray"
@@ -49,6 +51,7 @@ import {
   prepareAlphaBuildData,
   readAlphaBuildId,
 } from "./db/alphaBuildReset"
+import { applyReset, approveReset, resetBackups } from "./db/resetApp"
 import type { DesktopRuntime } from "./desktopRuntime"
 import { loadNativeLanguage, nativeText } from "./i18n/nativeLanguage"
 import { applyMacDockIcon, applyOptionalIcon } from "./identity/appIcon"
@@ -67,7 +70,7 @@ import { firstFileArgument } from "./quickEdit/launchArgs"
 import { QuickEditFiles } from "./quickEdit/service"
 import { isTestMode, testNativeDialogs } from "./runtime/env"
 import { installTestDialogResponder } from "./runtime/testDialogs"
-import { stopServerSync } from "./server/launcher"
+import { localServerPid, stopServerSync } from "./server/launcher"
 import { assertAlphaResetDaemonIdleSync } from "./terminal/alphaResetProbe"
 import {
   daemonSocketCandidates,
@@ -88,6 +91,7 @@ import { installCloseTabAction } from "./window/closeTabAction"
 import { showDesktopError } from "./window/desktopError"
 import { createMainWindow, loadWindowPage } from "./window/mainWindow"
 import { installShutdownGuard } from "./window/shutdownGuard"
+import { liveStartAtLoginService } from "./window/startAtLogin"
 import {
   readTasksWindowBounds,
   saveTasksWindowBounds,
@@ -142,6 +146,41 @@ if (dataDirOverride) {
   app.setPath("userData", dataDirOverride)
 }
 
+/** Check all daemon generations, including idle-looking shells and background jobs. */
+function requireIdleDaemons(): void {
+  const sockets = resolveDaemonSockets()
+  for (const path of daemonSocketCandidates(sockets.folder, sockets.pinned, null)) {
+    assertAlphaResetDaemonIdleSync(resolveDaemonEntry(), path)
+  }
+}
+
+let didReset = false
+
+/** A manual reset runs after the old app exits and before Chromium opens its profile. */
+function prepareFreshStart(): boolean {
+  const data = resolveDataDir()
+  const profile = app.getPath("userData")
+  try {
+    didReset = applyReset(data, profile, process.argv, () => {
+      requireIdleDaemons()
+      stopServerSync(
+        data,
+        isTestMode || !app.isPackaged || process.platform !== "darwin"
+          ? null
+          : `${identity.autostartName}.server`,
+      )
+      requireIdleDaemons()
+    })
+    return true
+  } catch (cause) {
+    dialog.showErrorBox(
+      "PI Lab could not reset",
+      `${String(cause)}\n\n${resetBackups(data, profile).join("\n")}`,
+    )
+    return false
+  }
+}
+
 /**
  * Step 3 — a new packaged Alpha build starts from an empty data dir, like a
  * fresh install. Runs after the instance lock and before Electron is ready, so
@@ -193,7 +232,8 @@ function prepareAlphaBuild(): boolean {
 // Step 2 — one instance per data dir in normal use; the smoke harness launches
 // many parallel instances against throwaway data dirs, so test mode opts out.
 // Both steps run before anything reads the data dir (such as the icon choice).
-const ownsInstance = (isTestMode || app.requestSingleInstanceLock()) && prepareAlphaBuild()
+const ownsInstance =
+  (isTestMode || app.requestSingleInstanceLock()) && prepareFreshStart() && prepareAlphaBuild()
 if (!ownsInstance) {
   app.quit()
 }
@@ -293,6 +333,8 @@ function attachUserWindow(window: BrowserWindow): BrowserWindow {
   window.on("closed", () => {
     if (userWindow !== window) return
     userWindow = null
+    // Closing the window ends its inbox polling, unlike hiding the app.
+    setActionBadge(0)
     if (!quitting)
       void enterBackground().catch((error: unknown) => {
         console.error("[pi-lab] could not enter background:", error)
@@ -635,6 +677,82 @@ const closeTabAction = installCloseTabAction({
   timeoutMs: 1_500,
 })
 setCloseTabAction(() => closeTabAction.request())
+
+/** Set the macOS Dock count, clearing it at zero. */
+function setActionBadge(count: number): void {
+  if (process.platform === "darwin" && !app.setBadgeCount(count)) {
+    console.warn("[pi-lab] Could not update the Dock badge")
+  }
+}
+
+// Only the main window owns the badge. A separate Tasks window may have older data.
+ipcMain.on(APP_ICON_BADGE_CHANNEL, (event, count: unknown) => {
+  if (event.sender !== userWindow?.webContents) return
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
+    console.warn("[pi-lab] Ignored invalid Action needed count")
+    return
+  }
+  setActionBadge(count)
+})
+
+/** Only the local main window may ask. The native confirmation cannot be skipped by IPC. */
+ipcMain.handle(RESET_APP_CHANNEL, async (event): Promise<string | null> => {
+  const window = userWindow
+  if (
+    !window ||
+    event.sender !== window.webContents ||
+    event.senderFrame !== window.webContents.mainFrame ||
+    !fullRuntime
+  )
+    throw new Error("Open PI Lab to reset it.")
+  const data = resolveDataDir()
+  const profile = app.getPath("userData")
+  const result = await dialog.showMessageBox(window, {
+    type: "warning",
+    title: nativeText("Reset PI Lab"),
+    message: nativeText("Reset PI Lab"),
+    detail: [
+      nativeText(
+        "PI Lab will restart with the setup wizard. It will move settings, the project list, saved chats, routines, machine connections and saved credentials to a local backup. Project files, remote machines and CLI sign-ins stay unchanged.",
+      ),
+      nativeText("Local backup"),
+      ...resetBackups(data, profile),
+    ].join("\n"),
+    buttons: [nativeText("Reset and restart"), nativeText("Cancel")],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  })
+  if (result.response !== 0) return null
+  if (tasksWindow) return nativeText("Close the Tasks window before resetting PI Lab.")
+  const busy = nativeText(
+    "Close agents, terminals, notebooks and background jobs before resetting PI Lab.",
+  )
+  if (localServerAtStart(profile) === "off") {
+    if (localServerPid(data) !== null)
+      return nativeText("Stop the local PI Lab server before resetting.")
+  } else {
+    const work = await Promise.race([
+      fullRuntime.quitWork(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), LOGOUT_WORK_TIMEOUT_MS)),
+    ])
+    if (!work) return nativeText("The PI Lab server did not answer. Try again before resetting.")
+    if (hasRunningWork(work)) return busy
+  }
+  try {
+    requireIdleDaemons()
+  } catch (cause) {
+    console.warn("[pi-lab] reset refused", cause)
+    return busy
+  }
+  if (readyUpdateVersion || shutdownGuard.isQuitPending())
+    return nativeText("Finish restarting PI Lab before resetting it.")
+  const flag = approveReset(data, profile)
+  shutdownGuard.requestExplicitQuitAndStop(async () => {
+    app.relaunch({ args: app.isPackaged ? [flag] : [__filename, flag] })
+  })
+  return null
+})
 
 ipcMain.handle(APP_ICON_GET_CHANNEL, () => appIconSelection)
 ipcMain.handle(APP_ICON_IDENTITY_CHANNEL, () => iconChannel)
@@ -1002,6 +1120,10 @@ app
   .whenReady()
   .then(async () => {
     if (!ownsInstance) return
+    if (didReset && !isTestMode && app.isPackaged) {
+      const login = liveStartAtLoginService()
+      if ((await login.get()).enabled) await login.set(false)
+    }
     appReady = true
     if (isTestMode && process.platform === "darwin") app.setActivationPolicy("accessory")
     const dock = app.dock
