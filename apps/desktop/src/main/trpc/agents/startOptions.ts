@@ -101,7 +101,8 @@ async function cliModels(
 
   return lines.flatMap((line) => {
     const model = /^([\w.-]+-[\w.-]+)(?:\s+(.+))?$/.exec(line.replace(/^[-*•]\s+/, ""))
-    return model ? [{ id: model[1], label: model[2] ?? model[1] }] : []
+    const id = model?.[1]
+    return id ? [{ id, label: model?.[2] ?? id }] : []
   })
 }
 
