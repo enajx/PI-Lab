@@ -3,6 +3,7 @@ import { asksUser } from "../../activity/asksUser"
 import type {
   Adapter,
   Answer,
+  ChildInput,
   Controls,
   Emit,
   Event,
@@ -31,6 +32,11 @@ export class StructuredSession {
     this.#emit = emit
   }
 
+  /** Ask the existing provider connection for a child input channel. */
+  async childInput(childId: string, parentId: string): Promise<ChildInput | null> {
+    if (this.#closed || !this.#adapter.childInput) return null
+    return this.#adapter.childInput(childId, parentId)
+  }
   /** A switch is safe only after all outstanding work has finished. */
   state() {
     return {

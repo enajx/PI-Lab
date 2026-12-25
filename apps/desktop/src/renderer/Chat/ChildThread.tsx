@@ -6,7 +6,7 @@ import { useTranslate } from "../i18n/language"
 import { startOnce } from "../trpc/launch"
 import { useTRPC, useTRPCClient } from "../trpc/react"
 
-/** Native children have no PI Lab input channel. Only request a relay through their owner. */
+/** Direct input and asking the parent to relay are separate actions. */
 export function ChildThread({
   projectId,
   session,
@@ -26,6 +26,24 @@ export function ChildThread({
     ...trpc.sessions.threadTranscript.queryOptions(scope),
     refetchInterval: 2500,
     retry: false,
+  })
+  const direct = useQuery({
+    ...trpc.sessions.canSendToChild.queryOptions(scope),
+    enabled: session.agentId === "codex" && sessionId.startsWith("structured:"),
+    refetchInterval: 2500,
+    retry: false,
+  })
+  const canSend = direct.isSuccess && direct.data
+  const send = useMutation({
+    mutationFn: async () => client.sessions.sendToChild.mutate({ ...scope, text: draft.trim() }),
+    retry: false,
+    onSuccess: () => {
+      setDraft("")
+      void messages.refetch()
+    },
+    onError: () => {
+      void direct.refetch()
+    },
   })
   const relay = useMutation({
     mutationFn: async () => {
@@ -51,6 +69,7 @@ export function ChildThread({
     },
     onSuccess: () => setDraft(""),
   })
+  const pending = send.isPending || relay.isPending
   const busy = needsAgentInput(session) || session.state === "working"
   return (
     <>
@@ -66,24 +85,40 @@ export function ChildThread({
       </div>
       <div className="space-y-1 border-border border-t p-2 text-xs">
         <p>
-          {t("No direct connection. Ask the parent session to relay your message.")}{" "}
+          {canSend
+            ? t("Direct input available.")
+            : t("No direct connection. Ask the parent session to relay your message.")}{" "}
           {session.agentId} · {sessionId.slice(-6)}
         </p>
         <textarea
-          aria-label={t("Message to relay")}
+          aria-label={canSend ? t("Message to subagent") : t("Message to relay")}
           className="w-full rounded border border-border p-2"
-          disabled={relay.isPending}
+          disabled={pending}
           value={draft}
           onChange={(e) => {
             relay.reset()
+            send.reset()
             setDraft(e.target.value)
           }}
         />
-        {busy && <p>{t("Wait for the parent to be ready.")}</p>}
+        {direct.error && <p role="alert">{direct.error.message}</p>}
+        {canSend && (
+          <button
+            type="button"
+            className="mr-2 rounded bg-accent px-2 py-1 disabled:opacity-50"
+            disabled={!draft.trim() || pending || !messages.isSuccess}
+            onClick={() => send.mutate()}
+          >
+            {t("Send directly")}
+          </button>
+        )}
+        {send.isSuccess && <p role="status">{t("Codex accepted the message.")}</p>}
+        {send.error && <p role="alert">{send.error.message}</p>}
+        {busy && !canSend && <p>{t("Wait for the parent to be ready.")}</p>}
         <button
           type="button"
           className="rounded bg-accent px-2 py-1 disabled:opacity-50"
-          disabled={!draft.trim() || busy || relay.isPending || !messages.isSuccess}
+          disabled={!draft.trim() || busy || pending || !messages.isSuccess}
           onClick={() => relay.mutate()}
         >
           {t("Ask parent to relay")}

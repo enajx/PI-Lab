@@ -3,7 +3,7 @@ import type { z } from "zod"
 import type { ChatOrigin } from "../chatStore"
 import type { commandSchema } from "./commands"
 import { Journal, type JournalPage } from "./journal"
-import type { Event, Goal, Launch, Message, Prompt } from "./protocol"
+import type { ChildInput, Event, Goal, Launch, Message, Prompt } from "./protocol"
 import { openRecoverable } from "./recovery"
 import type { StructuredSession } from "./session"
 
@@ -129,6 +129,17 @@ export class StructuredChats {
     } finally {
       this.#opening.delete(id)
     }
+  }
+  /** Keep the parent conversation and the child in the same live session. */
+  async childInput(
+    id: string,
+    root: string,
+    childId: string,
+    parentId: string,
+  ): Promise<ChildInput | null> {
+    const entry = this.#entries.get(id)
+    if (!entry || entry.conversationId !== root || entry.status.agentId !== "codex") return null
+    return entry.session.childInput(childId, parentId)
   }
   read(id: string, cursor: number | null): Update {
     const { status, session, journal } = this.#entry(id)
