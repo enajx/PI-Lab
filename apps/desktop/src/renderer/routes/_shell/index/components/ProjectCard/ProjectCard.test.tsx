@@ -992,6 +992,9 @@ test("project hover shows the stored summary and timestamps only this project's 
     "workflows.status": () => ({ ...IDLE_STATUS, summary: { result: "Analysis is ready." } }),
     "attention.list": () => [
       request,
+      { ...request, key: "another-request", title: "Second agent" },
+      { ...request, key: "third-request", title: "Third agent" },
+      { ...request, key: "fourth-request", title: "Fourth agent", since: since - 60_000 },
       { ...request, key: "elsewhere", projectId: "p2", title: "Other project" },
       { ...request, key: "triaged", triage: { dismissed: true }, title: "Dismissed" },
       { ...request, key: "finished", detail: "turn-complete", title: "Finished" },
@@ -1003,6 +1006,10 @@ test("project hover shows the stored summary and timestamps only this project's 
   await within(summary).findByText("Analysis is ready.")
   await within(summary).findByText("Test Waiting")
   expect(summary.querySelector("time")?.dateTime).toBe(new Date(since).toISOString())
+  const fourthRequest = within(summary).getByText("Fourth agent").closest("li")
+  expect(fourthRequest?.querySelector("time")?.dateTime).toBe(
+    new Date(since - 60_000).toISOString(),
+  )
   expect(summary.textContent).not.toMatch(/Other project|Dismissed|Finished/)
   fireEvent.keyDown(window, { key: "Escape" })
   expect(screen.queryByRole("tooltip")).toBeNull()

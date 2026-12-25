@@ -1363,34 +1363,36 @@ function ProjectItem({
 
   if (collapsed) {
     return (
-      <Link
-        {...target}
-        data-testid="project-item"
-        data-project-id={project.id}
-        data-active={isActive}
-        data-hidden={Boolean(project.archivedAt)}
-        {...hover.pointer}
-        {...hover.focus}
-        onContextMenu={(event) => {
-          hover.pointer.onContextMenu()
-          onContextMenu(event)
-        }}
-        className={cn(
-          "flex justify-center rounded-md py-1.5 transition-colors",
-          navStateClass(isActive),
-          project.archivedAt && "opacity-60 saturate-50",
-        )}
-        title={project.name}
-        data-feature-label={project.name}
-        data-feature-help={openHelp}
-      >
+      <>
+        <Link
+          {...target}
+          data-testid="project-item"
+          data-project-id={project.id}
+          data-active={isActive}
+          data-hidden={Boolean(project.archivedAt)}
+          {...hover.pointer}
+          {...hover.focus}
+          onContextMenu={(event) => {
+            hover.pointer.onContextMenu()
+            onContextMenu(event)
+          }}
+          className={cn(
+            "flex justify-center rounded-md py-1.5 transition-colors",
+            navStateClass(isActive),
+            project.archivedAt && "opacity-60 saturate-50",
+          )}
+          title={hover.enabled ? undefined : project.name}
+          data-feature-label={project.name}
+          data-feature-help={openHelp}
+        >
+          <span className="relative">
+            <ProjectBadge project={project} isActive={isActive} />
+            {hasUnsavedEdits ? <UnsavedProjectMarker /> : null}
+          </span>
+          <span className="sr-only">{project.name}</span>
+        </Link>
         {hover.tooltip}
-        <span className="relative">
-          <ProjectBadge project={project} isActive={isActive} />
-          {hasUnsavedEdits ? <UnsavedProjectMarker /> : null}
-        </span>
-        <span className="sr-only">{project.name}</span>
-      </Link>
+      </>
     )
   }
 
@@ -1422,7 +1424,6 @@ function ProjectItem({
           navStateClass(isActive),
         )}
       >
-        {hover.tooltip}
         <button
           type="button"
           data-testid="project-sessions-toggle"
@@ -1455,7 +1456,7 @@ function ProjectItem({
             "min-w-0 flex-1 truncate text-start text-sm",
             project.archivedAt && "opacity-60",
           )}
-          title={project.repoPath}
+          title={hover.enabled ? undefined : project.repoPath}
           data-feature-label={project.name}
           data-feature-help={
             paperOnly
@@ -1468,6 +1469,7 @@ function ProjectItem({
         {hasUnsavedEdits ? <UnsavedProjectMarker /> : null}
         <ProjectAgentStatusRing status={agentStatus} />
       </div>
+      {hover.tooltip}
       {sessionsExpanded && agentSessions.length > 0 ? (
         <div data-testid="project-sessions" className="ms-6 flex flex-col gap-0.5 py-1">
           {agentSessions.map((session) => (

@@ -377,13 +377,13 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
       )}
       {...hover.pointer}
       onContextMenu={(event) => {
+        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return
         hover.pointer.onContextMenu()
         event.preventDefault()
         setMenu({ x: event.clientX, y: event.clientY })
       }}
     >
       {autoResearchLink.dialog}
-      {hover.tooltip}
       {/* Hidden picker for the "Set thumbnail" menu item; accepts images incl. `.gif`. */}
       <input
         ref={fileInputRef}
@@ -696,6 +696,7 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
           onSave={saveDetails}
         />
       ) : null}
+      {hover.tooltip}
     </div>
   )
 }

@@ -121,41 +121,49 @@ function RemoteProjectRow({
     offline,
   })
   return (
-    <Link
-      {...projectRoute(machine.machineId, project.id)}
-      {...hover.pointer}
-      {...hover.focus}
-      data-testid="remote-project-item"
-      data-project-id={project.id}
-      data-machine-id={machine.machineId}
-      data-offline={offline}
-      data-active={active}
-      data-hidden={Boolean(project.archivedAt)}
-      title={offline ? `${machine.name}: ${t("Disconnected")}` : project.repoPath}
-      className={cn(
-        "flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground",
-        collapsed && "justify-center px-0",
-        active && "bg-accent text-accent-foreground",
-        project.archivedAt && "opacity-60",
-        offline && "opacity-50 grayscale",
-      )}
-    >
-      {hover.tooltip}
-      <span
-        aria-hidden
-        className="flex size-6 shrink-0 items-center justify-center rounded-md bg-accent font-medium text-xs uppercase"
+    <>
+      <Link
+        {...projectRoute(machine.machineId, project.id)}
+        {...hover.pointer}
+        {...hover.focus}
+        data-testid="remote-project-item"
+        data-project-id={project.id}
+        data-machine-id={machine.machineId}
+        data-offline={offline}
+        data-active={active}
+        data-hidden={Boolean(project.archivedAt)}
+        title={
+          hover.enabled
+            ? undefined
+            : offline
+              ? `${machine.name}: ${t("Disconnected")}`
+              : project.repoPath
+        }
+        className={cn(
+          "flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground",
+          collapsed && "justify-center px-0",
+          active && "bg-accent text-accent-foreground",
+          project.archivedAt && "opacity-60",
+          offline && "opacity-50 grayscale",
+        )}
       >
-        {project.name.trim().charAt(0) || "?"}
-      </span>
-      {collapsed ? (
-        <span className="sr-only">{project.name}</span>
-      ) : (
-        <>
-          <span className="min-w-0 flex-1 truncate">{project.name}</span>
-          <MachineLabel name={machine.name} offline={offline} />
-        </>
-      )}
-    </Link>
+        <span
+          aria-hidden
+          className="flex size-6 shrink-0 items-center justify-center rounded-md bg-accent font-medium text-xs uppercase"
+        >
+          {project.name.trim().charAt(0) || "?"}
+        </span>
+        {collapsed ? (
+          <span className="sr-only">{project.name}</span>
+        ) : (
+          <>
+            <span className="min-w-0 flex-1 truncate">{project.name}</span>
+            <MachineLabel name={machine.name} offline={offline} />
+          </>
+        )}
+      </Link>
+      {hover.tooltip}
+    </>
   )
 }
 

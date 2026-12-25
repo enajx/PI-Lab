@@ -28,8 +28,17 @@ export function useProjectHover({
   const timeout = useRef<number | undefined>(undefined)
   const enabled = showSummary || showAttention
 
-  function close() {
+  function cancelTimer() {
     window.clearTimeout(timeout.current)
+  }
+
+  function closeAfterPointerLeaves() {
+    cancelTimer()
+    timeout.current = window.setTimeout(() => setAnchor(null), 180)
+  }
+
+  function close() {
+    cancelTimer()
     setAnchor(null)
   }
 
@@ -41,17 +50,21 @@ export function useProjectHover({
       if (event.key === "Escape") dismiss()
     }
     window.addEventListener("keydown", onKey)
-    window.addEventListener("scroll", dismiss, true)
+    const onScroll = (event: Event) => {
+      if (event.target !== document.getElementById(id)) dismiss()
+    }
+    window.addEventListener("scroll", onScroll, true)
     window.addEventListener("resize", dismiss)
     return () => {
       window.removeEventListener("keydown", onKey)
-      window.removeEventListener("scroll", dismiss, true)
+      window.removeEventListener("scroll", onScroll, true)
       window.removeEventListener("resize", dismiss)
     }
-  }, [anchor])
+  }, [anchor, id])
 
   const open = enabled && anchor !== null
   return {
+    enabled,
     pointer: {
       onPointerEnter(event: PointerEvent<HTMLElement>) {
         if (event.pointerType === "touch" || event.buttons > 0 || !enabled) return
@@ -59,8 +72,10 @@ export function useProjectHover({
         const element = event.currentTarget
         timeout.current = window.setTimeout(() => setAnchor(element), 400)
       },
-      onPointerLeave: close,
-      onPointerDown: close,
+      onPointerLeave: closeAfterPointerLeaves,
+      onPointerDown(event: PointerEvent<HTMLElement>) {
+        if (event.target instanceof Node && event.currentTarget.contains(event.target)) close()
+      },
       onContextMenu: close,
     },
     focus: {
@@ -82,6 +97,8 @@ export function useProjectHover({
         showSummary={showSummary}
         showAttention={showAttention}
         offline={offline}
+        onPointerEnter={cancelTimer}
+        onPointerLeave={closeAfterPointerLeaves}
       />
     ) : null,
   }
@@ -96,6 +113,8 @@ function ProjectHoverSummary({
   showSummary,
   showAttention,
   offline,
+  onPointerEnter,
+  onPointerLeave,
 }: {
   id: string
   projectId: string
@@ -104,6 +123,8 @@ function ProjectHoverSummary({
   showSummary: boolean
   showAttention: boolean
   offline: boolean
+  onPointerEnter: () => void
+  onPointerLeave: () => void
 }) {
   const trpc = useTRPC()
   const t = useTranslate()
@@ -136,18 +157,21 @@ function ProjectHoverSummary({
   const spaceBelow = window.innerHeight - bottom
   const below = spaceBelow >= 240 || spaceBelow >= top
   const beside = right + width + 16 <= window.innerWidth
+  const besideTop = Math.max(8, Math.min(top, window.innerHeight - 248))
 
   return createPortal(
     <div
       role="tooltip"
       id={id}
       data-testid="project-hover-summary"
-      className="pointer-events-none fixed z-40 grid gap-2 overflow-hidden rounded-lg border border-border bg-popover p-3 text-popover-foreground text-xs shadow-lg"
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      className="fixed z-40 grid gap-2 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-3 text-popover-foreground text-xs shadow-lg"
       style={{
         width,
         left: beside ? right + 8 : Math.max(8, Math.min(left, window.innerWidth - width - 8)),
         ...(beside
-          ? { top: Math.min(top, Math.max(8, window.innerHeight - 248)) }
+          ? { top: besideTop, maxHeight: window.innerHeight - besideTop - 8 }
           : below
             ? { top: bottom + 8, maxHeight: spaceBelow - 16 }
             : { bottom: window.innerHeight - top + 8, maxHeight: top - 16 }),
@@ -180,7 +204,7 @@ function ProjectHoverSummary({
               <div>
                 <p className="font-medium">{t("Agents waiting for input")}</p>
                 <ul className="mt-1 space-y-1">
-                  {waiting.slice(0, 3).map((item) => (
+                  {waiting.map((item) => (
                     <li
                       key={item.key}
                       className="flex flex-wrap items-baseline justify-between gap-x-2"
@@ -202,9 +226,6 @@ function ProjectHoverSummary({
                     </li>
                   ))}
                 </ul>
-                {waiting.length > 3 && (
-                  <p className="mt-1 text-muted-foreground">+{waiting.length - 3}</p>
-                )}
               </div>
             ))}
         </>
