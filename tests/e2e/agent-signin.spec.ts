@@ -35,6 +35,7 @@ test("Sign in and Install: wizard, title bar and Settings run the CLI's own comm
   const stateDir = join(dataDir, "state")
   await mkdir(bin, { recursive: true })
   await mkdir(stateDir, { recursive: true })
+  await mkdir(join(bin, "ChatGPT.app"))
   // Codex starts missing; Install copies it in place.
   for (const name of ["claude", "agy", "opencode"]) {
     await copyFile(standInScript, join(bin, name))
@@ -70,10 +71,22 @@ test("Sign in and Install: wizard, title bar and Settings run the CLI's own comm
     })
     pinned.close()
 
-    // Setup wizard: Claude Code needs a sign-in.
-    await window.keyboard.press("ControlOrMeta+p")
-    await window.getByTestId("command-palette-input").fill("Run first-launch setup")
-    await window.locator('[data-command-id="open-first-run-setup"]').click()
+    // The desktop app alone cannot run a terminal session.
+    await window.reload()
+    await window.getByTestId("agent-status-control").click()
+    const panel = window.getByTestId("agent-status-panel")
+    await expect(panel).toContainText("ChatGPT app detected", { timeout: 30_000 })
+    await panel.getByTestId("agent-status-install-codex").click()
+    await expect(result(window)).toContainText("Codex is installed. Sign in next.", {
+      timeout: 30_000,
+    })
+    await window.getByTestId("agent-run-close").click()
+
+    // Remove only our stand-in so the wizard can exercise Install independently.
+    await rm(join(bin, "codex"))
+    await window.reload()
+    await window.getByTestId("agent-status-control").click()
+    await panel.getByText("Set up new agents").click()
     await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
     await window.getByTestId("setup-sign-in-claude-code").click({ timeout: 30_000 })
     await pasteCode(window, "test-code")
