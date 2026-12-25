@@ -31,6 +31,7 @@ interface DictationPillProps {
   bands: () => readonly number[]
   download: { receivedBytes: number; totalBytes: number } | null
   promptModel: PromptModel | null
+  onTranscribe: () => void
   onDownload: () => void
   onChooseModel: () => void
   onCancelDownload: () => void
@@ -89,13 +90,15 @@ function PillBody(props: DictationPillProps) {
         <div className="flex items-center gap-3 py-2 ps-4 pe-3">
           <Waveform style={props.waveformStyle} level={props.level} bands={props.bands} />
           <span className="sr-only">Listening</span>
-          <kbd
-            className="dictation-kbd"
+          <button
+            type="button"
+            className="dictation-kbd dictation-enter"
             title="Press Enter to transcribe"
-            aria-label="Press Enter to transcribe"
+            aria-label="Transcribe (Enter)"
+            onClick={props.onTranscribe}
           >
             ⏎
-          </kbd>
+          </button>
         </div>
       )
     case "loading":
