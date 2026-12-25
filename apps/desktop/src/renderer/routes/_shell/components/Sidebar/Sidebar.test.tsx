@@ -362,7 +362,6 @@ describe("Sidebar", () => {
     expect([...nav.children].map((row) => row.getAttribute("data-science-tab"))).toEqual([
       "attention",
       "tasks",
-      "notes",
       "library",
       "analysis",
       "latex",
@@ -1036,7 +1035,7 @@ describe("Sidebar view-entry menu", () => {
     expect(menuEntries()).toEqual([
       { label: "Action needed", checked: "true" },
       { label: "Tasks", checked: "true" },
-      { label: "Notes", checked: "true" },
+      { label: "Notes", checked: "false" },
       { label: "Library", checked: "true" },
       { label: "Analysis", checked: "true" },
       { label: "LaTeX Editor", checked: "true" },
