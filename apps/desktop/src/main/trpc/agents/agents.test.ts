@@ -114,11 +114,12 @@ test.each([
   expect(await h.caller.agents.projectChoice({ projectId })).toEqual({ agentId: null, storage })
 })
 
-test("picker reads OpenCode provider/model names and the visible Codex catalog from stand-ins", async () => {
+test("picker reads OpenCode, Codex and Antigravity catalogs from stand-ins", async () => {
   await h.dispose()
   h = await createHarness([
     { ...FAKE_AGENT, id: "opencode" },
     { ...FAKE_AGENT, id: "codex" },
+    { ...FAKE_AGENT, id: "gemini" },
   ])
   const project = await h.caller.projects.open({ path: h.repoDir })
   const script = join(h.dataDir, "list-models")
@@ -127,15 +128,25 @@ test("picker reads OpenCode provider/model names and the visible Codex catalog f
     `#!/bin/sh
 case "$*" in
 "models --standalone") echo "fixture/example";;
-"debug models --bundled") echo '{"models":[{"slug":"shown"},{"slug":"hidden","visibility":"hide"}]}';;
+"debug models") echo '{"models":[{"slug":"shown","display_name":"Shown Model"},{"slug":"hidden","visibility":"hide"}]}';;
+"models") printf 'Fetching available models...\nfixture-neon-high\tFixture Neon (High)\n';;
 *) exit 1;;
 esac
 `,
     { mode: 0o755 },
   )
-  await h.caller.settings.updateAgents({ executableOverrides: { opencode: script, codex: script } })
+  await h.caller.settings.updateAgents({
+    executableOverrides: { opencode: script, codex: script, gemini: script },
+  })
   const list = async (agentId: string) =>
-    (await h.caller.agents.startOptions({ projectId: project.id, agentId })).models
-  expect(await list("opencode")).toEqual(["fixture/example"])
-  expect(await list("codex")).toEqual(["shown"])
+    h.caller.agents.startOptions({ projectId: project.id, agentId })
+  expect(await list("opencode")).toMatchObject({ models: ["fixture/example"] })
+  expect(await list("codex")).toMatchObject({
+    models: ["shown"],
+    modelLabels: { shown: "Shown Model" },
+  })
+  expect(await list("gemini")).toMatchObject({
+    models: ["fixture-neon-high"],
+    modelLabels: { "fixture-neon-high": "Fixture Neon (High)" },
+  })
 })
