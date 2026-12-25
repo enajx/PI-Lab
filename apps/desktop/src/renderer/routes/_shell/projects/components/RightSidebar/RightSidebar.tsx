@@ -28,6 +28,7 @@ import { FilesPanel } from "./components/FilesPanel"
 import { PinMenu } from "./components/PinMenu"
 import { ProjectSummaryPanel } from "./components/ProjectSummaryPanel"
 import { ResearchPanel, useMainDocument } from "./components/ResearchPanel"
+import { RoutinesPanel } from "./components/RoutinesPanel"
 import { SkillsPanel } from "./components/SkillsPanel"
 import { TodosPanel } from "./components/TodosPanel"
 
@@ -93,6 +94,12 @@ const PROJECT_TABS: readonly PanelTab[] = [
     render: ({ workspaceId, onOpenFile }) => (
       <ArtefactsPanel workspaceId={workspaceId} onOpenFile={onOpenFile} />
     ),
+  },
+  {
+    id: "routines",
+    label: "Routines",
+    description: "View enabled routines and routines that have run in this project.",
+    render: ({ projectId }) => <RoutinesPanel projectId={projectId} />,
   },
 ]
 const BASE_TABS: readonly PanelTab[] = [
