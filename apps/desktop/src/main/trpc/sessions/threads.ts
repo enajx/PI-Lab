@@ -8,6 +8,7 @@ import { createClaudeTranscriptParser } from "../../chat/claudeTranscript"
 import { createCodexTranscriptParser } from "../../chat/codexTranscript"
 import { asRecord, asString, jsonObject } from "../../chat/events"
 import { TranscriptTail } from "../../chat/transcriptTail"
+import type { AppContext } from "../context"
 import { publicProcedure } from "../trpc"
 import { subagentRecords } from "./subagents"
 
@@ -40,7 +41,40 @@ function reportedModel(lines: string[], child: boolean): string | null {
   return null
 }
 
+const childScope = scope.extend({ childId: z.string().min(1) })
+
+/** Resolve the project's spawn edge and ask its owner again for each send. */
+async function childInput(ctx: AppContext, input: z.infer<typeof childScope>) {
+  const { projectId, sessionId, childId } = input
+  if (!ctx.structured?.has(sessionId)) return null
+  const child = (await subagentRecords(ctx, projectId)).find(
+    (row) => row.id === childId && row.sessionId === sessionId,
+  )
+  if (child?.agentId !== "codex") return null
+  return ctx.structured.childInput(
+    sessionId,
+    child.root,
+    child.conversationId,
+    child.parentConversationId,
+  )
+}
+
 export const threads = {
+  canSendToChild: publicProcedure
+    .input(childScope)
+    .output(z.boolean())
+    .query(async ({ ctx, input }) => Boolean(await childInput(ctx, input))),
+  sendToChild: publicProcedure
+    .input(childScope.extend({ text: z.string().trim().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      const send = await childInput(ctx, input)
+      if (!send)
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Direct input unavailable for this thread",
+        })
+      await send(input.text)
+    }),
   threadModel: publicProcedure
     .input(scope.extend({ childId: z.string().min(1).optional() }))
     .output(z.string().nullable())
@@ -86,7 +120,7 @@ export const threads = {
       )
     }),
   threadTranscript: publicProcedure
-    .input(scope.extend({ childId: z.string().min(1) }))
+    .input(childScope)
     .output(
       z.array(z.object({ id: z.string(), type: z.enum(["user", "assistant"]), text: z.string() })),
     )
