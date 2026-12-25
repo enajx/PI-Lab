@@ -18,7 +18,16 @@ import {
   TerminalSquare,
   X,
 } from "lucide-react"
-import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 import type { PastSession, StartSessionResult } from "../../../../../../shared/clientApi"
 import { AgentSessionView } from "../../../../../Chat/AgentSessionView"
 import { ContinueWithDialog } from "../../../../../Chat/ContinueWithDialog"
@@ -51,6 +60,8 @@ import { overlayIsOpen } from "../../../../../shortcuts/keyGuards"
 import { eventMatchesShortcut } from "../../../../../shortcuts/shortcuts"
 import { Terminal } from "../../../../../Terminal"
 import type { PiLabTrpcClient } from "../../../../../trpc/client"
+import { startOnce } from "../../../../../trpc/launch"
+import { useServerCapability } from "../../../../../trpc/serverCapabilities"
 import { KindBadge } from "../KindBadge"
 import { FilesPanel } from "../RightSidebar/components/FilesPanel"
 import { type DockItem, fileItemId, SplitDock, type SplitDockHandle } from "../SplitDock/SplitDock"
@@ -61,6 +72,7 @@ import { NotebookSurface } from "./NotebookSurface"
 import { useNewSessionShortcut, useOpenNewSession } from "./newSessionShortcut"
 import { pdfBesideSource } from "./pdfBesideSource"
 import { OldVersionMark, RestoreBadge, ResumeFailed } from "./RestoreOutcome"
+import { type SessionTabActions, useSessionTabMenu } from "./SessionTabMenu"
 import type { CentralPanelController, SessionPane } from "./useCentralPanel"
 
 /** A new Run tab per run, so each run is placed below the split of the file that ran. */
@@ -207,6 +219,57 @@ export function CentralPanel({
       { agentId, warning: result.warning, shellKeyWarning: result.shellKeyWarning },
     )
 
+  const forkSupported = useServerCapability("chat-fork")
+  const [sessionChats, setSessionChats] = useState<Record<string, PastSession>>({})
+  const [forkError, setForkError] = useState<string | null>(null)
+  const [forkPending, setForkPending] = useState(false)
+  const forkInFlight = useRef(false)
+  const onSessionChat = useCallback((sessionId: string, chat: PastSession | null) => {
+    setSessionChats((previous) => {
+      const old = previous[sessionId]
+      if (chat && old?.chatId === chat.chatId && old.title === chat.title) return previous
+      if (!chat && !old) return previous
+      const next = { ...previous }
+      if (chat) next[sessionId] = chat
+      else delete next[sessionId]
+      return next
+    })
+  }, [])
+  useEffect(() => {
+    setSessionChats((previous) => {
+      const ids = new Set(sessions.map((session) => session.sessionId))
+      const entries = Object.entries(previous).filter(([id]) => ids.has(id))
+      return entries.length === Object.keys(previous).length
+        ? previous
+        : Object.fromEntries(entries)
+    })
+  }, [sessions])
+  const sessionLabel = (pane: SessionPane): string =>
+    pane.sessionName ?? sessionChats[pane.sessionId]?.title ?? pane.label
+  const forkSession = (pane: SessionPane, chat: PastSession): void => {
+    if (forkInFlight.current) return
+    forkInFlight.current = true
+    setForkPending(true)
+    setForkError(null)
+    void startOnce((launchId) =>
+      client.chat.forkSession.mutate({ chatId: chat.chatId, sessionId: pane.sessionId, launchId }),
+    )
+      .then((result) => attach(chat, result))
+      .catch((error: unknown) =>
+        setForkError(error instanceof Error ? error.message : String(error)),
+      )
+      .finally(() => {
+        forkInFlight.current = false
+        setForkPending(false)
+      })
+  }
+
+  const forkAction = (pane: SessionPane): (() => void) | undefined => {
+    const chat = sessionChats[pane.sessionId]
+    if (!forkSupported || forkPending || !chat || pane.restore?.outcome === "failed") return
+    return () => forkSession(pane, chat)
+  }
+
   const [quickOpen, setQuickOpen] = useState(false)
   const [addMenuOpen, setAddMenuOpen] = useState(false)
   const addMenuRef = useRef<HTMLDivElement | null>(null)
@@ -245,6 +308,14 @@ export function CentralPanel({
     })
   }
 
+  const requestCloseSession = (session: SessionPane): void => {
+    closeSessionPrompt.requestClose({
+      kind: session.kind,
+      label: sessionLabel(session),
+      close: () => controller.closeSession(session.id),
+    })
+  }
+
   // Ctrl+W and macOS Cmd+W (from the native menu) close the active tab: a dirty
   // file, an agent, a terminal or the Run tab asks first. Returns false when no
   // tab is active, so Cmd+W does nothing; it never hides the app.
@@ -276,11 +347,7 @@ export function CentralPanel({
     const session =
       active?.type === "session" ? sessions.find((pane) => pane.id === active.id) : undefined
     if (!session) return false
-    closeSessionPrompt.requestClose({
-      kind: session.kind,
-      label: session.label,
-      close: () => controller.closeSession(session.id),
-    })
+    requestCloseSession(session)
     return true
   }
   // A hidden panel leaves Cmd+W to the view that is shown.
@@ -418,7 +485,7 @@ export function CentralPanel({
         tab: ({ visible, activate }) => (
           <CentralTab
             kind={session.kind}
-            label={session.label}
+            label={sessionLabel(session)}
             badge={
               (session.kind === "agent" && (session.wsKind || session.restore)) ||
               oldMark(session.sessionId) ? (
@@ -436,6 +503,11 @@ export function CentralPanel({
             active={visible}
             onSelect={activate}
             onClose={() => controller.closeSession(session.id)}
+            sessionActions={{
+              rename: (name) => controller.renameSession(session.id, name),
+              close: () => requestCloseSession(session),
+              fork: forkAction(session),
+            }}
           />
         ),
         content: ({ visible }) => (
@@ -454,6 +526,7 @@ export function CentralPanel({
                 visible={visible}
                 takesPaneSize
                 onContinueWith={continueWith}
+                onChat={onSessionChat}
                 onOpen={controller.openSavedChat}
                 onSwitchMode={
                   session.launch?.type === "agent" &&
@@ -988,12 +1061,13 @@ export function CentralPanel({
         </div>
       </div>
 
-      {controller.launchError ? (
+      {forkError || controller.launchError ? (
         <p
+          role="alert"
           data-testid="central-error"
           className="shrink-0 cursor-text select-text border-border border-b bg-destructive/10 px-4 py-2 text-destructive text-xs"
         >
-          {controller.launchError}
+          {forkError ?? controller.launchError}
         </p>
       ) : null}
 
@@ -1538,6 +1612,7 @@ export interface CentralTabProps {
   badge?: ReactNode
   onSelect: () => void
   onClose: () => void
+  sessionActions?: SessionTabActions
 }
 
 /** One central-panel tab: kind icon, label, a dirty dot for files, close button. */
@@ -1550,8 +1625,10 @@ export function CentralTab({
   badge,
   onSelect,
   onClose,
+  sessionActions,
 }: CentralTabProps) {
   const t = useTranslate()
+  const menu = useSessionTabMenu(label, sessionActions)
   const Icon =
     kind === "agent"
       ? Bot
@@ -1573,8 +1650,10 @@ export function CentralTab({
             ? t("Past sessions")
             : t("Switch to this open file in the built-in editor.")
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: The tab button also opens this menu by keyboard.
     <div
       data-testid="central-tab"
+      onContextMenu={menu.open}
       data-tab-kind={kind}
       data-active={active}
       data-dirty={dirty ?? false}
@@ -1588,6 +1667,9 @@ export function CentralTab({
       <button
         type="button"
         data-testid="central-tab-select"
+        ref={menu.triggerRef}
+        aria-haspopup={sessionActions ? "menu" : undefined}
+        onKeyDown={menu.onTriggerKeyDown}
         aria-label={label}
         data-feature-label={label}
         data-feature-help={description}
@@ -1630,6 +1712,7 @@ export function CentralTab({
       >
         <X className="size-3" aria-hidden />
       </button>
+      {menu.popup}
     </div>
   )
 }

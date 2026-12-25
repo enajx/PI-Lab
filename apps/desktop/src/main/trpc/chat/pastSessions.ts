@@ -33,7 +33,7 @@ import {
   storedChats,
 } from "../../chat/savedChats"
 import type { AppContext } from "../context"
-import { type StartChoices, startAgentSession } from "../sessions/sessions"
+import { type StartChoices, startAgentSession, startChoices } from "../sessions/sessions"
 import { workspaceWorkingDir } from "../workspaces"
 
 /** A database failure never falls back to reading the agent's files in the saved view. */
@@ -331,6 +331,34 @@ export async function continueWith(
     projectId,
     origin: input.origin ?? "project",
     handoff: { chatId, text, agentLabel: summary(ctx, chat, projectId).agentLabel },
+  })
+}
+
+/** Start an independent conversation with the selected tab's saved context. */
+export function forkSession(ctx: AppContext, input: { chatId: string; sessionId: string }) {
+  const history = sessionHistory(ctx, input.sessionId)
+  const session = ctx.db
+    .select()
+    .from(agentSessions)
+    .where(eq(agentSessions.sessionId, input.sessionId))
+    .get()
+  if (!history || history.chat.chatId !== input.chatId || !session)
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "The session's saved context is no longer available. Open the menu again.",
+    })
+  const { db, chat, projectId } = lookup(ctx, input.chatId)
+  const { agentId } = chat
+  const choices = startChoices.parse(session.launchChoices ?? {})
+  const model =
+    choices.model ?? getAgentSettingsOrDefaults(ctx.db).launchDefaults[agentId]?.model ?? null
+  const { text } = handoffExcerpt(db, input.chatId, agentId, model)
+  return startAgentSession(ctx, {
+    ...choices,
+    agentId,
+    projectId,
+    origin: session.origin,
+    handoff: { chatId: input.chatId, text, agentLabel: history.chat.agentLabel },
   })
 }
 

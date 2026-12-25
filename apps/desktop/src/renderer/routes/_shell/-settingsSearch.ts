@@ -34,6 +34,7 @@ export interface SettingsSearch {
   section?: SettingsSectionId
   advanced?: "editor-typography"
   returnTarget?: string
+  templateFile?: "RESEARCH.md" | "PROJECT.md"
 }
 
 /** Keep invalid or unrelated URL values out of the typed Settings search state. */
@@ -41,6 +42,11 @@ export function validateSettingsSearch(search: Record<string, unknown>): Setting
   return {
     section: SETTINGS_SECTION_IDS.find((id) => id === search.section),
     advanced: search.advanced === "editor-typography" ? search.advanced : undefined,
+    templateFile:
+      search.section === "project-template" &&
+      (search.templateFile === "RESEARCH.md" || search.templateFile === "PROJECT.md")
+        ? search.templateFile
+        : undefined,
     returnTarget:
       typeof search.returnTarget === "string" && search.returnTarget
         ? stripOuterQuery(search.returnTarget)

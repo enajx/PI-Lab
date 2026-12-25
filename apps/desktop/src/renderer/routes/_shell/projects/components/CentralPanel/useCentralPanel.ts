@@ -75,6 +75,8 @@ export interface SessionPane {
   kind: "agent" | "terminal"
   sessionId: string
   label: string
+  /** A name chosen by the user, ahead of the transcript title. */
+  sessionName?: string
   /** For agents: the worktree-policy outcome surfaced as a kind badge. */
   wsKind?: "branch" | "worktree"
   /** Saved launch configuration used only when the recorded PTY is no longer live. */
@@ -153,6 +155,7 @@ export interface CentralPanelController {
   openFile: (relPath: string) => void
   closeFile: (relPath: string) => void
   closeSession: (id: string) => void
+  renameSession: (id: string, name: string) => void
   switchSessionMode: (sessionId: string) => Promise<void>
   /** Close whichever tab is currently active (Ctrl+W); a no-op when none is. */
   closeActiveTab: () => void
@@ -689,6 +692,15 @@ export function useCentralPanel({
     [killTerminal],
   )
 
+  const renameSession = useCallback(
+    (id: string, name: string) => {
+      updateSessions((panes) =>
+        panes.map((pane) => (pane.id === id ? { ...pane, sessionName: name } : pane)),
+      )
+    },
+    [updateSessions],
+  )
+
   const notebookTabs = useNotebookTabs(client, workspaceId)
   const openNotebookTab = notebookTabs.open
   const closeNotebookTab = notebookTabs.close
@@ -948,6 +960,7 @@ export function useCentralPanel({
     openFile,
     closeFile,
     closeSession,
+    renameSession,
     switchSessionMode,
     closeActiveTab,
     projectId,
