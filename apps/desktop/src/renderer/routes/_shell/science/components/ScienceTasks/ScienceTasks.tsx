@@ -49,7 +49,6 @@ import { launchTaskOnTarget, targetTask } from "./launchTaskOnTarget"
 import { OpenTasksWindowButton } from "./OpenTasksWindowButton"
 import { ReviewView } from "./ReviewView"
 import { type SpecAnswer, withAnswers } from "./SpecCheck"
-import { TasksMarkdown, type TasksMarkdownHandle, TasksMarkdownSwitch } from "./TasksMarkdown"
 import {
   NewTaskPanel,
   pullRequestOf,
@@ -351,24 +350,6 @@ export function ScienceTasks({
     if (listing.data === undefined || agentStatus === undefined) return
     setAutoLinks(updateAutoLinks(listing.data.tasks as TaskRecord[], runningAgents).links)
   }, [listing.data, agentStatus, runningAgents])
-  // The Markdown editor on the selected project's TODO file, in place of the task view.
-  const [markdownView, setMarkdownView] = useState(false)
-  const markdownRef = useRef<TasksMarkdownHandle>(null)
-  const markdownFile =
-    selectedSource?.state === "ready" && selectedSource.relPath
-      ? { projectId: selectedSource.projectId, relPath: selectedSource.relPath }
-      : null
-  const showMarkdown = markdownView && markdownFile !== null
-  /** Switch views; leaving the Markdown saves its edits first and stays when that is refused. */
-  const switchMarkdown = async (markdown: boolean): Promise<void> => {
-    if (markdown) {
-      setMarkdownView(true)
-      return
-    }
-    if (markdownRef.current && !(await markdownRef.current.save())) return
-    setMarkdownView(false)
-    await refresh()
-  }
   const [startingElsewhere, setStartingElsewhere] = useState(false)
   const busy =
     createTask.isPending ||
@@ -1102,11 +1083,6 @@ export function ScienceTasks({
       subtitle={t("Project tasks")}
       actions={
         <>
-          <TasksMarkdownSwitch
-            markdown={showMarkdown}
-            disabled={markdownFile === null}
-            onChange={(markdown) => void switchMarkdown(markdown)}
-          />
           <HeaderShortcuts
             view="tasks"
             projectId={selectedSource?.projectId ?? null}
@@ -1151,6 +1127,7 @@ export function ScienceTasks({
             }}
           />
           <OpenTasksWindowButton
+            visible={settings.data?.editor.showTasksWindowButton ?? false}
             projectId={selectedProjectId || null}
             machineId={machineId}
             onError={setShortcutError}
@@ -1160,23 +1137,9 @@ export function ScienceTasks({
     >
       {/* The board and the right panel are separate rounded cards, 12px apart. */}
       <div ref={row.rowRef} className="flex min-h-0 flex-1 gap-3 overflow-hidden">
-        {showMarkdown && markdownFile ? (
-          <TasksMarkdown
-            hidden={false}
-            key={`${markdownFile.projectId}:${markdownFile.relPath}`}
-            ref={markdownRef}
-            projectId={markdownFile.projectId}
-            relPath={markdownFile.relPath}
-          />
-        ) : null}
         <div
           data-testid="tasks-board"
-          hidden={showMarkdown}
-          className={
-            showMarkdown
-              ? "hidden"
-              : "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
-          }
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
         >
           {listing.isLoading ? (
             <div className="grid min-h-0 flex-1 place-items-center text-muted-foreground text-sm">

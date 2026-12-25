@@ -521,8 +521,6 @@ describe("RightSidebar", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const client = createFakeTrpcClient({
       "projects.get": () => ({ mainRelPath: null, taskRelPath: null }),
-      "projects.getMainDocument": () => "RESEARCH.md",
-      "files.read": () => ({ status: "text", exists: true, content: "# Research\n" }),
       "files.tree": () => [],
     })
     render(
@@ -537,7 +535,8 @@ describe("RightSidebar", () => {
     const content = screen.getByTestId("leading-content")
     expect(content.closest("[hidden]")).toBeNull()
 
-    fireEvent.click(screen.getByTestId("panel-tab-research"))
+    fireEvent.click(screen.getByTestId("panel-tab-files"))
+    expect(screen.getByTestId("panel-tab-files").getAttribute("aria-selected")).toBe("true")
     expect(screen.getByTestId("panel-tab-sessions").getAttribute("aria-selected")).toBe("false")
     expect(screen.getByTestId("leading-content")).toBe(content)
     expect(content.closest("[hidden]")).not.toBeNull()

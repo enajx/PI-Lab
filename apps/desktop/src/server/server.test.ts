@@ -122,6 +122,7 @@ test("a client with the local token gets the hello and project data over loopbac
     "chat-cleanup",
     "chat-import",
     "structured-chat",
+    "thread-connections",
   ])
   expect(await client.projects.list.query()).toEqual([])
   close()

@@ -132,6 +132,7 @@ const DEFAULT_SETTINGS: EditorSettings = {
   taskResourceStyle: "list",
   taskPriorityFormat: DEFAULT_TASK_PRIORITY_FORMAT,
   taskViewMode: "panel",
+  showTasksWindowButton: false,
   confirmSubtaskDelete: true,
   reviewApprover: "user",
   reviewParts: { summary: true, code: true, artefacts: true },
@@ -529,6 +530,8 @@ describe("CentralPanel — panel", () => {
     )
     fireEvent.click(screen.getByTestId("central-new-agent"))
     await screen.findByTestId("start-branch")
+    expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("default")
+    fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "full" } })
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await screen.findByTestId("terminal")
     expect(launchedAgents).toEqual(["claude-code"])
@@ -550,7 +553,7 @@ describe("CentralPanel — panel", () => {
 
     fireEvent.click(screen.getByTestId("central-new-agent"))
     expect(((await screen.findByTestId("start-branch")) as HTMLSelectElement).value).toBe("main")
-    expect((screen.getByTestId("start-permission") as HTMLSelectElement).value).toBe("full")
+    expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("default")
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await waitFor(() => expect(launchedAgents).toEqual(["claude-code", "codex", "claude-code"]))
   })
