@@ -3,6 +3,7 @@ import { Bot, EyeOff } from "lucide-react"
 import { useId, useLayoutEffect, useRef } from "react"
 import { createPortal } from "react-dom"
 import { useTranslate } from "../../../../i18n/language"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 
 interface Props {
   name: string
@@ -71,10 +72,8 @@ export function RemoveProjectDialog({
               "Background work must finish before you can remove this project. You can hide the project while work continues.",
             )}
       </p>
-      {error ? (
-        <p role="alert" className="mt-3 text-destructive text-sm">
-          {error}
-        </p>
+      {error && !pending ? (
+        <WindowNotice role="alert" testId="remove-project-error" message={error} />
       ) : null}
       <div className="mt-5 grid gap-2">
         <Button variant="outline" onClick={onHide} disabled={pending}>

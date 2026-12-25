@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useTranslate } from "../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../trpc/react"
 
 /** Open PDFs and SVGs in the editor. Reveal binary media in Finder. */
@@ -19,14 +20,27 @@ export function ArtefactsPanel({
       {result.isPending ? (
         <p>{t("Loading…")}</p>
       ) : result.isError ? (
-        <p role="alert">{result.error.message}</p>
+        <WindowNotice role="alert" testId="panel-artefacts-error" message={result.error.message} />
       ) : (
         <>
-          {result.data.partial && <p role="alert">{t("Some project files could not be read.")}</p>}
+          {result.data.partial && (
+            <WindowNotice
+              role="alert"
+              testId="panel-artefacts-partial"
+              message={t("Some project files could not be read.")}
+            />
+          )}
           {result.data.paths.length === 0 && (
             <p className="p-2 text-muted-foreground">{t("No figures or reports found.")}</p>
           )}
-          {reveal.isError && <p role="alert">{reveal.error.message}</p>}
+          {reveal.isError && (
+            <WindowNotice
+              role="alert"
+              testId="panel-artefacts-reveal-error"
+              message={reveal.error.message}
+              key={reveal.submittedAt}
+            />
+          )}
           {result.data.paths.map((path) => {
             const inEditor = /\.(pdf|svg)$/i.test(path)
             return (

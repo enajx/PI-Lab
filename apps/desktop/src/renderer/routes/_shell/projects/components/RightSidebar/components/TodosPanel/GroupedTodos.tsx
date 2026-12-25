@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react"
 import { formatRelativeTime } from "../../../../../../../components/ProjectWorkflow/relativeTime"
 import { translateKnownError } from "../../../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 import type {
   TaskRecord,
@@ -66,9 +67,11 @@ export function GroupedTodos({
   const failed = sessions.error ?? workspaces.error ?? agents.error
   if (failed)
     return (
-      <p role="alert" className="px-4 py-3 text-destructive text-sm">
-        {translateKnownError(language, failed.message)}
-      </p>
+      <WindowNotice
+        role="alert"
+        testId="grouped-todos-error"
+        message={translateKnownError(language, failed.message)}
+      />
     )
   if (!sessions.data || !workspaces.data || !agents.data)
     return <p className="px-4 py-3 text-muted-foreground text-sm">{t("Loading tasks…")}</p>

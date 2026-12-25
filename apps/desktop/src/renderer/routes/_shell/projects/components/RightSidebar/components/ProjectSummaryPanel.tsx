@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { ProjectStatusContent } from "../../../../../../components/ProjectStatus/ProjectStatusDialog"
 import { useTranslate } from "../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../trpc/react"
 import { rememberCurrentSettingsReturnRoute } from "../../../../-settingsReturnRoute"
 import { useMainDocument } from "./ResearchPanel"
@@ -18,13 +19,16 @@ export function ProjectSummaryPanel({
   const trpc = useTRPC()
   const t = useTranslate()
   const project = useQuery(trpc.projects.get.queryOptions({ id: projectId }))
+  // ProjectWorkspace and ProjectDocumentsCard already report errors for this query.
   const capabilities = useQuery(trpc.projects.capabilities.queryOptions({ id: projectId }))
-  if (project.isError) return <p role="alert">{project.error.message}</p>
+  if (project.isError)
+    return (
+      <WindowNotice role="alert" testId="project-summary-error" message={project.error.message} />
+    )
   if (project.isPending) return <p>{t("Loading…")}</p>
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="panel-summary">
       <MainDocumentSetup workspaceId={workspaceId} />
-      {capabilities.isError && <p role="alert">{capabilities.error.message}</p>}
       <ProjectStatusContent
         projectId={projectId}
         projectName={project.data.name}
@@ -63,11 +67,14 @@ function MainDocumentSetup({ workspaceId }: { workspaceId: string }) {
       },
     }),
   )
+  const error = create.error ?? templates.error
   if (document.error)
     return (
-      <p role="alert" className="px-4 py-2">
-        {document.error.message}
-      </p>
+      <WindowNotice
+        role="alert"
+        testId="project-main-document-error"
+        message={document.error.message}
+      />
     )
   if (document.data !== null) return null
 
@@ -99,10 +106,13 @@ function MainDocumentSetup({ workspaceId }: { workspaceId: string }) {
           ) : null}
         </div>
       ))}
-      {create.error || templates.error ? (
-        <p role="alert" className="text-destructive">
-          {create.error?.message ?? templates.error?.message}
-        </p>
+      {error ? (
+        <WindowNotice
+          role="alert"
+          testId="project-main-setup-error"
+          message={error.message}
+          key={create.submittedAt}
+        />
       ) : null}
     </div>
   )
