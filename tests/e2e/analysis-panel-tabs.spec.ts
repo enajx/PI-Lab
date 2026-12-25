@@ -99,7 +99,9 @@ test("Analysis right panel shows Sessions, Files and Diary, and the pin menu sho
   await window.reload()
   await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("science-sessions-expand").click()
-  await expect(tabs).toHaveText(["Sessions", "Files", "Research", "Research journal"], { timeout: 30_000 })
+  await expect(tabs).toHaveText(["Sessions", "Files", "Research", "Research journal"], {
+    timeout: 30_000,
+  })
 
   // The file search pins a Markdown file as a shown tab.
   await panel.getByTestId("right-sidebar-pin").click()
