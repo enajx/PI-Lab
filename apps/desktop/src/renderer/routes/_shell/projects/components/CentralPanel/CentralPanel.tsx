@@ -452,6 +452,7 @@ export function CentralPanel({
                 client={client}
                 sessionId={session.sessionId}
                 visible={visible}
+                takesPaneSize
                 onContinueWith={continueWith}
                 onOpen={controller.openSavedChat}
                 onSwitchMode={
@@ -469,6 +470,7 @@ export function CentralPanel({
                 inputKind={session.kind}
                 sessionId={session.sessionId}
                 visible={visible}
+                takesPaneSize={visible}
               />
             )}
           </div>
@@ -618,6 +620,7 @@ export function CentralPanel({
                   inputKind="terminal"
                   sessionId={belowEditorRun.sessionId}
                   visible={visible}
+                  takesPaneSize={visible}
                 />
               </div>
             ),
