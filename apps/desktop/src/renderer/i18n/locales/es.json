@@ -173,6 +173,7 @@
   "Reopen files and restore terminal and agent tabs when PI Lab relaunches.": "Volver a abrir archivos y restaurar pestañas de terminal y agentes al iniciar PI Lab.",
   "First-launch setup": "Configuración inicial",
   "Recheck harnesses and local integrations or change initial preferences.": "Volver a comprobar agentes e integraciones locales o cambiar las preferencias iniciales.",
+  "You can run the setup wizard again at any time from Settings.": "Puedes volver a ejecutar el asistente de configuración en cualquier momento desde Ajustes.",
   "Run setup again": "Repetir configuración",
   "Set up PI Lab": "Configurar PI Lab",
   "Local-only · no PI Lab account": "Solo local · sin cuenta de PI Lab",
