@@ -1536,7 +1536,7 @@
   "Uploading…": "업로드 중…",
   "Downloading…": "다운로드 중…",
   "Upload files from this Mac into ": "이 Mac의 파일을 다음 위치에 업로드: ",
-  "Multi-machine": "여러 머신",
+  "Support remote machines": "원격 머신 지원",
   "On while a machine is added. Remove all machines to turn it off.": "머신이 추가되어 있는 동안 켜져 있습니다. 끄려면 모든 머신을 제거하세요.",
   "Run persistent projects on remote machines over SSH": "SSH로 원격 머신에서 지속되는 프로젝트를 실행합니다",
   "Machine settings": "머신 설정",

@@ -1536,7 +1536,7 @@
   "Uploading…": "正在上传…",
   "Downloading…": "正在下载…",
   "Upload files from this Mac into ": "从这台 Mac 上传文件到 ",
-  "Multi-machine": "多机器",
+  "Support remote machines": "支持远程机器",
   "On while a machine is added. Remove all machines to turn it off.": "添加了机器时保持开启。移除所有机器后才能关闭。",
   "Run persistent projects on remote machines over SSH": "通过 SSH 在远程机器上运行持久项目",
   "Machine settings": "机器设置",
