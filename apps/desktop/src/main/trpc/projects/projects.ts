@@ -42,6 +42,7 @@ import {
 } from "../template"
 import { publicProcedure, router } from "../trpc"
 import { hasRunningProjectWorkflow } from "../workflows/workflows"
+import { recentArtefactTiles } from "./artefactThumbnail"
 import { planningProcedures } from "./planning"
 import { readStoredThumbnail, validateThumbnail } from "./thumbnailImage"
 
@@ -846,6 +847,13 @@ export const projectsRouter = router({
     const row = ctx.db.select().from(projects).where(eq(projects.id, input.id)).get()
     if (!row) throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.id}` })
     return await readStoredThumbnail(row.thumbnail, input.variant, ctx.thumbnailImageProcessor)
+  }),
+
+  /** Preview recent artefacts only when the user requests a new thumbnail. */
+  artefactTiles: publicProcedure.input(idInput).query(async ({ ctx, input }) => {
+    const project = ctx.db.select().from(projects).where(eq(projects.id, input.id)).get()
+    if (!project) throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.id}` })
+    return recentArtefactTiles(project.repoPath, ctx.thumbnailImageProcessor)
   }),
 
   /** A single project by id, or throws NOT_FOUND. */
