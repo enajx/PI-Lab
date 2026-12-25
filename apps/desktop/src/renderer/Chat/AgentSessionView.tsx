@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react"
 import type { PastSession, SessionHistory } from "../../shared/clientApi"
 import { DictationShortcut } from "../dictation/DictationShortcut"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import {
   readSessionView,
   useSwitchChat,
@@ -180,10 +181,8 @@ export function AgentSessionView({
           ) : null}
         </div>
       ) : null}
-      {historyError && (
-        <p role="alert" className="px-3 py-1 text-destructive text-xs">
-          {historyError}
-        </p>
+      {visible && historyError && (
+        <WindowNotice role="alert" testId="session-history-error" message={historyError} />
       )}
       {history?.usageLimit && (
         <div
@@ -194,11 +193,7 @@ export function AgentSessionView({
           {t("Usage limit reached.")} {action}
         </div>
       )}
-      {error && (
-        <p role="alert" className="px-2 py-1 text-destructive text-xs">
-          {error}
-        </p>
-      )}
+      {error && <WindowNotice role="alert" testId="session-switch-error" message={error} />}
       {structured ? (
         <StructuredView key={sessionId} sessionId={sessionId} visible={visible} client={client} />
       ) : (
