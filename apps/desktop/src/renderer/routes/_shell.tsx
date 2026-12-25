@@ -57,7 +57,7 @@ const CommandPalette = lazy(() =>
  *    else (dashboard, Workflows) this shell finds a project to jump to.
  *
  * Settings is full-screen: on `/settings` the sidebar is hidden so the panel fills the window.
- * The optional window status bar (off by default) is the bottom row, below both.
+ * The window status bar is the bottom row, below both.
  */
 export const Route = createFileRoute("/_shell")({
   component: ShellLayout,
@@ -201,7 +201,9 @@ function ShellLayout() {
                   {isFullScreen ? null : <Sidebar />}
                   {content}
                 </div>
-                {showStatusBar && !isSetup && !redirectToSetup ? <StatusBar /> : null}
+                {showStatusBar && !isSetup && !redirectToSetup ? (
+                  <StatusBar onOpenPalette={() => setPaletteOpen(true)} />
+                ) : null}
                 {!isSetup && !isTasksWindow() && <ChatCleanupNotices />}
               </div>
             )}
