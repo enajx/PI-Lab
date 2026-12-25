@@ -63,7 +63,10 @@ test("Lab decisions open and answer only the selected thread", async () => {
     await page.reload()
     await page.locator('[data-science-tab="lab"]:visible').click()
     await page.getByRole("button", { name: "Start orchestrator" }).click()
-    await expect(page.getByTestId("chat-input")).toBeVisible()
+    // Leave both experiments off. The default orchestrator runs in a terminal.
+    const terminal = page.getByTestId("science-lab").getByTestId("terminal")
+    await expect(terminal).toContainText("Claude Code stand-in", { timeout: 15000 })
+    await expect(page.getByTestId("session-view-chat")).toHaveCount(0)
     const start = async () =>
       (
         await client.sessions.start.mutate({
@@ -102,6 +105,14 @@ test("Lab decisions open and answer only the selected thread", async () => {
     const thread = page.getByTestId("panel-threads")
     await expect(thread.getByRole("heading")).toContainText(second.slice(-6))
     await expect(thread.getByTestId("chat-prompt-card")).toContainText("touch build.log")
+    // Typing in the centre must reach the orchestrator while the thread waits on the right.
+    await terminal.click()
+    await page.keyboard.type("centre only")
+    // chatStandIn treats Enter within 400 ms of typing as part of a paste.
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    await page.keyboard.press("Enter")
+    await expect(terminal).toContainText("Echo: centre only")
+    await expect(thread).not.toContainText("centre only")
     await target.getByRole("button", { name: "Yes", exact: true }).click()
     await expect(target).toHaveCount(0)
     await expect.poll(waiting).toEqual([first])
