@@ -89,9 +89,12 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
     gitAvailable && kind === "worktree" ? "worktree" : "main"
   return {
     gitAvailable,
+    // Older clients use structuredModes as the default. New clients can override it.
+    chatModes: structuredModes[agent.id],
     structuredModes: appSettings.editor.structuredChat ? structuredModes[agent.id] : undefined,
     workspaceMode,
     model: defaults?.model ?? null,
+    permissionMode: defaults?.permissionMode ?? null,
     effort: defaults?.effort ?? null,
     terminalBypass:
       agent.id === "codex" && (defaults?.terminalArgs ?? []).some(isCodexTerminalBypassArg),

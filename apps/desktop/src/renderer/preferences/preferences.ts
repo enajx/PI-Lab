@@ -286,6 +286,10 @@ export const useShowLabSection = (): [boolean, (next: boolean) => void] =>
 export const useLabMemory = (): [boolean, (next: boolean) => void] =>
   useBooleanPref("pi-lab.lab.includeMemory", true)
 
+/** Keep the choice with this project's Lab setup. */
+export const useLabDecisions = (projectId: string): [boolean, (next: boolean) => void] =>
+  useBooleanPref(`pi-lab.lab.decisions.${projectId}`, false)
+
 const SHOW_CLUSTER_SECTION_KEY = "pi-lab.sections.showCluster"
 export const readShowClusterSection = (): boolean => readBoolean(SHOW_CLUSTER_SECTION_KEY, true)
 export const useShowClusterSection = (): [boolean, (next: boolean) => void] =>
@@ -609,6 +613,7 @@ export const PROJECT_PANEL_LABELS: Record<string, string> = {
   files: "Files",
   todos: "TODOs",
   artefacts: "Artefacts",
+  routines: "Routines",
   research: "Research",
   diary: "Research journal",
 }
@@ -758,6 +763,12 @@ export const readEmojiTagPalette = (): string[] =>
   readOrder(EMOJI_TAG_PALETTE_KEY, DEFAULT_EMOJI_TAG_PALETTE)
 export const useEmojiTagPalette = (): [string[], (next: string[]) => void] =>
   useOrderPref(EMOJI_TAG_PALETTE_KEY, DEFAULT_EMOJI_TAG_PALETTE)
+
+/** Both previews are independent of direct Terminal and Chat launches. */
+export const useTerminalChat = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.terminalChat", false)
+export const useSwitchChat = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.switchChat", false)
 
 // --- Experimental: gate v2 surfaces (integrations / teams) --------------------
 const EXPERIMENTAL_V2_KEY = "pi-lab.experimentalV2"

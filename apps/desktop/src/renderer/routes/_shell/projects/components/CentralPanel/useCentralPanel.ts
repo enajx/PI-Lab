@@ -172,6 +172,10 @@ export interface CentralPanelController {
   agentOptions: AgentOption[]
   preferredAgentId: string
   openTerminal: () => void
+  openInCentre?: (relPath: string) => void
+  onFileRenamed?: (source: string, destination: string) => void
+  newFileRequested: boolean
+  closeNewFile: () => void
   openNewMarkdown: () => void
   runPython: (destination?: PythonRunDestination) => void
   belowEditorRun: BelowEditorRun | null
@@ -858,15 +862,8 @@ export function useCentralPanel({
     )
   }, [workspaceId, spawnTerminal, nextPaneId, updateSessions])
 
-  const openNewMarkdown = useCallback(() => {
-    let name = "untitled.md"
-    let i = 1
-    while (editor.tabs.some((tab) => tab.relPath === name)) {
-      name = `untitled-${i++}.md`
-    }
-    editor.openUntitled(name)
-    setActive({ type: "file", relPath: name })
-  }, [editor, editor.tabs])
+  const [newFileRequested, setNewFileRequested] = useState(false)
+  const openNewMarkdown = useCallback(() => setNewFileRequested(true), [])
 
   const runPython = useCallback(
     (override?: PythonRunDestination) => {
@@ -976,6 +973,8 @@ export function useCentralPanel({
     },
     preferredAgentId: projectChoiceQuery.data?.agentId ?? resolveLaunchAgentId(defaultAgentId),
     openTerminal,
+    newFileRequested,
+    closeNewFile: () => setNewFileRequested(false),
     openNewMarkdown,
     runPython,
     belowEditorRun,

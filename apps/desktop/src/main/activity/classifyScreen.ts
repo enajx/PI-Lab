@@ -1,9 +1,13 @@
+import { asksUser } from "./asksUser"
 import type { ScreenClassification } from "./types"
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: rendered-screen input can still contain ANSI ESC/BEL sequences.
 const ANSI_ESCAPE = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\))/g
 
 const PERMISSION_PATTERNS = [
+  /\bimplement this plan\?/i,
+  /\bready to code\?/i,
+  /\bwould you like to\s+proceed\?/i,
   /\b(?:allow|approve|permission|permissions)\b.{0,100}\?/i,
   /\bdo you want to (?:proceed|continue|allow|approve)\b/i,
   /\bwould you like to (?:run|execute|apply|proceed|continue)\b/i,
@@ -112,6 +116,24 @@ function aboveStatusLines(screen: string): string {
   return screen
 }
 
+/** Ignore the input draft, suggestions, earlier exchanges and the status below the prompt. */
+function latestReplyAsksQuestion(screen: string): boolean {
+  const lines = screen.split("\n")
+  const prompt = lines.findLastIndex((line) => /^\s*[❯›>]/.test(line))
+  if (prompt < 1) return false
+  const history = lines
+    .slice(0, prompt)
+    .filter((line) => line.trim() && !BOX_RULE.test(line) && !TITLED_BOX_RULE.test(line))
+  const start = history.findLastIndex((line) => /^\s*(?:[❯›●⏺•]|>(?!.*NEED FROM YOU))/.test(line))
+  if (start < 0 || !/^\s*[●⏺•]/.test(history[start] ?? "")) return false
+  return asksUser(
+    history
+      .slice(start)
+      .join("\n")
+      .split(/\n\s*✻/u)[0] ?? "",
+  )
+}
+
 /**
  * Classify a fully rendered terminal screen, not raw PTY chunks. The patterns
  * deliberately favor false negatives over false positives: unknown UI chrome
@@ -135,7 +157,11 @@ export function classifyRenderedAgentScreen(screen: string): ScreenClassificatio
   }
 
   if (hasCurrentNormalPrompt(rendered)) {
-    return { kind: "normal-prompt", fingerprint: fingerprint(aboveStatusLines(rendered)) }
+    return {
+      kind: "normal-prompt",
+      fingerprint: fingerprint(aboveStatusLines(rendered)),
+      ...(latestReplyAsksQuestion(rendered) ? { asksQuestion: true as const } : {}),
+    }
   }
 
   if (matchesAny(rendered, PERMISSION_PATTERNS)) {

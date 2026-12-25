@@ -538,12 +538,7 @@ describe("runNow — non-interactive process lifecycle", () => {
         agentLabel: "Codex",
         gitAvailable: "true",
       },
-      args: [
-        "exec",
-        "--skip-git-repo-check",
-        "--dangerously-bypass-approvals-and-sandbox",
-        "review; $(touch never)",
-      ],
+      args: ["exec", "--skip-git-repo-check", "review; $(touch never)"],
       cwd: h.repoDir,
       env: expect.objectContaining({
         PATH: "/login/bin",
@@ -681,12 +676,7 @@ describe("runNow — non-interactive process lifecycle", () => {
     expect(runner).toHaveBeenCalledWith(
       expect.objectContaining({
         command: "/configured/codex",
-        args: [
-          "exec",
-          "--skip-git-repo-check",
-          "--dangerously-bypass-approvals-and-sandbox",
-          "review",
-        ],
+        args: ["exec", "--skip-git-repo-check", "review"],
       }),
     )
   })

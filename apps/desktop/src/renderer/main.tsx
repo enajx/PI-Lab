@@ -2,6 +2,7 @@ import "@pi-lab/ui/styles/globals.css"
 import { RouterProvider } from "@tanstack/react-router"
 import { StrictMode, useEffect } from "react"
 import { createRoot } from "react-dom/client"
+import { ArtifactWindow, isArtifactWindow } from "./Chat/ArtifactWindow"
 import { initializeInterfaceLanguage } from "./i18n/language"
 import { AppProviders } from "./providers/AppProviders"
 import { createAppRouter } from "./router"
@@ -61,12 +62,18 @@ const closeTabBridge = window.piLab?.closeTab
 if (closeTabBridge) installCloseTabResponder(closeTabBridge)
 
 void initializeInterfaceLanguage().then(() => {
-  const router = createAppRouter()
+  const router = isArtifactWindow() ? null : createAppRouter()
   createRoot(rootElement).render(
     <StrictMode>
       <AppProviders>
-        <QuickEditOpenController router={router} />
-        <RouterProvider router={router} />
+        {router ? (
+          <>
+            <QuickEditOpenController router={router} />
+            <RouterProvider router={router} />
+          </>
+        ) : (
+          <ArtifactWindow />
+        )}
       </AppProviders>
     </StrictMode>,
   )

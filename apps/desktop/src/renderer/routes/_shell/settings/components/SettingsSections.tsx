@@ -25,6 +25,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useState } from "react"
 import { type CaffeineMode, type CaffeineScope, useCaffeine } from "../../../../caffeine"
 import { type SetupAgentId, useAgentRun } from "../../../../components/AgentRun/AgentRun"
+import { ApprovalChoices } from "../../../../components/ApprovalChoices"
 import { ProjectMarkdownChoice } from "../../../../components/ProjectMarkdownChoice"
 import {
   ProviderFields,
@@ -80,13 +81,15 @@ import {
   useShowEditorSection,
   useShowExperimentsSection,
   useShowFilesPanel,
-  useShowProjectCardTimeline,
   useShowLabSection,
   useShownNavEntries,
+  useShowProjectCardTimeline,
   useShowResearchHeartbeatSection,
   useShowSkillsPanel,
   useShowStatusBar,
   useSidebarFeatureHelp,
+  useSwitchChat,
+  useTerminalChat,
 } from "../../../../preferences/preferences"
 import { type ThemeMode, useTheme } from "../../../../providers/ThemeProvider"
 import {
@@ -1074,7 +1077,7 @@ export function AgentsSection() {
             agent={agent}
             configured={agentSettings.launchDefaults?.[agent.id] ?? {}}
             apiKeySaved={apiKeysQuery.data?.[agent.id] ?? false}
-            savingKey={saveApiKey.isPending}
+            savingKey={saveApiKey.isPending || updateAgents.isPending}
             onSave={(value) => updateAgents.mutate({ launchDefaults: { [agent.id]: value } })}
             onSaveKey={(apiKey) =>
               // OpenCode's keys are per provider (ProviderFields), not per agent.
@@ -1234,12 +1237,11 @@ function AgentLaunchDefaultsField({
     model?: string
     effort?: string
     authMethod?: AgentAuthMethod
+    permissionMode?: AgentSettings["launchDefaults"][string]["permissionMode"]
   } & ProviderFieldValues
   apiKeySaved: boolean
   savingKey: boolean
-  onSave: (
-    value: { model?: string; effort?: string; authMethod?: AgentAuthMethod } & ProviderFieldValues,
-  ) => void
+  onSave: (value: AgentSettings["launchDefaults"][string] & ProviderFieldValues) => void
   onSaveKey: (apiKey: string) => Promise<unknown>
 }) {
   const t = useTranslate()
@@ -1388,6 +1390,13 @@ function AgentLaunchDefaultsField({
           />
         </label>
       )}
+      <ApprovalChoices
+        agentId={agent.id}
+        mode={configured.permissionMode}
+        setup={false}
+        pending={savingKey}
+        onChange={(permissionMode) => onSave({ permissionMode })}
+      />
       {effortLevels.length > 0 ? (
         <SelectField
           testId={`settings-agent-effort-${agent.id}`}
@@ -2169,6 +2178,8 @@ export function ExperimentalSection() {
   })
   const selectedProject =
     projects.find((project) => project.id === selectedProjectId) ?? projects[0]
+  const [wrapper, setWrapper] = useTerminalChat()
+  const [switchChat, setSwitchChat] = useSwitchChat()
   const [experimentalV2, setExperimentalV2] = useExperimentalV2()
   const [planProjectEnabled, setPlanProjectEnabled] = useExperimentalPlanProject()
   return (
@@ -2177,6 +2188,20 @@ export function ExperimentalSection() {
       title="Experimental"
       description="Preview features that aren't final — they may change or break."
     >
+      <ToggleField
+        testId="settings-terminal-chat"
+        label="Chat view for terminal sessions"
+        description="Show the transcript and send messages while the terminal keeps running."
+        checked={wrapper}
+        onChange={setWrapper}
+      />
+      <ToggleField
+        testId="settings-switch-chat"
+        label="Switch between Terminal and Chat"
+        description="Stop an idle agent and resume the same conversation in the other mode."
+        checked={switchChat}
+        onChange={setSwitchChat}
+      />
       <ToggleField
         testId="settings-experimental-v2"
         label="Experimental v2 features"
