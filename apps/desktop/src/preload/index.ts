@@ -1,6 +1,7 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron"
 import { ELECTRON_TRPC_CHANNEL } from "trpc-electron/main"
 import {
+  APP_ICON_BADGE_CHANNEL,
   APP_ICON_GET_CHANNEL,
   APP_ICON_IDENTITY_CHANNEL,
   APP_ICON_PREVIEW_CHANNEL,
@@ -174,6 +175,7 @@ if (process.isMainFrame) {
   }
 
   const appIcon: AppIconBridge = {
+    setBadgeCount: (count) => ipcRenderer.send(APP_ICON_BADGE_CHANNEL, count),
     getChannel: () => ipcRenderer.invoke(APP_ICON_IDENTITY_CHANNEL),
     get: () => ipcRenderer.invoke(APP_ICON_GET_CHANNEL),
     set: (selection) => ipcRenderer.invoke(APP_ICON_SET_CHANNEL, selection),
