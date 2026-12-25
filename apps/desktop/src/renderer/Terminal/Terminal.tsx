@@ -34,9 +34,6 @@ const ECHO_ACK_DELAY_MS = 50
 /** Just over the server's hold on a typing client's size (TYPING_HOLDS_SIZE_MS, 3 s). */
 const RESIZE_RETRY_MS = 3_100
 
-/** Agent terminals show the compose line on their own over this round trip, unless the user chose. */
-const COMPOSE_DEFAULT_ROUND_TRIP_MS = 80
-
 /** How long the terminal shows confirmation after writing to the clipboard. */
 const COPY_NOTICE_MS = 1_500
 
@@ -160,14 +157,10 @@ export function Terminal({
   }, [localEcho])
   const [notices, setNotices] = useState<Partial<Record<NoticeKind, Notice>>>({})
   const [copiedCharacters, setCopiedCharacters] = useState<number | null>(null)
-  /** The pane's session, once spawned or attached. */
-  const [boundSession, setBoundSession] = useState<string | null>(null)
-  /** The user's compose-line choice for this session (remembered), or null before one. */
-  const [composeChoice, setComposeChoice] = useState<boolean | null>(null)
-  /** The round trip measured from the stream's acks is over the compose default threshold. */
-  const [slowLink, setSlowLink] = useState(false)
+  /** Only ordinary shells have a Compose line. Agent CLIs provide their own input. */
+  const [composeSession, setComposeSession] = useState<string | null>(null)
+  const [composeOn, setComposeOn] = useState(false)
   const sendMessageRef = useRef<((text: string) => Promise<void>) | null>(null)
-  const composeOn = composeChoice ?? (inputKind === "agent" && slowLink)
   const streamRef = useRef<TerminalStream | null>(null)
   const documentVisible = useDocumentVisible()
   const shown = visible && documentVisible
@@ -269,8 +262,6 @@ export function Terminal({
     let ptySize: { cols: number; rows: number } | null = null
     /** Sends typed keys at most once, also across a dropped connection (keyInput.ts). */
     let keySender: KeySender | null = null
-    /** Smoothed round trip of the stream's acks (ms), or null before the first. */
-    let ackRoundTrip: number | null = null
     let inputDisposable: { dispose: () => void } | null = null
     const viewDisposables: { dispose: () => void }[] = []
     let resizeObserver: ResizeObserver | null = null
@@ -442,28 +433,25 @@ export function Terminal({
     /** Wire the streaming subscription + stdin forwarding for a session id. */
     const bind = (id: string) => {
       sessionId = id
-      setBoundSession(id)
-      setComposeChoice(readComposeChoice(id))
-      sendMessageRef.current = async (text) => {
-        await startOnce((messageId) =>
-          trpc.terminal.sendMessage.mutate({ sessionId: id, messageId, text, clientId: CLIENT_ID }),
-        )
+      if (inputKind === "terminal") {
+        setComposeSession(id)
+        setComposeOn(readComposeChoice(id) === true)
+        sendMessageRef.current = async (text) => {
+          await startOnce((messageId) =>
+            trpc.terminal.sendMessage.mutate({
+              sessionId: id,
+              messageId,
+              text,
+              clientId: CLIENT_ID,
+            }),
+          )
+        }
       }
 
       // Stream daemon output into xterm, resuming after dropped connections.
       stream = new TerminalStream({
         subscribe: (input, handlers) => trpc.terminal.output.subscribe(input, handlers),
-        ack: (input) => {
-          // The acks' round trips give the link's round trip (for the compose-line default).
-          const sentAt = performance.now()
-          return trpc.terminal.ack.mutate(input).then((reply) => {
-            const sample = performance.now() - sentAt
-            ackRoundTrip =
-              ackRoundTrip === null ? sample : ackRoundTrip + (sample - ackRoundTrip) / 8
-            if (!cancelled) setSlowLink(ackRoundTrip > COMPOSE_DEFAULT_ROUND_TRIP_MS)
-            return reply
-          })
-        },
+        ack: (input) => trpc.terminal.ack.mutate(input),
         sessionId: id,
         emulator: {
           write: (data, applied) => xterm.write(data, applied),
@@ -667,7 +655,7 @@ export function Terminal({
             )}
           </div>
         ) : null}
-        {boundSession !== null ? (
+        {composeSession !== null ? (
           <button
             type="button"
             data-testid="terminal-compose-toggle"
@@ -675,15 +663,15 @@ export function Terminal({
             title={t("Compose line: type a message and send it with Enter")}
             className="absolute right-2 bottom-2 rounded-md border border-border bg-background px-1.5 py-0.5 text-muted-foreground text-xs hover:text-foreground"
             onClick={() => {
-              writeComposeChoice(boundSession, !composeOn)
-              setComposeChoice(!composeOn)
+              writeComposeChoice(composeSession, !composeOn)
+              setComposeOn(!composeOn)
             }}
           >
             {t("Compose")}
           </button>
         ) : null}
       </div>
-      {composeOn && boundSession !== null ? (
+      {composeOn && composeSession !== null ? (
         <ComposeLine
           send={(text) => {
             const send = sendMessageRef.current
