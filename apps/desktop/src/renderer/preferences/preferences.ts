@@ -286,6 +286,10 @@ export const useShowLabSection = (): [boolean, (next: boolean) => void] =>
 export const useLabMemory = (): [boolean, (next: boolean) => void] =>
   useBooleanPref("pi-lab.lab.includeMemory", true)
 
+/** Keep the choice with this project's Lab setup. */
+export const useLabDecisions = (projectId: string): [boolean, (next: boolean) => void] =>
+  useBooleanPref(`pi-lab.lab.decisions.${projectId}`, false)
+
 const SHOW_CLUSTER_SECTION_KEY = "pi-lab.sections.showCluster"
 export const readShowClusterSection = (): boolean => readBoolean(SHOW_CLUSTER_SECTION_KEY, true)
 export const useShowClusterSection = (): [boolean, (next: boolean) => void] =>

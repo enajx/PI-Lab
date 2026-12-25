@@ -1,11 +1,13 @@
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
+import { LabDecisions } from "../../../../../Attention/LabDecisions"
 import { AgentSessionView } from "../../../../../Chat/AgentSessionView"
 import { ThreadModel } from "../../../../../Chat/ThreadsPanel"
 import { useTranslate } from "../../../../../i18n/language"
 import {
   useCurrentProject,
+  useLabDecisions,
   useLabMemory,
   writeSessionView,
 } from "../../../../../preferences/preferences"
@@ -66,6 +68,7 @@ function ProjectManager({ projectId, projects, agents, onSelect }: ManagerProps)
   const t = useTranslate()
   const trpc = useTRPC()
   const client = useTRPCClient()
+  const [showDecisions, toggleDecisions] = useLabDecisions(projectId)
   const [includeMemory] = useLabMemory()
   const [lab, setLab] = useState(() => readLab(projectId))
   const [editing, setEditing] = useState(false)
@@ -133,6 +136,16 @@ function ProjectManager({ projectId, projects, agents, onSelect }: ManagerProps)
           <>
             <header className="flex items-center gap-2 border-border border-b px-3 py-2 text-sm">
               <h2 className="min-w-0 flex-1 truncate font-medium">{t("Orchestrator")}</h2>
+              {sessionId && (
+                <Button
+                  variant={showDecisions ? "secondary" : "ghost"}
+                  size="sm"
+                  aria-pressed={showDecisions}
+                  onClick={() => toggleDecisions(!showDecisions)}
+                >
+                  {t("Thread decisions")}
+                </Button>
+              )}
               {confirmEnd && sessionId ? (
                 <>
                   <Button
@@ -169,6 +182,9 @@ function ProjectManager({ projectId, projects, agents, onSelect }: ManagerProps)
                 </>
               )}
             </header>
+            {showDecisions && sessionId && (
+              <LabDecisions projectId={projectId} sessionId={sessionId} />
+            )}
             {sessionId ? (
               <>
                 <AgentSessionView
