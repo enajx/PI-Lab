@@ -114,8 +114,8 @@ const BASE_TABS: readonly PanelTab[] = [
   },
   {
     id: DIARY_TAB_ID,
-    label: "Diary",
-    description: "Read and edit the project's research diary.",
+    label: "Research journal",
+    description: "Read and edit the project's research journal.",
     render: ({ projectId }) => (
       <ResearchDiaryPanel key={projectId} projectId={projectId} headerActions={null} />
     ),

@@ -64,12 +64,21 @@ test("askpass script answers git for Username and the token for Password", async
   expect(pass.stdout).toBe("olp_secret\n")
 })
 
+test("askpass refuses a password prompt for another host", async () => {
+  const script = await writeAskpassScript(dir)
+  const env = { ...process.env, PI_LAB_OVERLEAF_TOKEN: "olp_secret" }
+  await expect(
+    execFileAsync(script, ["Password for 'https://git@git.overleaf.com.invalid': "], { env }),
+  ).rejects.toMatchObject({ code: 1, stdout: "" })
+})
+
 test("remoteEnv passes the saved token only for an Overleaf remote", () => {
-  const saved = { source: "saved", token: "olp_secret", askpassPath: "/x/askpass.sh" } as const
+  const saved = { source: "token", token: "olp_secret", askpassPath: "/x/askpass.sh" } as const
   const overleaf = remoteEnv(["https://git@git.overleaf.com/abc"], saved)
   expect(overleaf).toEqual({
     GIT_TERMINAL_PROMPT: "0",
     GIT_ASKPASS: "/x/askpass.sh",
+    LC_ALL: "C",
     PI_LAB_OVERLEAF_TOKEN: "olp_secret",
     GIT_CONFIG_COUNT: "1",
     GIT_CONFIG_KEY_0: "credential.helper",
@@ -92,7 +101,7 @@ test("remoteEnv refuses an Overleaf remote without a token", () => {
 
 test("remoteEnv gives the token only when every URL (fetch and push) is Overleaf", () => {
   const mixed = remoteEnv(["https://git.overleaf.com/abc", "https://evil.example/collect"], {
-    source: "saved",
+    source: "token",
     token: "olp_secret",
     askpassPath: "/x/askpass.sh",
   })

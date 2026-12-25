@@ -2,6 +2,7 @@ import type { Stats } from "node:fs"
 import { constants } from "node:fs"
 import { copyFile, cp, mkdir, open, readdir, readFile, realpath, stat } from "node:fs/promises"
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import {
   agentSessions,
   automationRuns,
@@ -41,6 +42,7 @@ import {
   resolveWritableTemplateDir,
   seedWritableTemplate,
 } from "../template"
+import { stopTerminalSession } from "../terminal/terminal"
 import { publicProcedure, router } from "../trpc"
 import { hasRunningProjectWorkflow } from "../workflows/workflows"
 import { workspaceWorkingDir } from "../workspaces/workspaces"
@@ -573,6 +575,54 @@ async function copyOrigin(path: string): Promise<string> {
   return url
 }
 
+/** Read daemon state before the synchronous check of server state. */
+async function projectRemovalSnapshot(ctx: AppContext) {
+  const daemon = await ctx.getDaemonClient()
+  const [sessions, processes] = await Promise.all([daemon.list(), daemon.listProcesses()])
+  return { sessions, processes }
+}
+
+/** Check server state in the same turn that can delete the project row. */
+function projectRemovalWork(
+  ctx: AppContext,
+  projectId: string,
+  { sessions, processes }: Awaited<ReturnType<typeof projectRemovalSnapshot>>,
+) {
+  const projectSessions = new Set(
+    ctx.db
+      .select({ sessionId: agentSessions.sessionId })
+      .from(agentSessions)
+      .where(eq(agentSessions.projectId, projectId))
+      .all()
+      .map((session) => session.sessionId),
+  )
+  const activeAutomation = ctx.db
+    .select({ id: automationRuns.id })
+    .from(automationRuns)
+    .innerJoin(automations, eq(automationRuns.automationId, automations.id))
+    .where(
+      and(
+        eq(automations.projectId, projectId),
+        inArray(automationRuns.state, ["pending", "running"]),
+      ),
+    )
+    .get()
+  const liveSessions = new Set(
+    ctx.activityMonitor.liveAgents(projectId).map((agent) => agent.sessionId),
+  )
+  for (const session of sessions) {
+    if (session.alive && projectSessions.has(session.id)) liveSessions.add(session.id)
+  }
+  return {
+    liveSessions,
+    backgroundWork:
+      Boolean(activeAutomation) ||
+      hasPendingAgentLaunch(projectId) ||
+      hasRunningProjectWorkflow(projectId) ||
+      processes.some((process) => process.metadata.projectId === projectId),
+  }
+}
+
 export const projectsRouter = router({
   copyOrigin: publicProcedure
     .input(z.object({ projectId: z.string().min(1) }))
@@ -913,45 +963,49 @@ export const projectsRouter = router({
    * `onDelete: "cascade"`). The on-disk repo is the user's own and is never
    * touched — PI Lab only forgets it.
    */
-  remove: publicProcedure.input(idInput).mutation(async ({ ctx, input }) => {
-    const daemon = await ctx.getDaemonClient()
-    const [sessions, processes] = await Promise.all([daemon.list(), daemon.listProcesses()])
-    const projectSessions = new Set(
-      ctx.db
-        .select({ sessionId: agentSessions.sessionId })
-        .from(agentSessions)
-        .where(eq(agentSessions.projectId, input.id))
-        .all()
-        .map((session) => session.sessionId),
-    )
-    const activeAutomation = ctx.db
-      .select({ id: automationRuns.id })
-      .from(automationRuns)
-      .innerJoin(automations, eq(automationRuns.automationId, automations.id))
-      .where(
-        and(
-          eq(automations.projectId, input.id),
-          inArray(automationRuns.state, ["pending", "running"]),
-        ),
-      )
-      .get()
-    if (
-      activeAutomation ||
-      hasPendingAgentLaunch(input.id) ||
-      ctx.activityMonitor.liveAgentCount(input.id) > 0 ||
-      hasRunningProjectWorkflow(input.id) ||
-      sessions.some((session) => session.alive && projectSessions.has(session.id)) ||
-      processes.some((process) => process.metadata.projectId === input.id)
-    ) {
-      throw new TRPCError({
-        code: "PRECONDITION_FAILED",
-        message:
-          "Close this project's agents and wait for background work to finish before removing it",
-      })
-    }
-    ctx.db.delete(projects).where(eq(projects.id, input.id)).run()
-    return { ok: true as const }
-  }),
+  remove: publicProcedure
+    .input(idInput.extend({ whenBusy: z.enum(["prompt", "stop-agents"]).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      let work = projectRemovalWork(ctx, input.id, await projectRemovalSnapshot(ctx))
+      if (input.whenBusy === "stop-agents" && !work.backgroundWork && work.liveSessions.size > 0) {
+        const stopping = work.liveSessions
+        await Promise.all([...stopping].map((id) => stopTerminalSession(ctx, id)))
+        // A daemon kill acknowledgement means it sent the signal. Keep the project
+        // until the processes exit and the activity monitor handles those exits.
+        const deadline = Date.now() + 5_000
+        work = projectRemovalWork(ctx, input.id, await projectRemovalSnapshot(ctx))
+        while (
+          !work.backgroundWork &&
+          [...work.liveSessions].some((id) => stopping.has(id)) &&
+          Date.now() < deadline
+        ) {
+          await delay(50)
+          work = projectRemovalWork(ctx, input.id, await projectRemovalSnapshot(ctx))
+        }
+        if ([...work.liveSessions].some((id) => stopping.has(id))) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "Some agents are still stopping. Try removing the project again.",
+          })
+        }
+      }
+
+      if (work.backgroundWork || work.liveSessions.size > 0) {
+        if (input.whenBusy) {
+          return {
+            ok: false as const,
+            agentsRunning: work.liveSessions.size > 0,
+            canStopAgents: !work.backgroundWork,
+          }
+        }
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "This project still has running work.",
+        })
+      }
+      ctx.db.delete(projects).where(eq(projects.id, input.id)).run()
+      return { ok: true as const }
+    }),
 
   /**
    * Hide or restore a project without deleting its row, files, sessions, or

@@ -81,6 +81,7 @@ test("research diary shows today's heading, edits in place, and saves the file o
   await window.getByTestId("right-sidebar-collapse").click()
   await expect(sidebar).toHaveCount(0)
   await window.getByTestId("project-view-research-diary").click()
+  await expect(window.getByTestId("panel-tab-diary")).toHaveText("Research journal")
   await expect(window.getByTestId("panel-tab-diary")).toHaveAttribute("data-active", "true")
   await expect(sidebar.getByTestId("research-diary-panel")).toBeVisible()
   const text = panel.locator(".cm-content")
@@ -213,7 +214,8 @@ test("Analysis shows the diary below Sessions in one collapsible right panel", a
   await diaryButton.click()
   await expect(diaryButton).toHaveAttribute("aria-pressed", "true")
   await expect(diary.locator(".cm-content")).toContainText(today(), { timeout: 30_000 })
-  await expect(panel.getByTestId("panel-tab-diary")).toHaveAttribute("aria-selected", "true")
+  await expect(panel.getByTestId("panel-tab-diary")).toHaveText("Research journal")
+  await expect(window.getByTestId("panel-tab-diary")).toHaveAttribute("aria-selected", "true")
   await window.screenshot({ path: join(SCREENS, "analysis-right-panel.png") })
 
   // The Sessions tab shows the sessions; the diary button shows the Diary tab again.
