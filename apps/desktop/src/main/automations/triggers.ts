@@ -51,6 +51,17 @@ export function readTrigger(db: PiLabDatabase, id: string): Trigger | null {
   return row ? triggerSchema.parse(JSON.parse(row.config)) : null
 }
 
+/** Change the cadence while preserving the checkpoint and pending events. */
+export function setCheckInterval(db: PiLabDatabase, id: string, intervalMinutes: number) {
+  const trigger = readTrigger(db, id)
+  if (!trigger || trigger.source === "time")
+    throw Error("This routine does not have a check interval.")
+  db.update(routineTriggers)
+    .set({ config: JSON.stringify({ ...trigger, intervalMinutes }) })
+    .where(eq(routineTriggers.id, id))
+    .run()
+}
+
 function initialState(): State {
   return {
     generation: randomUUID(),

@@ -6,6 +6,7 @@ import { useTRPCClient } from "../trpc/react"
 import { notificationActivationSchema } from "./activation"
 import { navigateToAgent } from "./agentNavigation"
 import { NOTIFICATION_SOUND_IDS, type NotificationSoundId, playNotificationSound } from "./sounds"
+import { WindowNotice } from "./WindowNotice"
 
 function isSoundId(value: unknown): value is NotificationSoundId {
   return typeof value === "string" && NOTIFICATION_SOUND_IDS.includes(value as NotificationSoundId)
@@ -20,7 +21,8 @@ export function NotificationBridge() {
   const t = useTranslate()
   const client = useTRPCClient()
   const navigate = useNavigate()
-  const [deliveryError, setDeliveryError] = useState<string | null>(null)
+  const [deliveryError, setDeliveryError] = useState<{ message: string; id: number } | null>(null)
+  const errorSequence = useRef(0)
   const activationSequence = useRef(0)
 
   useEffect(() => {
@@ -87,7 +89,8 @@ export function NotificationBridge() {
           return
         }
         console.warn("Native notification delivery failed", parsed.data.message)
-        setDeliveryError(parsed.data.message)
+        errorSequence.current += 1
+        setDeliveryError({ message: parsed.data.message, id: errorSequence.current })
       },
       onError: (error) => console.error("Notification error subscription failed", error),
     })
@@ -101,22 +104,12 @@ export function NotificationBridge() {
 
   if (!deliveryError) return null
   return (
-    <div
+    <WindowNotice
+      key={deliveryError.id}
+      message={`${t("Native notification unavailable:")} ${deliveryError.message}`}
       role="alert"
-      data-testid="notification-delivery-error"
-      className="fixed right-4 bottom-4 z-50 flex max-w-sm items-center gap-3 rounded-md border border-destructive/40 bg-background px-3 py-2 text-destructive text-sm shadow-lg"
-    >
-      <span>
-        {t("Native notification unavailable:")} {deliveryError}
-      </span>
-      <button
-        type="button"
-        aria-label={t("Dismiss notification delivery error")}
-        className="rounded px-1 text-muted-foreground hover:text-foreground"
-        onClick={() => setDeliveryError(null)}
-      >
-        {t("Dismiss")}
-      </button>
-    </div>
+      testId="notification-delivery-error"
+      dismissLabel={t("Dismiss notification delivery error")}
+    />
   )
 }
