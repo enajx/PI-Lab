@@ -40,7 +40,8 @@ async function drawPreview(
       video.onloadedmetadata = () => {
         if (video.videoWidth * video.videoHeight > 4_194_304) finish(false)
       }
-      video.onloadeddata = () => finish(video.videoWidth > 0 && video.videoHeight > 0)
+      // loadeddata can fire before Chromium makes the first frame available to drawImage.
+      video.requestVideoFrameCallback(() => finish(video.videoWidth > 0 && video.videoHeight > 0))
       video.onerror = () => finish(false)
       video.src = url
     })

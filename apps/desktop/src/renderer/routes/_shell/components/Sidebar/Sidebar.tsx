@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { usePendingActionCount } from "../../../../Attention/useAttentionItems"
 import { LatexText } from "../../../../components/LatexText"
 import { useProjectHover } from "../../../../components/ProjectHoverSummary"
 import { ProjectNavigationBadge } from "../../../../components/ProjectNavigationBadge"
@@ -986,6 +987,7 @@ function ProjectDashboardNav({ collapsed }: { collapsed: boolean }) {
  * needed, while the saved order of workspace entries remains intact.
  */
 function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
+  const pending = usePendingActionCount()
   const t = useTranslate()
   const { location } = useRouterState()
   const pathname = location.pathname
@@ -1071,6 +1073,8 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
       )
     }
     const isActive = pathname.startsWith(item.to)
+    const pendingLabel =
+      item.id === "attention" && pending > 0 ? `${t(item.label)} (${pending})` : null
     return (
       <Link
         key={item.id}
@@ -1080,13 +1084,14 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
         data-science-tab={item.id}
         data-ready={true}
         data-active={isActive}
-        title={collapsed ? t(item.label) : undefined}
+        title={collapsed ? (pendingLabel ?? t(item.label)) : undefined}
+        aria-label={pendingLabel ?? undefined}
         data-feature-label={t(item.label)}
         data-feature-help={t(item.description)}
         onContextMenu={openEntryMenu(item)}
         className={cn(
           navRowClass,
-          collapsed && "justify-center",
+          collapsed && "relative justify-center",
           navStateClass(isActive),
           reorder?.dropClass,
         )}
@@ -1098,6 +1103,17 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
             <LatexText text={t(item.label)} />
           </span>
         )}
+        {pendingLabel ? (
+          <span
+            data-testid="attention-pending"
+            aria-hidden
+            title={pendingLabel}
+            className={cn(
+              "size-2 shrink-0 rounded-full bg-red-500",
+              collapsed && "absolute end-1 top-1",
+            )}
+          />
+        ) : null}
       </Link>
     )
   }

@@ -31,7 +31,9 @@ const ELECTRON_PATH = createRequire(join(DESKTOP_DIR, "package.json"))("electron
 const execFileAsync = promisify(execFile)
 
 const SKILL_NAME = "photon-pipeline"
-const SKILL_DESCRIPTION = "Reduce raw photon-counter frames."
+const SKILL_DESCRIPTION = `${"Reduce raw photon-counter frames. ".repeat(18)}Finish with a plot.`
+const SKILL_BODY = "Compare the resulting plot with the reference scan."
+const GLOBAL_SKILL_BODY = "Record the calibration date."
 const GLOBAL_SKILL_NAME = "global-lab-notes"
 const GLOBAL_SKILL_DESCRIPTION = "Keep reusable experimental notes."
 
@@ -52,7 +54,7 @@ async function initRepo(dir: string): Promise<void> {
   await mkdir(skillDir, { recursive: true })
   await writeFile(
     join(skillDir, "SKILL.md"),
-    `---\nname: ${SKILL_NAME}\ndescription: ${SKILL_DESCRIPTION}\n---\n\n# ${SKILL_NAME}\n`,
+    `---\nname: ${SKILL_NAME}\ndescription: ${SKILL_DESCRIPTION}\n---\n\n# ${SKILL_NAME}\n\n${SKILL_BODY}\n`,
   )
 
   await run(["add", "."])
@@ -64,7 +66,7 @@ async function initGlobalSkill(homeDir: string): Promise<void> {
   await mkdir(skillDir, { recursive: true })
   await writeFile(
     join(skillDir, "SKILL.md"),
-    `---\nname: ${GLOBAL_SKILL_NAME}\ndescription: ${GLOBAL_SKILL_DESCRIPTION}\n---\n\n# ${GLOBAL_SKILL_NAME}\n`,
+    `---\nname: ${GLOBAL_SKILL_NAME}\ndescription: ${GLOBAL_SKILL_DESCRIPTION}\n---\n\n# ${GLOBAL_SKILL_NAME}\n\n${GLOBAL_SKILL_BODY}\n`,
   )
 }
 
@@ -127,6 +129,22 @@ test("skills catalog and optional sidebar show local and global SKILL.md files",
   await expect(visibleCards.nth(0)).toHaveAttribute("data-scope", "project")
   await expect(visibleCards.nth(1)).toHaveAttribute("data-scope", "global")
 
+  const description = card.getByText(SKILL_DESCRIPTION)
+  expect(await description.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true)
+  await card.click()
+  const panel = window.getByTestId("skill-definition")
+  await expect(panel).toHaveCount(1)
+  await expect(panel).toContainText(SKILL_DESCRIPTION)
+  await expect(panel).toContainText(SKILL_BODY)
+  expect((await card.boundingBox())?.height).toBe((await globalCard.boundingBox())?.height)
+  expect((await panel.boundingBox())?.x).toBeGreaterThan((await card.boundingBox())?.x ?? 0)
+  await globalCard.press("Enter")
+  await expect(panel).toHaveCount(1)
+  await expect(panel).toContainText(GLOBAL_SKILL_BODY)
+  await expect(panel).not.toContainText(SKILL_BODY)
+  await panel.getByRole("button", { name: "Close" }).click()
+  await expect(panel).toBeHidden()
+
   // Scope choices are independent and shared by the workspace and sidebar.
   await window.getByTestId("skills-show-global").click()
   await expect(globalCard).toBeHidden()
@@ -141,10 +159,12 @@ test("skills catalog and optional sidebar show local and global SKILL.md files",
   await window.keyboard.press("Escape")
 
   // The same catalog is available as an optional project-context panel.
+  await window.getByTestId("nav-settings").click()
+  await window.getByTestId("settings-nav-project-view").click()
+  await window.getByTestId("settings-show-skills").click()
+  await window.getByTestId("settings-back").click()
   await window.getByTestId("project-item").click()
   await expect(window.getByTestId("right-sidebar")).toBeVisible({ timeout: 30_000 })
-  await window.getByTestId("right-sidebar-pin").click()
-  await window.getByTestId("right-sidebar-toggle-skills").click()
   await window.getByTestId("panel-tab-skills").click()
   await expect(window.getByTestId("panel-skills")).toBeVisible({ timeout: 30_000 })
   await expect(
@@ -153,4 +173,8 @@ test("skills catalog and optional sidebar show local and global SKILL.md files",
   await expect(
     window.locator(`[data-testid="skill-card"][data-skill="${GLOBAL_SKILL_NAME}"]`),
   ).toBeVisible()
+  await card.click()
+  await expect(panel).toContainText(SKILL_BODY)
+  await panel.getByRole("button", { name: "Close" }).click()
+  await expect(card).toBeVisible()
 })

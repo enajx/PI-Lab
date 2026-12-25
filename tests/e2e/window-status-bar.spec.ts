@@ -243,7 +243,7 @@ test("the project stage dots are centered between the title and the first projec
   await openProject(page)
   const dots = page.getByTestId("project-view-stage")
   const title = page.getByTestId("project-view-title")
-  const firstButton = page.getByTestId("project-view-auto-research")
+  const firstButton = page.getByTestId("project-view-actions")
   await expect(dots).toBeVisible()
   const [titleBox, dotsBox, buttonBox] = await Promise.all([
     title.boundingBox(),

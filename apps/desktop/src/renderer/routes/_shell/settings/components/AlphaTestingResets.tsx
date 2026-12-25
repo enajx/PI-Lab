@@ -7,6 +7,7 @@ import {
   SHUTDOWN_DRAIN_MS,
 } from "../../../../Editor/hooks/useEditorBuffers/fileOperations"
 import { setInterfaceLanguage, useTranslate } from "../../../../i18n/language"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import {
   alphaProjectsHaveUnsavedWork,
   clearAlphaLocalPreferences,
@@ -139,11 +140,7 @@ export function AlphaTestingResets() {
           {t("Reset settings")}
         </Button>
       </div>
-      {error ? (
-        <p role="alert" className="mt-2 text-destructive text-xs">
-          {error}
-        </p>
-      ) : null}
+      {error ? <WindowNotice role="alert" message={error} testId="alpha-reset-error" /> : null}
     </div>
   )
 }

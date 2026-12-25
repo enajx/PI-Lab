@@ -7,6 +7,7 @@ import { CodeMirrorBuffer } from "../Editor/components/CodeMirrorBuffer"
 import { MarkdownModeToggle } from "../Editor/components/MarkdownModeToggle"
 import { translateKnownError } from "../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useNotesPanel, useNotesVault, useNotesView } from "../preferences/preferences"
 import { useTRPC, useTRPCClient } from "../trpc/react"
 import { NotesList } from "./NotesList"
@@ -216,41 +217,36 @@ export function NotesView({
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {folderError ? (
-            <p
+            <WindowNotice
               role="alert"
-              data-testid="notes-folder-error"
-              className="shrink-0 cursor-text select-text border-border border-b px-4 py-2 text-destructive text-xs"
-            >
-              {t("The default notes folder cannot be opened:")} {folderError}
-            </p>
+              testId="notes-folder-error"
+              message={`${t("The default notes folder cannot be opened:")} ${folderError}`}
+            />
           ) : null}
           {error ? (
-            <p
+            <WindowNotice
               role="alert"
-              data-testid="notes-error"
-              className="shrink-0 cursor-text select-text border-border border-b px-4 py-2 text-destructive text-xs"
-            >
-              {translateKnownError(language, error)}
-            </p>
+              testId="notes-error"
+              message={translateKnownError(language, error)}
+            />
           ) : null}
           {conflict ? (
-            <div
+            <WindowNotice
               role="alert"
-              data-testid="notes-conflict"
-              className="flex shrink-0 items-center gap-2 border-border border-b px-4 py-2 text-xs"
-            >
-              <span className="text-destructive">
-                {t("This note changed on disk since it was opened. Your edit was not saved.")}
-              </span>
-              <Button
-                data-testid="notes-overwrite"
-                variant="outline"
-                size="sm"
-                onClick={() => void saveInPlace(conflict)}
-              >
-                {t("Overwrite")}
-              </Button>
-            </div>
+              testId="notes-conflict"
+              persistent
+              message={t("This note changed on disk since it was opened. Your edit was not saved.")}
+              action={
+                <Button
+                  data-testid="notes-overwrite"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void saveInPlace(conflict)}
+                >
+                  {t("Overwrite")}
+                </Button>
+              }
+            />
           ) : null}
           {view === "list" ? (
             <NotesList

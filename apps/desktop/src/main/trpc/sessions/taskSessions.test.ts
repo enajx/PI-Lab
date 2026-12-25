@@ -1,6 +1,8 @@
 // Agent sessions started for a TODO item: createCaller over a temp SQLite DB
 // with real migrations, a real temp git repo and an in-process pty-daemon with
 // a fake long-lived agent. No real agent CLI starts.
+import { writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import { agentSessions } from "@pi-lab/local-db"
 import { eq } from "drizzle-orm"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
@@ -44,6 +46,41 @@ describe("sessions started for a TODO item", () => {
         live: true,
       }),
     ])
+  })
+
+  test("a renamed task file keeps its linked agent in this project only", async () => {
+    const { id: workspaceId } = await h.caller.workspaces.ensureMain({ projectId })
+    await writeFile(join(h.repoDir, "Tasks.md"), "- [ ] Example #id/abc123\n")
+    await h.caller.projects.setDocumentPath({ id: projectId, kind: "tasks", relPath: "Tasks.md" })
+    const other = await h.caller.projects.open({ path: await makeRepo(h.dataDir) })
+    const launch = {
+      agentId: LONG_FAKE_AGENT.id,
+      origin: "project",
+      task: { relPath: "Tasks.md", id: "abc123" },
+    } as const
+    // Worktree sessions also track their task in the project's main checkout.
+    const linked = await h.caller.sessions.start({
+      ...launch,
+      projectId,
+      workspaceMode: "worktree",
+    })
+    const separate = await h.caller.sessions.start({
+      ...launch,
+      projectId: other.id,
+      workspaceMode: "main",
+    })
+
+    await h.caller.files.rename({ workspaceId, relPath: "Tasks.md", newRelPath: "Work.md" })
+    expect(await h.caller.sessions.taskSessions()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sessionId: linked.sessionId,
+          taskRelPath: "Work.md",
+          live: true,
+        }),
+        expect.objectContaining({ sessionId: separate.sessionId, taskRelPath: "Tasks.md" }),
+      ]),
+    )
   })
 
   test("a session started without a task is not listed", async () => {

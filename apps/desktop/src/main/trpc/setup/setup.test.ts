@@ -105,6 +105,19 @@ describe("setup router", () => {
     expect(await harness.caller.setup.zotero()).toBe("running")
   })
 
+  test("reports shell credentials as presence only for each agent", async () => {
+    const local = await createHarness(SAFE_SETUP_AGENTS, {
+      getAgentLaunchEnvironment: async () => ({ ANTHROPIC_API_KEY: "fixture-shell-key" }),
+    })
+    const { harnesses } = await local.caller.setup.harnesses()
+    await local.dispose()
+    expect(harnesses).toMatchObject([
+      { id: "claude-code", shellConfigured: true },
+      { id: "codex", shellConfigured: false },
+    ])
+    expect(JSON.stringify(harnesses)).not.toContain("fixture-shell-key")
+  })
+
   test("counts saved preferences but ignores the automatic Claude default", async () => {
     await harness.caller.settings.initializeDefaultAgent({ agentId: "claude-code" })
     await harness.caller.settings.updateAgents({

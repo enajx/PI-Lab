@@ -2,6 +2,7 @@ import { getDocument, type PDFDocumentProxy, PDFWorker } from "pdfjs-dist/legacy
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url"
 import { EventBus, PDFLinkService, PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs"
 import { useEffect, useRef, useState } from "react"
+import { WindowNotice } from "../../../notifications/WindowNotice"
 import "pdfjs-dist/web/pdf_viewer.css"
 import "./pdfViewer.css"
 import { anchorScroll, pdfStatusText, wheelZoom } from "./pdfZoom"
@@ -414,14 +415,7 @@ export function PdfViewer({
 
   return (
     <div data-testid="pdf-viewer" className="flex min-h-0 flex-1 flex-col bg-background">
-      {error ? (
-        <p
-          role="alert"
-          className="shrink-0 select-text border-border border-b px-3 py-2 text-destructive text-xs"
-        >
-          {error}
-        </p>
-      ) : null}
+      {error ? <WindowNotice role="alert" testId="pdf-viewer-error" message={error} /> : null}
       <div ref={host} className="relative min-h-0 flex-1 overflow-hidden bg-muted/40" />
     </div>
   )

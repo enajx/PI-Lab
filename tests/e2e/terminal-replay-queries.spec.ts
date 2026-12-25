@@ -129,8 +129,7 @@ test("reattaching a terminal tab does not answer its old terminal queries again"
   await page.getByTestId("settings-back").click()
 
   await page.getByTestId("project-item").click()
-  await page.getByTestId("central-add-menu").click()
-  await page.getByTestId("central-add-terminal").click()
+  await page.getByTestId("central-new-terminal").click()
   const terminal = visibleTerminal(page)
   await expect(terminal).toBeVisible({ timeout: 30_000 })
   const log = join(dataDir, "probe-input.log")
@@ -144,8 +143,7 @@ test("reattaching a terminal tab does not answer its old terminal queries again"
   expectAllAnswers(startup)
 
   // 1. Another tab in front, then this one again (the stream ends and resumes).
-  await page.getByTestId("central-add-menu").click()
-  await page.getByTestId("central-add-terminal").click()
+  await page.getByTestId("central-new-terminal").click()
   await expect(page.getByTestId("central-tab")).toHaveCount(2)
   await page.getByTestId("central-tab").first().click()
   await expect(visibleTerminal(page)).toContainText("QUERY-START")

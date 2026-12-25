@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import type { WorkflowOutputEvent } from "../../../main/trpc/workflows"
 import { useInterfaceLanguage, useTranslate } from "../../i18n/language"
+import { WindowNotice } from "../../notifications/WindowNotice"
 import { Markdown } from "../../routes/_shell/projects/components/RightSidebar/components/Markdown"
 import { useTRPCClient } from "../../trpc/react"
 import { formatRelativeTime } from "./relativeTime"
@@ -40,6 +41,7 @@ export function WorkflowResultDialog({
   running,
   result,
   errorMessage,
+  requestError,
   lastCheckedAt,
   guidance,
   onRecheck,
@@ -54,6 +56,8 @@ export function WorkflowResultDialog({
   running: boolean
   result: string
   errorMessage: string | null
+  /** A live request failure, separate from the previous run saved in the report. */
+  requestError?: string
   lastCheckedAt: number
   guidance: string
   /** Force a fresh run in place; resolves once the new run has started. */
@@ -134,7 +138,7 @@ export function WorkflowResultDialog({
     if (node) node.scrollTop = node.scrollHeight
   }, [log, command])
 
-  const isError = errorMessage !== null
+  const isError = !running && (Boolean(requestError) || errorMessage !== null)
   const showActivity = running || !isError || Boolean(command || log)
 
   return createPortal(
@@ -203,6 +207,9 @@ export function WorkflowResultDialog({
           {/* Report — working state while running, else the markdown result / error. */}
           <section className="flex flex-col gap-2">
             <h3 className="font-medium text-foreground text-sm">{t(reportHeading)}</h3>
+            {requestError ? (
+              <WindowNotice role="alert" testId="workflow-result-error" message={requestError} />
+            ) : null}
             {running ? (
               <p
                 data-testid="workflow-result-working"
@@ -211,7 +218,7 @@ export function WorkflowResultDialog({
                 <span className="size-1.5 animate-pulse rounded-full bg-brand" aria-hidden />
                 {t("Working… the report appears here when the run finishes.")}
               </p>
-            ) : isError ? (
+            ) : requestError ? null : errorMessage !== null ? (
               <p
                 data-testid="workflow-result-error"
                 className="cursor-text select-text whitespace-pre-wrap text-foreground text-sm leading-relaxed"

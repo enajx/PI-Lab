@@ -87,7 +87,7 @@ test("open a project, launch an agent, and see its changes", async () => {
   await expect(window.getByTestId("central-launcher")).toBeVisible({ timeout: 30_000 })
 
   // The standalone add control sits immediately before the direct robot
-  // launcher and exposes the three peer pane types.
+  // launcher and opens only the agent chooser.
   await expect(
     window.locator('[data-testid="central-add-menu"], [data-testid="central-new-agent"]'),
   ).toHaveCount(2)
@@ -96,10 +96,30 @@ test("open a project, launch an agent, and see its changes", async () => {
       .locator('[data-testid="central-add-menu"], [data-testid="central-new-agent"]')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-testid"))),
   ).toEqual(["central-add-menu", "central-new-agent"])
+  // The same toolbar is used in narrow session panels.
+  const panel = window.getByTestId("central-panel")
+  await panel.evaluate((element) => {
+    element.style.maxWidth = "200px"
+  })
   await window.getByTestId("central-add-menu").click()
-  await expect(window.getByTestId("central-add-agent")).toHaveText("Agent CLI")
-  await expect(window.getByTestId("central-add-terminal")).toHaveText("Terminal")
-  await expect(window.getByTestId("central-add-document")).toHaveText("Document")
+  const inPanel = await panel.evaluate((element) => {
+    const bounds = element.getBoundingClientRect()
+    return [...element.querySelectorAll('[role="menu"],[data-testid="editor-settings"]')].every(
+      (control) => {
+        const rect = control.getBoundingClientRect()
+        return rect.left >= bounds.left && rect.right <= bounds.right
+      },
+    )
+  })
+  expect(inPanel).toBe(true)
+  await panel.evaluate((element) => {
+    element.style.maxWidth = ""
+  })
+  await expect(window.getByTestId("central-add-menu-options").getByRole("menuitem")).toHaveText([
+    "Start agent",
+  ])
+  await expect(window.getByTestId("central-new-terminal")).toBeVisible()
+  await expect(window.getByTestId("central-new-markdown")).toBeVisible()
   await window.getByTestId("central-add-menu").click()
 
   // Project panels explain their purpose in the app-wide hover-help panel.
@@ -125,7 +145,7 @@ test("open a project, launch an agent, and see its changes", async () => {
   await window.getByTestId("launcher-agent").click()
   const newSession = window.getByTestId("new-agent-dialog")
   await expect(newSession).toBeVisible()
-  await expect(newSession.getByTestId("start-interface")).toHaveCount(0)
+  await expect(newSession.getByTestId("start-chat")).toHaveCount(0)
   await expect(newSession.getByLabel("Test Echo")).toBeChecked()
   await newSession.getByRole("button", { name: "Start agent" }).click()
 
@@ -142,11 +162,10 @@ test("open a project, launch an agent, and see its changes", async () => {
   await expect(terminal).toBeVisible()
   await expect(terminal).toContainText(AGENT_MARKER, { timeout: 30_000 })
 
-  // The Code changes panel is hidden by default — reveal it via the View-options
-  // menu (gear → toggle "Code changes"), close the menu, then open its tab and
+  // Show Code diffs from the pin menu, open the tab and
   // write a file the polling panel will pick up as untracked.
   await window.getByTestId("right-sidebar-pin").click()
-  await window.getByTestId("right-sidebar-toggle-changes").click()
+  await window.getByTestId("pin-menu-tab-changes").click()
   await window.keyboard.press("Escape")
   await window.getByTestId("panel-tab-changes").click()
   await expect(window.getByTestId("panel-changes")).toBeVisible()

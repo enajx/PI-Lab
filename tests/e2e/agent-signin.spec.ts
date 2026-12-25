@@ -27,7 +27,7 @@ const standInScript = join(here, "fixtures", "agentLoginStandIn.sh")
  * button runs PI_LAB_TEST_INSTALL_COMMAND, which copies the codex stand-in in
  * place. No real CLI, login, installer or network.
  */
-test("Sign in and Install: wizard, title bar and Settings run the CLI's own commands in a terminal window", async () => {
+test("Sign in and Install: wizard and Settings run commands, title bar shows available agents", async () => {
   test.skip(process.platform === "win32", "Stand-in CLIs and daemon cleanup are POSIX")
   test.setTimeout(240_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pl-si-")))
@@ -75,8 +75,12 @@ test("Sign in and Install: wizard, title bar and Settings run the CLI's own comm
     await window.reload()
     await window.getByTestId("agent-status-control").click()
     const panel = window.getByTestId("agent-status-panel")
-    await expect(panel).toContainText("ChatGPT app detected", { timeout: 30_000 })
-    await panel.getByTestId("agent-status-install-codex").click()
+    await expect(panel).not.toContainText("Set up new agents")
+    await expect(panel).not.toContainText("Checking agents")
+    await expect(panel).not.toContainText(/ChatGPT|Codex|Claude Code|Sign in needed|Install/)
+    const settings = panel.getByRole("button", { name: "Agents & worktrees" })
+    await settings.click()
+    await window.getByTestId("settings-agent-install-run-codex").click()
     await expect(result(window)).toContainText("Codex is installed. Sign in next.", {
       timeout: 30_000,
     })
@@ -86,7 +90,8 @@ test("Sign in and Install: wizard, title bar and Settings run the CLI's own comm
     await rm(join(bin, "codex"))
     await window.reload()
     await window.getByTestId("agent-status-control").click()
-    await panel.getByText("Set up new agents").click()
+    await settings.click()
+    await window.getByTestId("settings-run-setup").click()
     await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
     await window.getByTestId("setup-sign-in-claude-code").click({ timeout: 30_000 })
     await pasteCode(window, "test-code")
@@ -99,6 +104,11 @@ test("Sign in and Install: wizard, title bar and Settings run the CLI's own comm
 
     // Setup wizard: Codex is missing, so it explains, installs, then signs in.
     const help = window.getByTestId("setup-install-codex")
+    await expect(help).toHaveCount(0)
+    await expect(window.getByTestId("setup-agy-hooks-row")).toHaveCount(0)
+    await expect(window.getByTestId("setup-import-claude-code")).toHaveText("Import threads")
+    await expect(window.getByTestId("setup-import-codex")).toHaveCount(0)
+    await window.getByTestId("setup-install-show-codex").click()
     await expect(help).toContainText("Codex is OpenAI's coding agent for the terminal.")
     await expect(help).toContainText("curl -fsSL https://chatgpt.com/codex/install.sh | sh")
     await window.getByTestId("setup-install-run-codex").click()
@@ -114,9 +124,13 @@ test("Sign in and Install: wizard, title bar and Settings run the CLI's own comm
     await window.getByTestId("first-run-setup-finish").click()
     await expect(window.getByTestId("first-run-setup")).toHaveCount(0)
 
-    // Title bar: Gemini (agy) needs a sign-in; a wrong code fails, Try again signs in.
+    // The title bar only lists agents that can run. Use the wrench for Gemini.
     await window.getByTestId("agent-status-control").click()
-    await window.getByTestId("agent-status-sign-in-gemini").click({ timeout: 30_000 })
+    await expect(panel).toContainText("Claude Code", { timeout: 30_000 })
+    await expect(panel).toContainText("Codex")
+    await expect(panel).not.toContainText(/Gemini|OpenCode|Sign in needed|Set up new agents/)
+    await settings.click()
+    await window.getByTestId("settings-agent-sign-in-gemini").click({ timeout: 30_000 })
     await pasteCode(window, "wrong-code")
     await expect(result(window)).toContainText("Gemini is still not signed in.", {
       timeout: 30_000,
@@ -125,14 +139,10 @@ test("Sign in and Install: wizard, title bar and Settings run the CLI's own comm
     await pasteCode(window, "test-code")
     await expect(result(window)).toContainText("Signed in to Gemini.", { timeout: 30_000 })
     await window.getByTestId("agent-run-done").click()
-    await expect(window.getByTestId("agent-status-sign-in-gemini")).toHaveCount(0, {
+    await expect(window.getByTestId("settings-agent-sign-in-gemini")).toHaveCount(0, {
       timeout: 30_000,
     })
-    await window.keyboard.press("Escape")
-
     // Settings: OpenCode's row offers Sign in.
-    await window.getByTestId("nav-settings").click()
-    await window.getByTestId("settings-nav-agents").click()
     await window.getByTestId("settings-agent-sign-in-opencode").click({ timeout: 30_000 })
     await pasteCode(window, "test-code")
     await expect(result(window)).toContainText("Signed in to OpenCode.", { timeout: 30_000 })

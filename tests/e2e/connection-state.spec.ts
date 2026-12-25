@@ -94,8 +94,7 @@ test("a killed connection leaves the footer quiet and the terminal recovers on i
   await expect(connection).toHaveCount(0)
 
   await page.getByTestId("project-item").click()
-  await page.getByTestId("central-add-menu").click()
-  await page.getByTestId("central-add-terminal").click()
+  await page.getByTestId("central-new-terminal").click()
   const terminal = page.locator('[data-testid="terminal"]:visible')
   await expect(terminal).toBeVisible({ timeout: 30_000 })
   const input = terminal.locator(".xterm-helper-textarea")

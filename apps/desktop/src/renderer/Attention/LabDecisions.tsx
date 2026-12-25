@@ -2,6 +2,7 @@ import { Button, Input } from "@pi-lab/ui"
 import { type ReactNode, useEffect, useState } from "react"
 import { StructuredPrompt, type StructuredPromptProps } from "../Chat/StructuredChat"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useTRPCClient } from "../trpc/react"
 import type { MachineItem } from "./attentionList"
 import { useAttentionItems } from "./useAttentionItems"
@@ -13,11 +14,7 @@ export function LabDecisions({ projectId, sessionId }: { projectId: string; sess
   const error = sources.find((source) => source.machineId === null)?.error
   return (
     <div className="max-h-[40%] shrink-0 overflow-auto">
-      {error && (
-        <p role="alert" className="p-2 text-destructive text-sm">
-          {error}
-        </p>
-      )}
+      {error && <WindowNotice role="alert" testId="lab-decisions-error" message={error} />}
       {items.map(
         (item) =>
           item.kind === "agent-waiting" &&
@@ -71,11 +68,7 @@ function StructuredDecision({ item, sessionId }: { item: MachineItem; sessionId:
   if (!prompts.length && !error) return null
   return (
     <Card item={item} sessionId={sessionId}>
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <WindowNotice role="alert" testId="structured-decision-error" message={error} />}
       {prompts.map((prompt) => (
         <StructuredPrompt
           key={prompt.id}
@@ -138,9 +131,7 @@ function TerminalDecision({ item, sessionId }: { item: MachineItem; sessionId: s
   return (
     <Card item={item} sessionId={sessionId}>
       {agent.error && (
-        <p role="alert" className="text-destructive">
-          {agent.error}
-        </p>
+        <WindowNotice role="alert" testId="terminal-decision-error" message={agent.error} />
       )}
       {id ? (
         <Answer key={id} agent={agent} done={() => setAnswered(id)} />
@@ -235,11 +226,7 @@ function Answer({
           </Button>
         </form>
       )}
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <WindowNotice role="alert" testId="decision-answer-error" message={error} />}
     </>
   )
 }

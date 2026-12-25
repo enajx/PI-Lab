@@ -10,11 +10,15 @@ import type { Event } from "./protocol"
 const cli = `#!/usr/bin/env node
 const send = data => console.log(JSON.stringify(data))
 const ask = (name,input) => send({type:'control_request',request_id:name,request:{subtype:'can_use_tool',tool_name:name,tool_use_id:name,input}})
-const finish = () => send({type:'result',subtype:'success',usage:{input_tokens:5,output_tokens:9},modelUsage:{},result:'Done'})
+const finish = () => send({type:'result',subtype:'success',usage:{input_tokens:5,output_tokens:9},modelUsage:{previous:{contextWindow:500},current:{contextWindow:100}},result:'Done'})
 const stream = event => send({type:'stream_event',event})
 require('readline').createInterface({input:process.stdin}).on('line',line=>{
  const msg=JSON.parse(line)
  if (msg.type==='control_request') {
+   if (msg.request.subtype==='get_usage' && msg.request.skip_behaviors) {
+     const rate_limits={five_hour:{utilization:0,resets_at:null},seven_day:{utilization:2,resets_at:'2031-01-01T00:00:00.000Z'}}
+     return send({type:'control_response',response:{subtype:'success',request_id:msg.request_id,response:{rate_limits}}})
+   }
    send({type:'control_response',response:{subtype:'success',request_id:msg.request_id,response:{models:[],account:{subscriptionType:'Claude Pro'}}}})
    if(msg.request.subtype==='interrupt') finish()
  } else if(msg.type==='user') {
@@ -28,7 +32,7 @@ require('readline').createInterface({input:process.stdin}).on('line',line=>{
    stream({type:'content_block_delta',index:0,delta:{type:'thinking_delta',thinking:'Think'}})
    stream({type:'content_block_delta',index:1,delta:{type:'text_delta',text:'Do'}})
    stream({type:'content_block_delta',index:1,delta:{type:'text_delta',text:'ne'}})
-   send({type:'assistant',message:{id:'m',content:[{type:'text',text:'Done'}]}})
+   send({type:'assistant',message:{id:'m',model:'current',usage:{input_tokens:11,output_tokens:5},content:[{type:'text',text:'Done'}]}})
    send({type:'assistant',message:{id:'m',content:[{type:'tool_use',id:'call',name:'Read',input:{}}]}})
    ask('Read',{})
  } else if(msg.type==='control_response') {
@@ -71,8 +75,15 @@ test("Claude SDK streams, answers and controls a turn through the user's executa
   await seen({ type: "tool-call", name: "Read" })
   await seen({ type: "tool-result", id: "call", failed: true })
   await seen({ type: "thinking", text: "Think" })
-  await seen({ type: "usage", input: 5, output: 9 })
+  await seen({ type: "usage", input: 5, output: 9, context: 16, limit: 100 })
   await seen({ type: "compact", id: "compact" })
+  await seen({
+    type: "limits",
+    limits: {
+      session: { used: 0 },
+      weekly: { used: 2, resetsAt: Date.UTC(2031, 0, 1) },
+    },
+  })
   const text = events.filter((e) => e.type === "assistant")
   expect(text[0]?.text).toBe("Do")
   expect(text.at(-1)?.text).toBe("Done")
@@ -109,6 +120,7 @@ test("Claude SDK rejects an API key source when Subscription was chosen", async 
 
 test.for([
   "default",
+  "auto",
   "bypassPermissions",
 ])("Claude SDK permissions respect the %s launch", async (permission, { onTestFinished }) => {
   const cwd = mkdtempSync(join(tmpdir(), "claude-permissions-"))

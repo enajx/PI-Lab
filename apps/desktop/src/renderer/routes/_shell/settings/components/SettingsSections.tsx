@@ -116,9 +116,11 @@ import {
 import { ExperimentsStructureSelect } from "../../science/components/ScienceAnalysis/components/ExperimentsStructure"
 import { PALETTES } from "../../science/components/ScienceAnalysis/components/MetricChart/palettes"
 import { LibrarySourceChooser } from "../../science/components/ScienceLibrary/components/LibrarySourceChooser"
+import { AgyHooks } from "./AgyHooks"
 import { AlphaTestingResets } from "./AlphaTestingResets"
 import { AppThemeGallery } from "./AppThemeGallery"
 import { ChatMode, ChatSettings } from "./ChatSettings"
+import { ResetApp } from "./ResetApp"
 import {
   FieldLabel,
   SelectField,
@@ -429,6 +431,7 @@ export function GeneralSection() {
       />
       <RunSetupAgainField />
       <AlphaTestingResets />
+      <ResetApp />
     </SettingsSection>
   )
 }
@@ -1236,12 +1239,13 @@ function AgentLaunchDefaultsField({
   onSave,
   onSaveKey,
 }: {
-  agent: { id: string; label: string }
+  agent: { id: string; label: string; available: boolean }
   configured: {
     model?: string
     effort?: string
     authMethod?: AgentAuthMethod
-    permissionMode?: AgentSettings["launchDefaults"][string]["permissionMode"]
+    permissionMode?: string
+    modelPermissions?: Record<string, string>
   } & ProviderFieldValues
   apiKeySaved: boolean
   savingKey: boolean
@@ -1326,6 +1330,7 @@ function AgentLaunchDefaultsField({
           onSave={onSave}
         />
       ) : null}
+      {agent.id === "gemini" && agent.available && <AgyHooks />}
       <ShellKeyWarning
         className="mx-4 my-2"
         testId={`settings-shell-key-warning-${agent.id}`}
@@ -1397,6 +1402,8 @@ function AgentLaunchDefaultsField({
       <ApprovalChoices
         agentId={agent.id}
         mode={configured.permissionMode}
+        modelPermissions={configured.modelPermissions}
+        onModelChange={(model, permission) => onSave({ modelPermissions: { [model]: permission } })}
         setup={false}
         pending={savingKey}
         onChange={(permissionMode) => onSave({ permissionMode })}
@@ -1898,7 +1905,7 @@ export function ProjectViewSection() {
       </fieldset>
       <ToggleField
         testId="settings-show-code-changes"
-        label='Show "Code changes" panel'
+        label='Show "Code diffs" panel'
         description="Reveal the git working-tree diff in the right sidebar (off by default)."
         checked={showCodeChanges}
         onChange={setShowCodeChanges}

@@ -99,10 +99,17 @@ test("OpenCode: install help, provider and model from the setup wizard, a sessio
     await window.locator('[data-command-id="open-first-run-setup"]').click()
     await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
     const install = window.getByTestId("setup-install-opencode")
+    await expect(window.getByTestId("setup-install-show-opencode")).toBeVisible({ timeout: 30_000 })
+    await expect(install).toHaveCount(0)
+    await window.getByTestId("setup-install-show-opencode").click()
     await expect(install).toContainText("npm install -g @opencode/cli", { timeout: 30_000 })
+    await window.keyboard.press("Escape")
+    await expect(install).toHaveCount(0)
     await pinned.client.settings.updateAgents.mutate({ executableOverrides: { opencode: standIn } })
     await window.getByRole("button", { name: "Recheck" }).click()
-    await expect(install).toHaveCount(0, { timeout: 30_000 })
+    await expect(window.getByTestId("setup-install-show-opencode")).toHaveCount(0, {
+      timeout: 30_000,
+    })
 
     // (b), (c) Provider: Custom with an address, a key saved in PI Lab, a model from its list.
     await window.getByTestId("setup-auth-opencode-api-key").click()

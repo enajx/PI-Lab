@@ -1,6 +1,7 @@
 import { cn, Input } from "@pi-lab/ui"
 import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { formatBinding, getBinding } from "../shortcuts/shortcuts"
 import type { MachineItem } from "./attentionList"
 import { snooze, TriageButtons } from "./TriageButtons"
@@ -42,6 +43,7 @@ function Choices({
   const [selected, setSelected] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const problem = error ?? agent.error
   const [draft, setDraft] = useState<string | null>(null)
   const { prompt, options, choose, loading } = agent
   const labels = loading
@@ -168,11 +170,7 @@ function Choices({
         </pre>
       )}
       {loading && <p>{t("Loading…")}</p>}
-      {(error || agent.error) && (
-        <p role="alert" className="text-destructive text-sm">
-          {error ?? agent.error}
-        </p>
-      )}
+      {problem && <WindowNotice role="alert" testId="decision-error" message={problem} />}
       <div ref={choices} className="flex flex-col gap-2">
         {labels.map((label, index) => {
           const option = prompt?.menu.options[index]

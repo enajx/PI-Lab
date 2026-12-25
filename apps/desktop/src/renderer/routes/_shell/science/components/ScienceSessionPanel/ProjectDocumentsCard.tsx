@@ -43,7 +43,7 @@ export function ProjectDocumentsCard({
   onOpenFile: (relPath: string) => void
   leadingTabs: RightSidebarLeadingTab[]
   tabVisibility: RightSidebarTabVisibility | null
-  /** Shown in place of the header's View options menu, or null for that menu. */
+  /** Optional controls beside the pin button. */
   settingsMenu: ReactNode | null
   /** Whether the view offers the Project Summary tab. */
   showSummary?: boolean

@@ -502,12 +502,12 @@ describe("CentralPanel — panel", () => {
     expect(screen.queryByRole("textbox", { name: "Custom" })).toBeNull()
     expect(screen.getByTestId("start-effort")).toBeTruthy()
     fireEvent.change(model, { target: { value: custom.value } })
-    fireEvent.change(screen.getByTestId("start-interface"), { target: { value: "chat" } })
+    fireEvent.click(screen.getByTestId("start-chat"))
     expect(screen.queryByRole("textbox", { name: "Custom" })).toBeNull()
     expect(screen.queryByTestId("start-effort")).toBeNull()
     for (const name of ["never", "danger-full-access", "approve-for-me"])
       expect(screen.queryByRole("option", { name })).toBeNull()
-    expect(screen.getByRole("option", { name: "read-only" })).toBeTruthy()
+    expect(screen.getByRole("option", { name: "Read Only" })).toBeTruthy()
   })
 
   test("robot preselects the remembered harness while plus Agent reopens the chooser", async () => {
@@ -530,7 +530,7 @@ describe("CentralPanel — panel", () => {
     )
     fireEvent.click(screen.getByTestId("central-new-agent"))
     await screen.findByTestId("start-branch")
-    expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("default")
+    expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("auto")
     fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "full" } })
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await screen.findByTestId("terminal")
@@ -543,9 +543,9 @@ describe("CentralPanel — panel", () => {
     fireEvent.click(screen.getByLabelText("Codex"))
     const branch = await screen.findByTestId("start-branch")
     fireEvent.change(branch, { target: { value: "main" } })
-    fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "default" } })
-    fireEvent.change(screen.getByLabelText("Sandbox"), { target: { value: "read-only" } })
-    fireEvent.change(screen.getByLabelText("Approval"), { target: { value: "never" } })
+    expect(screen.queryByLabelText("Sandbox")).toBeNull()
+    expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("approve-for-me")
+    fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "read-only" } })
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await waitFor(() => expect(launchedAgents).toHaveLength(2))
     expect(rememberedAgentId).toBe("claude-code")
@@ -553,7 +553,7 @@ describe("CentralPanel — panel", () => {
 
     fireEvent.click(screen.getByTestId("central-new-agent"))
     expect(((await screen.findByTestId("start-branch")) as HTMLSelectElement).value).toBe("main")
-    expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("default")
+    expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("auto")
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await waitFor(() => expect(launchedAgents).toEqual(["claude-code", "codex", "claude-code"]))
   })
@@ -566,8 +566,8 @@ describe("CentralPanel — panel", () => {
     fireEvent.click(screen.getByTestId("central-add-menu"))
     fireEvent.click(screen.getByTestId("central-add-agent"))
     const dialog = await screen.findByTestId("new-agent-dialog")
-    expect(within(dialog).queryByRole("button", { name: "Chat" })).toBeNull()
-    expect(within(dialog).queryByRole("button", { name: "Terminal" })).toBeNull()
+    expect(within(dialog).queryByRole("radio", { name: "Chat" })).toBeNull()
+    expect(within(dialog).queryByRole("radio", { name: "Terminal" })).toBeNull()
     expect(within(dialog).getByLabelText("Main")).toBeTruthy()
 
     fireEvent.click(within(dialog).getByLabelText("Worktree"))
@@ -577,14 +577,12 @@ describe("CentralPanel — panel", () => {
     await waitFor(() => expect(launchedWorkspaceModes).toEqual(["worktree"]))
   })
 
-  test("the plus menu creates Terminal and Document panes while preserving direct controls", async () => {
+  test("the toolbar creates Terminal and Document panes", async () => {
     renderPanel()
-    fireEvent.click(screen.getByTestId("central-add-menu"))
-    fireEvent.click(screen.getByTestId("central-add-terminal"))
+    fireEvent.click(screen.getByTestId("central-new-terminal"))
     expect((await screen.findByTestId("terminal")).getAttribute("data-input-kind")).toBe("terminal")
 
-    fireEvent.click(screen.getByTestId("central-add-menu"))
-    fireEvent.click(screen.getByTestId("central-add-document"))
+    fireEvent.click(screen.getByTestId("central-new-markdown"))
     fireEvent.change(screen.getByLabelText("File name"), { target: { value: "article.md" } })
     fireEvent.click(screen.getByRole("button", { name: "Create and open" }))
     expect((await screen.findByTestId("buffer-path")).textContent).toBe("article.md")
@@ -597,7 +595,7 @@ describe("CentralPanel — panel", () => {
     renderPanel()
     fireEvent.click(screen.getByTestId("central-add-menu"))
     expect(screen.getByTestId("central-add-menu-options")).toBeTruthy()
-    expect(screen.getByText("Agent CLI")).toBeTruthy()
+    expect(screen.getByRole("menuitem", { name: "Start agent" })).toBeTruthy()
     fireEvent.keyDown(document, { key: "Escape" })
     expect(screen.queryByTestId("central-add-menu-options")).toBeNull()
 
@@ -2415,7 +2413,6 @@ describe("past sessions", () => {
         ...overrides,
       }),
     )
-    fireEvent.click(screen.getByTestId("central-add-menu"))
     fireEvent.click(await screen.findByTestId("central-add-past-sessions"))
     const row = await screen.findByTestId("past-chat-row")
     expect(row.textContent).toContain("2 KB")
@@ -2436,7 +2433,6 @@ describe("past sessions", () => {
       undefined,
       { kind: "agent", sessionId: "live-1", label: chat.agentLabel, wsKind: "branch" },
     )
-    fireEvent.click(screen.getByTestId("central-add-menu"))
     fireEvent.click(await screen.findByTestId("central-add-past-sessions"))
     expect(await screen.findByText("No past sessions.")).toBeTruthy()
     running = false
@@ -2453,7 +2449,6 @@ describe("past sessions", () => {
       }),
     )
     const showList = async () => {
-      fireEvent.click(screen.getByTestId("central-add-menu"))
       fireEvent.click(await screen.findByTestId("central-add-past-sessions"))
     }
     await showList()
@@ -2556,7 +2551,6 @@ describe("chat search", () => {
         }),
       }),
     )
-    fireEvent.click(screen.getByTestId("central-add-menu"))
     fireEvent.click(await screen.findByTestId("central-add-past-sessions"))
     return screen.findByTestId("chat-search-input")
   }
@@ -2575,7 +2569,7 @@ describe("chat search", () => {
     expect(within(screen.getByTestId("chat-work")).getAllByText("echo testing")).toHaveLength(1)
     fireEvent.click(await within(screen.getByTestId("chat-work")).findByRole("button"))
     expect(screen.queryByText("echo testing")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Past sessions" }))
+    fireEvent.click(screen.getByText("Past sessions", { selector: "button span" }))
     fireEvent.click(await screen.findByTestId("chat-search-hit"))
     await waitFor(() =>
       expect(
