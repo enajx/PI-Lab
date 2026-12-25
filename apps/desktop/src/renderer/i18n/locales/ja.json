@@ -1987,5 +1987,14 @@
   "Send saved decisions for the selected project when starting its orchestrator. Turning this off keeps the notes on this device.": "選択したプロジェクトのオーケストレーターを起動するときに、保存した決定事項を送信します。この設定をオフにすると、メモはこのデバイスに残ります。",
   "Show project timeline": "プロジェクトのタイムラインを表示",
   "Find a collection by name": "名前でコレクションを検索",
-  "Edit collection keys": "コレクションキーを編集"
+  "Edit collection keys": "コレクションキーを編集",
+  "Choose project card buttons and what appears on project hover.": "プロジェクトカードのボタンと、プロジェクトにカーソルを合わせたときの表示内容を選びます。",
+  "Project hover summary": "ホバー時のプロジェクト概要",
+  "Project summary on hover": "ホバー時にプロジェクト概要を表示",
+  "Waiting agents on project hover": "プロジェクトにカーソルを合わせたときに待機中のエージェントを表示",
+  "Allow linking a task to an agent already running in its project.": "タスクを、そのプロジェクトですでに実行中のエージェントにリンクできるようにします。",
+  "Experiment tracker": "実験トラッカー",
+  "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "分析に実験トラッカーのボタンを表示します。ダッシュボードを開く前に、exptrack serve で exp-tracking をローカルで起動してください。",
+  "Show Open in new window in Tasks": "タスクに「新しいウィンドウで開く」を表示",
+  "Show the button that opens Tasks in its own window.": "タスクを別のウィンドウで開くボタンを表示します。"
 }
