@@ -341,7 +341,7 @@ export function saved(ctx: AppContext, chatId: string): SavedChat {
     ...summary(ctx, chat, projectId),
     ...links(ctx, chat, projectId),
     items: savedItems(db, chatId),
-    running: activeSessions(ctx).some(
+    running: activeSessions(ctx, undefined).some(
       (row) => row.agentId === chat.agentId && row.conversationId === chat.conversationId,
     ),
   }
@@ -349,7 +349,7 @@ export function saved(ctx: AppContext, chatId: string): SavedChat {
 
 /** Check every daemon, including ones running an older version, before destructive actions or resume. */
 export async function runningState(ctx: AppContext, chat: StoredChat) {
-  const sessions = activeSessions(ctx)
+  const sessions = activeSessions(ctx, undefined)
   const linked = store(ctx)
     .prepare<[string], { id: string }>("SELECT session_id AS id FROM chat_sessions WHERE chat_id=?")
     .all(chat.chatId)
