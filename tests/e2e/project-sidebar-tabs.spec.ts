@@ -195,3 +195,46 @@ test("Project Summary shows the summary, stats, and workspace environment in ord
   await expect(environment).toContainText("AGENTS.md, CLAUDE.md")
   await expect(environment).not.toContainText("GEMINI.md")
 })
+
+test("pins any file from sidebar search, Files or an editor tab and unpins through the pin menu", async () => {
+  const project = join(dataDir, "pin-files")
+  await initRepo(project)
+  await writeFile(join(project, "script.py"), "value = 42\n")
+  await writeFile(join(project, "notes.txt"), "plain **text**\n")
+  const window = await launch(project)
+  await openProject(window, "pin-files")
+
+  const pinButton = window.getByTestId("right-sidebar-pin")
+  const menu = window.getByTestId("pin-menu")
+  const search = menu.getByPlaceholder("Search for files to pin on the right side panel")
+  await pinButton.click()
+  await expect(search).toBeFocused()
+  await expect(menu.getByText("Type to search files")).toHaveCount(0)
+  await expect(menu.getByTestId("right-sidebar-toggle-skills")).toBeVisible()
+  await expect(window.getByTestId("right-sidebar-settings")).toHaveCount(0)
+  await search.fill("script.py")
+  await menu.getByTestId("pin-menu-result").click()
+  await window.getByTestId("panel-tab-pinned:script.py").click()
+  await expect(window.getByTestId("panel-pinned:script.py")).toContainText("value = 42")
+
+  await window.getByTestId("panel-tab-files").click()
+  const notes = window.getByTestId("file-tree-file").filter({ hasText: "notes.txt" })
+  await notes.click({ button: "right" })
+  await window.getByRole("menuitem", { name: "Pin to right side panel" }).click()
+  await window.getByTestId("panel-tab-pinned:notes.txt").click()
+  await expect(window.getByTestId("panel-pinned:notes.txt")).toContainText("plain **text**")
+
+  await pinButton.click()
+  await menu.getByRole("button", { name: "Unpin notes.txt" }).click()
+  await expect(window.getByTestId("panel-tab-pinned:notes.txt")).toHaveCount(0)
+  await expect(menu.getByRole("button", { name: "Unpin script.py" })).toBeVisible()
+  await window.keyboard.press("Escape")
+
+  await window.getByTestId("panel-tab-files").click()
+  await notes.dblclick()
+  await window.getByTestId("central-tab-select").filter({ hasText: "notes.txt" }).click({
+    button: "right",
+  })
+  await window.getByRole("menuitem", { name: "Pin to right side panel" }).click()
+  await expect(window.getByTestId("panel-tab-pinned:notes.txt")).toBeVisible()
+})

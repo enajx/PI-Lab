@@ -20,7 +20,7 @@ export function FilesPanel({
   workspaceId: string
   onOpenFile: (relPath: string) => void
   activeRelPath?: string | null
-  /** Pin a `.md` file as a right-sidebar panel (via the file row's right-click menu). */
+  /** Pin a file as a right-sidebar panel (via the file row's right-click menu). */
   onPinFile?: (relPath: string) => void
   onSetMainFile?: (relPath: string) => void
   onOpenInAnalysis?: (relPath: string) => void
