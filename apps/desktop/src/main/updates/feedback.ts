@@ -2,7 +2,13 @@ import { BrowserWindow } from "electron"
 import { UPDATE_CHANGED_CHANNEL, type UpdateSnapshot } from "../../shared/updates"
 import type { PublicUpdateController, UpdateStatus } from "./controller"
 
-let snapshot: UpdateSnapshot = { available: false, checking: false, message: null, revision: 0 }
+let snapshot: UpdateSnapshot = {
+  available: false,
+  checking: false,
+  message: null,
+  isError: false,
+  revision: 0,
+}
 let controller: PublicUpdateController | null = null
 let manual = false
 let noticeUntil = 0
@@ -13,9 +19,19 @@ export function updateSnapshot(): UpdateSnapshot {
 }
 
 /** Publish short update feedback to every app window. */
-export function publishUpdateMessage(message: string | null, checking: boolean): void {
+export function publishUpdateMessage(
+  message: string | null,
+  checking: boolean,
+  isError?: boolean,
+): void {
   noticeUntil = Date.now() + 3000
-  snapshot = { ...snapshot, message, checking, revision: snapshot.revision + 1 }
+  snapshot = {
+    ...snapshot,
+    message,
+    checking,
+    isError: isError === true,
+    revision: snapshot.revision + 1,
+  }
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send(UPDATE_CHANGED_CHANNEL, snapshot)
   }
@@ -52,7 +68,7 @@ export function publishUpdateStatus(status: UpdateStatus): void {
             : status.kind === "restart-required"
               ? "Restart PI Lab to use the selected update channel."
               : `Waiting for a compatible update: ${status.reason}`
-    publishUpdateMessage(message, status.kind === "checking")
+    publishUpdateMessage(message, status.kind === "checking", status.kind === "error")
     if (status.kind !== "checking") manual = false
   } else {
     snapshot = { ...snapshot, checking: status.kind === "checking" }

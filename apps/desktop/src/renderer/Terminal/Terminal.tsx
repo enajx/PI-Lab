@@ -1,10 +1,11 @@
 import { FitAddon } from "@xterm/addon-fit"
 import { type ITheme, Terminal as XTerm } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
-import { type CSSProperties, useEffect, useRef, useState } from "react"
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react"
 import { registerDictationTarget } from "../dictation/targets"
 import { useTranslate } from "../i18n/language"
 import { useMachineScope } from "../machines/machines"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { readComposeChoice, useLocalEcho, writeComposeChoice } from "../preferences/preferences"
 import { createPiLabTrpcClient, type PiLabTrpcClient } from "../trpc/client"
 import { connectionStatus } from "../trpc/connectionStatus"
@@ -33,9 +34,6 @@ const ECHO_ACK_DELAY_MS = 50
 
 /** Just over the server's hold on a typing client's size (TYPING_HOLDS_SIZE_MS, 3 s). */
 const RESIZE_RETRY_MS = 3_100
-
-/** Agent terminals show the compose line on their own over this round trip, unless the user chose. */
-const COMPOSE_DEFAULT_ROUND_TRIP_MS = 80
 
 /** How long the terminal shows confirmation after writing to the clipboard. */
 const COPY_NOTICE_MS = 1_500
@@ -115,13 +113,13 @@ interface TerminalProps {
 }
 
 /**
- * Notices about the pane, shown in a banner above xterm. They are never written
+ * Terminal errors appear as window notices. They are never written
  * into xterm: its screen must hold only the daemon's bytes, or resume and
  * snapshots would differ from the daemon's emulator.
  */
 type NoticeKind = "write" | "resize" | "drop" | "exit" | "connection" | "start" | "input"
 
-/** One banner line: fixed English wording (translated when shown) and an optional detail. */
+/** One notice: fixed English wording (translated when shown) and an optional detail. */
 interface Notice {
   text: string
   detail: string | null
@@ -159,15 +157,20 @@ export function Terminal({
     engineRef.current?.setMode(localEcho)
   }, [localEcho])
   const [notices, setNotices] = useState<Partial<Record<NoticeKind, Notice>>>({})
+  const [finished, setFinished] = useState(false)
+  const clearNotice = useCallback((kind: NoticeKind): void => {
+    setNotices((current) => {
+      if (current[kind] === undefined) return current
+      const next = { ...current }
+      delete next[kind]
+      return next
+    })
+  }, [])
   const [copiedCharacters, setCopiedCharacters] = useState<number | null>(null)
-  /** The pane's session, once spawned or attached. */
-  const [boundSession, setBoundSession] = useState<string | null>(null)
-  /** The user's compose-line choice for this session (remembered), or null before one. */
-  const [composeChoice, setComposeChoice] = useState<boolean | null>(null)
-  /** The round trip measured from the stream's acks is over the compose default threshold. */
-  const [slowLink, setSlowLink] = useState(false)
+  /** Only ordinary shells have a Compose line. Agent CLIs provide their own input. */
+  const [composeSession, setComposeSession] = useState<string | null>(null)
+  const [composeOn, setComposeOn] = useState(false)
   const sendMessageRef = useRef<((text: string) => Promise<void>) | null>(null)
-  const composeOn = composeChoice ?? (inputKind === "agent" && slowLink)
   const streamRef = useRef<TerminalStream | null>(null)
   const documentVisible = useDocumentVisible()
   const shown = visible && documentVisible
@@ -182,7 +185,7 @@ export function Terminal({
     }
   }, [shown])
 
-  // Effect deps are intentionally empty: a terminal pane binds to one session for
+  // Effect deps stay stable: a terminal pane binds to one session for
   // its lifetime. Options are captured in a ref so changing a prop never
   // re-spawns/re-attaches (and never tears down a live agent session) mid-flight.
   // A terminal of a remote machine's project uses that machine's client and sockets.
@@ -269,8 +272,6 @@ export function Terminal({
     let ptySize: { cols: number; rows: number } | null = null
     /** Sends typed keys at most once, also across a dropped connection (keyInput.ts). */
     let keySender: KeySender | null = null
-    /** Smoothed round trip of the stream's acks (ms), or null before the first. */
-    let ackRoundTrip: number | null = null
     let inputDisposable: { dispose: () => void } | null = null
     const viewDisposables: { dispose: () => void }[] = []
     let resizeObserver: ResizeObserver | null = null
@@ -279,15 +280,6 @@ export function Terminal({
     const showNotice = (kind: NoticeKind, text: string, detail: string | null): void => {
       if (cancelled) return
       setNotices((current) => ({ ...current, [kind]: { text, detail } }))
-    }
-    const clearNotice = (kind: NoticeKind): void => {
-      if (cancelled) return
-      setNotices((current) => {
-        if (current[kind] === undefined) return current
-        const next = { ...current }
-        delete next[kind]
-        return next
-      })
     }
     let selectionStarted = false
     let copyNoticeTimer: number | undefined
@@ -442,28 +434,25 @@ export function Terminal({
     /** Wire the streaming subscription + stdin forwarding for a session id. */
     const bind = (id: string) => {
       sessionId = id
-      setBoundSession(id)
-      setComposeChoice(readComposeChoice(id))
-      sendMessageRef.current = async (text) => {
-        await startOnce((messageId) =>
-          trpc.terminal.sendMessage.mutate({ sessionId: id, messageId, text, clientId: CLIENT_ID }),
-        )
+      if (inputKind === "terminal") {
+        setComposeSession(id)
+        setComposeOn(readComposeChoice(id) === true)
+        sendMessageRef.current = async (text) => {
+          await startOnce((messageId) =>
+            trpc.terminal.sendMessage.mutate({
+              sessionId: id,
+              messageId,
+              text,
+              clientId: CLIENT_ID,
+            }),
+          )
+        }
       }
 
       // Stream daemon output into xterm, resuming after dropped connections.
       stream = new TerminalStream({
         subscribe: (input, handlers) => trpc.terminal.output.subscribe(input, handlers),
-        ack: (input) => {
-          // The acks' round trips give the link's round trip (for the compose-line default).
-          const sentAt = performance.now()
-          return trpc.terminal.ack.mutate(input).then((reply) => {
-            const sample = performance.now() - sentAt
-            ackRoundTrip =
-              ackRoundTrip === null ? sample : ackRoundTrip + (sample - ackRoundTrip) / 8
-            if (!cancelled) setSlowLink(ackRoundTrip > COMPOSE_DEFAULT_ROUND_TRIP_MS)
-            return reply
-          })
-        },
+        ack: (input) => trpc.terminal.ack.mutate(input),
         sessionId: id,
         emulator: {
           write: (data, applied) => xterm.write(data, applied),
@@ -496,7 +485,8 @@ export function Terminal({
           redraw()
         },
         onExit: (exitCode) => {
-          showNotice("exit", "Session exited", `code ${exitCode ?? "?"}`)
+          if (exitCode === 0) setFinished(true)
+          else showNotice("exit", "Session exited", `code ${exitCode ?? "?"}`)
           optionsRef.current.onExit?.(exitCode)
         },
         onError: (message) => {
@@ -615,39 +605,38 @@ export function Terminal({
       xterm.dispose()
       xtermRef.current = null
     }
-  }, [])
+  }, [clearNotice])
 
   const shownNotices = Object.entries(notices) as [NoticeKind, Notice][]
   return (
     <div style={{ ...paneStyle, display: "flex", flexDirection: "column" }}>
-      {shownNotices.length > 0 ? (
+      {visible &&
+        shownNotices.map(([kind, notice]) => (
+          <WindowNotice
+            key={kind}
+            role="alert"
+            testId="terminal-notice"
+            message={
+              notice.detail === null ? t(notice.text) : `${t(notice.text)}: ${notice.detail}`
+            }
+            onDismiss={() => clearNotice(kind)}
+          />
+        ))}
+      {finished && (
         <div
-          role="alert"
-          data-testid="terminal-notice"
-          className="flex shrink-0 flex-col gap-1 border-b px-3 py-1.5 text-xs"
+          role="status"
+          className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs"
         >
-          {shownNotices.map(([kind, notice]) => (
-            <div key={kind} className="flex items-center gap-2">
-              <span className="flex-1">
-                {notice.detail === null ? t(notice.text) : `${t(notice.text)}: ${notice.detail}`}
-              </span>
-              <button
-                type="button"
-                className="text-muted-foreground hover:text-foreground"
-                onClick={() =>
-                  setNotices((current) => {
-                    const next = { ...current }
-                    delete next[kind]
-                    return next
-                  })
-                }
-              >
-                {t("Dismiss")}
-              </button>
-            </div>
-          ))}
+          <span className="flex-1">{`${t("Session exited")}: code 0`}</span>
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={() => setFinished(false)}
+          >
+            {t("Dismiss")}
+          </button>
         </div>
-      ) : null}
+      )}
       <div style={{ ...paneStyle, flex: 1, position: "relative" }}>
         <div
           ref={containerRef}
@@ -667,7 +656,7 @@ export function Terminal({
             )}
           </div>
         ) : null}
-        {boundSession !== null ? (
+        {composeSession !== null ? (
           <button
             type="button"
             data-testid="terminal-compose-toggle"
@@ -675,15 +664,15 @@ export function Terminal({
             title={t("Compose line: type a message and send it with Enter")}
             className="absolute right-2 bottom-2 rounded-md border border-border bg-background px-1.5 py-0.5 text-muted-foreground text-xs hover:text-foreground"
             onClick={() => {
-              writeComposeChoice(boundSession, !composeOn)
-              setComposeChoice(!composeOn)
+              writeComposeChoice(composeSession, !composeOn)
+              setComposeOn(!composeOn)
             }}
           >
             {t("Compose")}
           </button>
         ) : null}
       </div>
-      {composeOn && boundSession !== null ? (
+      {composeOn && composeSession !== null ? (
         <ComposeLine
           send={(text) => {
             const send = sendMessageRef.current

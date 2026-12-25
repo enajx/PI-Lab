@@ -6,6 +6,7 @@ import {
 } from "../../shared/threadArtifacts"
 import { useTranslate } from "../i18n/language"
 import { MachineScope } from "../machines/machines"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { ProjectActivityProvider, useAgentStatus } from "../routes/_shell/-ProjectActivity"
 import { PreviewBody } from "../routes/_shell/science/components/ScienceAnalysis/components/AnalysisPreview/AnalysisPreview"
 import { useTRPC } from "../trpc/react"
@@ -31,9 +32,12 @@ export function ArtifactWindow() {
   })
   if (!parsed.success)
     return (
-      <p role="alert" className="p-6">
-        {t("This artifact is unavailable.")}
-      </p>
+      <WindowNotice
+        role="alert"
+        testId="artifact-unavailable"
+        message={t("This artifact is unavailable.")}
+        persistent
+      />
     )
   return (
     <MachineScope machineId={parsed.data.machineId}>
@@ -80,7 +84,14 @@ function ArtifactLayout({ input }: { input: ArtifactWindowInput }) {
           }
         >
           {query.isPending ? <p>{t("Loading preview…")}</p> : null}
-          {query.error ? <p role="alert">{query.error.message}</p> : null}
+          {query.error ? (
+            <WindowNotice
+              role="alert"
+              testId="artifact-preview-error"
+              persistent={!query.data}
+              message={query.error.message}
+            />
+          ) : null}
           {pdf ? (
             <Suspense fallback={<p>{t("Loading PDF viewer…")}</p>}>
               <PdfViewer
@@ -142,11 +153,15 @@ function ArtifactThread({ input }: { input: ArtifactWindowInput }) {
   })
   const child =
     children.data?.find((item) => item.id === childId && item.sessionId === sessionId) ?? null
-  if (sessions.error || children.error) {
+  const error = sessions.error ?? children.error
+  if (error) {
     return (
-      <p role="alert" className="p-3">
-        {(sessions.error ?? children.error)?.message}
-      </p>
+      <WindowNotice
+        role="alert"
+        testId="artifact-thread-error"
+        persistent
+        message={error.message}
+      />
     )
   }
   if (!sessions.data || (childId && children.isPending)) {

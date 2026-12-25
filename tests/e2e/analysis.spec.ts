@@ -771,12 +771,14 @@ test("Report shows an error without the report skill, then starts the project's 
   await window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
   await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
   const report = window.getByTestId("analysis-report")
-  // An icon-only top bar button, named in its hover tip.
+  // The report action stays out of sight until the menu opens.
+  await expect(report).toBeHidden()
   await expect(report).toHaveText("")
   await expect(report).toHaveAttribute("data-feature-label", "Report")
   await expect(report).toBeEnabled({ timeout: 30_000 })
 
   // No experiment-report skill in the user skills folders yet: a clear error, no session.
+  await window.getByTestId("analysis-actions").click()
   await report.click()
   await expect(window.getByTestId("analysis-shortcut-error")).toContainText(
     'The report skill "experiment-report" was not found',
@@ -789,6 +791,7 @@ test("Report shows an error without the report skill, then starts the project's 
     join(skillDir, "SKILL.md"),
     "---\nname: experiment-report\ndescription: Build a report\n---\nBuild the report.\n",
   )
+  await window.getByTestId("analysis-actions").click()
   await report.click()
   const panel = window.getByTestId("science-sessions")
   await expect(panel).toHaveAttribute("data-collapsed", "false", { timeout: 30_000 })
@@ -917,6 +920,7 @@ test("Analysis owns Fetch experiments and keeps existing Marimo notebooks", asyn
   await expect(
     window.locator('[data-testid="analysis-file"][data-rel-path="results/reports/live.py"]'),
   ).toBeVisible()
+  await window.getByTestId("analysis-actions").click()
   await window.getByTestId("analysis-fetch-experiments").click()
   await expect(window.getByTestId("workflow-result-dialog")).toBeVisible()
   await expect(window.getByTestId("workflow-result-text")).toContainText("FETCH-FIXTURE-DONE", {

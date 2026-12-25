@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-query"
 import { type ReactNode, useRef, useState } from "react"
 import { CodeMirrorBuffer } from "../../../../../../../Editor/components/CodeMirrorBuffer"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import "../../../../../../../Editor/components/CodeMirrorBuffer/markdownPanel.css"
 import { MarkdownModeToggle } from "../../../../../../../Editor/components/MarkdownModeToggle"
 import { rejectedReadMessage } from "../../../../../../../Editor/utils/rejectedRead"
@@ -38,7 +39,7 @@ type OpenFile = Extract<TextSnapshot, { status: "text" }>
 interface Draft {
   base: OpenFile
   text: string
-  error: string | null
+  error: { message: string; dismissed: boolean } | null
 }
 
 /** Keep the view state specific to each file, even when the panel is reused. */
@@ -118,7 +119,14 @@ function DocPanelFile({
 
   function setError(error: string): void {
     queryClient.setQueryData<Draft | null>(draftKey, (current) =>
-      current ? { ...current, error } : current,
+      current ? { ...current, error: { message: error, dismissed: false } } : current,
+    )
+  }
+
+  /** Keep Reload available without repeating a dismissed warning when tabs change. */
+  function dismissError(): void {
+    queryClient.setQueryData<Draft | null>(draftKey, (current) =>
+      current?.error ? { ...current, error: { ...current.error, dismissed: true } } : current,
     )
   }
 
@@ -185,9 +193,14 @@ function DocPanelFile({
           </div>
           {draft?.error ? (
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-border border-b px-3 py-2 text-xs">
-              <p role="alert" className="select-text text-destructive">
-                {draft.error}
-              </p>
+              {!draft.error.dismissed && (
+                <WindowNotice
+                  role="alert"
+                  testId={`${testId}-save-error`}
+                  message={draft.error.message}
+                  onDismiss={dismissError}
+                />
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -223,12 +236,11 @@ function DocPanelFile({
               {t("Loading")} {relPath}…
             </p>
           ) : docQuery.isError ? (
-            <p
-              data-testid={`${testId}-error`}
-              className="cursor-text select-text text-destructive text-sm"
-            >
-              {translateKnownError(language, docQuery.error.message)}
-            </p>
+            <WindowNotice
+              role="alert"
+              testId={`${testId}-error`}
+              message={translateKnownError(language, docQuery.error.message)}
+            />
           ) : docQuery.data?.status === "oversized" || docQuery.data?.status === "binary" ? (
             <div data-testid={`${testId}-rejected`} className="text-sm">
               <p>{rejectedReadMessage({ ...docQuery.data, relPath })}</p>
@@ -242,7 +254,12 @@ function DocPanelFile({
                 </button>
               )}
               {reveal.error ? (
-                <p role="alert">{translateKnownError(language, reveal.error.message)}</p>
+                <WindowNotice
+                  role="alert"
+                  testId={`${testId}-reveal-error`}
+                  message={translateKnownError(language, reveal.error.message)}
+                  key={reveal.submittedAt}
+                />
               ) : null}
             </div>
           ) : plainText && file?.content.trim() ? (

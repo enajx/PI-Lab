@@ -5,6 +5,7 @@ import { createPortal } from "react-dom"
 import type { ContinueSavedResult, PastSession } from "../../shared/clientApi"
 import { usePopupDismiss } from "../components/usePopupDismiss"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { startOnce } from "../trpc/launch"
 import { useTRPC, useTRPCClient } from "../trpc/react"
 import { ChatLinks } from "./ChatLinks"
@@ -80,9 +81,14 @@ export function PastSessions({
           )}
         </div>
         {sessions.error ? (
-          <p role="alert" className="py-3 text-destructive">
-            {sessions.error.message}
-          </p>
+          visible && (
+            <WindowNotice
+              role="alert"
+              testId="past-sessions-error"
+              persistent
+              message={sessions.error.message}
+            />
+          )
         ) : sessions.isPending ? (
           <p className="py-3 text-muted-foreground">{t("Loading…")}</p>
         ) : sessions.data.length === 0 ? (
@@ -285,10 +291,13 @@ export function SavedChatView({
           </Button>
         </div>
       ) : null}
-      {error ? (
-        <p role="alert" className="px-4 py-2 text-destructive text-sm">
-          {error.message}
-        </p>
+      {visible && error ? (
+        <WindowNotice
+          role="alert"
+          testId="saved-chat-error"
+          persistent={!!query.error}
+          message={error.message}
+        />
       ) : null}
       {!query.error ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">

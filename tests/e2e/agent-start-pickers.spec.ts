@@ -135,8 +135,7 @@ exec cat
     const permission = window.getByTestId("start-permission")
     const branch = window.getByTestId("start-branch")
     const worktree = window.getByTestId("start-worktree")
-    await expect(permission).toHaveValue("default")
-    const initialPermission = await permission.inputValue()
+    await expect(permission).toHaveValue("auto")
     const remember = dialog.getByTestId("start-remember")
     await expect(remember).toHaveValue("project")
     await remember.selectOption("all")
@@ -250,7 +249,7 @@ exec cat
     await expect(effort).toHaveValue("high")
     await expect(worktree).toBeChecked()
     await expect(branch).toHaveValue("")
-    await expect(permission).toHaveValue(initialPermission)
+    await expect(permission).toHaveValue("plan")
     await expect(remember).toHaveValue("project")
   } finally {
     await app?.close()

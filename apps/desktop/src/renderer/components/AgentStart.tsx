@@ -1,5 +1,5 @@
-import { AGENT_EFFORT_LEVELS } from "@pi-lab/shared/agents/command"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { AGENT_EFFORT_LEVELS, AGENT_PERMISSIONS as MODES } from "@pi-lab/shared/agents/command"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useState } from "react"
 import { z } from "zod"
@@ -12,7 +12,8 @@ import { setPendingTaskSession } from "../routes/_shell/projects/-pendingTaskSes
 import { AddMachineForm } from "../routes/_shell/settings/components/MachinesSection"
 import { createPiLabTrpcClient, desktopIpc } from "../trpc/client"
 import { startOnce } from "../trpc/launch"
-import { useTRPCClient } from "../trpc/react"
+import { useTRPC, useTRPCClient } from "../trpc/react"
+import { PermissionOptions, preferredPermission } from "./ApprovalChoices"
 
 export type BuildPlace = "main" | "worktree"
 export const launchChoiceSchema = z.object({
@@ -25,7 +26,10 @@ export const launchChoiceSchema = z.object({
   branch: z.string().nullable(),
 })
 type Target = { machineId: string | null; projectId: string }
-export type LaunchChoice = z.infer<typeof launchChoiceSchema> & { target?: Target }
+export type LaunchChoice = z.infer<typeof launchChoiceSchema> & {
+  target?: Target
+  rememberPermission?: boolean
+}
 
 /** Connect through the selected machine's PI Lab server, including when returning to this Mac. */
 export function targetClient(target: Pick<Target, "machineId">) {
@@ -361,13 +365,6 @@ function TargetPicker(props: StartProps & { target: Target; source: string; sour
 }
 
 const SELECT = "h-8 w-full min-w-0 rounded-md border border-border bg-background px-2 text-sm"
-const MODES: Record<string, string[]> = {
-  "claude-code": ["default", "acceptEdits", "auto", "manual", "dontAsk", "plan"],
-  gemini: ["default", "accept-edits", "auto", "plan", "sandbox"],
-  opencode: ["default", "auto"],
-  codex: ["default", "approve-for-me"],
-}
-
 /** Never carry elevated permissions into another session, including old implicit full access. */
 export function rememberedChoice(choice: Partial<LaunchChoice>): Partial<LaunchChoice> {
   const { permissionMode, sandbox, approvalPolicy, ...rest } = choice
@@ -440,7 +437,17 @@ function PickerFields({
       : sessionMode === "chat"
         ? data?.chatModes
         : data?.structuredModes
-  const modes = structured ?? MODES[agentId]
+  const modes = structured
+    ? MODES[agentId]?.filter(
+        (mode) =>
+          structured.includes(mode) ||
+          (mode === "full" && agentId !== "gemini") ||
+          (mode === "manual" && structured.includes("default")) ||
+          (agentId === "codex" && (mode === "workspace-write" || mode === "read-only")),
+      )
+    : MODES[agentId]
+  const cache = useQueryClient()
+  const trpc = useTRPC()
   // Remember the two launch paths separately so terminal bypass flags cannot carry over.
   const suffix = `.${agentId}${structured ? ".structured" : ""}`
   const key = `${prefix}${suffix}`
@@ -459,7 +466,9 @@ function PickerFields({
   const [changes, setDraft] = useState<Partial<LaunchChoice>>({})
   const [enterModelId, setEnterModelId] = useState(false)
   const draft = { ...savedDraft, ...changes }
-  const supportsFull = agentId !== "opencode" && !(structured && agentId === "gemini")
+  const selectedModel = draft.model === undefined ? (data?.model ?? null) : draft.model
+  const model = selectedModel ?? data?.model
+  const modelPermission = data?.modelPermissions?.[model ?? ""]
   // Servers with configurable terminal arguments may report an explicit --yolo.
   const terminalBypass =
     !structured &&
@@ -467,29 +476,33 @@ function PickerFields({
     data &&
     "terminalBypass" in data &&
     data.terminalBypass === true
+  const legacy =
+    savedDraft.model === selectedModel
+      ? (savedDraft.sandbox ?? savedDraft.permissionMode)
+      : undefined
   const saved =
-    draft.permissionMode ?? data?.permissionMode ?? (terminalBypass ? "full" : "default")
-  const mode = (saved === "full" ? supportsFull : modes?.includes(saved)) ? saved : "default"
-  const codex = agentId === "codex" && mode === "default"
+    changes.permissionMode ??
+    modelPermission ??
+    legacy ??
+    data?.permissionMode ??
+    (terminalBypass ? "full" : undefined)
+  const preferred = preferredPermission(agentId, saved)
+  const mode = modes?.includes(preferred) ? preferred : preferredPermission(agentId, "default")
   const levels = structured ? [] : (AGENT_EFFORT_LEVELS[agentId] ?? [])
+  // Older PI Lab servers accept these choices through their original fields.
+  const oldServer = data && !("modelPermissions" in data)
+  const oldSandbox =
+    oldServer && agentId === "codex" && (mode === "workspace-write" || mode === "read-only")
+  const oldManual = oldServer && structured && mode === "manual"
   const choice: LaunchChoice = {
     ...(sessionMode ? { sessionMode } : {}),
-    model: draft.model === undefined ? (data?.model ?? null) : draft.model,
+    model: selectedModel,
     effort: structured ? null : draft.effort === undefined ? (data?.effort ?? null) : draft.effort,
-    permissionMode: mode,
-    sandbox: codex
-      ? structured && draft.sandbox === "danger-full-access"
-        ? "read-only"
-        : (draft.sandbox ?? "workspace-write")
-      : null,
-    approvalPolicy: codex
-      ? structured
-        ? "on-request"
-        : (draft.approvalPolicy ?? "on-request")
-      : null,
+    permissionMode: oldSandbox || oldManual ? "default" : mode,
+    sandbox: oldSandbox ? mode : null,
+    approvalPolicy: oldSandbox ? "on-request" : null,
     branch: git ? (draft.branch ?? null) : null,
   }
-  const model = choice.model ?? data?.model
   const models = data?.models ?? []
   const hasModels = models.length > 0
   const modelId = `${id}-model`
@@ -498,18 +511,27 @@ function PickerFields({
   useLayoutEffect(() => {
     if (model !== undefined) onModelChange?.(model)
   }, [model, onModelChange])
-  const patch = (changes: Partial<LaunchChoice>) => setDraft((prev) => ({ ...prev, ...changes }))
+  const patch = (changes: Partial<LaunchChoice>) =>
+    setDraft((prev) => ({
+      ...prev,
+      ...changes,
+      ...("model" in changes && { permissionMode: undefined }),
+    }))
   const missing = !!choice.branch && !!data && !data.branches.includes(choice.branch)
   const start = () => {
-    void onStart(workspace, choice).then(
+    const changed = changes.permissionMode !== undefined && !oldServer
+    void onStart(workspace, changed ? { ...choice, rememberPermission: true } : choice).then(
       () => {
+        if (changed) void cache.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
         if (rememberAcrossProjects) {
           const { model, effort } = choice
           localStorage.setItem(defaultsKey, JSON.stringify({ model, effort }))
           if (!autonomous && git) localStorage.setItem(shared, workspace)
         }
-        const { branch, ...agentChoice } = choice
-        localStorage.setItem(key, JSON.stringify(rememberedChoice(agentChoice)))
+        const { branch, model, effort } = choice
+        // Keep pre-upgrade project choices local until the user changes them.
+        const local = legacy && !changed && !modelPermission ? savedDraft : {}
+        localStorage.setItem(key, JSON.stringify({ ...local, model, effort, branch: undefined }))
         if (branch) localStorage.setItem(`${prefix}.branch`, branch)
         else localStorage.removeItem(`${prefix}.branch`)
         if (!autonomous) localStorage.setItem(prefix, workspace)
@@ -602,18 +624,7 @@ function PickerFields({
                 value={mode}
                 onChange={(e) => patch({ permissionMode: e.target.value })}
               >
-                {supportsFull ? (
-                  <option value="full">{t("YOLO (skip permission checks)")}</option>
-                ) : null}
-                {modes.map((value) => (
-                  <option key={value} value={value}>
-                    {value === "default" && agentId === "codex"
-                      ? t("Choose approval and sandbox")
-                      : value === "approve-for-me" || value === "auto"
-                        ? t("Automatic approvals")
-                        : value}
-                  </option>
-                ))}
+                <PermissionOptions agentId={agentId} modes={modes} />
               </select>
             </label>
           </>
@@ -643,36 +654,11 @@ function PickerFields({
             })}
           </fieldset>
         ) : null}
-        {codex ? (
-          <>
-            <label>
-              {t("Sandbox")}
-              <select
-                className={SELECT}
-                value={choice.sandbox ?? ""}
-                onChange={(e) => patch({ sandbox: e.target.value })}
-              >
-                {(structured
-                  ? ["read-only", "workspace-write"]
-                  : ["read-only", "workspace-write", "danger-full-access"]
-                ).map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t("Approval")}
-              <select
-                className={SELECT}
-                value={choice.approvalPolicy ?? ""}
-                onChange={(e) => patch({ approvalPolicy: e.target.value })}
-              >
-                <option>on-request</option>
-                {!structured && <option>never</option>}
-              </select>
-            </label>
-          </>
-        ) : null}
+        {!oldServer && changes.permissionMode !== undefined && (
+          <p className="col-span-2 text-muted-foreground">
+            {t("Starting saves this permission for this model across projects.")}
+          </p>
+        )}
         {git && data ? (
           <label className="col-span-2">
             {t(workspace === "main" ? "Branch to check out" : "Start worktree from")}

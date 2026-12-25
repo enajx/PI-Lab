@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useRef, useState } from "react"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 
 interface ComposeLineProps {
   /** Send one message; resolves once the server replied (it resends a lost reply itself). */
@@ -84,9 +85,11 @@ export function ComposeLine({ send, focusTerminal }: ComposeLineProps) {
         </div>
       ))}
       {failure !== null ? (
-        <div role="alert" className="text-destructive text-xs">
-          {`${t("Message not sent")}: ${failure}`}
-        </div>
+        <WindowNotice
+          role="alert"
+          testId="terminal-compose-error"
+          message={`${t("Message not sent")}: ${failure}`}
+        />
       ) : null}
       <textarea
         data-testid="terminal-compose-input"

@@ -124,13 +124,13 @@ test("removing the default machine makes this Mac the default, or another machin
   expect(readMachineFile(profileDir).defaultMachine).toBe(gpu.machineId)
 })
 
-test("multi-machine is off for a new device, can be turned on and off, and cannot be turned off while a machine is added", async () => {
+test("remote machine support starts on, saves explicit choices and stays on while a machine is added", async () => {
   const fresh = connections()
-  expect(fresh.deviceSettings().multiMachine).toBe(false)
+  expect(fresh.deviceSettings().multiMachine).toBe(true)
+  fresh.setMultiMachine(false)
+  expect(connections().deviceSettings().multiMachine).toBe(false)
   fresh.setMultiMachine(true)
   expect(connections().deviceSettings().multiMachine).toBe(true)
-  fresh.setMultiMachine(false)
-  expect(readMachineFile(profileDir).multiMachine).toBe(false)
 
   withMachines([lab])
   const added = connections()

@@ -9,7 +9,7 @@ import { _electron as electron, expect, test } from "./fixtures/playwright"
 const execFileAsync = promisify(execFile)
 
 /** Real project button, IPC, Git worktree and fixture agent process. */
-test("project Auto research leads the header and launches the existing worktree agent", async () => {
+test("project Auto research opens from More actions and launches the existing worktree agent", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-lab-auto-research-header-"))
   const gitRoot = join(dir, "repository")
   const repo = join(gitRoot, "project")
@@ -63,6 +63,7 @@ test("project Auto research leads the header and launches the existing worktree 
     await expect(page.getByTestId("settings-auto-research-skill-save")).toBeDisabled()
     await page.getByTestId("settings-back").click()
     await page.getByTestId("project-item").click()
+    await page.getByTestId("project-view-actions").click()
     const button = page.getByTestId("project-view-auto-research")
     await expect(button).toBeEnabled()
     expect(

@@ -15,6 +15,7 @@ import { ResearchDiaryPanel } from "../../../../../components/ResearchDiary/Rese
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import type { FileTreeEditorTabs } from "../../../../../Editor/components/FileTree"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   useRightSidebarTabOrder,
   useShowCodeChanges,
@@ -811,9 +812,12 @@ export function RightSidebar({
       </div>
       <div className="flex min-h-0 flex-1 flex-col">
         {setMain.error ? (
-          <p role="alert" className="px-4 py-2 text-destructive text-xs">
-            {setMain.error.message}
-          </p>
+          <WindowNotice
+            role="alert"
+            testId="set-main-file-error"
+            message={setMain.error.message}
+            key={setMain.submittedAt}
+          />
         ) : null}
         {leadingTabs.map((tab) => {
           const selected = tab.id === activeLeading?.id
