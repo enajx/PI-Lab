@@ -1,5 +1,6 @@
 import { rm, writeFile } from "node:fs/promises"
 import {
+  enableGeminiHooks,
   type Profile,
   previousInstall,
   saved,
@@ -144,12 +145,7 @@ test("The global palette starts Search chats without an open project", async ({ 
 
 test("Search chats returns the saved replies from both agy and OpenCode", async ({ profile }) => {
   const page = await profile.launch()
-  await page.keyboard.press("ControlOrMeta+p")
-  await page.getByTestId("command-palette-input").fill("Run first-launch setup")
-  await page.locator('[data-command-id="open-first-run-setup"]').click()
-  await page.getByTestId("setup-agy-hooks").click()
-  await expect(page.getByTestId("setup-agy-hooks-installed")).toBeVisible()
-  await page.getByTestId("first-run-setup-finish").click()
+  await enableGeminiHooks(page)
   await page.getByTestId("project-item").click()
   const { client, close } = connectServer(profile.dir)
   try {

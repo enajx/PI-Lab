@@ -208,3 +208,12 @@ export async function previousInstall(profile: Profile, enabled: boolean): Promi
   await writeFile(path, '{"type":"user","uuid":"before","message":{"content":"past turn"}}\n')
   return path
 }
+
+/** Enable Antigravity transcript capture in this profile's isolated Gemini home. */
+export async function enableGeminiHooks(page: Page): Promise<void> {
+  await page.getByTestId("nav-settings").click()
+  await page.getByTestId("settings-nav-agents").click()
+  await page.getByTestId("settings-agy-hooks").click()
+  await expect(page.getByTestId("settings-agy-hooks-installed")).toBeVisible()
+  await page.getByTestId("settings-back").click()
+}

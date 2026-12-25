@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { gunzipSync } from "node:zlib"
 import { Database, type Profile, saved, test, turn } from "./fixtures/chatProfile"
@@ -195,6 +195,8 @@ test("Settings previews by app before copying, excludes children and makes headl
   })
   await settings(page)
   await scan(page)
+  await expect(page.getByTestId("chat-import-scan")).toHaveText("Refresh preview")
+  await expect(page.getByTestId("chat-import-confirm")).toHaveText("Import threads")
   const rows = page.getByTestId("chat-import-source")
   await expect(rows).toHaveCount(3)
   for (const [app, file] of [
@@ -225,31 +227,61 @@ test("Settings previews by app before copying, excludes children and makes headl
   }
 })
 
-test("First run setup imports only the apps selected and never starts a later import by itself", async ({
+test("First run setup imports only the selected agent and never starts a later import by itself", async ({
   profile,
 }, info) => {
   const page = await profile.launch()
   const cwd = join(profile.dir, "sample")
   await claude(profile, cwd, "cli", "Read the rain gauge")
   await codex(profile, cwd, "codex-tui", "cli")
+  // The test-mode subscription check recognises the name of the stand-in.
+  const connection = connectServer(profile.dir)
+  try {
+    const claudeCli = join(profile.dir, "claude")
+    await copyFile(join(profile.dir, "stand-in"), claudeCli)
+    await connection.client.settings.updateAgents.mutate({
+      executableOverrides: {
+        "claude-code": claudeCli,
+        codex: join(profile.dir, "codex"),
+        gemini: join(profile.dir, "agy"),
+        opencode: join(profile.dir, "missing", "opencode"),
+      },
+    })
+  } finally {
+    connection.close()
+  }
   await page.keyboard.press("ControlOrMeta+p")
   await page.getByTestId("command-palette-input").fill("Run first-launch setup")
   await page.locator('[data-command-id="open-first-run-setup"]').click()
   await expect(page.getByTestId("first-run-setup-finish")).toBeVisible()
-  await scan(page)
+  await expect(page.getByRole("button", { name: "Find chats" })).toHaveCount(0)
+  const codexButton = page.getByTestId("setup-import-codex")
+  const geminiButton = page.getByTestId("setup-import-gemini")
+  await expect(page.getByTestId("setup-import-claude-code")).toHaveText("Import threads")
+  await expect(page.getByTestId("setup-install-show-opencode")).toHaveText("Install")
+  await expect(codexButton).toHaveText("Import threads")
+  await expect(geminiButton).toHaveText("Import threads")
+  await page.getByTestId("first-run-setup").screenshot({ path: info.outputPath("agent-cards.png") })
+  await page.getByTestId("setup-install-show-opencode").click()
   await page
-    .getByTestId("chat-import-source")
-    .filter({ hasText: "Codex" })
-    .getByRole("checkbox")
-    .uncheck()
+    .getByTestId("setup-install-opencode")
+    .screenshot({ path: info.outputPath("setup-install.png") })
+  await page.keyboard.press("Escape")
+  await geminiButton.click()
+  await expect(page.getByText("No chats found.")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await codexButton.click()
+  await expect(page.getByTestId("chat-import-source")).toContainText(["Codex"])
+  await expect(page.getByTestId("chat-import-source")).toHaveCount(1)
   expect(saved(profile)).toEqual([])
   await page.getByTestId("chat-import").screenshot({ path: info.outputPath("setup-import.png") })
   await copy(page, 1)
+  await page.keyboard.press("Escape")
   await page.getByTestId("first-run-setup-finish").click()
   await profile.stop()
   await claude(profile, cwd, "cli", "Outside after closing")
   await profile.launch()
-  expect(saved(profile)).toEqual(["Read the rain gauge"])
+  expect(saved(profile)).toEqual(["Measure the humidity"])
 })
 
 /** Open the global palette on the dashboard. */
@@ -590,7 +622,7 @@ test("Import reports a damaged record and keeps the readable messages", async ({
   await scan(page)
   await page.getByTestId("chat-import-confirm").click()
   await expect(page.getByTestId("chat-import-result")).toContainText("Imported 0")
-  await expect(page.getByTestId("chat-import")).toContainText(
+  await expect(page.getByTestId("chat-import-unreadable")).toContainText(
     "Any messages PI Lab could read were kept.",
   )
   expect(saved(profile)).toEqual(["Broken weather station"])

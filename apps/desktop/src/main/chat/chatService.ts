@@ -53,7 +53,7 @@ export const PARSERS: Record<string, () => TranscriptParser> = {
 
 /**
  * Agents whose hooks do not go in argv: agy's are installed once in its
- * user-level configuration (from the setup wizard); OpenCode's plugin is in
+ * user-level configuration from Settings. OpenCode's plugin is in
  * its inline config (`setup/opencodeLaunch.ts`). Their launches get only the
  * hook folder variable.
  */

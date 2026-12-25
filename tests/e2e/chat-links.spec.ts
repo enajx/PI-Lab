@@ -4,6 +4,7 @@ import { basename, dirname, join } from "node:path"
 import { openAnalysisExperiment } from "./fixtures/analysis"
 import {
   Database,
+  enableGeminiHooks,
   type Profile,
   previousInstall,
   saved,
@@ -256,12 +257,7 @@ for (const label of ["OpenCode", "Gemini"]) {
   test(`The ${label} stand-in has a current session reference for a run`, async ({ profile }) => {
     const page = await profile.launch()
     if (label === "Gemini") {
-      await page.keyboard.press("ControlOrMeta+p")
-      await page.getByTestId("command-palette-input").fill("Run first-launch setup")
-      await page.locator('[data-command-id="open-first-run-setup"]').click()
-      await page.getByTestId("setup-agy-hooks").click()
-      await expect(page.getByTestId("setup-agy-hooks-installed")).toBeVisible()
-      await page.getByTestId("first-run-setup-finish").click()
+      await enableGeminiHooks(page)
     }
     await page.getByTestId("project-item").click()
     const id = await startAgent(page, label)

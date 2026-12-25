@@ -55,22 +55,26 @@ describe("FirstRunSetup", () => {
   test("chat import waits for a request and skipping setup never copies the preview", async () => {
     const preview = vi.fn(() => ({
       token: "setup",
-      sources: [{ app: "Codex", count: 1, bytes: 1500, headlessCount: 0, headlessBytes: 0 }],
+      sources: [{ app: "Claude Code", count: 1, bytes: 1500, headlessCount: 0, headlessBytes: 0 }],
       unreadable: 0,
     }))
     const copy = vi.fn()
     const { onClose } = renderSetup({
-      "server.hello": () => ({ capabilities: ["chat-import"] }),
+      "server.hello": () => ({ capabilities: ["chat-import", "chat-import-agent"] }),
       "chat.previewImport": preview,
       "chat.importChats": copy,
       "setup.skip": () => undefined,
     })
-    const scan = await screen.findByTestId("chat-import-scan")
+    const scan = await screen.findByTestId("setup-import-claude-code")
+    expect(scan.textContent).toBe("Import threads")
+    expect(screen.queryByTestId("setup-import-codex")).toBeNull()
     expect(preview).not.toHaveBeenCalled()
     fireEvent.click(scan)
     expect((await screen.findByTestId("chat-import-source")).textContent).toContain("1.5 KB")
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Skip setup" }))
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(preview).toHaveBeenCalledWith("claude-code")
     expect(preview).toHaveBeenCalledOnce()
     expect(copy).not.toHaveBeenCalled()
   })
@@ -389,6 +393,9 @@ describe("OpenCode in the setup wizard", () => {
 
   test("shows how to install OpenCode when it is missing", async () => {
     renderSetup(withOpencode("missing"))
+    const install = await screen.findByTestId("setup-install-show-opencode")
+    expect(screen.queryByTestId("setup-install-opencode")).toBeNull()
+    fireEvent.click(install)
     const help = await screen.findByTestId("setup-install-opencode")
     expect(help.textContent).toContain("npm install -g @opencode/cli")
     expect(help.textContent).toContain("brew install anomalyco/tap/opencode-v2")
@@ -633,6 +640,9 @@ describe("Sign in and Install in the setup wizard", () => {
       }),
       "terminal.kill": () => ({ ok: true }),
     })
+    const install = await screen.findByTestId("setup-install-show-codex")
+    expect(screen.queryByTestId("setup-install-codex")).toBeNull()
+    fireEvent.click(install)
     const help = await screen.findByTestId("setup-install-codex")
     expect(help.textContent).toContain("Codex is OpenAI's coding agent for the terminal.")
     expect(help.textContent).toContain("curl -fsSL https://chatgpt.com/codex/install.sh | sh")
@@ -719,6 +729,7 @@ describe("Sign in and Install window: closing and checking again", () => {
       },
       "terminal.kill": () => ({ ok: true }),
     })
+    fireEvent.click(await screen.findByTestId("setup-install-show-codex"))
     fireEvent.click(await screen.findByTestId("setup-install-run-codex"))
     fireEvent.click(await screen.findByRole("button", { name: "end run run-1" }))
     fireEvent.click(await screen.findByTestId("agent-run-recheck"))
