@@ -14,12 +14,6 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   useNavigate: () => navigate,
 }))
 
-// Mocked: the Sign in window's terminal pane (the PTY is covered by the router
-// tests and the end-to-end test agent-signin.spec.ts).
-vi.mock("../../../../Terminal/Terminal", () => ({
-  Terminal: (props: { sessionId: string }) => <span>{`run ${props.sessionId}`}</span>,
-}))
-
 describe("AgentStatusControl", () => {
   test("shows agent authentication and current sessions when opened", async () => {
     const client = createFakeTrpcClient({
@@ -71,10 +65,10 @@ describe("AgentStatusControl", () => {
     expect(control.getAttribute("data-feature-help")).toBeTruthy()
     fireEvent.click(control)
     const panel = screen.getByRole("dialog", { name: "Agents status" })
-    await screen.findByText("Claude Code")
+    await screen.findByText("Signed in · ChatGPT")
     await screen.findByText("Photon Drift")
-    expect(panel.textContent).toContain("Claude Code")
-    expect(panel.textContent).toContain("Sign in needed")
+    expect(panel.textContent).not.toContain("Claude Code")
+    expect(panel.textContent).not.toContain("Sign in needed")
     expect(panel.textContent).toContain("Codex")
     expect(panel.textContent).toContain("Photon Drift")
     expect(panel.textContent).toContain("Working")
@@ -148,71 +142,52 @@ describe("AgentStatusControl", () => {
     expect(control.getAttribute("data-attention")).toBe("false")
   })
 
-  test("an agent that needs a sign-in has Sign in, which opens its login window", async () => {
-    const runs: unknown[] = []
+  test("shows configured alternatives to subscriptions and keeps setup under the wrench", async () => {
     const client = createFakeTrpcClient({
       "setup.environment": () => ({
         harnesses: [
-          { id: "claude-code", label: "Claude Code", executable: "claude", state: "authenticated" },
-          { id: "gemini", label: "Gemini", executable: "agy", state: "unauthenticated" },
+          { id: "claude-code", label: "Claude Code", state: "unauthenticated" },
+          { id: "codex", label: "Codex", state: "missing", desktopApp: "ChatGPT" },
+          {
+            id: "gemini",
+            label: "Gemini",
+            state: "unauthenticated",
+            configured: true,
+            shellConfigured: false,
+          },
+          { id: "opencode", label: "OpenCode", state: "unauthenticated" },
         ],
-        github: { executable: "gh", state: "missing", connectivity: "unchecked" },
-        zotero: "not-running",
-        apiConfigured: {},
+        apiConfigured: { "claude-code": true },
       }),
+      "settings.get": () => ({
+        agents: {
+          launchDefaults: {
+            "claude-code": { authMethod: "api-key" },
+            gemini: { authMethod: "shell-key" },
+            opencode: { authMethod: "api-key", provider: "ollama", model: "test" },
+          },
+        },
+      }),
+      "providers.keys": () => ({}),
       "sessions.onStatus": () => [],
-      "setup.startAgentRun": (input) => {
-        runs.push(input)
-        return { sessionId: "run-1", command: "/bin/agy login" }
-      },
     })
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
-      <AppProviders client={client} queryClient={queryClient}>
+      <AppProviders client={client} queryClient={new QueryClient()}>
         <ProjectActivityProvider>
           <AgentStatusControl />
         </ProjectActivityProvider>
       </AppProviders>,
     )
-    fireEvent.click(screen.getByRole("button", { name: "Agents status" }))
-    const signIn = await screen.findByTestId("agent-status-sign-in-gemini")
-    expect(screen.queryByTestId("agent-status-sign-in-claude-code")).toBeNull()
-    fireEvent.click(signIn)
-    await screen.findByTestId("agent-run-dialog")
-    expect(runs).toEqual([{ agentId: "gemini", kind: "sign-in" }])
+    fireEvent.click(screen.getByTestId("agent-status-control"))
+    await screen.findByText("OpenCode")
+    expect(screen.getByText("Claude Code")).toBeTruthy()
+    expect(screen.getByText("API key")).toBeTruthy()
+    expect(screen.getByText("Provider")).toBeTruthy()
+    expect(screen.queryByText("Codex")).toBeNull()
+    expect(screen.queryByText("Gemini")).toBeNull()
+    expect(screen.queryByText("Set up new agents")).toBeNull()
+    expect(screen.queryByText("Sign in")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Agents & worktrees" }))
+    expect(navigate).toHaveBeenCalledWith({ to: "/settings", search: { section: "agents" } })
   })
-})
-
-test("Agents shows only detected or configured agents and offers the missing CLI", async () => {
-  const runs: unknown[] = []
-  const client = createFakeTrpcClient({
-    "setup.environment": () => ({
-      harnesses: [
-        { id: "claude-code", label: "Claude Code", state: "missing" },
-        { id: "codex", label: "Codex", state: "missing", desktopApp: "ChatGPT" },
-        { id: "gemini", label: "Gemini", state: "missing", configured: true },
-        { id: "opencode", label: "OpenCode", state: "unauthenticated" },
-      ],
-    }),
-    "sessions.onStatus": () => [],
-    "setup.startAgentRun": (input) => {
-      runs.push(input)
-      return { sessionId: "run-1", command: "install" }
-    },
-  })
-  render(
-    <AppProviders client={client} queryClient={new QueryClient()}>
-      <ProjectActivityProvider>
-        <AgentStatusControl />
-      </ProjectActivityProvider>
-    </AppProviders>,
-  )
-  fireEvent.click(screen.getByTestId("agent-status-control"))
-  await screen.findByText("OpenCode")
-  expect(screen.queryByText("Claude Code")).toBeNull()
-  expect(screen.getByTestId("agent-status-install-gemini")).toBeTruthy()
-  expect(screen.getByText(/ChatGPT app detected/)).toBeTruthy()
-  fireEvent.click(screen.getByTestId("agent-status-install-codex"))
-  await screen.findByTestId("agent-run-dialog")
-  expect(runs).toEqual([{ agentId: "codex", kind: "install" }])
 })

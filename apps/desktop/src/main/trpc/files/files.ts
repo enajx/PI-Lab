@@ -18,6 +18,7 @@ import { eq } from "drizzle-orm"
 import { z } from "zod"
 import { fileWriteResultSchema } from "../../../shared/clientApi"
 import type { AppContext } from "../context"
+import { moveDocumentPaths } from "../projects/documentPaths"
 import { publicProcedure, router } from "../trpc"
 import { workspaceWorkingDir } from "../workspaces/workspaces"
 
@@ -288,7 +289,11 @@ export const filesRouter = router({
         })
       }
       await rename(source, destination)
-      return { relPath: toRelPosix(base, destination) }
+      const relPath = toRelPosix(base, destination)
+      if (workspace.kind === "branch") {
+        await moveDocumentPaths(ctx.db, workspace.projectId, toRelPosix(base, source), relPath)
+      }
+      return { relPath }
     }),
 
   /**

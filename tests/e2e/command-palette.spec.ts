@@ -135,8 +135,43 @@ test("Add project opens the shared chooser and enters the folder returned by the
   await expect(window.getByTestId("add-project-error")).toContainText(
     '"added-repo" is already in PI Lab.',
   )
-  await expect(window.getByTestId("add-project-menu")).toBeVisible()
+  const menu = window.getByTestId("add-project-menu")
+  await expect(menu).toBeVisible()
+  await expect(menu.getByTestId("add-project-error")).toHaveCount(0)
+  await window.getByTestId("add-project-error").getByRole("button", { name: "Dismiss" }).click()
+  await expect(menu).toBeVisible()
   await expect(cards).toHaveCount(count)
+})
+
+test("New file reports a duplicate outside the dialog and allows another attempt", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.keyboard.press("ControlOrMeta+p")
+  await window.getByTestId("command-palette-input").fill("new file")
+  await window.locator('[data-command-id="new-file"]').click()
+  const dialog = window.getByTestId("new-file-dialog")
+  await dialog.getByLabel("Project").selectOption({ index: 1 })
+  const name = dialog.getByLabel("File name")
+  await name.fill("RESEARCH.md")
+  const create = dialog.getByRole("button", { name: "Create and open" })
+  const notice = window.getByRole("alert").filter({ hasText: "already exists at RESEARCH.md" })
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await create.click()
+    await expect(notice).toBeVisible()
+    await expect(dialog).not.toContainText("already exists")
+    const upperRight = await notice.evaluate((element) => {
+      const { top, right } = element.getBoundingClientRect()
+      return top >= 0 && top < innerHeight / 4 && Math.abs(innerWidth - right) <= 32
+    })
+    expect(upperRight).toBe(true)
+    await notice.getByRole("button", { name: "Dismiss" }).click()
+    await expect(notice).toHaveCount(0)
+    await expect(name).toHaveValue("RESEARCH.md")
+  }
+  await name.fill("notes/other.md")
+  await create.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(window.getByTestId("central-tab").filter({ hasText: "other.md" })).toBeVisible()
 })
 
 test("New file chooses a project and path, then opens the created file in that project", async () => {

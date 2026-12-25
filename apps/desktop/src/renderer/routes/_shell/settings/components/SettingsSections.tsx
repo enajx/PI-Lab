@@ -119,6 +119,7 @@ import { LibrarySourceChooser } from "../../science/components/ScienceLibrary/co
 import { AlphaTestingResets } from "./AlphaTestingResets"
 import { AppThemeGallery } from "./AppThemeGallery"
 import { ChatMode, ChatSettings } from "./ChatSettings"
+import { ResetApp } from "./ResetApp"
 import {
   FieldLabel,
   SelectField,
@@ -429,6 +430,7 @@ export function GeneralSection() {
       />
       <RunSetupAgainField />
       <AlphaTestingResets />
+      <ResetApp />
     </SettingsSection>
   )
 }

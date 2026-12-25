@@ -1,23 +1,15 @@
-import { getAgent } from "@pi-lab/shared/agents/catalog"
-import { Button } from "@pi-lab/ui"
+import { providerChoiceReady, providerKeyId } from "@pi-lab/shared/providers/catalog"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { Bot, Wrench } from "lucide-react"
 import { useRef, useState } from "react"
-import { useAgentRun } from "../../../../components/AgentRun/AgentRun"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../i18n/language"
 import { navigateToProjectAgent } from "../../../../notifications/agentNavigation"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../trpc/react"
 import { useAgentStatus } from "../../-ProjectActivity"
 import { rememberCurrentSettingsReturnRoute } from "../../-settingsReturnRoute"
-
-const AUTH_LABELS = {
-  authenticated: "Signed in",
-  unauthenticated: "Sign in needed",
-  missing: "Not installed",
-  error: "Status check failed",
-} as const
 
 const SESSION_LABELS = {
   working: "Working",
@@ -37,7 +29,30 @@ export function AgentStatusControl() {
     trpc.setup.environment.queryOptions(undefined, { staleTime: 30_000, refetchInterval: 60_000 }),
   )
   const sessions = useAgentStatus()
-  const agentRun = useAgentRun()
+  const settings = useQuery(trpc.settings.get.queryOptions(undefined, { enabled: open }))
+  const keys = useQuery(trpc.providers.keys.queryOptions(undefined, { enabled: open }))
+  const available = environment.data?.harnesses.flatMap((agent) => {
+    if (agent.state === "missing" || agent.state === "error") return []
+    const choice = settings.data?.agents?.launchDefaults?.[agent.id]
+    const method = choice?.authMethod ?? "subscription"
+    let status: string
+    if (method === "subscription") {
+      if (agent.state !== "authenticated") return []
+      status = agent.method ? `${t("Signed in")} · ${agent.method}` : t("Signed in")
+    } else if (method === "shell-key") {
+      if (agent.id !== "opencode" && !agent.shellConfigured) return []
+      status = t("Shell settings")
+    } else if (method === "api-key" && agent.id !== "opencode") {
+      if (!environment.data?.apiConfigured[agent.id]) return []
+      status = t("API key")
+    } else {
+      if (!choice?.provider) return []
+      const id = providerKeyId(choice.provider, choice.providerUrl)
+      if (!providerChoiceReady(agent.id, choice, Boolean(id && keys.data?.[id]))) return []
+      status = t("Provider")
+    }
+    return [{ id: agent.id, label: agent.label, status }]
+  })
   const label = t("Agents status")
   const settingsLabel = t("Agents & worktrees")
   const attention = !open && sessions.unreadWaiting.size > 0
@@ -92,92 +107,32 @@ export function AgentStatusControl() {
           {environment.isPending ? (
             <p className="mt-2 text-muted-foreground text-xs">Checking agents…</p>
           ) : environment.isError ? (
-            <p role="alert" className="mt-2 text-destructive text-xs">
-              Could not check agents: {environment.error.message}
-            </p>
-          ) : (
+            <WindowNotice
+              role="alert"
+              testId="agent-status-error"
+              message={`Could not check agents: ${environment.error.message}`}
+            />
+          ) : available?.length ? (
             <ul className="mt-2 space-y-2">
-              {environment.data.harnesses
-                .filter(
-                  (agent) => agent.state !== "missing" || agent.configured || agent.desktopApp,
-                )
-                .map((agent) =>
-                  agent.state === "missing" ? (
-                    <li key={agent.id} className="space-y-1 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium">
-                          {agent.label} · {t("CLI not found")}
-                        </span>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-6 px-2 text-xs"
-                          title={getAgent(agent.id)?.installCommands?.[0]}
-                          data-testid={`agent-status-install-${agent.id}`}
-                          onClick={() => agentRun.start(agent.id, agent.label, "install")}
-                        >
-                          {t("Install")}
-                        </Button>
-                      </div>
-                      <p className="text-muted-foreground">
-                        {agent.desktopApp ? `${agent.desktopApp} ${t("app detected")}. ` : ""}
-                        {t(getAgent(agent.id)?.about ?? "")}
-                      </p>
-                    </li>
-                  ) : (
-                    <li key={agent.id} className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-medium">{agent.label}</span>
-                      <span className="flex items-center gap-2">
-                        <span
-                          className={
-                            agent.state === "authenticated"
-                              ? "text-muted-foreground"
-                              : "text-amber-600 dark:text-amber-400"
-                          }
-                        >
-                          {AUTH_LABELS[agent.state]}
-                          {agent.method && agent.state === "authenticated"
-                            ? ` · ${agent.method}`
-                            : ""}
-                        </span>
-                        {agent.state === "unauthenticated" ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-6 px-2 text-xs"
-                            data-testid={`agent-status-sign-in-${agent.id}`}
-                            onClick={() => agentRun.start(agent.id, agent.label, "sign-in")}
-                          >
-                            {t("Sign in")}
-                          </Button>
-                        ) : null}
-                      </span>
-                    </li>
-                  ),
-                )}
+              {available.map((agent) => (
+                <li key={agent.id} className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium">{agent.label}</span>
+                  <span className="text-muted-foreground">{agent.status}</span>
+                </li>
+              ))}
             </ul>
-          )}
-          <button
-            type="button"
-            className="mt-3 text-xs underline underline-offset-4 hover:text-hover-foreground"
-            onClick={() => {
-              setOpen(false)
-              void navigate({ to: "/setup" })
-            }}
-          >
-            {t("Set up new agents")}
-          </button>
+          ) : null}
           <h2 className="mt-4 border-border border-t pt-3 font-semibold text-sm">
             Current sessions
           </h2>
           {!sessions.data && !sessions.error ? (
             <p className="mt-2 text-muted-foreground text-xs">Checking sessions…</p>
           ) : sessions.error ? (
-            <p role="alert" className="mt-2 text-destructive text-xs">
-              Could not check sessions: {sessions.error?.message}
-            </p>
+            <WindowNotice
+              role="alert"
+              testId="agent-sessions-error"
+              message={`Could not check sessions: ${sessions.error.message}`}
+            />
           ) : sessions.data?.length === 0 ? (
             <p className="mt-2 text-muted-foreground text-xs">No current sessions.</p>
           ) : (
@@ -222,7 +177,6 @@ export function AgentStatusControl() {
           )}
         </div>
       ) : null}
-      {agentRun.dialog}
     </div>
   )
 }

@@ -324,6 +324,11 @@ export function FileTree({
         )
         setRename(null)
         void invalidateTree()
+        void queryClient.invalidateQueries({ queryKey: trpc.projects.get.queryKey() })
+        void queryClient.invalidateQueries({ queryKey: trpc.projects.list.queryKey() })
+        void queryClient.invalidateQueries({ queryKey: trpc.projects.getMainDocument.queryKey() })
+        void queryClient.invalidateQueries({ queryKey: trpc.science.tasks.list.queryKey() })
+        void queryClient.invalidateQueries({ queryKey: trpc.sessions.taskSessions.queryKey() })
       },
       onError: (error) =>
         setRename((current) =>
