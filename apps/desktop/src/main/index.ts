@@ -74,10 +74,11 @@ import {
   resolveDaemonSockets,
 } from "./terminal/socketPath"
 import { registerAnalysisReportScheme } from "./trpc/science/analysis/reportScheme"
-import { checkForUpdates, updateSnapshot } from "./updates/feedback"
+import { checkForUpdates, publishUpdateMessage, updateSnapshot } from "./updates/feedback"
 import { publicReleaseFromPackage } from "./updates/release"
 import {
   installAppMenu,
+  setCheckForUpdatesAction,
   setCloseTabAction,
   setStopServerAction,
   setUserQuitAction,
@@ -802,10 +803,17 @@ ipcMain.handle(UPDATE_SNAPSHOT_CHANNEL, updateSnapshot)
 ipcMain.on(LOCAL_SERVER_OFF_CHANNEL, (event) => {
   event.returnValue = localServerAtStart(app.getPath("userData")) === "off"
 })
-ipcMain.handle(UPDATE_CHECK_CHANNEL, async () => {
+/** Check after boot, allowing a ready update controller to handle the request. */
+async function requestUpdateCheck(): Promise<void> {
   await fullBootScheduler.startNow()
   if (!updateSnapshot().available) await publicUpdatesStarted
   await checkForUpdates()
+}
+ipcMain.handle(UPDATE_CHECK_CHANNEL, requestUpdateCheck)
+setCheckForUpdatesAction(() => {
+  void requestUpdateCheck().catch((error: unknown) =>
+    publishUpdateMessage(`Could not check for updates: ${String(error)}`, false),
+  )
 })
 
 /** Open the full app in the existing user window or a new one. */

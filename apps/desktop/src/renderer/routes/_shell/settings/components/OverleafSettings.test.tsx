@@ -48,25 +48,16 @@ describe("Overleaf Settings (mocked RPC)", () => {
     )
   })
 
-  it("says Overleaf Git is detected when the user's Git has a credential, and still offers to save a token", async () => {
-    const set = vi.fn()
+  it("checks the saved token status without requesting a Git credential lookup", async () => {
+    const status = vi.fn(() => ({ configured: false, source: null }))
     renderSettings({
-      "paper.token.status": () => ({ configured: true, source: "git" }),
-      "paper.token.set": set,
+      "paper.token.status": status,
       "settings.get": () => ({ editor: DEFAULT_EDITOR_SETTINGS }),
     })
     await waitFor(() =>
-      expect(screen.getByTestId("settings-overleaf-token-state").textContent).toBe(
-        "Overleaf Git detected",
-      ),
+      expect(screen.getByTestId("settings-overleaf-token-state").textContent).toBe("Not saved"),
     )
-    expect(screen.queryByTestId("settings-overleaf-token-remove")).toBeNull()
-    expect(screen.getByTestId("settings-overleaf-token-save").textContent).toBe("Save")
-    fireEvent.change(screen.getByTestId("settings-overleaf-token"), {
-      target: { value: "olp_own" },
-    })
-    fireEvent.click(screen.getByTestId("settings-overleaf-token-save"))
-    await waitFor(() => expect(set).toHaveBeenCalledWith({ token: "olp_own" }))
+    expect(status).toHaveBeenCalledExactlyOnceWith(undefined)
   })
 
   it("turns the commit question back on", async () => {

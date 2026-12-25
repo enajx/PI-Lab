@@ -47,7 +47,7 @@ export function ProjectPalette({
   const t = useTranslate()
   const [open, setOpen] = useState(false)
   const [filePickerOpen, setFilePickerOpen] = useState(false)
-  const panels = useRightSidebarPanels(pinnedPanels, gitAvailable, filesPanelOpen)
+  const panels = useRightSidebarPanels(workspaceId, pinnedPanels, gitAvailable, filesPanelOpen)
 
   useEffect(() => {
     const unregister = registerProjectPalette()

@@ -62,6 +62,8 @@ test.beforeEach(async () => {
         [
           `process.stdout.write('${MARKER}\\n')`,
           "process.stdin.setRawMode?.(true)",
+          "const supportsTrueColor = process.env.COLORTERM === 'truecolor' && process.env.TERM === 'xterm-256color'",
+          "process.stdout.write((supportsTrueColor ? '\\x1b[38;2;215;119;87m' : '\\x1b[31m') + 'E2E-TERM-COLOUR\\x1b[0m\\r\\n')",
           "process.stdin.resume()",
           "let received = Buffer.alloc(0)",
           "process.stdin.on('data', chunk => { received = Buffer.concat([received, chunk]); process.stdout.write('\\r\\nE2E-INPUT-' + received.toString('hex') + '-COUNT-' + received.length + '\\r\\n') })",
@@ -96,6 +98,13 @@ test("terminal pane streams PTY output into xterm", async () => {
   // marker reaches the terminal — proving spawn → onData subscription → xterm
   // write all work over the real IPC link.
   await expect(terminal).toContainText(MARKER, { timeout: 30_000 })
+})
+
+test("terminal advertises true colour and renders an application's RGB colour", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  const colour = window.getByTestId("terminal").getByText("E2E-TERM-COLOUR", { exact: true })
+  await expect(colour).toHaveCSS("color", "rgb(215, 119, 87)")
 })
 
 test("terminal pane sends macOS editing keys to the real PTY exactly once", async () => {

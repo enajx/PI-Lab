@@ -17,18 +17,21 @@ export interface GpuSnapshot {
   memTotal: number
 }
 
+/** Node counts returned by the Slurm controller, grouped by reported state. */
+export interface SlurmSnapshot {
+  /** Null when the scheduler query failed, empty when it returned no nodes. */
+  nodeStates: { state: string; count: number }[] | null
+}
+
 /**
  * Result of probing a machine over the `ssh` CLI. Never throws — an unreachable
  * host, refused connection, or timeout is a normal, expected outcome surfaced as
  * `{ ok: false }` with a human-readable detail, so the router can record
  * reachability on the row and the card can render it.
  *
- * Beyond reachability the probe also collects **transient** telemetry from the
- * reachable host — per-GPU usage from `nvidia-smi` and an overall CPU-busy
- * percentage. This is point-in-time and deliberately *not* persisted (it ages
- * the moment it's read); the router threads it to the UI in the mutation result
- * only, the DB keeps just reachability. A reachable host with no `nvidia-smi`
- * yields `gpus: []` rather than failing.
+ * A reachable host reports Slurm node states or its local GPU and CPU usage.
+ * The router returns telemetry from this probe and stores only reachability.
+ * An ordinary host without `nvidia-smi` yields `gpus: []`.
  */
 export interface SshProbeResult {
   ok: boolean
@@ -38,6 +41,8 @@ export interface SshProbeResult {
   gpus?: GpuSnapshot[]
   /** Overall CPU-busy percentage (0–100) when it could be read, else undefined. */
   cpuUsage?: number
+  /** Present when the login host exposes the Slurm client. */
+  slurm?: SlurmSnapshot
 }
 
 /**
@@ -84,19 +89,29 @@ const GPU_START = "__PI_LAB_GPU_START__"
 const GPU_END = "__PI_LAB_GPU_END__"
 const CPU_START = "__PI_LAB_CPU_START__"
 const CPU_END = "__PI_LAB_CPU_END__"
+const SLURM_START = "__PI_LAB_SLURM_START__"
+const SLURM_END = "__PI_LAB_SLURM_END__"
+// With -N each node gets one line per partition. The parser deduplicates names.
+const SLURM_NODE_COMMAND = "sinfo -N -h -o '%N|%T'"
 
 /**
  * One remote command run in a fresh login shell: a sentinel-fenced `uptime` (the
- * reachability proof), then a sentinel-fenced `nvidia-smi` CSV, then a
- * sentinel-fenced CPU read. Fencing every section keeps MOTD / login-banner
- * noise out of the parsed values. Each section tolerates a missing tool
- * (`|| true` / `2>/dev/null`) so a box without `nvidia-smi` still reports
- * reachable with no GPUs.
+ * reachability proof), then Slurm node states or local GPU and CPU usage.
+ * Markers keep login-banner output out of telemetry, and failed telemetry
+ * commands leave the successful SSH connection recorded as reachable.
  */
 const PROBE_COMMAND = [
   `echo ${UP_START}`,
   "uptime",
   `echo ${UP_END}`,
+  "if command -v sinfo >/dev/null 2>&1; then",
+  `echo ${SLURM_START}`,
+  "if command -v timeout >/dev/null 2>&1; then",
+  `timeout 5s ${SLURM_NODE_COMMAND}`,
+  "else",
+  SLURM_NODE_COMMAND,
+  `fi && echo ${SLURM_END} || true`,
+  "else",
   `echo ${GPU_START}`,
   "nvidia-smi --query-gpu=index,name,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null || true",
   `echo ${GPU_END}`,
@@ -105,7 +120,8 @@ const PROBE_COMMAND = [
   // produce nothing if /proc/stat is absent (e.g. macOS) so the section is empty.
   '(read _ u n s idle1 rest </proc/stat 2>/dev/null && t1=$((u+n+s+idle1)) && sleep 0.2 && read _ u n s idle2 rest </proc/stat && t2=$((u+n+s+idle2)) && dt=$((t2-t1)) && [ "$dt" -gt 0 ] && echo $(( (100*(dt-(idle2-idle1)))/dt ))) 2>/dev/null || true',
   `echo ${CPU_END}`,
-].join("; ")
+  "fi",
+].join("\n")
 
 function clampDetail(text: string): string {
   const trimmed = text.trim()
@@ -160,6 +176,32 @@ function parseCpuUsage(block: string): number | undefined {
   return Number.isFinite(value) ? value : undefined
 }
 
+/** Count each node once, even when it belongs to multiple partitions. */
+function parseSlurm(stdout: string): SlurmSnapshot | undefined {
+  const start = stdout.lastIndexOf(SLURM_START)
+  if (start === -1) return undefined
+  const end = stdout.lastIndexOf(SLURM_END)
+  if (end < start) return { nodeStates: null }
+
+  const block = fenced(stdout, SLURM_START, SLURM_END).trim()
+  if (!block) return { nodeStates: [] }
+
+  const nodes = new Map<string, string>()
+  for (const line of block.split("\n")) {
+    const [, node, state] = /^([^|\s]+)\s*\|\s*([^|\s]+)$/.exec(line.trim()) ?? []
+    if (node && state) nodes.set(node, state)
+  }
+  if (nodes.size === 0) return { nodeStates: null }
+
+  const counts = new Map<string, number>()
+  for (const state of nodes.values()) {
+    counts.set(state, (counts.get(state) ?? 0) + 1)
+  }
+  const nodeStates = [...counts].map(([state, count]) => ({ state, count }))
+  nodeStates.sort((a, b) => a.state.localeCompare(b.state))
+  return { nodeStates }
+}
+
 /** The fenced `uptime` line, trimmed and clamped; falls back to "reachable". */
 function reachabilityDetail(stdout: string): string {
   return clampDetail(fenced(stdout, UP_START, UP_END)) || "reachable"
@@ -192,10 +234,12 @@ export const liveSshExec: SshExec = async (connection) => {
       timeout: PROBE_TIMEOUT_MS,
       maxBuffer: 4 * 1024 * 1024,
     })
+    const slurm = parseSlurm(stdout)
     return {
       ok: true,
       detail: reachabilityDetail(stdout),
-      gpus: parseGpus(fenced(stdout, GPU_START, GPU_END)),
+      slurm,
+      gpus: slurm ? undefined : parseGpus(fenced(stdout, GPU_START, GPU_END)),
       cpuUsage: parseCpuUsage(fenced(stdout, CPU_START, CPU_END)),
     }
   } catch (error) {

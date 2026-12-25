@@ -5,10 +5,10 @@ import { useState } from "react"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
 import type { RouterOutputs } from "../../../../../../../trpc/types"
 
-/** Transient GPU / CPU telemetry from the most recent probe (not persisted). */
+/** Transient telemetry from the most recent probe. */
 export type MachineTelemetry = Pick<
   RouterOutputs["science"]["cluster"]["refreshStatus"],
-  "gpus" | "cpuUsage"
+  "gpus" | "cpuUsage" | "slurm"
 >
 
 type GpuSnapshot = NonNullable<MachineTelemetry["gpus"]>[number]
@@ -205,9 +205,7 @@ export function MachineCard({
           size="sm"
           className="h-7 gap-1.5 px-2.5 text-xs"
           disabled={isRefreshing}
-          data-feature-help={t(
-            "Connect over SSH and refresh this machine's reachability and hardware usage",
-          )}
+          data-feature-help={t("Connect over SSH and refresh this machine's status and telemetry")}
           onClick={onRefresh}
         >
           {isRefreshing ? <Loader2 className="animate-spin" /> : <Radar />}
@@ -234,9 +232,8 @@ export function MachineCard({
 }
 
 /**
- * The telemetry block for a reachable machine: a CPU-load line, a "N/M GPUs busy"
- * summary, and one row per GPU (name, a utilization bar, and used/total memory).
- * Falls back to "No GPUs reported" when the host returned no GPUs.
+ * The telemetry block for a reachable host, with Slurm node states or local
+ * CPU and GPU readings and the time of the last check.
  */
 function MachineTelemetryPanel({
   telemetry,
@@ -247,6 +244,7 @@ function MachineTelemetryPanel({
 }) {
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
+  const slurm = telemetry.slurm
   const gpus = telemetry.gpus ?? []
   const busy = gpus.filter((gpu) => gpu.utilization >= GPU_BUSY_PERCENT).length
 
@@ -255,17 +253,38 @@ function MachineTelemetryPanel({
       data-testid="machine-telemetry"
       className="flex flex-col gap-1.5 border-border/60 border-t pt-2"
     >
-      <div className="flex items-center justify-between gap-2 text-muted-foreground text-xs">
-        <span data-testid="gpu-summary">
-          {gpus.length > 0 ? `${busy}/${gpus.length} ${t("GPUs busy")}` : t("No GPUs reported")}
-        </span>
-        {telemetry.cpuUsage != null ? (
-          <span data-testid="cpu-usage" className="flex items-center gap-1">
-            <Cpu className="size-3" aria-hidden />
-            CPU {pct(telemetry.cpuUsage)}%
+      {slurm ? (
+        <div className="flex flex-col gap-1 text-muted-foreground text-xs">
+          <span className="font-medium">{t("Slurm nodes")}</span>
+          {slurm.nodeStates === null ? (
+            <span>{t("Slurm status unavailable")}</span>
+          ) : slurm.nodeStates.length === 0 ? (
+            <span>{t("No Slurm nodes reported")}</span>
+          ) : (
+            <ul data-testid="slurm-node-states" className="flex flex-wrap gap-1">
+              {slurm.nodeStates.map(({ state, count }) => (
+                <li key={state}>
+                  <Badge variant="muted">
+                    {state} {count}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-2 text-muted-foreground text-xs">
+          <span data-testid="gpu-summary">
+            {gpus.length > 0 ? `${busy}/${gpus.length} ${t("GPUs busy")}` : t("No GPUs reported")}
           </span>
-        ) : null}
-      </div>
+          {telemetry.cpuUsage != null ? (
+            <span data-testid="cpu-usage" className="flex items-center gap-1">
+              <Cpu className="size-3" aria-hidden />
+              CPU {pct(telemetry.cpuUsage)}%
+            </span>
+          ) : null}
+        </div>
+      )}
       {checkedAt != null ? (
         <p data-testid="machine-checked-at" className="text-muted-foreground/80 text-xs">
           {t("Checked")}{" "}
@@ -274,7 +293,7 @@ function MachineTelemetryPanel({
           )}
         </p>
       ) : null}
-      {gpus.length > 0 ? (
+      {!slurm && gpus.length > 0 ? (
         <ul className="flex flex-col gap-1">
           {gpus.map((gpu) => (
             <GpuRow key={gpu.index} gpu={gpu} />
