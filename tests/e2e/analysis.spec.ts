@@ -747,6 +747,7 @@ test("at the default window width the prompt, the Structure select and long grou
 
   // With no results folder, the one-liner is shown in full.
   await rename(join(repoDir, "results"), join(repoDir, "old-results"))
+  await rename(join(repoDir, "outputs"), join(repoDir, "old-outputs"))
   await window.reload()
   const prompt = window.getByTestId("analysis-select-folder-prompt")
   await expect(prompt).toBeVisible({ timeout: 30_000 })
