@@ -261,7 +261,9 @@ export const tasksRouter = router({
    * Sync every linked GitHub issue now (Tasks calls it when it opens): push
    * TODO changes, pull GitHub changes, record conflicts and failures per issue.
    */
-  syncIssues: publicProcedure.mutation(({ ctx }) => syncAllIssues(ctx)),
+  syncIssues: publicProcedure
+    .input(z.object({ projectId: z.string().min(1) }).optional())
+    .mutation(({ ctx, input }) => syncAllIssues(ctx, input?.projectId)),
 
   /** Issues of the project's GitHub repository whose title matches the query (`gh issue list`). */
   searchIssues: publicProcedure

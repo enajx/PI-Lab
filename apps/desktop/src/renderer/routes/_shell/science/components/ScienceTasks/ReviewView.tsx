@@ -3,6 +3,8 @@ import { Button } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { Check, ChevronDown, ChevronRight, CornerUpLeft, File, ImageIcon, X } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react"
+import { needsGithubSetup } from "../../../../../../shared/githubSetup"
+import { GithubSetupAction } from "../../../../../components/GithubSetupDialog"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { useTRPC, useTRPCClient } from "../../../../../trpc/react"
@@ -104,7 +106,11 @@ export function ReviewView({
                 {changes.isError ? (
                   <p className="text-destructive text-xs">{changes.error.message}</p>
                 ) : changes.data ? (
-                  <FilesChanged changes={changes.data} />
+                  <FilesChanged
+                    changes={changes.data}
+                    projectId={task.projectId}
+                    onConnected={() => void changes.refetch()}
+                  />
                 ) : (
                   <p className="text-muted-foreground text-xs">{t("Loading changes…")}</p>
                 )}
@@ -380,7 +386,15 @@ interface ReviewChangesData {
 }
 
 /** The files changed since the session started, the pull request, and the full diff on demand. */
-function FilesChanged({ changes }: { changes: ReviewChangesData }) {
+function FilesChanged({
+  changes,
+  projectId,
+  onConnected,
+}: {
+  changes: ReviewChangesData
+  projectId: string
+  onConnected: () => void
+}) {
   const t = useTranslate()
   const [diffShown, setDiffShown] = useState(false)
   return (
@@ -396,6 +410,13 @@ function FilesChanged({ changes }: { changes: ReviewChangesData }) {
           <span title={changes.prNote ?? undefined}>{t("No pull request")}</span>
         )}
       </p>
+      {changes.prNote && needsGithubSetup(changes.prNote) ? (
+        <GithubSetupAction
+          projectId={projectId}
+          reason={changes.prNote}
+          onConnected={onConnected}
+        />
+      ) : null}
       {changes.files.length === 0 ? (
         <p data-testid="review-files" className="text-muted-foreground">
           {t("No files changed since the agent started.")}

@@ -2,6 +2,8 @@ import { Button, cn, Input } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CircleDot, Download } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { needsGithubSetup } from "../../../../../../shared/githubSetup"
+import { GithubSetupAction, GithubSetupDialog } from "../../../../../components/GithubSetupDialog"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../../i18n/language"
 import { useTRPC } from "../../../../../trpc/react"
@@ -75,8 +77,19 @@ export function IssueProperty({
     }),
     enabled: searching,
     staleTime: 0,
+    retry: false,
   })
-  const options = { onSuccess: refresh, onError: report }
+  const [setup, setSetup] = useState<string | null>(null)
+  const syncIssues = useMutation(
+    trpc.science.tasks.syncIssues.mutationOptions({ onSuccess: refresh, onError: report }),
+  )
+  const options = {
+    onSuccess: refresh,
+    onError: (error: { message: string }) => {
+      if (needsGithubSetup(error.message)) setSetup(error.message)
+      else report(error)
+    },
+  }
   const link = useMutation(trpc.science.tasks.linkIssue.mutationOptions(options))
   const create = useMutation(trpc.science.tasks.createIssue.mutationOptions(options))
   const selector = task.id ? { id: task.id } : { key: task.key }
@@ -106,7 +119,13 @@ export function IssueProperty({
             <CircleDot className="size-3.5" aria-hidden />#{issue}
           </span>
         )}
-        {sync?.error ? (
+        {sync?.error && needsGithubSetup(sync.error) ? (
+          <GithubSetupAction
+            projectId={task.projectId}
+            reason={sync.error}
+            onConnected={() => syncIssues.mutate({ projectId: task.projectId })}
+          />
+        ) : sync?.error ? (
           <p data-testid="todo-git-issue-error" className="text-destructive text-xs">
             {sync.error}
           </p>
@@ -142,6 +161,17 @@ export function IssueProperty({
           {t("Create issue")}
         </Button>
       </div>
+      {setup ? (
+        <GithubSetupDialog
+          projectId={task.projectId}
+          reason={setup}
+          onClose={() => setSetup(null)}
+          onConnected={() => {
+            setSetup(null)
+            if (searching) void found.refetch()
+          }}
+        />
+      ) : null}
       {searching ? (
         <div className="flex flex-col gap-1">
           <Input
@@ -152,7 +182,13 @@ export function IssueProperty({
             onChange={(event) => setQuery(event.target.value)}
             className="h-8 text-sm"
           />
-          {found.error ? (
+          {found.error && needsGithubSetup(found.error.message) ? (
+            <GithubSetupAction
+              projectId={task.projectId}
+              reason={found.error.message}
+              onConnected={() => void found.refetch()}
+            />
+          ) : found.error ? (
             <p className="text-destructive text-xs">{found.error.message}</p>
           ) : !found.data ? (
             <p className="text-muted-foreground text-xs">{t("Searching…")}</p>
@@ -421,6 +457,7 @@ export function ImportIssuesButton({
   const t = useTranslate()
   const trpc = useTRPC()
   const refresh = useRefreshTasks()
+  const [setup, setSetup] = useState<string | null>(null)
   const [imported, setImported] = useState<{ imported: number; limited: boolean } | null>(null)
   const run = useMutation(
     trpc.science.tasks.importIssues.mutationOptions({
@@ -428,7 +465,10 @@ export function ImportIssuesButton({
         setImported(result)
         await refresh()
       },
-      onError: (error) => onError(error.message),
+      onError: (error) => {
+        if (needsGithubSetup(error.message)) setSetup(error.message)
+        else onError(error.message)
+      },
     }),
   )
   return (
@@ -458,6 +498,14 @@ export function ImportIssuesButton({
         <Download className="size-4" aria-hidden />
         {t("Import issues")}
       </Button>
+      {setup ? (
+        <GithubSetupDialog
+          projectId={projectId}
+          reason={setup}
+          onClose={() => setSetup(null)}
+          onConnected={() => setSetup(null)}
+        />
+      ) : null}
     </span>
   )
 }
