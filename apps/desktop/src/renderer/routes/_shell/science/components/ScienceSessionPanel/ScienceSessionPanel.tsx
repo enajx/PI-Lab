@@ -30,10 +30,12 @@ import { overlayIsOpen } from "../../../../../shortcuts/keyGuards"
 import { useTRPC, useTRPCClient } from "../../../../../trpc/react"
 import { registerProjectEditor } from "../../../projects/-workspaceEditorOperations"
 import {
+  readProjectPinnedPanels,
   readProjectWorkspaceState,
   type SessionPanelView,
   sessionPanelWorkspaceKey,
   workspaceRecovery,
+  writeProjectPinnedPanels,
   writeProjectWorkspaceState,
 } from "../../../projects/-workspaceState"
 import { CentralPanel, useCentralPanel } from "../../../projects/components/CentralPanel"
@@ -678,17 +680,27 @@ function SessionsBody({
     }),
     [stateKey],
   )
-  const controller = useCentralPanel({
-    client,
-    workspaceId,
-    projectId: project.id,
-    origin: originFor(view),
-    settings,
-    initialState: restoredState,
-    onStateChange,
-    onBuffersChange,
-    retainedBuffers,
-  })
+  const controller = {
+    ...useCentralPanel({
+      client,
+      workspaceId,
+      projectId: project.id,
+      origin: originFor(view),
+      settings,
+      initialState: restoredState,
+      onStateChange,
+      onBuffersChange,
+      retainedBuffers,
+    }),
+    onFileRenamed: (from: string, to: string) => {
+      const pins = readProjectPinnedPanels(project.id)
+      if (pins.includes(from))
+        writeProjectPinnedPanels(
+          project.id,
+          Array.from(new Set(pins.map((path) => (path === from ? to : path)))),
+        )
+    },
+  }
   // Lets the quit dialog save this panel's unsaved files through the mounted editor.
   const editorRef = useRef(controller)
   editorRef.current = controller
