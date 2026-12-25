@@ -25,6 +25,7 @@ import {
   GeneralSection,
   LibrarySection,
   NotificationsSection,
+  ProjectHoverSettingsSection,
   ProjectViewSection,
   SectionsSection,
   ShortcutsSection,
@@ -143,8 +144,13 @@ const SETTINGS_GROUPS = [
       {
         id: "dashboard",
         label: "Dashboard",
-        description: "Choose the buttons shown on the Projects Dashboard cards.",
-        render: () => <DashboardSection />,
+        description: "Choose project card buttons and what appears on project hover.",
+        render: () => (
+          <div className="space-y-6">
+            <DashboardSection />
+            <ProjectHoverSettingsSection />
+          </div>
+        ),
       },
       {
         id: "project-template",
