@@ -1,6 +1,7 @@
 import { realpath } from "node:fs/promises"
 import { isAbsolute, relative, sep } from "node:path"
 import {
+  type AgentSession,
   type AgentSessionOrigin,
   type AgentSettings,
   getAgentSettingsOrDefaults,
@@ -66,4 +67,12 @@ export async function paperExtraDirs(
   const path = relative(await realpath(workingDir), paperDir)
   const inside = path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path))
   return inside ? [] : [paperDir]
+}
+
+/** Do not repeat the implicit permission bypass saved by older session pickers. */
+export function restoredChoices(row: AgentSession): AgentSession["launchChoices"] {
+  const choices = row.launchChoices
+  return choices?.permissionMode === "full" && !choices.explicitFullAccess
+    ? { ...choices, permissionMode: "default" }
+    : choices
 }

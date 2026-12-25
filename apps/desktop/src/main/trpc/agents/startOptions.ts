@@ -94,6 +94,7 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
     structuredModes: appSettings.editor.structuredChat ? structuredModes[agent.id] : undefined,
     workspaceMode,
     model: defaults?.model ?? null,
+    permissionMode: defaults?.permissionMode ?? null,
     effort: defaults?.effort ?? null,
     terminalBypass:
       agent.id === "codex" && (defaults?.terminalArgs ?? []).some(isCodexTerminalBypassArg),

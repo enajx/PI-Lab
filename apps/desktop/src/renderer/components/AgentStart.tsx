@@ -340,8 +340,28 @@ const SELECT = "h-8 w-full min-w-0 rounded-md border border-border bg-background
 const MODES: Record<string, string[]> = {
   "claude-code": ["default", "acceptEdits", "auto", "manual", "dontAsk", "plan"],
   gemini: ["default", "accept-edits", "auto", "plan", "sandbox"],
-  opencode: ["default"],
+  opencode: ["default", "auto"],
   codex: ["default", "approve-for-me"],
+}
+
+/** Never carry elevated permissions into another session, including old implicit full access. */
+export function rememberedChoice(choice: Partial<LaunchChoice>): Partial<LaunchChoice> {
+  const { permissionMode, sandbox, approvalPolicy, ...rest } = choice
+  if (permissionMode && ["plan", "manual", "sandbox", "dontAsk"].includes(permissionMode))
+    return { ...rest, permissionMode }
+  if (
+    permissionMode === "default" &&
+    sandbox &&
+    sandbox !== "danger-full-access" &&
+    approvalPolicy === "on-request"
+  )
+    return {
+      ...rest,
+      sandbox,
+      approvalPolicy,
+      ...(sandbox === "read-only" ? { permissionMode } : {}),
+    }
+  return rest
 }
 
 /** Pick launch settings for one project. Only a successful start updates the defaults. */
@@ -399,18 +419,24 @@ function PickerFields({
   const key = `${prefix}.${agentId}${structured ? ".structured" : ""}`
   const savedDraft = useMemo<Partial<LaunchChoice>>(
     () => ({
-      ...JSON.parse(localStorage.getItem(key) ?? "{}"),
+      ...rememberedChoice(JSON.parse(localStorage.getItem(key) ?? "{}")),
       branch: localStorage.getItem(`${prefix}.branch`),
     }),
     [key, prefix],
   )
   const [changes, setDraft] = useState<Partial<LaunchChoice>>({})
   const draft = { ...savedDraft, ...changes }
-  const saved = draft.permissionMode
-  const mode =
-    structured && saved !== "full" && (!saved || !structured.includes(saved))
-      ? "default"
-      : (saved ?? "full")
+  const supportsFull = agentId !== "opencode" && !(structured && agentId === "gemini")
+  // Servers with configurable terminal arguments may report an explicit --yolo.
+  const terminalBypass =
+    !structured &&
+    agentId === "codex" &&
+    data &&
+    "terminalBypass" in data &&
+    data.terminalBypass === true
+  const saved =
+    draft.permissionMode ?? data?.permissionMode ?? (terminalBypass ? "full" : "default")
+  const mode = (saved === "full" ? supportsFull : modes?.includes(saved)) ? saved : "default"
   const codex = agentId === "codex" && mode === "default"
   const levels = structured ? [] : (AGENT_EFFORT_LEVELS[agentId] ?? [])
   const choice: LaunchChoice = {
@@ -440,7 +466,7 @@ function PickerFields({
     void onStart(workspace, choice).then(
       () => {
         const { branch, ...agentChoice } = choice
-        localStorage.setItem(key, JSON.stringify(agentChoice))
+        localStorage.setItem(key, JSON.stringify(rememberedChoice(agentChoice)))
         if (branch) localStorage.setItem(`${prefix}.branch`, branch)
         else localStorage.removeItem(`${prefix}.branch`)
         if (!autonomous) localStorage.setItem(prefix, workspace)
@@ -514,12 +540,16 @@ function PickerFields({
                 value={mode}
                 onChange={(e) => patch({ permissionMode: e.target.value })}
               >
-                <option value="full">{t("Full access")}</option>
+                {supportsFull ? (
+                  <option value="full">{t("YOLO (skip permission checks)")}</option>
+                ) : null}
                 {modes.map((value) => (
                   <option key={value} value={value}>
                     {value === "default" && agentId === "codex"
                       ? t("Choose approval and sandbox")
-                      : value}
+                      : value === "approve-for-me" || value === "auto"
+                        ? t("Automatic approvals")
+                        : value}
                   </option>
                 ))}
               </select>
