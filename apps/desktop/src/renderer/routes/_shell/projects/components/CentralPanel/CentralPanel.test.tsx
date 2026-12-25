@@ -2772,16 +2772,36 @@ test("a file tab refuses to rename unsaved changes and reopens a saved file unde
   const label = () => within(screen.getByTestId("central-tab-select")).getByText("main.py")
   fireEvent.click(screen.getByTestId("buffer-type"))
   fireEvent.click(label())
-  expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toContain(
-    "Save your changes",
-  )
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(screen.getByTestId("file-name-error").textContent).toContain("Save your changes")
+  fireEvent.keyDown(screen.getByLabelText("File name"), { key: "Escape" })
   expect(rename).not.toHaveBeenCalled()
   fireEvent.click(screen.getByTestId("buffer-save"))
   await waitFor(() => expect(screen.queryByTestId("central-tab-dirty")).toBeNull())
   fireEvent.click(label())
   fireEvent.change(screen.getByLabelText("File name"), { target: { value: "next.py" } })
-  fireEvent.click(screen.getByRole("button", { name: "Rename" }))
+  fireEvent.keyDown(screen.getByLabelText("File name"), { key: "Enter" })
   await waitFor(() => expect(screen.getByTestId("buffer-path").textContent).toBe("next.py"))
   expect(rename).toHaveBeenCalledTimes(1)
+})
+
+test("a slow inline rename preserves edits made after Enter", async () => {
+  let finish!: (value: { relPath: string }) => void
+  const rename = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+  )
+  renderPanel(baseHandlers("main.py", { "files.rename": rename }))
+  await openFile()
+  fireEvent.click(within(screen.getByTestId("central-tab-select")).getByText("main.py"))
+  const input = screen.getByLabelText("File name")
+  fireEvent.change(input, { target: { value: "next.py" } })
+  fireEvent.keyDown(input, { key: "Enter" })
+  await waitFor(() => expect(rename).toHaveBeenCalledOnce())
+  fireEvent.click(screen.getByTestId("buffer-type"))
+  finish({ relPath: "next.py" })
+  await waitFor(() => expect(screen.getByTestId("buffer-path").textContent).toBe("next.py"))
+  expect(screen.getByTestId("central-tab-dirty")).toBeTruthy()
+  expect(screen.getByTestId("buffer-doc").textContent).toContain("EDIT")
 })

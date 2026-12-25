@@ -12,7 +12,10 @@ import { AppProviders } from "../../../../providers/AppProviders"
 import { closeQuickBuffer, writeQuickBuffer } from "../../../../QuickEditor/quickEditorState"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../test/fakeTrpcClient"
 import { ProjectActivityProvider } from "../../-ProjectActivity"
-import { writeProjectWorkspaceState } from "../../projects/-workspaceState"
+import {
+  readProjectWorkspaceState,
+  writeProjectWorkspaceState,
+} from "../../projects/-workspaceState"
 import { SectionsSection } from "../../settings/components/SettingsSections"
 import { FEATURE_HELP_CONTROLS, FeatureHelpPanel, Sidebar, sameHelpText } from "./Sidebar"
 
@@ -691,6 +694,34 @@ describe("Sidebar", () => {
     fireEvent.click(screen.getByTestId("project-sessions-toggle"))
     fireEvent.click(screen.getByTestId("project-session"))
     await waitFor(() => expect(router.state.location.pathname).toBe("/projects/sessions-project"))
+  })
+
+  test("rename in the sidebar changes only the intended project's session and Escape cancels", async () => {
+    const projects = ["first", "second"].map((id) => ({ id, name: id, repoPath: `/${id}` }))
+    for (const { id } of projects) {
+      writeProjectWorkspaceState(id, {
+        buffers: [],
+        activeRelPath: null,
+        sessions: [{ id: "pane-1", kind: "agent", sessionId: id, label: `${id} agent` }],
+        active: null,
+        belowEditorRun: null,
+      })
+    }
+    renderSidebar({ "projects.list": () => projects })
+    const rename = async () => {
+      fireEvent.contextMenu(await screen.findByText("second agent"))
+      expect(screen.queryByRole("menuitem", { name: "Fork with saved context" })).toBeNull()
+      fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+      const field = screen.getByRole("textbox", { name: "Session name" })
+      fireEvent.change(field, { target: { value: "New name" } })
+      return field
+    }
+    fireEvent.keyDown(await rename(), { key: "Escape" })
+    expect(screen.getByText("second agent")).toBeTruthy()
+    fireEvent.keyDown(await rename(), { key: "Enter" })
+    expect(await screen.findByText("New name")).toBeTruthy()
+    expect(readProjectWorkspaceState("second", true)?.sessions[0]?.sessionName).toBe("New name")
+    expect(readProjectWorkspaceState("first", true)?.sessions[0]?.sessionName).toBeUndefined()
   })
 
   test("projects render in the saved project order that the Dashboard also uses", async () => {

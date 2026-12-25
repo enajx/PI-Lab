@@ -889,7 +889,51 @@ test("a right tab refuses to rename an unsaved right panel draft", async () => {
     </AppProviders>,
   )
   fireEvent.click(screen.getByTestId("panel-tab-pinned:notes.md"))
-  expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toContain(
-    "Save your changes",
-  )
+  expect(screen.getByTestId("file-name-error").textContent).toContain("Save your changes")
+})
+
+test("a pinned rename checks drafts in Analysis and moves its saved tab", async () => {
+  const projectId = "p-science"
+  const rename = vi.fn(() => ({ relPath: "new.md" }))
+  renderPinned(projectId, { "files.rename": rename })
+  const state = readProjectWorkspaceState(projectId, true)
+  if (!state) throw new Error("Expected project workspace")
+  const key = `analysis:${projectId}`
+  const seed = (content: string) =>
+    writeProjectWorkspaceState(
+      key,
+      {
+        ...state,
+        buffers: [
+          {
+            relPath: "notes.md",
+            content,
+            savedContent: "saved",
+            baseline: { mtimeMs: 1, size: 5 },
+            externalChange: false,
+            epoch: 0,
+          },
+        ],
+        activeRelPath: "notes.md",
+        active: { type: "file", relPath: "notes.md" },
+      },
+      "ws-1",
+    )
+  seed("changed")
+  fireEvent.click(screen.getByTestId("right-sidebar-pin"))
+  const search = screen.getByPlaceholderText("Search for files to pin on the right side panel")
+  fireEvent.change(search, { target: { value: "notes" } })
+  fireEvent.click(await within(screen.getByTestId("pin-menu")).findByText("notes.md"))
+  fireEvent.click(await screen.findByTestId("panel-tab-pinned:notes.md"))
+  fireEvent.click(screen.getByTestId("panel-tab-pinned:notes.md"))
+  expect(screen.getByTestId("file-name-error").textContent).toContain("Save your changes")
+  fireEvent.keyDown(screen.getByLabelText("File name"), { key: "Escape" })
+  seed("saved")
+  fireEvent.click(screen.getByTestId("panel-tab-pinned:notes.md"))
+  const field = screen.getByLabelText("File name")
+  fireEvent.change(field, { target: { value: "new.md" } })
+  fireEvent.keyDown(field, { key: "Enter" })
+  await screen.findByTestId("panel-tab-pinned:new.md")
+  expect(readProjectWorkspaceState(key, true)?.activeRelPath).toBe("new.md")
+  expect(readProjectWorkspaceState(key, true)?.buffers[0]?.relPath).toBe("new.md")
 })

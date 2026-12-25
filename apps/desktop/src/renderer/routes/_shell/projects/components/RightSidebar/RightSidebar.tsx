@@ -21,7 +21,7 @@ import {
   useShowSkillsPanel,
 } from "../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../trpc/react"
-import { FileNameDialog } from "../FileNameDialog"
+import { FileNameForm } from "../FileNameForm"
 import { ArtefactsPanel } from "./components/ArtefactsPanel"
 import { ChangesPanel } from "./components/ChangesPanel"
 import { DocPanel } from "./components/DocPanel"
@@ -601,6 +601,23 @@ export function RightSidebar({
   const pinMenuRef = useRef<HTMLDivElement | null>(null)
   usePopupDismiss(pinPickerOpen, [pinRef, pinMenuRef], () => setPinPickerOpen(false))
 
+  const fileNameForm = fileRequest && (
+    <FileNameForm
+      projectId={projectId}
+      workspaceId={workspaceId}
+      source={fileRequest.source}
+      editorTabs={editorTabs}
+      onCancel={() => setFileRequest(null)}
+      onComplete={(path) => {
+        const source = fileRequest.source
+        if (source) onUnpinFile?.(source)
+        pinFile(path)
+        selectTab(PINNED_PREFIX + path)
+        setFileRequest(null)
+      }}
+    />
+  )
+
   return (
     <aside
       data-testid="right-sidebar"
@@ -658,6 +675,13 @@ export function RightSidebar({
           {shownTabs.map((tab) => {
             const selected = tab.id === active?.id
             const relPath = pinnedRelPath(tab.id)
+            if (relPath && fileRequest?.source === relPath) {
+              return (
+                <span key={tab.id} className="flex shrink-0">
+                  {fileNameForm}
+                </span>
+              )
+            }
             const tabButton = (
               <button
                 key={tab.id}
@@ -756,28 +780,7 @@ export function RightSidebar({
             <Plus className="size-3.5" aria-hidden />
           </button>
         )}
-        {fileRequest && (
-          <FileNameDialog
-            workspaceId={workspaceId}
-            source={fileRequest.source}
-            editorTabs={editorTabs}
-            onCancel={() => setFileRequest(null)}
-            onComplete={(path) => {
-              const source = fileRequest.source
-              if (source) {
-                onUnpinFile?.(source)
-                if (editorTabs?.tabs.some((tab) => tab.relPath === source)) {
-                  editorTabs.closeFile(source)
-                  const open = editorTabs.openInCentre ?? onOpenFile
-                  open(path)
-                }
-              }
-              pinFile(path)
-              selectTab(PINNED_PREFIX + path)
-              setFileRequest(null)
-            }}
-          />
-        )}
+        {fileRequest?.source === null ? fileNameForm : null}
         <button
           ref={pinRef}
           type="button"

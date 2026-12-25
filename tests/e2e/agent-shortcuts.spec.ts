@@ -356,6 +356,15 @@ test("an Analysis agent shows in the Project Agents box and opens back in Analys
     window.locator(`[data-testid="terminal"][data-session-id="${sessionId}"]`),
   ).toHaveCount(0)
 
+  await row.click({ button: "right" })
+  const rename = window.getByRole("menuitem", { name: "Rename" })
+  await expect(rename).toBeVisible()
+  await rename.click()
+  const label = window.getByTestId("project-agents-box").getByLabel("Session name")
+  await label.fill("Compare results")
+  await label.press("Enter")
+  await expect(row).toContainText("Compare results")
+
   // Clicking the row opens Analysis with the agent's tab focused.
   await row.click()
   await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
@@ -364,6 +373,7 @@ test("an Analysis agent shows in the Project Agents box and opens back in Analys
     "agent",
   )
   await expect(focusedAgent).toBeVisible()
+  await expect(panel.getByTestId("central-tab")).toContainText("Compare results")
 
   // ⌥Tab from the Dashboard opens the waiting agent in Analysis, not the Project view.
   await expect(window.getByTestId("project-agent-status")).toHaveAttribute(

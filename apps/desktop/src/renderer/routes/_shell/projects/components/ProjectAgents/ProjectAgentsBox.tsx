@@ -9,8 +9,10 @@ import { elapsedSince } from "../../../../../components/elapsed"
 import { LatexLogo } from "../../../../../components/LatexText"
 import { ProjectWorkflowDialog, workflowTaskLabel } from "../../../../../components/ProjectWorkflow"
 import { useTranslate } from "../../../../../i18n/language"
+import { useMachineScope } from "../../../../../machines/machines"
 import { navigateToAgent } from "../../../../../notifications/agentNavigation"
 import { useTRPC } from "../../../../../trpc/react"
+import { SessionRow } from "../CentralPanel/SessionRow"
 
 /** How often the box re-reads the project's agents (ms). */
 const REFRESH_MS = 1_000
@@ -53,6 +55,7 @@ export function ProjectAgentsBox({
   const t = useTranslate()
   const trpc = useTRPC()
   const navigate = useNavigate()
+  const machine = useMachineScope()
   const [openTask, setOpenTask] = useState<WorkflowTask | null>(null)
   const requests = useRef(0)
   const query = useQuery(
@@ -73,6 +76,7 @@ export function ProjectAgentsBox({
       navigate,
       {
         projectId,
+        machineId: machine?.machineId,
         workspaceId: row.workspaceId,
         sessionId: row.sessionId,
         agentId: row.agentId,
@@ -132,40 +136,58 @@ export function ProjectAgentsBox({
                 </span>
               </li>
             )
-          const name = row.kind === "agent" ? row.name : t(workflowTaskLabel(row.task))
           const origin = row.kind === "agent" ? row.origin : "background"
+          const className =
+            "flex w-full items-center gap-2 rounded px-1 py-1 text-left text-xs hover:bg-accent/60"
+          const content = (name: string) => (
+            <>
+              <span className="flex w-8 shrink-0 justify-center text-muted-foreground">
+                {origin === "latex" ? (
+                  <LatexLogo />
+                ) : origin === "analysis" ? (
+                  <ChartArea className="size-3.5" aria-label={t("Analysis")} />
+                ) : origin === "tasks" ? (
+                  <ListTodo className="size-3.5" aria-label={t("Tasks")} />
+                ) : origin === "routine" ? (
+                  <Repeat className="size-3.5" aria-label={t("Routine")} />
+                ) : origin === "project" ? (
+                  <Bot className="size-3.5" aria-label={t("Agent")} />
+                ) : (
+                  <Waypoints className="size-3.5" aria-label={t("Background routine")} />
+                )}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-foreground">{name}</span>
+              <span className="shrink-0 text-muted-foreground">{t(STATUS_LABELS[row.status])}</span>
+              <span className="w-16 shrink-0 text-right text-muted-foreground/60">
+                {row.status === "working" ? t("now") : formatLastActive(row.lastActiveAt, now)}
+              </span>
+            </>
+          )
           return (
             <li key={row.kind === "agent" ? row.sessionId : `workflow:${row.task}`}>
-              <button
-                type="button"
-                data-testid="project-agent-row"
-                data-origin={origin}
-                onClick={() => open(row)}
-                className="flex w-full items-center gap-2 rounded px-1 py-1 text-left text-xs hover:bg-accent/60"
-              >
-                <span className="flex w-8 shrink-0 justify-center text-muted-foreground">
-                  {origin === "latex" ? (
-                    <LatexLogo />
-                  ) : origin === "analysis" ? (
-                    <ChartArea className="size-3.5" aria-label={t("Analysis")} />
-                  ) : origin === "tasks" ? (
-                    <ListTodo className="size-3.5" aria-label={t("Tasks")} />
-                  ) : origin === "routine" ? (
-                    <Repeat className="size-3.5" aria-label={t("Routine")} />
-                  ) : origin === "project" ? (
-                    <Bot className="size-3.5" aria-label={t("Agent")} />
-                  ) : (
-                    <Waypoints className="size-3.5" aria-label={t("Background routine")} />
-                  )}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-foreground">{name}</span>
-                <span className="shrink-0 text-muted-foreground">
-                  {t(STATUS_LABELS[row.status])}
-                </span>
-                <span className="w-16 shrink-0 text-right text-muted-foreground/60">
-                  {row.status === "working" ? t("now") : formatLastActive(row.lastActiveAt, now)}
-                </span>
-              </button>
+              {row.kind === "agent" ? (
+                <SessionRow
+                  testId="project-agent-row"
+                  sessionId={row.sessionId}
+                  projectId={projectId}
+                  origin={row.origin}
+                  label={row.name}
+                  onOpen={() => open(row)}
+                  className={className}
+                >
+                  {content}
+                </SessionRow>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="project-agent-row"
+                  data-origin={origin}
+                  onClick={() => open(row)}
+                  className={className}
+                >
+                  {content(t(workflowTaskLabel(row.task)))}
+                </button>
+              )}
             </li>
           )
         })}
