@@ -206,9 +206,9 @@ test("opens on the current project", async () => {
   expect(cardTitles()).toEqual([expect.stringContaining("Build parser")])
 })
 
-test("Tasks shows project documents without a Sessions tab", async () => {
+test("Tasks shows Project Summary without a Sessions tab", async () => {
   renderTasks("p2")
-  await screen.findByTestId("panel-tab-diary")
+  await screen.findByTestId("panel-tab-summary")
   expect(screen.queryByTestId("panel-tab-sessions")).toBeNull()
   expect(screen.queryByTestId("terminal")).toBeNull()
 })

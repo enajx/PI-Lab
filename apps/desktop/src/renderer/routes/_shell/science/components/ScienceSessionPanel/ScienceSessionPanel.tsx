@@ -49,6 +49,7 @@ import {
   FILES_TAB_ID,
   type RightSidebarLeadingTab,
   type RightSidebarTabVisibility,
+  SUMMARY_TAB_ID,
 } from "../../../projects/components/RightSidebar"
 import { ProjectDocumentsCard } from "./ProjectDocumentsCard"
 import { fitPanelRow, type PanelRowFit, type PanelRowInput } from "./panelFit"
@@ -98,9 +99,9 @@ export const SESSIONS_TAB_ID = "sessions"
 /** The tabs Analysis shows until the user changes them in the pin menu. */
 const ANALYSIS_DEFAULT_TABS: readonly string[] = [SESSIONS_TAB_ID, FILES_TAB_ID, DIARY_TAB_ID]
 
-/** Whether `view` shows tab `id` by default: in Analysis only Sessions, Files and Diary, in Tasks every tab. */
+/** Analysis starts with Sessions, Files and Diary. Tasks starts with Project Summary. */
 function tabShownByDefault(view: SessionPanelView, id: string): boolean {
-  return view === "analysis" ? ANALYSIS_DEFAULT_TABS.includes(id) : true
+  return view === "analysis" ? ANALYSIS_DEFAULT_TABS.includes(id) : id === SUMMARY_TAB_ID
 }
 
 /**
@@ -132,7 +133,7 @@ function panelTabKey(view: SessionPanelView): string {
  * is on (the default), else collapsed; the
  * top bar diary button turns that value off when it hides the panel and on when it
  * opens it. The panel opens on `defaultTab` the first time (Sessions in Analysis, the
- * Diary in Tasks), then on the view's last tab, kept for the app session (sessionStorage).
+ * Project Summary in Tasks), then on the view's last tab, kept for the app session (sessionStorage).
  * The tabs shown are the view's default ({@link tabShownByDefault}) with the changes
  * made in the pin menu, saved per view. Asking for a hidden tab (the diary button, a
  * session that opens) shows it again.
@@ -486,6 +487,7 @@ export function ScienceSessionPanel({
         <ProjectDocumentsCard
           key={project.id}
           projectId={project.id}
+          showSummary={view === "tasks"}
           // Collapsed, only the Sessions content stays mounted: the other tabs unmount,
           // so the diary saves its unsaved edits on leaving, as it does on a tab switch.
           activeId={collapsed && showSessionTab ? SESSIONS_TAB_ID : panel.documentsTab}
