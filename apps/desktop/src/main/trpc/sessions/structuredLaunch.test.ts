@@ -124,14 +124,10 @@ test("structured launches reject unsupported choices before preparing the worksp
   const projectId = (await h.caller.projects.open({ path: h.repoDir })).id
   await h.caller.settings.updateEditor({ structuredChat: true })
   for (const choice of [
-    { agentId: "codex", permissionMode: "approve-for-me" },
     { agentId: "codex", permissionMode: "default", sandbox: "danger-full-access" },
     { agentId: "codex", permissionMode: "default", approvalPolicy: "never" },
     { agentId: "codex", effort: "high" },
-    ...["auto", "manual", "dontAsk"].map((permissionMode) => ({
-      agentId: "claude-code",
-      permissionMode,
-    })),
+    { agentId: "claude-code", permissionMode: "dontAsk" },
     { agentId: "gemini", permissionMode: "sandbox" },
     { agentId: "gemini", permissionMode: "full" },
   ])
@@ -145,5 +141,5 @@ test("structured launches reject unsupported choices before preparing the worksp
     ).rejects.toThrow(/not supported in structured chat/)
   expect(
     (await h.caller.agents.startOptions({ projectId, agentId: "claude-code" })).structuredModes,
-  ).toEqual(["default", "acceptEdits", "plan"])
+  ).toEqual(["default", "acceptEdits", "auto", "manual", "plan"])
 })

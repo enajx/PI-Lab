@@ -10,6 +10,14 @@ export const AGENT_EFFORT_LEVELS: Readonly<Record<string, readonly string[]>> = 
   opencode: [],
 }
 
+/** The permission choices exposed for each interactive CLI. */
+export const AGENT_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
+  codex: ["workspace-write", "approve-for-me", "full", "read-only"],
+  "claude-code": ["auto", "manual", "acceptEdits", "plan", "full"],
+  gemini: ["default", "accept-edits", "auto", "plan", "sandbox", "full"],
+  opencode: ["default", "auto"],
+}
+
 /**
  * How a launched agent signs in: the CLI's own login, the API key saved in PI
  * Lab, the key in the user's shell, or (Claude Code and Codex) another
@@ -83,6 +91,16 @@ export function interactiveArgs(agent: TerminalAgent, options: LaunchOptions): s
   if (sandbox || approvalPolicy)
     throw new Error("Sandbox and approval choices require Codex custom permissions")
   if (mode === "default") return args
+  if (agent.id === "codex" && (mode === "workspace-write" || mode === "read-only"))
+    return [
+      ...args,
+      "--sandbox",
+      mode,
+      "--config",
+      'approval_policy="on-request"',
+      "--config",
+      'approvals_reviewer="user"',
+    ]
   if (mode === "full") {
     if (agent.id === "codex") return [...args, "--dangerously-bypass-approvals-and-sandbox"]
     if (agent.id === "claude-code" || agent.id === "gemini")
@@ -107,6 +125,46 @@ export function isCodexTerminalBypassArg(arg: string): boolean {
   return arg === "--yolo" || arg === "--dangerously-bypass-approvals-and-sandbox"
 }
 
+/** Remove saved permission switches when the picker supplies a replacement. */
+function withoutPermissionFlags(id: string, args: string[]): string[] {
+  const values: Record<string, string[]> = {
+    codex: ["-s", "--sandbox", "-a", "--ask-for-approval"],
+    "claude-code": ["--permission-mode"],
+    gemini: ["--mode"],
+  }
+  const kept: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (!arg) continue
+    if (arg === "--") return [...kept, ...args.slice(i)]
+    if ((id === "claude-code" || id === "gemini") && arg === "--dangerously-skip-permissions")
+      continue
+    if (id === "opencode" && arg === "--auto") continue
+    if (id === "gemini" && arg === "--sandbox") continue
+    if (id === "codex") {
+      if (isCodexTerminalBypassArg(arg) || arg === "--approve-for-me" || /^-[sa]./.test(arg))
+        continue
+      const config = /^(?:approval_policy|approvals_reviewer|sandbox_mode)\s*=/
+      if (arg === "-c" || arg === "--config") {
+        if (config.test(args[i + 1] ?? "")) {
+          i++
+          continue
+        }
+      } else if (
+        /^(?:-c|--config=)/.test(arg) &&
+        config.test(arg.replace(/^(?:-c=?|--config=)/, ""))
+      )
+        continue
+    }
+    if (values[id]?.some((flag) => arg === flag || arg.startsWith(`${flag}=`))) {
+      if (!arg.includes("=")) i++
+      continue
+    }
+    kept.push(arg)
+  }
+  return kept
+}
+
 /**
  * Build the argv to run in the PTY for a terminal agent. node-pty spawns by
  * `(file, args)` with no shell, so nothing is interpolated into a command string
@@ -119,21 +177,12 @@ export function isCodexTerminalBypassArg(arg: string): boolean {
  */
 export function buildLaunchArgv(agent: TerminalAgent, options: LaunchOptions = {}): string[] {
   const configuredArgs = options.terminalArgs ?? []
-  const savedBypass = agent.id === "codex" && configuredArgs.some(isCodexTerminalBypassArg)
-  const overrideBypass =
-    savedBypass &&
-    ((options.permissionMode !== undefined && options.permissionMode !== "full") ||
-      options.sandbox !== undefined ||
-      options.approvalPolicy !== undefined)
-  // An explicit session choice wins over the saved bypass. Otherwise the CLI
-  // gets the saved bypass alone, since Codex rejects duplicate bypass flags.
-  const terminalArgs = overrideBypass
-    ? configuredArgs.filter((arg) => !isCodexTerminalBypassArg(arg))
-    : configuredArgs
-  const permissionArgs = interactiveArgs(
-    agent,
-    savedBypass && !overrideBypass ? { permissionMode: "default" } : options,
-  )
+  const explicit =
+    options.permissionMode !== undefined ||
+    options.sandbox !== undefined ||
+    options.approvalPolicy !== undefined
+  const terminalArgs = explicit ? withoutPermissionFlags(agent.id, configuredArgs) : configuredArgs
+  const permissionArgs = interactiveArgs(agent, options)
   const defaults = launchDefaultsArgv(agent, options)
   const addDirArg = agent.addDirArg
   const extraDirs = addDirArg ? (options.extraDirs ?? []).flatMap((dir) => [addDirArg, dir]) : []

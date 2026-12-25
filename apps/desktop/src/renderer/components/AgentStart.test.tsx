@@ -93,3 +93,46 @@ test("saved session choices retain a read-only sandbox but never replay automati
     }),
   ).toEqual({})
 })
+
+/** The old project preference applies only to the model it was saved with. */
+test("permissions stay with their model when changing the launch selection", async () => {
+  localStorage.clear()
+  localStorage.setItem(
+    "pi-lab.agentStart.local.project.claude-code",
+    JSON.stringify({ model: "first", permissionMode: "plan" }),
+  )
+  const client = createFakeTrpcClient({
+    "agents.startOptions": () => ({
+      gitAvailable: true,
+      workspaceMode: "main",
+      model: "usual",
+      effort: null,
+      branches: [],
+      currentBranch: "main",
+      models: ["usual", "first", "second"],
+      modelPermissions: { second: "manual" },
+    }),
+  })
+  render(
+    <AppProviders client={client}>
+      <AgentStart
+        projectId="project"
+        agentId="claude-code"
+        dialog
+        gitAvailable
+        autonomous={false}
+        onStart={vi.fn()}
+      >
+        {() => null}
+      </AgentStart>
+    </AppProviders>,
+  )
+  await screen.findByTestId("start-branch")
+  const mode = screen.getByTestId<HTMLSelectElement>("start-permission")
+  expect(mode.value).toBe("plan")
+  fireEvent.change(mode, { target: { value: "full" } })
+  fireEvent.change(screen.getByTestId("start-model"), { target: { value: "usual" } })
+  expect(mode.value).toBe("auto")
+  fireEvent.change(screen.getByTestId("start-model"), { target: { value: "second" } })
+  expect(mode.value).toBe("manual")
+})
