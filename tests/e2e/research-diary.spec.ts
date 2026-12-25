@@ -64,9 +64,9 @@ test("research diary shows today's heading, edits in place, and saves the file o
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("project-item").click()
 
-  // The diary is the tab after TODOs; the project opens on Files.
+  // Diary starts hidden until opened from the top bar.
   const sidebar = window.getByTestId("right-sidebar")
-  await expect(sidebar.getByRole("tab")).toHaveText(["Files", "Research", "TODOs", "Diary"], {
+  await expect(sidebar.getByRole("tab")).toHaveText(["Summary", "Files", "TODOs", "Artefacts"], {
     timeout: 30_000,
   })
   // At the default sidebar width every tab name shows in full.
@@ -81,6 +81,7 @@ test("research diary shows today's heading, edits in place, and saves the file o
   await window.getByTestId("right-sidebar-collapse").click()
   await expect(sidebar).toHaveCount(0)
   await window.getByTestId("project-view-research-diary").click()
+  await expect(window.getByTestId("panel-tab-diary")).toHaveText("Research journal")
   await expect(window.getByTestId("panel-tab-diary")).toHaveAttribute("data-active", "true")
   await expect(sidebar.getByTestId("research-diary-panel")).toBeVisible()
   const text = panel.locator(".cm-content")
@@ -213,7 +214,8 @@ test("Analysis shows the diary below Sessions in one collapsible right panel", a
   await diaryButton.click()
   await expect(diaryButton).toHaveAttribute("aria-pressed", "true")
   await expect(diary.locator(".cm-content")).toContainText(today(), { timeout: 30_000 })
-  await expect(panel.getByTestId("panel-tab-diary")).toHaveAttribute("aria-selected", "true")
+  await expect(panel.getByTestId("panel-tab-diary")).toHaveText("Research journal")
+  await expect(window.getByTestId("panel-tab-diary")).toHaveAttribute("aria-selected", "true")
   await window.screenshot({ path: join(SCREENS, "analysis-right-panel.png") })
 
   // The Sessions tab shows the sessions; the diary button shows the Diary tab again.

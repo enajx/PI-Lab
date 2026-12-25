@@ -899,3 +899,19 @@ test("right-clicking in Tasks edits a card or row and creates tasks from empty s
     .click({ button: "right" })
   await expect(panel.getByLabel("Title")).toHaveValue("Run benchmark")
 })
+
+test("Tasks marks a plain dash done without changing nearby Markdown", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  const path = join(repoDir, "TODO.md")
+  const original = "# Work\r\n-  Prepare draft\r\n\t- supporting note\r\n* [X]   Other"
+  await writeFile(path, original)
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+  await window.getByRole("button", { name: "List view" }).click()
+  const row = window.getByTestId("task-row").filter({ hasText: "Prepare draft" })
+  await expect(row).toBeVisible()
+  await row.getByRole("button", { name: "Mark done" }).click()
+  await expect
+    .poll(async () => (await readFile(path, "utf8")).replace(/ #id\/[a-f0-9]{12}/, ""))
+    .toBe(original.replace("Prepare draft", "Prepare draft #status/done"))
+})

@@ -372,11 +372,11 @@ export function SciencePanelDiaryButton({
     <button
       type="button"
       data-testid={testId}
-      aria-label={t("Research diary")}
+      aria-label={t("Research journal")}
       aria-pressed={shown}
-      title={disabled ? t("Pick a project") : t("Research diary")}
-      data-feature-label={t("Research diary")}
-      data-feature-help={t("Open the right panel on the chosen project's research diary")}
+      title={disabled ? t("Pick a project") : t("Research journal")}
+      data-feature-label={t("Research journal")}
+      data-feature-help={t("Open the right panel on the chosen project's research journal")}
       disabled={disabled}
       onClick={panel.toggleDiary}
       className={cn(headerIconButtonClass, shown && "text-foreground")}
