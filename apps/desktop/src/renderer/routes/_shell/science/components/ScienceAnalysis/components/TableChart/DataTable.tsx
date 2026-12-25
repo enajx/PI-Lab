@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucid
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { TableOps, TablePage } from "../../../../../../../../main/trpc/science/analysis"
 import { useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 import { useWheel, wheelFactor } from "../MetricChart/chartZoom"
 import { formatNumber, type NumberFormat } from "./formatNumber"
@@ -299,7 +300,7 @@ export function DataTable({
         </div>
       </div>
       {pageError ? (
-        <p className="select-text cursor-text text-destructive text-xs">{pageError.message}</p>
+        <WindowNotice role="alert" message={pageError.message} testId="analysis-table-page-error" />
       ) : null}
       <p data-testid="analysis-preview-rowcount" className="text-muted-foreground text-xs">
         {updating

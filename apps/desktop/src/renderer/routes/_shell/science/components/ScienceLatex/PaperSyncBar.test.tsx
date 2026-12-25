@@ -87,7 +87,7 @@ describe("PaperSyncBar (mocked server)", () => {
     expect(sync).not.toHaveBeenCalled()
   })
 
-  test("the Sync button goes in the top bar; the last sync time and Sync errors go in the footer, and there is no bottom bar", async () => {
+  test("the Sync button goes in the top bar, the time in the footer and errors in a window notice", async () => {
     renderBar(
       {
         "paper.sync": () => {
@@ -107,9 +107,9 @@ describe("PaperSyncBar (mocked server)", () => {
     expect(within(footer).getByTestId("paper-last-sync").textContent).toBe("Not synced yet")
     expect(within(footer).getByTestId("paper-output-folder")).toBeTruthy()
     fireEvent.click(within(slot).getByTestId("paper-sync"))
-    const alert = await within(footer).findByRole("alert")
+    const alert = await screen.findByRole("alert")
     expect(alert.textContent).toContain("push rejected")
-    expect(alert.getAttribute("title")).toContain("push rejected")
+    expect(within(footer).queryByRole("alert")).toBeNull()
   })
 
   test("a paper folder without a Git remote shows the notice in the footer", async () => {
@@ -235,7 +235,7 @@ describe("PaperSyncBar (mocked server)", () => {
     expect(resolve).toHaveBeenCalledTimes(1)
   })
 
-  test("an error while the commit question is open is shown in the dialog", async () => {
+  test("an error while the commit question is open appears once outside the dialog", async () => {
     renderBar(
       {
         "paper.sync": (input: unknown) => {
@@ -252,7 +252,8 @@ describe("PaperSyncBar (mocked server)", () => {
     await screen.findByTestId("paper-commit-dialog")
     fireEvent.click(screen.getByTestId("paper-commit-confirm"))
     const dialog = screen.getByTestId("paper-commit-dialog")
-    await waitFor(() => expect(dialog.textContent).toContain("push rejected"))
+    expect((await screen.findByRole("alert")).textContent).toContain("push rejected")
+    expect(dialog.textContent).not.toContain("push rejected")
   })
 
   test("Sync saves open edits first, and stops when a file cannot be saved", async () => {
@@ -279,8 +280,7 @@ describe("PaperSyncBar (mocked server)", () => {
 
     failed = ["intro.tex"]
     fireEvent.click(screen.getByTestId("paper-sync"))
-    const footer = screen.getAllByTestId("footer-slot").at(-1) as HTMLElement
-    expect((await within(footer).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "Could not save, so Sync did not run: intro.tex",
     )
     expect(sync).toHaveBeenCalledTimes(1)
@@ -356,7 +356,8 @@ describe("PaperSyncBar (mocked server)", () => {
     fireEvent.change(screen.getByTestId("paper-output-dir"), { target: { value: "../x" } })
     fireEvent.keyDown(screen.getByTestId("paper-output-dir"), { key: "Enter" })
     const popover = screen.getByTestId("paper-output-popover")
-    expect((await within(popover).findByRole("alert")).textContent).toContain('cannot contain ".."')
+    expect((await screen.findByRole("alert")).textContent).toContain('cannot contain ".."')
+    expect(within(popover).queryByRole("alert")).toBeNull()
     expect(screen.getByTestId("paper-output-dir")).toBeTruthy()
   })
 })

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import type { PaperState } from "../../../../../../main/trpc/paper/paper"
 import type { BuildResult } from "../../../../../../main/trpc/pdf/pdf"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useDisplayPath } from "../../../../../trpc/displayPath"
 import { useTRPC, useTRPCClient } from "../../../../../trpc/react"
 import { useOverleafCloneDestination } from "./OverleafCloneDestination"
@@ -490,20 +491,16 @@ export function PaperSetup({
         )}
 
         {autoDetect && detect.isError ? (
-          <p role="alert" className="cursor-text select-text text-destructive text-xs">
-            {detect.error.message}
-          </p>
+          <WindowNotice role="alert" message={detect.error.message} testId="paper-detect-error" />
         ) : null}
         {tokenStatus.isError ? (
-          <p role="alert" className="cursor-text select-text text-destructive text-xs">
-            {tokenStatus.error.message}
-          </p>
+          <WindowNotice
+            role="alert"
+            message={tokenStatus.error.message}
+            testId="paper-token-error"
+          />
         ) : null}
-        {error ? (
-          <p role="alert" className="cursor-text select-text text-destructive text-xs">
-            {error}
-          </p>
-        ) : null}
+        {error ? <WindowNotice role="alert" message={error} testId="paper-setup-error" /> : null}
       </div>
       {picker.dialog}
       {destination.dialog}

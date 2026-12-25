@@ -713,7 +713,7 @@ describe("ScienceAnalysis", () => {
     )
   })
 
-  test("an invalid structure file shows its error in Analysis", async () => {
+  test("an invalid structure file shows its error once in Analysis", async () => {
     const message =
       "Invalid experiments structure file /data/experiments-structure.yaml: bad indentation"
     renderAnalysis({
@@ -725,8 +725,8 @@ describe("ScienceAnalysis", () => {
         throw new Error(message)
       },
     })
-    expect((await screen.findByTestId("analysis-structure-error")).textContent).toBe(message)
     expect((await screen.findByTestId("analysis-list-error")).textContent).toContain(message)
+    expect(screen.getAllByText(message, { exact: false })).toHaveLength(1)
   })
 
   test("a missing results folder still lists the reports/ folder below the notice", async () => {
@@ -1118,6 +1118,40 @@ describe("ScienceAnalysis", () => {
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-same-origin allow-forms")
     expect(frame.getAttribute("src")).toBe("pi-lab-report://report-token/live.html")
     expect(frame.hasAttribute("allow")).toBe(false)
+  })
+
+  test("a preview error stays with the visible Analysis tab", async () => {
+    window.localStorage.setItem(
+      "pi-lab.analysis.tabs.p1",
+      JSON.stringify({
+        files: ["broken.txt", "other.txt"],
+        active: "broken.txt",
+        layout: null,
+      }),
+    )
+    renderAnalysis({
+      "projects.list": () => [project({ id: "p1", name: "alpha" })],
+      "science.analysis.listFiles": () =>
+        listing([
+          { relPath: "broken.txt", name: "broken.txt", kind: "text" },
+          { relPath: "other.txt", name: "other.txt", kind: "text" },
+        ]),
+      "science.analysis.preview": (input) => {
+        if ((input as { relPath: string }).relPath === "broken.txt")
+          throw new Error("Cannot read file")
+        return { type: "text", text: "Other document", truncated: false }
+      },
+    })
+    expect((await screen.findByTestId("analysis-preview-error")).textContent).toContain(
+      "Cannot read file",
+    )
+    const files = await screen.findAllByTestId("analysis-file")
+    fireEvent.click(files[1] as Element)
+    await waitFor(() => expect(screen.queryByTestId("analysis-preview-error")).toBeNull())
+    fireEvent.click(files[0] as Element)
+    expect((await screen.findByTestId("analysis-preview-error")).textContent).toContain(
+      "Cannot read file",
+    )
   })
 
   test("marimo startup errors are visible and switching artifacts requests cleanup", async () => {

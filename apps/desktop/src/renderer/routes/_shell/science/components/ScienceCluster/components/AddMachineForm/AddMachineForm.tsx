@@ -1,6 +1,7 @@
 import { Button, Input, Label } from "@pi-lab/ui"
 import { useState } from "react"
 import { useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 
 export interface AddMachineValues {
   host: string
@@ -15,7 +16,7 @@ interface AddMachineFormProps {
   onCancel: () => void
   /** True while the add mutation is in flight. */
   isPending?: boolean
-  /** Error from a failed add (e.g. a duplicate host), shown inline. */
+  /** Error from a failed add (e.g. a duplicate host). */
   error?: string | null
 }
 
@@ -101,7 +102,9 @@ export function AddMachineForm({ onSubmit, onCancel, isPending, error }: AddMach
         </Field>
       </div>
 
-      {error ? <p className="cursor-text select-text text-destructive text-xs">{error}</p> : null}
+      {error ? (
+        <WindowNotice role="alert" message={error} testId="cluster-add-machine-error" />
+      ) : null}
 
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>

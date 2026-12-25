@@ -8,6 +8,7 @@ import type {
   LibraryPaper,
 } from "../../../../../../../../main/trpc/science/library"
 import { useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { QuickFind, type QuickFindItem } from "../../../../../../../QuickFind"
 import { overlayIsOpen } from "../../../../../../../shortcuts/keyGuards"
 import { eventMatchesShortcut } from "../../../../../../../shortcuts/shortcuts"
@@ -117,8 +118,9 @@ export function LibraryBrowser({
   const items: LibraryPaper[] = itemsQuery.data?.ok ? itemsQuery.data.items : []
   const truncated = itemsQuery.data?.ok ? (itemsQuery.data.truncated ?? false) : false
   const errorOf = (q: typeof collectionsQuery | typeof itemsQuery) =>
-    q.data && !q.data.ok && q.data.reason === "error" ? q.data.message : null
-  const error = errorOf(collectionsQuery) ?? errorOf(itemsQuery) ?? null
+    q.error?.message ?? (q.data && !q.data.ok && q.data.reason === "error" ? q.data.message : null)
+  const error =
+    (!viewAll ? errorOf(collectionsQuery) : null) ?? (showItems ? errorOf(itemsQuery) : null)
   const isFetching =
     (!viewAll && collectionsQuery.isFetching) || (showItems && itemsQuery.isFetching)
 
@@ -208,8 +210,7 @@ export function LibraryBrowser({
   // Open the selected paper's local copy in the OS default app. Folder papers resolve to an
   // on-disk file via the traversal-guarded `openItem`; Zotero papers resolve their best file
   // attachment via `openZoteroItem` (which reports "no local copy" rather than failing silently
-  // when nothing is on disk). Bound to Enter / ⌘↵ (and ⌘→/⌘↓ for folder papers). Errors surface
-  // inline as selectable text.
+  // when nothing is on disk). Bound to Enter / ⌘↵ (and ⌘→/⌘↓ for folder papers).
   const openSelectedItem = async () => {
     if (selectedRow?.type !== "paper") return
     setOpenError(null)
@@ -224,13 +225,17 @@ export function LibraryBrowser({
     }
   }
   // Open a paper in a viewer tab: its local file, or — when a Zotero item has nothing on disk —
-  // the "no local copy" message plus its URL in a tab. Other failures show inline.
+  // the "no local copy" message plus its URL in a tab.
   const openInViewer = async (paper: LibraryPaper) => {
     setOpenError(null)
     setOpenNote(null)
-    const result = await queryClient.fetchQuery(
-      trpc.science.library.resolveFile.queryOptions({ itemId: paper.id }),
-    )
+    const result = await queryClient
+      .fetchQuery(trpc.science.library.resolveFile.queryOptions({ itemId: paper.id }))
+      .catch((cause: Error) => {
+        setOpenError(cause.message)
+        return null
+      })
+    if (!result) return
     if (result.ok) {
       onOpenTab({ type: "file", id: `file:${paper.id}`, itemId: paper.id, title: paper.title })
       return
@@ -260,11 +265,13 @@ export function LibraryBrowser({
     else if (row?.type === "deep") openDeep(row.parent, row.child)
     else if (row?.type === "paper") openPaperRow(row.id)
   }
+  // Manual refresh can report the same failure again. Automatic polls must stay quiet.
+  const [refreshAttempt, setRefreshAttempt] = useState(0)
   const refresh = () => {
-    void queryClient.invalidateQueries({
-      queryKey: trpc.science.library.listCollections.queryKey(),
-    })
-    void queryClient.invalidateQueries({ queryKey: trpc.science.library.listItems.queryKey() })
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: trpc.science.library.listCollections.queryKey() }),
+      queryClient.invalidateQueries({ queryKey: trpc.science.library.listItems.queryKey() }),
+    ]).then(() => setRefreshAttempt((attempt) => attempt + 1))
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -516,18 +523,11 @@ export function LibraryBrowser({
       </div>
 
       {error ? (
-        <p data-testid="library-error" className="cursor-text select-text text-destructive text-xs">
-          {error}
-        </p>
+        <WindowNotice role="alert" message={error} testId="library-error" key={refreshAttempt} />
       ) : null}
 
       {openError ? (
-        <p
-          data-testid="library-open-error"
-          className="cursor-text select-text text-destructive text-xs"
-        >
-          {openError}
-        </p>
+        <WindowNotice role="alert" message={openError} testId="library-open-error" />
       ) : null}
 
       {openNote ? (

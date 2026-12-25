@@ -14,6 +14,8 @@ import { useTranslate } from "../i18n/language"
 const WINDOW_NOTICE_MS = 10_000
 type DismissReason = "manual" | "timeout"
 type NoticeRole = "alert" | "status"
+/** Hidden tabs stay mounted. Show and time their notices only while the tab is visible. */
+export const WindowNoticesVisible = createContext(true)
 const NoticeArea = createContext<Record<NoticeRole, HTMLDivElement | null> | null>(null)
 const stack =
   "app-no-drag pointer-events-none fixed right-0 z-[300] flex max-h-[44vh] w-[min(100vw,22rem)] flex-col items-end gap-2 overflow-y-auto p-4"
@@ -70,6 +72,7 @@ export function WindowNotice({
 }) {
   const t = useTranslate()
   const area = useContext(NoticeArea)
+  const tabVisible = useContext(WindowNoticesVisible)
   const [visible, setVisible] = useState(true)
   const callback = useRef(onDismiss)
   callback.current = onDismiss
@@ -81,14 +84,17 @@ export function WindowNotice({
     callback.current?.(reason)
   }
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new message clears the previous dismissal
+  useEffect(() => setVisible(true), [message, persistent])
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: message changes restart the timer, dismiss reads the latest callback via a ref
   useEffect(() => {
-    setVisible(true)
-    if (!persistent) timer.current = window.setTimeout(() => dismiss("timeout"), WINDOW_NOTICE_MS)
+    if (!tabVisible || !visible || persistent) return
+    timer.current = window.setTimeout(() => dismiss("timeout"), WINDOW_NOTICE_MS)
     return () => window.clearTimeout(timer.current)
-  }, [message, persistent])
+  }, [message, persistent, tabVisible, visible])
 
-  if (!visible) return null
+  if (!tabVisible || !visible) return null
   const notice = (
     // biome-ignore lint/a11y/noStaticElementInteractions: portal events must not close the source menu or activate its parent card
     // biome-ignore lint/a11y/useKeyWithClickEvents: only prevent bubbling from the actual buttons

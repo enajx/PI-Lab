@@ -216,6 +216,7 @@ function CloneDialog({
           disabled={!inProject && chosen === ""}
           className={primaryClass}
           onClick={() => {
+            setError(null)
             onAnswer({ dir: inProject ? null : chosen }, remember).then(undefined, (cause: Error) =>
               setError(cause.message),
             )

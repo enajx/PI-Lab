@@ -75,6 +75,11 @@ describe("LibraryBrowser", () => {
     await waitFor(() => expect(screen.getByText("Zotero is unavailable")).toBeTruthy())
     expect(listCollections).toHaveBeenCalledTimes(1)
 
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    expect(screen.queryByTestId("library-error")).toBeNull()
+    fireEvent.click(screen.getByTestId("library-refresh"))
+    expect((await screen.findByRole("alert")).textContent).toContain("Zotero is unavailable")
+
     available = true
     fireEvent.click(screen.getByTestId("library-refresh"))
     await waitFor(() => expect(screen.getByText("Recovered")).toBeTruthy())
@@ -82,7 +87,7 @@ describe("LibraryBrowser", () => {
       listCollections.mock.calls.filter(
         ([input]) => (input as { parentKey?: string } | undefined)?.parentKey === undefined,
       ).length,
-    ).toBe(2)
+    ).toBe(3)
   })
 
   test("a Zotero error clears by itself once Zotero answers again, without Refresh", async () => {
@@ -334,7 +339,7 @@ describe("LibraryBrowser", () => {
     })
   })
 
-  test("a failed open surfaces the error message inline", async () => {
+  test("a failed open surfaces the error message in a window notice", async () => {
     const { onOpenTab } = renderBrowser(
       { kind: "folder", canWrite: false, rootLabel: "neuro" },
       {
@@ -351,7 +356,7 @@ describe("LibraryBrowser", () => {
     await waitFor(() => expect(screen.getAllByTestId("library-item")).toHaveLength(1))
     fireEvent.keyDown(screen.getByTestId("library-browser"), { key: "Enter" })
     await waitFor(() => {
-      expect(screen.getByTestId("library-open-error").textContent).toContain("File is gone.")
+      expect(screen.getByRole("alert").textContent).toContain("File is gone.")
     })
     expect(onOpenTab).not.toHaveBeenCalled()
   })

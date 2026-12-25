@@ -29,7 +29,6 @@ function renderReviewWith(handlers: FakeHandlers, onAccept: () => void) {
         projectId="p1"
         workspaceId="w1"
         pending={false}
-        error={null}
         onAccept={onAccept}
         onReject={() => undefined}
       />
@@ -99,7 +98,6 @@ describe("AgentMergeReview (mocked server)", () => {
           projectId="p1"
           workspaceId="w1"
           pending={false}
-          error={null}
           onAccept={() => undefined}
           onReject={onReject}
         />

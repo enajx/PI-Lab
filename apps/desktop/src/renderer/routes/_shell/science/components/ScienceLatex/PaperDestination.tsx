@@ -150,6 +150,7 @@ function DestinationDialog({
           disabled={chosen === ""}
           className={primaryClass}
           onClick={() => {
+            setError(null)
             onAnswer(chosen, remember).then(undefined, (cause: Error) => setError(cause.message))
           }}
         >

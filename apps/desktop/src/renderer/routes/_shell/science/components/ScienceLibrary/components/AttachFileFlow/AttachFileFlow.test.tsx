@@ -8,7 +8,7 @@ import { AttachFileFlow } from "./AttachFileFlow"
 /**
  * Component test for the per-item attach flow. jsdom + a fake tRPC
  * client: clicking "Attach" picks a file (`system.pickFile`) then calls
- * `science.library.attachFile`, and the typed result drives an inline success/error.
+ * `science.library.attachFile`, and the typed result drives an inline success or error notice.
  */
 function renderFlow(handlers: FakeHandlers) {
   const queryClient = new QueryClient({

@@ -4,6 +4,7 @@ import { ExternalLink, Globe, X } from "lucide-react"
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import type { ViewerKind } from "../../../../../../../../main/trpc/science/library"
 import { useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice, WindowNoticesVisible } from "../../../../../../../notifications/WindowNotice"
 import { registerCloseTabHandler } from "../../../../../../../shortcuts/closeTab"
 import { useTRPC, useTRPCClient } from "../../../../../../../trpc/react"
 import { Markdown } from "../../../../../projects/components/RightSidebar/components/Markdown"
@@ -120,7 +121,9 @@ export function LibraryViewer({ tabs, activeId, kind, onActivate, onClose }: Lib
             className={cn("min-h-0 flex-1 flex-col", tab.id === active?.id ? "flex" : "hidden")}
           >
             {tab.type === "file" ? (
-              <FileTab itemId={tab.itemId} kind={kind} />
+              <WindowNoticesVisible.Provider value={tab.id === active?.id}>
+                <FileTab itemId={tab.itemId} kind={kind} />
+              </WindowNoticesVisible.Provider>
             ) : (
               <UrlTab url={tab.url} title={tab.title} />
             )}
@@ -137,9 +140,9 @@ function FileTab({ itemId, kind }: { itemId: string; kind: "zotero" | "folder" }
   const resolved = useQuery(trpc.science.library.resolveFile.queryOptions({ itemId }))
   const [allowLarge, setAllowLarge] = useState(false)
   if (resolved.isPending) return <ViewerMessage text={t("Loading…")} />
-  if (resolved.error) return <ViewerMessage text={resolved.error.message} error />
+  if (resolved.error) return <ViewerMessage text={resolved.error.message} error="load" />
   const result = resolved.data
-  if (!result.ok) return <ViewerMessage text={result.message} error />
+  if (!result.ok) return <ViewerMessage text={result.message} error="load" />
   if (!allowLarge && result.limitBytes !== null && result.size > result.limitBytes) {
     return (
       <LargeFile
@@ -218,7 +221,7 @@ function TextBody({
   const trpc = useTRPC()
   const text = useQuery(trpc.science.library.readText.queryOptions({ path, allowLarge }))
   if (text.isPending) return <ViewerMessage text={t("Loading…")} />
-  if (text.error) return <ViewerMessage text={text.error.message} error />
+  if (text.error) return <ViewerMessage text={text.error.message} error="load" />
   if (fileKind === "html") {
     return (
       <iframe
@@ -255,7 +258,10 @@ function useOpenInDefaultApp(
         : await openZoteroItem.mutateAsync({ itemKey: itemId })
     if (!result.ok) setError(result.message ?? t("Couldn't open the file."))
   }
-  return { open: () => void open(), error }
+  return {
+    open: () => void open().catch((cause: Error) => setError(cause.message)),
+    error,
+  }
 }
 
 /** A file over the viewer's size limit: its size, "Load anyway" and "Open in default app". */
@@ -302,9 +308,7 @@ function LargeFile({
           {t("Open in default app")}
         </Button>
       </div>
-      {external.error ? (
-        <p className="cursor-text select-text text-destructive text-xs">{external.error}</p>
-      ) : null}
+      {external.error ? <ViewerMessage text={external.error} error="open" /> : null}
     </div>
   )
 }
@@ -320,9 +324,7 @@ function OtherFile({ itemId, kind }: { itemId: string; kind: "zotero" | "folder"
         <ExternalLink className="size-3.5" />
         {t("Open in default app")}
       </Button>
-      {external.error ? (
-        <p className="cursor-text select-text text-destructive text-xs">{external.error}</p>
-      ) : null}
+      {external.error ? <ViewerMessage text={external.error} error="open" /> : null}
     </div>
   )
 }
@@ -365,15 +367,16 @@ function UrlTab({ url, title }: { url: string; title: string }) {
   )
 }
 
-function ViewerMessage({ text, error }: { text: string; error?: boolean }) {
-  return (
-    <p
-      className={cn(
-        "cursor-text select-text p-6 text-xs",
-        error ? "text-destructive" : "text-muted-foreground",
-      )}
-    >
-      {text}
-    </p>
-  )
+function ViewerMessage({ text, error }: { text: string; error?: "load" | "open" }) {
+  if (error) {
+    return (
+      <WindowNotice
+        role="alert"
+        testId="library-viewer-error"
+        message={text}
+        persistent={error === "load"}
+      />
+    )
+  }
+  return <p className="cursor-text select-text p-6 text-muted-foreground text-xs">{text}</p>
 }

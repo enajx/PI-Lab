@@ -499,3 +499,12 @@ test("a normal project has no Link to project button", async () => {
   await screen.findByTestId("paper-setup")
   expect(screen.queryByTestId("latex-link-to-project")).toBeNull()
 })
+
+test("a failed paper load keeps the reason visible while the editor is unavailable", async () => {
+  renderPage(() => {
+    throw new Error("Cannot load paper")
+  })
+  const alert = await screen.findByRole("alert")
+  expect(alert.textContent).toContain("Cannot load paper")
+  expect(within(alert).queryByRole("button", { name: "Dismiss" })).toBeNull()
+})

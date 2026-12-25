@@ -4,6 +4,7 @@ import { LogOut } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 import { ScienceTabShell } from "../ScienceTabShell"
 import { LibraryBrowser } from "./components/LibraryBrowser"
@@ -115,6 +116,20 @@ export function ScienceLibrary() {
         ) : null
       }
     >
+      {statusQuery.error ? (
+        <WindowNotice
+          role="alert"
+          message={statusQuery.error.message}
+          testId="library-status-error"
+        />
+      ) : null}
+      {disconnect.error ? (
+        <WindowNotice
+          role="alert"
+          message={disconnect.error.message}
+          testId="library-disconnect-error"
+        />
+      ) : null}
       <div ref={bodyRef} className={split ? "flex min-h-0 flex-1 gap-3" : "flex min-h-0 flex-1"}>
         {/* Split: the list and the viewer are separate rounded cards 12px apart, with the
             drag handle in the gap. The scroller keeps its element position in both layouts. */}

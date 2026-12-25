@@ -11,6 +11,7 @@ import {
 import type { OpenBuffer } from "../../../../../Editor/hooks/useEditorBuffers"
 import type { RetainedBuffers } from "../../../../../Editor/hooks/useEditorBuffers/useEditorBuffers"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   readRestoreProjectTabs,
   useLatexEditorFilesOpen,
@@ -364,9 +365,7 @@ export function PaperEditor({
     >
       <div className="min-h-0 overflow-y-auto pb-1 text-xs">
         {outline.isError ? (
-          <p role="alert" className="px-3 text-destructive">
-            {outline.error.message}
-          </p>
+          <WindowNotice role="alert" message={outline.error.message} testId="paper-outline-error" />
         ) : outline.data?.length === 0 ? (
           <p className="px-3 text-muted-foreground">{t("No sections")}</p>
         ) : (
@@ -404,9 +403,12 @@ export function PaperEditor({
     <div data-testid="paper-editor" className="flex min-h-0 flex-1 flex-col">
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         {openError ? (
-          <p role="alert" className="cursor-text select-text px-3 py-1 text-destructive text-xs">
-            {openError}
-          </p>
+          <WindowNotice
+            role="alert"
+            message={openError}
+            testId="paper-open-error"
+            onDismiss={() => setOpenError(null)}
+          />
         ) : null}
         {updateWarning ? (
           <p
