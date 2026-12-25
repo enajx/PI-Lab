@@ -527,10 +527,19 @@ async function copyOrigin(path: string): Promise<string> {
   return url
 }
 
-/** Collect sessions and work that still depend on the project row. */
-async function projectRemovalWork(ctx: AppContext, projectId: string) {
+/** Read daemon state before the synchronous check of server state. */
+async function projectRemovalSnapshot(ctx: AppContext) {
   const daemon = await ctx.getDaemonClient()
   const [sessions, processes] = await Promise.all([daemon.list(), daemon.listProcesses()])
+  return { sessions, processes }
+}
+
+/** Check server state in the same turn that can delete the project row. */
+function projectRemovalWork(
+  ctx: AppContext,
+  projectId: string,
+  { sessions, processes }: Awaited<ReturnType<typeof projectRemovalSnapshot>>,
+) {
   const projectSessions = new Set(
     ctx.db
       .select({ sessionId: agentSessions.sessionId })
@@ -902,21 +911,21 @@ export const projectsRouter = router({
   remove: publicProcedure
     .input(idInput.extend({ whenBusy: z.enum(["prompt", "stop-agents"]).optional() }))
     .mutation(async ({ ctx, input }) => {
-      let work = await projectRemovalWork(ctx, input.id)
+      let work = projectRemovalWork(ctx, input.id, await projectRemovalSnapshot(ctx))
       if (input.whenBusy === "stop-agents" && !work.backgroundWork && work.liveSessions.size > 0) {
         const stopping = work.liveSessions
         await Promise.all([...stopping].map((id) => stopTerminalSession(ctx, id)))
         // A daemon kill acknowledgement means it sent the signal. Keep the project
         // until the processes exit and the activity monitor handles those exits.
         const deadline = Date.now() + 5_000
-        work = await projectRemovalWork(ctx, input.id)
+        work = projectRemovalWork(ctx, input.id, await projectRemovalSnapshot(ctx))
         while (
           !work.backgroundWork &&
           [...work.liveSessions].some((id) => stopping.has(id)) &&
           Date.now() < deadline
         ) {
           await delay(50)
-          work = await projectRemovalWork(ctx, input.id)
+          work = projectRemovalWork(ctx, input.id, await projectRemovalSnapshot(ctx))
         }
         if ([...work.liveSessions].some((id) => stopping.has(id))) {
           throw new TRPCError({

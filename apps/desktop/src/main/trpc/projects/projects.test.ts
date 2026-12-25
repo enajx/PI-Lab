@@ -19,7 +19,7 @@ import { promisify } from "node:util"
 import { automationRuns, automations, projects } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
-import { afterEach, beforeEach, describe, expect, test } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { isGitRepo } from "../../git"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import { createHarness, type Harness, LONG_FAKE_AGENT } from "../testHarness"
@@ -658,6 +658,42 @@ describe("projects.list / get / touch / remove", () => {
       code: "PRECONDITION_FAILED",
     })
     expect((await h.caller.projects.get({ id: project.id })).id).toBe(project.id)
+  })
+
+  test("remove cannot lose a routine started during its final check", async () => {
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    const automation = h.db
+      .insert(automations)
+      .values({
+        projectId: project.id,
+        name: "Run",
+        agentId: "fake-agent",
+        recurrenceRule: "FREQ=DAILY",
+        timezone: "UTC",
+      })
+      .returning()
+      .get()
+    let started = false
+    const liveAgents = h.activityMonitor.liveAgents.bind(h.activityMonitor)
+    const monitor = vi.spyOn(h.activityMonitor, "liveAgents").mockImplementationOnce((id) => {
+      // Model a scheduler continuation ready to admit a run while removal checks activity.
+      queueMicrotask(() => {
+        if (!h.db.select().from(projects).where(eq(projects.id, id)).get()) return
+        h.db
+          .insert(automationRuns)
+          .values({ automationId: automation.id, scheduledFor: Date.now(), state: "running" })
+          .run()
+        started = true
+      })
+      return liveAgents(id)
+    })
+    try {
+      const result = await h.caller.projects.remove({ id: project.id, whenBusy: "prompt" })
+      const retained = (await h.caller.projects.list()).some((row) => row.id === project.id)
+      expect({ started, retained }).toEqual({ started: !result.ok, retained: !result.ok })
+    } finally {
+      monitor.mockRestore()
+    }
   })
 
   test("remove asks before stopping live agents and removes only their project", async () => {
