@@ -46,6 +46,12 @@ export function TriggerFields({
   const live = useAgentStatus()
   const id = useId()
   const { source, action } = value
+  const libraryStatus = useQuery(
+    trpc.science.library.getStatus.queryOptions(undefined, { refetchOnMount: "always" }),
+  )
+  const library = libraryStatus.data
+  const zoteroInterval =
+    library?.connected && library.kind === "zotero" && library.mode === "local" ? 5 : 60
   const settings = useQuery(trpc.automations.triggerSettings.queryOptions())
   const skills = useQuery(
     trpc.science.skills.list.queryOptions({ projectId }, { enabled: action === "skill" }),
@@ -57,7 +63,8 @@ export function TriggerFields({
       source: next,
       watch: next === "task" ? "done" : "",
       pattern: "",
-      intervalMinutes: next === "zotero" ? 60 : next === "label" || next === "ci" ? 5 : 1,
+      intervalMinutes:
+        next === "zotero" ? zoteroInterval : next === "label" || next === "ci" ? 5 : 1,
       contains: "",
       exclude: "",
     })
@@ -107,7 +114,7 @@ export function TriggerFields({
           onChange={(e) => setSource(e.target.value as Source)}
         >
           {sources.map((key) => (
-            <option key={key} value={key}>
+            <option key={key} value={key} disabled={key === "zotero" && libraryStatus.isFetching}>
               {t(sourceLabels[key])}
             </option>
           ))}

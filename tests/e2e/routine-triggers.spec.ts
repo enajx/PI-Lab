@@ -374,12 +374,24 @@ test("choose a trigger and action on Routines and grant access in Settings", asy
         (await connection.client.automations.triggerSettings.query()).collections[projectId],
     )
     .toEqual(["ABC", "DEF"])
+  await connection.client.science.library.connect.mutate({
+    kind: "zotero",
+    mode: "local",
+    libraryType: "user",
+    libraryId: "0",
+  })
+  expect(await connection.client.science.library.getStatus.query()).toMatchObject({
+    connected: true,
+    kind: "zotero",
+    mode: "local",
+  })
   await field("settings-back").click()
   await field("nav-automations").click()
   await field("new-automation").click()
   await field("automation-name-input").fill("Watch my data")
+  await expect(field("automation-trigger").locator('option[value="zotero"]')).toBeEnabled()
   await field("automation-trigger").selectOption("zotero")
-  await expect(field("automation-interval")).toHaveValue("60")
+  await expect(field("automation-interval")).toHaveValue("5")
   await field("automation-watch").selectOption("DEF")
   await field("automation-trigger").selectOption("file")
   await field("automation-watch").fill("data")
