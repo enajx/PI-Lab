@@ -49,6 +49,7 @@ test("Project removes its top bar shortcut menu and navigation buttons", async (
     await expect(page.getByTestId("project-view-tasks")).toHaveCount(0)
     await expect(page.getByTestId("project-header-paper")).toHaveCount(0)
     await expect(page.getByTestId("central-add-menu")).toBeVisible()
+    await expect(page.getByTestId("right-sidebar-new-file")).toBeVisible()
   } finally {
     await app.close()
     await rm(dir, { recursive: true, force: true })
