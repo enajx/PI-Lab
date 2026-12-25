@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { useTranslate } from "../../../../i18n/language"
 import { localServerOff } from "../../../../machines/localServer"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../trpc/react"
 
 /**
@@ -41,10 +42,7 @@ export function HealthBanner({ children }: { children?: ReactNode }) {
     return (
       <section data-testid="app-error" className="flex flex-col gap-2 p-8">
         <h1 className="font-semibold text-xl">{t("PI Lab failed to start")}</h1>
-        {/* Error text must stay selectable. */}
-        <pre className="cursor-text select-text whitespace-pre-wrap text-destructive text-sm">
-          {message}
-        </pre>
+        <WindowNotice role="alert" testId="startup-error" message={message} persistent />
       </section>
     )
   }
