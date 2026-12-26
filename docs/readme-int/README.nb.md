@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/enajx/PI-Lab/releases/download/v0.1.7-beta/PI-Lab-arm64.dmg">Last ned for macOS</a> · <a href="https://github.com/enajx/PI-Lab/releases">Utgivelser</a> · <a href="../../LICENSE">Lisens</a>
+  <a href="https://github.com/enajx/PI-Lab/releases/download/v0.1.8-beta/PI-Lab-arm64.dmg">Last ned for macOS</a> · <a href="https://github.com/enajx/PI-Lab/releases">Utgivelser</a> · <a href="../../LICENSE">Lisens</a>
 </p>
 
 <p align="center">
