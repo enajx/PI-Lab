@@ -105,6 +105,7 @@
   --color-brand: var(--accent-brand);
   /* Set only by accent app themes; unset, each falls back to the color the same
      place used before (see appThemes.ts ACCENT_THEME_TOKENS). */
+  --color-notice-accent: var(--panel-border, var(--accent-brand));
   --color-panel-border: var(--panel-border, var(--border));
   --color-panel-title: var(--panel-title, var(--muted-foreground));
   --color-heading: var(--heading, var(--foreground));

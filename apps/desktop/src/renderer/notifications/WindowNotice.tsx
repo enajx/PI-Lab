@@ -111,7 +111,7 @@ export function WindowNotice({
       {role === "alert" ? (
         <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-destructive" />
       ) : (
-        <Info aria-hidden className="mt-0.5 size-3.5 shrink-0 text-brand" />
+        <Info aria-hidden className="mt-0.5 size-3.5 shrink-0 text-notice-accent" />
       )}
       <div className="min-w-0 flex-1">
         <p className="max-h-[24vh] cursor-text select-text overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
