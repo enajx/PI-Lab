@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test } from "vitest"
@@ -216,7 +216,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   expect(events).toContainEqual({ type: "started", turnId: "2" })
 })
 
-test("Codex sends only through a loaded child in the owner's session tree", async ({
+test("Codex sends and answers only through a loaded child in the owner's session tree", async ({
   onTestFinished,
 }) => {
   const cwd = mkdtempSync(join(tmpdir(), "direct-test-"))
@@ -229,9 +229,10 @@ exec '${process.execPath}' '${join(process.cwd(), "tests/e2e/fixtures/directCode
 `,
     { mode: 0o700 },
   )
+  const events: Event[] = []
   const adapter = await openCodex(
     { cwd, executable, env: { PATH: process.env.PATH }, controls: {}, auth: "subscription" },
-    () => {},
+    (event) => events.push(event),
   )
   onTestFinished(() => adapter.close())
   const state = join(cwd, "state")
@@ -244,4 +245,8 @@ exec '${process.execPath}' '${join(process.cwd(), "tests/e2e/fixtures/directCode
   expect(await adapter.childInput?.("blue", "other")).toBeNull()
   const send = await adapter.childInput?.("blue", "root")
   expect(send).toBeTypeOf("function")
+  writeFileSync(state, "wrong")
+  await send?.("ask")
+  await expect.poll(() => readFileSync(join(cwd, "args"), "utf8")).toContain("answer blue rejected")
+  expect(events.filter((e) => e.type === "prompt")).toEqual([])
 })

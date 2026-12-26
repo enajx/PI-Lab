@@ -154,11 +154,13 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
   let current: Controls = {}
   let defaults: Data = {}
   const pending = new Map<string, Reply>()
+  const childRequests = new Map<string, string>()
   const streams = new Map<string, string>()
   const plans = new Map<string, string>()
-  const rpc = new Rpc({ ...launch, env }, args, false, receive, (message) =>
-    emit({ type: "closed", message }),
-  )
+  const rpc = new Rpc({ ...launch, env }, args, false, receive, (message) => {
+    childRequests.clear()
+    emit({ type: "closed", message })
+  })
 
   /** Server requests use the original numeric or string id, including zero. */
   function request(method: string, p: Data, id: number | string) {
@@ -179,6 +181,7 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
         type: "prompt",
         kind: "question",
         id: key,
+        childConversationId: childRequests.get(key),
         title: "Codex asks",
         detail: null,
         questions: fields,
@@ -227,6 +230,7 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
       type: "prompt",
       kind: "permission",
       id: key,
+      childConversationId: childRequests.get(key),
       title: profile ? "Grant permissions?" : (asString(p.command) ?? "Allow file changes?"),
       detail:
         [
@@ -409,11 +413,60 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
     if (limits.session || limits.weekly) emit({ type: "limits", limits })
   }
 
+  /** Verify live ownership before handling any child input or decision. */
+  async function loadedChild(childId: string): Promise<Data | null> {
+    const tree = asString(asRecord(defaults.thread)?.sessionId)
+    if (!tree || childId === threadId) return null
+    let cursor: string | null = null
+    do {
+      const page = await rpc.request("thread/loaded/list", { cursor })
+      if (Array.isArray(page.data) && page.data.includes(childId)) break
+      cursor = asString(page.nextCursor)
+      if (!cursor) return null
+    } while (cursor)
+    const seen = new Set<string>()
+    let child: Data | null = null
+    let currentId = childId
+    while (currentId !== threadId) {
+      if (seen.has(currentId)) return null
+      seen.add(currentId)
+      const result = await rpc.request("thread/read", { threadId: currentId, includeTurns: false })
+      const thread = asRecord(result.thread)
+      const parent = asString(thread?.parentThreadId)
+      if (!parent || thread?.id !== currentId || thread.sessionId !== tree) return null
+      child ??= thread
+      currentId = parent
+    }
+    return child
+  }
+
+  /** A provider can cancel a request while we verify the child. */
+  function childRequest(method: string, p: Data, id: string | number, childId: string) {
+    const key = JSON.stringify(id)
+    childRequests.set(key, childId)
+    void loadedChild(childId)
+      .then((child) => {
+        if (childRequests.get(key) !== childId) return
+        if (child) request(method, p, id)
+        else rpc.reject(id, "Unexpected Codex thread")
+        if (!pending.has(key)) childRequests.delete(key)
+      })
+      .catch((error: Error) => {
+        if (!childRequests.delete(key)) return
+        emit({ type: "error", message: error.message })
+        rpc.reject(id, "Cannot verify Codex child")
+      })
+  }
+
   /** Translate thread-scoped notifications and reverse requests. */
   function receive(method: string, p: Data, id: string | number | undefined) {
     if (p.threadId && p.threadId !== threadId) {
-      if (id !== undefined) rpc.reject(id, "Unexpected Codex thread")
-      return
+      if (id !== undefined) return childRequest(method, p, id, String(p.threadId))
+      if (
+        method !== "serverRequest/resolved" ||
+        childRequests.get(JSON.stringify(p.requestId)) !== p.threadId
+      )
+        return
     }
     if (id !== undefined) return request(method, p, id)
     const key = String(p.itemId)
@@ -421,6 +474,7 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
     switch (method) {
       case "serverRequest/resolved": {
         const id = JSON.stringify(p.requestId)
+        childRequests.delete(id)
         if (pending.delete(id)) emit({ type: "resolved", id })
         break
       }
@@ -591,23 +645,8 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
     start: (message) => start(message, current.mode),
     steer,
     async childInput(childId, parentId) {
-      const tree = asString(asRecord(defaults.thread)?.sessionId)
-      if (!tree || childId === threadId) return null
-      let cursor: string | null = null
-      do {
-        const page = await rpc.request("thread/loaded/list", { cursor })
-        if (Array.isArray(page.data) && page.data.includes(childId)) break
-        cursor = asString(page.nextCursor)
-        if (!cursor) return null
-      } while (cursor)
-      const result = await rpc.request("thread/read", { threadId: childId, includeTurns: false })
-      const child = asRecord(result.thread)
-      if (
-        child?.id !== childId ||
-        child.sessionId !== tree ||
-        child.parentThreadId !== parentId ||
-        child.canAcceptDirectInput !== true
-      )
+      const child = await loadedChild(childId)
+      if (!child || child.parentThreadId !== parentId || child.canAcceptDirectInput !== true)
         return null
       const status = asRecord(child.status)?.type
       if (status !== "idle" && status !== "active") return null
@@ -639,6 +678,7 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
       if (!reply) throw Error("This Codex request has expired")
       await reply(answer)
       pending.delete(id)
+      childRequests.delete(id)
     },
     async configure(controls) {
       if (controls.mode && !modes.some((m) => m.id === controls.mode))

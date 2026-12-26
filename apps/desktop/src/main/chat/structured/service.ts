@@ -149,6 +149,12 @@ export class StructuredChats {
     if (!entry || entry.conversationId !== root || entry.status.agentId !== "codex") return null
     return entry.session.childInput(childId, parentId)
   }
+  /** Identify waiting children without reading any chat history. */
+  pendingChildren(id: string): Set<string> | undefined {
+    const state = this.#entries.get(id)?.session.state()
+    if (!state || state.closed) return undefined
+    return new Set(state.prompts.flatMap((prompt) => prompt.childConversationId ?? []))
+  }
   read(id: string, cursor: number | null): Update {
     const { status, session, journal } = this.#entry(id)
     const state = session.state()

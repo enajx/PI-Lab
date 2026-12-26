@@ -116,9 +116,10 @@ function decision(
 /** Keep one SDK query alive. The caller supplies the same sanitized environment as terminal launches. */
 export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
   const pending = new Map<string, (answer: Answer) => void>()
-  const canUseTool: CanUseTool = (name, input, { toolUseID: id, signal }) =>
+  const canUseTool: CanUseTool = (name, input, { toolUseID: id, signal, agentID }) =>
     new Promise((resolve) => {
       const prompt = request(id, name, input)
+      if (agentID) prompt.childConversationId = agentID
       const cancel = () => finish({ behavior: "deny", message: "Cancelled" })
       function finish(result: PermissionResult): void {
         signal.removeEventListener("abort", cancel)

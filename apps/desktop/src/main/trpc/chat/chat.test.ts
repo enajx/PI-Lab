@@ -1417,3 +1417,98 @@ test("A No project continuation can open both chats only while its new project i
   expect((await saved(source.chatId)).continuedTo).toEqual([])
   await expect(saved(target.chatId)).rejects.toMatchObject({ code: "NOT_FOUND" })
 })
+
+test("agy and OpenCode show only files written by the selected child or root", async () => {
+  for (const agentId of ["gemini", "opencode"]) {
+    h.db
+      .insert(agentSessions)
+      .values({ projectId, sessionId: agentId, agentId, conversationId: "root" })
+      .run()
+  }
+  const db = new Database(join(h.dataDir, "opencode.db"))
+  db.exec(`CREATE TABLE session_v2(id TEXT PRIMARY KEY,parent_id TEXT,title TEXT);
+    CREATE TABLE session_message(id TEXT PRIMARY KEY,session_id TEXT,type TEXT,seq INT,time_created INT,data TEXT);
+    CREATE TABLE session_part(message_id TEXT,ordinal INT,type TEXT,time_created INT,data TEXT);
+    INSERT INTO session_v2 VALUES('root',NULL,'Parent'),('blue','root','Blue'),('red','other','Red')`)
+  for (const id of ["root", "blue"]) {
+    writeFileSync(join(h.repoDir, `${id}.md`), id)
+    db.prepare("INSERT INTO session_message VALUES(?,?,'assistant',1,1,?)").run(
+      id,
+      id,
+      JSON.stringify({ time: { completed: 2 } }),
+    )
+    const part = db.prepare("INSERT INTO session_part VALUES(?,?,?,1,?)")
+    part.run(
+      id,
+      0,
+      "tool",
+      JSON.stringify({
+        name: "write",
+        state: { input: { filePath: `${id}.md` }, status: "completed" },
+      }),
+    )
+    part.run(
+      id,
+      1,
+      "tool",
+      JSON.stringify({
+        name: "write",
+        state: { input: { filePath: "failed.md" }, status: "failed" },
+      }),
+    )
+    part.run(id, 2, "text", JSON.stringify({ text: id }))
+    const path = agyTranscriptPath(h.dataDir, id)
+    mkdirSync(dirname(path), { recursive: true })
+    const rows = [
+      { type: "PLANNER_RESPONSE", tool_calls: [{ name: "swarm" }] },
+      {
+        type: "GENERIC",
+        status: "DONE",
+        content: JSON.stringify({ status: "added", name: "Blue", conversation_id: "blue" }),
+      },
+      {
+        type: "PLANNER_RESPONSE",
+        source: "MODEL",
+        step_index: 2,
+        content: id,
+        tool_calls: [
+          { name: "write_file", args: { Path: JSON.stringify(join(h.repoDir, `${id}.md`)) } },
+          { name: "write_to_file", args: { TargetFile: "failed.md" } },
+          { name: "write_to_file", args: { TargetFile: "pending.md" } },
+        ],
+      },
+      { type: "GENERIC", status: "DONE", content: "Saved", created_at: 2 },
+      { type: "GENERIC", status: "ERROR", content: "Failed" },
+    ]
+    writeFileSync(path, `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`)
+  }
+  db.close()
+  for (const name of ["failed.md", "pending.md"]) writeFileSync(join(h.repoDir, name), "")
+  const children = await h.caller.sessions.subagents({ projectId })
+  expect(children).toHaveLength(2)
+  for (const sessionId of ["gemini", "opencode"]) {
+    const scope = { projectId, sessionId, childId: `${sessionId}:blue` }
+    expect(children.find((c) => c.id === scope.childId)).toMatchObject({
+      name: "Blue",
+      savedHistory: true,
+    })
+    expect(await h.caller.sessions.threadTranscript(scope)).toMatchObject([
+      { type: "assistant", text: "blue" },
+    ])
+    expect(await h.caller.sessions.threadArtifacts(scope)).toMatchObject([{ relPath: "blue.md" }])
+    expect(await h.caller.sessions.threadArtifacts({ ...scope, childId: null })).toMatchObject([
+      { relPath: "root.md" },
+    ])
+    expect(
+      await h.caller.sessions.threadArtifacts({ ...scope, childId: `${sessionId}:red` }),
+    ).toEqual([])
+    await expect(
+      h.caller.sessions.threadArtifactPreview({
+        ...scope,
+        relPath: "root.md",
+        dataset: null,
+        load: false,
+      }),
+    ).rejects.toThrow("Thread artifact no longer available")
+  }
+})

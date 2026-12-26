@@ -46,7 +46,8 @@ test("sessions.subagents follows only confirmed, project-local spawn links acros
     const path = agyTranscriptPath(join(h.dataDir, ".gemini"), caller)
     await mkdir(join(path, ".."), { recursive: true })
     const pair = [
-      { type: "PLANNER_RESPONSE", tool_calls: [{ name: tool }] },
+      { type: "PLANNER_RESPONSE", tool_calls: [{ name: "write_to_file" }, { name: tool }] },
+      { type: "CODE_ACTION", status: "ERROR" },
       { type: "GENERIC", status: "DONE", content: result },
     ]
     await writeFile(path, [...pair, ...pair].map((x) => JSON.stringify(x)).join("\n"))

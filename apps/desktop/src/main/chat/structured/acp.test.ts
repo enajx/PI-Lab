@@ -44,10 +44,10 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
  update("tool_call_update",{toolCallId:"t",status:"completed",rawOutput:"files"})
  update("usage_update",{used:8,size:50})
  update("compaction_update",{compactionId:"comp",status:"completed"})
- request("session/request_permission",{toolCall:{toolCallId:"write",title:"Write"},options:[{optionId:"allow",name:"Allow",kind:"allow_once"}]},0)
+ request("session/request_permission",{toolCall:{toolCallId:"write",title:"Write",_meta:{"opencode/child-session":{id:"blue"}}},options:[{optionId:"allow",name:"Allow",kind:"allow_once"}]},0)
  }else if(id===0){
  assert.deepEqual(result,{outcome:{outcome:"selected",optionId:"allow"}})
- request("elicitation/create",{mode:"form",message:"Choose",requestedSchema:{type:"object",required:["fruit"],properties:{fruit:{type:"string",enum:["apple","pear"]}}}},"q")
+ request("elicitation/create",{_meta:{childSessionId:"blue"},mode:"form",message:"Choose",requestedSchema:{type:"object",required:["fruit"],properties:{fruit:{type:"string",enum:["apple","pear"]}}}},"q")
  }else if(id==="q"){
  assert.deepEqual(result,{action:"accept",content:{fruit:"apple"}})
  update("agent_message_chunk",{content:{type:"text",text:"ok"}})
@@ -84,6 +84,7 @@ test("agy resumes, streams, answers by id and steers without ending the active t
   onTestFinished(() => agent.close())
   const turn = await agent.start({ id: "first", text: "go" })
   await expect.poll(() => events.some((e) => e.type === "prompt")).toBe(true)
+  expect(events.find((e) => e.type === "prompt")).toMatchObject({ childConversationId: "blue" })
   expect(events.filter((e) => e.type === "assistant").map((e) => e.text)).toEqual(["he", "hello"])
   for (const type of ["thinking", "tool-call", "tool-result", "compact", "usage"])
     expect(events.some((e) => e.type === type)).toBe(true)
@@ -93,6 +94,7 @@ test("agy resumes, streams, answers by id and steers without ending the active t
     await expect.poll(prompt).toBeDefined()
     const e = prompt()
     if (e?.type !== "prompt") throw Error("Missing prompt")
+    expect(e.childConversationId).toBe("blue")
     if (kind === "permission")
       await expect(agent.answer(e.id, { choice: "unknown" })).rejects.toThrow()
     await agent.answer(

@@ -39,6 +39,19 @@ export function ThreadModel({
       className="shrink-0 border-border border-t px-3 py-1 text-muted-foreground text-xs wrap-anywhere"
     >
       {t("Model")} · {model.data ?? child?.model ?? t("Not reported")}
+      {child && (
+        <>
+          {child.savedHistory && <> · {t("Saved history")}</>}
+          {" · "}
+          {t(
+            child.persistent === undefined
+              ? "Persistence unknown"
+              : child.persistent
+                ? "Persistent agent"
+                : "Temporary agent",
+          )}
+        </>
+      )}
       {model.error && (
         <WindowNotice role="alert" testId="thread-model-error" message={model.error.message} />
       )}
@@ -135,11 +148,13 @@ export function ThreadsPanel({
         session,
         child,
         group:
-          child.status === "working"
-            ? "Working"
-            : child.status === "idle"
-              ? "Idle"
-              : "Status unknown",
+          child.pendingDecision && needsInput(session)
+            ? "Needs you"
+            : child.status === "working"
+              ? "Working"
+              : child.status === "idle"
+                ? "Idle"
+                : "Status unknown",
       })
   }
   const error = status.error ?? children.error ?? agents.error

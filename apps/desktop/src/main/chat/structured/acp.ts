@@ -214,11 +214,17 @@ export async function openAcp(
     }
     block = undefined
     const id = randomUUID()
+    const call = asRecord(params.toolCall)
+    const metadata = asRecord(call?._meta) ?? asRecord(params._meta)
+    const childConversationId =
+      asString(asRecord(metadata?.["opencode/child-session"])?.id) ??
+      asString(metadata?.childSessionId) ??
+      undefined
     if (method === "session/request_permission") {
-      const call = asRecord(params.toolCall)
       const title = asString(call?.title) ?? "Allow tool?"
       const prompt: Prompt = {
         type: "prompt",
+        childConversationId,
         id,
         kind: /exit.?plan.?mode|approve plan/i.test(title) ? "plan" : "permission",
         title,
@@ -231,6 +237,7 @@ export async function openAcp(
       const schema = asRecord(params.requestedSchema) ?? {}
       const prompt: Prompt = {
         type: "prompt",
+        childConversationId,
         kind: "question",
         id,
         title: asString(params.message) ?? "Question",

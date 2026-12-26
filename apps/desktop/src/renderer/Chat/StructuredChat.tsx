@@ -78,6 +78,11 @@ function PromptForm({ prompt, style, onAnswer }: StructuredPromptProps) {
           : "max-h-64 min-w-0 overflow-auto border-border border-t bg-muted/30 px-4 py-2"
       }
     >
+      {prompt.childConversationId && (
+        <p className="text-muted-foreground text-xs wrap-anywhere">
+          {t("Subagent")} · {prompt.childConversationId}
+        </p>
+      )}
       <p className="break-words font-medium text-foreground text-sm">{t(prompt.title)}</p>
       {prompt.detail &&
         (prompt.kind === "plan" ? (

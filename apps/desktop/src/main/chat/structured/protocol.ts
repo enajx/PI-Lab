@@ -20,6 +20,8 @@ export interface Question {
 export interface Prompt {
   type: "prompt"
   id: string
+  /** Provider child that owns this request. The parent connection still carries the answer. */
+  childConversationId?: string
   kind: "question" | "permission" | "plan"
   title: string
   detail: string | null
