@@ -16,9 +16,10 @@ import { stopServerIn } from "./fixtures/stopServer"
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "../../apps/desktop")
 const electronPath = createRequire(join(desktop, "package.json"))("electron") as string
 const pullRequest = "https://github.com/example/repo/pull/54"
+const featurePullRequest = "https://github.com/example/repo/pull/55"
 
 /** Use the hidden desktop app, real Git and a local GitHub CLI stand-in. */
-test("Project thread shows the PR of its worktree and opens its linked task", async () => {
+test("Project threads show distinct PRs for a feature branch in the main checkout and a worktree", async () => {
   test.skip(process.platform === "win32", "POSIX GitHub CLI fixture")
   test.setTimeout(60_000)
   const root = await realpath(await mkdtemp(join(tmpdir(), "pl-thread-connections-")))
@@ -43,12 +44,18 @@ test("Project thread shows the PR of its worktree and opens its linked task", as
       "-qm",
       "fixture",
     ])
+    execFileSync("git", ["-C", repo, "branch", "feature/example"])
     const gh = join(bin, "gh")
     await writeFile(
       gh,
       `#!/bin/sh
-[ "$1" = pr ] && [ "$2" = view ] && [ "$3" != main ] || exit 1
-echo '{"number":54,"url":"${pullRequest}"}'
+[ "$1" = pr ] && [ "$2" = view ] || exit 1
+case "$3" in
+  fixture-worktree) echo '{"number":54,"url":"${pullRequest}"}' ;;
+  feature/example) echo '{"number":55,"url":"${featurePullRequest}"}' ;;
+  feature/next) echo '{"number":56,"url":"https://github.com/example/repo/pull/56"}' ;;
+  *) exit 1 ;;
+esac
 `,
     )
     await chmod(gh, 0o755)
@@ -70,17 +77,26 @@ echo '{"number":54,"url":"${pullRequest}"}'
     await expect(page.getByTestId("project-item")).toHaveCount(1)
 
     const server = connectServer(dataDir)
-    const worker = await (async () => {
+    const { worker, feature } = await (async () => {
       try {
         const [project] = await server.client.projects.list.query()
         if (!project) throw new Error("Fixture project unavailable")
-        return await server.client.sessions.start.mutate({
+        const worker = await server.client.sessions.start.mutate({
           projectId: project.id,
           agentId: "test-activity",
           origin: "project",
           workspaceMode: "worktree",
+          name: "fixture-worktree",
           task: { relPath: "TODO.md", id: "fixture" },
         })
+        const feature = await server.client.sessions.start.mutate({
+          projectId: project.id,
+          agentId: "test-activity",
+          origin: "project",
+          workspaceMode: "main",
+          branch: "feature/example",
+        })
+        return { worker, feature }
       } finally {
         server.close()
       }
@@ -91,8 +107,16 @@ echo '{"number":54,"url":"${pullRequest}"}'
     await page.keyboard.press("Escape")
     await page.getByTestId("panel-tab-threads").click()
     const panel = page.getByTestId("panel-threads")
-    await panel.getByRole("button", { name: new RegExp(worker.sessionId.slice(-6)) }).click()
     const pr = panel.getByTestId("thread-pull-request")
+    await panel.getByRole("button", { name: new RegExp(feature.sessionId.slice(-6)) }).click()
+    await expect(pr).toHaveText("GitHub #55")
+    await expect(pr).toHaveAttribute("href", featurePullRequest)
+    await panel.getByRole("button", { name: "All threads" }).click()
+    execFileSync("git", ["-C", repo, "switch", "-q", "-c", "feature/next"])
+    await panel.getByRole("button", { name: new RegExp(feature.sessionId.slice(-6)) }).click()
+    await expect(pr).toHaveText("GitHub #56")
+    await panel.getByRole("button", { name: "All threads" }).click()
+    await panel.getByRole("button", { name: new RegExp(worker.sessionId.slice(-6)) }).click()
     await expect(pr).toHaveText("GitHub #54")
     await expect(pr).toHaveAttribute("href", pullRequest)
     await expect(pr.locator("svg")).toBeVisible()

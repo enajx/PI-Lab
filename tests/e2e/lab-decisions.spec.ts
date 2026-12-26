@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { chmod, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -121,6 +121,56 @@ test("Lab decisions open and answer only the selected thread", async () => {
     })
     await expect(cards).toHaveCount(1)
     await expect(cards).toContainText(first.slice(-6))
+
+    // Triage a permission that the terminal still shows, then ask in a structured chat.
+    await thread.getByRole("button", { name: "All threads" }).click()
+    const needsYou = thread.getByRole("group", { name: "Needs you" })
+    const count = page.getByTestId("status-bar-needs-action")
+    await expect(needsYou).toContainText(first.slice(-6))
+    const item = (await client.attention.list.query({ experimentsRelPath: "runs.json" })).find(
+      (entry) => entry.link.to === "agent" && entry.link.sessionId === first,
+    )
+    if (!item) throw new Error("Missing first permission")
+    const ref = { projectId, key: item.key, fingerprint: item.fingerprint }
+    await client.attention.snooze.mutate({ ...ref, until: Date.now() + 60_000 })
+    await expect(cards).toHaveCount(0, { timeout: 12000 })
+    await expect(count).toHaveCount(0)
+    await expect(needsYou).toHaveCount(0)
+
+    const executable = join(dataDir, "agy")
+    const log = join(dataDir, "sent")
+    await writeFile(
+      executable,
+      `#!/bin/sh\nexec '${process.execPath}' '${join(here, "fixtures/structuredStandIn.cjs")}' '${log}' unused "$@"\n`,
+      { mode: 0o755 },
+    )
+    await client.settings.updateAgents.mutate({
+      executableOverrides: { gemini: executable, "claude-code": fixture },
+    })
+    await client.settings.updateEditor.mutate({ structuredChat: true })
+    const { sessionId } = await client.sessions.start.mutate({
+      projectId,
+      agentId: "gemini",
+      origin: "project",
+      workspaceMode: "main",
+    })
+    await client.chat.structuredCommand.mutate({
+      sessionId,
+      command: { type: "configure", controls: { mode: "plan" } },
+    })
+    await client.chat.structuredCommand.mutate({
+      sessionId,
+      command: { type: "send", delivery: "queue", message: { id: "start", text: "Ask" } },
+    })
+    await expect(cards).toContainText("Is the plot ready?", { timeout: 12000 })
+    await expect(count).toHaveText("1 agent needs your action")
+    await expect(needsYou).toContainText(sessionId.slice(-6))
+    await cards.getByLabel("Is the plot ready?").fill("Second")
+    await cards.getByRole("button", { name: "Send" }).click()
+    await expect.poll(() => readFile(log, "utf8")).toBe("Ask\nSecond\n")
+    await expect(cards).toHaveCount(0)
+    await expect(count).toHaveCount(0, { timeout: 12000 })
+    await expect(needsYou).toHaveCount(0)
   } finally {
     server.close()
     await app.close()
