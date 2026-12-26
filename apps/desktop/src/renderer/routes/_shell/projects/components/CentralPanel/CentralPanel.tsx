@@ -1,6 +1,7 @@
 import type { EditorSettings } from "@pi-lab/local-db/editor-settings"
 import { isMarimoNotebookSource } from "@pi-lab/shared/analysis/file-kind"
 import { cn } from "@pi-lab/ui"
+import { useQueryClient } from "@tanstack/react-query"
 import type { AddPanelPositionOptions } from "dockview-react"
 import {
   Bot,
@@ -61,7 +62,8 @@ import { Terminal } from "../../../../../Terminal"
 import type { PiLabTrpcClient } from "../../../../../trpc/client"
 import { startOnce } from "../../../../../trpc/launch"
 import { useServerCapability } from "../../../../../trpc/serverCapabilities"
-import { FileNameDialog } from "../FileNameDialog"
+import { moveEditorFile } from "../../-workspaceEditorOperations"
+import { FileNameForm } from "../FileNameForm"
 import { KindBadge } from "../KindBadge"
 import { FilesPanel } from "../RightSidebar/components/FilesPanel"
 import { type DockItem, fileItemId, SplitDock, type SplitDockHandle } from "../SplitDock/SplitDock"
@@ -72,6 +74,7 @@ import { NotebookSurface } from "./NotebookSurface"
 import { useNewSessionShortcut, useOpenNewSession } from "./newSessionShortcut"
 import { pdfBesideSource } from "./pdfBesideSource"
 import { OldVersionMark, RestoreBadge, ResumeFailed } from "./RestoreOutcome"
+import { sessionTitleKey, useSessionRequest } from "./SessionRow"
 import { type SessionTabActions, useTabMenu } from "./TabMenu"
 import type { CentralPanelController, SessionPane } from "./useCentralPanel"
 
@@ -224,17 +227,22 @@ export function CentralPanel({
   const [forkError, setForkError] = useState<string | null>(null)
   const [forkPending, setForkPending] = useState(false)
   const forkInFlight = useRef(false)
-  const onSessionChat = useCallback((sessionId: string, chat: PastSession | null) => {
-    setSessionChats((previous) => {
-      const old = previous[sessionId]
-      if (chat && old?.chatId === chat.chatId && old.title === chat.title) return previous
-      if (!chat && !old) return previous
-      const next = { ...previous }
-      if (chat) next[sessionId] = chat
-      else delete next[sessionId]
-      return next
-    })
-  }, [])
+  const cache = useQueryClient()
+  const onSessionChat = useCallback(
+    (sessionId: string, chat: PastSession | null) => {
+      cache.setQueryData(sessionTitleKey(sessionId), chat?.title ?? null)
+      setSessionChats((previous) => {
+        const old = previous[sessionId]
+        if (chat && old?.chatId === chat.chatId && old.title === chat.title) return previous
+        if (!chat && !old) return previous
+        const next = { ...previous }
+        if (chat) next[sessionId] = chat
+        else delete next[sessionId]
+        return next
+      })
+    },
+    [cache],
+  )
   useEffect(() => {
     setSessionChats((previous) => {
       const ids = new Set(sessions.map((session) => session.sessionId))
@@ -292,6 +300,30 @@ export function CentralPanel({
 
   // Tab × closes a file tab, asking first when it has unsaved changes.
   const [renameSource, setRenameSource] = useState<string | null>(null)
+  const fileNameForm = (
+    <FileNameForm
+      projectId={controller.projectId}
+      workspaceId={workspaceId}
+      source={renameSource}
+      editorTabs={{ tabs: editor.tabs, closeFile: controller.closeFile }}
+      onCancel={() => {
+        setRenameSource(null)
+        controller.closeNewFile()
+      }}
+      onComplete={(path) => {
+        if (renameSource) {
+          moveEditorFile(controller, renameSource, path)
+          controller.onFileRenamed?.(renameSource, path)
+        } else {
+          const open = controller.openInCentre ?? controller.openFile
+          open(path)
+        }
+        controller.closeNewFile()
+        setRenameSource(null)
+      }}
+    />
+  )
+
   const closeFilePrompt = useCloseFilePrompt({ controller, onSaveUntitled })
   const editorError = editor.error ?? closeFilePrompt.prompt?.error
   const closeSessionPrompt = useCloseSessionPrompt()
@@ -313,6 +345,8 @@ export function CentralPanel({
       close: () => controller.closeSession(session.id),
     })
   }
+
+  useSessionRequest(controller, requestCloseSession, forkSession)
 
   // Ctrl+W and macOS Cmd+W (from the native menu) close the active tab: a dirty
   // file, an agent, a terminal or the Run tab asks first. Returns false when no
@@ -614,6 +648,7 @@ export function CentralPanel({
           <CentralTab
             kind="file"
             label={basename(tab.relPath)}
+            renameInput={renameSource === tab.relPath ? fileNameForm : null}
             onRename={
               visible && !editor.buffers.find((buffer) => buffer.relPath === tab.relPath)?.untitled
                 ? () => setRenameSource(tab.relPath)
@@ -1170,27 +1205,7 @@ export function CentralPanel({
           }}
         />
       )}
-      {controller.newFileRequested || renameSource ? (
-        <FileNameDialog
-          workspaceId={workspaceId}
-          source={renameSource}
-          editorTabs={{ tabs: editor.tabs, closeFile: controller.closeFile }}
-          onCancel={() => {
-            setRenameSource(null)
-            controller.closeNewFile()
-          }}
-          onComplete={(path) => {
-            if (renameSource) {
-              controller.closeFile(renameSource)
-              controller.onFileRenamed?.(renameSource, path)
-            }
-            const open = controller.openInCentre ?? controller.openFile
-            open(path)
-            controller.closeNewFile()
-            setRenameSource(null)
-          }}
-        />
-      ) : null}
+      {controller.newFileRequested ? fileNameForm : null}
       {controller.agentChooserOpen ? (
         <NewAgentDialog
           projectId={controller.projectId}
@@ -1528,6 +1543,7 @@ function isMarkdownPath(relPath: string): boolean {
 }
 
 export interface CentralTabProps {
+  renameInput?: ReactNode
   onRename?: () => void
   kind: SessionPane["kind"] | "file" | "notebook" | "history"
   label: string
@@ -1545,6 +1561,7 @@ export interface CentralTabProps {
 
 /** One central-panel tab: kind icon, label, a dirty dot for files, close button. */
 export function CentralTab({
+  renameInput,
   onRename,
   kind,
   label,
@@ -1594,47 +1611,49 @@ export function CentralTab({
           : "text-muted-foreground hover:bg-accent/40",
       )}
     >
-      <button
-        type="button"
-        data-testid="central-tab-select"
-        ref={menu.triggerRef}
-        aria-haspopup={sessionActions || onPin ? "menu" : undefined}
-        onKeyDown={menu.onTriggerKeyDown}
-        aria-label={label}
-        data-feature-label={label}
-        data-feature-help={description}
-        onClick={(event) => {
-          if (
-            onRename &&
-            event.target instanceof HTMLElement &&
-            event.target.hasAttribute("data-file-label")
-          )
-            onRename()
-          else onSelect()
-        }}
-        className="flex items-center gap-1.5 py-1"
-        title={label}
-      >
-        <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden />
-        <span
-          data-file-label=""
-          title={onRename ? t("Rename file") : undefined}
-          className="max-w-40 truncate"
+      {renameInput ?? menu.renameInput ?? (
+        <button
+          type="button"
+          data-testid="central-tab-select"
+          ref={menu.triggerRef}
+          aria-haspopup={sessionActions || onPin ? "menu" : undefined}
+          onKeyDown={menu.onTriggerKeyDown}
+          aria-label={label}
+          data-feature-label={label}
+          data-feature-help={description}
+          onClick={(event) => {
+            if (
+              onRename &&
+              event.target instanceof HTMLElement &&
+              event.target.hasAttribute("data-file-label")
+            )
+              onRename()
+            else onSelect()
+          }}
+          className="flex items-center gap-1.5 py-1"
+          title={label}
         >
-          {label}
-        </span>
-        {dirty ? (
+          <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden />
           <span
-            data-testid="central-tab-dirty"
-            className="size-1.5 shrink-0 rounded-full bg-foreground/60"
-          />
-        ) : null}
-        {notSaved ? (
-          <span data-testid="central-tab-not-saved" className="shrink-0 text-destructive">
-            {t("Not saved")}
+            data-file-label=""
+            title={onRename ? t("Rename file") : undefined}
+            className="max-w-40 truncate"
+          >
+            {label}
           </span>
-        ) : null}
-      </button>
+          {dirty ? (
+            <span
+              data-testid="central-tab-dirty"
+              className="size-1.5 shrink-0 rounded-full bg-foreground/60"
+            />
+          ) : null}
+          {notSaved ? (
+            <span data-testid="central-tab-not-saved" className="shrink-0 text-destructive">
+              {t("Not saved")}
+            </span>
+          ) : null}
+        </button>
+      )}
       {badge ? <span className="shrink-0">{badge}</span> : null}
       <button
         type="button"

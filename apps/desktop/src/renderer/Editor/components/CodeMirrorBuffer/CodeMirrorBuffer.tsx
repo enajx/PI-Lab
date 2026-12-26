@@ -7,6 +7,7 @@ import { vim } from "@replit/codemirror-vim"
 import { type CSSProperties, useEffect, useRef, useState } from "react"
 import { registerDictationTarget } from "../../../dictation/targets"
 import { useTranslate } from "../../../i18n/language"
+import { WindowNotice } from "../../../notifications/WindowNotice"
 import {
   editorFontFamilyCss,
   useEditorFontFamily,
@@ -768,7 +769,11 @@ export function CodeMirrorBuffer({
           ) : mentionLoading ? (
             <p className="px-2 py-2 text-muted-foreground text-xs">Searching project files…</p>
           ) : mentionError ? (
-            <p className="px-2 py-2 text-destructive text-xs">File search failed: {mentionError}</p>
+            <WindowNotice
+              role="alert"
+              testId="editor-mention-error"
+              message={`${t("File search failed:")} ${mentionError}`}
+            />
           ) : mentionEntries.length > 0 ? (
             mentionEntries.map((entry, index) => (
               <button

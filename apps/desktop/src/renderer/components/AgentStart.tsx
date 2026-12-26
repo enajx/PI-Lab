@@ -8,6 +8,7 @@ import { localServerOff } from "../machines/localServer"
 import { machineRuntime } from "../machines/machineRuntime"
 import { MACHINES_QUERY_KEY, useMachineScope } from "../machines/machines"
 import { projectRoute } from "../machines/projectRoute"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { setPendingTaskSession } from "../routes/_shell/projects/-pendingTaskSession"
 import { AddMachineForm } from "../routes/_shell/settings/components/MachinesSection"
 import { createPiLabTrpcClient, desktopIpc } from "../trpc/client"
@@ -127,9 +128,11 @@ function MachinePicker(props: StartProps) {
     <>
       {!same && !known && machineField}
       {hosts.error && !host && (
-        <p role="alert">
-          {t("Could not read ~/.ssh/config")} {hosts.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="agent-hosts-error"
+          message={`${t("Could not read ~/.ssh/config")} ${hosts.error.message}`}
+        />
       )}
       {host && (
         <AddMachineForm
@@ -138,7 +141,9 @@ function MachinePicker(props: StartProps) {
           onAdded={(machine) => select(machine.machineId)}
         />
       )}
-      {machines.error && <p role="alert">{machines.error.message}</p>}
+      {machines.error && (
+        <WindowNotice role="alert" testId="agent-machines-error" message={machines.error.message} />
+      )}
       {same && source !== "local" && MODES[props.agentId] ? (
         <TargetPicker
           key={props.agentId}
@@ -214,7 +219,9 @@ function ProjectCopy(props: StartProps & { source: string; selected: string }) {
   return (
     <>
       {props.machineField}
-      {copy.error && <p role="alert">{copy.error.message}</p>}
+      {copy.error && (
+        <WindowNotice role="alert" testId="agent-copy-error" message={copy.error.message} />
+      )}
       {copy.isFetching ? (
         t("Loading…")
       ) : !open ? (
@@ -247,7 +254,9 @@ function ProjectCopy(props: StartProps & { source: string; selected: string }) {
           >
             {link ? t("Link folder") : t("Clone")}
           </button>
-          {setup.error && <p role="alert">{setup.error.message}</p>}
+          {setup.error && (
+            <WindowNotice role="alert" testId="agent-setup-error" message={setup.error.message} />
+          )}
         </fieldset>
       )}
       {children(() => {}, true, true)}
@@ -324,7 +333,9 @@ function TargetPicker(props: StartProps & { target: Target; source: string; sour
                 {status.message}
               </>
             )}
-            {check.error && <p role="alert">{check.error.message}</p>}
+            {check.error && (
+              <WindowNotice role="alert" testId="agent-check-error" message={check.error.message} />
+            )}
             <button type="button" className={SELECT} onClick={() => void check.refetch()}>
               {t("Check again")}
             </button>
@@ -342,7 +353,9 @@ function TargetPicker(props: StartProps & { target: Target; source: string; sour
       >
         {(start, disabled) => children(start, disabled || launch.isPending, true)}
       </PickerFields>
-      {launch.error && <p role="alert">{launch.error.message}</p>}
+      {launch.error && (
+        <WindowNotice role="alert" testId="agent-launch-error" message={launch.error.message} />
+      )}
     </>
   )
 }
@@ -655,9 +668,7 @@ function PickerFields({
           <p className="col-span-2 text-muted-foreground">{t("Loading…")}</p>
         ) : null}
         {options.error ? (
-          <p role="alert" className="col-span-2 text-destructive">
-            {options.error.message}
-          </p>
+          <WindowNotice role="alert" testId="agent-options-error" message={options.error.message} />
         ) : null}
       </div>
       {children(start, !data || !!options.error || missing || (autonomous && !git))}

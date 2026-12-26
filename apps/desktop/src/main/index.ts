@@ -5,6 +5,7 @@ import { basename, join, resolve } from "node:path"
 import { resolveDataDir } from "@pi-lab/local-db/paths"
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, powerMonitor, screen } from "electron"
 import {
+  APP_ICON_BADGE_CHANNEL,
   APP_ICON_GET_CHANNEL,
   APP_ICON_IDENTITY_CHANNEL,
   APP_ICON_PREVIEW_CHANNEL,
@@ -87,6 +88,7 @@ import {
   setUserQuitAction,
 } from "./window/appMenu"
 import { installCloseTabAction } from "./window/closeTabAction"
+import { showDesktopError } from "./window/desktopError"
 import { createMainWindow, loadWindowPage } from "./window/mainWindow"
 import { installShutdownGuard } from "./window/shutdownGuard"
 import { liveStartAtLoginService } from "./window/startAtLogin"
@@ -331,6 +333,8 @@ function attachUserWindow(window: BrowserWindow): BrowserWindow {
   window.on("closed", () => {
     if (userWindow !== window) return
     userWindow = null
+    // Closing the window ends its inbox polling, unlike hiding the app.
+    setActionBadge(0)
     if (!quitting)
       void enterBackground().catch((error: unknown) => {
         console.error("[pi-lab] could not enter background:", error)
@@ -574,7 +578,10 @@ const requestUserQuit = createUserQuitAction({
     else userWindow?.hide()
   },
   error: (error) =>
-    dialog.showErrorBox("Could not quit PI Lab", `The app remains open. ${String(error)}`),
+    showDesktopError(
+      nativeText("Could not quit PI Lab"),
+      `${nativeText("The app remains open.")} ${String(error)}`,
+    ),
 })
 
 const requestStopServer = createStopServerAction({
@@ -646,7 +653,10 @@ const requestQuitAndStopServer = createStopServerAction({
 /** Stopping the server failed: the app stays open. */
 function reportStopFailure(error: unknown): void {
   const reason = error instanceof Error ? error.message : String(error)
-  dialog.showErrorBox("Could not stop the PI Lab server", `The app remains open. ${reason}`)
+  showDesktopError(
+    nativeText("Could not stop the PI Lab server"),
+    `${nativeText("The app remains open.")} ${reason}`,
+  )
 }
 
 setStopServerAction(() => void requestStopServer())
@@ -667,6 +677,23 @@ const closeTabAction = installCloseTabAction({
   timeoutMs: 1_500,
 })
 setCloseTabAction(() => closeTabAction.request())
+
+/** Set the macOS Dock count, clearing it at zero. */
+function setActionBadge(count: number): void {
+  if (process.platform === "darwin" && !app.setBadgeCount(count)) {
+    console.warn("[pi-lab] Could not update the Dock badge")
+  }
+}
+
+// Only the main window owns the badge. A separate Tasks window may have older data.
+ipcMain.on(APP_ICON_BADGE_CHANNEL, (event, count: unknown) => {
+  if (event.sender !== userWindow?.webContents) return
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
+    console.warn("[pi-lab] Ignored invalid Action needed count")
+    return
+  }
+  setActionBadge(count)
+})
 
 /** Only the local main window may ask. The native confirmation cannot be skipped by IPC. */
 ipcMain.handle(RESET_APP_CHANNEL, async (event): Promise<string | null> => {

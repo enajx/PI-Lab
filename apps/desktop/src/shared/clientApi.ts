@@ -377,6 +377,7 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  * - `agent-chat-search`: optional, per-launch tools for an agent to read saved chats.
  * - `chat-cleanup`: manage this machine’s stored chats in Settings.
  * - `chat-import`: preview and copy sessions started outside PI Lab on this server.
+ * - `chat-import-agent`: preview only the selected agent’s files in setup.
  * - `chat-links`: open saved chats from the tasks and experiments they worked on.
  * - `chat-handoff`: continue a saved or running chat with a different agent.
  * - `chat-fork`: fork the current saved context into a new session with the same agent.
@@ -401,6 +402,7 @@ export const SERVER_CAPABILITIES = [
   "chat-links",
   "chat-cleanup",
   "chat-import",
+  "chat-import-agent",
   "structured-chat",
   "thread-connections",
 ] as const

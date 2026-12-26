@@ -1,6 +1,7 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron"
 import { ELECTRON_TRPC_CHANNEL } from "trpc-electron/main"
 import {
+  APP_ICON_BADGE_CHANNEL,
   APP_ICON_GET_CHANNEL,
   APP_ICON_IDENTITY_CHANNEL,
   APP_ICON_PREVIEW_CHANNEL,
@@ -25,6 +26,12 @@ import {
   isCloseTabRequest,
   isCloseTabResponse,
 } from "../shared/closeTab"
+import {
+  DESKTOP_ERROR_CHANNEL,
+  DESKTOP_ERROR_SHOWN_CHANNEL,
+  type DesktopError,
+  type DesktopErrorBridge,
+} from "../shared/desktopError"
 import { INTERFACE_LANGUAGE_CHANNEL, isInterfaceLanguage } from "../shared/interfaceLanguage"
 import { LOCAL_SERVER_OFF_CHANNEL } from "../shared/localServer"
 import {
@@ -174,10 +181,24 @@ if (process.isMainFrame) {
   }
 
   const appIcon: AppIconBridge = {
+    setBadgeCount: (count) => ipcRenderer.send(APP_ICON_BADGE_CHANNEL, count),
     getChannel: () => ipcRenderer.invoke(APP_ICON_IDENTITY_CHANNEL),
     get: () => ipcRenderer.invoke(APP_ICON_GET_CHANNEL),
     set: (selection) => ipcRenderer.invoke(APP_ICON_SET_CHANNEL, selection),
     preview: (selection) => ipcRenderer.invoke(APP_ICON_PREVIEW_CHANNEL, selection),
+  }
+
+  const desktopErrors: DesktopErrorBridge = {
+    subscribe(listener) {
+      const receive = (_event: IpcRendererEvent, notice: DesktopError) => {
+        if (notice.deadline >= Date.now()) listener(notice)
+      }
+      ipcRenderer.on(DESKTOP_ERROR_CHANNEL, receive)
+      return () => ipcRenderer.removeListener(DESKTOP_ERROR_CHANNEL, receive)
+    },
+    shown(id) {
+      if (typeof id === "string") ipcRenderer.send(DESKTOP_ERROR_SHOWN_CHANNEL, id)
+    },
   }
 
   const updates: UpdatesBridge = {
@@ -195,6 +216,7 @@ if (process.isMainFrame) {
     platform: process.platform,
     shutdown,
     closeTab,
+    desktopErrors,
     quickEdit,
     backgroundTray,
     appIcon,

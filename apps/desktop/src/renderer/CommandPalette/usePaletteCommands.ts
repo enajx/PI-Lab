@@ -327,7 +327,7 @@ export function usePaletteCommands(): PaletteCommand[] {
     },
     {
       id: "settings-show-code-changes",
-      label: showCodeChanges ? 'Hide "Code changes" panel' : 'Show "Code changes" panel',
+      label: showCodeChanges ? 'Hide "Code diffs" panel' : 'Show "Code diffs" panel',
       group: "Settings",
       icon: FileDiff,
       run: () => setShowCodeChanges(!showCodeChanges),

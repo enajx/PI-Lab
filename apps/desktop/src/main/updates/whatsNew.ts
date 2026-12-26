@@ -1,6 +1,8 @@
 import { dialog, shell } from "electron"
+import { RELEASES_PAGE } from "../../shared/desktopError"
+import { nativeText } from "../i18n/nativeLanguage"
+import { sendDesktopError } from "../window/desktopError"
 
-const releasesPage = "https://github.com/enajx/PI-Lab/releases"
 const releasesApi = "https://api.github.com/repos/enajx/PI-Lab/releases"
 
 interface ReleaseNotes {
@@ -45,21 +47,22 @@ function summarize(body: string): string {
 /** Show release highlights and offer a link to the complete notes. */
 export async function showWhatsNew(version: string): Promise<void> {
   const release = await fetchReleaseNotes(version).catch(() => null)
+  const unavailable = nativeText("Could not load release notes from GitHub.")
+  const link = nativeText("View on GitHub")
+  if (!release && (await sendDesktopError(unavailable, link))) return
   const result = await dialog.showMessageBox({
     type: "info",
-    title: "What’s New",
-    message: release
-      ? release.name || release.tag_name
-      : "Could not load release notes from GitHub.",
+    title: nativeText("What’s New"),
+    message: release ? release.name || release.tag_name : unavailable,
     detail: release?.body ? summarize(release.body) : undefined,
-    buttons: ["View on GitHub", "Close"],
+    buttons: [link, nativeText("Close")],
     defaultId: 1,
     cancelId: 1,
   })
   if (result.response === 0) {
     const url = release
-      ? `${releasesPage}/tag/${encodeURIComponent(release.tag_name)}`
-      : releasesPage
+      ? `${RELEASES_PAGE}/tag/${encodeURIComponent(release.tag_name)}`
+      : RELEASES_PAGE
     await shell.openExternal(url)
   }
 }

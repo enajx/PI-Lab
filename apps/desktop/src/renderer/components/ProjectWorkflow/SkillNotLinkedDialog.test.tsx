@@ -59,3 +59,34 @@ test("Plan research with a linked skill starts the run", async () => {
   await waitFor(() => expect(run).toHaveBeenCalled())
   expect(screen.queryByTestId("skill-not-linked-dialog")).toBeNull()
 })
+
+test("a status failure while watching a run shows the error and keeps the log", async () => {
+  const status = vi
+    .fn()
+    .mockReturnValueOnce({ planResearch: { running: true } })
+    .mockRejectedValue(new Error("Status disconnected"))
+  const client = createFakeTrpcClient({
+    "settings.get": () => ({ editor: { planResearchSkill: "plan-research" } }),
+    "workflows.status": status,
+    "workflows.onOutput": () => ({ kind: "chunk", text: "Reading data" }),
+  })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <AppProviders client={client} queryClient={queryClient}>
+      <ProjectWorkflowControl
+        projectId="p1"
+        projectName="Demo"
+        task="plan-research"
+        variant="labeled"
+        testId="plan-research"
+      />
+    </AppProviders>,
+  )
+  const control = screen.getByTestId("plan-research")
+  await waitFor(() => expect(control.dataset.state).toBe("running"))
+  fireEvent.click(control)
+  const log = await screen.findByTestId("workflow-activity-log")
+  await queryClient.invalidateQueries()
+  expect((await screen.findByRole("alert")).textContent).toContain("Status disconnected")
+  expect(log.textContent).toContain("Reading data")
+})

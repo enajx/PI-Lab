@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { translateKnownError } from "../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useTRPC } from "../trpc/react"
 
 interface ProjectMarkdownChoiceProps {
@@ -114,9 +115,11 @@ export function ProjectMarkdownChoice({
         ) : null}
       </div>
       {error ? (
-        <p role="alert" className="text-destructive">
-          {translateKnownError(language, error.message)}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="project-markdown-error"
+          message={translateKnownError(language, error.message)}
+        />
       ) : null}
     </div>
   )

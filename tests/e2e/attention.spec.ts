@@ -70,6 +70,45 @@ test.afterEach(async () => {
   if (dataDir) await rm(dataDir, { recursive: true, force: true })
 })
 
+test("Action needed indicators track untriaged items even outside the inbox", async () => {
+  const page = await app.firstWindow()
+  const nav = page.locator('[data-science-tab="attention"]')
+  const dot = nav.getByTestId("attention-pending")
+  const badge = () => app.evaluate(({ app }) => app.getBadgeCount())
+  await expect(nav).toHaveAccessibleName("Action needed (3)", { timeout: 15_000 })
+  await expect(dot).toBeVisible()
+  if (process.platform === "darwin") await expect.poll(badge, { timeout: 15_000 }).toBe(3)
+  await page.getByTestId("sidebar-collapse-toggle").click()
+  await expect(dot).toBeVisible()
+  await nav.click()
+  const items = page.getByTestId("attention-item")
+  await expect(items).toHaveCount(3)
+  const search = page.getByTestId("attention-search")
+  await search.fill("no match")
+  await expect(items).toHaveCount(0)
+  await expect(nav).toHaveAccessibleName("Action needed (3)")
+  await search.clear()
+  await expect(items).toHaveCount(3)
+  for (const action of ["attention-dismiss", "attention-snooze-day", "attention-dismiss"]) {
+    const count = await items.count()
+    await items.first().hover()
+    await items.first().getByTestId(action).click()
+    await expect(items).toHaveCount(count - 1)
+    if (process.platform === "darwin") await expect.poll(badge).toBe(count - 1)
+  }
+  await expect(dot).toHaveCount(0)
+  await page.getByTestId("attention-triaged-tab").click()
+  await items.first().hover()
+  await items.first().getByTestId("attention-restore").click()
+  await expect(dot).toBeVisible()
+  if (process.platform === "darwin") {
+    await expect.poll(badge).toBe(1)
+    await page.evaluate(() => window.close())
+    await expect.poll(() => page.isClosed()).toBe(true)
+    await expect.poll(badge).toBe(0)
+  }
+})
+
 test("Action needed lists every project's items; filter, group, dismiss, snooze and open them", async () => {
   const window = await app.firstWindow()
   const nav = window.locator('[data-testid="science-nav-item"][data-science-tab="attention"]')

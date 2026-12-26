@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useTRPC } from "../trpc/react"
 import type { PanelRoot } from "./NotesSidePanel"
 
@@ -38,11 +39,7 @@ export function NotesList({
   if (root === null || list.isPending)
     return <p className="px-6 py-4 text-muted-foreground text-sm">{t("Loading…")}</p>
   if (list.isError)
-    return (
-      <p role="alert" className="cursor-text select-text px-6 py-4 text-destructive text-sm">
-        {list.error.message}
-      </p>
-    )
+    return <WindowNotice role="alert" testId="notes-list-error" message={list.error.message} />
   return (
     <div data-testid="notes-list" className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
       <p className="mb-3 text-muted-foreground text-xs">
@@ -93,9 +90,11 @@ export function NotesList({
         </table>
       )}
       {list.data.skipped > 0 ? (
-        <p className="mt-3 text-muted-foreground text-xs">
-          {t("Some folders could not be read and are left out:")} {list.data.skipped}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="notes-list-skipped"
+          message={`${t("Some folders could not be read and are left out:")} ${list.data.skipped}`}
+        />
       ) : null}
       {list.data.truncated ? (
         <p className="mt-3 text-muted-foreground text-xs">

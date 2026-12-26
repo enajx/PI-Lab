@@ -8,6 +8,7 @@ import {
   type Trigger,
 } from "../../../../../../../../shared/triggers"
 import { useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { actionLabels, sourceLabels } from "../../../../../../../triggerLabels"
 import { useTRPC } from "../../../../../../../trpc/react"
 import type { AgentOption } from "../../../../../../../trpc/types"
@@ -142,7 +143,13 @@ export function TriggerFields({
           ))}
         </select>
       </label>
-      {settings.error && <p role="alert">{settings.error.message}</p>}
+      {settings.error && (
+        <WindowNotice
+          role="alert"
+          testId="automation-settings-error"
+          message={settings.error.message}
+        />
+      )}
       {settings.data && !(settings.data.permissions[source] ?? source === "time") && (
         <p className="text-xs sm:col-span-2">
           This trigger is off. Allow it in Settings → Triggers to start runs.
@@ -285,7 +292,13 @@ export function TriggerFields({
               </option>
             ))}
           </select>
-          {skills.error?.message}
+          {skills.error && (
+            <WindowNotice
+              role="alert"
+              testId="automation-skills-error"
+              message={skills.error.message}
+            />
+          )}
         </label>
       )}
       {action === "message" && (
@@ -307,7 +320,13 @@ export function TriggerFields({
               </option>
             ))}
           </select>
-          {live.error?.message}
+          {live.error && (
+            <WindowNotice
+              role="alert"
+              testId="automation-sessions-error"
+              message={live.error.message}
+            />
+          )}
         </label>
       )}
     </fieldset>

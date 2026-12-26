@@ -5,8 +5,8 @@ import { Check, ChevronDown, ChevronRight, CornerUpLeft, File, ImageIcon, X } fr
 import { type ReactNode, useEffect, useState } from "react"
 import { needsGithubSetup } from "../../../../../../shared/githubSetup"
 import { GithubSetupAction } from "../../../../../components/GithubSetupDialog"
-import { translateKnownError } from "../../../../../i18n/errors"
-import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
+import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC, useTRPCClient } from "../../../../../trpc/react"
 import type { TaskRecord, TaskSessionInfo } from "./TasksWorkspace"
 import { BranchLines, TodoPopup } from "./TodoView"
@@ -19,7 +19,7 @@ interface ReviewViewProps {
   /** The parts shown open (Settings > Review); the others open on a click. */
   parts: ReviewParts
   busy: boolean
-  error: string | null
+  report: (cause: unknown) => void
   onApprove: () => Promise<void>
   /** Send the work back with `note`; `toAgent`: also type the note into the agent session. */
   onSendBack: (note: string, toAgent: boolean) => Promise<void>
@@ -41,24 +41,18 @@ export function ReviewView({
   session,
   parts,
   busy,
-  error,
+  report,
   onApprove,
   onSendBack,
   onOpenFile,
   onClose,
 }: ReviewViewProps) {
   const t = useTranslate()
-  const [language] = useInterfaceLanguage()
   const trpc = useTRPC()
   const [note, setNote] = useState("")
   // Null until the user changes it: then on while the session runs.
   const [chosenToAgent, setToAgent] = useState<boolean | null>(null)
   const toAgent = chosenToAgent ?? session?.live ?? false
-  const [failure, setFailure] = useState<string | null>(null)
-  const report = (cause: unknown) => {
-    console.warn("Review action failed:", cause)
-    setFailure(cause instanceof Error ? cause.message : String(cause))
-  }
   const changes = useQuery({
     ...trpc.science.tasks.reviewChanges.queryOptions(
       { sessionId: session?.sessionId ?? "" },
@@ -66,7 +60,6 @@ export function ReviewView({
     ),
     enabled: session !== null,
   })
-  const shownError = error ?? failure
   return (
     <TodoPopup label={`${t("Review")}: ${task.title}`} onClose={onClose}>
       <div data-testid="task-review" className="flex min-h-0 flex-1 flex-col">
@@ -85,11 +78,13 @@ export function ReviewView({
             <X className="size-4" aria-hidden />
           </button>
         </header>
-        {shownError ? (
-          <div className="border-destructive/30 border-b bg-destructive/10 px-4 py-2 text-destructive text-xs">
-            {translateKnownError(language, shownError)}
-          </div>
-        ) : null}
+        {changes.error && (
+          <WindowNotice
+            role="alert"
+            testId="review-changes-error"
+            message={changes.error.message}
+          />
+        )}
         <div className="min-h-0 flex-1 overflow-auto px-5 py-4">
           {session === null ? (
             <p className="mb-4 text-muted-foreground text-sm">
@@ -103,17 +98,15 @@ export function ReviewView({
                 <Summary sessionId={session.sessionId} />
               </Part>
               <Part title={t("Files changed")} open={parts.code}>
-                {changes.isError ? (
-                  <p className="text-destructive text-xs">{changes.error.message}</p>
-                ) : changes.data ? (
+                {changes.data ? (
                   <FilesChanged
                     changes={changes.data}
                     projectId={task.projectId}
                     onConnected={() => void changes.refetch()}
                   />
-                ) : (
+                ) : changes.isPending ? (
                   <p className="text-muted-foreground text-xs">{t("Loading changes…")}</p>
-                )}
+                ) : null}
               </Part>
               <Part title={t("Artefacts")} open={parts.artefacts}>
                 {changes.data ? (
@@ -134,8 +127,6 @@ export function ReviewView({
                       {t("No new or changed images, PDFs, HTML pages or reports.")}
                     </p>
                   )
-                ) : changes.isError ? (
-                  <p className="text-destructive text-xs">{changes.error.message}</p>
                 ) : null}
               </Part>
             </>
@@ -323,7 +314,7 @@ function ResearchQuestion({ task }: { task: TaskRecord }) {
         {!task.rq ? (
           <p className="text-muted-foreground">{t("This task has no research question.")}</p>
         ) : index.isError ? (
-          <p className="text-destructive">{index.error.message}</p>
+          <WindowNotice role="alert" testId="review-research-error" message={index.error.message} />
         ) : branch && index.data ? (
           <BranchLines branch={branch} index={index.data} title={task.title} />
         ) : index.data ? (
@@ -355,7 +346,7 @@ function Summary({ sessionId }: { sessionId: string }) {
     )
     return () => subscription.unsubscribe()
   }, [client, sessionId])
-  if (error) return <p className="text-destructive text-xs">{error}</p>
+  if (error) return <WindowNotice role="alert" testId="review-transcript-error" message={error} />
   if (summary === undefined) {
     return <p className="text-muted-foreground text-xs">{t("Reading the agent's transcript…")}</p>
   }

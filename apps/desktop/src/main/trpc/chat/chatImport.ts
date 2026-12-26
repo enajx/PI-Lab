@@ -18,7 +18,7 @@ import {
   chatImportPreviewSchema,
   chatImportResultSchema,
 } from "../../../shared/clientApi"
-import type { ChatImportJob, ImportSelection } from "../../chat/chatImport"
+import type { ChatImportJob, ImportCandidate, ImportSelection } from "../../chat/chatImport"
 import { opencodeDatabasePath } from "../../chat/opencodeTranscript"
 import type { AppContext } from "../context"
 import { publicProcedure } from "../trpc"
@@ -88,13 +88,14 @@ function sessions(ctx: AppContext) {
 }
 
 /** Use the same executable and login environment as a live session. */
-async function scan(ctx: AppContext) {
+async function scan(ctx: AppContext, agentId: ImportCandidate["agentId"] | undefined) {
+  const include = (id: ImportCandidate["agentId"]) => !agentId || agentId === id
   const db = store(ctx)
   const environment = await ctx.getAgentLaunchEnvironment()
   const home = environment.HOME || homedir()
-  let opencode = environment.OPENCODE_DB || null
+  let opencode = include("opencode") ? environment.OPENCODE_DB || null : null
   let unavailable = 0
-  if (!opencode) {
+  if (include("opencode") && !opencode) {
     const command =
       getAgentSettingsOrDefaults(ctx.db).executableOverrides.opencode?.trim() || "opencode"
     const bin = await ctx.resolveAgentExecutable(command)
@@ -109,9 +110,11 @@ async function scan(ctx: AppContext) {
     database: db.name,
     sessions: sessions(ctx),
     homes: {
-      claude: environment.CLAUDE_CONFIG_DIR || join(home, ".claude"),
-      codex: environment.CODEX_HOME || join(home, ".codex"),
-      agy: environment.GEMINI_HOME || join(home, ".gemini"),
+      claude: include("claude-code")
+        ? environment.CLAUDE_CONFIG_DIR || join(home, ".claude")
+        : null,
+      codex: include("codex") ? environment.CODEX_HOME || join(home, ".codex") : null,
+      agy: include("gemini") ? environment.GEMINI_HOME || join(home, ".gemini") : null,
       opencode,
     },
   })
@@ -122,7 +125,10 @@ async function scan(ctx: AppContext) {
 }
 
 export const chatImport = {
-  previewImport: publicProcedure.output(chatImportPreviewSchema).mutation(({ ctx }) => scan(ctx)),
+  previewImport: publicProcedure
+    .input(z.enum(["claude-code", "codex", "gemini", "opencode"]).optional())
+    .output(chatImportPreviewSchema)
+    .mutation(({ ctx, input }) => scan(ctx, input)),
   importChats: publicProcedure
     .input(
       z.strictObject({

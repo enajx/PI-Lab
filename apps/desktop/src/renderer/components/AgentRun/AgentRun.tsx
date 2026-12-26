@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { X } from "lucide-react"
 import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react"
 import { useTranslate } from "../../i18n/language"
+import { WindowNotice } from "../../notifications/WindowNotice"
 import { useTRPC, useTRPCClient } from "../../trpc/react"
 
 const Terminal = lazy(async () => ({
@@ -282,9 +283,7 @@ function RunResult({
   if (run.error) {
     return (
       <>
-        <span role="alert" className="min-w-0 flex-1 text-destructive">
-          {run.error}
-        </span>
+        <WindowNotice role="alert" testId="agent-run-error" message={run.error} />
         <Button type="button" variant="outline" size="sm" onClick={onClose}>
           {t("Close")}
         </Button>
@@ -381,9 +380,11 @@ function RunResult({
   }
   return (
     <>
-      <span role="alert" className="min-w-0 flex-1 text-destructive">
-        {run.result.message ?? t("Status check failed")}
-      </span>
+      <WindowNotice
+        role="alert"
+        testId="agent-status-error"
+        message={run.result.message ?? t("Status check failed")}
+      />
       {recheck}
       {retry}
     </>

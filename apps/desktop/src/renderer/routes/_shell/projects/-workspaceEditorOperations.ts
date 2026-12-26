@@ -12,9 +12,15 @@ import type { PiLabTrpcClient } from "../../../trpc/client"
 import type { NewFileResult } from "../components/NewFileController"
 import { isUntitledBuffer, type WorkspaceRecoveryStore } from "./-workspaceRecovery"
 
+import {
+  latexWorkspaceKey,
+  readProjectWorkspaceState,
+  sessionPanelWorkspaceKey,
+  writeProjectWorkspaceState,
+} from "./-workspaceState"
 import type { CentralPanelController } from "./components/CentralPanel/useCentralPanel"
 
-type ActiveEditor = Pick<CentralPanelController, "editor" | "selectFile" | "closeFile">
+type ActiveEditor = Pick<CentralPanelController, "editor" | "selectFile" | "closeFile" | "active">
 const activeEditors = new Map<string, () => ActiveEditor>()
 
 /** Registration is route-local; inactive project buffers stay in the recovery store. */
@@ -184,5 +190,61 @@ export async function saveProjectBuffer(
       saved: false,
       error: `Could not save ${relPath}: ${String(cause)}. PI Lab is still open.`,
     }
+  }
+}
+
+/** A mounted workspace owns its session tabs. Inactive tabs live in the recovery store. */
+export function isProjectEditorMounted(stateKey: string): boolean {
+  return activeEditors.has(stateKey)
+}
+
+/** Editors in Project and science views can have separate drafts for the same file. */
+export function workspaceFileViews(projectId: string, workspaceId: string) {
+  return [
+    projectId,
+    sessionPanelWorkspaceKey("analysis", projectId),
+    sessionPanelWorkspaceKey("tasks", projectId),
+    latexWorkspaceKey(projectId),
+  ].flatMap((key) => {
+    const state = readProjectWorkspaceState(key, true)
+    return state?.workspaceId === workspaceId ? [{ key, state }] : []
+  })
+}
+
+/** Keep edits made during a slow rename, as Save As does. */
+export function moveEditorFile(controller: ActiveEditor, from: string, to: string): void {
+  const { editor } = controller
+  if (!editor.bufferAccess.read().some((buffer) => buffer.relPath === from)) return
+  editor.bufferAccess.update((buffers) =>
+    buffers.map((buffer) => (buffer.relPath === from ? { ...buffer, relPath: to } : buffer)),
+  )
+  if (controller.active?.type === "file" && controller.active.relPath === from)
+    controller.selectFile(to)
+  else if (editor.activeRelPath === from) editor.setActiveRelPath(to)
+}
+
+/** Move the latest open copy in each view, including tabs retained while away. */
+export function moveWorkspaceFile(
+  projectId: string,
+  workspaceId: string,
+  from: string,
+  to: string,
+): void {
+  for (const { key, state } of workspaceFileViews(projectId, workspaceId)) {
+    if (!state.buffers.some((buffer) => buffer.relPath === from)) continue
+    const controller = activeEditors.get(key)?.()
+    if (controller) moveEditorFile(controller, from, to)
+    else
+      writeProjectWorkspaceState(key, {
+        ...state,
+        buffers: state.buffers.map((buffer) =>
+          buffer.relPath === from ? { ...buffer, relPath: to } : buffer,
+        ),
+        activeRelPath: state.activeRelPath === from ? to : state.activeRelPath,
+        active:
+          state.active?.type === "file" && state.active.relPath === from
+            ? { ...state.active, relPath: to }
+            : state.active,
+      })
   }
 }

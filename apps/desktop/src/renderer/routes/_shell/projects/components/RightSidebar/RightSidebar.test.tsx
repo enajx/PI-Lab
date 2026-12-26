@@ -16,7 +16,7 @@ import { RightSidebar } from "./RightSidebar"
 /**
  * Component test for the project view's right sidebar (plan "Settings panel,
  * project-view rework"): Research / TODOs / Files are always present, Status is
- * gone, and the Code changes panel is hidden by default but revealed (and
+ * gone, and the Code diffs panel is hidden by default but revealed (and
  * persisted) via the pin menu. Files opens into the central
  * panel via `onOpenFile`. The collapse button writes the shared
  * `projectView.rightSidebarCollapsed` preference, which the project route reads
@@ -189,16 +189,16 @@ describe("RightSidebar", () => {
     )
   })
 
-  test("translates panel tabs and view options", () => {
+  test("translates panel tabs and the pin menu", () => {
     window.localStorage.setItem("pi-lab.interface.language", "nb")
     renderSidebar()
 
     expect(screen.getByTestId("panel-tab-research").textContent).toBe("Forskning")
     fireEvent.click(screen.getByTestId("right-sidebar-pin"))
-    expect(screen.getByTestId("right-sidebar-settings-menu").textContent).toContain("Visningsvalg")
+    expect(screen.getByTestId("pin-menu-tab-changes").textContent).toBe("Kodeforskjeller")
   })
 
-  test("shows Research / TODOs / Files / Diary, with no Status and no Code changes by default", () => {
+  test("shows Research / TODOs / Files / Diary, with no Status and no Code diffs by default", () => {
     renderSidebar()
     expect(screen.getByTestId("panel-tab-research")).toBeTruthy()
     expect(screen.getByTestId("panel-tab-todos")).toBeTruthy()
@@ -310,51 +310,44 @@ describe("RightSidebar", () => {
     )
 
     fireEvent.click(screen.getByTestId("right-sidebar-pin"))
-    fireEvent.click(screen.getByTestId("right-sidebar-toggle-changes"))
+    fireEvent.click(screen.getByTestId("pin-menu-tab-changes"))
     expect(screen.getByTestId("panel-tab-changes").getAttribute("data-feature-help")).toBe(
       "Review staged, unstaged, and untracked Git changes in this workspace.",
     )
   })
 
-  test("the pin opens view options whose toggle reveals and persists Code changes", () => {
+  test("the pin menu reveals Code diffs in the tab list", () => {
     renderSidebar()
-    expect(screen.queryByTestId("right-sidebar-settings-menu")).toBeNull()
-
     fireEvent.click(screen.getByTestId("right-sidebar-pin"))
-    expect(screen.getByTestId("right-sidebar-settings-menu")).toBeTruthy()
-
-    const toggle = screen.getByTestId("right-sidebar-toggle-changes")
+    const tabs = screen.getByRole("menu", { name: "Tabs" })
+    const toggle = within(tabs).getByRole("menuitemcheckbox", { name: "Code diffs" })
     expect(toggle.getAttribute("aria-checked")).toBe("false")
     fireEvent.click(toggle)
-
     expect(screen.getByTestId("panel-tab-changes")).toBeTruthy()
     expect(window.localStorage.getItem("pi-lab.projectView.showCodeChanges")).toBe("true")
   })
 
-  test("disables Code changes with an Initialize Git explanation for a non-Git folder", () => {
+  test("disables Code diffs with an Initialize Git explanation for a non-Git folder", () => {
     renderSidebar(vi.fn(), {}, { gitAvailable: false })
 
     fireEvent.click(screen.getByTestId("right-sidebar-pin"))
-    const toggle = screen.getByTestId("right-sidebar-toggle-changes")
+    const toggle = screen.getByTestId("pin-menu-tab-changes")
     expect(toggle.hasAttribute("disabled")).toBe(true)
     expect(toggle.getAttribute("data-feature-help")).toContain("Initialize Git")
     fireEvent.click(toggle)
     expect(screen.queryByTestId("panel-tab-changes")).toBeNull()
   })
 
-  test("the pin menu independently reveals and persists the optional Skills panel", () => {
-    renderSidebar()
+  test("Skills stays out of the pin menu even when the panel is enabled in Settings", () => {
+    window.localStorage.setItem("pi-lab.projectView.showSkillsPanel", "true")
+    renderSidebar(vi.fn(), {}, { projectPanels: true })
     fireEvent.click(screen.getByTestId("right-sidebar-pin"))
-
-    const toggle = screen.getByTestId("right-sidebar-toggle-skills")
-    expect(toggle.getAttribute("aria-checked")).toBe("false")
-    fireEvent.click(toggle)
-
     expect(screen.getByTestId("panel-tab-skills")).toBeTruthy()
-    expect(window.localStorage.getItem("pi-lab.projectView.showSkillsPanel")).toBe("true")
+    expect(within(screen.getByTestId("pin-menu")).queryByText("Skills")).toBeNull()
   })
 
   test("Skills panel shows project-local first and shares persisted scope filters", async () => {
+    window.localStorage.setItem("pi-lab.projectView.showSkillsPanel", "true")
     renderSidebar(vi.fn(), {
       "science.skills.list": () => ({
         skills: [
@@ -380,8 +373,6 @@ describe("RightSidebar", () => {
         roots: [],
       }),
     })
-    fireEvent.click(screen.getByTestId("right-sidebar-pin"))
-    fireEvent.click(screen.getByTestId("right-sidebar-toggle-skills"))
     fireEvent.click(screen.getByTestId("panel-tab-skills"))
 
     await waitFor(() => expect(screen.getAllByTestId("skill-card")).toHaveLength(2))
@@ -396,9 +387,8 @@ describe("RightSidebar", () => {
   })
 
   test("Skills panel has a clear empty state", async () => {
+    window.localStorage.setItem("pi-lab.projectView.showSkillsPanel", "true")
     renderSidebar()
-    fireEvent.click(screen.getByTestId("right-sidebar-pin"))
-    fireEvent.click(screen.getByTestId("right-sidebar-toggle-skills"))
     fireEvent.click(screen.getByTestId("panel-tab-skills"))
     expect(await screen.findByTestId("panel-skills-empty")).toBeTruthy()
   })
@@ -750,12 +740,12 @@ describe("RightSidebar pinned files", () => {
     expect(screen.queryByTestId("panel-tab-pinned:main.py")).toBeNull()
   })
 
-  test("without tab visibility the pin menu shows file search and view options", async () => {
+  test("without tab visibility the pin menu shows file search and Code diffs", async () => {
     renderPinned("p-plain")
     fireEvent.click(screen.getByTestId("right-sidebar-pin"))
     const menu = screen.getByTestId("pin-menu")
-    expect(within(menu).queryByRole("menu", { name: "Tabs" })).toBeNull()
-    expect(within(menu).getByRole("menu", { name: "View options" })).toBeTruthy()
+    expect(within(menu).getByRole("menu", { name: "Tabs" }).textContent).toBe("Code diffs")
+    expect(within(menu).queryByText("View options")).toBeNull()
     expect(document.activeElement).toBe(screen.getByTestId("pin-menu-search"))
     // Anchored under the pin button, not a centered dialog over a backdrop.
     expect(screen.queryByTestId("quick-open-backdrop")).toBeNull()
@@ -889,7 +879,51 @@ test("a right tab refuses to rename an unsaved right panel draft", async () => {
     </AppProviders>,
   )
   fireEvent.click(screen.getByTestId("panel-tab-pinned:notes.md"))
-  expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toContain(
-    "Save your changes",
-  )
+  expect(screen.getByTestId("file-name-error").textContent).toContain("Save your changes")
+})
+
+test("a pinned rename checks drafts in Analysis and moves its saved tab", async () => {
+  const projectId = "p-science"
+  const rename = vi.fn(() => ({ relPath: "new.md" }))
+  renderPinned(projectId, { "files.rename": rename })
+  const state = readProjectWorkspaceState(projectId, true)
+  if (!state) throw new Error("Expected project workspace")
+  const key = `analysis:${projectId}`
+  const seed = (content: string) =>
+    writeProjectWorkspaceState(
+      key,
+      {
+        ...state,
+        buffers: [
+          {
+            relPath: "notes.md",
+            content,
+            savedContent: "saved",
+            baseline: { mtimeMs: 1, size: 5 },
+            externalChange: false,
+            epoch: 0,
+          },
+        ],
+        activeRelPath: "notes.md",
+        active: { type: "file", relPath: "notes.md" },
+      },
+      "ws-1",
+    )
+  seed("changed")
+  fireEvent.click(screen.getByTestId("right-sidebar-pin"))
+  const search = screen.getByPlaceholderText("Search for files to pin on the right side panel")
+  fireEvent.change(search, { target: { value: "notes" } })
+  fireEvent.click(await within(screen.getByTestId("pin-menu")).findByText("notes.md"))
+  fireEvent.click(await screen.findByTestId("panel-tab-pinned:notes.md"))
+  fireEvent.click(screen.getByTestId("panel-tab-pinned:notes.md"))
+  expect(screen.getByTestId("file-name-error").textContent).toContain("Save your changes")
+  fireEvent.keyDown(screen.getByLabelText("File name"), { key: "Escape" })
+  seed("saved")
+  fireEvent.click(screen.getByTestId("panel-tab-pinned:notes.md"))
+  const field = screen.getByLabelText("File name")
+  fireEvent.change(field, { target: { value: "new.md" } })
+  fireEvent.keyDown(field, { key: "Enter" })
+  await screen.findByTestId("panel-tab-pinned:new.md")
+  expect(readProjectWorkspaceState(key, true)?.activeRelPath).toBe("new.md")
+  expect(readProjectWorkspaceState(key, true)?.buffers[0]?.relPath).toBe("new.md")
 })

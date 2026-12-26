@@ -1,7 +1,7 @@
 import { cn } from "@pi-lab/ui"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Check, PanelRightClose, Pin, Plus, X } from "lucide-react"
+import { PanelRightClose, Pin, Plus, X } from "lucide-react"
 import {
   type DragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -22,17 +22,21 @@ import {
   useShowSkillsPanel,
 } from "../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../trpc/react"
-import { FileNameDialog } from "../FileNameDialog"
+import { FileNameForm } from "../FileNameForm"
 import { ArtefactsPanel } from "./components/ArtefactsPanel"
 import { ChangesPanel } from "./components/ChangesPanel"
 import { DocPanel } from "./components/DocPanel"
 import { FilesPanel } from "./components/FilesPanel"
-import { PinMenu } from "./components/PinMenu"
+import { PinMenu, type PinMenuTab } from "./components/PinMenu"
 import { ProjectSummaryPanel } from "./components/ProjectSummaryPanel"
 import { ResearchPanel, useMainDocument } from "./components/ResearchPanel"
 import { RoutinesPanel } from "./components/RoutinesPanel"
 import { SkillsPanel } from "./components/SkillsPanel"
 import { TodosPanel } from "./components/TodosPanel"
+
+/** Reserve space so hover and keyboard focus never move a neighbouring tab. */
+const closeButtonClass =
+  "-ms-1 flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground/60 opacity-0 transition-opacity group-hover/tab:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 disabled:invisible"
 
 interface PanelRenderContext {
   projectId: string
@@ -200,7 +204,7 @@ function PinnedDocPanel({ workspaceId, relPath }: { workspaceId: string; relPath
 
 const CODE_CHANGES_TAB: PanelTab = {
   id: "changes",
-  label: "Code changes",
+  label: "Code diffs",
   description: "Review staged, unstaged, and untracked Git changes in this workspace.",
   render: ({ workspaceId }) => <ChangesPanel workspaceId={workspaceId} />,
 }
@@ -215,7 +219,7 @@ const SKILLS_TAB: PanelTab = {
 /**
  * Order `tabs` by the global saved tab order: ids present in `order` come first (in
  * that order), then any tab not in it, in its natural order, so tabs added later
- * (Skills, Code changes, pinned panels) still appear.
+ * (Skills, Code diffs, pinned panels) still appear.
  */
 function orderTabs(tabs: PanelTab[], order: string[]): PanelTab[] {
   const byId = new Map(tabs.map((tab) => [tab.id, tab]))
@@ -259,7 +263,7 @@ function movedTabOrder(
  * pinned panels and the global saved tab order. The single source of truth shared
  * by the sidebar itself and the project command palette's "switch panel" list (via
  * {@link useRightSidebarPanels}), so the two never drift out of sync. Files moves to
- * the left central column when the left Files panel is on; Skills / Code changes are
+ * the left central column when the left Files panel is on; Skills / Code diffs are
  * opt-in; pinned panels come last unless the saved order places them.
  */
 function buildPanelTabs(options: {
@@ -330,7 +334,6 @@ export function useRightSidebarPanels(
   filesPanelOpen: boolean,
 ): RightSidebarPanel[] {
   const t = useTranslate()
-  const [showCodeChanges] = useShowCodeChanges()
   const [showSkills] = useShowSkillsPanel()
   const [order] = useRightSidebarTabOrder()
   return buildPanelTabs({
@@ -339,7 +342,7 @@ export function useRightSidebarPanels(
     summaryAvailable: true,
     showFilesPanel: filesPanelOpen,
     showSkills,
-    showCodeChanges,
+    showCodeChanges: true,
     gitAvailable: gitAvailable !== false,
     pinnedPanels,
     order,
@@ -348,7 +351,7 @@ export function useRightSidebarPanels(
 
 /**
  * Stacked, bounded-flex sidebar: a tab strip on top (plus a collapse button and a
- * pin menu with view options; tabs reorder by native drag-and-drop or
+ * pin menu; tabs reorder by native drag-and-drop or
  * Alt+Left/Right on a focused tab, saved as one global order), the active panel below in a `min-h-0 flex-1`
  * region so each panel's own `overflow-y-auto` body scrolls without a nested Radix ScrollArea. The collapse button calls `onCollapse` (no button when it is null); the project route
  * owns the collapse state (session state, defaulting to EXPANDED on each project open —
@@ -401,7 +404,7 @@ export function RightSidebar({
   gitAvailable?: boolean
   /** Open editor tabs, closed or moved when the Files tree deletes or renames their files. */
   editorTabs?: FileTreeEditorTabs
-  /** Shown in place of the View options menu (Analysis puts the session editor settings there). */
+  /** Optional controls beside the pin button, such as the Analysis editor settings. */
   settingsMenu?: ReactNode
   /** Whether this project's left Files column is open; Files then leaves this sidebar. */
   filesPanelOpen: boolean
@@ -424,7 +427,7 @@ export function RightSidebar({
     }),
   )
   const [showCodeChanges, setShowCodeChanges] = useShowCodeChanges()
-  const [showSkills, setShowSkills] = useShowSkillsPanel()
+  const [showSkills] = useShowSkillsPanel()
   const [tabOrder, setTabOrder] = useRightSidebarTabOrder()
   const [fileRequest, setFileRequest] = useState<{ source: string | null } | null>(null)
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
@@ -437,7 +440,7 @@ export function RightSidebar({
     summaryAvailable,
     showFilesPanel: filesPanelOpen,
     showSkills,
-    showCodeChanges,
+    showCodeChanges: tabVisibility !== null || showCodeChanges,
     gitAvailable: gitEnabled,
     pinnedPanels,
     order: tabOrder,
@@ -560,7 +563,10 @@ export function RightSidebar({
       tabButtons.current.get(selectedId)?.scrollIntoView?.({ block: "nearest", inline: "nearest" })
   }, [selectedId])
   const toggleTab = (id: string) => {
-    if (tabVisibility === null) return
+    if (tabVisibility === null) {
+      if (id === CODE_CHANGES_TAB.id && gitEnabled) setShowCodeChanges(!showCodeChanges)
+      return
+    }
     if (!isShown(id)) {
       tabVisibility.setShown(id, true)
       return
@@ -585,22 +591,51 @@ export function RightSidebar({
     }
     onUnpinFile?.(relPath)
   }
-  const menuTabs =
+  // Views without individual tab preferences (LaTeX) use the Settings toggle.
+  const menuTabs: PinMenuTab[] =
     tabVisibility === null
       ? []
       : [
           ...menuLeading.map((tab) => ({ id: tab.id, label: tab.label })),
-          ...tabs.map((tab) => ({
-            id: tab.id,
-            label: pinnedRelPath(tab.id) ? tab.label : t(tab.label),
-          })),
+          ...tabs
+            .filter((tab) => tab.id !== SKILLS_TAB.id)
+            .map((tab) => ({
+              id: tab.id,
+              label: pinnedRelPath(tab.id) ? tab.label : t(tab.label),
+            })),
         ].map((tab) => {
           const shown = isShown(tab.id)
           return { ...tab, shown, disabled: shown && shownIds.length <= 1 }
         })
+  if (tabVisibility === null || !gitEnabled) {
+    menuTabs.push({
+      id: CODE_CHANGES_TAB.id,
+      label: t(CODE_CHANGES_TAB.label),
+      shown: gitEnabled && showCodeChanges,
+      disabled: !gitEnabled,
+      disabledReason: gitEnabled ? undefined : t("Initialize Git to review Code diffs."),
+    })
+  }
   const pinRef = useRef<HTMLButtonElement | null>(null)
   const pinMenuRef = useRef<HTMLDivElement | null>(null)
   usePopupDismiss(pinPickerOpen, [pinRef, pinMenuRef], () => setPinPickerOpen(false))
+
+  const fileNameForm = fileRequest && (
+    <FileNameForm
+      projectId={projectId}
+      workspaceId={workspaceId}
+      source={fileRequest.source}
+      editorTabs={editorTabs}
+      onCancel={() => setFileRequest(null)}
+      onComplete={(path) => {
+        const source = fileRequest.source
+        if (source) onUnpinFile?.(source)
+        pinFile(path)
+        selectTab(PINNED_PREFIX + path)
+        setFileRequest(null)
+      }}
+    />
+  )
 
   return (
     <aside
@@ -629,6 +664,7 @@ export function RightSidebar({
                 onClick={() => selectTab(tab.id)}
                 className={cn(
                   "min-w-0 flex-auto truncate rounded-md px-1.5 py-1 text-xs transition-colors",
+                  tab.onClose && "flex-initial",
                   selected
                     ? "bg-selected text-selected-foreground"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
@@ -641,7 +677,10 @@ export function RightSidebar({
             if (close === null) return tabButton
             return (
               // A closable tab keeps room for a few letters of its label and its close button.
-              <span key={tab.id} className="flex min-w-20 flex-1 items-center rounded-md">
+              <span
+                key={tab.id}
+                className="group/tab flex min-w-20 flex-1 items-center justify-center rounded-md"
+              >
                 {tabButton}
                 <button
                   type="button"
@@ -649,9 +688,9 @@ export function RightSidebar({
                   aria-label={`${t("Close ")}${tab.label}`}
                   title={t("Close tab")}
                   onClick={close}
-                  className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  className={closeButtonClass}
                 >
-                  <X className="size-3" aria-hidden />
+                  <X className="size-2.5" aria-hidden />
                 </button>
               </span>
             )
@@ -659,6 +698,13 @@ export function RightSidebar({
           {shownTabs.map((tab) => {
             const selected = tab.id === active?.id
             const relPath = pinnedRelPath(tab.id)
+            if (relPath && fileRequest?.source === relPath) {
+              return (
+                <span key={tab.id} className="flex shrink-0">
+                  {fileNameForm}
+                </span>
+              )
+            }
             const tabButton = (
               <button
                 key={tab.id}
@@ -688,6 +734,8 @@ export function RightSidebar({
                   selected
                     ? "bg-selected text-selected-foreground"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                  relPath && "flex-initial",
+                  projectPanels && tab.id === SUMMARY_TAB_ID && "flex-none",
                   draggingId === tab.id && "opacity-50",
                   relPath === null && dropClass(tab.id),
                 )}
@@ -696,11 +744,14 @@ export function RightSidebar({
               </button>
             )
             if (relPath === null) {
-              if (!projectPanels) return tabButton
+              if (!projectPanels || tab.id === SUMMARY_TAB_ID) return tabButton
               return (
                 <span
                   key={tab.id}
-                  className={cn("flex shrink-0 items-center rounded-md", selected && "bg-selected")}
+                  className={cn(
+                    "group/tab flex shrink-0 items-center rounded-md",
+                    selected && "bg-selected",
+                  )}
                 >
                   {tabButton}
                   <button
@@ -710,9 +761,9 @@ export function RightSidebar({
                     title={t("Close tab")}
                     disabled={shownIds.length <= 1}
                     onClick={() => toggleTab(tab.id)}
-                    className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground/70 hover:bg-accent hover:text-foreground disabled:opacity-30"
+                    className={closeButtonClass}
                   >
-                    <X className="size-3" aria-hidden />
+                    <X className="size-2.5" aria-hidden />
                   </button>
                 </span>
               )
@@ -724,7 +775,7 @@ export function RightSidebar({
                 key={tab.id}
                 {...dragProps(tab.id)}
                 className={cn(
-                  "flex min-w-0 flex-1 items-center rounded-md",
+                  "group/tab flex min-w-0 flex-1 items-center justify-center rounded-md",
                   projectPanels && "min-w-24",
                   dropClass(tab.id),
                 )}
@@ -737,9 +788,9 @@ export function RightSidebar({
                   title={t("Unpin panel")}
                   data-feature-help={t("Remove this pinned file from the sidebar")}
                   onClick={() => removePin(relPath)}
-                  className="-ml-1 flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  className={closeButtonClass}
                 >
-                  <X className="size-3" aria-hidden />
+                  <X className="size-2.5" aria-hidden />
                 </button>
               </span>
             )
@@ -757,28 +808,7 @@ export function RightSidebar({
             <Plus className="size-3.5" aria-hidden />
           </button>
         )}
-        {fileRequest && (
-          <FileNameDialog
-            workspaceId={workspaceId}
-            source={fileRequest.source}
-            editorTabs={editorTabs}
-            onCancel={() => setFileRequest(null)}
-            onComplete={(path) => {
-              const source = fileRequest.source
-              if (source) {
-                onUnpinFile?.(source)
-                if (editorTabs?.tabs.some((tab) => tab.relPath === source)) {
-                  editorTabs.closeFile(source)
-                  const open = editorTabs.openInCentre ?? onOpenFile
-                  open(path)
-                }
-              }
-              pinFile(path)
-              selectTab(PINNED_PREFIX + path)
-              setFileRequest(null)
-            }}
-          />
-        )}
+        {fileRequest?.source === null ? fileNameForm : null}
         <button
           ref={pinRef}
           type="button"
@@ -851,17 +881,6 @@ export function RightSidebar({
             tabs={menuTabs}
             pinnedFiles={pinnedPanels}
             onUnpinFile={removePin}
-            options={
-              settingsMenu === undefined ? (
-                <ViewOptions
-                  showCodeChanges={showCodeChanges}
-                  showSkills={showSkills}
-                  gitAvailable={gitEnabled}
-                  onToggleCodeChanges={() => setShowCodeChanges(!showCodeChanges)}
-                  onToggleSkills={() => setShowSkills(!showSkills)}
-                />
-              ) : null
-            }
             onToggleTab={toggleTab}
             onPinFile={(relPath) => {
               pinFile(relPath)
@@ -871,92 +890,5 @@ export function RightSidebar({
         </div>
       ) : null}
     </aside>
-  )
-}
-
-/** Optional sidebar panels controlled by global preferences. */
-function ViewOptions({
-  showCodeChanges,
-  showSkills,
-  gitAvailable,
-  onToggleCodeChanges,
-  onToggleSkills,
-}: {
-  showCodeChanges: boolean
-  showSkills: boolean
-  gitAvailable: boolean
-  onToggleCodeChanges: () => void
-  onToggleSkills: () => void
-}) {
-  const t = useTranslate()
-  return (
-    <div
-      data-testid="right-sidebar-settings-menu"
-      role="menu"
-      aria-label={t("View options")}
-      className="border-border border-t pt-1"
-    >
-      <p className="px-2 py-1 font-medium text-muted-foreground text-xs">{t("View options")}</p>
-      <ToggleRow
-        testId="right-sidebar-toggle-skills"
-        label="Skills"
-        description="Show project-local and global skills"
-        checked={showSkills}
-        onToggle={onToggleSkills}
-      />
-      <ToggleRow
-        testId="right-sidebar-toggle-changes"
-        label="Code changes"
-        description={
-          gitAvailable
-            ? "Show the git working-tree diff panel"
-            : "Initialize Git to review Code changes."
-        }
-        checked={showCodeChanges}
-        disabled={!gitAvailable}
-        onToggle={onToggleCodeChanges}
-      />
-    </div>
-  )
-}
-
-interface ToggleRowProps {
-  testId: string
-  label: string
-  description: string
-  checked: boolean
-  disabled?: boolean
-  onToggle: () => void
-}
-
-/** A single on/off view-option row with a checkbox-style affordance. */
-function ToggleRow({ testId, label, description, checked, disabled, onToggle }: ToggleRowProps) {
-  const t = useTranslate()
-  return (
-    <button
-      type="button"
-      role="menuitemcheckbox"
-      aria-checked={checked}
-      disabled={disabled}
-      data-testid={testId}
-      data-checked={checked}
-      data-feature-label={t(label)}
-      data-feature-help={t(description)}
-      onClick={onToggle}
-      className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
-    >
-      <span
-        className={cn(
-          "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border",
-          checked ? "border-primary bg-primary text-primary-foreground" : "border-border",
-        )}
-      >
-        {checked ? <Check className="size-3" aria-hidden /> : null}
-      </span>
-      <span className="min-w-0">
-        <span className="block text-foreground text-xs">{t(label)}</span>
-        <span className="block text-muted-foreground text-[11px]">{t(description)}</span>
-      </span>
-    </button>
   )
 }

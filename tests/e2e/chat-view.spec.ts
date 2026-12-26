@@ -134,9 +134,21 @@ for (const provider of PROVIDERS) {
       await expect(terminal).toContainText("Hello from the stand-in")
       const tab = window.locator('[data-testid="central-tab"][data-tab-kind="agent"]')
       await expect(tab).toContainText("hello")
+      const sidebarSession = window.getByTestId("project-session")
+      await expect(sidebarSession).toContainText("hello")
+      await sidebarSession.click({ button: "right" })
+      await expect(window.getByRole("menu", { name: "Session actions" })).toBeVisible()
+      await window.getByRole("menuitem", { name: "Rename" }).click()
+      const sidebarName = window.getByTestId("project-sessions").getByLabel("Session name")
+      await expect(sidebarName).toBeFocused()
+      await sidebarName.fill("Weather report")
+      await sidebarName.press("Enter")
+      await expect(sidebarSession).toContainText("Weather report")
+      await expect(tab).toContainText("Weather report")
       await tab.getByTestId("central-tab-select").press("Shift+F10")
       await window.getByRole("menuitem", { name: "Rename" }).click()
-      const name = window.getByRole("textbox", { name: "Session name" })
+      const name = tab.getByRole("textbox", { name: "Session name" })
+      await expect(name).toBeFocused()
       await name.fill("Weather station")
       await name.press("Enter")
       await expect(tab).toContainText("Weather station")
@@ -157,8 +169,16 @@ for (const provider of PROVIDERS) {
       )
       expect(items[3]?.text).toBe("Hello from the stand-in")
       const [folder] = await readdir(join(dataDir, "agent-hooks"))
-      await tab.click({ button: "right" })
-      await window.getByRole("menuitem", { name: "Fork with saved context" }).click()
+      await expect(sidebarSession).toContainText("Weather station")
+      if (provider.format === "claude") {
+        await window.getByTestId("nav-dashboard").click()
+        await expect(tab).toHaveCount(0)
+        await sidebarSession.click({ button: "right" })
+        await expect(window.getByRole("menu", { name: "Session actions" })).toBeVisible()
+      } else await tab.click({ button: "right" })
+      const fork = window.getByRole("menuitem", { name: "Fork with saved context" })
+      await expect(fork).toBeVisible()
+      await fork.click()
       const agentTabs = window.locator('[data-testid="central-tab"][data-tab-kind="agent"]')
       await expect(agentTabs).toHaveCount(2)
       await waitForAgentReady(terminal, provider.label)
@@ -172,8 +192,13 @@ for (const provider of PROVIDERS) {
           "utf8",
         ),
       ).toContain("You: hello")
-      await agentTabs.filter({ hasNotText: "Weather station" }).click({ button: "right" })
+      await sidebarSession.filter({ hasText: "Weather station" }).click()
+      await expect(terminal).toHaveAttribute("data-session-id", sessionId)
+      const rows = provider.format === "claude" ? sidebarSession : agentTabs
+      await rows.filter({ hasNotText: "Weather station" }).click({ button: "right" })
       await window.getByRole("menuitem", { name: "Close" }).click()
+      await expect(window.getByTestId("close-session-prompt")).not.toContainText("Weather station")
+      await expect(window.getByTestId("close-session-confirm")).toBeVisible()
       await window.getByTestId("close-session-confirm").click()
       await expect(agentTabs).toHaveCount(1)
       await expect(agentTabs).toContainText("Weather station")
@@ -198,6 +223,7 @@ for (const provider of PROVIDERS) {
       const reopened = await app.firstWindow()
       await expect(reopened.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
       await reopened.getByTestId("project-item").click()
+      await expect(reopened.getByTestId("project-session")).toContainText("Weather station")
       await expect(
         reopened.getByRole("button", { name: "Weather station", exact: true }),
       ).toBeVisible()
@@ -509,13 +535,13 @@ async function send(window: Page, text: string): Promise<void> {
 }
 
 /**
- * agy (Gemini) chat view: hooks installed once from the setup wizard into
+ * agy (Gemini) chat view: hooks installed once from Settings into
  * agy's hooks file (here in a temp GEMINI_HOME, never the user's ~/.gemini),
  * then a session shown as a chat with messages and replies only. The stand-in
  * (format "agy") runs PI Lab's entry from that file and writes agy's
  * transcript steps.
  */
-test("Antigravity: hooks installed from the setup wizard, the chat shows messages and replies", async () => {
+test("Antigravity: hooks installed from Settings, the chat shows messages and replies", async () => {
   test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
   test.setTimeout(240_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pl-cv-")))
@@ -551,19 +577,18 @@ test("Antigravity: hooks installed from the setup wizard, the chat shows message
     await pinned.client.settings.updateAgents.mutate({ executableOverrides: { gemini: standIn } })
     pinned.close()
 
-    // Setup wizard: install PI Lab's hooks entry once.
-    await window.keyboard.press("ControlOrMeta+p")
-    await window.getByTestId("command-palette-input").fill("Run first-launch setup")
-    await window.locator('[data-command-id="open-first-run-setup"]').click()
-    await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
-    await expect(window.getByTestId("setup-agy-hooks-row")).toContainText(hooksFile)
-    await window.getByTestId("setup-agy-hooks").click()
-    await expect(window.getByTestId("setup-agy-hooks-installed")).toBeVisible()
+    // Install PI Lab's entry only on request in Gemini settings.
+    await window.getByTestId("nav-settings").click()
+    await window.getByTestId("settings-nav-agents").click()
+    await expect(window.getByTestId("settings-agy-hooks-row")).toContainText(hooksFile, {
+      timeout: 30_000,
+    })
+    await window.getByTestId("settings-agy-hooks").click()
+    await expect(window.getByTestId("settings-agy-hooks-installed")).toBeVisible()
     const hooks = JSON.parse(await readFile(hooksFile, "utf8"))
     expect(hooks["my-hooks"]).toEqual(mine["my-hooks"])
     expect(Object.keys(hooks["pi-lab"])).toEqual(["SessionStart", "PreInvocation", "Stop"])
-    await window.getByTestId("first-run-setup-finish").click()
-    await expect(window.getByTestId("first-run-setup")).toHaveCount(0)
+    await window.getByTestId("settings-back").click()
 
     await window.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
     await window.getByTestId("project-item").click()
