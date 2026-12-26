@@ -876,6 +876,7 @@ export const automationDetailSchema = automationListItemSchema.extend({
 
 /** One firing of an automation; times are epoch ms. */
 export const automationRunSchema = z.strictObject({
+  projectId: z.string().nullable(),
   id: z.string(),
   automationId: z.string(),
   scheduledFor: z.number(),

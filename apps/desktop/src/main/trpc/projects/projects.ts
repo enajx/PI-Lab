@@ -16,7 +16,7 @@ import {
 } from "@pi-lab/local-db"
 import { ANALYSIS_FORMATS } from "@pi-lab/local-db/editor-settings"
 import { TRPCError } from "@trpc/server"
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm"
 import { z } from "zod"
 import {
   projectNavigationBadgeSchema,
@@ -571,7 +571,7 @@ function projectRemovalWork(
     .innerJoin(automations, eq(automationRuns.automationId, automations.id))
     .where(
       and(
-        eq(automations.projectId, projectId),
+        or(eq(automations.projectId, projectId), eq(automationRuns.projectId, projectId)),
         inArray(automationRuns.state, ["pending", "running"]),
       ),
     )

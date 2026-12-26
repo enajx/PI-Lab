@@ -137,7 +137,11 @@ describe("ScienceLibrary", () => {
     })
   })
 
-  /** A connected folder library whose "All items" lists one Markdown note and one PDF. */
+  /** A connected folder library whose "All items" lists two Markdown notes. */
+  const viewerItems = [
+    { id: "notes.md", title: "Notes", authors: [] },
+    { id: "other.md", title: "Other", authors: [] },
+  ]
   const viewerHandlers: FakeHandlers = {
     "science.library.getStatus": () => ({
       connected: true,
@@ -146,13 +150,7 @@ describe("ScienceLibrary", () => {
       canWrite: false,
     }),
     "science.library.listCollections": () => ({ ok: true, collections: [] }),
-    "science.library.listItems": () => ({
-      ok: true,
-      items: [
-        { id: "notes.md", title: "Notes", authors: [] },
-        { id: "other.md", title: "Other", authors: [] },
-      ],
-    }),
+    "science.library.listItems": () => ({ ok: true, items: viewerItems }),
     "science.library.resolveFile": (input) => ({
       ok: true,
       path: `/papers/neuro/${(input as { itemId: string }).itemId}`,
@@ -221,6 +219,59 @@ describe("ScienceLibrary", () => {
     for (const close of screen.getAllByTestId("library-viewer-tab-close")) fireEvent.click(close)
     await waitFor(() => expect(screen.queryByTestId("library-viewer")).toBeNull())
     expect(screen.getByTestId("library-list-pane").getAttribute("data-split")).toBeNull()
+  })
+
+  test("the keyboard can move off the active file and Enter opens the selected paper", async () => {
+    let items = viewerItems
+    renderLibrary({
+      ...viewerHandlers,
+      "science.library.listItems": () => ({ ok: true, items }),
+    })
+    fireEvent.click(await screen.findByTestId("library-all-items"))
+    const [first, second] = await screen.findAllByTestId("library-item")
+    fireEvent.click(first as Element)
+    expect(await screen.findByText("Heading of /papers/neuro/notes.md")).toBeTruthy()
+
+    fireEvent.keyDown(window, { key: "ArrowDown" })
+    expect(second?.getAttribute("data-selected")).toBe("true")
+    expect(screen.getAllByTestId("library-viewer-tab")).toHaveLength(1)
+    items = [{ id: "extra.md", title: "Extra", authors: [] }, ...viewerItems]
+    fireEvent.click(screen.getByTestId("library-refresh"))
+    expect(await screen.findByText("Extra")).toBeTruthy()
+    expect(second?.getAttribute("data-selected")).toBe("true")
+    fireEvent.keyDown(window, { key: "Enter" })
+    expect(await screen.findByText("Heading of /papers/neuro/other.md")).toBeTruthy()
+
+    fireEvent.keyDown(window, { key: "ArrowUp" })
+    expect(first?.getAttribute("data-selected")).toBe("true")
+    fireEvent.click(second as Element)
+    await waitFor(() => expect(second?.getAttribute("data-selected")).toBe("true"))
+  })
+
+  test("opening a Zotero web page from a file keeps the selected paper", async () => {
+    renderLibrary({
+      ...viewerHandlers,
+      "science.library.getStatus": () => ({ connected: true, kind: "zotero", mode: "web" }),
+      "science.library.listItems": () => ({
+        ok: true,
+        items: [
+          viewerItems[0],
+          { id: "web", title: "Web", authors: [], url: "https://example.org" },
+        ],
+      }),
+      "science.library.resolveFile": (input) =>
+        (input as { itemId: string }).itemId === "web"
+          ? { ok: false, reason: "no-local-file" }
+          : viewerHandlers["science.library.resolveFile"]?.(input),
+    })
+    fireEvent.click(await screen.findByTestId("library-all-items"))
+    const [first, second] = await screen.findAllByTestId("library-item")
+    fireEvent.click(first as Element)
+    expect(await screen.findByText("Heading of /papers/neuro/notes.md")).toBeTruthy()
+    fireEvent.keyDown(window, { key: "ArrowDown" })
+    fireEvent.keyDown(window, { key: "Enter" })
+    expect(await screen.findByTestId("library-viewer-url")).toBeTruthy()
+    expect(second?.getAttribute("data-selected")).toBe("true")
   })
 
   test("open tabs come back after the Library is opened again", async () => {
