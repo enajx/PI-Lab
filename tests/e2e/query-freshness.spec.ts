@@ -62,13 +62,18 @@ test("Git capability probes are cached on a quick Dashboard return and refresh a
     await window.getByTestId("project-card-body").click({ button: "right" })
     await expect(window.getByTestId("project-card-menu-auto-research")).toBeDisabled()
     await window.keyboard.press("Escape")
-    await expect.poll(probeCount).toBeGreaterThan(0)
+    // Opening the folder and loading the Dashboard card each probe Git.
+    const dashboardProbes = 2
+    await expect.poll(probeCount).toBe(dashboardProbes)
 
     await window.getByTestId("project-item").click()
     await expect(window.getByTestId("non-git-project-notice")).toBeVisible()
-    const projectProbes = await probeCount()
+    // The status bar checks the branch separately, even when the project
+    // can show the non-Git notice immediately from cached capabilities.
+    const projectProbes = dashboardProbes + 1
+    await expect.poll(probeCount).toBe(projectProbes)
     await window.getByTestId("nav-project-dashboard").click()
-    await expect(window.getByTestId("dashboard")).toBeVisible()
+    await expect(window.getByTestId("project-card-body")).toBeVisible()
     expect(await probeCount()).toBe(projectProbes)
 
     // The folder can become a repository outside PI Lab. The cached capability
@@ -76,7 +81,9 @@ test("Git capability probes are cached on a quick Dashboard return and refresh a
     await execFileAsync(gitPath, ["init", "-b", "main", folderDir])
     await new Promise((resolve) => setTimeout(resolve, 31_000))
     await window.getByTestId("project-item").click()
-    await expect(window.getByTestId("non-git-project-notice")).toBeHidden({ timeout: 10_000 })
+    await window.getByTestId("project-view-actions").click()
+    await expect(window.getByTestId("project-view-auto-research")).toBeEnabled({ timeout: 10_000 })
+    await expect(window.getByTestId("non-git-project-notice")).toBeHidden()
     await expect.poll(probeCount).toBeGreaterThan(projectProbes)
   } finally {
     await app?.close()
