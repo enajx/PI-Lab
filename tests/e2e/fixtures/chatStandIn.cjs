@@ -45,8 +45,8 @@ if (format === "claude") {
 } else if (format === "agy") {
   const file = join(process.env.GEMINI_HOME, "config", "hooks.json")
   const entry = JSON.parse(readFileSync(file, "utf8"))["pi-lab"] ?? {}
-  for (const [event, groups] of Object.entries(entry)) {
-    hookCommands[event] = groups.flatMap((group) => group.hooks.map((hook) => hook.command))
+  for (const [event, hooks] of Object.entries(entry)) {
+    hookCommands[event] = hooks.map((hook) => hook.command)
   }
 } else {
   const override = args.find((arg, index) => args[index - 1] === "-c" && arg.startsWith("hooks="))

@@ -554,7 +554,7 @@ test("Antigravity: hooks installed from Settings, the chat shows messages and re
     await execFileAsync("git", ["init", "-b", "main", repoDir])
     await writeFile(join(repoDir, "notes.md"), "# Notes\n")
     await mkdir(join(geminiHome, "config"), { recursive: true })
-    const mine = { "my-hooks": { Stop: [{ hooks: [{ type: "command", command: "true" }] }] } }
+    const mine = { "my-hooks": { Stop: [{ type: "command", command: "true" }] } }
     await writeFile(hooksFile, JSON.stringify(mine))
     await writeFile(standIn, `#!/bin/sh\nexec '${process.execPath}' '${standInScript}' agy "$@"\n`)
     await chmod(standIn, 0o755)
@@ -587,7 +587,12 @@ test("Antigravity: hooks installed from Settings, the chat shows messages and re
     await expect(window.getByTestId("settings-agy-hooks-installed")).toBeVisible()
     const hooks = JSON.parse(await readFile(hooksFile, "utf8"))
     expect(hooks["my-hooks"]).toEqual(mine["my-hooks"])
-    expect(Object.keys(hooks["pi-lab"])).toEqual(["SessionStart", "PreInvocation", "Stop"])
+    // agy validates each command directly under the event name.
+    for (const event of ["SessionStart", "PreInvocation", "Stop"]) {
+      expect(hooks["pi-lab"][event]).toMatchObject([
+        { type: "command", command: expect.stringContaining("PI_LAB_HOOK_DIR") },
+      ])
+    }
     await window.getByTestId("settings-back").click()
 
     await window.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
