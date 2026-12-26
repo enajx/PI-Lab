@@ -16,7 +16,7 @@ import { z } from "zod"
 import { publicProcedure, router } from "../trpc"
 
 /**
- * Research diary router: a blog-style Markdown log at
+ * Research journal router: a blog-style Markdown log at
  * `<project folder>/md/research-diary/diary.md` (or `diary.qmd` with the Quarto
  * format setting; MyST also uses `diary.md`), one `## YYYY-MM-DD` heading per
  * day, newest first.
@@ -49,7 +49,7 @@ function diaryRelPath(extension: DiaryExtension): string {
  * The front matter added to a MyST diary that has none. `title` is a standard
  * mystmd page front matter field; the leading block marks the file as MyST.
  */
-export const MYST_DIARY_FRONT_MATTER = "---\ntitle: Research diary\n---\n"
+export const MYST_DIARY_FRONT_MATTER = "---\ntitle: Research journal\n---\n"
 
 /** Put {@link MYST_DIARY_FRONT_MATTER} at the top of `content` unless it has a front matter. */
 export function withMystFrontMatter(content: string): string {
@@ -196,7 +196,7 @@ export const diaryRouter = router({
       ) {
         throw new TRPCError({
           code: "CONFLICT",
-          message: `${input.relPath} changed on disk since it was loaded. Your edit was not saved. Copy it, then close and reopen the diary to load the new version.`,
+          message: `${input.relPath} changed on disk since it was loaded. Your edit was not saved. Copy it, then close and reopen the Research journal to load the new version.`,
         })
       }
       const content = withoutEmptyDayHeadings(input.content)
@@ -205,7 +205,7 @@ export const diaryRouter = router({
       if (!verified.matchesWrittenContent) {
         throw new TRPCError({
           code: "CONFLICT",
-          message: `${input.relPath} changed on disk while saving. Close and reopen the diary to check it.`,
+          message: `${input.relPath} changed on disk while saving. Close and reopen the Research journal to check it.`,
         })
       }
       return { baseline: verified.baseline }
