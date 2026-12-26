@@ -1,12 +1,16 @@
 import type { Project } from "@pi-lab/local-db"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
 import { lazy, Suspense, useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { ProjectMarkdownChoice } from "../../../components/ProjectMarkdownChoice"
 import { translateKnownError } from "../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../i18n/language"
+import { useMachineScope } from "../../../machines/machines"
+import { projectRoute } from "../../../machines/projectRoute"
 import { WindowNotice } from "../../../notifications/WindowNotice"
 import { useTRPC } from "../../../trpc/react"
+import { setPendingOpenFile } from "../projects/-pendingOpenFile"
 import { ProjectDiff } from "./ProjectDiff"
 
 const PlanningTerminal = lazy(async () => ({
@@ -27,6 +31,9 @@ export function ProjectSetupWizard({
   const [language] = useInterfaceLanguage()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const machineId = useMachineScope()?.machineId ?? null
+  const [createdTaskPath, setCreatedTaskPath] = useState<string | null>(null)
   const [step, setStep] = useState<"offer" | "form" | "running" | "review">(
     optional ? "offer" : "form",
   )
@@ -106,6 +113,11 @@ export function ProjectSetupWizard({
     void queryClient.invalidateQueries({ queryKey: trpc.projects.getPlanDefaults.queryKey() })
     void queryClient.invalidateQueries({ queryKey: trpc.science.tasks.list.queryKey() })
     onDone(result)
+    // Keep the form and its unsaved fields until the user leaves setup.
+    if (createdTaskPath) {
+      setPendingOpenFile(result.id, createdTaskPath, "centre")
+      void navigate(projectRoute(machineId, result.id))
+    }
   }
   const begin = async () => {
     const result = await start.mutateAsync({
@@ -213,7 +225,16 @@ export function ProjectSetupWizard({
                 projectId={project.id}
                 kind="tasks"
                 currentPath={currentProject.data?.taskRelPath ?? null}
+                onCreated={setCreatedTaskPath}
+                onSaved={() => void planDefaults.refetch()}
               />
+              {planDefaults.data?.externalTaskFileSkipped ? (
+                <p className="mt-2 text-muted-foreground text-xs">
+                  {t(
+                    "The linked TODO file is outside the project. The planning agent will not receive it.",
+                  )}
+                </p>
+              ) : null}
             </div>
             <label className="flex flex-col gap-1 text-sm">
               {t("Instructions for this project's agents")}

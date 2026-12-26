@@ -566,6 +566,7 @@
   "Choose project type": "اختر نوع المشروع",
   "Manuscript": "مخطوطة",
   "Paper": "ورقة بحثية",
+  "The linked TODO file is outside the project. The planning agent will not receive it.": "ملف TODO المرتبط خارج المشروع. لن يستلمه وكيل التخطيط.",
   "Task Markdown": "Markdown للمهام",
   "Instructions for this project's agents": "تعليمات وكلاء هذا المشروع",
   "CLI agent": "وكيل سطر الأوامر",

@@ -379,8 +379,19 @@ export function ProjectWorkspace({
     handledPendingOpenFile.current = pendingOpenFile.token
     clearPendingOpenFile(projectId, pendingOpenFile.token)
     if (pendingOpenFile.kind === "new") controller.openNewMarkdown()
-    else if (pendingOpenFile.relPath) controller.openFile(pendingOpenFile.relPath)
-  }, [controller.openFile, controller.openNewMarkdown, pendingOpenFile, projectId, workspaceId])
+    else if (pendingOpenFile.relPath) {
+      const open =
+        pendingOpenFile.target === "centre" ? controller.openInCentre : controller.openFile
+      open(pendingOpenFile.relPath)
+    }
+  }, [
+    controller.openInCentre,
+    controller.openFile,
+    controller.openNewMarkdown,
+    pendingOpenFile,
+    projectId,
+    workspaceId,
+  ])
 
   // The quick editor saves before switching to this route, then opens that same
   // file as a normal project tab after the main workspace is ready.
