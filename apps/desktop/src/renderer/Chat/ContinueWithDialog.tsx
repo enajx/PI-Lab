@@ -1,3 +1,4 @@
+import { getAgent } from "@pi-lab/shared/agents/catalog"
 import { cn } from "@pi-lab/ui"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { CheckCircle2, CircleHelp, X } from "lucide-react"
@@ -41,9 +42,7 @@ export function ContinueWithDialog({
   }, [])
 
   const choices = agents.filter(
-    (agent) =>
-      agent.id !== source.agentId &&
-      ["claude-code", "codex", "gemini", "opencode"].includes(agent.id),
+    (agent) => agent.id !== source.agentId && getAgent(agent.id) !== undefined,
   )
   const [selected, setSelected] = useState<string>()
   const agent =

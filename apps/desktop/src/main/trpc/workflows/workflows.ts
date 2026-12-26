@@ -396,12 +396,22 @@ async function executeWorkflow(
     )
   }
 
+  const launchEnvironment = await ctx.getAgentLaunchEnvironment()
+  const auth = await apiKeyLaunchEnvironment(
+    ctx.db,
+    ctx.credentialCipher,
+    agent,
+    getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id]?.authMethod,
+    ctx,
+  )
+
   // Claude runs in streaming-JSON mode so we can show its live steps: it emits one
   // JSON object per line (both flags are required together). Other agents (Codex)
   // keep printing plain text and we stream that raw. The parser turns Claude's JSON
   // lines into concise activity lines and captures the final report separately.
   const isClaude = agent.id === "claude-code"
-  const args = isClaude ? [...baseArgs, "--output-format", "stream-json", "--verbose"] : baseArgs
+  const args = [...(auth.args ?? []), ...baseArgs]
+  if (isClaude) args.push("--output-format", "stream-json", "--verbose")
   const parser = isClaude ? new ClaudeStreamParser() : null
 
   // Announce the HONEST invocation atop the live log — the executable plus its
@@ -416,14 +426,6 @@ async function executeWorkflow(
     .join(" ")
   startStream(stream, `${command} ${shownArgs}`)
 
-  const launchEnvironment = await ctx.getAgentLaunchEnvironment()
-  const auth = await apiKeyLaunchEnvironment(
-    ctx.db,
-    ctx.credentialCipher,
-    agent,
-    getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id]?.authMethod,
-    ctx,
-  )
   const started = await ctx.runNonInteractiveProcess({
     metadata: {
       kind: "project-workflow",

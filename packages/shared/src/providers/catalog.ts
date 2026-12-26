@@ -1,7 +1,7 @@
 /**
  * Model providers an agent can use with a key saved in PI Lab, for people who
  * buy API credits instead of a subscription. Shared by every agent that can
- * run on another provider's model: OpenCode, and Claude Code and Codex through
+ * run on another provider's model: OpenCode, and Pi, Oh My Pi, Claude Code and Codex through
  * their "Other provider" sign-in choice. Each preset has the provider's
  * OpenAI-style address (the PI Lab server reads the model list from
  * `<address>/models`) and, when the provider documents one, its Anthropic-style
@@ -108,11 +108,11 @@ export function providerBaseUrl(id: string, customUrl: string | undefined): stri
 }
 
 /** Agents with an "Other provider" sign-in choice (`authMethod: "other-provider"`). */
-export const OTHER_PROVIDER_AGENT_IDS: readonly string[] = ["claude-code", "codex"]
+export const OTHER_PROVIDER_AGENT_IDS: readonly string[] = ["claude-code", "codex", "pi", "omp"]
 
 /**
  * The presets an agent can use: Claude Code needs an Anthropic-style address,
- * Codex the Responses API; OpenCode takes them all. Custom is always offered
+ * Codex the Responses API; Pi, Oh My Pi and OpenCode take them all. Custom is always offered
  * (the user enters an address of the right style).
  */
 export function providerPresetsFor(agentId: string): readonly ProviderPreset[] {

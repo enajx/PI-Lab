@@ -268,6 +268,13 @@ export class ServerRuntime {
       claudeConfigDir: async () =>
         (await DEFAULT_AGENT_LAUNCH_ENVIRONMENT()).CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
       agyHomeDir: async () => agyHomeDir(await DEFAULT_AGENT_LAUNCH_ENVIRONMENT()),
+      piSessionsDir: async (id) => {
+        const env = await DEFAULT_AGENT_LAUNCH_ENVIRONMENT()
+        return join(
+          env.PI_CODING_AGENT_DIR || join(env.HOME || homedir(), `.${id}`, "agent"),
+          "sessions",
+        )
+      },
       opencodeDatabase: async () => {
         const configured = getAgentSettingsOrDefaults(getDb()).executableOverrides.opencode?.trim()
         const candidate = configured || "opencode"

@@ -3,10 +3,11 @@ import { PassThrough } from "node:stream"
 import { promisify, stripVTControlCharacters } from "node:util"
 import { query } from "@anthropic-ai/claude-agent-sdk"
 import { getAgentSettingsOrDefaults, getSettingsOrDefaults, type Project } from "@pi-lab/local-db"
-import { getAgent, isCodexTerminalBypassArg, type TerminalAgent } from "@pi-lab/shared"
+import { getAgent, isCodexTerminalBypassArg, isPiAgent, type TerminalAgent } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
 import { currentModels } from "../../agents/currentModels"
+import { parsePiModels, piModelArgs } from "../../agents/piModels"
 import { currentBranch, isGitRepo, localBranches } from "../../git"
 import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import type { AppContext } from "../context"
@@ -56,7 +57,8 @@ async function cliModels(
   agent: TerminalAgent,
   cwd: string,
 ): Promise<ModelOption[]> {
-  if (!["claude-code", "codex", "gemini", "opencode"].includes(agent.id)) return []
+  if (!isPiAgent(agent.id) && !["claude-code", "codex", "gemini", "opencode"].includes(agent.id))
+    return []
   const { command, auth } = await agentLaunchSetup(ctx, agent, undefined)
   const env = applyAuthEnvironment(
     { ...(await ctx.getAgentLaunchEnvironment()), ...agent.env },
@@ -64,8 +66,9 @@ async function cliModels(
   )
   if (agent.id === "claude-code") return claudeModels(command, cwd, env)
 
-  const args =
-    agent.id === "codex"
+  const args = isPiAgent(agent.id)
+    ? piModelArgs(agent.id)
+    : agent.id === "codex"
       ? ["debug", "models"]
       : agent.id === "opencode"
         ? ["models", "--standalone"]
@@ -77,6 +80,7 @@ async function cliModels(
     killSignal: "SIGKILL",
     maxBuffer: 8 * 1024 * 1024,
   })
+  if (isPiAgent(agent.id)) return parsePiModels(agent.id, stdout)
   if (agent.id === "codex") {
     const { models } = z
       .object({
@@ -137,6 +141,8 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
   const workspaceMode: "main" | "worktree" =
     gitAvailable && kind === "worktree" ? "worktree" : "main"
   const choices = await models
+  // The shared OpenAI-compatible extension cannot infer a model's reasoning support.
+  const effortSupported = !isPiAgent(agentId) || defaults?.authMethod !== "other-provider"
   return {
     gitAvailable,
     // Older clients use structuredModes as the default. New clients can override it.
@@ -146,7 +152,8 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
     model: defaults?.model ?? null,
     permissionMode: defaults?.permissionMode ?? null,
     modelPermissions: defaults?.modelPermissions ?? {},
-    effort: defaults?.effort ?? null,
+    ...(!effortSupported ? { effortSupported: false } : {}),
+    effort: effortSupported ? (defaults?.effort ?? null) : null,
     terminalBypass:
       agent.id === "codex" && (defaults?.terminalArgs ?? []).some(isCodexTerminalBypassArg),
     branches: gitAvailable ? await localBranches(dir) : [],

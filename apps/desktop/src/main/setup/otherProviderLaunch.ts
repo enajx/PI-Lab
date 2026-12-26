@@ -1,6 +1,7 @@
 import type { AgentSettings, PiLabDatabase } from "@pi-lab/local-db"
 import {
   getProviderPreset,
+  isPiAgent,
   OTHER_PROVIDER_AGENT_IDS,
   PROVIDER_KEY_VARIABLE,
   providerAgentBaseUrl,
@@ -10,7 +11,7 @@ import { readChoiceKey } from "../providers/providers"
 import type { CredentialCipher } from "./credentials"
 
 /**
- * The variables a Claude Code or Codex launch gets with the "Other provider"
+ * The variables an agent launch gets with the "Other provider"
  * sign-in choice (`authMethod: "other-provider"`): a provider from the shared
  * presets or Custom, its key saved in PI Lab, and a model.
  *
@@ -22,8 +23,10 @@ import type { CredentialCipher } from "./credentials"
  * - Codex (checked with 0.177): only the key, in `PI_LAB_PROVIDER_API_KEY`;
  *   the provider itself is passed with `-c` in argv (`buildLaunchArgv`).
  *
+ * - Pi and Oh My Pi register the provider and model in a launch extension.
+ *
  * A provider with no key (Local Ollama, Custom without a key) gets the
- * stand-in {@link NO_KEY}, since both agents need some token to start without
+ * stand-in {@link NO_KEY}, since the agents need some token to start without
  * asking for a login. The key is only ever in the environment, never in argv
  * or a written config.
  */
@@ -80,6 +83,13 @@ export function otherProviderLaunchVariables(
     )
   }
   const token = key ?? NO_KEY
+  if (isPiAgent(agent.id)) {
+    return {
+      PI_LAB_PROVIDER_URL: baseUrl,
+      PI_LAB_PROVIDER_MODEL: model,
+      [PROVIDER_KEY_VARIABLE]: token,
+    }
+  }
   if (agent.id === "codex") return { [PROVIDER_KEY_VARIABLE]: token }
   return {
     ANTHROPIC_BASE_URL: baseUrl,

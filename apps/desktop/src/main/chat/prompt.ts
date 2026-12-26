@@ -28,7 +28,8 @@ export function chatPrompt(
     const plan = asString(asRecord(tool?.input)?.plan) ?? planText
     return { kind: "plan", title: "Plan", detail: plan, menu }
   }
-  const questionTool = tool?.name === "AskUserQuestion" || tool?.name === "request_user_input"
+  const questionTool =
+    tool?.name === "AskUserQuestion" || tool?.name === "request_user_input" || tool?.name === "ask"
   const hasYes = menu.options.some((option) => /^yes\b/i.test(option.label))
   if (!questionTool && hasYes && tool) {
     return {

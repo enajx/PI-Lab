@@ -2,10 +2,22 @@ import { zoteroContext } from "../../agents/zoteroContext"
 import { openAgy } from "./acp"
 import { openClaude } from "./claude"
 import { openCodex } from "./codex"
+import { openOmp, openPi } from "./pi"
 import type { Emit, Event, Launch } from "./protocol"
 import { StructuredSession } from "./session"
 
-const providers = { codex: openCodex, "claude-code": openClaude, gemini: openAgy }
+const providers = {
+  codex: openCodex,
+  "claude-code": openClaude,
+  gemini: openAgy,
+  pi: openPi,
+  omp: openOmp,
+}
+
+/** Only agents with an adapter can start or resume structured chats. */
+export function isStructuredAgent(id: string): id is keyof typeof providers {
+  return Object.hasOwn(providers, id)
+}
 
 /** Open a provider with the server's resolved CLI, working directory and launch environment. */
 export async function openStructured(

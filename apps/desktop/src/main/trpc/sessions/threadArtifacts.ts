@@ -1,5 +1,6 @@
 import { open, realpath, stat } from "node:fs/promises"
 import { agentSessions, projects } from "@pi-lab/local-db"
+import { isPiAgent } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
@@ -8,6 +9,7 @@ import { agyToolResults } from "../../chat/agyTranscript"
 import { createClaudeTranscriptParser } from "../../chat/claudeTranscript"
 import { createCodexTranscriptParser } from "../../chat/codexTranscript"
 import { recentOpencodeEvents } from "../../chat/opencodeTranscript"
+import { createPiTranscriptParser } from "../../chat/piTranscript"
 import { type ThreadArtifact, threadArtifactWrites } from "../../chat/threadArtifacts"
 import type { AppContext } from "../context"
 import { requireWorkspace, resolveInsideDir } from "../files/files"
@@ -54,7 +56,8 @@ async function loadArtifacts(ctx: AppContext, input: ArtifactThread) {
   const directory = session.workspaceId
     ? workspaceWorkingDir(ctx.db, requireWorkspace(ctx.db, session.workspaceId))
     : project.repoPath
-  if (!["claude-code", "codex", "gemini", "opencode"].includes(session.agentId)) return null
+  const pi = isPiAgent(session.agentId)
+  if (!pi && !["claude-code", "codex", "gemini", "opencode"].includes(session.agentId)) return null
   let structured: ThreadArtifact[] = []
   if (!input.childId && ctx.structured?.has(session.sessionId)) {
     const { items } = ctx.structured.read(session.sessionId, null).page
@@ -64,7 +67,7 @@ async function loadArtifacts(ctx: AppContext, input: ArtifactThread) {
         events.filter((event) => event.type === "tool-call" || event.type === "tool-result"),
       )
     structured = threadArtifactWrites(events, directory)
-    if (session.agentId === "claude-code" || session.agentId === "codex")
+    if (pi || session.agentId === "claude-code" || session.agentId === "codex")
       return { directory, artifacts: structured }
   }
 
@@ -92,8 +95,9 @@ async function loadArtifacts(ctx: AppContext, input: ArtifactThread) {
     ]
     return { directory, artifacts: artifacts.sort((a, b) => b.at - a.at) }
   }
-  const parser =
-    session.agentId === "codex"
+  const parser = pi
+    ? createPiTranscriptParser()
+    : session.agentId === "codex"
       ? createCodexTranscriptParser()
       : createClaudeTranscriptParser({ includeSidechain: child !== null })
   const lines = await recentTranscript(path)

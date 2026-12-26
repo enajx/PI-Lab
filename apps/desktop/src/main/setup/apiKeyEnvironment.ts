@@ -1,11 +1,12 @@
 import { agentCredentials, getAgentSettingsOrDefaults, type PiLabDatabase } from "@pi-lab/local-db"
-import type { AgentAuthMethod } from "@pi-lab/shared"
+import { type AgentAuthMethod, isPiAgent } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import type { AppContext } from "../trpc/context"
 import type { CredentialCipher } from "./credentials"
 import { opencodeLaunchVariables } from "./opencodeLaunch"
 import { otherProviderLaunchVariables } from "./otherProviderLaunch"
+import { piProviderExtension } from "./piProvider"
 
 /** Environment variables each provider CLI reads its API key from. */
 const API_KEY_VARIABLES: Readonly<Record<string, readonly string[]>> = {
@@ -92,6 +93,8 @@ export function shellCredentialVariables(
 export interface AuthEnvironment {
   set: Record<string, string>
   unset: string[]
+  /** Extra CLI flags needed to use this provider, without any key material. */
+  args?: string[]
 }
 
 /** The launch environment with the auth changes applied (for runs that get a full environment). */
@@ -112,8 +115,8 @@ export function applyAuthEnvironment(
  * removed, so keys exported in the user's shell cannot take over the billing.
  * With "shell-key" the shell's variables pass through, and the launch fails if
  * the login shell, read again, sets none of the provider's key or routing variables.
- * With "other-provider" (Claude Code, Codex) the provider's address, key and
- * model are set and the shell's other key and routing variables are removed.
+ * With "other-provider" the provider's address, key and model are set.
+ * Pi and Oh My Pi keep their native credentials for their own providers.
  * Picking "api-key" without a saved key fails
  * the launch instead of silently using the subscription.
  */
@@ -153,6 +156,13 @@ export async function apiKeyLaunchEnvironment(
       agent,
       model !== undefined ? { ...settings, model } : settings,
     )
+    if (isPiAgent(agent.id)) {
+      return {
+        set,
+        unset: [...AGENT_SESSION_MARKERS],
+        args: ["--extension", await piProviderExtension(shell.userDataDir, agent.id)],
+      }
+    }
     return {
       set,
       unset: [

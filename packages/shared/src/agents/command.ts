@@ -1,5 +1,7 @@
 import { codexProviderArgs } from "../providers/catalog"
-import type { TerminalAgent } from "./catalog"
+import { isPiAgent, type TerminalAgent } from "./catalog"
+
+const PI_THINKING = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 
 /** Provider CLI effort names; the selected model may support only a subset. */
 export const AGENT_EFFORT_LEVELS: Readonly<Record<string, readonly string[]>> = {
@@ -8,6 +10,8 @@ export const AGENT_EFFORT_LEVELS: Readonly<Record<string, readonly string[]>> = 
   gemini: ["low", "medium", "high", "xhigh", "max"],
   // OpenCode has no effort setting PI Lab passes.
   opencode: [],
+  pi: PI_THINKING,
+  omp: [...PI_THINKING, "persistent", "auto"],
 }
 
 /** The permission choices exposed for each interactive CLI. */
@@ -16,12 +20,14 @@ export const AGENT_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   "claude-code": ["auto", "manual", "acceptEdits", "plan", "full"],
   gemini: ["default", "accept-edits", "auto", "plan", "sandbox", "full"],
   opencode: ["default", "auto"],
+  pi: ["default"],
+  omp: ["default", "manual", "full"],
 }
 
 /**
  * How a launched agent signs in: the CLI's own login, the API key saved in PI
- * Lab, the key in the user's shell, or (Claude Code and Codex) another
- * provider's model with a key saved in PI Lab.
+ * Lab, the key in the user's shell, or another provider's model with a key
+ * saved in PI Lab.
  */
 export type AgentAuthMethod = "subscription" | "api-key" | "shell-key" | "other-provider"
 
@@ -56,18 +62,18 @@ export interface LaunchOptions {
  * True for agents PI Lab can give a conversation id at launch, so the same
  * conversation can be resumed after its process is gone. Claude Code takes
  * `--session-id <uuid>` and `--resume <uuid>`; OpenCode takes `--session <id>`
- * for both (it creates the session when it does not exist). Codex and Gemini
+ * for both. Pi and Oh My Pi use `--session-id <uuid>` for both. Codex and Gemini
  * (agy) can resume a conversation by id, but start a new one with an id only
  * they choose. An explicit Continue can use an id reported by their hooks.
  */
 export function launchesWithConversationId(agentId: string): boolean {
-  return agentId === "claude-code" || agentId === "opencode"
+  return agentId === "claude-code" || agentId === "opencode" || isPiAgent(agentId)
 }
 
 /**
  * A new conversation id for an agent that takes one at launch: OpenCode
- * accepts only ids that start with `ses` (checked with OpenCode 2.5.1), Claude
- * Code takes a UUID.
+ * accepts only ids that start with `ses` (checked with OpenCode 2.5.1), the
+ * others take a UUID.
  */
 export function newConversationId(agentId: string): string {
   const uuid = globalThis.crypto.randomUUID()
@@ -101,6 +107,8 @@ export function interactiveArgs(agent: TerminalAgent, options: LaunchOptions): s
       "--config",
       'approvals_reviewer="user"',
     ]
+  if (agent.id === "omp" && (mode === "manual" || mode === "full"))
+    return [...args, "--approval-mode", mode === "manual" ? "always-ask" : "yolo"]
   if (mode === "full") {
     if (agent.id === "codex") return [...args, "--dangerously-bypass-approvals-and-sandbox"]
     if (agent.id === "claude-code" || agent.id === "gemini")
@@ -131,6 +139,7 @@ function withoutPermissionFlags(id: string, args: string[]): string[] {
     codex: ["-s", "--sandbox", "-a", "--ask-for-approval"],
     "claude-code": ["--permission-mode"],
     gemini: ["--mode"],
+    omp: ["--approval-mode"],
   }
   const kept: string[] = []
   for (let i = 0; i < args.length; i++) {
@@ -141,6 +150,7 @@ function withoutPermissionFlags(id: string, args: string[]): string[] {
       continue
     if (id === "opencode" && arg === "--auto") continue
     if (id === "gemini" && arg === "--sandbox") continue
+    if (id === "omp" && (arg === "--auto-approve" || arg.startsWith("--auto-approve="))) continue
     if (id === "codex") {
       if (isCodexTerminalBypassArg(arg) || arg === "--approve-for-me" || /^-[sa]./.test(arg))
         continue
@@ -165,6 +175,45 @@ function withoutPermissionFlags(id: string, args: string[]): string[] {
   return kept
 }
 
+/** Later CLI flags win. Keep saved options only where PI Lab has no selection. */
+function piTerminalArgs(id: "pi" | "omp", options: LaunchOptions, args: string[]): string[] {
+  const switches = new Set(["--print", "-p"])
+  const values = new Set(["--mode"])
+  const other = options.authMethod === "other-provider"
+  if (options.model) {
+    values.add("--model").add("--provider")
+    if (id === "omp") values.add("--preset")
+  }
+  if (other) values.add("--api-key")
+  if (options.effort || other) values.add("--thinking")
+  if (options.conversation) {
+    switches.add("--no-session").add("--continue").add("-c")
+    values.add("--session-id").add("--session").add("--fork")
+    // Pi opens a picker. Oh My Pi also accepts a session id after --resume.
+    if (id === "omp") values.add("--resume").add("-r").add("--restore")
+    else switches.add("--resume").add("-r")
+  }
+  const kept: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (!arg) continue
+    if (arg === "--") return [...kept, ...args.slice(i)]
+    const flag = arg.split("=", 1)[0] ?? arg
+    if (switches.has(flag)) continue
+    if (values.has(flag)) {
+      if (!arg.includes("=") && (flag === "--api-key" || !args[i + 1]?.startsWith("-"))) i++
+      continue
+    }
+    kept.push(arg)
+  }
+  return kept
+}
+
+/** Pi treats @path as a file attachment even after the end-of-options marker. */
+function promptText(id: string, prompt: string): string {
+  return id === "pi" && prompt.startsWith("@") ? ` ${prompt}` : prompt
+}
+
 /**
  * Build the argv to run in the PTY for a terminal agent. node-pty spawns by
  * `(file, args)` with no shell, so nothing is interpolated into a command string
@@ -181,14 +230,17 @@ export function buildLaunchArgv(agent: TerminalAgent, options: LaunchOptions = {
     options.permissionMode !== undefined ||
     options.sandbox !== undefined ||
     options.approvalPolicy !== undefined
-  const terminalArgs = explicit ? withoutPermissionFlags(agent.id, configuredArgs) : configuredArgs
+  const saved = explicit ? withoutPermissionFlags(agent.id, configuredArgs) : configuredArgs
+  const terminalArgs = isPiAgent(agent.id) ? piTerminalArgs(agent.id, options, saved) : saved
   const permissionArgs = interactiveArgs(agent, options)
   const defaults = launchDefaultsArgv(agent, options)
   const addDirArg = agent.addDirArg
   const extraDirs = addDirArg ? (options.extraDirs ?? []).flatMap((dir) => [addDirArg, dir]) : []
   const callerArgs = options.args ?? []
   const args =
-    agent.promptArg && callerArgs.length > 0 ? [agent.promptArg, ...callerArgs] : callerArgs
+    agent.promptArg && callerArgs.length > 0
+      ? [agent.promptArg, ...callerArgs.map((arg) => promptText(agent.id, arg))]
+      : callerArgs
   // Claude's --add-dir takes several folders, so "--" ends the options before
   // the prompt; both Claude and Codex accept "--" there. A prompt behind its own
   // flag (`promptArg`) needs no separator.
@@ -231,9 +283,20 @@ function launchDefaultsArgv(agent: TerminalAgent, options: LaunchOptions): strin
       )
     }
   }
+  if (isPiAgent(agent.id)) {
+    // Omp resolves --provider before extensions register. A qualified model works in both CLIs.
+    if (options.model) {
+      const model =
+        options.authMethod === "other-provider" ? `pi-lab/${options.model}` : options.model
+      defaults.push("--model", model)
+    }
+    if (options.effort && options.authMethod !== "other-provider")
+      defaults.push("--thinking", options.effort)
+  }
   if (options.conversation && launchesWithConversationId(agent.id)) {
     const { id, resume } = options.conversation
     if (agent.id === "opencode") defaults.push("--session", id)
+    else if (isPiAgent(agent.id)) defaults.push("--session-id", id)
     else defaults.push(resume ? "--resume" : "--session-id", id)
   }
   if (agent.id === "gemini") {
@@ -257,7 +320,7 @@ function launchDefaultsArgv(agent: TerminalAgent, options: LaunchOptions): strin
 }
 
 /** Agents whose one-shot runs PI Lab knows how to start (see {@link buildNonInteractiveLaunchArgv}). */
-const ONE_SHOT_AGENTS = new Set(["claude-code", "codex", "opencode"])
+const ONE_SHOT_AGENTS = new Set(["claude-code", "codex", "opencode", "pi", "omp"])
 
 /** True when the agent can run a one-shot workflow or planning run. */
 export function supportsOneShot(agent: TerminalAgent): boolean {
@@ -280,6 +343,8 @@ export function buildNonInteractiveLaunchArgv(
     agent.id === "codex" ? { ...agent, defaultArgs: [] } : agent,
     options ?? {},
   )
+  if (isPiAgent(agent.id))
+    return [agent.command, ...args, ...defaults, "--print", "--", promptText(agent.id, prompt)]
   if (agent.id === "claude-code") return [agent.command, ...args, ...defaults, "-p", prompt]
   if (agent.id === "opencode") return [agent.command, "run", ...args, ...defaults, prompt]
   if (agent.id === "codex")

@@ -8,11 +8,12 @@ import {
   workspaces,
 } from "@pi-lab/local-db"
 import { DaemonError } from "@pi-lab/pty-daemon"
-import { buildLaunchArgv, getAgent } from "@pi-lab/shared"
+import { buildLaunchArgv, getAgent, isPiAgent } from "@pi-lab/shared"
 import { and, eq, ne } from "drizzle-orm"
 import { spawnWithChatSearch } from "../../../server/agentChatSearch"
 import { isStructuredSession } from "../../activity/monitor"
 import { recordLaunch } from "../../agents/conversations"
+import { isStructuredAgent } from "../../chat/structured/open"
 import type { Controls } from "../../chat/structured/protocol"
 import { isGitRepo } from "../../git"
 import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
@@ -20,7 +21,7 @@ import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
 import { workspaceWorkingDir } from "../workspaces"
 import { agentLaunchSetup, paperExtraDirs, restoredChoices } from "./launchSetup"
-import { structuredLaunch } from "./structuredLaunch"
+import { structuredControls, structuredLaunch } from "./structuredLaunch"
 
 /** Carry explicit permissions across the switch. Do not inherit the catalog's bypass flags. */
 function terminalChoices(
@@ -30,7 +31,7 @@ function terminalChoices(
   const model = current.model ?? row.launchChoices?.model
   const common = {
     model,
-    effort: row.launchChoices?.effort,
+    effort: (isPiAgent(row.agentId) ? current.mode : undefined) ?? row.launchChoices?.effort,
     explicitFullAccess: current.permission === "full" || current.permission === "bypassPermissions",
   }
   if (row.agentId === "gemini") return { ...common, permissionMode: current.mode ?? "default" }
@@ -51,6 +52,7 @@ function terminalChoices(
 
 /** Translate terminal launch options into the provider's controls on resume. */
 function chatControls(row: AgentSession): Controls {
+  if (isPiAgent(row.agentId)) return structuredControls(row.agentId, restoredChoices(row) ?? {})
   const { model, permissionMode: mode, sandbox } = restoredChoices(row) ?? {}
   if (row.agentId === "gemini" && (mode === "sandbox" || mode === "full"))
     throw Error("This permission mode cannot be resumed in structured chat")
@@ -156,8 +158,7 @@ export async function switchChatMode(
         throw Error("Structured chat requires chat saving on this machine")
       if (!conversationId || conversationId.startsWith("-") || !conversationId.trim())
         throw Error("No resumable conversation id")
-      if (agentId !== "gemini" && agentId !== "codex" && agentId !== "claude-code")
-        throw Error("This agent cannot switch modes")
+      if (!isStructuredAgent(agentId)) throw Error("This agent cannot switch modes")
       const agent = getAgent(agentId, ctx.agentCatalog)
       if (!agent) throw Error("Unknown agent")
       const workspace = workspaceId
@@ -197,7 +198,7 @@ export async function switchChatMode(
         hooks = ctx.chat?.prepareLaunch(agentId) ?? null
         const spawned = await spawnWithChatSearch(ctx, client, agent.id, project.id, {
           command,
-          args: [...(hooks?.args ?? []), ...args],
+          args: [...(auth.args ?? []), ...(hooks?.args ?? []), ...args],
           cwd,
           env: { ...env, ...hooks?.env },
           unsetEnv: auth.unset,

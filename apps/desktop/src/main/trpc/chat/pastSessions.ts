@@ -7,7 +7,7 @@ import {
   type Workspace,
   workspaces,
 } from "@pi-lab/local-db"
-import { getAgent } from "@pi-lab/shared"
+import { getAgent, isPiAgent } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import type Database from "better-sqlite3"
 import { and, eq, ne } from "drizzle-orm"
@@ -461,7 +461,14 @@ export async function deleteSaved(ctx: AppContext, chatId: string): Promise<void
 }
 
 /** OpenCode stores all sessions in one database. The other agents have one file per conversation. */
-async function canResume(ctx: AppContext, chat: StoredChat): Promise<boolean> {
+async function canResume(ctx: AppContext, chat: StoredChat, projectId: string): Promise<boolean> {
+  // Pi looks up --session-id in the current checkout. A different folder silently starts an empty chat.
+  if (
+    isPiAgent(chat.agentId) &&
+    chat.workingDir !== chat.projectPath &&
+    !originalWorkspace(ctx, chat, projectId).workingDir
+  )
+    return false
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(chat.conversationId)) return false
   const path =
     chat.agentId === "codex"
@@ -521,7 +528,7 @@ export async function continueSaved(
   const projectId = destination(ctx, original, input.destinationProjectId)
   const current = await running(ctx, chat)
   if (current) return current
-  const mode = (await canResume(ctx, chat)) ? "resume" : "new"
+  const mode = (await canResume(ctx, chat, projectId)) ? "resume" : "new"
   if (!input.confirm || input.confirmedMode !== mode) return { status: "confirm", mode }
   if (
     mode === "resume" &&

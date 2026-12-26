@@ -150,3 +150,47 @@ esac
     modelLabels: { "fixture-neon-high": "Fixture Neon (High)" },
   })
 })
+
+test("picker offers Pi and Oh My Pi chat and provider-qualified CLI models from stand-ins", async () => {
+  await h.dispose()
+  h = await createHarness([
+    { ...FAKE_AGENT, id: "pi" },
+    { ...FAKE_AGENT, id: "omp" },
+  ])
+  const project = await h.caller.projects.open({ path: h.repoDir })
+  const script = join(h.dataDir, "pi-list")
+  await writeFile(
+    script,
+    `#!/bin/sh
+case "$*" in
+"--no-extensions --list-models")
+printf 'provider  model      context  max-out  thinking  images\nfixture   lab/text   65.5K    4.1K     no        no\n';;
+"models --no-extensions --json")
+echo '{"models":[{"provider":"fixture","selector":"fixture/lab/text","name":"Lab Text","id":"lab/text"}]}';;
+*) exit 1;;
+esac
+`,
+    { mode: 0o755 },
+  )
+  await h.caller.settings.updateAgents({ executableOverrides: { pi: script, omp: script } })
+  for (const agentId of ["pi", "omp"]) {
+    expect(await h.caller.agents.startOptions({ projectId: project.id, agentId })).toMatchObject({
+      chatModes: agentId === "pi" ? ["default"] : ["default", "manual"],
+      models: ["fixture/lab/text"],
+    })
+    await h.caller.settings.updateAgents({
+      launchDefaults: {
+        [agentId]: {
+          authMethod: "other-provider",
+          provider: "custom",
+          model: "synthetic",
+          effort: "high",
+        },
+      },
+    })
+    expect(await h.caller.agents.startOptions({ projectId: project.id, agentId })).toMatchObject({
+      effortSupported: false,
+      effort: null,
+    })
+  }
+})

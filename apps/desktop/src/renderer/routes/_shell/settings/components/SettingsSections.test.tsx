@@ -1837,3 +1837,41 @@ test("changes one permission and links several Zotero collections to a project",
     expect(save).toHaveBeenCalledWith({ projectId: "p", collections: ["ABCD0001", "ABCD0002"] }),
   )
 })
+
+test("Pi settings keep CLI login separate from Oh My Pi's saved provider", async () => {
+  const save = vi.fn((input: unknown) => input)
+  renderSection(<AgentsSection />, {
+    "agents.list": () => [
+      { id: "pi", label: "Pi", executable: "pi", available: true },
+      { id: "omp", label: "Oh My Pi", executable: "omp", available: true },
+    ],
+    "settings.get": () => ({
+      agents: {
+        executableOverrides: {},
+        launchDefaults: {
+          omp: { authMethod: "other-provider", provider: "openrouter", model: "sample" },
+        },
+      },
+    }),
+    "providers.keys": () => ({ openrouter: true }),
+    "providers.models": () => ["sample"],
+    "settings.updateAgents": save,
+  })
+  const auth = await screen.findByTestId<HTMLSelectElement>("settings-agent-auth-pi")
+  expect(Array.from(auth.options, (option) => option.value)).toEqual([
+    "subscription",
+    "other-provider",
+  ])
+  expect(auth.value).toBe("subscription")
+  expect((await screen.findByLabelText<HTMLInputElement>("Oh My Pi model")).value).toBe("sample")
+  expect(screen.getByTestId("settings-agent-effort-pi")).toBeTruthy()
+  expect(screen.queryByTestId("settings-agent-effort-omp")).toBeNull()
+  expect(screen.queryByTestId("settings-permission-pi")).toBeNull()
+  expect(screen.getByTestId<HTMLSelectElement>("settings-permission-omp").value).toBe("default")
+  fireEvent.change(auth, { target: { value: "other-provider" } })
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith({
+      launchDefaults: { pi: { authMethod: "other-provider", model: "" } },
+    }),
+  )
+})

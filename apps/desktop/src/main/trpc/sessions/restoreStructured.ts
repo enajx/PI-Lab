@@ -1,6 +1,7 @@
 import { agentSessions, getSettingsOrDefaults, projects, workspaces } from "@pi-lab/local-db"
 import { getAgent } from "@pi-lab/shared"
 import { and, eq, isNull, like, ne } from "drizzle-orm"
+import { isStructuredAgent } from "../../chat/structured/open"
 import type { AppContext } from "../context"
 import { workspaceWorkingDir } from "../workspaces"
 import { structuredLaunch } from "./structuredLaunch"
@@ -23,11 +24,7 @@ export async function restoreStructured(ctx: AppContext): Promise<void> {
   const outcomes = await Promise.allSettled(
     rows.map(async (row) => {
       const { agentId, sessionId, workspaceId, conversationId, projectId } = row
-      if (
-        !workspaceId ||
-        !conversationId ||
-        !(agentId === "codex" || agentId === "claude-code" || agentId === "gemini")
-      )
+      if (!workspaceId || !conversationId || !isStructuredAgent(agentId))
         throw Error("Missing structured session information")
       const agent = getAgent(agentId, ctx.agentCatalog)
       const project = ctx.db.select().from(projects).where(eq(projects.id, projectId)).get()

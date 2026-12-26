@@ -2,12 +2,14 @@ import { describe, expect, test } from "vitest"
 import { BUILTIN_AGENTS, DEFAULT_AGENT_ID, getAgent, listAgents } from "./catalog"
 
 describe("agent catalog", () => {
-  test("ships Claude Code, Codex, Gemini and OpenCode by default", () => {
+  test("ships Claude Code, Codex, Gemini, OpenCode, Pi and Oh My Pi by default", () => {
     expect(BUILTIN_AGENTS.map((agent) => agent.id)).toEqual([
       "claude-code",
       "codex",
       "gemini",
       "opencode",
+      "pi",
+      "omp",
     ])
   })
   test("the default agent exists in the catalog", () => {

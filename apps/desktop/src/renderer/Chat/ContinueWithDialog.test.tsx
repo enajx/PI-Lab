@@ -28,6 +28,8 @@ const agents = [
   { id: "opencode", label: "OpenCode", available: false },
   { id: "codex", label: "Codex", available: true },
   { id: "gemini", label: "Gemini", available: true },
+  { id: "pi", label: "Pi", available: true },
+  { id: "omp", label: "Oh My Pi", available: true },
 ]
 
 /** Fake machine-scoped tRPC with the real picker, its saved machine and the project's settings. */
@@ -69,6 +71,8 @@ test("Continue with keeps edits across agent and model changes and applies the n
   expect(screen.queryByLabelText("Claude Code")).toBeNull()
   expect(screen.queryByLabelText("Other")).toBeNull()
   expect(screen.getByLabelText<HTMLInputElement>("OpenCode").disabled).toBe(true)
+  expect(screen.getByLabelText<HTMLInputElement>("Pi").disabled).toBe(false)
+  expect(screen.getByLabelText<HTMLInputElement>("Oh My Pi").disabled).toBe(false)
   expect(screen.getByLabelText<HTMLInputElement>("Codex").checked).toBe(true)
   const text = await screen.findByTestId<HTMLTextAreaElement>("continue-with-text")
   await waitFor(() => expect(text.value).toBe("Saved request"))

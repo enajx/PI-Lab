@@ -1,11 +1,20 @@
-import type { TerminalAgent } from "@pi-lab/shared"
+import { isPiAgent, type TerminalAgent } from "@pi-lab/shared"
 import type { AgentExecutableResolver } from "../agents/executable"
+import { parsePiModels, piModelArgs } from "../agents/piModels"
 import type { SetupProbe, SetupProbeOutput } from "./probe"
 
 export type SetupConnectionState = "missing" | "authenticated" | "unauthenticated" | "error"
 
 /** Agents the setup wizard checks; other catalog entries stay out of setup. */
-export type SetupHarnessId = "claude-code" | "codex" | "gemini" | "opencode"
+export const SETUP_HARNESS_IDS = [
+  "claude-code",
+  "codex",
+  "gemini",
+  "opencode",
+  "pi",
+  "omp",
+] as const
+export type SetupHarnessId = (typeof SETUP_HARNESS_IDS)[number]
 
 export interface HarnessSetupStatus {
   id: SetupHarnessId
@@ -36,7 +45,7 @@ export interface SetupStatusDependencies {
   environment: Record<string, string>
 }
 
-const SUPPORTED_HARNESS_IDS = new Set<string>(["claude-code", "codex", "gemini", "opencode"])
+const SUPPORTED_HARNESS_IDS = new Set<string>(SETUP_HARNESS_IDS)
 
 /**
  * Status command per agent. `agy` (Gemini) has no auth command; `agy models`
@@ -48,6 +57,8 @@ const STATUS_ARGS: Readonly<Record<SetupHarnessId, string[]>> = {
   codex: ["login", "status"],
   gemini: ["models"],
   opencode: ["auth", "list", "--standalone", "--format", "json"],
+  pi: piModelArgs("pi"),
+  omp: piModelArgs("omp"),
 }
 
 /**
@@ -61,6 +72,9 @@ export const LOGIN_ARGS: Readonly<Record<SetupHarnessId, string[]>> = {
   codex: ["login"],
   gemini: ["login"],
   opencode: ["auth", "login", "--standalone"],
+  // Pi asks for the provider in its interactive /login menu.
+  pi: [],
+  omp: ["login"],
 }
 
 /** Detect the production harnesses; test/future catalog entries stay out of setup. */
@@ -97,11 +111,34 @@ async function detectHarness(
   const output = await dependencies.probe({
     command: executable,
     args: STATUS_ARGS[agent.id],
+    ...(isPiAgent(agent.id) ? { maxOutputBytes: 4 * 1024 * 1024 } : {}),
     env: dependencies.environment,
   })
   if (agent.id === "claude-code") return parseClaudeStatus(agent.label, executable, output)
   if (agent.id === "codex") return parseCodexStatus(agent.label, executable, output)
   if (agent.id === "opencode") return parseOpencodeStatus(agent.label, executable, output)
+  if (isPiAgent(agent.id)) {
+    const base = { id: agent.id, label: agent.label, executable }
+    if (output.timedOut) return { ...base, state: "error", message: "Status check timed out" }
+    const failed = {
+      ...base,
+      state: "error" as const,
+      message: `Could not read ${agent.label} models`,
+    }
+    if (output.code !== 0) return failed
+    try {
+      // Oh My Pi lists the built-in Apple model even before the first login.
+      const configured = parsePiModels(agent.id, output.stdout).some(
+        (model) => agent.id === "pi" || model.id !== "apple/on-device",
+      )
+      if (agent.id === "pi" && !configured && !output.stdout.includes("No models available")) {
+        return failed
+      }
+      return { ...base, state: configured ? "authenticated" : "unauthenticated" }
+    } catch {
+      return failed
+    }
+  }
   return parseGeminiStatus(agent.label, executable, output)
 }
 

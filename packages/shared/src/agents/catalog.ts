@@ -1,13 +1,4 @@
-/**
- * Registry of external CLI coding agents PI Lab can launch.
- *
- * An "agent" here is nothing more than a command run inside a PTY terminal (see
- * agent runtime: PI Lab does not wrap these tools, parse their output, or read
- * their credentials — they run as their own processes and authenticate
- * themselves. This registry is **pure data** so the UI can offer a choice of
- * agents and remember a default; supporting another tool is a new entry here,
- * not new code.
- */
+/** Registry of external CLI coding agents PI Lab can launch. */
 
 export interface TerminalAgent {
   /** Stable identifier referenced by workspaces/automations (e.g. "claude-code"). */
@@ -46,7 +37,7 @@ export interface TerminalAgent {
 }
 
 /**
- * Agents shipped by default. Others (Amp, pi, …) are added here.
+ * Agents shipped by default.
  * Permission flags are added only for explicit choices at launch.
  */
 export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
@@ -112,7 +103,35 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
     about:
       "OpenCode is an open-source coding agent for the terminal. PI Lab needs the CLI even if you have the desktop app. Connect a provider with your own API key or use a local model without a subscription.",
   },
+  {
+    id: "pi",
+    label: "Pi",
+    command: "pi",
+    detect: "pi",
+    promptArg: "--",
+    installCommands: [
+      "curl -fsSL https://pi.dev/install.sh | sh",
+      "npm install -g --ignore-scripts @earendil-works/pi-coding-agent",
+    ],
+    about:
+      "Pi is a terminal coding agent with a choice of model providers. PI Lab needs the Pi CLI to start chats and run tasks.",
+  },
+  {
+    id: "omp",
+    label: "Oh My Pi",
+    command: "omp",
+    detect: "omp",
+    promptArg: "--",
+    installCommands: ["curl -fsSL https://omp.sh/install | sh"],
+    about:
+      "Oh My Pi is a coding agent based on Pi. PI Lab needs the omp CLI to start chats and run tasks.",
+  },
 ] as const
+
+/** Pi and Oh My Pi share the same session and provider flags. */
+export function isPiAgent(id: string): id is "pi" | "omp" {
+  return id === "pi" || id === "omp"
+}
 
 /** Agent offered when the user hasn't chosen one. */
 export const DEFAULT_AGENT_ID = "claude-code"

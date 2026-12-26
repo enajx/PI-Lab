@@ -27,6 +27,8 @@ import { ChatRecorder } from "../../chat/chatRecorder"
 import { ChatService } from "../../chat/chatService"
 import { type ChatOrigin, saveEvents } from "../../chat/chatStore"
 import { createCodexTranscriptParser } from "../../chat/codexTranscript"
+import { Journal } from "../../chat/structured/journal"
+import { StructuredChats } from "../../chat/structured/service"
 import { agentRestarts, restartAgentRecorded } from "../sessions/restart"
 import { getOrCreateBranchWorkspace } from "../sessions/sessions"
 import { createHarness, type Harness } from "../testHarness"
@@ -418,6 +420,8 @@ test.each([
   ["codex", "resume"],
   ["gemini", "--conversation"],
   ["opencode", "--session"],
+  ["pi", "--session-id"],
+  ["omp", "--session-id"],
 ])("past sessions resume %s once, focus the same terminal and refuse deletion while running", async (agent, flag) => {
   const { chatId, origin } = example(agent)
   const api = h.caller.chat
@@ -524,6 +528,17 @@ test("past sessions delete only the copy, block automatic reimport and allow a l
   service.launched(hook.key, "new", h.repoDir)
   await expect.poll(() => db.prepare("SELECT count(*) FROM chats").pluck().get()).toBe(1)
   expect(existsSync(origin.transcriptPath)).toBe(true)
+})
+
+test.each([
+  "pi",
+  "omp",
+])("%s offers saved history when the original worktree is gone", async (agentId) => {
+  const { chatId } = example(agentId)
+  db.prepare("UPDATE chats SET working_dir=? WHERE id=?").run(join(h.dataDir, "gone"), chatId)
+  const api = h.caller.chat
+  expect(await api.continueSaved({ chatId })).toMatchObject({ status: "confirm", mode: "new" })
+  expect(calls).toHaveLength(0)
 })
 
 test("past sessions ask again before starting a new session if the original disappears", async () => {
@@ -1511,4 +1526,47 @@ test("agy and OpenCode show only files written by the selected child or root", a
       }),
     ).rejects.toThrow("Thread artifact no longer available")
   }
+})
+
+test.each([
+  "pi",
+  "omp",
+] as const)("%s shows successful writes in terminal and structured chat", async (agentId) => {
+  const { origin } = example(agentId)
+  const sessionId = agentId
+  const { conversationId, transcriptPath } = origin
+  h.db.insert(agentSessions).values({ projectId, sessionId, agentId, conversationId }).run()
+  const read = () => h.caller.sessions.threadArtifacts({ projectId, sessionId, childId: null })
+  for (const name of ["terminal.md", "chat.md", "denied.md"])
+    writeFileSync(join(h.repoDir, name), "")
+  const rows = ["terminal.md", "denied.md"].flatMap((path) => [
+    {
+      role: "assistant",
+      content: [{ type: "toolCall", id: path, name: "write", arguments: { path } }],
+    },
+    { role: "toolResult", toolCallId: path, isError: path === "denied.md", content: [] },
+  ])
+  writeFileSync(
+    transcriptPath,
+    rows.map((message) => `${JSON.stringify({ type: "message", message })}\n`).join(""),
+  )
+  expect(await read()).toMatchObject([{ relPath: "terminal.md" }])
+
+  // Stand in for a running structured agent. Its completed call is in the journal only.
+  const journal = new Journal(db, origin)
+  journal.record({
+    type: "tool-call",
+    id: "write",
+    name: "write",
+    input: { path: "chat.md" },
+    at: 10,
+  })
+  journal.record({ type: "tool-result", id: "write", failed: false, text: "Saved", at: 11 })
+  h.context.structured = new StructuredChats(db, () => {})
+  vi.spyOn(h.context.structured, "has").mockReturnValue(true)
+  vi.spyOn(h.context.structured, "read")
+  vi.mocked(h.context.structured.read, { partial: true }).mockReturnValue({
+    page: journal.read(null),
+  })
+  expect(await read()).toMatchObject([{ relPath: "chat.md" }])
 })

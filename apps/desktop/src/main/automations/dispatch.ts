@@ -202,7 +202,7 @@ async function dispatchNonInteractiveAutomation(
           gitAvailable: String(gitAvailable),
         },
         command,
-        args,
+        args: [...(auth.args ?? []), ...args],
         cwd: project.repoPath,
         env: applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),
       })
