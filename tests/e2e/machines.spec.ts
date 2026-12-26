@@ -1139,10 +1139,18 @@ test("Agent start pickers install the server on an SSH host and launch there", a
   await chooseMachine(page, sshd.host)
   await expect(page.getByTestId("settings-add-machine-host")).toHaveValue(sshd.host)
   await page.getByTestId("settings-add-machine-submit").click()
+  // Remote support starts enabled. A fresh profile gets machines.json only after enrollment.
   await expect
-    .poll(async () => (await storedMachines()).map((entry) => entry.sshHost), {
-      timeout: 150_000,
-    })
+    .poll(
+      async () => {
+        const machines = await storedMachines().catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error
+          return []
+        })
+        return machines.map((entry) => entry.sshHost)
+      },
+      { timeout: 150_000 },
+    )
     .toEqual([sshd.host])
   expect(await realpath(join(prefix, "current"))).toContain(`${join(prefix, "versions")}/`)
   await installRemoteClaude(true)
