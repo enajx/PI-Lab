@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
-import { MachineScope } from "../../../machines/machines"
 import { readShowAnalysisSection } from "../../../preferences/preferences"
+import { ProjectMachineScope } from "../-ProjectActivity"
 import { ScienceAnalysis } from "./components/ScienceAnalysis"
 import {
   focusSessionFromSearch,
@@ -31,7 +31,7 @@ export const Route = createFileRoute("/_shell/science/analysis")({
 function AnalysisRoute() {
   const search = Route.useSearch()
   return (
-    <MachineScope machineId={search.machineId ?? null}>
+    <ProjectMachineScope machineId={search.machineId ?? null}>
       <ScienceAnalysis
         key={search.machineId ?? "local"}
         initialProjectId={search.projectId}
@@ -39,6 +39,6 @@ function AnalysisRoute() {
         initialFile={search.file ?? null}
         focusSession={focusSessionFromSearch(search)}
       />
-    </MachineScope>
+    </ProjectMachineScope>
   )
 }

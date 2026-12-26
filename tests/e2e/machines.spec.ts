@@ -1466,3 +1466,64 @@ exec ${quote(process.execPath)} ${quote(join(HERE, "fixtures", "structuredStandI
     remote.close()
   }
 })
+
+test("Agents status opens the remote session when both servers have the same project ID", async () => {
+  test.setTimeout(120_000)
+  if (!sshd) throw Error("Missing test sshd")
+  const here = join(localData, "Observatory")
+  const there = join(remoteData, "Observatory")
+  await gitRepo(here, "notes.md")
+  await gitRepo(there, "notes.md")
+  const page = await launch({ PI_LAB_TEST_OPEN_PROJECT: here, ...agentHomes(localData) })
+  const local = connectServer(localData)
+  const remote = connectServer(remoteData)
+  try {
+    const { id } = await local.client.projects.open.mutate({ path: here })
+    // Seed a matching project id, as if the profile had been copied to another machine.
+    const Database = createRequire(join(DESKTOP_DIR, "package.json"))("better-sqlite3")
+    const db = new Database(join(remoteData, "local.db"))
+    db.prepare(
+      "INSERT INTO projects(id,repo_path,name,last_opened_at,created_at,updated_at) VALUES (?,?,'Observatory',1,1,1)",
+    ).run(id, there)
+    db.close()
+    expect((await remote.client.projects.open.mutate({ path: there })).id).toBe(id)
+    const input = {
+      projectId: id,
+      agentId: "test-activity",
+      origin: "project",
+      workspaceMode: "main",
+    } as const
+    await local.client.sessions.start.mutate(input)
+    const remoteSession = await remote.client.sessions.start.mutate(input)
+    await addMachine(page, sshd.host, "Lab server")
+    const machineId = (await storedMachines())[0]?.machineId
+    if (!machineId) throw Error("No connected machine")
+    await page.getByTestId("settings-back").click()
+    for (const view of ["project", "tasks", "analysis", "latex"]) {
+      await test.step(view, async () => {
+        if (view === "project") {
+          await page.getByTestId("remote-project-item").click()
+          await expect(page.getByTestId("project-view")).toBeVisible()
+        } else {
+          await page.getByTestId("nav-project-dashboard").first().click()
+          await page.getByTestId("remote-project-card").getByTestId(`project-card-${view}`).click()
+          await expect(page).toHaveURL(new RegExp(`#/science/${view}.*machineId=${machineId}`))
+        }
+        await page.getByTestId("agent-status-control").click()
+        const panel = page.getByTestId("agent-status-panel")
+        await panel.getByRole("button", { name: /Observatory/ }).click()
+        await expect(panel).toBeHidden()
+        await expect(page).toHaveURL(
+          new RegExp(`#/m/${machineId}/projects/${id}.*${remoteSession.sessionId}`),
+        )
+        await expect(page.locator('[data-testid="terminal"]:visible')).toHaveAttribute(
+          "data-session-id",
+          remoteSession.sessionId,
+        )
+      })
+    }
+  } finally {
+    local.close()
+    remote.close()
+  }
+})

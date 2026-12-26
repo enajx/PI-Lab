@@ -8,6 +8,7 @@ import {
   useState,
 } from "react"
 import { type LiveAgentStatus, needsAgentInput } from "../../../shared/agentStatus"
+import { MachineScope, useMachineScope } from "../../machines/machines"
 import { useTRPCClient } from "../../trpc/react"
 import { deriveProjectStates, type ProjectState } from "./index/utils/deriveProjectState"
 
@@ -25,12 +26,30 @@ const EMPTY_STATUS: AgentStatusSnapshot = {
 }
 const AgentStatusContext = createContext({
   ...EMPTY_STATUS,
+  machineId: undefined as string | undefined,
   acknowledgeWaiting: () => {},
 })
+
+/** Remote views read sessions from the same server as their projects. Local views reuse the shell subscription. */
+export function ProjectMachineScope({
+  machineId,
+  children,
+}: {
+  machineId: string | null
+  children: ReactNode
+}) {
+  if (machineId === null) return children
+  return (
+    <MachineScope key={machineId} machineId={machineId}>
+      <ProjectActivityProvider>{children}</ProjectActivityProvider>
+    </MachineScope>
+  )
+}
 
 /** Share one changed-state subscription across shell indicators and the title bar. */
 export function ProjectActivityProvider({ children }: { children: ReactNode }) {
   const client = useTRPCClient()
+  const machineId = useMachineScope()?.machineId
   const [snapshot, setSnapshot] = useState(EMPTY_STATUS)
   const acknowledgeWaiting = useCallback(() => {
     setSnapshot((previous) =>
@@ -65,7 +84,7 @@ export function ProjectActivityProvider({ children }: { children: ReactNode }) {
   }, [client])
   const states = useMemo(() => deriveProjectStates(snapshot.data ?? []), [snapshot.data])
   return (
-    <AgentStatusContext.Provider value={{ ...snapshot, acknowledgeWaiting }}>
+    <AgentStatusContext.Provider value={{ ...snapshot, machineId, acknowledgeWaiting }}>
       <ProjectActivityContext.Provider value={states}>{children}</ProjectActivityContext.Provider>
     </AgentStatusContext.Provider>
   )
