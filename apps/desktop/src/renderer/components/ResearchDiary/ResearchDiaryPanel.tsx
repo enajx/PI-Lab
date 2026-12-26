@@ -19,7 +19,7 @@ import {
 } from "../DocumentRender/DocumentRender"
 
 /**
- * Research diary panel: a tab of the project view's right sidebar, and the lower
+ * Research journal panel: a tab of the project view's right sidebar, and the lower
  * part of the Analysis and Tasks right panel (the whole right column in the LaTeX
  * Editor). It fills its container. On mount (and on a project change) it calls
  * `diary.open`, which returns the diary with today's `## YYYY-MM-DD` heading at
@@ -109,7 +109,7 @@ export function ResearchDiaryPanel({
           content: left.draft,
           baseline: left.loaded.baseline,
         })
-        .catch((error: Error) => console.error("Research diary autosave failed:", error))
+        .catch((error: Error) => console.error("Research journal autosave failed:", error))
     }
   }, [projectId, client])
 
