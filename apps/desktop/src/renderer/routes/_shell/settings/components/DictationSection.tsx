@@ -6,6 +6,8 @@ import { useState } from "react"
 import { LOCAL_ONLY_STATEMENT } from "../../../../dictation/DictationPill"
 import { DownloadProgress } from "../../../../dictation/DownloadProgress"
 import { useTranslate } from "../../../../i18n/language"
+import { RequestErrors } from "../../../../notifications/RequestErrors"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { formatBinding, useShortcutBindings } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
 import { SelectField, SettingsSection } from "./SettingsControls"
@@ -83,16 +85,6 @@ export function DictationSection() {
   const data = status.data
   const active = data?.download
   const downloading = active?.state === "downloading" || active?.state === "verifying"
-  const mutationError =
-    download.error ??
-    cancelDownload.error ??
-    select.error ??
-    remove.error ??
-    setOutputAction.error ??
-    setWaveformStyle.error ??
-    requestMicrophone.error ??
-    openMicrophoneSettings.error
-
   return (
     <div className="flex flex-col gap-10">
       <SettingsSection
@@ -106,19 +98,23 @@ export function DictationSection() {
         </p>
         {status.isPending ? <p className="px-4 py-3 text-sm">{t("Checking dictation…")}</p> : null}
         {status.error ? (
-          <p role="alert" className="px-4 py-3 text-destructive text-sm">
-            {status.error.message}
-          </p>
+          <WindowNotice
+            role="alert"
+            testId="settings-dictation-status-error"
+            message={status.error.message}
+          />
         ) : null}
         {data && !data.engine.bundled ? (
-          <p role="alert" className="px-4 py-3 text-destructive text-sm">
+          <p className="px-4 py-3 text-destructive text-sm">
             {t("The dictation engine is not part of this build.")}
           </p>
         ) : null}
         {data?.engine.error ? (
-          <p role="alert" className="px-4 py-3 text-destructive text-sm">
-            {data.engine.error}
-          </p>
+          <WindowNotice
+            role="alert"
+            testId="settings-dictation-engine-error"
+            message={data.engine.error}
+          />
         ) : null}
         {data ? (
           <>
@@ -214,9 +210,11 @@ export function DictationSection() {
                         </div>
                       ) : null}
                       {active?.modelKey === model.key && active.state === "failed" ? (
-                        <p role="alert" className="text-destructive text-xs">
-                          {t("Download failed:")} {active.error}
-                        </p>
+                        <WindowNotice
+                          role="alert"
+                          testId="settings-dictation-download-error"
+                          message={`${t("Download failed:")} ${active.error ?? ""}`}
+                        />
                       ) : null}
                     </li>
                   )
@@ -298,11 +296,19 @@ export function DictationSection() {
             </div>
           </>
         ) : null}
-        {mutationError ? (
-          <p role="alert" className="px-4 py-3 text-destructive text-sm">
-            {mutationError.message}
-          </p>
-        ) : null}
+        <RequestErrors
+          requests={{
+            download,
+            cancelDownload,
+            select,
+            remove,
+            setOutputAction,
+            setWaveformStyle,
+            requestMicrophone,
+            openMicrophoneSettings,
+          }}
+          testId="settings-dictation-error"
+        />
       </SettingsSection>
       <DictationHistory />
     </div>
@@ -344,9 +350,9 @@ function DictationHistory() {
   const shown = showAll ? entries : entries.slice(0, HISTORY_PREVIEW)
 
   const copy = (id: string, text: string): void => {
+    setCopyError(null)
     void navigator.clipboard.writeText(text).then(
       () => {
-        setCopyError(null)
         setCopied(id)
         window.setTimeout(() => setCopied((current) => (current === id ? null : current)), 1200)
       },
@@ -401,19 +407,15 @@ function DictationHistory() {
         )}
       </div>
       {history.error ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-sm">
-          {history.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="settings-history-error"
+          message={history.error.message}
+        />
       ) : null}
-      {(remove.error ?? clear.error) ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-sm">
-          {(remove.error ?? clear.error)?.message}
-        </p>
-      ) : null}
+      <RequestErrors requests={{ remove, clear }} testId="settings-history-update-error" />
       {copyError ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-sm">
-          {copyError}
-        </p>
+        <WindowNotice role="alert" testId="settings-history-copy-error" message={copyError} />
       ) : null}
       {history.data && entries.length === 0 ? (
         <p className="px-4 py-3 text-muted-foreground text-sm">

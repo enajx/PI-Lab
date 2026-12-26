@@ -3,6 +3,7 @@ import { Button, Input } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useTranslate } from "../../../../i18n/language"
+import { RequestErrors } from "../../../../notifications/RequestErrors"
 import { useTRPC } from "../../../../trpc/react"
 import { ToggleField } from "./SettingsControls"
 
@@ -35,7 +36,6 @@ export function OverleafSettings() {
     }),
   )
   const configured = status.data?.source === "saved"
-  const error = status.error ?? save.error ?? clear.error ?? update.error
 
   return (
     <>
@@ -92,11 +92,10 @@ export function OverleafSettings() {
         checked={editor.confirmOverleafCommit}
         onChange={(value) => update.mutate({ confirmOverleafCommit: value })}
       />
-      {error ? (
-        <p role="alert" className="px-4 py-3 text-destructive text-sm">
-          {error.message}
-        </p>
-      ) : null}
+      <RequestErrors
+        requests={{ status, save, clear, update }}
+        testId="settings-overleaf-settings-error"
+      />
     </>
   )
 }

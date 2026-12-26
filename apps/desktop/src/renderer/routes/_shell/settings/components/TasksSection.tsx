@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Flag } from "lucide-react"
 import { useState } from "react"
 import { useTranslate } from "../../../../i18n/language"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../trpc/react"
 import { DisplayFieldChips } from "../../science/components/ScienceTasks/TaskDisplay"
 import { PRIORITY_COLOR, PRIORITY_LABEL } from "../../science/components/ScienceTasks/taskMeta"
@@ -193,9 +194,12 @@ export function TasksSection() {
         onSave={(patch) => update.mutate(patch)}
       />
       {update.error ? (
-        <p role="alert" className="cursor-text select-text px-4 py-3 text-destructive text-sm">
-          {update.error.message}
-        </p>
+        <WindowNotice
+          key={update.submittedAt}
+          role="alert"
+          testId="settings-tasks-section-error"
+          message={update.error.message}
+        />
       ) : null}
     </SettingsSection>
   )

@@ -3,6 +3,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router"
 import { ArrowLeft, Search } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 import { useTranslate } from "../../../i18n/language"
+import { WindowNotice } from "../../../notifications/WindowNotice"
 import { readSettingsReturnRoute } from "../-settingsReturnRoute"
 import type { SettingsSearch, SettingsSectionId } from "../-settingsSearch"
 import { TitleBarSystemControls } from "../titleBar"
@@ -327,12 +328,7 @@ export function SettingsView() {
       </header>
 
       {returnError ? (
-        <div
-          role="alert"
-          className="border-destructive border-b px-6 py-2 text-destructive text-sm"
-        >
-          {returnError}
-        </div>
+        <WindowNotice role="alert" testId="settings-return-error" message={returnError} />
       ) : null}
 
       <div className="flex min-h-0 flex-1">

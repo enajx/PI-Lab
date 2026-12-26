@@ -2,6 +2,7 @@ import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useTranslate } from "../../../../i18n/language"
+import { RequestErrors } from "../../../../notifications/RequestErrors"
 import { useDisplayPath } from "../../../../trpc/displayPath"
 import { useTRPC, useTRPCClient } from "../../../../trpc/react"
 
@@ -31,7 +32,6 @@ export function OverleafCloneSettings() {
       if (dir) update.mutate({ overleafCloneLocation: "folder", overleafCloneFolder: display(dir) })
     },
   })
-  const error = update.error ?? choose.error
   const current =
     editor.overleafCloneLocation === "project"
       ? t("Inside the project (<project>/paper)")
@@ -77,11 +77,10 @@ export function OverleafCloneSettings() {
           {t("Reset")}
         </Button>
       </div>
-      {error ? (
-        <p role="alert" className="cursor-text select-text text-destructive text-sm">
-          {error.message}
-        </p>
-      ) : null}
+      <RequestErrors
+        requests={{ update, choose }}
+        testId="settings-overleaf-clone-settings-error"
+      />
     </div>
   )
 }

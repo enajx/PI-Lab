@@ -1,6 +1,7 @@
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useTranslate } from "../../../../i18n/language"
+import { RequestErrors } from "../../../../notifications/RequestErrors"
 import { useTRPC } from "../../../../trpc/react"
 
 /**
@@ -28,7 +29,6 @@ export function LatexTemplateSettings() {
   )
   const custom = status.data?.custom ?? null
   const busy = set.isPending || clear.isPending || pick.isPending
-  const error = status.error ?? set.error ?? clear.error ?? pick.error
 
   return (
     <div className="flex flex-col gap-2 px-4 py-3 text-sm">
@@ -73,11 +73,10 @@ export function LatexTemplateSettings() {
           </Button>
         ) : null}
       </div>
-      {error ? (
-        <p role="alert" className="cursor-text select-text text-destructive text-xs">
-          {error.message}
-        </p>
-      ) : null}
+      <RequestErrors
+        requests={{ status, set, clear, pick }}
+        testId="settings-latex-template-settings-error"
+      />
     </div>
   )
 }

@@ -4,6 +4,7 @@ import {
   type ReviewParts,
 } from "@pi-lab/local-db/editor-settings"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../trpc/react"
 import { SelectField, SettingsSection, ToggleField } from "./SettingsControls"
 
@@ -96,9 +97,12 @@ export function ReviewSection() {
         />
       ))}
       {update.error ? (
-        <p role="alert" className="cursor-text select-text px-4 py-3 text-destructive text-sm">
-          {update.error.message}
-        </p>
+        <WindowNotice
+          key={update.submittedAt}
+          role="alert"
+          testId="settings-review-section-error"
+          message={update.error.message}
+        />
       ) : null}
     </SettingsSection>
   )

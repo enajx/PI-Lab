@@ -26,7 +26,9 @@ import {
   useTranslate,
 } from "../i18n/language"
 import { localServerOff } from "../machines/localServer"
+import { RequestErrors } from "../notifications/RequestErrors"
 import { NOTIFICATION_SOUND_OPTIONS, playNotificationSound } from "../notifications/sounds"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useDefaultAgentId } from "../preferences/preferences"
 import { type ThemeMode, useTheme } from "../providers/ThemeProvider"
 import { useTRPC, useTRPCClient } from "../trpc/react"
@@ -119,6 +121,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
   const editorSettings = settings.data?.editor
   const structuredChat = structuredChatChoice ?? editorSettings?.structuredChat ?? false
   const [completionSound, setCompletionSound] = useState<NotificationSound>("silent")
+  const [previewError, setPreviewError] = useState("")
   const [soundPreview, setSoundPreview] = useState("")
   const loadedCompletionSound = useRef(false)
   const { mode, setMode } = useTheme()
@@ -248,10 +251,12 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
   }
 
   const previewSound = () => {
+    setPreviewError("")
     setSoundPreview(t("Playing preview…"))
     void playNotificationSound(completionSound, { suppressed: false }).then((result) => {
       if (result.status === "failed") {
-        setSoundPreview(`${t("Could not play preview:")} ${result.error.message}`)
+        setSoundPreview("")
+        setPreviewError(`${t("Could not play preview:")} ${result.error.message}`)
         return
       }
       setSoundPreview(
@@ -259,19 +264,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
       )
     })
   }
-
-  const error =
-    harnessCheck.error ??
-    githubCheck.error ??
-    zoteroCheck.error ??
-    settings.error ??
-    startAtLogin.error ??
-    setStartAtLogin.error ??
-    saveApiKey.error ??
-    updateAgents.error ??
-    (defaultAgentError ? new Error(defaultAgentError) : null) ??
-    complete.error ??
-    skip.error
 
   const selectClass = "w-full rounded-md border border-border bg-background px-2 py-1.5 text-xs"
 
@@ -347,6 +339,9 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                 <span aria-live="polite" className="min-h-4 text-[11px] text-muted-foreground">
                   {soundPreview}
                 </span>
+                {previewError && (
+                  <WindowNotice role="alert" testId="setup-preview-error" message={previewError} />
+                )}
               </div>
               <label className="flex flex-col gap-1 text-xs">
                 <span>{t("Default agent view")}</span>
@@ -557,14 +552,29 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
             </section>
           </div>
 
-          {error ? (
-            <p
-              data-testid="first-run-setup-error"
-              className="cursor-text select-text rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive text-xs"
-            >
-              {error.message}
-            </p>
-          ) : null}
+          {defaultAgentError && (
+            <WindowNotice
+              role="alert"
+              testId="setup-default-agent-error"
+              message={defaultAgentError}
+            />
+          )}
+          <RequestErrors
+            requests={{
+              harnessCheck,
+              githubCheck,
+              zoteroCheck,
+              providerKeys,
+              settings,
+              startAtLogin,
+              setStartAtLogin,
+              updateAgents,
+              saveApiKey,
+              complete,
+              skip,
+            }}
+            testId="first-run-setup-error"
+          />
 
           <footer className="flex items-center justify-end gap-2">
             <Button

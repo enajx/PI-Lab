@@ -12,6 +12,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { usePopupDismiss } from "../components/usePopupDismiss"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
 import { useMachineFilter } from "../preferences/preferences"
 import { rememberSettingsReturnRoute } from "../routes/_shell/-settingsReturnRoute"
 import { desktopIpc } from "../trpc/client"
@@ -58,7 +59,7 @@ const WINDOW_MARGIN = 4
  * Machine settings, Show its projects, Reconnect, Update (only when the
  * machine is behind this app), Machine card and Remove machine (asks first).
  * Reconnect and Update errors, and a token Remove could not revoke, go to
- * `onError` (the sidebar's error line): the menu is closed by then.
+ * `onError` (the sidebar's notice): the menu is closed by then.
  */
 export function MachineMenu({
   machine,
@@ -214,11 +215,7 @@ function MachineCard({ machine, projectCount }: { machine: MachineSummary; proje
     {
       id: "address",
       label: t("Address"),
-      value: address.isError
-        ? address.error.message
-        : address.data === undefined
-          ? "…"
-          : (address.data ?? t("Unknown")),
+      value: address.isPending ? "…" : (address.data ?? t("Unknown")),
     },
     { id: "state", label: t("Connection"), value: t(CONNECTION_LABELS[state]) },
     { id: "version", label: t("Server version"), value: machine.version ?? t("Unknown") },
@@ -251,6 +248,9 @@ function MachineCard({ machine, projectCount }: { machine: MachineSummary; proje
       >
         {machine.name}
       </h2>
+      {address.error && (
+        <WindowNotice role="alert" testId="machine-address-error" message={address.error.message} />
+      )}
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         {rows.map((row) => (
           <div key={row.id} className="contents">
@@ -330,9 +330,12 @@ function RemoveMachineDialog({
           )}
         </p>
         {remove.error ? (
-          <p role="alert" className="mt-2 text-destructive text-xs">
-            {remove.error.message}
-          </p>
+          <WindowNotice
+            key={remove.submittedAt}
+            role="alert"
+            testId="machine-menu-remove-error"
+            message={remove.error.message}
+          />
         ) : null}
         <div className="mt-4 flex justify-end gap-2">
           <button

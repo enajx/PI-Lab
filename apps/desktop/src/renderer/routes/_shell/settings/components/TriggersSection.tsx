@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { sources } from "../../../../../shared/triggers"
 import { useTranslate } from "../../../../i18n/language"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { sourceLabels } from "../../../../triggerLabels"
 import { useTRPC } from "../../../../trpc/react"
 import { SettingsSection, ToggleField } from "./SettingsControls"
@@ -26,7 +27,13 @@ export function TriggersSection() {
         title="Triggers"
         description="Allow these sources to start routines on this server. Routines can run scripts and send event details to agents."
       >
-        {settings.error && <p role="alert">{settings.error.message}</p>}
+        {settings.error && (
+          <WindowNotice
+            role="alert"
+            testId="settings-triggers-error"
+            message={settings.error.message}
+          />
+        )}
         {settings.data &&
           sources.map((source) => (
             <ToggleField
@@ -38,14 +45,27 @@ export function TriggersSection() {
               onChange={(allowed) => allow.mutate({ source, allowed })}
             />
           ))}
-        {allow.error && <p role="alert">{allow.error.message}</p>}
+        {allow.error && (
+          <WindowNotice
+            key={allow.submittedAt}
+            role="alert"
+            testId="settings-trigger-permissions-error"
+            message={allow.error.message}
+          />
+        )}
       </SettingsSection>
       <SettingsSection
         title="Zotero collections"
         description="Link collections from the Zotero library connected in Library settings. Pick a linked collection in each routine."
       >
         <div className="flex flex-col gap-3 p-4 text-sm">
-          {projects.error && <p role="alert">{projects.error.message}</p>}
+          {projects.error && (
+            <WindowNotice
+              role="alert"
+              testId="settings-trigger-projects-error"
+              message={projects.error.message}
+            />
+          )}
           {projectId && settings.data ? (
             <>
               <label>
@@ -166,7 +186,13 @@ function Collections({
                     )}
                   </div>
                 ))
-              : list.data?.message}
+              : list.data?.message && (
+                  <WindowNotice
+                    role="alert"
+                    testId="settings-collection-list-error"
+                    message={list.data.message}
+                  />
+                )}
             {list.data?.ok && visibleCollections.length === 0 && t("No matching collections")}
           </div>
           <details>
@@ -175,13 +201,27 @@ function Collections({
           </details>
         </>
       )}
-      {[status.error, list.error, save.error].map(
-        (error) =>
-          error && (
-            <p key={error.message} role="alert">
-              {error.message}
-            </p>
-          ),
+      {status.error && (
+        <WindowNotice
+          role="alert"
+          testId="settings-collection-status-error"
+          message={status.error.message}
+        />
+      )}
+      {list.error && (
+        <WindowNotice
+          role="alert"
+          testId="settings-collections-error"
+          message={list.error.message}
+        />
+      )}
+      {save.error && (
+        <WindowNotice
+          key={save.submittedAt}
+          role="alert"
+          testId="settings-save-collections-error"
+          message={save.error.message}
+        />
       )}
       <Button
         className="self-start"

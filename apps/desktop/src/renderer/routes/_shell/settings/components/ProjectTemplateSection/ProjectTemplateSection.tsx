@@ -7,6 +7,7 @@ import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { CodeMirrorBuffer } from "../../../../../Editor/components/CodeMirrorBuffer"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
+import { RequestErrors } from "../../../../../notifications/RequestErrors"
 import { useTRPC } from "../../../../../trpc/react"
 import { SettingsSection } from "../SettingsControls"
 import { ProjectTypesEditor } from "./ProjectTypesEditor"
@@ -186,17 +187,11 @@ export function ProjectTemplateSection({ initialFile }: { initialFile?: string }
             )
           })}
         </div>
-        {updateTemplateDefaults.error || importTemplateFile.error || pickFile.error ? (
-          <p className="mt-2 text-destructive text-xs" data-testid="template-default-files-error">
-            {translateKnownError(
-              language,
-              updateTemplateDefaults.error?.message ??
-                importTemplateFile.error?.message ??
-                pickFile.error?.message ??
-                "",
-            )}
-          </p>
-        ) : null}
+        <RequestErrors
+          requests={{ updateTemplateDefaults, importTemplateFile, pickFile }}
+          testId="template-default-files-error"
+          format={(message) => translateKnownError(language, message)}
+        />
       </div>
       <div
         data-testid="template-editor"
@@ -275,17 +270,11 @@ export function ProjectTemplateSection({ initialFile }: { initialFile?: string }
             )}
           </div>
 
-          {write.error || removeTemplateFile.error ? (
-            <p
-              data-testid="template-error"
-              className="shrink-0 cursor-text select-text border-border border-t px-3 py-2 text-destructive text-xs"
-            >
-              {translateKnownError(
-                language,
-                write.error?.message ?? removeTemplateFile.error?.message ?? "",
-              )}
-            </p>
-          ) : null}
+          <RequestErrors
+            requests={{ write, removeTemplateFile, listQuery, readQuery }}
+            testId="template-error"
+            format={(message) => translateKnownError(language, message)}
+          />
         </div>
       </div>
       <ProjectTypesEditor />

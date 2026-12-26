@@ -21,7 +21,6 @@ test("the listening pill's Enter button transcribes without opening settings", (
     onInsert: unused,
     onCopy: unused,
     onCloseReview: unused,
-    onErrorAction: unused,
     onOpenSettings: openSettings,
   }
   render(<DictationPill {...props} />)

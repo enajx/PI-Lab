@@ -78,3 +78,25 @@ describe("Overleaf Settings (mocked RPC)", () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith({ confirmOverleafCommit: true }))
   })
 })
+
+/** Mocked RPC. A stale token mutation must not mask errors in a different control. */
+it("a dismissed token error leaves later setting failures visible", async () => {
+  renderSettings({
+    "paper.token.status": () => ({ configured: false, source: null }),
+    "settings.get": () => ({ editor: DEFAULT_EDITOR_SETTINGS }),
+    "paper.token.set": () => {
+      throw new Error("Could not save token")
+    },
+    "settings.updateEditor": () => {
+      throw new Error("Could not change prompt")
+    },
+  })
+  fireEvent.change(screen.getByTestId("settings-overleaf-token"), {
+    target: { value: "synthetic" },
+  })
+  fireEvent.click(screen.getByTestId("settings-overleaf-token-save"))
+  expect(await screen.findByText("Could not save token")).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+  fireEvent.click(screen.getByTestId("settings-overleaf-confirm-commit"))
+  expect(await screen.findByText("Could not change prompt")).toBeTruthy()
+})

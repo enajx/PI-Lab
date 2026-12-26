@@ -1,6 +1,6 @@
 import type { DictationWaveformStyle } from "@pi-lab/local-db"
 import { Button } from "@pi-lab/ui"
-import { AudioLines, Check, CircleAlert, Lock } from "lucide-react"
+import { AudioLines, Check, Lock } from "lucide-react"
 import {
   type CSSProperties,
   type MouseEvent,
@@ -10,7 +10,7 @@ import {
   useState,
 } from "react"
 import { DownloadProgress } from "./DownloadProgress"
-import type { DictationState, ErrorAction } from "./dictationMachine"
+import type { DictationState } from "./dictationMachine"
 import { Waveform } from "./Waveform"
 import "./dictation.css"
 
@@ -21,7 +21,7 @@ export interface PromptModel {
 }
 
 interface DictationPillProps {
-  state: Exclude<DictationState, { phase: "idle" }>
+  state: Exclude<DictationState, { phase: "idle" | "error" }>
   /** The focused pane the pill sits on. */
   anchor: HTMLElement
   waveformStyle: DictationWaveformStyle
@@ -38,7 +38,6 @@ interface DictationPillProps {
   onInsert: (text: string) => void
   onCopy: (text: string) => void
   onCloseReview: () => void
-  onErrorAction: (action: ErrorAction) => void
   /** A click on the pill outside its own controls: cancel and open Settings > Dictation. */
   onOpenSettings: () => void
 }
@@ -62,10 +61,9 @@ export function DictationPill(props: DictationPillProps) {
   return (
     // A mouse shortcut on a status region. Keyboard users open Settings with Cmd+,.
     // biome-ignore lint/a11y/useKeyWithClickEvents: see above
-    // biome-ignore lint/a11y/noStaticElementInteractions: see above
     <div
       onClick={onClick}
-      role={state.phase === "error" ? "alert" : "status"}
+      role="status"
       aria-live="polite"
       data-testid="dictation-pill"
       data-phase={state.phase}
@@ -134,27 +132,6 @@ function PillBody(props: DictationPillProps) {
         <div className="flex items-center gap-2 px-4 py-2.5 font-medium">
           <Check className="dictation-check size-4 text-[var(--accent-brand)]" aria-hidden />
           Copied
-        </div>
-      )
-    case "error":
-      return (
-        <div className="flex max-w-[34rem] items-center gap-2.5 py-2 ps-3.5 pe-2">
-          <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden />
-          <span className="min-w-0 text-foreground">{state.message}</span>
-          {state.action !== "none" ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="shrink-0"
-              onClick={() => props.onErrorAction(state.action)}
-            >
-              {state.action === "open-microphone-settings"
-                ? "Open System Settings"
-                : "Choose a model"}
-            </Button>
-          ) : null}
-          <Hints keys={["⎋"]} />
         </div>
       )
   }

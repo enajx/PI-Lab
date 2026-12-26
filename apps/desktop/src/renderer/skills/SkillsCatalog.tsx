@@ -215,6 +215,7 @@ export function SkillDefinition({
         <WindowNotice
           role="alert"
           testId="skill-definition-error"
+          persistent
           message={definition.error.message}
         />
       ) : definition.isPending ? (
@@ -262,7 +263,7 @@ export function SkillsMessage({
   destructive: boolean
 }) {
   if (destructive) {
-    return <WindowNotice role="alert" testId={testId} message={`${title}. ${detail}`} />
+    return <WindowNotice persistent role="alert" testId={testId} message={`${title}. ${detail}`} />
   }
   return (
     <div
