@@ -838,6 +838,15 @@ describe("CentralPanel — panel", () => {
   test("restoration reattaches live sessions and recreates missing sessions from launch config", async () => {
     const spawned: unknown[] = []
     const launched: unknown[] = []
+    const choice = {
+      model: "fixture-model",
+      effort: null,
+      permissionMode: "plan",
+      sandbox: null,
+      approvalPolicy: null,
+      branch: null,
+      rememberPermission: true,
+    }
     const initialState: CentralPanelRestoreState = {
       buffers: [],
       activeRelPath: null,
@@ -855,7 +864,7 @@ describe("CentralPanel — panel", () => {
           sessionId: "dead-agent",
           label: "Claude Code",
           wsKind: "worktree",
-          launch: { type: "agent", agentId: "claude-code", workspaceMode: "worktree" },
+          launch: { type: "agent", agentId: "claude-code", workspaceMode: "worktree", choice },
         },
       ],
       active: { type: "session", id: "pane-2" },
@@ -897,6 +906,8 @@ describe("CentralPanel — panel", () => {
         agentId: "claude-code",
         workspaceMode: "worktree",
         launchId: expect.any(String),
+        ...choice,
+        rememberPermission: false,
       },
     ])
     const activeTab = screen
