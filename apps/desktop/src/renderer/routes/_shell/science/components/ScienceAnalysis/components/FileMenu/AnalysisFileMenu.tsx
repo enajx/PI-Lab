@@ -243,10 +243,13 @@ function RenameDialog({
           }}
           className="mt-3 w-full rounded-md border border-border bg-background px-2 py-1 font-mono text-sm"
         />
-        {(error ?? serverError) ? (
+        {error ? (
           <p role="alert" className="mt-2 cursor-text select-text text-destructive text-xs">
-            {error ?? serverError}
+            {error}
           </p>
+        ) : null}
+        {serverError ? (
+          <WindowNotice role="alert" testId="analysis-rename-error" message={serverError} />
         ) : null}
         <div className="mt-4 flex justify-end gap-2">
           <button

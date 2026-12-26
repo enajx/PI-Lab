@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { headerIconButtonClass } from "../../../../../components/HeaderShortcuts/HeaderShortcuts"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useExperimentTracker } from "../../../../../preferences/preferences"
 import { desktopIpc } from "../../../../../trpc/client"
 
@@ -69,13 +70,17 @@ function TrackerDialog({ repoPath, onClose }: { repoPath: string | null; onClose
         {tracker.isPending ? (
           <p className="p-4 text-sm">{t("Connecting to the experiment tracker…")}</p>
         ) : tracker.isError ? (
-          <div role="alert" className="space-y-2 p-4 text-sm">
+          <div className="space-y-2 p-4 text-sm">
             <p>
               {t(
                 "Could not open the local experiment tracker. Check its configuration and start it with exptrack serve.",
               )}
             </p>
-            <p className="select-text text-muted-foreground">{tracker.error.message}</p>
+            <WindowNotice
+              role="alert"
+              testId="experiment-tracker-error"
+              message={tracker.error.message}
+            />
             <button
               type="button"
               className="rounded-md border border-border px-3 py-1 hover:bg-accent"

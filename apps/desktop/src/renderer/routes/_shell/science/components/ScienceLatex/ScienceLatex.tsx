@@ -9,6 +9,7 @@ import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../../i18n/language"
 import { useMachineScope } from "../../../../../machines/machines"
 import { projectRoute } from "../../../../../machines/projectRoute"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   RESEARCH_DIARY_MAX_WIDTH,
   RESEARCH_DIARY_MIN_WIDTH,
@@ -185,14 +186,19 @@ export function ScienceLatex({
       }
     >
       {updateEditor.isError ? (
-        <p role="alert" className="cursor-text select-text px-1 text-destructive text-sm">
-          {updateEditor.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          message={updateEditor.error.message}
+          testId="latex-editor-settings-error"
+        />
       ) : null}
       {projectsQuery.isError ? (
-        <p role="alert" className="p-6 text-destructive text-sm">
-          {projectsQuery.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          message={projectsQuery.error.message}
+          testId="latex-projects-error"
+          persistent
+        />
       ) : standaloneSetup ? (
         <PaperSetup
           key="new-paper"
@@ -207,9 +213,12 @@ export function ScienceLatex({
           {projectsQuery.isPending ? t("Loading…") : t("No open projects")}
         </p>
       ) : paper.isError ? (
-        <p role="alert" className="cursor-text select-text p-6 text-destructive text-sm">
-          {paper.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          message={paper.error.message}
+          testId="latex-paper-error"
+          persistent
+        />
       ) : paper.data === undefined ? null : paper.data.paper?.missing ? (
         <MissingPaperFolder key={selected.id} projectId={selected.id} dir={paper.data.paper.dir} />
       ) : paper.data.paper && paper.data.workspaceId && creatingFor !== selected.id ? (
@@ -456,12 +465,7 @@ function LinkToProject({
         </div>
       ) : null}
       {move.isError ? (
-        <p
-          role="alert"
-          className="absolute right-0 mt-1 w-72 cursor-text select-text rounded-md border border-destructive/30 bg-card p-2 text-destructive text-xs"
-        >
-          {move.error.message}
-        </p>
+        <WindowNotice role="alert" message={move.error.message} testId="latex-move-error" />
       ) : null}
     </div>
   )

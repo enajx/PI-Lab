@@ -10,6 +10,7 @@ import type {
   TablePreview,
 } from "../../../../../../../../main/trpc/science/analysis"
 import { useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useAnalysisChartColors } from "../../../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../../../trpc/react"
 import { AggregateSettings } from "./AggregateSettings"
@@ -345,9 +346,11 @@ export function TableChart({
         </div>
       ) : null}
       {save.isError ? (
-        <p className="text-destructive text-xs">
-          {`${t("Could not save the table settings:")} ${save.error.message}`}
-        </p>
+        <WindowNotice
+          role="alert"
+          message={`${t("Could not save the table settings:")} ${save.error.message}`}
+          testId="analysis-table-save-error"
+        />
       ) : null}
       {mismatch ? (
         <p
@@ -363,12 +366,12 @@ export function TableChart({
         </p>
       ))}
       {firstPage.isError ? (
-        <p
-          data-testid="analysis-table-error"
-          className="select-text cursor-text text-destructive text-sm"
-        >
-          {firstPage.error.message}
-        </p>
+        <WindowNotice
+          role="alert"
+          message={firstPage.error.message}
+          testId="analysis-table-error"
+          persistent
+        />
       ) : !page ? (
         <p className="text-muted-foreground text-sm">{t("Loading preview…")}</p>
       ) : settings.view === "chart" && spec ? (
@@ -422,12 +425,12 @@ function ChartView({
   })
   if (plot.isError) {
     return (
-      <p
-        data-testid="analysis-plot-error"
-        className="select-text cursor-text text-destructive text-sm"
-      >
-        {`${t("Could not draw the chart:")} ${plot.error.message}`}
-      </p>
+      <WindowNotice
+        role="alert"
+        message={`${t("Could not draw the chart:")} ${plot.error.message}`}
+        testId="analysis-plot-error"
+        persistent
+      />
     )
   }
   if (!plot.data) return <p className="text-muted-foreground text-sm">{t("Drawing chart…")}</p>
@@ -501,7 +504,9 @@ function ExportButton({
             .replace("{name}", done.path.slice(done.path.lastIndexOf("/") + 1))}
         </span>
       ) : null}
-      {error ? <span className="text-destructive text-xs">{error.message}</span> : null}
+      {error ? (
+        <WindowNotice role="alert" message={error.message} testId="analysis-table-export-error" />
+      ) : null}
     </div>
   )
 }

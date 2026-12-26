@@ -22,6 +22,7 @@ import {
   useState,
 } from "react"
 import { FILE_DRAG_TYPE } from "../../../../../Editor/fileDrag"
+import { WindowNoticesVisible } from "../../../../../notifications/WindowNotice"
 import "./splitDock.css"
 
 /** One tab the dock should show. `id` is stable: `file:<relPath>`, `session:<id>` or `run`. */
@@ -101,7 +102,9 @@ function DockContent({ api }: IDockviewPanelProps) {
   const item = useDockContext().items.get(api.id)
   const visible = usePanelVisible(api)
   return (
-    <div className="flex h-full min-h-0 flex-col">{item ? item.content({ visible }) : null}</div>
+    <WindowNoticesVisible.Provider value={visible}>
+      <div className="flex h-full min-h-0 flex-col">{item ? item.content({ visible }) : null}</div>
+    </WindowNoticesVisible.Provider>
   )
 }
 

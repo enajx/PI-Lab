@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import type { StructurePreset } from "../../../../../../../../main/trpc/science/analysis"
 import { useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 
 /** The presets in the order offered, with their labels (ids match the main process). */
@@ -35,9 +36,12 @@ function isPreset(value: string): value is StructurePreset {
 export function ExperimentsStructureSelect({
   projectId,
   testId,
+  listError,
 }: {
   projectId: string | null
   testId: string
+  /** An invalid structure file can also fail the file listing. Report it once. */
+  listError?: string | undefined
 }) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -152,14 +156,8 @@ export function ExperimentsStructureSelect({
           {t("Saved in {path}").replace("{path}", data.filePath)}
         </p>
       ) : null}
-      {error ? (
-        <p
-          data-testid={`${testId}-error`}
-          role="alert"
-          className="cursor-text select-text text-destructive text-xs"
-        >
-          {error.message}
-        </p>
+      {error && error.message !== listError ? (
+        <WindowNotice role="alert" testId={`${testId}-error`} message={error.message} />
       ) : null}
     </div>
   )

@@ -44,6 +44,7 @@ import type { TreeMenuState } from "../../../../../Editor/components/FileTree/Fi
 import { FILE_DRAG_TYPE } from "../../../../../Editor/fileDrag"
 import { useTranslate } from "../../../../../i18n/language"
 import { useMachineScope } from "../../../../../machines/machines"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   ANALYSIS_FILES_MAX_WIDTH,
   ANALYSIS_FILES_MIN_WIDTH,
@@ -709,14 +710,12 @@ export function ScienceAnalysis({
             <ExperimentTracker repoPath={selectedProject?.repoPath ?? null} />
           ) : null}
           {shortcutError ? (
-            <span
+            <WindowNotice
               role="alert"
-              data-testid="analysis-shortcut-error"
-              title={shortcutError}
-              className="max-w-56 cursor-text select-text truncate text-destructive text-xs"
-            >
-              {shortcutError}
-            </span>
+              message={shortcutError}
+              testId="analysis-shortcut-error"
+              onDismiss={() => setShortcutError(null)}
+            />
           ) : null}
         </>
       }
@@ -778,6 +777,7 @@ export function ScienceAnalysis({
                         resultsFolder={listing.data?.resultsFolder ?? null}
                         overridden={listing.data?.overridden === true}
                         exists={listing.data?.exists ?? null}
+                        listError={listing.error?.message}
                       />
                     ) : null}
                     <div className="relative">
@@ -867,22 +867,22 @@ export function ScienceAnalysis({
                       </p>
                     ) : null}
                     {listing.isError ? (
-                      <p
-                        data-testid="analysis-list-error"
+                      <WindowNotice
                         role="alert"
-                        className="p-4 text-destructive text-xs"
-                      >
-                        {t("Could not read project data files:")} {listing.error.message}
-                      </p>
+                        testId="analysis-list-error"
+                        message={`${t("Could not read project data files:")} ${listing.error.message}`}
+                      />
                     ) : resultsMissing && allFiles.length === 0 ? null : allFiles.length === 0 &&
                       !listing.isLoading ? (
                       <EmptyState />
                     ) : (
                       <div data-deselect-area className="flex flex-col gap-3 p-3">
                         {chats.error && (
-                          <p role="alert" className="text-destructive text-xs">
-                            {chats.error.message}
-                          </p>
+                          <WindowNotice
+                            role="alert"
+                            message={chats.error.message}
+                            testId="analysis-chats-error"
+                          />
                         )}
                         {resultsMissing ? (
                           <p
@@ -1506,6 +1506,7 @@ function ResultsFolderField({
   resultsFolder,
   overridden,
   exists,
+  listError,
 }: {
   projectId: string
   /** The project's folder, where the folder picker opens; null while unknown. */
@@ -1514,6 +1515,7 @@ function ResultsFolderField({
   overridden: boolean
   /** Whether the folder exists; null while the listing loads. */
   exists: boolean | null
+  listError: string | undefined
 }) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -1591,13 +1593,7 @@ function ResultsFolderField({
         ) : null}
       </div>
       {error ? (
-        <p
-          data-testid="analysis-results-folder-error"
-          role="alert"
-          className="text-destructive text-xs"
-        >
-          {error.message}
-        </p>
+        <WindowNotice role="alert" message={error.message} testId="analysis-results-folder-error" />
       ) : null}
       {/* The label sits above the select so the select gets the column's full width. */}
       <div className="flex min-w-0 flex-col gap-1">
@@ -1606,7 +1602,11 @@ function ResultsFolderField({
         </span>
         <div className="flex min-w-0 items-start gap-1.5">
           <div className="min-w-0 flex-1">
-            <ExperimentsStructureSelect projectId={projectId} testId="analysis-structure" />
+            <ExperimentsStructureSelect
+              projectId={projectId}
+              testId="analysis-structure"
+              listError={listError}
+            />
           </div>
           <FlatListToggle />
         </div>

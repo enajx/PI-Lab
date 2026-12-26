@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPCClient } from "../../../../../trpc/react"
 import { ProjectDiff } from "../../../components/ProjectDiff"
 import { DialogError, PaperDialog } from "./PaperSyncBar"
@@ -61,7 +62,6 @@ export function AgentMergeReview({
   projectId,
   workspaceId,
   pending,
-  error,
   onAccept,
   onReject,
 }: {
@@ -69,8 +69,6 @@ export function AgentMergeReview({
   workspaceId: string
   /** True while the Accept sync or the Reject restore is running. */
   pending: boolean
-  /** A Sync or restore failure, shown here because the dialog covers the bar. */
-  error: string | null
   onAccept: () => void
   onReject: () => void
 }) {
@@ -183,9 +181,7 @@ export function AgentMergeReview({
         </p>
       ) : null}
       {state.kind === "failed" ? (
-        <p role="alert" className="mt-2 cursor-text select-text text-destructive text-xs">
-          {state.message}
-        </p>
+        <WindowNotice role="alert" message={state.message} testId="paper-merge-error" />
       ) : null}
       {state.kind === "ready" ? (
         <div className="mt-2 flex min-h-0 flex-col gap-2 overflow-y-auto">
@@ -238,7 +234,7 @@ export function AgentMergeReview({
           ))}
         </div>
       ) : null}
-      <DialogError error={applyError ?? error} />
+      <DialogError error={applyError} />
       <div className="mt-4 flex justify-end gap-2">
         <button
           type="button"

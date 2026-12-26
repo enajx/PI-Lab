@@ -6,6 +6,7 @@ import { elapsedSince } from "../../../../../components/elapsed"
 import { headerIconButtonClass } from "../../../../../components/HeaderShortcuts/HeaderShortcuts"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 import { AgentMergeReview } from "./AgentMergeReview"
 
@@ -72,8 +73,8 @@ export function formatLastSync(lastSyncAt: number | null, now: number): string {
 /**
  * The LaTeX Editor Sync controls. The Sync button is placed in the page top bar
  * (`syncSlot`), or a short note there when Sync is off for the paper. The
- * editor footer (`footerSlot`) gets the last sync time, the Sync messages and
- * errors, and the main document and output folder item. Also shows the dialogs Sync can lead to:
+ * editor footer (`footerSlot`) gets the last sync time, the Sync messages
+ * and the main document and output folder item. Also shows the dialogs Sync can lead to:
  * the commit question for edits not yet sent, the conflict choices, and the
  * review of an agent merge.
  */
@@ -181,6 +182,14 @@ export function PaperSyncBar({
             syncSlot,
           )
         : null}
+      {error ? (
+        <WindowNotice
+          role="alert"
+          testId="paper-sync-error"
+          message={error}
+          onDismiss={() => setError(null)}
+        />
+      ) : null}
       {footerSlot
         ? createPortal(
             <>
@@ -191,16 +200,6 @@ export function PaperSyncBar({
                   className="min-w-0 max-w-96 select-text truncate"
                 >
                   {notice}
-                </span>
-              ) : null}
-              {error ? (
-                <span
-                  role="alert"
-                  data-testid="paper-sync-error"
-                  title={error}
-                  className="min-w-0 max-w-96 cursor-text select-text truncate text-destructive"
-                >
-                  {error}
                 </span>
               ) : null}
               {syncEnabled ? (
@@ -228,7 +227,6 @@ export function PaperSyncBar({
         <CommitDialog
           files={prompt.files}
           pending={busy}
-          error={error}
           onCancel={() => setPrompt(null)}
           onConfirm={(dontAskAgain) => {
             if (dontAskAgain) updateEditor.mutate({ confirmOverleafCommit: false })
@@ -240,7 +238,6 @@ export function PaperSyncBar({
         <ConflictDialog
           files={prompt.files}
           pending={busy}
-          error={error}
           onChoice={(choice) => {
             setError(null)
             if (choice === "mine" || choice === "overleaf") resolve.mutate({ projectId, choice })
@@ -257,7 +254,6 @@ export function PaperSyncBar({
           projectId={projectId}
           workspaceId={workspaceId}
           pending={busy}
-          error={error}
           onAccept={() => void startSync(true)}
           onReject={() => resolve.mutate({ projectId, choice: "restore-conflicts" })}
         />
@@ -282,9 +278,7 @@ function useNow(intervalMs: number): number {
  * document select (Automatic lets PI Lab guess it) applies on change and keeps
  * the popover open; the build output folder field (empty uses the global
  * default, shown as the placeholder) applies on Enter and closes it. Escape or
- * a click outside closes it. A rejected value is shown in the popover; while it
- * is closed, the item turns red with the error as its tooltip, so the error
- * stays visible.
+ * a click outside closes it. A rejected value stays available for correction.
  */
 function MainDocOutputItem({
   projectId,
@@ -338,7 +332,7 @@ function MainDocOutputItem({
       <button
         type="button"
         data-testid="paper-output-folder"
-        title={error ?? t("Main document and build output folder for this paper")}
+        title={t("Main document and build output folder for this paper")}
         data-feature-label={t("Main document and output folder")}
         data-feature-help={t(
           "The paper's main .tex file, which builds the PDF, and the folder the build writes to. Click to change either.",
@@ -346,11 +340,7 @@ function MainDocOutputItem({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={
-          error
-            ? "flex min-w-0 items-center gap-0.5 rounded px-1 text-destructive transition-colors hover:bg-accent"
-            : "flex min-w-0 items-center gap-0.5 rounded px-1 transition-colors hover:bg-accent hover:text-foreground"
-        }
+        className="flex min-w-0 items-center gap-0.5 rounded px-1 transition-colors hover:bg-accent hover:text-foreground"
       >
         <span className="min-w-0 truncate">{`${mainDoc ?? t("No main .tex")} · ${folder}/`}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
@@ -423,13 +413,9 @@ function MainDocOutputItem({
               )}
             </p>
           </div>
-          {error ? (
-            <p role="alert" className="cursor-text select-text text-destructive text-xs">
-              {error}
-            </p>
-          ) : null}
         </div>
       ) : null}
+      {error ? <WindowNotice role="alert" testId="paper-output-error" message={error} /> : null}
     </div>
   )
 }
@@ -469,14 +455,10 @@ export function PaperDialog({
   )
 }
 
-/** An error line inside a dialog, so it is not hidden behind the backdrop. */
+/** Report a paper dialog error above the backdrop. */
 export function DialogError({ error }: { error: string | null }) {
   if (!error) return null
-  return (
-    <p role="alert" className="mt-2 cursor-text select-text text-destructive text-xs">
-      {error}
-    </p>
-  )
+  return <WindowNotice role="alert" testId="paper-dialog-error" message={error} />
 }
 
 /** A list of paper-relative file paths. */
@@ -500,14 +482,11 @@ const primaryClass =
 function CommitDialog({
   files,
   pending,
-  error,
   onCancel,
   onConfirm,
 }: {
   files: string[]
   pending: boolean
-  /** A Sync failure, shown here because the dialog covers the footer. */
-  error: string | null
   onCancel: () => void
   onConfirm: (dontAskAgain: boolean) => void
 }) {
@@ -532,7 +511,6 @@ function CommitDialog({
         />
         {t("Don't ask again")}
       </label>
-      <DialogError error={error} />
       <div className="mt-4 flex justify-end gap-2">
         <button type="button" className={buttonClass} onClick={onCancel}>
           {t("Cancel")}
@@ -557,12 +535,10 @@ type ConflictChoice = "mine" | "overleaf" | "agent" | "editor" | "cancel"
 function ConflictDialog({
   files,
   pending,
-  error,
   onChoice,
 }: {
   files: string[]
   pending: boolean
-  error: string | null
   onChoice: (choice: ConflictChoice) => void
 }) {
   const t = useTranslate()
@@ -582,7 +558,6 @@ function ConflictDialog({
         {t("These files were changed both here and on Overleaf:")}
       </p>
       <FileList files={files} />
-      <DialogError error={error} />
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         {choices.map(({ choice, label }) => (
           <button
