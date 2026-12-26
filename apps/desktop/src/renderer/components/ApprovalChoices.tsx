@@ -25,7 +25,7 @@ export function PermissionOptions({
     "read-only": t("Read Only"),
     full: agentId === "codex" ? t("Full Access") : t("Bypass permissions"),
     auto: t("Auto"),
-    default: t("Manual"),
+    default: agentId === "omp" ? t("CLI default") : t("Manual"),
     manual: t("Manual"),
     acceptEdits: t("Accept edits"),
     "accept-edits": t("Accept edits"),
@@ -66,7 +66,7 @@ export function ApprovalChoices({
     agentId === "opencode"
       ? t("OpenCode approves every action that your rules do not deny.")
       : t("Let the agent review requests. Availability depends on your CLI, account and chat mode.")
-  if (!modes) return null
+  if (!modes || modes.length < 2 || (setup && !modes.includes(automatic))) return null
   if (setup)
     return (
       <label title={description} className="flex items-center gap-2 text-xs">

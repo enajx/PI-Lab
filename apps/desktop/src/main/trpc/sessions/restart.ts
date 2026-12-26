@@ -12,6 +12,7 @@ import type { DaemonApi } from "@pi-lab/pty-daemon"
 import {
   buildLaunchArgv,
   getAgent,
+  isPiAgent,
   launchesWithConversationId,
   newConversationId,
 } from "@pi-lab/shared"
@@ -175,15 +176,17 @@ export function restartAgentRecorded(ctx: AppContext, row: AgentSession): Promis
 /**
  * True when the agent saved conversation `id`: Claude Code's conversation file
  * (`<id>.jsonl` in a folder under `<CLAUDE_CONFIG_DIR or ~/.claude>/projects`), or the session
- * in OpenCode's database. OpenCode's `--session` is the same flag either way;
+ * in OpenCode's database, or a Pi or Oh My Pi JSONL file. OpenCode's `--session` is the same flag either way;
  * this only tells resumed from fresh.
  */
 async function conversationSaved(
+  ctx: AppContext,
   agentId: string,
   id: string,
   command: string,
   environment: Record<string, string>,
 ): Promise<boolean> {
+  if (isPiAgent(agentId)) return Boolean(await ctx.chat?.locate("", agentId, id))
   if (agentId === "opencode") {
     return opencodeSessionExists(await opencodeDatabasePath(command, environment), id)
   }
@@ -216,7 +219,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
   const launchEnvironment = await ctx.getAgentLaunchEnvironment()
   const conversation = launchesWithConversationId(agent.id)
     ? row.conversationId &&
-      (await conversationSaved(agent.id, row.conversationId, command, launchEnvironment))
+      (await conversationSaved(ctx, agent.id, row.conversationId, command, launchEnvironment))
       ? { id: row.conversationId, resume: true }
       : // Nothing was saved (nothing typed): a fresh start keeps the same id.
         { id: row.conversationId ?? newConversationId(agent.id), resume: false }
@@ -244,7 +247,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
       const hooks = ctx.chat?.prepareLaunch(agent.id) ?? null
       const session = await spawnWithChatSearch(ctx, client, agent.id, project.id, {
         command,
-        args: [...(hooks?.args ?? []), ...args],
+        args: [...(auth.args ?? []), ...(hooks?.args ?? []), ...args],
         cwd: dir,
         env: {
           ...applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),

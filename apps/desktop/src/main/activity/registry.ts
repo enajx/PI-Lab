@@ -45,7 +45,7 @@ interface SessionRuntime {
 /** What one agent hook event says about the session (see `chat/hookEvents.ts`). */
 export type HookState =
   | { state: "working" }
-  | { state: "waiting"; reason: "permission" | "question" }
+  | { state: "waiting"; reason: "permission" | "question" | "initial-prompt" }
   | { state: "done"; asksQuestion?: boolean }
 
 export interface ActivityRegistryDependencies {
@@ -253,6 +253,9 @@ export class ActivityRegistry {
     const record = this.sessions.get(sessionId)
     if (!record || record.state === "exited") return record ? cloneRecord(record) : null
     const runtime = this.requireRuntime(sessionId)
+    // A launch with a prompt is already working before its first model call.
+    if (hook.state === "waiting" && hook.reason === "initial-prompt" && record.turnArmed)
+      return cloneRecord(record)
     runtime.hooks = true
     // A fast agent may draw its question before the submit hook reaches us.
     // Keep confirming that screen. User input or a different screen cancels it.

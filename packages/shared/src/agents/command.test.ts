@@ -317,6 +317,153 @@ describe("OpenCode launches", () => {
   })
 })
 
+test.each(["pi", "omp"])("Pi launches %s with the same session UUID for start and resume", (id) => {
+  const agent = getAgent(id)
+  if (!agent) throw new Error(`Missing ${id}`)
+  const session = newConversationId(id)
+  expect(launchesWithConversationId(id)).toBe(true)
+  expect(session).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+  const model = "local/coder"
+  const options = { model, effort: "high" }
+  const expected = [id, "--model", model, "--thinking", "high"]
+  const prompt = "--help me with this"
+  expect(buildLaunchArgv(agent)).toEqual([id])
+  for (const resume of [false, true]) {
+    expect(
+      buildLaunchArgv(agent, { ...options, conversation: { id: session, resume }, args: [prompt] }),
+    ).toEqual([...expected, "--session-id", session, "--", prompt])
+  }
+  expect(supportsOneShot(agent)).toBe(true)
+  expect(buildNonInteractiveLaunchArgv(agent, prompt, options)).toEqual([
+    ...expected,
+    "--print",
+    "--",
+    prompt,
+  ])
+})
+
+test.each(["pi", "omp"])("Pi selects the Other provider extension for %s chats and tasks", (id) => {
+  const agent = getAgent(id)
+  if (!agent) throw new Error(`Missing ${id}`)
+  const options = {
+    authMethod: "other-provider",
+    provider: "openrouter",
+    model: "org/coder:free",
+    effort: "high", // A saved CLI preference cannot be used with the text-only extension.
+  } as const
+  const expected = [id, "--model", "pi-lab/org/coder:free"]
+  expect(buildLaunchArgv(agent, options)).toEqual(expected)
+  expect(buildNonInteractiveLaunchArgv(agent, "prompt", options)).toEqual([
+    ...expected,
+    "--print",
+    "--",
+    "prompt",
+  ])
+})
+
+test.each(["pi", "omp"])("Pi picker choices take priority over saved %s terminal args", (id) => {
+  const agent = getAgent(id)
+  if (!agent) throw new Error(`Missing ${id}`)
+  const terminalArgs = [
+    "--model",
+    "saved/model",
+    "--provider=native",
+    "--thinking",
+    "low",
+    "--api-key",
+    "fixture",
+    "--offline",
+  ]
+  expect(buildLaunchArgv(agent, { terminalArgs })).toEqual([id, ...terminalArgs])
+  expect(buildLaunchArgv(agent, { terminalArgs, model: "native/chosen", effort: "high" })).toEqual([
+    id,
+    "--model",
+    "native/chosen",
+    "--thinking",
+    "high",
+    "--api-key",
+    "fixture",
+    "--offline",
+  ])
+  expect(
+    buildLaunchArgv(agent, {
+      authMethod: "other-provider",
+      model: "chosen",
+      terminalArgs: [
+        ...terminalArgs,
+        "--model=saved/model",
+        "--provider",
+        "native",
+        "--api-key=dummy",
+        "--api-key",
+        "-synthetic-key",
+        ...(id === "omp" ? ["--preset", "saved"] : []),
+        "--thinking=medium",
+      ],
+    }),
+  ).toEqual([id, "--model", "pi-lab/chosen", "--offline"])
+})
+
+test.each([
+  "pi",
+  "omp",
+])("Pi protects %s terminal sessions from saved session and output flags", (id) => {
+  const agent = getAgent(id)
+  if (!agent) throw new Error(`Missing ${id}`)
+  const session = newConversationId(id)
+  const terminalArgs = [
+    "--mode",
+    "rpc",
+    "--session-id=other",
+    "--print",
+    "-p",
+    "--continue",
+    "-c",
+    "--no-session",
+    "--session",
+    "old",
+    "--fork=old",
+    "--resume",
+    "-r",
+    ...(id === "omp" ? ["old", "--restore", "another"] : []),
+    "--no-skills",
+    "--",
+    "--mode",
+    "text",
+  ]
+  expect(
+    buildLaunchArgv(agent, { conversation: { id: session, resume: true }, terminalArgs }),
+  ).toEqual([id, "--session-id", session, "--no-skills", "--", "--mode", "text"])
+})
+
+test("Pi keeps a prompt starting with @ as text instead of reading a local file", () => {
+  const pi = getAgent("pi")
+  if (!pi) throw new Error("Missing Pi")
+  const prompt = "@again"
+  expect(buildLaunchArgv(pi, { args: [prompt] })).toEqual(["pi", "--", " @again"])
+  expect(buildNonInteractiveLaunchArgv(pi, prompt)).toEqual(["pi", "--print", "--", " @again"])
+})
+
+test("Pi leaves tool approval to the CLI and Oh My Pi honors explicit permission choices", () => {
+  const pi = getAgent("pi")
+  const omp = getAgent("omp")
+  if (!pi || !omp) throw new Error("Missing Pi agents")
+  expect(() => buildLaunchArgv(pi, { permissionMode: "full" })).toThrow("no permission mode")
+  expect(buildLaunchArgv(omp, { permissionMode: "manual" })).toEqual([
+    "omp",
+    "--approval-mode",
+    "always-ask",
+  ])
+  expect(buildNonInteractiveLaunchArgv(omp, "prompt", { permissionMode: "full" })).toEqual([
+    "omp",
+    "--approval-mode",
+    "yolo",
+    "--print",
+    "--",
+    "prompt",
+  ])
+})
+
 test("agents with a one-shot run: exactly those buildNonInteractiveLaunchArgv supports", () => {
   for (const agent of BUILTIN_AGENTS) {
     const supported = (() => {
@@ -444,6 +591,7 @@ test("interactive permissions stay effective when saved arguments conflict", () 
     ],
     ["gemini", "plan", ["--dangerously-skip-permissions", "--mode=auto"]],
     ["opencode", "default", ["--auto"]],
+    ["omp", "manual", ["--auto-approve", "--approval-mode", "yolo", "--approval-mode=yolo"]],
     [
       "codex",
       "read-only",

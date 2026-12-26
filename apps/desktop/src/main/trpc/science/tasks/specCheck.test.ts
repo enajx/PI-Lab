@@ -2,9 +2,9 @@
 // SQLite DB with real migrations, a real temp git repo and an in-process
 // pty-daemon with a fake long-lived agent. The one-shot run of the check is a
 // stubbed runner that returns a fixed verdict; no real agent CLI starts.
-import { readFile, writeFile } from "node:fs/promises"
+import { access, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import type { TerminalAgent } from "@pi-lab/shared"
+import { BUILTIN_AGENTS, type TerminalAgent } from "@pi-lab/shared"
 import { afterEach, describe, expect, test } from "vitest"
 import type {
   NonInteractiveProcessInput,
@@ -68,6 +68,52 @@ const NEEDS_INPUT = ok(
 )
 
 describe("spec check", () => {
+  test.each([
+    "pi",
+    "omp",
+  ])("%s spec checks use the selected provider and model", async (agentId) => {
+    const calls: NonInteractiveProcessInput[] = []
+    h = await createHarness(BUILTIN_AGENTS, {
+      getAgentLaunchEnvironment: async () => ({}),
+      runNonInteractiveProcess: async (input) => {
+        calls.push(input)
+        return { completion: Promise.resolve(READY) }
+      },
+    })
+    const providerUrl = "http://127.0.0.1:1234/v1"
+    await h.caller.settings.updateAgents({
+      defaultAgentId: agentId,
+      launchDefaults: {
+        [agentId]: {
+          authMethod: "other-provider",
+          provider: "custom",
+          providerUrl,
+          model: "test-model",
+        },
+      },
+    })
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    const result = await h.caller.science.tasks.checkSpec({
+      projectId: project.id,
+      title: "Plot the loss curves",
+      details: "",
+      force: true,
+    })
+    expect(result).toMatchObject({ state: "ready", error: null })
+    expect(calls).toHaveLength(1)
+    const [call] = calls
+    if (!call) throw Error("Expected a one-shot check")
+    expect(call.command).toBe(agentId)
+    expect(call.args).toEqual(
+      expect.arrayContaining(["--extension", "--model", "pi-lab/test-model", "--print"]),
+    )
+    const extension = call.args[call.args.indexOf("--extension") + 1]
+    if (!extension) throw Error("Missing provider extension path")
+    await access(extension)
+    expect(call.args.at(-1)).toContain("Plot the loss curves")
+    expect(call.env?.PI_LAB_PROVIDER_URL).toBe(providerUrl)
+  })
+
   test("a verdict is kept and shown on the listed task until the item's text changes", async () => {
     const { harness, projectId, calls } = await setUp([READY])
     const check = await harness.caller.science.tasks.checkSpec({

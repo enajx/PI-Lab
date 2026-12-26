@@ -40,6 +40,7 @@ import { recordLaunch } from "../../agents/conversations"
 import { readProjectAgentConfig } from "../../agents/projectConfig"
 import { type Handoff, handoffFiles } from "../../chat/handoffFiles"
 import { HOOK_DIR_VARIABLE } from "../../chat/hookLaunch"
+import { isStructuredAgent } from "../../chat/structured/open"
 import { currentBranch, isGitRepo, localBranches, runGit } from "../../git"
 import { branchPullRequest } from "../../git/pullRequest"
 import { applyAuthEnvironment, shellCredentialVariables } from "../../setup/apiKeyEnvironment"
@@ -314,7 +315,7 @@ export async function startAgentSession(
         // A saved transcript handoff uses files bound to the terminal's hook directory.
         !input.handoff &&
         input.history === undefined &&
-        (agent.id === "codex" || agent.id === "claude-code" || agent.id === "gemini")
+        isStructuredAgent(agent.id)
           ? agent.id
           : null
       if (input.sessionMode === "chat" && !structured)
@@ -441,7 +442,7 @@ export async function startAgentSession(
         // The agent's hooks report its state and transcript (see chat/hookLaunch.ts).
         spawned = await spawnWithChatSearch(ctx, client, agent.id, project.id, {
           command,
-          args: [...(hooks?.args ?? []), ...args],
+          args: [...(auth.args ?? []), ...(hooks?.args ?? []), ...args],
           cwd: dir,
           // Removed here too, so an older daemon that ignores `unsetEnv` still gets no shell keys.
           env: {

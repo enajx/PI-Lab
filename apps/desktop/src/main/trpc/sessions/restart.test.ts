@@ -6,7 +6,7 @@
 // (`$CLAUDE_CONFIG_DIR/projects/<folder>/<id>.jsonl`), stays alive, exits by
 // itself on "quit", exits 143 on "term" (as Claude does on SIGTERM), and fails a
 // resume of the conversation "missing-conversation" with Claude's own message.
-import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -14,7 +14,7 @@ import { agentSessions } from "@pi-lab/local-db"
 import type { SessionInfo } from "@pi-lab/pty-daemon"
 import type { TerminalAgent } from "@pi-lab/shared"
 import { eq } from "drizzle-orm"
-import { afterEach, beforeEach, describe, expect, test } from "vitest"
+import { afterEach, beforeEach, describe, expect, onTestFinished, test } from "vitest"
 import {
   ActivityRegistry,
   createActivityMonitor,
@@ -22,6 +22,7 @@ import {
   systemActivityScheduler,
 } from "../../activity"
 import { classifyMissingAgent, recordUserStop } from "../../agents/conversations"
+import { ChatService } from "../../chat/chatService"
 import { appRouter } from "../appRouter"
 import type { AppContext } from "../context"
 import { OldSessionRestarts } from "../terminal/oldSessions"
@@ -92,10 +93,19 @@ beforeEach(async () => {
   claudeConfigDir = await realpath(await mkdtemp(join(tmpdir(), "pi-lab-claude-config-")))
   opencodeDb = join(claudeConfigDir, "opencode.db")
   const OPENCODE_STAND_IN = await opencodeStandIn(claudeConfigDir)
-  h = await createHarness([CLAUDE_STAND_IN, NO_ID_AGENT, OPENCODE_STAND_IN], {
-    getAgentLaunchEnvironment: async () =>
-      ({ ...process.env, CLAUDE_CONFIG_DIR: claudeConfigDir }) as Record<string, string>,
-  })
+  h = await createHarness(
+    [
+      CLAUDE_STAND_IN,
+      NO_ID_AGENT,
+      OPENCODE_STAND_IN,
+      { ...OPENCODE_STAND_IN, id: "pi" },
+      { ...OPENCODE_STAND_IN, id: "omp" },
+    ],
+    {
+      getAgentLaunchEnvironment: async () =>
+        ({ ...process.env, CLAUDE_CONFIG_DIR: claudeConfigDir }) as Record<string, string>,
+    },
+  )
   projectId = (await h.caller.projects.open({ path: h.repoDir })).id
 })
 
@@ -276,6 +286,54 @@ describe("restart at server start", { timeout: 30_000 }, () => {
     const restored = await h.caller.sessions.restored({ sessionId: started.sessionId })
     if (restored.outcome !== "fresh") throw new Error(`Not fresh: ${JSON.stringify(restored)}`)
     expect((await launched(restored.sessionId)).args).toEqual(["--session-id", conversationId])
+  })
+
+  test.each([
+    "pi",
+    "omp",
+  ])("%s restart resumes its saved terminal conversation with the same model", async (agentId) => {
+    const started = await h.caller.sessions.start({
+      projectId,
+      agentId,
+      origin: "project",
+      model: "fixture/synthetic",
+      effort: "high",
+    })
+    const conversationId = row(started.sessionId)?.conversationId
+    expect(conversationId).toBeTruthy()
+    const sessions = join(claudeConfigDir, "sessions")
+    await mkdir(join(sessions, "project"), { recursive: true })
+    await writeFile(
+      join(sessions, "project", `2026-12-26T12-00-00-000Z_${conversationId}.jsonl`),
+      '{"type":"session"}\n',
+    )
+    const chat = new ChatService({
+      db: h.db,
+      registry: h.activityRegistry,
+      hookRoot: join(claudeConfigDir, "hooks"),
+      getDaemonClient: h.context.getDaemonClient,
+      claudeConfigDir: async () => claudeConfigDir,
+      agyHomeDir: async () => claudeConfigDir,
+      opencodeDatabase: async () => opencodeDb,
+      piSessionsDir: async () => sessions,
+      logger: console,
+    })
+    h.context.chat = chat
+    onTestFinished(() => chat.dispose())
+    await restartServer([started.sessionId])
+    const result = await h.caller.sessions.restored({ sessionId: started.sessionId })
+    if (result.outcome !== "resumed") throw Error(`Expected resume, got ${result.outcome}`)
+    const args = (await h.client.list()).find((s) => s.id === result.sessionId)?.args
+    expect(args).toEqual(
+      expect.arrayContaining([
+        "--session-id",
+        conversationId,
+        "--model",
+        "fixture/synthetic",
+        "--thinking",
+        "high",
+      ]),
+    )
   })
 
   test("OpenCode resumes its session (--session) when OpenCode saved it, else starts fresh with the same id", async () => {

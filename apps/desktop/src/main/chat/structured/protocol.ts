@@ -90,7 +90,9 @@ export interface Launch {
   cwd: string
   env: NodeJS.ProcessEnv
   resume?: string
+  expectHistory?: boolean
   controls: Controls
+  authArgs?: string[]
   auth: "subscription" | "api-key" | "shell" | "other-provider"
   provider?: string
   providerUrl?: string

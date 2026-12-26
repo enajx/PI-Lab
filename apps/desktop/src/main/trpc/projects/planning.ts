@@ -361,7 +361,7 @@ export const planningProcedures = {
     const draftId = randomUUID()
     const stageDir = await makeStage(project, draftId, proposedAgents, originalResearch)
     // Interactive runs are rebuilt now that the folder they run in is known.
-    const args =
+    const launchArgs =
       input.mode === "one-shot"
         ? builtArgs
         : buildLaunchArgv(agent, {
@@ -369,6 +369,7 @@ export const planningProcedures = {
             args: [prompt],
             workingDir: stageDir,
           }).slice(1)
+    const args = [...(auth.args ?? []), ...launchArgs]
     const draft: PlanDraft = {
       projectId: project.id,
       stageDir,

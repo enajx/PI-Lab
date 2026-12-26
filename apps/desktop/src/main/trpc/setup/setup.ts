@@ -24,6 +24,7 @@ import {
   type GitHubSetupStatus,
   type HarnessSetupStatus,
   LOGIN_ARGS,
+  SETUP_HARNESS_IDS,
   type SetupHarnessId,
 } from "../../setup/status"
 import { detectLocalZotero, type LocalZoteroState, liveSetupPathExists } from "../../setup/zotero"
@@ -55,11 +56,15 @@ async function probeDependencies(ctx: AppContext) {
 
 /**
  * Which agents have a saved API key (presence only, never the key). For
- * OpenCode: whether its provider choice is ready (provider, address, model,
+ * OpenCode and the Pi agents: whether the provider choice is ready (provider, address, model,
  * and a key when the provider needs one).
  */
 function apiConfigured(ctx: AppContext): Record<SetupHarnessId, boolean> {
-  const opencode = getAgentSettingsOrDefaults(ctx.db).launchDefaults.opencode ?? {}
+  const { launchDefaults } = getAgentSettingsOrDefaults(ctx.db)
+  const ready = (id: "opencode" | "pi" | "omp"): boolean => {
+    const choice = launchDefaults[id] ?? {}
+    return providerChoiceReady(id, choice, readChoiceKeySaved(ctx.db, choice))
+  }
   const credentials = ctx.db
     .select({ agentId: agentCredentials.agentId })
     .from(agentCredentials)
@@ -69,7 +74,9 @@ function apiConfigured(ctx: AppContext): Record<SetupHarnessId, boolean> {
     "claude-code": configured.has("claude-code"),
     codex: configured.has("codex"),
     gemini: configured.has("gemini"),
-    opencode: providerChoiceReady("opencode", opencode, readChoiceKeySaved(ctx.db, opencode)),
+    opencode: ready("opencode"),
+    pi: ready("pi"),
+    omp: ready("omp"),
   }
 }
 
@@ -80,6 +87,8 @@ async function detectDesktopApp(id: SetupHarnessId): Promise<string | undefined>
     codex: ["Codex", "ChatGPT"],
     gemini: ["Antigravity", "Antigravity IDE"],
     opencode: ["OpenCode"],
+    pi: [],
+    omp: [],
   }[id]
   const folders = isTestMode
     ? testStandInDir
@@ -203,7 +212,7 @@ function persistSetupCompletion(
 }
 
 const agentRunInput = z.object({
-  agentId: z.enum(["claude-code", "codex", "gemini", "opencode"]),
+  agentId: z.enum(SETUP_HARNESS_IDS),
   kind: z.enum(["sign-in", "install"]),
 })
 
@@ -275,7 +284,7 @@ export const setupRouter = router({
       }
     }),
 
-  /** Local-only, bounded status probes; raw command output never crosses this boundary. */
+  /** Bounded CLI status probes; raw command output never crosses this boundary. */
   environment: publicProcedure.query(async ({ ctx }): Promise<SetupEnvironmentStatus> => {
     const [harnesses, github, zotero] = await Promise.all([
       checkHarnesses(ctx),

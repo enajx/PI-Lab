@@ -1,3 +1,4 @@
+import { isPiAgent } from "@pi-lab/shared"
 import { asksUser } from "../activity/asksUser"
 import type { HookState } from "../activity/registry"
 import { asString } from "./events"
@@ -94,9 +95,13 @@ export function readHookEvent(agentId: string, payload: HookPayload): HookFacts 
     toolName === null
       ? null
       : { name: toolName, input: payload.tool_input ?? payload.input ?? null }
-  const question = toolName !== null && QUESTION_TOOLS.has(toolName)
+  const question =
+    toolName !== null &&
+    (QUESTION_TOOLS.has(toolName) || (isPiAgent(agentId) && toolName === "ask"))
   const state = ((): HookState | null => {
     switch (event) {
+      case "SessionStart":
+        return isPiAgent(agentId) ? { state: "waiting", reason: "initial-prompt" } : null
       case "UserPromptSubmit":
       case "PostToolUse":
       // agy: a model call starts.

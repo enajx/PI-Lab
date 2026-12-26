@@ -2,6 +2,7 @@ import { existsSync, readdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { agentSessions, type PiLabDatabase } from "@pi-lab/local-db"
 import type { DaemonApi } from "@pi-lab/pty-daemon"
+import { isPiAgent } from "@pi-lab/shared"
 import type Database from "better-sqlite3"
 import { eq, ne } from "drizzle-orm"
 import type { ChatItem, ChatView, TerminalMenu } from "../../shared/clientApi"
@@ -19,6 +20,8 @@ import { readHookEvent } from "./hookEvents"
 import { HOOK_DIR_VARIABLE, hookLaunchArgs } from "./hookLaunch"
 import { type HookPayload, HookSpool } from "./hookSpool"
 import { createOpencodeTranscriptParser, OpencodeTranscript } from "./opencodeTranscript"
+import { piHookArgs } from "./piHooks"
+import { createPiTranscriptParser, findPiTranscript } from "./piTranscript"
 import { chatPrompt, chatState } from "./prompt"
 import { TranscriptTail } from "./transcriptTail"
 
@@ -49,6 +52,8 @@ export const PARSERS: Record<string, () => TranscriptParser> = {
   codex: createCodexTranscriptParser,
   gemini: createAgyTranscriptParser,
   opencode: createOpencodeTranscriptParser,
+  pi: createPiTranscriptParser,
+  omp: createPiTranscriptParser,
 }
 
 /**
@@ -74,6 +79,8 @@ export interface ChatServiceOptions {
   claudeConfigDir: () => Promise<string>
   /** agy's home (`GEMINI_HOME`, else `~/.gemini`). */
   agyHomeDir: () => Promise<string>
+  /** Default session folder when the launch hook has not reported a path yet. */
+  piSessionsDir?: (agentId: "pi" | "omp") => Promise<string>
   /** OpenCode's database file (`opencode debug paths db`), where its sessions are. */
   opencodeDatabase: () => Promise<string>
   logger: Pick<Console, "warn">
@@ -266,8 +273,9 @@ export class ChatService {
     history?: string,
   ): { key: string; args: string[]; env: Record<string, string>; historyPath?: string } | null {
     const args = hookLaunchArgs(agentId)
-    if (args.length === 0 && !HOOKS_OUTSIDE_ARGV.has(agentId)) return null
+    if (args.length === 0 && !isPiAgent(agentId) && !HOOKS_OUTSIDE_ARGV.has(agentId)) return null
     const { key, dir } = this.#spool.prepare()
+    if (isPiAgent(agentId)) args.push(...piHookArgs(dir))
     if (history !== undefined) {
       const historyPath = join(dir, "history.txt")
       writeFileSync(historyPath, history, { mode: 0o600, flag: "wx" })
@@ -349,6 +357,10 @@ export class ChatService {
   }
 
   async #sendNow(sessionId: string, text: string, onEnter: () => void): Promise<SendStatus> {
+    // Oh My Pi takes text typed into a tool approval as a denial and a new instruction.
+    const agentId = this.#agentOf(sessionId)
+    if (agentId === "omp" && this.#waits.get(sessionId)?.at(-1)?.end === null)
+      throw Error("Answer the tool prompt in the terminal view before sending another message.")
     const client = await this.#options.getDaemonClient()
     const screen = await client.screenText(sessionId)
     // A menu on screen would take the text's keys and Enter as an answer.
@@ -361,7 +373,7 @@ export class ChatService {
         ? `\u001b[200~${body.replace(/\r?\n/g, "\r")}\u001b[201~`
         : body
     const inputLine = async (): Promise<string | null> =>
-      inputLineText((await client.screenText(sessionId)).text)
+      inputLineText((await client.screenText(sessionId)).text, agentId)
     // The input line as it shows with nothing typed (empty, or a placeholder or
     // suggestion the screen text cannot tell from typed text).
     const idle = squash((await inputLine()) ?? "")
@@ -419,7 +431,7 @@ export class ChatService {
   async #hasDraft(client: DaemonApi, sessionId: string): Promise<boolean> {
     if ((this.#drafts.get(sessionId) ?? 0) === 0 && !this.#unsent.has(sessionId)) return false
     const screen = await client.screenText(sessionId)
-    const line = inputLineText(screen.text)
+    const line = inputLineText(screen.text, this.#agentOf(sessionId))
     // The input line shown empty, or as it was before the last send: whatever
     // was typed is gone (sent or cleared).
     if (line === "" || (line !== null && squash(line) === this.#idleLine.get(sessionId))) {
@@ -519,7 +531,10 @@ export class ChatService {
     if (facts.turnStarted) this.#turnStartedAt.set(sessionId, Date.now())
     if (facts.state) {
       this.#options.registry.observeHook(sessionId, facts.state)
-      this.#markWaiting(sessionId, facts.state.state === "waiting")
+      this.#markWaiting(
+        sessionId,
+        facts.state.state === "waiting" && facts.state.reason !== "initial-prompt",
+      )
     }
     const session = this.#sessions.get(sessionId)
     if (agentId === "gemini" && facts.conversationId) {
@@ -594,6 +609,16 @@ export class ChatService {
       return agyTranscriptPath(await this.#options.agyHomeDir(), conversationId)
     const path = this.#spool.recall(sessionId, "transcript")
     if (path && this.#spool.recall(sessionId, "conversation") === conversationId) return path
+    if (isPiAgent(agentId)) {
+      const saved = this.database
+        ?.prepare<[string, string], { path: string | null }>(
+          "SELECT transcript_path AS path FROM chats WHERE agent_id=? AND conversation_id=?",
+        )
+        .get(agentId, conversationId)
+      if (saved?.path && existsSync(saved.path)) return saved.path
+      const root = await this.#options.piSessionsDir?.(agentId)
+      return root ? findPiTranscript(root, conversationId) : null
+    }
     return agentId === "claude-code" ? this.#findClaudeTranscript(conversationId) : null
   }
 
@@ -787,8 +812,28 @@ const INPUT_LINE = /^\s*[❯›>](?:\s|$)/
  * The text in the agent's input line and the lines it wrapped onto (up to a
  * rule or a blank line), or null when no input line shows.
  */
-export function inputLineText(screen: string): string | null {
+export function inputLineText(screen: string, agentId?: string): string | null {
   const lines = screen.split("\n").map((line) => line.trimEnd())
+  if (agentId === "pi") {
+    // Pi's editor sits between horizontal rules, without a prompt marker.
+    const borders = lines.flatMap((line, i) => (/^─{10,}$/.test(line.trim()) ? [i] : []))
+    const top = borders.at(-2)
+    const bottom = borders.at(-1)
+    if (top !== undefined && bottom !== undefined && bottom >= lines.length - 8)
+      return lines
+        .slice(top + 1, bottom)
+        .join("\n")
+        .trim()
+  }
+  if (agentId === "omp") {
+    const index = lines.findLastIndex((line) => /^\s*╰─(?:\s|$)/.test(line))
+    if (index >= 0)
+      return lines
+        .slice(index)
+        .join("\n")
+        .replace(/^\s*╰─/, "")
+        .trim()
+  }
   const opencode = opencodeInputText(lines)
   if (opencode !== null) return opencode
   let start = -1

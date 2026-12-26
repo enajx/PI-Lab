@@ -1,3 +1,4 @@
+import { isPiAgent } from "@pi-lab/shared/agents/catalog"
 import { AGENT_EFFORT_LEVELS, AGENT_PERMISSIONS as MODES } from "@pi-lab/shared/agents/command"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
@@ -14,6 +15,7 @@ import { AddMachineForm } from "../routes/_shell/settings/components/MachinesSec
 import { createPiLabTrpcClient, desktopIpc } from "../trpc/client"
 import { startOnce } from "../trpc/launch"
 import { useTRPC, useTRPCClient } from "../trpc/react"
+import { SETUP_AGENT_IDS } from "./AgentRun/AgentRun"
 import { PermissionOptions, preferredPermission } from "./ApprovalChoices"
 
 export type BuildPlace = "main" | "worktree"
@@ -276,7 +278,7 @@ function TargetPicker(props: StartProps & { target: Target; source: string; sour
     gcTime: 0,
     queryFn: () =>
       client.setup.agentReadiness.query({
-        agentId: z.enum(["claude-code", "gemini", "codex", "opencode"]).parse(agentId),
+        agentId: z.enum(SETUP_AGENT_IDS).parse(agentId),
       }),
   })
   const launch = useMutation({
@@ -330,6 +332,7 @@ function TargetPicker(props: StartProps & { target: Target; source: string; sour
                   {t("Sign in")} · {status.label}
                 </strong>
                 <code>{status.login}</code>
+                {agentId === "pi" && t("Run /login, then exit Pi to check your login.")}
                 {status.message}
               </>
             )}
@@ -484,7 +487,8 @@ function PickerFields({
     (terminalBypass ? "full" : undefined)
   const preferred = preferredPermission(agentId, saved)
   const mode = modes?.includes(preferred) ? preferred : preferredPermission(agentId, "default")
-  const levels = structured ? [] : (AGENT_EFFORT_LEVELS[agentId] ?? [])
+  const hideEffort = data?.effortSupported === false || (structured && !isPiAgent(agentId))
+  const levels = hideEffort ? [] : (AGENT_EFFORT_LEVELS[agentId] ?? [])
   // Older PI Lab servers accept these choices through their original fields.
   const oldServer = data && !("modelPermissions" in data)
   const oldSandbox =
@@ -493,7 +497,7 @@ function PickerFields({
   const choice: LaunchChoice = {
     ...(sessionMode ? { sessionMode } : {}),
     model: selectedModel,
-    effort: structured ? null : draft.effort === undefined ? (data?.effort ?? null) : draft.effort,
+    effort: hideEffort ? null : draft.effort === undefined ? (data?.effort ?? null) : draft.effort,
     permissionMode: oldSandbox || oldManual ? "default" : mode,
     sandbox: oldSandbox ? mode : null,
     approvalPolicy: oldSandbox ? "on-request" : null,
@@ -607,17 +611,19 @@ function PickerFields({
                 </select>
               </label>
             ) : null}
-            <label className="min-w-0">
-              {t("Permission mode")}
-              <select
-                data-testid="start-permission"
-                className={SELECT}
-                value={mode}
-                onChange={(e) => patch({ permissionMode: e.target.value })}
-              >
-                <PermissionOptions agentId={agentId} modes={modes} />
-              </select>
-            </label>
+            {modes.length > 1 && (
+              <label className="min-w-0">
+                {t("Permission mode")}
+                <select
+                  data-testid="start-permission"
+                  className={SELECT}
+                  value={mode}
+                  onChange={(e) => patch({ permissionMode: e.target.value })}
+                >
+                  <PermissionOptions agentId={agentId} modes={modes} />
+                </select>
+              </label>
+            )}
           </>
         ) : null}
         {!autonomous ? (
@@ -636,6 +642,11 @@ function PickerFields({
             onSelect={setPlace}
           />
         ) : null}
+        {agentId === "pi" && (
+          <p className="col-span-2 text-muted-foreground">
+            {t("Pi handles tool permissions. It may run commands without asking.")}
+          </p>
+        )}
         {!oldServer && changes.permissionMode !== undefined && (
           <p className="col-span-2 text-muted-foreground">
             {t("Starting saves this permission for this model across projects.")}

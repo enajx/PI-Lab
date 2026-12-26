@@ -414,3 +414,45 @@ describe("OpenCode status", () => {
     expect(probe).not.toHaveBeenCalled()
   })
 })
+
+test("Pi and Oh My Pi report login without returning CLI account or model details", async () => {
+  const catalog = [
+    { id: "pi", label: "Pi", command: "pi", detect: "pi" },
+    { id: "omp", label: "Oh My Pi", command: "omp", detect: "omp" },
+  ]
+  const dependencies = {
+    resolveExecutable: async (command: string) => command,
+    environment: {},
+    probe: vi.fn<SetupProbe>(),
+  }
+  const output = (stdout: string) => ({ stdout, code: 0, stderr: "", timedOut: false })
+  dependencies.probe
+    .mockResolvedValueOnce(output("No models available. Use /login"))
+    .mockResolvedValueOnce(output('{"models":[{"selector":"apple/on-device"}]}'))
+  expect(await detectHarnesses(catalog, {}, dependencies)).toMatchObject([
+    { id: "pi", state: "unauthenticated" },
+    { id: "omp", state: "unauthenticated" },
+  ])
+  expect(dependencies.probe.mock.calls.map(([probe]) => probe.args)).toEqual([
+    ["--no-extensions", "--list-models"],
+    ["models", "--no-extensions", "--json"],
+  ])
+  dependencies.probe
+    .mockResolvedValueOnce(
+      output("provider    model   context  max-out  thinking  images\nexample  private  128k"),
+    )
+    .mockResolvedValueOnce(output('{"models":[{"selector":"example/private"}]}'))
+  const results = await detectHarnesses(catalog, {}, dependencies)
+  expect(results).toMatchObject([
+    { id: "pi", state: "authenticated" },
+    { id: "omp", state: "authenticated" },
+  ])
+  expect(JSON.stringify(results)).not.toContain("private")
+  dependencies.probe.mockResolvedValue(output("private error detail"))
+  const errors = await detectHarnesses(catalog, {}, dependencies)
+  expect(errors).toMatchObject([
+    { id: "pi", state: "error" },
+    { id: "omp", state: "error" },
+  ])
+  expect(JSON.stringify(errors)).not.toContain("private")
+})

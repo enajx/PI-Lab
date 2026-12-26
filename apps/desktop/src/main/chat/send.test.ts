@@ -89,3 +89,12 @@ describe("characters typed in the terminal (an unsent draft)", () => {
     expect(typedCount(3, "\u007f")).toBe(2)
   })
 })
+
+test("Pi and Oh My Pi drafts exclude the model and earlier replies", () => {
+  const border = "─".repeat(40)
+  expect(
+    inputLineText(`Ready\n${border}\nNew question\n${border}\n/project\n1%  model`, "pi"),
+  ).toBe("New question")
+  expect(inputLineText(`${border}\n\n${border}\n/project\n1%  model`, "pi")).toBe("")
+  expect(inputLineText("Ready\n π > Synthetic\n╰─ New question\n\n", "omp")).toBe("New question")
+})

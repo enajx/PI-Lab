@@ -1,5 +1,5 @@
 import type { NotificationSound } from "@pi-lab/local-db"
-import { getAgent } from "@pi-lab/shared/agents/catalog"
+import { getAgent, isPiAgent } from "@pi-lab/shared/agents/catalog"
 import type { AgentAuthMethod } from "@pi-lab/shared/agents/command"
 import {
   getProviderPreset,
@@ -12,7 +12,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CheckCircle2, CircleAlert, CircleHelp, Loader2, Plus, RefreshCw } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { ChatImport } from "../Chat/ChatImport"
-import { useAgentRun } from "../components/AgentRun/AgentRun"
+import {
+  type SetupAgentId as HarnessId,
+  SETUP_AGENT_IDS,
+  useAgentRun,
+} from "../components/AgentRun/AgentRun"
 import { ApprovalChoices } from "../components/ApprovalChoices"
 import {
   ProviderFields,
@@ -38,14 +42,11 @@ interface FirstRunSetupProps {
   onClose: (outcome: "finished" | "skipped") => void
 }
 
-const PLACEHOLDER_HARNESSES: HarnessStatus[] = [
-  { id: "claude-code", label: "Claude Code", executable: "claude", state: "missing" },
-  { id: "codex", label: "Codex", executable: "codex", state: "missing" },
-  { id: "gemini", label: "Gemini", executable: "agy", state: "missing" },
-  { id: "opencode", label: "OpenCode", executable: "opencode", state: "missing" },
-]
+const PLACEHOLDER_HARNESSES: HarnessStatus[] = SETUP_AGENT_IDS.map((id) => {
+  const agent = getAgent(id)
+  return { id, label: agent?.label ?? id, executable: agent?.command ?? id, state: "missing" }
+})
 
-type HarnessId = "claude-code" | "codex" | "gemini" | "opencode"
 type AuthMethod = AgentAuthMethod
 
 /** The command a user can run to see what the status check sees. */
@@ -54,6 +55,8 @@ const STATUS_COMMAND: Readonly<Record<HarnessId, string>> = {
   codex: "login status",
   gemini: "models",
   opencode: "auth list",
+  pi: "--no-extensions --list-models",
+  omp: "models --no-extensions --json",
 }
 
 /** OpenCode's sign-in choices: a provider and key saved in PI Lab, its own login, or the shell. */
@@ -61,6 +64,15 @@ const OPENCODE_AUTH_LABELS: Readonly<Record<"subscription" | "api-key" | "shell-
   subscription: "OpenCode login",
   "api-key": "Provider",
   "shell-key": "Shell settings",
+}
+
+/** CLI login and provider keys are separate choices for each Pi agent. */
+function authMethodLabel(id: HarnessId, method: AuthMethod): string {
+  if (isPiAgent(id)) return method === "subscription" ? "CLI login" : "Provider"
+  if (id === "opencode" && method !== "other-provider") return OPENCODE_AUTH_LABELS[method]
+  if (method === "subscription") return "Subscription"
+  if (method === "api-key") return "API key"
+  return method === "shell-key" ? "Shell settings" : "Other provider"
 }
 
 type HarnessStatus = {
@@ -434,8 +446,8 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                   }}
                   onApiKeyChange={setApiKey}
                   onSaveApi={() => {
-                    // OpenCode's keys are per provider, saved in its ProviderFields.
-                    if (harness.id !== "opencode")
+                    // OpenCode and the Pi agents store keys per provider.
+                    if (harness.id !== "opencode" && !isPiAgent(harness.id))
                       saveApiKey.mutate({ agentId: harness.id, apiKey })
                   }}
                   onRetry={() => void harnessCheck.refetch()}
@@ -643,7 +655,7 @@ function HarnessCard({
   checking: boolean
   selected: boolean
   apiConfigured: boolean
-  /** The saved provider choice of OpenCode, Claude Code or Codex; null for agents with no provider choice. */
+  /** The saved provider choice; null for agents with no provider choice. */
   providerChoice: ProviderFieldValues | null
   /** True when that provider choice is one a launch can use. */
   providerReady: boolean
@@ -667,13 +679,22 @@ function HarnessCard({
   const agent = getAgent(harness.id)
   const signedIn = !checking && harness.state === "authenticated"
   const opencode = harness.id === "opencode"
-  // OpenCode's "api-key" is its provider choice; Claude Code and Codex have "other-provider".
+  const pi = isPiAgent(harness.id)
   const otherProvider = OTHER_PROVIDER_AGENT_IDS.includes(harness.id)
-  const methods: readonly AuthMethod[] = otherProvider
-    ? ["subscription", "api-key", "shell-key", "other-provider"]
-    : ["subscription", "api-key", "shell-key"]
+  const methods: readonly AuthMethod[] = pi
+    ? ["subscription", "other-provider"]
+    : otherProvider
+      ? ["subscription", "api-key", "shell-key", "other-provider"]
+      : ["subscription", "api-key", "shell-key"]
+  const piProvider = pi && authMethod === "other-provider"
   const usesProvider =
     providerReady && (opencode ? authMethod === "api-key" : authMethod === "other-provider")
+  const status =
+    piProvider && harness.state !== "missing" && harness.state !== "error"
+      ? usesProvider
+        ? "authenticated"
+        : "unauthenticated"
+      : harness.state
   const usesApiKey = authMethod === "api-key" && apiConfigured && !opencode
   const usesShellKey = authMethod === "shell-key"
   // Usable as the default when the picked sign-in method is ready.
@@ -685,8 +706,21 @@ function HarnessCard({
     !usesProvider &&
     !usesApiKey &&
     !usesShellKey &&
+    !piProvider &&
     harness.state === "unauthenticated"
   const t = useTranslate()
+  /** Show the selected provider status even if the CLI has a separate login. */
+  const statusLabel = (): string => {
+    if (piProvider && !providerReady && status === "unauthenticated")
+      return t("Provider setup incomplete")
+    if (usesProvider)
+      return t(getProviderPreset(providerChoice?.provider ?? "")?.label ?? "Provider")
+    if (usesApiKey) return t("API key")
+    if (usesShellKey) return t("Use my shell's settings")
+    if (signedIn) return t("Detected")
+    if (harness.state === "unauthenticated") return t("Sign in needed")
+    return harness.message ?? t("Not detected")
+  }
   return (
     <div
       className={cn(
@@ -707,7 +741,7 @@ function HarnessCard({
         >
           <span className="flex items-center gap-2 font-medium text-sm">
             {harness.label}
-            {checking ? null : <StateIcon state={harness.state} />}
+            {checking ? null : <StateIcon state={status} />}
             {checking ? (
               <CheckingLabel />
             ) : (
@@ -717,19 +751,7 @@ function HarnessCard({
                   detected ? "text-emerald-600" : "text-muted-foreground",
                 )}
               >
-                {usesProvider
-                  ? t(getProviderPreset(providerChoice?.provider ?? "")?.label ?? "Provider")
-                  : usesApiKey
-                    ? t("API key")
-                    : usesShellKey
-                      ? t("Use my shell's settings")
-                      : signedIn
-                        ? t("Detected")
-                        : harness.state === "missing"
-                          ? t("Not detected")
-                          : harness.state === "unauthenticated"
-                            ? t("Sign in needed")
-                            : (harness.message ?? t("Not detected"))}
+                {statusLabel()}
               </span>
             )}
           </span>
@@ -739,8 +761,8 @@ function HarnessCard({
             </span>
           ) : null}
         </button>
-        {harness.state === "authenticated" && !localServerOff() && (
-          <ChatImport machine={t("This Mac")} agent={harness} />
+        {harness.state === "authenticated" && !localServerOff() && !isPiAgent(harness.id) && (
+          <ChatImport machine={t("This Mac")} agent={{ id: harness.id, label: harness.label }} />
         )}
         {!checking && harness.state === "missing" && agent?.installCommands && (
           <>
@@ -819,15 +841,7 @@ function HarnessCard({
                   : "text-muted-foreground hover:bg-muted",
               )}
             >
-              {opencode && method !== "other-provider"
-                ? t(OPENCODE_AUTH_LABELS[method])
-                : method === "subscription"
-                  ? t("Subscription")
-                  : method === "api-key"
-                    ? t("API key")
-                    : method === "shell-key"
-                      ? t("Shell settings")
-                      : t("Other provider")}
+              {t(authMethodLabel(harness.id, method))}
             </button>
           ))}
         </fieldset>

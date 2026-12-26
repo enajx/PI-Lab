@@ -282,7 +282,9 @@ export function ChatMode({ warn }: { warn?: boolean }) {
           <span id="settings-chat-mode-info" className="text-muted-foreground text-xs">
             {savingOff
               ? t("Turn on chat saving in Agents & worktrees to use structured chat.")
-              : t("Structured chat runs Codex, Claude Code or Antigravity without a terminal.")}
+              : t(
+                  "Structured chat runs Codex, Claude Code, Antigravity, Pi or Oh My Pi without a terminal.",
+                )}
           </span>
           {updateEditor.error && (
             <WindowNotice

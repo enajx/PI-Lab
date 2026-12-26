@@ -140,3 +140,116 @@ test("permissions stay with their model when changing the launch selection", asy
   fireEvent.change(screen.getByTestId("start-model"), { target: { value: "second" } })
   expect(mode.value).toBe("manual")
 })
+
+test.each([
+  "pi",
+  "omp",
+])("%s Chat offers thinking and only supported permission modes", async (agentId) => {
+  const launch = vi.fn(async () => {})
+  const client = createFakeTrpcClient({
+    "agents.startOptions": () => ({
+      gitAvailable: false,
+      workspaceMode: "main",
+      chatModes: agentId === "pi" ? ["default"] : ["default", "manual"],
+      model: "custom",
+      effort: null,
+      models: [],
+      modelPermissions: {},
+    }),
+  })
+  render(
+    <AppProviders client={client}>
+      <AgentStart
+        projectId="example"
+        agentId={agentId}
+        dialog
+        gitAvailable={false}
+        autonomous={false}
+        onStart={launch}
+      >
+        {(start, disabled) => (
+          <button type="button" disabled={disabled} onClick={start}>
+            Start
+          </button>
+        )}
+      </AgentStart>
+    </AppProviders>,
+  )
+  fireEvent.click(await screen.findByText("Chat"))
+  expect(screen.getByTestId<HTMLInputElement>("start-model").value).toBe("custom")
+  const permissions = screen.queryByTestId<HTMLSelectElement>("start-permission")
+  if (agentId === "pi") {
+    expect(permissions).toBeNull()
+    expect(screen.getByText(/may run commands without asking/)).toBeTruthy()
+  } else {
+    expect(Array.from(permissions?.options ?? [], (option) => option.text)).toEqual([
+      "CLI default",
+      "Manual",
+      "Bypass permissions",
+    ])
+    expect(permissions?.value).toBe("default")
+    fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "manual" } })
+  }
+  fireEvent.change(screen.getByTestId("start-effort"), { target: { value: "high" } })
+  fireEvent.click(screen.getByText("Start"))
+  await waitFor(() =>
+    expect(launch).toHaveBeenCalledWith(
+      "main",
+      expect.objectContaining({
+        effort: "high",
+        sessionMode: "chat",
+        permissionMode: agentId === "pi" ? "default" : "manual",
+      }),
+    ),
+  )
+})
+
+test.each([
+  { agentId: "pi", dialog: true },
+  { agentId: "omp", dialog: false },
+])("$agentId hides and omits saved effort for a provider without reasoning", async ({
+  agentId,
+  dialog,
+}) => {
+  const launch = vi.fn(async () => {})
+  const client = createFakeTrpcClient({
+    "agents.startOptions": () => ({
+      gitAvailable: false,
+      model: "custom",
+      models: [],
+      effort: "high",
+      effortSupported: false,
+      chatModes: ["default"],
+    }),
+  })
+  render(
+    <AppProviders client={client}>
+      <AgentStart
+        projectId="provider"
+        agentId={agentId}
+        dialog={dialog}
+        gitAvailable={false}
+        autonomous={false}
+        onStart={launch}
+      >
+        {(start, disabled) => (
+          <button type="button" disabled={disabled} onClick={start}>
+            Start
+          </button>
+        )}
+      </AgentStart>
+    </AppProviders>,
+  )
+  await waitFor(() =>
+    expect(screen.getByTestId<HTMLInputElement>("start-model").value).toBe("custom"),
+  )
+  expect(screen.queryByTestId("start-effort")).toBeNull()
+  if (dialog) {
+    fireEvent.click(screen.getByText("Chat"))
+    expect(screen.queryByTestId("start-effort")).toBeNull()
+  }
+  fireEvent.click(screen.getByText("Start"))
+  await waitFor(() =>
+    expect(launch).toHaveBeenCalledWith("main", expect.objectContaining({ effort: null })),
+  )
+})

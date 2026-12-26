@@ -11,7 +11,8 @@ const Terminal = lazy(async () => ({
 }))
 
 /** The agents PI Lab can sign in to and install (the setup wizard's agents). */
-export type SetupAgentId = "claude-code" | "codex" | "gemini" | "opencode"
+export const SETUP_AGENT_IDS = ["claude-code", "codex", "gemini", "opencode", "pi", "omp"] as const
+export type SetupAgentId = (typeof SETUP_AGENT_IDS)[number]
 
 /** Sign in runs the agent's own login command; Install runs its official install command. */
 export type AgentRunKind = "sign-in" | "install"
@@ -235,11 +236,13 @@ function AgentRunDialog({
           </Button>
         </header>
         <p className="px-3 pt-2 text-muted-foreground text-xs">
-          {run.kind === "sign-in"
-            ? t(
-                "This is the agent's own login. If it asks for a code from the browser, paste it here. The CLI keeps your login; PI Lab never reads or stores it.",
-              )
-            : t("This runs the official install command. When it ends, PI Lab checks again.")}
+          {run.kind === "sign-in" && run.agentId === "pi"
+            ? t("Run /login, then exit Pi to check your login.")
+            : run.kind === "sign-in"
+              ? t(
+                  "This is the agent's own login. If it asks for a code from the browser, paste it here. The CLI keeps your login; PI Lab never reads or stores it.",
+                )
+              : t("This runs the official install command. When it ends, PI Lab checks again.")}
         </p>
         <div className="min-h-0 flex-1 p-3">
           {run.sessionId ? (

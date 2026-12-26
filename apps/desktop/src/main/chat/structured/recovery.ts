@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { isPiAgent } from "@pi-lab/shared"
 import type Database from "better-sqlite3"
 import { openStructured } from "./open"
 import type { Controls, Emit, Event, Launch, Message, Prompt } from "./protocol"
@@ -98,15 +99,26 @@ export async function openRecoverable(
     if (conversation) persist.run(sessionId, agentId, conversation, auth, JSON.stringify(state))
     record(event)
   })
-  const session = await openStructured(
-    agentId,
-    { ...launch, controls: state.controls, resume },
-    write,
-  )
   const received = db
     .prepare("SELECT message_id FROM structured_receipts WHERE session_id=?")
     .pluck()
     .all(sessionId) as string[]
+  // Pi accepts a missing session id by starting an empty chat. Never send a
+  // saved follow-up or a recovery instruction without its original context.
+  const expectHistory = Boolean(
+    resume &&
+      isPiAgent(agentId) &&
+      (interrupted ||
+        received.length ||
+        db
+          .prepare("SELECT 1 FROM chats WHERE agent_id=? AND conversation_id=?")
+          .get(agentId, resume)),
+  )
+  const session = await openStructured(
+    agentId,
+    { ...launch, controls: state.controls, resume, expectHistory },
+    write,
+  )
   const continuation =
     interrupted && !queue.some((m) => m.id === state.continuationId)
       ? {

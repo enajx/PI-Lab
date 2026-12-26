@@ -427,7 +427,7 @@ export const workspacesRouter = router({
           delete env[HOOK_DIR_VARIABLE]
           const spawned = await spawnWithChatSearch(ctx, client, agent.id, workspace.projectId, {
             command,
-            args,
+            args: [...(auth.args ?? []), ...args],
             cwd: dir,
             // Removed here too, so an older daemon that ignores `unsetEnv` still gets no shell keys.
             env,

@@ -20,7 +20,7 @@ export interface ProviderFieldValues {
 
 /**
  * Provider, address, key and model for an agent that runs on a model
- * provider's API (OpenCode, and Claude Code and Codex with "Other provider"),
+ * provider's API (OpenCode and agents with "Other provider"),
  * in the setup wizard and in Settings. Only the presets the agent can use are
  * listed. Keys are sent to the PI Lab server once and never come back; a
  * Custom key belongs to the address it was saved for. A saved key can be

@@ -14,7 +14,7 @@ import { CHAT_SEARCH_KEY } from "./useChatResults"
 type ImportProps = {
   machine: string
   className?: string
-  agent?: { id: SetupAgentId; label: string }
+  agent?: { id: Exclude<SetupAgentId, "pi" | "omp">; label: string }
 }
 
 /** Setup only scans the selected agent. Settings also supports older servers with all-app scans. */

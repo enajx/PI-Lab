@@ -566,7 +566,7 @@ export function CentralPanel({
                 onOpen={controller.openSavedChat}
                 onSwitchMode={
                   session.launch?.type === "agent" &&
-                  !["codex", "claude-code", "gemini"].includes(session.launch.agentId)
+                  !["codex", "claude-code", "gemini", "pi", "omp"].includes(session.launch.agentId)
                     ? undefined
                     : () => controller.switchSessionMode(session.sessionId)
                 }

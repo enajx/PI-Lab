@@ -2,7 +2,13 @@ import { join } from "node:path"
 import { liveSetupProbe, type SetupProbe } from "./probe"
 
 /** Credential-free deterministic status output for built Electron E2E runs. */
-export const testSetupProbe: SetupProbe = async ({ command }) => {
+export const testSetupProbe: SetupProbe = async ({ command, args }) => {
+  if (args.includes("--list-models")) {
+    return { code: 0, stdout: "No models available. Use /login", stderr: "", timedOut: false }
+  }
+  if (args[0] === "models" && args.includes("--json")) {
+    return { code: 0, stdout: '{"models":[]}', stderr: "", timedOut: false }
+  }
   if (command.includes("claude")) {
     return {
       code: 0,

@@ -147,8 +147,8 @@ describe("FirstRunSetup", () => {
       "setup.zotero": () => new Promise((resolve) => (resolveZotero = resolve)),
     })
 
-    // Four agent cards (Claude Code, Codex, Gemini, OpenCode) + GitHub + Zotero.
-    expect((await screen.findAllByText("Checking…")).length).toBe(6)
+    // Six agent cards + GitHub + Zotero.
+    expect((await screen.findAllByText("Checking…")).length).toBe(8)
     expect(screen.queryByText("Not detected")).toBeNull()
     expect(screen.queryByText("Detected")).toBeNull()
     expect(screen.queryByText("Not found")).toBeNull()
@@ -768,4 +768,33 @@ test("setup offers automatic approvals on by default for the selected agent only
       launchDefaults: { "claude-code": { permissionMode: "manual" } },
     }),
   )
+})
+
+test.each([
+  ["pi", "Pi"],
+  ["omp", "Oh My Pi"],
+])("Setup offers %s login or shared provider controls", async (id, label) => {
+  let launchDefaults = {}
+  renderSetup({
+    "setup.harnesses": () => ({
+      harnesses: [{ id, label, executable: id, state: "unauthenticated" }],
+      apiConfigured: {},
+    }),
+    "settings.get": () => ({ agents: { setupCompleted: false, launchDefaults } }),
+    "settings.updateAgents": (input) => {
+      launchDefaults = (input as { launchDefaults: object }).launchDefaults
+      return input
+    },
+  })
+  await screen.findByTestId(`setup-sign-in-${id}`)
+  expect(screen.getByTestId(`setup-auth-${id}-subscription`).getAttribute("aria-pressed")).toBe(
+    "true",
+  )
+  expect(screen.queryByTestId(`setup-auth-${id}-api-key`)).toBeNull()
+  expect(screen.queryByTestId(`setup-auth-${id}-shell-key`)).toBeNull()
+  fireEvent.click(screen.getByTestId(`setup-auth-${id}-other-provider`))
+  const provider = await screen.findByLabelText<HTMLSelectElement>(`${label} provider`)
+  expect(Array.from(provider.options, (option) => option.value)).toContain("openrouter")
+  expect(screen.queryByTestId(`setup-sign-in-${id}`)).toBeNull()
+  expect(screen.queryByText("Sign in needed")).toBeNull()
 })

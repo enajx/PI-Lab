@@ -57,7 +57,7 @@ export async function runOneShot(
   const started = await ctx.runNonInteractiveProcess({
     metadata: { ...input.metadata, agentId: agent.id },
     command,
-    args,
+    args: [...(auth.args ?? []), ...args],
     cwd: input.cwd,
     env: applyAuthEnvironment({ ...(await ctx.getAgentLaunchEnvironment()), ...agent.env }, auth),
     timeoutMs: input.timeoutMs,

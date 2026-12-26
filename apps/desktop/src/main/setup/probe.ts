@@ -7,6 +7,8 @@ export interface SetupProbeInput {
   command: string
   args: string[]
   env: Record<string, string>
+  /** Some agents report available models, which can exceed the normal status budget. */
+  maxOutputBytes?: number
 }
 
 export interface SetupProbeOutput {
@@ -20,11 +22,9 @@ export type SetupProbe = (input: SetupProbeInput) => Promise<SetupProbeOutput>
 
 type ExecFile = typeof execFile
 
-function bounded(value: string): string {
+function bounded(value: string, limit: number): string {
   const bytes = Buffer.from(value)
-  return bytes.length <= MAX_OUTPUT_BYTES
-    ? value
-    : bytes.subarray(bytes.length - MAX_OUTPUT_BYTES).toString("utf8")
+  return bytes.length <= limit ? value : bytes.subarray(bytes.length - limit).toString("utf8")
 }
 
 /**
@@ -35,13 +35,14 @@ function bounded(value: string): string {
 export function createSetupProbe(exec: ExecFile, timeoutMs: number): SetupProbe {
   return (input) =>
     new Promise<SetupProbeOutput>((resolve) => {
+      const maxBuffer = input.maxOutputBytes ?? MAX_OUTPUT_BYTES
       exec(
         input.command,
         input.args,
         {
           env: input.env,
           timeout: timeoutMs,
-          maxBuffer: MAX_OUTPUT_BYTES,
+          maxBuffer,
           windowsHide: true,
         },
         (error, stdout, stderr) => {
@@ -51,8 +52,8 @@ export function createSetupProbe(exec: ExecFile, timeoutMs: number): SetupProbe 
           }
           resolve({
             code: typeof execError?.code === "number" ? execError.code : error ? null : 0,
-            stdout: bounded(String(stdout)),
-            stderr: bounded(String(stderr)),
+            stdout: bounded(String(stdout), maxBuffer),
+            stderr: bounded(String(stderr), maxBuffer),
             timedOut: Boolean(error && (execError.killed || execError.code === "ETIMEDOUT")),
           })
         },

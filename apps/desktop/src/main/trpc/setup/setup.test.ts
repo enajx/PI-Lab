@@ -91,6 +91,8 @@ describe("setup router", () => {
       codex: false,
       gemini: false,
       opencode: false,
+      pi: false,
+      omp: false,
     })
     expect(JSON.stringify(environment)).not.toContain("must-not-cross")
   })
@@ -248,6 +250,8 @@ touch '${signedIn}'
       codex: ["login"],
       gemini: ["login"],
       opencode: ["auth", "login", "--standalone"],
+      pi: [],
+      omp: ["login"],
     })
   })
 
@@ -310,4 +314,49 @@ touch '${signedIn}'
       await h.dispose()
     }
   })
+})
+
+test.each([
+  "pi",
+  "omp",
+] as const)("%s uses the selected PI Lab provider only when requested", async (id) => {
+  const { apiKeyLaunchEnvironment } = await import("../../setup/apiKeyEnvironment")
+  const { db, caller, context } = harness
+  const agent = { id, label: id }
+  await caller.providers.saveKey({
+    providerId: "custom",
+    providerUrl: "https://gateway.example/v1",
+    apiKey: "test-key",
+  })
+  await caller.settings.updateAgents({
+    launchDefaults: {
+      [id]: {
+        authMethod: "other-provider",
+        provider: "custom",
+        providerUrl: "https://gateway.example/v1/",
+        model: "coder-1",
+      },
+    },
+  })
+  expect((await caller.setup.apiKeys())[id]).toBe(true)
+  const launch = (method: "other-provider" | "subscription") =>
+    apiKeyLaunchEnvironment(db, context.credentialCipher, agent, method, context, "coder-2")
+  expect((await launch("subscription")).set).toEqual({})
+  await expect(
+    apiKeyLaunchEnvironment(db, context.credentialCipher, agent, "other-provider", context, ""),
+  ).rejects.toThrow("no model is set")
+  const auth = await launch("other-provider")
+  expect(auth.args).toEqual(["--extension", expect.stringContaining(`${id}-provider.mjs`)])
+  const { readFile } = await import("node:fs/promises")
+  const source = await readFile(auth.args?.[1] ?? "", "utf8")
+  expect(source).not.toContain("test-key")
+  expect(auth.set).toEqual({
+    PI_LAB_PROVIDER_URL: "https://gateway.example/v1",
+    PI_LAB_PROVIDER_MODEL: "coder-2",
+    PI_LAB_PROVIDER_API_KEY: "test-key",
+  })
+  await caller.settings.updateAgents({
+    launchDefaults: { [id]: { providerUrl: "https://other.example/v1" } },
+  })
+  expect((await launch("other-provider")).set.PI_LAB_PROVIDER_API_KEY).toBe("pi-lab-no-key")
 })
