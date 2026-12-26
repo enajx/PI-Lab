@@ -1,0 +1,53 @@
+import { X } from "lucide-react"
+import { type ReactNode, useId, useLayoutEffect, useRef } from "react"
+import { useTranslate } from "../i18n/language"
+
+/** Show instructions or a thread preview without stretching the wizard's agent grid. */
+export function SetupActionDialog({
+  title,
+  pending,
+  onClose,
+  children,
+}: {
+  title: string
+  pending: boolean
+  onClose: () => void
+  children: ReactNode
+}) {
+  const t = useTranslate()
+  const id = useId()
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const node = dialog.current
+    if (node?.showModal) node.showModal()
+    else node?.setAttribute("open", "")
+    return () => node?.close?.()
+  }, [])
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={id}
+      className="app-no-drag m-auto w-[min(28rem,90vw)] rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl backdrop:bg-background/50"
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!pending) onClose()
+      }}
+    >
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 id={id} className="font-semibold text-sm">
+          {title}
+        </h2>
+        <button
+          type="button"
+          className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          disabled={pending}
+          aria-label={t("Close")}
+          onClick={onClose}
+        >
+          <X aria-hidden className="size-4" />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  )
+}

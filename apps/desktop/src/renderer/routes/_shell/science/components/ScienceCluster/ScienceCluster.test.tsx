@@ -94,6 +94,23 @@ describe("ScienceCluster", () => {
     expect(caffeine.parentElement?.lastElementChild).toBe(caffeine)
   })
 
+  test("a failed machine addition keeps the alias for retry and shows a dismissible notice", async () => {
+    renderCluster({
+      "science.cluster.list": () => ({ machines: [], hiddenCount: 0 }),
+      "science.cluster.addMachine": () => {
+        throw new Error("Duplicate machine")
+      },
+    })
+    fireEvent.click(await screen.findByTestId("add-machine"))
+    const alias = screen.getByTestId("add-host-input")
+    fireEvent.change(alias, { target: { value: "example" } })
+    fireEvent.click(screen.getByTestId("add-machine-submit"))
+    expect((await screen.findByRole("alert")).textContent).toContain("Duplicate machine")
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(alias).toHaveProperty("value", "example")
+  })
+
   test("shows the import action in the header", async () => {
     renderCluster({
       "science.cluster.list": () => ({ machines: [], hiddenCount: 0 }),
@@ -154,6 +171,21 @@ describe("ScienceCluster", () => {
     })
     expect(screen.getByTestId("toggle-hidden")).toBeTruthy()
     expect(screen.getByTestId("annotate-machine")).toBeTruthy()
+  })
+
+  test("reports a failed Check without removing the machine", async () => {
+    renderCluster({
+      "science.cluster.list": () => ({
+        machines: [machine({ id: "1", host: "example" })],
+        hiddenCount: 0,
+      }),
+      "science.cluster.refreshStatus": () => {
+        throw new Error("Check failed")
+      },
+    })
+    fireEvent.click(await screen.findByTestId("refresh-machine"))
+    expect((await screen.findByRole("alert")).textContent).toContain("Check failed")
+    expect(screen.getByTestId("machine-name").textContent).toBe("example")
   })
 
   test("a Check probe renders the returned GPU rows, busy summary, and CPU usage", async () => {

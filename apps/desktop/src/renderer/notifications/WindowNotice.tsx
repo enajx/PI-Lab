@@ -9,11 +9,14 @@ import {
   useState,
 } from "react"
 import { createPortal } from "react-dom"
+import { type DesktopError, RELEASES_PAGE } from "../../shared/desktopError"
 import { useTranslate } from "../i18n/language"
 
 const WINDOW_NOTICE_MS = 10_000
 type DismissReason = "manual" | "timeout"
 type NoticeRole = "alert" | "status"
+/** Hidden tabs stay mounted. Show and time their notices only while the tab is visible. */
+export const WindowNoticesVisible = createContext(true)
 const NoticeArea = createContext<Record<NoticeRole, HTMLDivElement | null> | null>(null)
 const stack =
   "app-no-drag pointer-events-none fixed right-0 z-[300] flex max-h-[44vh] w-[min(100vw,22rem)] flex-col items-end gap-2 overflow-y-auto p-4"
@@ -40,10 +43,11 @@ export function WindowNoticeArea({ children }: { children: ReactNode }) {
   const [alert, setAlert] = useState<HTMLDivElement | null>(null)
   const [status, setStatus] = useState<HTMLDivElement | null>(null)
   const dialog = useOpenDialog()
-  const errors = <div ref={setAlert} className={`${stack} top-8`} />
+  const errors = <div ref={setAlert} data-window-alerts className={`${stack} top-8`} />
   return (
     <NoticeArea.Provider value={{ alert, status }}>
       {children}
+      <DesktopErrorNotices />
       {dialog ? createPortal(errors, dialog) : errors}
       <div ref={setStatus} className={`${stack} bottom-5`} />
     </NoticeArea.Provider>
@@ -70,6 +74,7 @@ export function WindowNotice({
 }) {
   const t = useTranslate()
   const area = useContext(NoticeArea)
+  const tabVisible = useContext(WindowNoticesVisible)
   const [visible, setVisible] = useState(true)
   const callback = useRef(onDismiss)
   callback.current = onDismiss
@@ -81,14 +86,17 @@ export function WindowNotice({
     callback.current?.(reason)
   }
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new message clears the previous dismissal
+  useEffect(() => setVisible(true), [message, persistent])
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: message changes restart the timer, dismiss reads the latest callback via a ref
   useEffect(() => {
-    setVisible(true)
-    if (!persistent) timer.current = window.setTimeout(() => dismiss("timeout"), WINDOW_NOTICE_MS)
+    if (!tabVisible || !visible || persistent) return
+    timer.current = window.setTimeout(() => dismiss("timeout"), WINDOW_NOTICE_MS)
     return () => window.clearTimeout(timer.current)
-  }, [message, persistent])
+  }, [message, persistent, tabVisible, visible])
 
-  if (!visible) return null
+  if (!tabVisible || !visible) return null
   const notice = (
     // biome-ignore lint/a11y/noStaticElementInteractions: portal events must not close the source menu or activate its parent card
     // biome-ignore lint/a11y/useKeyWithClickEvents: only prevent bubbling from the actual buttons
@@ -126,4 +134,45 @@ export function WindowNotice({
   if (!area) return notice
   const container = area[role]
   return container ? createPortal(notice, container) : null
+}
+
+/** Confirm delivery only after the notice has mounted in a visible window. */
+function DesktopErrorNotice({ notice, dismiss }: { notice: DesktopError; dismiss: () => void }) {
+  useEffect(() => {
+    window.piLab?.desktopErrors?.shown(notice.id)
+  }, [notice.id])
+  return (
+    <WindowNotice
+      role="alert"
+      testId="desktop-error-notice"
+      message={notice.message}
+      onDismiss={dismiss}
+      action={
+        notice.releaseLinkLabel && (
+          <a className="underline" href={RELEASES_PAGE} target="_blank" rel="noreferrer">
+            {notice.releaseLinkLabel}
+          </a>
+        )
+      }
+    />
+  )
+}
+
+/** Native menu and tray actions can fail independently of the current route. */
+function DesktopErrorNotices() {
+  const [errors, setErrors] = useState<DesktopError[]>([])
+  useEffect(
+    () =>
+      window.piLab?.desktopErrors?.subscribe((error) => {
+        setErrors((previous) => [error, ...previous])
+      }),
+    [],
+  )
+  return errors.map((notice) => (
+    <DesktopErrorNotice
+      key={notice.id}
+      notice={notice}
+      dismiss={() => setErrors((previous) => previous.filter((error) => error.id !== notice.id))}
+    />
+  ))
 }

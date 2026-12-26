@@ -163,6 +163,37 @@ describe("ScienceLibrary", () => {
     "science.library.readText": (input) => `# Heading of ${(input as { path: string }).path}`,
   }
 
+  test("a failed disconnect reports the error and leaves the library connected", async () => {
+    renderLibrary({
+      ...viewerHandlers,
+      "science.library.disconnect": () => {
+        throw new Error("Disconnect failed")
+      },
+    })
+    fireEvent.click(await screen.findByTestId("library-disconnect"))
+    expect((await screen.findByRole("alert")).textContent).toContain("Disconnect failed")
+    expect(screen.getByTestId("library-disconnect")).toBeTruthy()
+  })
+
+  test("only the active viewer tab keeps its file load error visible", async () => {
+    renderLibrary({
+      ...viewerHandlers,
+      "science.library.readText": (input) => {
+        if ((input as { path: string }).path.endsWith("notes.md")) throw new Error("File missing")
+        return "# Other document"
+      },
+    })
+    fireEvent.click(await screen.findByTestId("library-all-items"))
+    const items = await screen.findAllByTestId("library-item")
+    fireEvent.click(items[0] as Element)
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toContain("File missing")
+    expect(alert.querySelector("button")).toBeNull()
+    fireEvent.click(items[1] as Element)
+    expect(await screen.findByText("Other document")).toBeTruthy()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
   test("stays centered until a file opens; then shows the viewer tab on the right", async () => {
     renderLibrary(viewerHandlers)
     fireEvent.click(await screen.findByTestId("library-all-items"))

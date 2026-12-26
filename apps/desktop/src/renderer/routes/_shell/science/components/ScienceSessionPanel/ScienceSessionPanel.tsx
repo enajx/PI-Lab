@@ -1,6 +1,6 @@
 import type { AgentSessionOrigin } from "@pi-lab/local-db"
 import { DEFAULT_EDITOR_SETTINGS, type EditorSettings } from "@pi-lab/local-db/editor-settings"
-import { cn } from "@pi-lab/ui"
+import { Button, cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Bot,
@@ -18,6 +18,7 @@ import { EditorSettingsMenu } from "../../../../../Editor/components/EditorSetti
 import type { OpenBuffer } from "../../../../../Editor/hooks/useEditorBuffers"
 import type { RetainedBuffers } from "../../../../../Editor/hooks/useEditorBuffers/useEditorBuffers"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   readRestoreProjectTabs,
   SCIENCE_PANEL_MAX_WIDTH,
@@ -29,10 +30,12 @@ import { overlayIsOpen } from "../../../../../shortcuts/keyGuards"
 import { useTRPC, useTRPCClient } from "../../../../../trpc/react"
 import { registerProjectEditor } from "../../../projects/-workspaceEditorOperations"
 import {
+  readProjectPinnedPanels,
   readProjectWorkspaceState,
   type SessionPanelView,
   sessionPanelWorkspaceKey,
   workspaceRecovery,
+  writeProjectPinnedPanels,
   writeProjectWorkspaceState,
 } from "../../../projects/-workspaceState"
 import { CentralPanel, useCentralPanel } from "../../../projects/components/CentralPanel"
@@ -471,6 +474,14 @@ export function ScienceSessionPanel({
       className={collapsed ? "hidden" : "relative flex min-h-0 shrink-0 flex-col"}
       style={collapsed ? undefined : { width: width.drawn }}
     >
+      {updateEditorSettings.error && (
+        <WindowNotice
+          key={updateEditorSettings.submittedAt}
+          role="alert"
+          testId="science-settings-error"
+          message={updateEditorSettings.error.message}
+        />
+      )}
       {collapsed ? null : (
         <EdgeResizeHandle
           side="left"
@@ -487,6 +498,7 @@ export function ScienceSessionPanel({
         <ProjectDocumentsCard
           key={project.id}
           projectId={project.id}
+          hidden={collapsed}
           showSummary={view === "tasks"}
           // Collapsed, only the Sessions content stays mounted: the other tabs unmount,
           // so the diary saves its unsaved edits on leaving, as it does on a tab switch.
@@ -583,28 +595,24 @@ function ProjectSessions({
   OpenSessionProps & { view: SessionPanelView; project: { id: string; name: string } }) {
   const trpc = useTRPC()
   const ensureMain = useMutation(trpc.workspaces.ensureMain.mutationOptions())
-  const ensureMainRef = useRef(ensureMain.mutateAsync)
-  ensureMainRef.current = ensureMain.mutateAsync
-  const [workspaceId, setWorkspaceId] = useState<string | null>(null)
-  // Same pattern as the Project view: every effect run fires (ensureMain is idempotent)
-  // and only the still-active run applies its result; errors show from `ensureMain.error`.
-  useEffect(() => {
-    let active = true
-    ensureMainRef.current({ projectId: project.id }).then(
-      (workspace) => {
-        if (active) setWorkspaceId(workspace.id)
-      },
-      () => undefined,
-    )
-    return () => {
-      active = false
-    }
-  }, [project.id])
+  const t = useTranslate()
+  const { mutate: loadWorkspace } = ensureMain
+  useEffect(() => loadWorkspace({ projectId: project.id }), [loadWorkspace, project.id])
+  const workspaceId = ensureMain.data?.id
+  if (hidden && ensureMain.error) return null
   if (ensureMain.error) {
     return (
-      <p role="alert" className="cursor-text select-text p-3 text-destructive text-xs">
-        {ensureMain.error.message}
-      </p>
+      <WindowNotice
+        role="alert"
+        testId="science-sessions-error"
+        persistent
+        action={
+          <Button size="sm" onClick={() => loadWorkspace({ projectId: project.id })}>
+            {t("Retry")}
+          </Button>
+        }
+        message={ensureMain.error.message}
+      />
     )
   }
   if (!workspaceId) return null
@@ -672,17 +680,27 @@ function SessionsBody({
     }),
     [stateKey],
   )
-  const controller = useCentralPanel({
-    client,
-    workspaceId,
-    projectId: project.id,
-    origin: originFor(view),
-    settings,
-    initialState: restoredState,
-    onStateChange,
-    onBuffersChange,
-    retainedBuffers,
-  })
+  const controller = {
+    ...useCentralPanel({
+      client,
+      workspaceId,
+      projectId: project.id,
+      origin: originFor(view),
+      settings,
+      initialState: restoredState,
+      onStateChange,
+      onBuffersChange,
+      retainedBuffers,
+    }),
+    onFileRenamed: (from: string, to: string) => {
+      const pins = readProjectPinnedPanels(project.id)
+      if (pins.includes(from))
+        writeProjectPinnedPanels(
+          project.id,
+          Array.from(new Set(pins.map((path) => (path === from ? to : path)))),
+        )
+    },
+  }
   // Lets the quit dialog save this panel's unsaved files through the mounted editor.
   const editorRef = useRef(controller)
   editorRef.current = controller
@@ -751,6 +769,14 @@ function SessionsBody({
       hidden={hidden}
       className={hidden ? "hidden" : "relative flex min-h-0 min-w-0 flex-1 flex-col"}
     >
+      {updateEditor.error && (
+        <WindowNotice
+          key={updateEditor.submittedAt}
+          role="alert"
+          testId="science-session-editor-error"
+          message={updateEditor.error.message}
+        />
+      )}
       <CentralPanel
         launcherTitle={t("Start agents")}
         controller={controller}

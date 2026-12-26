@@ -106,6 +106,29 @@ describe("LaTeX engine footer item (mocked server)", () => {
     await waitFor(() => expect(install).toHaveBeenCalledTimes(1))
   })
 
+  it("reports a failed TinyTeX install after the picker closes, only for the current attempt", async () => {
+    let detail = "Earlier failure"
+    renderItem({
+      "latex.status": () => ({
+        provider: "auto",
+        bundled: tectonic,
+        system: noSystem,
+        engine: { kind: "bundled", name: "Tectonic" },
+        installation: { ...idle, state: "failed", error: detail },
+      }),
+      "latex.install": () => {
+        detail = "Download failed"
+        return { started: true }
+      },
+    })
+    await screen.findByText("Tectonic")
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.click(screen.getByTestId("latex-engine"))
+    fireEvent.click(screen.getByTestId("latex-engine-install"))
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect((await screen.findByRole("alert")).textContent).toContain("Download failed")
+  })
+
   it("lets the user install TinyTeX when a system LaTeX is already installed", async () => {
     const install = vi.fn(() => ({ started: true }))
     renderItem({

@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query"
 import { Paperclip } from "lucide-react"
 import { useState } from "react"
 import { useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 
 interface AttachFileFlowProps {
@@ -16,8 +17,7 @@ type FlowState = { kind: "idle" } | { kind: "done" } | { kind: "error"; message:
  * Per-item "Attach file…" action for the Zotero library list (only rendered when the
  * connection can write — see `ScienceLibrary`). Picks a file via the native dialog
  * (`system.pickFile`) and hands it to `science.library.attachFile`, which writes via
- * the local bridge or the Web API depending on mode. Renders inline success/error so
- * the result is visible next to the item.
+ * the local bridge or the Web API depending on mode.
  */
 export function AttachFileFlow({ itemKey }: AttachFileFlowProps) {
   const t = useTranslate()
@@ -53,12 +53,7 @@ export function AttachFileFlow({ itemKey }: AttachFileFlowProps) {
           {t("Attached ✓")}
         </span>
       ) : state.kind === "error" ? (
-        <span
-          data-testid="library-item-attach-error"
-          className="cursor-text select-text text-destructive text-xs"
-        >
-          {state.message}
-        </span>
+        <WindowNotice role="alert" message={state.message} testId="library-item-attach-error" />
       ) : null}
       <Button
         type="button"

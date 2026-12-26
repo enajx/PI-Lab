@@ -713,9 +713,20 @@ test("When Build fails to start, the task's status is put back and the error sho
   // Without Git the new worktree cannot be made, so the agent does not start.
   await rm(join(repoDir, ".git"), { recursive: true, force: true })
   await window.getByRole("button", { name: "Start" }).click()
-  await expect(view.getByText("Worktree agents require Git", { exact: false })).toBeVisible({
-    timeout: 30_000,
+  const failure = window.getByRole("alert").filter({ hasText: "Worktree agents require Git" })
+  await expect(failure).toBeVisible({ timeout: 10_000 })
+  await expect(window.getByText("Worktree agents require Git", { exact: false })).toHaveCount(1)
+  await expect(
+    window.getByTestId("science-tasks").getByText("Worktree agents require Git", { exact: false }),
+  ).toHaveCount(0)
+  const upperRight = await failure.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    return innerWidth - box.right <= 32 && box.top < innerHeight / 2
   })
+  expect(upperRight).toBe(true)
+  await failure.getByRole("button", { name: "Dismiss" }).click()
+  await expect(failure).toBeHidden()
+  await expect(view).toBeVisible()
   await expect
     .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
     .toMatch(/- \[ \] Parse human Markdown #id\/\w+ #status\/planned\n/)

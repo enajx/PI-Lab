@@ -10,6 +10,21 @@
   font-size: 13px;
 }
 
+/* With no recent projects the entire panel is only 72px high. */
+.tray-popover ~ [data-window-alerts] {
+  top: 0;
+  max-height: 100vh;
+  padding: 4px;
+}
+
+.tray-popover ~ [data-window-alerts] [role="alert"] {
+  padding: 6px;
+}
+
+.tray-popover ~ [data-window-alerts] [role="alert"] p {
+  max-height: calc(100vh - 24px);
+}
+
 .tray-header {
   display: flex;
   align-items: center;

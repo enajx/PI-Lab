@@ -1,11 +1,16 @@
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { type FormEvent, useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import type { FileTreeEditorTabs } from "../../../../Editor/components/FileTree"
 import { useTranslate } from "../../../../i18n/language"
+import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../trpc/react"
+import { moveWorkspaceFile, workspaceFileViews } from "../-workspaceEditorOperations"
+import { isDirtyBuffer } from "../-workspaceRecovery"
+import { InlineName } from "./InlineName"
 
-interface FileNameDialogProps {
+interface FileNameFormProps {
+  projectId: string
   workspaceId: string
   source: string | null
   editorTabs?: FileTreeEditorTabs
@@ -14,13 +19,14 @@ interface FileNameDialogProps {
 }
 
 /** Name a new workspace file, or rename an existing file in its folder. */
-export function FileNameDialog({
+export function FileNameForm({
   workspaceId,
+  projectId,
   source,
   editorTabs,
   onComplete,
   onCancel,
-}: FileNameDialogProps) {
+}: FileNameFormProps) {
   const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
@@ -30,7 +36,12 @@ export function FileNameDialog({
   const [name, setName] = useState(source?.split("/").at(-1) ?? "")
   const folder = source?.slice(0, source.lastIndexOf("/") + 1) ?? ""
   const destination = folder + name.trim()
-  const tabs = editorTabs?.tabs ?? []
+  const tabs = [
+    ...(editorTabs?.tabs ?? []),
+    ...workspaceFileViews(projectId, workspaceId).flatMap(({ state }) =>
+      state.buffers.map((buffer) => ({ relPath: buffer.relPath, dirty: isDirtyBuffer(buffer) })),
+    ),
+  ]
   const hasDraft = (path: string) =>
     Boolean(queryClient.getQueryData(["right-sidebar-doc-draft", workspaceId, path]))
   const dirty =
@@ -47,6 +58,7 @@ export function FileNameDialog({
         ? t("Enter a file name without a folder.")
         : null
   useEffect(() => {
+    if (source !== null) return
     const node = dialog.current
     if (node?.showModal) node.showModal()
     else node?.setAttribute("open", "")
@@ -57,13 +69,29 @@ export function FileNameDialog({
       field.setSelectionRange(0, dot > 0 ? dot : field.value.length)
     }
     return () => node?.close?.()
-  }, [])
+  }, [source])
   const finish = ({ relPath }: { relPath: string }) => {
     void queryClient.invalidateQueries({ queryKey: trpc.files.tree.queryKey() })
     void queryClient.invalidateQueries({ queryKey: trpc.files.search.queryKey() })
     void queryClient.invalidateQueries({
       queryKey: trpc.files.read.queryKey({ workspaceId, relPath }),
     })
+    if (source !== null) {
+      moveWorkspaceFile(projectId, workspaceId, source, relPath)
+      const draftKey = ["right-sidebar-doc-draft", workspaceId, source]
+      const draft = queryClient.getQueryData(draftKey)
+      if (draft) {
+        queryClient.setQueryData(["right-sidebar-doc-draft", workspaceId, relPath], draft)
+        queryClient.setQueryData(draftKey, null)
+      }
+      void queryClient.invalidateQueries({ queryKey: trpc.projects.get.queryKey() })
+      void queryClient.invalidateQueries({ queryKey: trpc.projects.list.queryKey() })
+      void queryClient.invalidateQueries({
+        queryKey: trpc.projects.getMainDocument.queryKey({ workspaceId }),
+      })
+      void queryClient.invalidateQueries({ queryKey: trpc.science.tasks.list.queryKey() })
+      void queryClient.invalidateQueries({ queryKey: trpc.sessions.taskSessions.queryKey() })
+    }
     onComplete(relPath)
   }
   const create = useMutation(trpc.files.createFile.mutationOptions({ onSuccess: finish }))
@@ -71,11 +99,29 @@ export function FileNameDialog({
   const pending = create.isPending || rename.isPending
   const disabled = pending || !!error || !name.trim() || destination === source
   const message = error ?? create.error?.message ?? rename.error?.message
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (disabled) return
-    if (source === null) create.mutate({ workspaceId, relPath: destination })
-    else rename.mutate({ workspaceId, relPath: source, newRelPath: destination })
+  const notice = message && <WindowNotice role="alert" testId="file-name-error" message={message} />
+  if (source !== null) {
+    return (
+      <>
+        <InlineName
+          label={t("File name")}
+          name={name}
+          file
+          pending={pending}
+          onCancel={onCancel}
+          onChange={(next) => {
+            setName(next)
+            rename.reset()
+          }}
+          onSave={() => {
+            if (destination === source) onCancel()
+            else if (!disabled)
+              rename.mutate({ workspaceId, relPath: source, newRelPath: destination })
+          }}
+        />
+        {notice}
+      </>
+    )
   }
   return (
     <dialog
@@ -87,9 +133,15 @@ export function FileNameDialog({
         if (!pending) onCancel()
       }}
     >
-      <form onSubmit={submit} className="flex flex-col gap-3">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!disabled) create.mutate({ workspaceId, relPath: destination })
+        }}
+        className="flex flex-col gap-3"
+      >
         <h2 id={titleId} className="font-semibold text-sm">
-          {source ? t("Rename file") : t("New file")}
+          {t("New file")}
         </h2>
         <label className="flex flex-col gap-1 text-xs">
           {t("File name")}
@@ -97,26 +149,21 @@ export function FileNameDialog({
             ref={input}
             value={name}
             disabled={pending}
-            placeholder={source ?? "notes.md"}
+            placeholder="notes.md"
             className="rounded-md border border-border bg-background px-2 py-2 text-sm"
             onChange={(event) => {
               setName(event.target.value)
               create.reset()
-              rename.reset()
             }}
           />
         </label>
-        {message && (
-          <p role="alert" className="text-destructive text-xs">
-            {message}
-          </p>
-        )}
+        {notice}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
             {t("Cancel")}
           </Button>
           <Button type="submit" disabled={disabled}>
-            {source ? t("Rename") : t("Create and open")}
+            {t("Create and open")}
           </Button>
         </div>
       </form>

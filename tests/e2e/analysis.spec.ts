@@ -780,10 +780,22 @@ test("Report shows an error without the report skill, then starts the project's 
   // No experiment-report skill in the user skills folders yet: a clear error, no session.
   await window.getByTestId("analysis-actions").click()
   await report.click()
-  await expect(window.getByTestId("analysis-shortcut-error")).toContainText(
-    'The report skill "experiment-report" was not found',
-    { timeout: 30_000 },
-  )
+  const message = 'The report skill "experiment-report" was not found'
+  const notice = window.getByRole("alert").filter({ hasText: message })
+  await expect(notice).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("science-analysis")).not.toContainText(message)
+  expect(
+    await notice.evaluate((element) => {
+      const bounds = element.getBoundingClientRect()
+      return innerWidth - bounds.right <= 32 && bounds.top <= 72
+    }),
+  ).toBe(true)
+  await notice.getByRole("button", { name: "Dismiss" }).click()
+  await expect(notice).toHaveCount(0)
+  await window.getByTestId("analysis-actions").click()
+  await report.click()
+  await expect(notice).toBeVisible()
+  await notice.getByRole("button", { name: "Dismiss" }).click()
 
   const skillDir = join(dataDir, "home", ".agents", "skills", "experiment-report")
   await mkdir(skillDir, { recursive: true })

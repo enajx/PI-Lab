@@ -618,7 +618,8 @@ export function useCentralPanel({
           const original = originalById.get(pane.id)
           if (!original || original.sessionId !== pane.sessionId) return [pane]
           const restored = restoredById.get(pane.id)
-          return restored ? [restored] : []
+          // Keep edits made while the server was resolving the saved session.
+          return restored ? [{ ...restored, sessionName: pane.sessionName }] : []
         })
         sessionsRef.current = next
         setSessions(next)

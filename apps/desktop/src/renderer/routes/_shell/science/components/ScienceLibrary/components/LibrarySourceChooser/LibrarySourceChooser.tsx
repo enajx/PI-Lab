@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { Cloud, FolderOpen, HardDrive } from "lucide-react"
 import { useState } from "react"
 import { useTranslate } from "../../../../../../../i18n/language"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 import { ZoteroConnectForm, type ZoteroConnectValues } from "../ZoteroConnectForm"
 
@@ -46,9 +47,12 @@ export function LibrarySourceChooser({ onConnect, isPending, error }: LibrarySou
   // Which mode's full form is expanded below the cards (null = just the cards).
   const [expanded, setExpanded] = useState<"local" | "web" | null>(null)
 
-  const chooseFolder = async () => {
-    const folderPath = await pickFolder.mutateAsync()
-    if (folderPath) onConnect({ kind: "folder", folderPath })
+  const chooseFolder = () => {
+    pickFolder.mutate(undefined, {
+      onSuccess: (folderPath) => {
+        if (folderPath) onConnect({ kind: "folder", folderPath })
+      },
+    })
   }
 
   return (
@@ -176,7 +180,7 @@ export function LibrarySourceChooser({ onConnect, isPending, error }: LibrarySou
                 "Browse a local folder of PDFs as a read-only research library.",
               )}
               disabled={isPending || pickFolder.isPending}
-              onClick={() => void chooseFolder()}
+              onClick={chooseFolder}
             >
               {t("Choose folder…")}
             </Button>
@@ -185,16 +189,23 @@ export function LibrarySourceChooser({ onConnect, isPending, error }: LibrarySou
       </div>
 
       {expanded === "web" ? (
-        <ZoteroConnectForm mode="web" onSubmit={onConnect} isPending={isPending} error={error} />
+        <ZoteroConnectForm mode="web" onSubmit={onConnect} isPending={isPending} />
       ) : expanded === "local" ? (
-        <ZoteroConnectForm mode="local" onSubmit={onConnect} isPending={isPending} error={error} />
-      ) : error ? (
-        <p
-          data-testid="library-source-error"
-          className="cursor-text select-text text-center text-destructive text-xs"
-        >
-          {error}
-        </p>
+        <ZoteroConnectForm mode="local" onSubmit={onConnect} isPending={isPending} />
+      ) : null}
+      {error ? (
+        <WindowNotice
+          role="alert"
+          testId={expanded ? "zotero-connect-error" : "library-source-error"}
+          message={error}
+        />
+      ) : null}
+      {pickFolder.error ? (
+        <WindowNotice
+          role="alert"
+          testId="library-picker-error"
+          message={pickFolder.error.message}
+        />
       ) : null}
     </div>
   )

@@ -14,6 +14,7 @@ import {
 import { StartAgentMenu } from "../../../../../../../components/StartAgentMenu"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
 import { useMachinePageUrl } from "../../../../../../../machines/useMachinePageUrl"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC, useTRPCClient } from "../../../../../../../trpc/react"
 import { Markdown } from "../../../../../projects/components/RightSidebar/components/Markdown"
 import { ArrayGrid } from "../ArrayGrid"
@@ -212,17 +213,14 @@ export function AnalysisPreview({
           <p className="text-muted-foreground text-sm">{t("Loading preview…")}</p>
         ) : loadFailed ? (
           <div className="flex flex-col gap-3">
-            <div
-              data-testid="analysis-preview-load-failed"
-              className="flex select-text cursor-text flex-col gap-1 text-sm"
-            >
-              <p className="text-destructive">
-                {`${t("Loading the whole file failed:")} ${preview.error?.message ?? ""}`}
-              </p>
-              <p className="text-muted-foreground text-xs">
-                {t("Showing what can be read without loading it.")}
-              </p>
-            </div>
+            <WindowNotice
+              role="alert"
+              testId="analysis-preview-load-failed"
+              message={`${t("Loading the whole file failed:")} ${preview.error?.message ?? ""}`}
+            />
+            <p className="text-muted-foreground text-xs">
+              {t("Showing what can be read without loading it.")}
+            </p>
             {fallback.data ? (
               <PreviewBody
                 preview={fallback.data}
@@ -235,18 +233,21 @@ export function AnalysisPreview({
                 onDataset={(next) => setChoice({ relPath, load: false, dataset: next })}
               />
             ) : fallback.isError ? (
-              <p className="select-text cursor-text text-destructive text-sm">
-                {fallback.error.message}
-              </p>
+              <WindowNotice
+                role="alert"
+                message={fallback.error.message}
+                testId="analysis-preview-fallback-error"
+                persistent
+              />
             ) : null}
           </div>
         ) : preview.isError ? (
-          <p
-            data-testid="analysis-preview-error"
-            className="select-text cursor-text text-destructive text-sm"
-          >
-            {preview.error?.message ?? t("Failed to load preview.")}
-          </p>
+          <WindowNotice
+            role="alert"
+            message={preview.error?.message ?? t("Failed to load preview.")}
+            testId="analysis-preview-error"
+            persistent
+          />
         ) : preview.data ? (
           <PreviewBody
             preview={preview.data}
@@ -307,11 +308,7 @@ function MediaPreview({
     }
   }, [client, projectId, relPath])
   if (error !== null) {
-    return (
-      <p data-testid="analysis-preview-error" className="p-4 text-destructive text-sm">
-        {error}
-      </p>
-    )
+    return <WindowNotice role="alert" message={error} testId="analysis-preview-error" persistent />
   }
   if (url === null)
     return <p className="p-4 text-muted-foreground text-sm">{t("Loading preview…")}</p>
@@ -464,8 +461,10 @@ export function InteractivePreview({
   }
   if (status === "error") {
     const message = (
-      <InteractiveMessage testId="analysis-interactive-error">
-        <span className="text-destructive">{error}</span>
+      <InteractiveMessage testId="analysis-interactive-retry">
+        {error ? (
+          <WindowNotice role="alert" testId="analysis-interactive-error" message={error} />
+        ) : null}
         <button
           type="button"
           className="rounded-md border border-border px-2 py-1 text-xs"
@@ -520,9 +519,12 @@ export function InteractivePreview({
         </div>
       ) : null}
       {page.error ? (
-        <p role="alert" className="shrink-0 px-3 py-1.5 text-destructive text-xs">
-          {page.error}
-        </p>
+        <WindowNotice
+          role="alert"
+          message={page.error}
+          testId="analysis-interactive-page-error"
+          persistent
+        />
       ) : null}
       {url ? (
         <iframe
@@ -558,12 +560,12 @@ function MarimoSource({ projectId, relPath }: { projectId: string; relPath: stri
   )
   if (source.isError) {
     return (
-      <p
-        data-testid="analysis-preview-error"
-        className="select-text cursor-text text-destructive text-sm"
-      >
-        {source.error.message}
-      </p>
+      <WindowNotice
+        role="alert"
+        message={source.error.message}
+        testId="analysis-preview-error"
+        persistent
+      />
     )
   }
   if (source.data?.type !== "text") {

@@ -3,6 +3,7 @@ import { Check, ChevronDown, Download } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 
 type Provider = "bundled" | "system"
@@ -33,9 +34,11 @@ export function LatexEngineStatusItem() {
         installRunning(query.state.data?.installation.state) ? 500 : false,
     }),
   )
-  const changed = (): void => {
-    void queryClient.invalidateQueries({ queryKey: trpc.latex.status.queryKey() })
-    void queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
+  const changed = async (): Promise<void> => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: trpc.latex.status.queryKey() }),
+      queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
+    ])
   }
   const update = useMutation(trpc.settings.updateEditor.mutationOptions({ onSuccess: changed }))
   const install = useMutation(trpc.latex.install.mutationOptions({ onSuccess: changed }))
@@ -56,7 +59,10 @@ export function LatexEngineStatusItem() {
   usePopupDismiss(open, [rootRef], () => setOpen(false))
 
   const data = status.data
-  const error = status.error?.message ?? update.error?.message ?? install.error?.message ?? null
+  // The server keeps the last install result. Report only a failure from this picker.
+  const installFailure = install.isSuccess ? data?.installation.error : null
+  const error =
+    status.error?.message ?? update.error?.message ?? install.error?.message ?? installFailure
   const label = status.isPending
     ? t("Checking LaTeX…")
     : installing
@@ -64,6 +70,7 @@ export function LatexEngineStatusItem() {
       : (data?.engine?.name ?? t("No LaTeX engine"))
   const choose = (provider: Provider): void => {
     setOpen(false)
+    install.reset()
     update.mutate({ latexProvider: provider })
   }
   const itemClass =
@@ -100,11 +107,7 @@ export function LatexEngineStatusItem() {
 
   return (
     <div ref={rootRef} className="relative flex min-w-0 items-center gap-2">
-      {error ? (
-        <span role="alert" title={error} className="min-w-0 select-text truncate text-destructive">
-          {error}
-        </span>
-      ) : null}
+      {error ? <WindowNotice role="alert" message={error} testId="latex-engine-error" /> : null}
       <button
         type="button"
         data-testid="latex-engine"
@@ -151,6 +154,7 @@ export function LatexEngineStatusItem() {
             data-feature-label={t("Install TinyTeX")}
             onClick={() => {
               setOpen(false)
+              update.reset()
               install.mutate()
             }}
             className={`${itemClass} items-center text-xs`}
@@ -161,11 +165,6 @@ export function LatexEngineStatusItem() {
           {data.installation.message ? (
             <div role="status" className="px-2 py-1 text-[10px] text-muted-foreground">
               {data.installation.message}
-            </div>
-          ) : null}
-          {data.installation.error ? (
-            <div className="mx-1 mb-1 rounded bg-destructive/10 px-2 py-1.5 text-destructive text-xs">
-              {data.installation.error}
             </div>
           ) : null}
         </div>

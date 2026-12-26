@@ -15,7 +15,8 @@ export function TrayPopover() {
     ?.backgroundTray
   const panelRef = useRef<HTMLElement | null>(null)
   const [snapshot, setSnapshot] = useState<BackgroundTraySnapshot | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [channel, setChannel] = useState<keyof typeof CHANNEL_ICONS>("stable")
 
   useEffect(() => {
@@ -33,7 +34,7 @@ export function TrayPopover() {
 
   useEffect(() => {
     if (!bridge) {
-      setError("Background controls are unavailable.")
+      setLoadError("Background controls are unavailable.")
       return
     }
     let mounted = true
@@ -41,7 +42,7 @@ export function TrayPopover() {
     const unsubscribe = bridge.subscribe((next) => {
       receivedChange = true
       setSnapshot(next)
-      setError(null)
+      setLoadError(null)
     })
     void bridge
       .getSnapshot()
@@ -49,7 +50,7 @@ export function TrayPopover() {
         if (mounted && !receivedChange) setSnapshot(next)
       })
       .catch((cause: unknown) => {
-        if (mounted && !receivedChange) setError(`Could not load projects: ${String(cause)}`)
+        if (mounted && !receivedChange) setLoadError(`Could not load projects: ${String(cause)}`)
       })
     return () => {
       mounted = false
@@ -58,9 +59,9 @@ export function TrayPopover() {
   }, [bridge])
 
   const run = useCallback((action: () => Promise<void>): void => {
-    setError(null)
+    setActionError(null)
     void action().catch((cause: unknown) => {
-      setError(`Could not complete action: ${String(cause)}`)
+      setActionError(`Could not complete action: ${String(cause)}`)
     })
   }, [])
 
@@ -104,9 +105,12 @@ export function TrayPopover() {
       </header>
 
       <section className="tray-projects" aria-label="Projects active in the past seven days">
-        {error ? <WindowNotice role="alert" message={error} persistent={!snapshot} /> : null}
+        {loadError && <WindowNotice role="alert" message={loadError} persistent />}
+        {actionError && (
+          <WindowNotice role="alert" message={actionError} onDismiss={() => setActionError(null)} />
+        )}
         {snapshot === null ? (
-          error ? null : (
+          loadError ? null : (
             <p className="tray-empty" role="status">
               Loading projects…
             </p>

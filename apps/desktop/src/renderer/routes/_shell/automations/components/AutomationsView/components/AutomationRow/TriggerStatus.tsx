@@ -1,6 +1,7 @@
 import { Button, Input } from "@pi-lab/ui"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
+import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 import type { RouterOutputs } from "../../../../../../../trpc/types"
 
@@ -38,14 +39,32 @@ export function TriggerStatus({ state }: { state: TriggerState }) {
       maxEvents: remember ? maxEvents : 5,
       maxHours: remember ? maxHours : 24,
     })
-  if (!rule && !missed.length && !error && !decide.error && !forget.error) return null
+  const failures = (
+    <>
+      {decide.error && (
+        <WindowNotice
+          role="alert"
+          key={decide.submittedAt}
+          testId="automation-decide-error"
+          message={decide.error.message}
+        />
+      )}
+      {forget.error && (
+        <WindowNotice
+          role="alert"
+          key={forget.submittedAt}
+          testId="automation-forget-error"
+          message={forget.error.message}
+        />
+      )}
+    </>
+  )
+  if (!rule && !missed.length && !error) return failures
   return (
     <div className="flex flex-col gap-2 border-t p-4 text-xs">
-      {(error || decide.error || forget.error) && (
-        <p role="alert" className="text-destructive select-text">
-          {decide.error?.message ?? forget.error?.message ?? error}
-        </p>
-      )}
+      {failures}
+      {/* The last trigger check is a stored result, like the runs in the history. */}
+      {error && <p className="text-destructive select-text">{error}</p>}
       {rule && (
         <div>
           Automatically {rule.run ? "run" : "skip"} up to {rule.maxEvents} events after at most{" "}

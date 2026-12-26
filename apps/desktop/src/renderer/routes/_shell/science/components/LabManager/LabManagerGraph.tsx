@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { visibleSubagents } from "../../../../../../shared/subagents"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 import type { AgentOption } from "../../../../../trpc/types"
 import { useAgentStatus } from "../../../-ProjectActivity"
@@ -184,11 +185,7 @@ export function LabManagerGraph({ projectId, orchestratorId, agents }: GraphProp
           {t("Show past sessions")}
         </label>
       </div>
-      {error && (
-        <p className="text-destructive text-xs" role="alert">
-          {error.message}
-        </p>
-      )}
+      {error && <WindowNotice role="alert" testId="lab-graph-error" message={error.message} />}
       {history && saved.isPending && <p className="text-xs">{t("Loading…")}</p>}
       {nodes.length > 1 ? (
         <div

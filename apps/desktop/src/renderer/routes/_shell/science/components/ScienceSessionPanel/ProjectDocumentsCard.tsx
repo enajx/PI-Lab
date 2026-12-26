@@ -1,9 +1,13 @@
+import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useSyncExternalStore } from "react"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 import {
   readProjectPinnedPanels,
+  readProjectWorkspaceState,
+  subscribeProjectWorkspaceState,
   writeProjectPinnedPanels,
 } from "../../../projects/-workspaceState"
 import {
@@ -32,6 +36,7 @@ export function ProjectDocumentsCard({
   tabVisibility,
   settingsMenu,
   showSummary,
+  hidden,
 }: {
   projectId: string
   activeId: string
@@ -44,32 +49,26 @@ export function ProjectDocumentsCard({
   settingsMenu: ReactNode | null
   /** Whether the view offers the Project Summary tab. */
   showSummary?: boolean
+  hidden?: boolean
 }) {
   const t = useTranslate()
   const trpc = useTRPC()
   const capabilities = useQuery(trpc.projects.capabilities.queryOptions({ id: projectId }))
   const ensureMain = useMutation(trpc.workspaces.ensureMain.mutationOptions())
-  const ensureMainRef = useRef(ensureMain.mutateAsync)
-  ensureMainRef.current = ensureMain.mutateAsync
-  const [workspaceId, setWorkspaceId] = useState<string | null>(null)
-  // Same pattern as the Project view: only the still-active run applies its result;
-  // errors show from `ensureMain.error`.
-  useEffect(() => {
-    let active = true
-    ensureMainRef.current({ projectId }).then(
-      (workspace) => {
-        if (active) setWorkspaceId(workspace.id)
-      },
-      () => undefined,
-    )
-    return () => {
-      active = false
-    }
-  }, [projectId])
+  const { mutate: loadWorkspace } = ensureMain
+  useEffect(() => loadWorkspace({ projectId }), [loadWorkspace, projectId])
+  const workspaceId = ensureMain.data?.id
 
-  const [pinnedPanels, setPinnedPanels] = useState(() => readProjectPinnedPanels(projectId))
-  useEffect(() => writeProjectPinnedPanels(projectId, pinnedPanels), [projectId, pinnedPanels])
+  const pinnedPanels =
+    useSyncExternalStore(
+      subscribeProjectWorkspaceState,
+      () => readProjectWorkspaceState(projectId, true)?.pinnedPanels,
+    ) ?? []
+  function setPinnedPanels(update: (paths: string[]) => string[]) {
+    writeProjectPinnedPanels(projectId, update(readProjectPinnedPanels(projectId)))
+  }
 
+  if (hidden && ensureMain.error) return null
   if (!workspaceId) {
     return (
       <div
@@ -77,9 +76,17 @@ export function ProjectDocumentsCard({
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
       >
         {ensureMain.error ? (
-          <p role="alert" className="cursor-text select-text p-3 text-destructive text-xs">
-            {ensureMain.error.message}
-          </p>
+          <WindowNotice
+            role="alert"
+            testId="science-documents-error"
+            persistent
+            action={
+              <Button size="sm" onClick={() => loadWorkspace({ projectId })}>
+                {t("Retry")}
+              </Button>
+            }
+            message={ensureMain.error.message}
+          />
         ) : (
           <p className="p-3 text-muted-foreground text-xs">{t("Loading…")}</p>
         )}
@@ -87,24 +94,35 @@ export function ProjectDocumentsCard({
     )
   }
   return (
-    <RightSidebar
-      projectId={projectId}
-      showSummary={showSummary}
-      workspaceId={workspaceId}
-      onOpenFile={onOpenFile}
-      activeId={activeId}
-      onActiveIdChange={onActiveIdChange}
-      onCollapse={onCollapse}
-      pinnedPanels={pinnedPanels}
-      onPinFile={(relPath) =>
-        setPinnedPanels((prev) => (prev.includes(relPath) ? prev : [...prev, relPath]))
-      }
-      onUnpinFile={(relPath) => setPinnedPanels((prev) => prev.filter((path) => path !== relPath))}
-      gitAvailable={capabilities.data?.git === true}
-      filesPanelOpen={false}
-      leadingTabs={leadingTabs}
-      tabVisibility={tabVisibility}
-      settingsMenu={settingsMenu ?? undefined}
-    />
+    <>
+      {!hidden && capabilities.error && (
+        <WindowNotice
+          role="alert"
+          testId="science-capabilities-error"
+          message={capabilities.error.message}
+        />
+      )}
+      <RightSidebar
+        projectId={projectId}
+        showSummary={showSummary}
+        workspaceId={workspaceId}
+        onOpenFile={onOpenFile}
+        activeId={activeId}
+        onActiveIdChange={onActiveIdChange}
+        onCollapse={onCollapse}
+        pinnedPanels={pinnedPanels}
+        onPinFile={(relPath) =>
+          setPinnedPanels((prev) => (prev.includes(relPath) ? prev : [...prev, relPath]))
+        }
+        onUnpinFile={(relPath) =>
+          setPinnedPanels((prev) => prev.filter((path) => path !== relPath))
+        }
+        gitAvailable={capabilities.data?.git === true}
+        filesPanelOpen={false}
+        leadingTabs={leadingTabs}
+        tabVisibility={tabVisibility}
+        settingsMenu={settingsMenu ?? undefined}
+      />
+    </>
   )
 }

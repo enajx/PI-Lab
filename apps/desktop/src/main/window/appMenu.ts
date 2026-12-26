@@ -5,6 +5,7 @@ import { nativeText } from "../i18n/nativeLanguage"
 import { channelFromAppName } from "../identity/channel"
 import { installCommand } from "../quickEdit/installCommand"
 import { showWhatsNew } from "../updates/whatsNew"
+import { showDesktopError } from "./desktopError"
 
 interface ReadyUpdateMenuItem {
   version: string
@@ -39,20 +40,13 @@ async function setUpTerminalCommand(): Promise<void> {
   const home = homedir()
   const bin = join(home, ".local", "bin")
   const script = join(process.resourcesPath, "bin", "pilab")
-  await installCommand(home, script)
-    .then((path) => {
-      const onPath = (process.env.PATH ?? "").split(delimiter).includes(bin)
-      const message = onPath
-        ? `Installed ${path}. Run: pilab /path/to/file.py`
-        : `Installed ${path}. Add this line to your shell setup, then open a new terminal:\n\nexport PATH="$HOME/.local/bin:$PATH"`
-      return dialog.showMessageBox({ type: "info", message })
-    })
-    .catch((error: unknown) =>
-      dialog.showMessageBox({
-        type: "error",
-        message: `Could not install the pilab command: ${String(error)}`,
-      }),
-    )
+  await installCommand(home, script).then((path) => {
+    const onPath = (process.env.PATH ?? "").split(delimiter).includes(bin)
+    const message = onPath
+      ? `Installed ${path}. Run: pilab /path/to/file.py`
+      : `Installed ${path}. Add this line to your shell setup, then open a new terminal:\n\nexport PATH="$HOME/.local/bin:$PATH"`
+    return dialog.showMessageBox({ type: "info", message })
+  })
 }
 
 /** Keep explicit quit behavior when the native menu is rebuilt for updates or language. */
@@ -115,7 +109,7 @@ export function installAppMenu(): void {
                 label: nativeText("What’s New…"),
                 click: () => {
                   void showWhatsNew(app.getVersion()).catch((error: unknown) => {
-                    dialog.showErrorBox("What’s New", String(error))
+                    showDesktopError(nativeText("What’s New"), String(error))
                   })
                 },
               },
@@ -123,7 +117,13 @@ export function installAppMenu(): void {
                 ? [
                     {
                       label: nativeText("Set Up 'pilab' for Terminal…"),
-                      click: () => setUpTerminalCommand(),
+                      click: () =>
+                        setUpTerminalCommand().catch((error: unknown) =>
+                          showDesktopError(
+                            nativeText("Could not install the pilab command"),
+                            String(error),
+                          ),
+                        ),
                     },
                   ]
                 : []),

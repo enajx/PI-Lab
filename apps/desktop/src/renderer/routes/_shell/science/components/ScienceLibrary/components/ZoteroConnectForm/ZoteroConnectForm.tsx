@@ -30,8 +30,6 @@ interface ZoteroConnectFormProps {
   onSubmit: (values: ZoteroConnectValues) => void
   /** True while the connect mutation is in flight. */
   isPending?: boolean
-  /** Error from a failed connect (e.g. a bad key / unreachable server), shown inline + selectable. */
-  error?: string | null
 }
 
 /**
@@ -42,7 +40,7 @@ interface ZoteroConnectFormProps {
  * unlocks file attachment. Both are sent only to the local main process and stored locally.
  * `libraryType` uses a native `<select>` (the UI package ships no Select).
  */
-export function ZoteroConnectForm({ mode, onSubmit, isPending, error }: ZoteroConnectFormProps) {
+export function ZoteroConnectForm({ mode, onSubmit, isPending }: ZoteroConnectFormProps) {
   const t = useTranslate()
   const [apiKey, setApiKey] = useState("")
   const [libraryId, setLibraryId] = useState(mode === "local" ? "0" : "")
@@ -179,15 +177,6 @@ export function ZoteroConnectForm({ mode, onSubmit, isPending, error }: ZoteroCo
             )}
           </p>
         </div>
-      ) : null}
-
-      {error ? (
-        <p
-          data-testid="zotero-connect-error"
-          className="cursor-text select-text text-destructive text-xs"
-        >
-          {error}
-        </p>
       ) : null}
 
       <Button type="submit" data-testid="zotero-connect-submit" disabled={!canSubmit}>

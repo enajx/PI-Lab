@@ -4,6 +4,7 @@ import { DownloadCloud, Eye, EyeOff, Plus, RefreshCw, Server } from "lucide-reac
 import { useEffect, useRef, useState } from "react"
 import { CardGrid, ResizableCardGridItem } from "../../../../../components/CardGrid"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useClusterOrder } from "../../../../../preferences/preferences"
 import { QuickFind, type QuickFindItem } from "../../../../../QuickFind"
 import { eventMatchesShortcut } from "../../../../../shortcuts/shortcuts"
@@ -122,8 +123,12 @@ export function ScienceCluster() {
   const annotate = useMutation(
     trpc.science.cluster.annotate.mutationOptions({ onSuccess: () => void invalidateList() }),
   )
+  // Check all launches several requests. The mutation's error only covers its last call.
+  const [refreshError, setRefreshError] = useState<string | null>(null)
   const refreshStatus = useMutation(
     trpc.science.cluster.refreshStatus.mutationOptions({
+      onMutate: () => setRefreshError(null),
+      onError: (cause) => setRefreshError(cause.message),
       onSuccess: (result) => {
         setTelemetry((prev) => new Map(prev).set(result.machine.host, telemetryFrom(result)))
       },
@@ -169,6 +174,7 @@ export function ScienceCluster() {
     return () => clearTimeout(timer)
   }, [focusedId])
 
+  const listError = listQuery.error ?? allMachinesQuery.error
   const machines = listQuery.data?.machines ?? []
   const hiddenCount = listQuery.data?.hiddenCount ?? 0
   const orderedMachines = orderMachines(machines, order)
@@ -269,7 +275,10 @@ export function ScienceCluster() {
             size="sm"
             data-feature-help={t("Register a machine manually when it is not in your SSH config")}
             className="h-8 gap-1.5"
-            onClick={() => setAdding((v) => !v)}
+            onClick={() => {
+              if (!adding) addMachine.reset()
+              setAdding((v) => !v)
+            }}
           >
             <Plus />
             {t("Add machine")}
@@ -277,6 +286,34 @@ export function ScienceCluster() {
         </>
       }
     >
+      {listError ? (
+        <WindowNotice role="alert" message={listError.message} testId="cluster-list-error" />
+      ) : null}
+      {importConfig.error ? (
+        <WindowNotice
+          role="alert"
+          message={importConfig.error.message}
+          testId="cluster-import-error"
+        />
+      ) : null}
+      {setHidden.error ? (
+        <WindowNotice role="alert" message={setHidden.error.message} testId="cluster-hide-error" />
+      ) : null}
+      {annotate.error ? (
+        <WindowNotice
+          role="alert"
+          message={annotate.error.message}
+          testId="cluster-annotation-error"
+        />
+      ) : null}
+      {refreshError ? (
+        <WindowNotice
+          role="alert"
+          message={refreshError}
+          testId="cluster-refresh-error"
+          onDismiss={() => setRefreshError(null)}
+        />
+      ) : null}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col gap-3 p-6">
           {importOptionsOpen ? (

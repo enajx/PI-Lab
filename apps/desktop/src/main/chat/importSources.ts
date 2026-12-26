@@ -12,9 +12,9 @@ import { asRecord, asString, jsonObject, type TranscriptEvent } from "./events"
 import { OpencodeTranscript } from "./opencodeTranscript"
 
 export interface AgentHomes {
-  claude: string
-  codex: string
-  agy: string
+  claude: string | null
+  codex: string | null
+  agy: string | null
   opencode: string | null
 }
 
@@ -228,15 +228,17 @@ export async function scanSources(
     })
     if (file) found(file)
   }
-  for (const folder of folders(join(homes.claude, "projects"))) {
+  for (const folder of homes.claude ? folders(join(homes.claude, "projects")) : []) {
     for (const file of entries(folder)) {
       if (file.isFile() && file.name.endsWith(".jsonl") && !file.name.startsWith("agent-"))
         await visit(join(folder, file.name), "claude-code", basename(file.name, ".jsonl"))
     }
   }
-  const days = folders(join(homes.codex, "sessions"), /^\d{4}$/)
-    .flatMap((year) => folders(year, /^\d{2}$/))
-    .flatMap((month) => folders(month, /^\d{2}$/))
+  const days = homes.codex
+    ? folders(join(homes.codex, "sessions"), /^\d{4}$/)
+        .flatMap((year) => folders(year, /^\d{2}$/))
+        .flatMap((month) => folders(month, /^\d{2}$/))
+    : []
   for (const day of days) {
     for (const file of entries(day)) {
       if (!file.isFile() || !file.name.startsWith("rollout-") || !file.name.endsWith(".jsonl"))
@@ -245,8 +247,8 @@ export async function scanSources(
       await visit(join(day, file.name), "codex", fallback ?? "")
     }
   }
-  const agy = join(homes.agy, "antigravity-cli")
-  for (const brain of status(agy)?.isDirectory() ? folders(join(agy, "brain")) : []) {
+  const agy = homes.agy && join(homes.agy, "antigravity-cli")
+  for (const brain of agy && status(agy)?.isDirectory() ? folders(join(agy, "brain")) : []) {
     const system = join(brain, ".system_generated")
     const logs = join(system, "logs")
     if (!status(system)?.isDirectory() || !status(logs)?.isDirectory()) continue

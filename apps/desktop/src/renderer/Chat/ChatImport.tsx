@@ -2,25 +2,32 @@ import { Button, cn } from "@pi-lab/ui"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
 import { useState } from "react"
+import type { SetupAgentId } from "../components/AgentRun/AgentRun"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
+import { SetupActionDialog } from "../setup/SetupActionDialog"
 import { useTRPC } from "../trpc/react"
 import { RequiresCapability } from "../trpc/serverCapabilities"
 import { chatSize } from "./ChatCleanup"
 import { CHAT_SEARCH_KEY } from "./useChatResults"
 
-/** Setup uses this Mac. Settings provides the selected machine's client and name. */
-export function ChatImport({ machine, className }: { machine: string; className: string }) {
+type ImportProps = {
+  machine: string
+  className?: string
+  agent?: { id: SetupAgentId; label: string }
+}
+
+/** Setup only scans the selected agent. Settings also supports older servers with all-app scans. */
+export function ChatImport(props: ImportProps) {
   return (
-    <RequiresCapability capability="chat-import">
-      <div data-testid="chat-import" className={cn("space-y-3 text-xs", className)}>
-        <ImportControls machine={machine} />
-      </div>
+    <RequiresCapability capability={props.agent ? "chat-import-agent" : "chat-import"}>
+      <ImportControls {...props} />
     </RequiresCapability>
   )
 }
 
 /** Hold only the current scan's totals and token. Neither operation runs on mount. */
-function ImportControls({ machine }: { machine: string }) {
+function ImportControls({ machine, className, agent }: ImportProps) {
   const t = useTranslate()
   const trpc = useTRPC()
   const cache = useQueryClient()
@@ -47,32 +54,38 @@ function ImportControls({ machine }: { machine: string }) {
   })
   const apps = rows.filter((row) => row.checked).map((row) => row.app)
   const unreadable = copy.data?.unreadable ?? preview?.unreadable ?? 0
-  return (
-    <>
+  const scanButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      data-testid={agent ? `setup-import-${agent.id}` : "chat-import-scan"}
+      disabled={busy}
+      onClick={refresh}
+    >
+      {!agent && preview ? t("Refresh preview") : t("Import threads")}
+    </Button>
+  )
+  function refresh(): void {
+    setIncludeHeadless(false)
+    setExcluded([])
+    copy.reset()
+    scan.mutate(agent?.id)
+  }
+  const content = (
+    <div data-testid="chat-import" className={cn("space-y-3 text-xs", className)}>
       <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-foreground text-sm">{t("Import chats from other apps")}</p>
-          <p className="text-muted-foreground">
-            {t(
-              "Find chats in agent files on {machine}. Chats can contain secrets. Nothing is imported automatically.",
-            ).replace("{machine}", machine)}
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          data-testid="chat-import-scan"
-          disabled={busy}
-          onClick={() => {
-            setIncludeHeadless(false)
-            setExcluded([])
-            copy.reset()
-            scan.mutate()
-          }}
-        >
-          {t("Find chats")}
-        </Button>
+        <p className="text-muted-foreground">
+          {t(
+            "Preview threads on {machine}. Threads can contain secrets. Nothing is imported automatically.",
+          ).replace("{machine}", machine)}
+        </p>
+        {!agent && scanButton}
+        {agent && (error || unreadable > 0) && (
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={refresh}>
+            {t("Refresh preview")}
+          </Button>
+        )}
       </div>
       {busy && (
         <p
@@ -84,20 +97,19 @@ function ImportControls({ machine }: { machine: string }) {
           {scan.isPending ? t("Finding chats…") : t("Importing chats…")}
         </p>
       )}
-      {error && (
-        <p role="alert" className="text-destructive">
-          {t(error.message)}
-        </p>
-      )}
+      {error && <WindowNotice role="alert" message={t(error.message)} testId="chat-import-error" />}
       {unreadable > 0 && (
-        <p role="status" className="text-destructive">
-          {copy.data
-            ? t(
-                "Could not read all of {count} files. Any messages PI Lab could read were kept.",
-              ).replace("{count}", String(unreadable))
-            : t("Unreadable files {count}").replace("{count}", String(unreadable))}{" "}
-          {t("Check file access and choose Find chats again.")}
-        </p>
+        <WindowNotice
+          role="alert"
+          testId="chat-import-unreadable"
+          message={`${
+            copy.data
+              ? t(
+                  "Could not read all of {count} files. Any messages PI Lab could read were kept.",
+                ).replace("{count}", String(unreadable))
+              : t("Unreadable files {count}").replace("{count}", String(unreadable))
+          } ${t("Check file access and try scanning again.")}`}
+        />
       )}
       {preview &&
         (rows.length === 0 ? (
@@ -186,7 +198,7 @@ function ImportControls({ machine }: { machine: string }) {
                 disabled={busy || apps.length === 0}
                 onClick={() => copy.mutate({ token: preview.token, apps, includeHeadless })}
               >
-                {t("Import chats")}
+                {t("Import threads")}
               </Button>
             </div>
           </>
@@ -199,9 +211,7 @@ function ImportControls({ machine }: { machine: string }) {
           </p>
           {copy.data.skipped > 0 && (
             <p className="text-muted-foreground">
-              {t(
-                "Skipped chats changed or no longer qualify for import. Choose Find chats to refresh the preview.",
-              )}{" "}
+              {t("Skipped chats changed or no longer qualify for import.")}{" "}
               {t("Messages already copied were kept.")}
             </p>
           )}
@@ -211,6 +221,24 @@ function ImportControls({ machine }: { machine: string }) {
             </p>
           )}
         </div>
+      )}
+    </div>
+  )
+  if (!agent) return content
+  return (
+    <>
+      {scanButton}
+      {(!scan.isIdle || !copy.isIdle) && (
+        <SetupActionDialog
+          title={`${t("Import threads")} · ${agent.label}`}
+          pending={busy}
+          onClose={() => {
+            scan.reset()
+            copy.reset()
+          }}
+        >
+          {content}
+        </SetupActionDialog>
       )}
     </>
   )

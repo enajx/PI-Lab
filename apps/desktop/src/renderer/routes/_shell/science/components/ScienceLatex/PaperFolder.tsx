@@ -3,6 +3,7 @@ import { ChevronDown, FolderOpen, X } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 import { PaperDialog } from "./PaperSyncBar"
 
@@ -262,7 +263,7 @@ function RootFolderDialog({
  * The LaTeX Editor footer's "Paper folder" item: shows the paper folder and
  * opens a small menu to choose another one (same checks as the setup page) or
  * to clear it (forgets the folder, keeps every file; the page then shows the
- * setup). Errors are shown next to the item.
+ * setup).
  */
 export function PaperFolderStatusItem({
   projectId,
@@ -300,11 +301,7 @@ export function PaperFolderStatusItem({
     "flex w-full items-center gap-2 rounded px-2 py-1.5 text-start text-xs hover:bg-accent"
   return (
     <div ref={rootRef} className="relative flex min-w-0 items-center gap-2">
-      {error ? (
-        <span role="alert" title={error} className="min-w-0 select-text truncate text-destructive">
-          {error}
-        </span>
-      ) : null}
+      {error ? <WindowNotice role="alert" message={error} testId="paper-folder-error" /> : null}
       <button
         type="button"
         data-testid="editor-paper-folder"
@@ -373,7 +370,7 @@ export function PaperFolderStatusItem({
  * Shown instead of the editor when the saved paper folder no longer exists
  * (moved, renamed or deleted): says so, and offers to choose the folder again
  * (same checks as the setup page) or to clear it (the page then shows the
- * setup). Errors are shown below the buttons.
+ * setup).
  */
 export function MissingPaperFolder({ projectId, dir }: { projectId: string; dir: string }) {
   const t = useTranslate()
@@ -425,9 +422,7 @@ export function MissingPaperFolder({ projectId, dir }: { projectId: string; dir:
         </button>
       </div>
       {error ? (
-        <p role="alert" className="cursor-text select-text text-destructive">
-          {error}
-        </p>
+        <WindowNotice role="alert" message={error} testId="missing-paper-folder-error" />
       ) : null}
       {picker.dialog}
     </div>

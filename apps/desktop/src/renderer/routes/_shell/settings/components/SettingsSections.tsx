@@ -118,6 +118,7 @@ import {
 import { ExperimentsStructureSelect } from "../../science/components/ScienceAnalysis/components/ExperimentsStructure"
 import { PALETTES } from "../../science/components/ScienceAnalysis/components/MetricChart/palettes"
 import { LibrarySourceChooser } from "../../science/components/ScienceLibrary/components/LibrarySourceChooser"
+import { AgyHooks } from "./AgyHooks"
 import { AlphaTestingResets } from "./AlphaTestingResets"
 import { AppThemeGallery } from "./AppThemeGallery"
 import { ChatMode, ChatSettings } from "./ChatSettings"
@@ -1252,7 +1253,7 @@ function AgentLaunchDefaultsField({
   onSave,
   onSaveKey,
 }: {
-  agent: { id: string; label: string }
+  agent: { id: string; label: string; available: boolean }
   configured: {
     model?: string
     effort?: string
@@ -1343,6 +1344,7 @@ function AgentLaunchDefaultsField({
           onSave={onSave}
         />
       ) : null}
+      {agent.id === "gemini" && agent.available && <AgyHooks />}
       <ShellKeyWarning
         className="mx-4 my-2"
         testId={`settings-shell-key-warning-${agent.id}`}

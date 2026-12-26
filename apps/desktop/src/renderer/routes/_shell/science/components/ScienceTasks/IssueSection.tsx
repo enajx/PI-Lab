@@ -6,8 +6,10 @@ import { needsGithubSetup } from "../../../../../../shared/githubSetup"
 import { GithubSetupAction, GithubSetupDialog } from "../../../../../components/GithubSetupDialog"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../../i18n/language"
+import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 import type { TaskRecord } from "./TasksWorkspace"
+import { useTaskFailure } from "./useTaskFailure"
 
 /** The fields kept in sync between a task and its GitHub issue. */
 export interface IssueFields {
@@ -189,7 +191,11 @@ export function IssueProperty({
               onConnected={() => void found.refetch()}
             />
           ) : found.error ? (
-            <p className="text-destructive text-xs">{found.error.message}</p>
+            <WindowNotice
+              role="alert"
+              testId="todo-issue-search-error"
+              message={found.error.message}
+            />
           ) : !found.data ? (
             <p className="text-muted-foreground text-xs">{t("Searching…")}</p>
           ) : found.data.length === 0 ? (
@@ -327,7 +333,11 @@ export function IssueDetails({
           {t("Comments on GitHub issue #{issue}").replace("{issue}", String(issue))}
         </h3>
         {comments.error ? (
-          <p className="text-destructive text-xs">{comments.error.message}</p>
+          <WindowNotice
+            role="alert"
+            testId="todo-issue-comments-error"
+            message={comments.error.message}
+          />
         ) : !comments.data ? (
           <p className="text-muted-foreground text-xs">{t("Loading comments…")}</p>
         ) : comments.data.length === 0 ? (
@@ -397,8 +407,7 @@ export function IssuePill({ task }: { task: TaskRecord }) {
 export function LinkIssueButton({ task, className }: { task: TaskRecord; className: string }) {
   const t = useTranslate()
   const [open, setOpen] = useState(false)
-  // Why the last link or create failed (gh missing or signed out, a refused link), shown in the pop-up.
-  const [error, setError] = useState<string | null>(null)
+  const { report, notice } = useTaskFailure("link-issue-error")
   const rootRef = useRef<HTMLDivElement | null>(null)
   usePopupDismiss(open, [rootRef], () => setOpen(false))
   if ((task.issue ?? null) !== null) return null
@@ -418,7 +427,7 @@ export function LinkIssueButton({ task, className }: { task: TaskRecord; classNa
           "Link this task to an issue of the project's GitHub repository, or create one",
         )}
         onClick={() => {
-          setError(null)
+          report(null)
           setOpen((current) => !current)
         }}
         className={className}
@@ -431,15 +440,8 @@ export function LinkIssueButton({ task, className }: { task: TaskRecord; classNa
           aria-label={label}
           className="absolute top-full right-0 z-30 mt-1 w-72 rounded-md border border-border bg-popover p-2 text-popover-foreground shadow-lg"
         >
-          <IssueProperty
-            task={task}
-            report={(cause) => setError(cause instanceof Error ? cause.message : String(cause))}
-          />
-          {error ? (
-            <p data-testid="link-issue-error" className="mt-1.5 text-destructive text-xs">
-              {error}
-            </p>
-          ) : null}
+          <IssueProperty task={task} report={report} />
+          {notice}
         </section>
       ) : null}
     </div>

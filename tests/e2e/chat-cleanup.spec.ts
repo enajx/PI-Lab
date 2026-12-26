@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { gunzipSync, gzipSync } from "node:zlib"
 import {
   Database,
+  enableGeminiHooks,
   type Profile,
   previousInstall,
   saved,
@@ -297,12 +298,7 @@ for (const label of ["OpenCode", "Gemini"]) {
   test(`Clean up protects the ${label} stand-in until it exits`, async ({ profile }) => {
     const page = await profile.launch()
     if (label === "Gemini") {
-      await page.keyboard.press("ControlOrMeta+p")
-      await page.getByTestId("command-palette-input").fill("Run first-launch setup")
-      await page.locator('[data-command-id="open-first-run-setup"]').click()
-      await page.getByTestId("setup-agy-hooks").click()
-      await expect(page.getByTestId("setup-agy-hooks-installed")).toBeVisible()
-      await page.getByTestId("first-run-setup-finish").click()
+      await enableGeminiHooks(page)
     }
     await page.getByTestId("project-item").click()
     const sessionId = await startAgent(page, label)

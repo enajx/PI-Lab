@@ -279,6 +279,7 @@ export class WorkspaceRecoveryStore {
     }
     if (previous.pinnedPanels === pinnedPanels) return
     this.states.set(projectId, { ...previous, pinnedPanels })
+    this.notifySummary()
     this.schedule(projectId)
   }
 
