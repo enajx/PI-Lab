@@ -95,6 +95,7 @@ function standIn(cwd: string): string {
    ]
  }})
  else if(method==="session/resume"&&params.sessionId==="same")reply({})
+ else if(method==="session/set_model"&&params.sessionId==="same"&&params.modelId==="gemini-neon")reply({})
  else if(method==="session/prompt"){
  for(const text of ["hello ",params.prompt[0].text])send({method:"session/update",params:{sessionId:"same",update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text}}}})
  reply({stopReason:"end_turn"})
@@ -140,6 +141,7 @@ test("sessions.start sends a structured launch and chat commands to the selected
   })
   await service.shutdown()
   await restoreStructured(h.context)
+  expect(service.read(sessionId, null).controls.current.model).toBe("gemini-neon")
   expect(service.read(sessionId, null).page.items).toHaveLength(2)
   expect(await (await h.context.getDaemonClient()).list()).toHaveLength(0)
   await h.caller.terminal.kill({ sessionId })
