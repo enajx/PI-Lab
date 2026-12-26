@@ -566,6 +566,7 @@
   "Choose project type": "프로젝트 유형 선택",
   "Manuscript": "원고",
   "Paper": "논문",
+  "The linked TODO file is outside the project. The planning agent will not receive it.": "연결된 TODO 파일이 프로젝트 외부에 있어 계획 에이전트에게 전달되지 않습니다.",
   "Task Markdown": "작업 Markdown",
   "Instructions for this project's agents": "이 프로젝트의 에이전트 지침",
   "CLI agent": "CLI 에이전트",

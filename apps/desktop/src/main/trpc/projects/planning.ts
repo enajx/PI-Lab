@@ -29,6 +29,7 @@ import { agentLaunchLifecycle } from "../../agents/launchLifecycle"
 import type { NonInteractiveProcessResult } from "../../automations/nonInteractiveRunner"
 import { apiKeyLaunchEnvironment, applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import type { AppContext } from "../context"
+import { isCanonicalTaskFile } from "../science/tasks/store"
 import { resolveWritableTemplateDir, seedWritableTemplate } from "../template"
 import { publicProcedure } from "../trpc"
 
@@ -223,6 +224,28 @@ function customInstructionsFromAgents(content: string): string {
   return customStart < 0 ? "" : section.slice(customStart + heading.length).trim()
 }
 
+/** Exclude a shared default TODO link from the planning agent's folder. */
+async function planningTaskSource(project: Project): Promise<string | null> {
+  if (!project.taskRelPath) return null
+  const root = await realpath(project.repoPath)
+  const candidate = resolve(root, project.taskRelPath)
+  const pathWithinRoot = relative(root, candidate)
+  if (
+    isAbsolute(project.taskRelPath) ||
+    pathWithinRoot === ".." ||
+    pathWithinRoot.startsWith(`..${sep}`)
+  ) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Task Markdown is outside the project" })
+  }
+  const source = await realpath(candidate)
+  const actual = relative(root, source)
+  if (isAbsolute(actual) || actual === ".." || actual.startsWith(`..${sep}`)) {
+    if (isCanonicalTaskFile(project.taskRelPath)) return null
+    throw new TRPCError({ code: "FORBIDDEN", message: "Task Markdown is outside the project" })
+  }
+  return source
+}
+
 /** Copy only the Markdown context the basic setup agent needs into an isolated folder. */
 async function makeStage(
   project: Project,
@@ -230,29 +253,12 @@ async function makeStage(
   proposedAgents: string,
   originalResearch: string | null,
 ): Promise<string> {
-  let taskSource: string | null = null
-  if (project.taskRelPath) {
-    const root = await realpath(project.repoPath)
-    const candidate = resolve(root, project.taskRelPath)
-    const pathWithinRoot = relative(root, candidate)
-    if (
-      isAbsolute(project.taskRelPath) ||
-      pathWithinRoot === ".." ||
-      pathWithinRoot.startsWith(`..${sep}`)
-    ) {
-      throw new TRPCError({ code: "FORBIDDEN", message: "Task Markdown is outside the project" })
-    }
-    taskSource = await realpath(candidate)
-    const realPathWithinRoot = relative(root, taskSource)
-    if (realPathWithinRoot === ".." || realPathWithinRoot.startsWith(`..${sep}`)) {
-      throw new TRPCError({ code: "FORBIDDEN", message: "Task Markdown is outside the project" })
-    }
-  }
+  const taskSource = await planningTaskSource(project)
   const stageDir = join(draftDirectory(draftId), "stage")
   await mkdir(stageDir, { recursive: true, mode: 0o700 })
   await writeFile(join(stageDir, "AGENTS.md"), proposedAgents)
   if (originalResearch !== null) await writeFile(join(stageDir, "RESEARCH.md"), originalResearch)
-  if (project.taskRelPath && taskSource) {
+  if (taskSource) {
     await copyFile(taskSource, join(stageDir, "TASK_SOURCE.md"))
   }
   return stageDir
@@ -295,7 +301,11 @@ export const planningProcedures = {
       const project = ctx.db.select().from(projects).where(eq(projects.id, input.id)).get()
       if (!project) throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.id}` })
       const agents = await readProjectFile(join(project.repoPath, "AGENTS.md"))
-      return { customInstructions: customInstructionsFromAgents(agents ?? "") }
+      return {
+        customInstructions: customInstructionsFromAgents(agents ?? ""),
+        externalTaskFileSkipped:
+          project.taskRelPath !== null && (await planningTaskSource(project)) === null,
+      }
     }),
   startPlan: publicProcedure.input(startInput).mutation(async ({ ctx, input }) => {
     const project = ctx.db.select().from(projects).where(eq(projects.id, input.id)).get()

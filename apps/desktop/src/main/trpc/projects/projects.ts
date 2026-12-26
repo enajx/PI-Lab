@@ -303,10 +303,11 @@ const createFromTemplateInput = z.object({
 /** Check the root for a default task file before offering or attempting to create one. */
 async function canCreateTaskFile(repoPath: string): Promise<boolean> {
   const discovered = await discoverTaskFile(repoPath)
+  if (discovered.candidates.some(isCanonicalTaskFile)) return false
   if (discovered.state === "error") {
     throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: discovered.error })
   }
-  return !discovered.candidates.some(isCanonicalTaskFile)
+  return true
 }
 
 /**

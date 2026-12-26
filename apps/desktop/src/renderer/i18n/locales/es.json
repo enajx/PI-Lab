@@ -566,6 +566,7 @@
   "Choose project type": "Elegir tipo de proyecto",
   "Manuscript": "Manuscrito",
   "Paper": "Artículo",
+  "The linked TODO file is outside the project. The planning agent will not receive it.": "El archivo TODO enlazado está fuera del proyecto. El agente de planificación no lo recibirá.",
   "Task Markdown": "Markdown de tareas",
   "Instructions for this project's agents": "Instrucciones para los agentes de este proyecto",
   "CLI agent": "Agente de CLI",
