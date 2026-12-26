@@ -33,7 +33,8 @@ function SessionConnections({ projectId, session }: ThreadConnectionsProps) {
   const { data, error } = useQuery(
     trpc.sessions.threadConnections.queryOptions(
       { projectId, sessionId: session.sessionId },
-      { staleTime: 30_000, retry: false },
+      // The agent may switch branches between visits to the same thread.
+      { staleTime: 0, gcTime: 0, retry: false },
     ),
   )
   if (error) {
