@@ -245,3 +245,54 @@ test("the full-app Editor title in the top bar is not bold", async () => {
   expect(title.className).not.toMatch(/font-(semibold|bold|medium)/)
   expect(title.className).toContain("text-sm")
 })
+
+test("Watch ignores stale disk checks after saving and starts disabled on the next file (mock IPC)", async () => {
+  vi.useFakeTimers()
+  const pending = deferred<Awaited<ReturnType<QuickEditBridge["stat"]>>>()
+  const read = vi.fn(async () => text("old"))
+  const { bridge, open } = installBridge({ id: "watch-edit", path: "/tmp/watch.md" }, read)
+  const stat = vi.fn().mockReturnValue(pending.promise)
+  bridge.stat = stat
+  await act(async () => render(<QuickEditor fullApp={false} />))
+  fireEvent.click(screen.getByTestId("quick-editor-watch"))
+  await act(async () => vi.advanceTimersByTimeAsync(1000))
+  expect(stat).toHaveBeenCalledTimes(1)
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "new draft" } })
+  bridge.save.mockResolvedValueOnce({ status: "saved", baseline: { ...baseline, mtimeMs: 3 } })
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/ }))
+  })
+  await act(async () => pending.resolve({ ...baseline, mtimeMs: 2 }))
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole("alert")).toBeNull()
+  await act(async () => open({ id: "new-file", path: "/tmp/other.md" }))
+  expect(screen.getByTestId("quick-editor-watch").getAttribute("aria-pressed")).toBe("false")
+})
+
+test("Watch keeps the last text while a file is missing and resumes after replacement (mock IPC)", async () => {
+  vi.useFakeTimers()
+  const read = vi
+    .fn<QuickEditBridge["read"]>()
+    .mockResolvedValueOnce(text("first"))
+    .mockResolvedValueOnce({
+      status: "missing",
+      exists: false,
+      content: "",
+      baseline: { exists: false, mtimeMs: 0, size: 0 },
+    })
+    .mockResolvedValueOnce(text("replacement"))
+  const { bridge } = installBridge({ id: "watch-replace", path: "/tmp/replace.txt" }, read)
+  // A file can return with its original size and timestamp.
+  bridge.stat = vi
+    .fn()
+    .mockResolvedValueOnce({ ...baseline, mtimeMs: 2 })
+    .mockResolvedValue(baseline)
+  await act(async () => render(<QuickEditor fullApp={false} />))
+  fireEvent.click(screen.getByTestId("quick-editor-watch"))
+  await act(async () => vi.advanceTimersByTimeAsync(500))
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("first")
+  expect(screen.getByRole("alert").textContent).toContain("Waiting for file to reappear.")
+  await act(async () => vi.advanceTimersByTimeAsync(500))
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("replacement")
+  expect(screen.queryByRole("alert")).toBeNull()
+})

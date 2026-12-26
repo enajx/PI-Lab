@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -200,7 +200,83 @@ test("a note save conflict offers Overwrite outside the editor and keeps the dra
   await expect(window.getByTestId("notes-view").getByRole("alert")).toHaveCount(0)
   await expect(text).toContainText("My draft")
   expect(await readFile(path, "utf8")).toBe("External change")
+  await expect(notice.getByRole("button", { name: "Reload from disk" })).toBeVisible()
   await notice.getByRole("button", { name: "Overwrite" }).click()
   await expect(notice).toHaveCount(0)
   expect(await readFile(path, "utf8")).toContain("My draft")
+})
+
+test("Notes Watch follows appends, keeps reading position and protects unsaved edits", async () => {
+  const window = await app.firstWindow()
+  await openVault(window)
+  const path = join(vaultDir, "Reading list.md")
+  const lines = (start: number) =>
+    Array.from({ length: 120 }, (_, i) => `Entry ${start + i}`).join("\n")
+  await writeFile(path, lines(1))
+  await window.getByTestId("notes-side-panel").getByText("Reading list").click()
+  const watch = window.getByTestId("notes-watch")
+  await expect(watch).toHaveAttribute("aria-pressed", "false")
+  await watch.click()
+  await expect(watch).toHaveAttribute("aria-pressed", "true")
+  const editor = window.getByTestId("notes-editor")
+  const scroller = editor.locator(".cm-scroller")
+  const text = editor.locator(".cm-content")
+  for (const mode of ["Render", "Source"]) {
+    await window.getByRole("button", { name: `${mode} Markdown` }).click()
+    // Render and Source have different line heights. Let CodeMirror measure the new mode.
+    await scroller.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    )
+    await scroller.evaluate((node) => {
+      node.scrollTop = 400
+    })
+    const position = await scroller.evaluate(async (node) => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      return node.scrollTop
+    })
+    expect(position).toBeGreaterThan(300)
+    const read = `${mode} in place`
+    await writeFile(path, lines(1).replaceAll("Entry", read))
+    await expect(text).toContainText(read)
+    await expect.poll(() => scroller.evaluate((node) => node.scrollTop)).toBeCloseTo(position, -1)
+    await scroller.evaluate((node) => {
+      node.scrollTop = node.scrollHeight
+    })
+    const next = `${path}.tmp`
+    await writeFile(next, `${await readFile(path, "utf8")}\n${lines(121)}\n${mode} appended`)
+    await rename(next, path)
+    await expect(text).toContainText(`${mode} appended`)
+    await expect
+      .poll(() =>
+        scroller.evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight),
+      )
+      .toBeLessThan(3)
+  }
+
+  await text.press("ControlOrMeta+End")
+  await window.keyboard.type("My draft")
+  await expect(window.getByTestId("notes-dirty")).toBeVisible()
+  await writeFile(path, "External change")
+  const conflict = window.getByTestId("notes-conflict")
+  await expect(conflict).toBeVisible()
+  await expect(text).toContainText("My draft")
+  const stamp = new Date(1_700_000_000_000)
+  await writeFile(path, "Another external change")
+  await utimes(path, stamp, stamp)
+  await conflict.getByRole("button", { name: "Reload from disk" }).click()
+  await expect(conflict).toHaveCount(0)
+  await expect(text).toContainText("Another external change")
+  await rm(path)
+  await expect(window.getByTestId("notes-error")).toContainText("Waiting for file to reappear.")
+  await expect(text).toContainText("Another external change")
+  const restored = `${path}.tmp`
+  await writeFile(restored, "Another external update")
+  await utimes(restored, stamp, stamp)
+  await rename(restored, path)
+  await expect(text).toContainText("Another external update")
+  await expect(window.getByTestId("notes-error")).toHaveCount(0)
+  await expect(window.getByTestId("notes-dirty")).toHaveCount(0)
+  await expect(watch).toHaveAttribute("aria-pressed", "true")
+  await watch.click()
+  await expect(watch).toHaveAttribute("aria-pressed", "false")
 })

@@ -47,6 +47,7 @@ import { QuickOpen } from "../../../../../Editor/components/QuickOpen"
 import type { EditorBuffersApi } from "../../../../../Editor/hooks/useEditorBuffers"
 import { isPythonPath } from "../../../../../Editor/utils/pythonDiagnostics"
 import { rejectedReadMessage } from "../../../../../Editor/utils/rejectedRead"
+import { useWatchScroll, WatchButton } from "../../../../../Editor/WatchButton"
 import { useTranslate } from "../../../../../i18n/language"
 import { useMachineScope } from "../../../../../machines/machines"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
@@ -762,6 +763,15 @@ export function CentralPanel({
       <EditorStatusBar
         label={focusedLabel ?? ""}
         paperFolderItem={paperFolderItem}
+        watchButton={
+          focusedFile && !focusedFile.untitled && focusedFile.kind !== "pdf" ? (
+            <WatchButton
+              active={!!focusedFile.watching}
+              onChange={(next) => editor.setWatching(focusedFile.relPath, next)}
+              testId="editor-watch"
+            />
+          ) : null
+        }
         agentFooter={
           focusedSession?.kind === "agent" ? (
             <div ref={setAgentFooter} className="contents" />
@@ -1427,11 +1437,17 @@ function FileSurface({
 }) {
   const t = useTranslate()
   const active = editor.buffers.find((buffer) => buffer.relPath === relPath) ?? null
+  const watchScroll = useWatchScroll(!!active?.watching)
   // Diagnostics follow the focused file, so only the focused split shows them.
   const focused = editor.activeRelPath === relPath
   if (active?.kind === "pdf") return null
   return (
     <>
+      {active?.watching && active.waitingForFile ? (
+        <div role="status" className="shrink-0 px-4 py-1 text-muted-foreground text-xs">
+          {t("Waiting for file to reappear.")}
+        </div>
+      ) : null}
       {active?.externalChange ? (
         <div
           data-testid="editor-external-warning"
@@ -1484,6 +1500,7 @@ function FileSurface({
       <div className="flex min-h-0 flex-1 flex-col">
         {active ? (
           <CodeMirrorBuffer
+            watchScroll={watchScroll}
             autoFocus={hasFocus}
             shown={shown}
             key={`${active.relPath}#${active.epoch}`}

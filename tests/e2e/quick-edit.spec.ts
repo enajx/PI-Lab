@@ -1357,3 +1357,47 @@ test("first-run setup returns to the selected file", async () => {
     await rm(dataDir, { recursive: true, force: true })
   }
 })
+
+test("Quick Editor watches clean files and keeps unsaved edits on conflict", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "pi-lab-quick-watch-"))
+  const filePath = join(dataDir, "progress.md")
+  await writeFile(filePath, "# First\n")
+  let app: ElectronApplication | null = null
+  try {
+    app = await electron.launch({
+      executablePath: electronPath,
+      args: [mainEntry, filePath],
+      env: {
+        ...process.env,
+        PI_LAB_TEST_MODE: "1",
+        PI_LAB_DATA_DIR: join(dataDir, "app-data"),
+        PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
+      },
+    })
+    const window = await app.firstWindow()
+    const quick = window.getByTestId("quick-editor")
+    const editor = quick.locator(".cm-content")
+    const watch = quick.getByTestId("quick-editor-watch")
+    await expect(editor).toContainText("First", { timeout: 30_000 })
+    await expect(watch).toHaveAttribute("aria-pressed", "false")
+    await watch.click()
+    await expect(watch).toHaveAttribute("aria-pressed", "true")
+    await writeFile(filePath, "# Next revision\n")
+    await expect(editor).toContainText("Next revision")
+    await editor.press("ControlOrMeta+End")
+    await window.keyboard.type("my draft")
+    await expect(editor).toContainText("my draft")
+    await writeFile(filePath, "# Different version\n")
+    const notice = window.getByTestId("quick-editor-error")
+    await expect(notice).toContainText("changed on disk")
+    await expect(editor).toContainText("my draft")
+    await notice.getByRole("button", { name: "Reload disk" }).click()
+    await expect(editor).toContainText("Different version")
+    await expect(notice).toHaveCount(0)
+    await watch.click()
+    await expect(watch).toHaveAttribute("aria-pressed", "false")
+  } finally {
+    await app?.close()
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
