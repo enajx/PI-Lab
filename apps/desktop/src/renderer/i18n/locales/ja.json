@@ -627,6 +627,7 @@
   "weekly {percent}% left": "週間残り {percent}%",
   "resets {time}": "{time} にリセット",
   "Working": "作業中",
+  "Past runs": "過去の実行",
   "Paused": "一時停止",
   "Could not check Git availability:": "Git の利用可否を確認できません:",
   "Initialize Git to use this Git-backed action.": "この操作を使うには Git を初期化してください。",

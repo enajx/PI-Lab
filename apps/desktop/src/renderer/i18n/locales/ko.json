@@ -627,6 +627,7 @@
   "weekly {percent}% left": "주간 {percent}% 남음",
   "resets {time}": "{time} 초기화",
   "Working": "작업 중",
+  "Past runs": "이전 실행",
   "Paused": "일시 중지",
   "Could not check Git availability:": "Git 사용 가능 여부를 확인할 수 없음:",
   "Initialize Git to use this Git-backed action.": "이 작업을 사용하려면 Git을 초기화하세요.",

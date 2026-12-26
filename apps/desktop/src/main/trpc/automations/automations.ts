@@ -181,16 +181,18 @@ export const automationsRouter = router({
         .from(automations)
         .where(
           input &&
-            and(
-              eq(automations.projectId, input.projectId),
-              or(
-                eq(automations.enabled, true),
-                exists(
-                  ctx.db
-                    .select({ id: automationRuns.id })
-                    .from(automationRuns)
-                    .where(eq(automationRuns.automationId, automations.id)),
-                ),
+            or(
+              and(eq(automations.projectId, input.projectId), eq(automations.enabled, true)),
+              exists(
+                ctx.db
+                  .select({ id: automationRuns.id })
+                  .from(automationRuns)
+                  .where(
+                    and(
+                      eq(automationRuns.automationId, automations.id),
+                      eq(automationRuns.projectId, input.projectId),
+                    ),
+                  ),
               ),
             ),
         )

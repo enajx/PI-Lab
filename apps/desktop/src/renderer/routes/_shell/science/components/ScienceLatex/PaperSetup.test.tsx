@@ -48,18 +48,23 @@ function renderSetupWith(handlers: FakeHandlers, autoDetect: boolean) {
 const OVERLEAF_URL = "https://git@git.overleaf.com/6ae5e243374fe1802d83e27a"
 
 describe("PaperSetup (mocked server)", () => {
-  test("checks Git credentials only after an Overleaf URL is entered", async () => {
+  test("checks Git credentials only when Add is pressed for an Overleaf URL", async () => {
     const status = vi.fn(() => ({ configured: false, source: null }))
     renderSetup({ "paper.token.status": status })
     const input = await screen.findByTestId("paper-overleaf-url")
     expect(status).not.toHaveBeenCalled()
     fireEvent.change(input, { target: { value: "https://github.com/example/demo" } })
-    expect(status).not.toHaveBeenCalled()
+    const add = screen.getByTestId("paper-overleaf-add") as HTMLButtonElement
+    expect(add.disabled).toBe(true)
     fireEvent.change(input, {
       target: { value: OVERLEAF_URL.replace("git.overleaf.com", "git.overleaf.com:443") },
     })
-    await screen.findByTestId("paper-overleaf-token")
+    expect(add.disabled).toBe(false)
     fireEvent.change(input, { target: { value: `${OVERLEAF_URL}2` } })
+    expect(status).not.toHaveBeenCalled()
+    fireEvent.click(add)
+    await screen.findByTestId("paper-overleaf-token")
+    expect(add.disabled).toBe(true)
     expect(status).toHaveBeenCalledExactlyOnceWith({ checkGit: true })
   })
 
@@ -75,6 +80,7 @@ describe("PaperSetup (mocked server)", () => {
     fireEvent.change(await screen.findByTestId("paper-overleaf-url"), {
       target: { value: OVERLEAF_URL },
     })
+    fireEvent.click(screen.getByTestId("paper-overleaf-add"))
     const token = await screen.findByTestId("paper-overleaf-token")
     fireEvent.change(token, { target: { value: "olp_secret" } })
     fireEvent.click(screen.getByTestId("paper-overleaf-add"))
@@ -100,6 +106,7 @@ describe("PaperSetup (mocked server)", () => {
     fireEvent.change(await screen.findByTestId("paper-overleaf-url"), {
       target: { value: OVERLEAF_URL },
     })
+    fireEvent.click(screen.getByTestId("paper-overleaf-add"))
     fireEvent.change(await screen.findByTestId("paper-overleaf-token"), {
       target: { value: "olp_wrong" },
     })
@@ -118,12 +125,11 @@ describe("PaperSetup (mocked server)", () => {
     fireEvent.change(await screen.findByTestId("paper-overleaf-url"), {
       target: { value: OVERLEAF_URL },
     })
-    await waitFor(() =>
-      expect((screen.getByTestId("paper-overleaf-add") as HTMLButtonElement).disabled).toBe(false),
-    )
-    expect(screen.queryByTestId("paper-overleaf-token")).toBeNull()
     fireEvent.click(screen.getByTestId("paper-overleaf-add"))
-    await waitFor(() => expect(addOverleaf).toHaveBeenCalled())
+    await waitFor(() => expect(addOverleaf).toHaveBeenCalledTimes(1))
+    expect(screen.queryByTestId("paper-overleaf-token")).toBeNull()
+    expect(screen.queryByTestId("paper-overleaf-token-found")).toBeNull()
+    expect(within(screen.getByTestId("paper-setup-overleaf")).queryByRole("link")).toBeNull()
   })
 
   test("links a folder the user already cloned", async () => {
@@ -391,16 +397,6 @@ describe("PaperSetup (mocked server)", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("already exists")
   })
 
-  test("with a saved token, the token and docs links are hidden", async () => {
-    renderSetup({
-      "paper.token.status": () => ({ configured: true, source: "saved" }),
-      "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null }),
-    })
-    const card = await screen.findByTestId("paper-setup-overleaf")
-    await waitFor(() => expect(within(card).queryByRole("link")).toBeNull())
-    expect(screen.queryByTestId("paper-overleaf-token-found")).toBeNull()
-  })
-
   test("the page has the Library source chooser's layout: a short heading, three cards in a row, and padding on every side", async () => {
     renderSetup({
       "paper.token.status": () => ({ configured: false, source: null }),
@@ -460,6 +456,7 @@ describe("PaperSetup (mocked server)", () => {
     fireEvent.change(await screen.findByTestId("paper-overleaf-url"), {
       target: { value: OVERLEAF_URL },
     })
+    fireEvent.click(screen.getByTestId("paper-overleaf-add"))
     await screen.findByTestId("paper-overleaf-token")
     expect(overleaf.textContent).not.toContain("keychain")
   })
@@ -485,6 +482,7 @@ describe("PaperSetup (mocked server)", () => {
     fireEvent.change(await screen.findByTestId("paper-overleaf-url"), {
       target: { value: OVERLEAF_URL },
     })
+    fireEvent.click(screen.getByTestId("paper-overleaf-add"))
     const links = (await within(card).findByRole("link", { name: "Get a Git token" }))
       .parentElement as HTMLElement
     expect(links.className).toContain("flex-wrap")
@@ -499,6 +497,7 @@ describe("PaperSetup (mocked server)", () => {
     fireEvent.change(await screen.findByTestId("paper-overleaf-url"), {
       target: { value: OVERLEAF_URL },
     })
+    fireEvent.click(screen.getByTestId("paper-overleaf-add"))
     const token = await within(card).findByRole("link", { name: "Get a Git token" })
     const docs = within(card).getByRole("link", { name: "How Overleaf Git works" })
     expect(token.getAttribute("href")).toBe("https://www.overleaf.com/user/settings")
@@ -522,13 +521,13 @@ describe("PaperSetup (mocked server)", () => {
     fireEvent.change(await screen.findByTestId("paper-overleaf-url"), {
       target: { value: OVERLEAF_URL },
     })
+    fireEvent.click(screen.getByTestId("paper-overleaf-add"))
     expect((await screen.findByTestId("paper-overleaf-token-found")).textContent).toBe(
       "Overleaf Git detected",
     )
     expect(screen.queryByTestId("paper-overleaf-token")).toBeNull()
     const card = screen.getByTestId("paper-setup-overleaf")
     expect(within(card).queryByRole("link")).toBeNull()
-    fireEvent.click(screen.getByTestId("paper-overleaf-add"))
     await waitFor(() =>
       expect(addOverleaf).toHaveBeenCalledWith({ projectId: "p1", url: OVERLEAF_URL, dir: null }),
     )

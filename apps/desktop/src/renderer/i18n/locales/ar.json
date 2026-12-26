@@ -627,6 +627,7 @@
   "weekly {percent}% left": "المتبقي للأسبوع {percent}%",
   "resets {time}": "إعادة التعيين {time}",
   "Working": "قيد العمل",
+  "Past runs": "التشغيلات السابقة",
   "Paused": "متوقف مؤقتًا",
   "Could not check Git availability:": "تعذّر التحقق من توفر Git:",
   "Initialize Git to use this Git-backed action.": "هيّئ Git لاستخدام هذا الإجراء.",

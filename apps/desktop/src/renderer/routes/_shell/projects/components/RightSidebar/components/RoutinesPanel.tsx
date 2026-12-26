@@ -28,7 +28,11 @@ export function RoutinesPanel({ projectId }: { projectId: string }) {
               <li key={routine.id} className="flex flex-col gap-0.5 px-2 py-1.5">
                 <span className="break-words font-medium">{routine.name}</span>
                 <span className="text-muted-foreground">
-                  {routine.enabled ? schedule : t("Paused")}
+                  {routine.projectId !== projectId
+                    ? t("Past runs")
+                    : routine.enabled
+                      ? schedule
+                      : t("Paused")}
                 </span>
               </li>
             )

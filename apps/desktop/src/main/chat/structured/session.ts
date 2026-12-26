@@ -24,7 +24,7 @@ export class StructuredSession {
   #turn: string | null = null
   #starting = false
   #finishedDuringStart: string | null = null
-  #question = false
+  #question: Prompt | null = null
   #closed = false
   #paused = false
   constructor(
@@ -43,9 +43,12 @@ export class StructuredSession {
   }
   /** A switch is safe only after all outstanding work has finished. */
   state() {
+    const plainQuestion =
+      !this.#turn && !this.#starting && !this.#closed && !this.#prompts.size ? this.#question : null
     return {
       turnId: this.#turn,
-      asksQuestion: this.#question && !this.#turn && !this.#starting,
+      asksQuestion: !!plainQuestion,
+      plainQuestion,
       queued: [...this.#queue],
       prompts: [...this.#prompts.values()],
       closed: this.#closed,
@@ -66,17 +69,27 @@ export class StructuredSession {
     switch (event.type) {
       case "assistant":
         this.#question = asksUser(event.text)
+          ? {
+              type: "prompt",
+              kind: "question",
+              id: randomUUID(),
+              title: "Needs your input",
+              detail: null,
+              options: [],
+              questions: [{ id: "reply", text: event.text, options: [] }],
+            }
+          : null
         break
       case "tool-call":
-        this.#question = false
+        this.#question = null
         break
       case "started":
         if (this.#turn === event.turnId) return
-        this.#question = false
+        this.#question = null
         this.#turn = event.turnId
         break
       case "ended":
-        if (event.reason !== "completed") this.#question = false
+        if (event.reason !== "completed") this.#question = null
         if (this.#starting) this.#finishedDuringStart = event.turnId
         if (this.#turn === event.turnId) this.#turn = null
         break
@@ -84,7 +97,7 @@ export class StructuredSession {
         this.#closed = true
         break
       case "prompt": {
-        this.#question = false
+        this.#question = null
         // RPC ids can repeat after a restart. A stale card must never approve a new request.
         const prompt = { ...event, id: this.#prompts.get(event.id)?.id ?? randomUUID() }
         this.#prompts.set(event.id, prompt)
@@ -170,7 +183,7 @@ export class StructuredSession {
       this.#answering.size
     )
       return
-    this.#question = false
+    this.#question = null
     this.#starting = true
     this.#finishedDuringStart = null
     const at = Date.now()
@@ -211,6 +224,12 @@ export class StructuredSession {
   }
 
   async answer(id: string, answer: Answer): Promise<void> {
+    // A plain question starts a new turn. A reply from another client closes this card too.
+    if (this.state().plainQuestion?.id === id) {
+      const text = answer.answers?.reply?.[0]
+      if (!text?.trim()) throw new Error("Enter an answer.")
+      return this.send({ id, text }, "queue")
+    }
     const source = [...this.#prompts].find(([, p]) => p.id === id)
     if (this.#closed || !source || this.#answering.has(id))
       throw new Error("Question no longer open")

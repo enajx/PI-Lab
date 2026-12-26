@@ -627,6 +627,7 @@
   "weekly {percent}% left": "本周剩余 {percent}%",
   "resets {time}": "{time} 重置",
   "Working": "正在工作",
+  "Past runs": "过去的运行记录",
   "Paused": "已暂停",
   "Could not check Git availability:": "无法检查 Git 是否可用：",
   "Initialize Git to use this Git-backed action.": "初始化 Git 以使用此操作。",

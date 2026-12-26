@@ -1034,7 +1034,10 @@ sleep 11
   /** Fill the Overleaf card and press Add (the token is asked for until one is saved). */
   const addOverleaf = async (page: Page, needsToken: boolean): Promise<void> => {
     await page.getByTestId("paper-overleaf-url").fill(overleafUrl)
-    if (needsToken) await page.getByTestId("paper-overleaf-token").fill("olp_e2e_token")
+    if (needsToken) {
+      await page.getByTestId("paper-overleaf-add").click()
+      await page.getByTestId("paper-overleaf-token").fill("olp_e2e_token")
+    }
     await page.getByTestId("paper-overleaf-add").click()
   }
   let app: ElectronApplication | null = null
@@ -1114,7 +1117,7 @@ sleep 11
 })
 
 /** A local Git remote and isolated helper exercise the real connection form. */
-test("LaTeX Editor reuses the Git credential checked by the Overleaf form", async () => {
+test("LaTeX Editor checks Git credentials only on Add Overleaf project and reuses the result", async () => {
   test.setTimeout(120_000)
   const root = await realpath(await mkdtemp(join(tmpdir(), "pi-lab-overleaf-credential-")))
   const { project } = await setUp(root)
@@ -1147,9 +1150,12 @@ printf 'username=git\\npassword=fixture\\n'
     expect(existsSync(calls)).toBe(false)
 
     await page.getByTestId("paper-overleaf-url").fill(url)
+    const add = page.getByTestId("paper-overleaf-add")
+    await expect(add).toBeEnabled()
+    expect(existsSync(calls)).toBe(false)
+    await add.click()
     await expect(page.getByTestId("paper-overleaf-token-found")).toBeVisible()
     await expect(page.getByTestId("paper-overleaf-token")).toHaveCount(0)
-    await page.getByTestId("paper-overleaf-add").click()
     await page.getByTestId("overleaf-clone-ok").click()
     await expect(page.getByTestId("paper-editor")).toBeVisible({ timeout: 30_000 })
     expect(existsSync(join(project, "paper", "main.tex"))).toBe(true)
@@ -1246,6 +1252,10 @@ test("LaTeX Editor shows the editor and diary as separate cards, and keeps the d
     const diary = page.getByTestId("latex-diary")
     // The documents column starts collapsed when a paper is opened.
     await expect(diary).toHaveAttribute("data-collapsed", "true")
+    await expect(page.getByTestId("latex-diary-expand")).toHaveAttribute(
+      "data-feature-help",
+      /Research journal/,
+    )
     await page.getByTestId("latex-diary-expand").click()
     await expect(diary).toHaveAttribute("data-collapsed", "false")
     const box = await latex.getByTestId("central-panel").boundingBox()

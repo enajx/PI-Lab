@@ -336,6 +336,8 @@ test("shows enabled and previously run routines for the open project in an optio
       return runs[0]?.state
     })
     .toBe("completed")
+  await client.automations.update.mutate({ id: previous.id, projectId: other.id })
+  const destination = await client.automations.list.query({ projectId: other.id })
   await create(first.id, "Disabled and unused in alpha", false)
   await create(other.id, "Enabled in beta", true)
   close()
@@ -348,10 +350,17 @@ test("shows enabled and previously run routines for the open project in an optio
   await tab.click()
   await expect(panel.getByText("Enabled in alpha", { exact: true })).toBeVisible()
   await expect(panel.getByText("Previously run in alpha", { exact: true })).toBeVisible()
+  await expect(panel.getByText("Past runs", { exact: true })).toBeVisible()
+  expect(destination.map((routine) => routine.id)).not.toContain(previous.id)
   await expect(panel.getByText("Disabled and unused in alpha", { exact: true })).toHaveCount(0)
   await expect(panel.getByText("Enabled in beta", { exact: true })).toHaveCount(0)
   await window.getByTestId("panel-tab-close-routines").click()
   await expect(tab).toHaveCount(0)
+
+  await window.getByTestId("nav-automations").click()
+  const row = window.getByTestId("automation-row").filter({ hasText: previous.name })
+  await row.getByTestId("toggle-runs").click()
+  await expect(row.getByTestId("run-item")).toContainText("alpha-routines")
 })
 
 test("right tabs reveal close controls on hover or keyboard focus and pin Code diffs beside other tabs", async () => {

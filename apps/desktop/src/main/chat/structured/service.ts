@@ -23,6 +23,7 @@ export interface Update {
   working: boolean
   closed: boolean
   prompts: Prompt[]
+  plainQuestion: Prompt | null
   queued: Message[]
   interrupted: Prompt[]
   error: string | null
@@ -157,6 +158,7 @@ export class StructuredChats {
       working: !!state.turnId,
       closed: state.closed,
       prompts: state.prompts,
+      plainQuestion: state.plainQuestion,
       queued: state.queued,
       uncertain: state.paused ? (state.queued[0]?.id ?? null) : null,
     }

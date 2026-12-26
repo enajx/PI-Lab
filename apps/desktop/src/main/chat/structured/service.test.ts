@@ -173,3 +173,43 @@ test("an explicit Stop Server and Agents never reopens a structured chat", async
   await restoreStructured(h.context)
   expect(sqlite.prepare("SELECT count(*) FROM structured_sessions").pluck().get()).toBe(0)
 })
+
+test("a structured plain question accepts one reply and rejects stale answers (synthetic ACP)", async ({
+  onTestFinished,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), "chat-question-"))
+  const { sqlite } = runChatMigrations(join(cwd, "chats.db"), resolveChatMigrationsDir(), null)
+  const service = new StructuredChats(sqlite, () => {})
+  onTestFinished(async () => {
+    await service.shutdown()
+    sqlite.close()
+    rmSync(cwd, { recursive: true, force: true })
+  })
+  const id = "structured:q"
+  await service.open(
+    id,
+    "gemini",
+    { cwd, executable: standIn(cwd), env: { PATH: process.env.PATH }, auth: "shell", controls: {} },
+    { projectId: "p", projectPath: cwd, taskId: null, taskRelPath: null, workingDir: cwd },
+  )
+  await service.command(id, {
+    type: "send",
+    delivery: "queue",
+    message: { id: "start", text: "ready?" },
+  })
+  await expect.poll(() => service.read(id, null).working).toBe(false)
+  const question = service.read(id, null).plainQuestion
+  expect(question?.questions?.[0]?.text).toBe("hello ready?")
+  if (!question) throw Error("Missing question")
+  const reply = () =>
+    service.command(id, {
+      type: "answer",
+      id: question.id,
+      answer: { answers: { reply: ["yes"] } },
+    })
+  await reply()
+  await expect(reply()).rejects.toThrow("Question no longer open")
+  await expect.poll(() => service.read(id, null).working).toBe(false)
+  expect(service.read(id, null).plainQuestion).toBeNull()
+  expect(service.read(id, null).page.items.at(-1)?.events[0]).toMatchObject({ text: "hello yes" })
+})
