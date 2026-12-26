@@ -63,7 +63,12 @@ export function claimAutomationRun(
   // Claim the occurrence: insert a pending run, no-op on conflict (overlap guard).
   const claimed = ctx.db
     .insert(automationRuns)
-    .values({ automationId: automation.id, scheduledFor, state: "pending" })
+    .values({
+      automationId: automation.id,
+      projectId: automation.projectId,
+      scheduledFor,
+      state: "pending",
+    })
     .onConflictDoNothing({
       target: [automationRuns.automationId, automationRuns.scheduledFor],
     })
