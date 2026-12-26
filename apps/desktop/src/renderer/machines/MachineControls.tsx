@@ -3,7 +3,7 @@ import { type LucideIcon, MonitorCloud, MonitorDown, MonitorOff, MonitorPause } 
 import { useTranslate } from "../i18n/language"
 import type { ConnectionState } from "../trpc/connectionStatus"
 import { localServerOff } from "./localServer"
-import type { MachineSummary } from "./machines"
+import { type MachineSummary, useMachineState } from "./machines"
 
 /** The dot colours of the status bar's connection item. */
 export const CONNECTION_DOTS: Record<ConnectionState, string> = {
@@ -16,6 +16,55 @@ export const CONNECTION_LABELS: Record<ConnectionState, string> = {
   connected: "Connected",
   reconnecting: "Reconnecting",
   disconnected: "Disconnected",
+}
+
+/** A remote connection as shown in both the title bar and the status bar. */
+export function MachineRow({ machine, testId }: { machine: MachineSummary; testId: string }) {
+  const state = useMachineState(machine.machineId)
+  return <MachineConnectionRow machine={machine} state={state} testId={testId} />
+}
+
+/** The device's local server has no SSH host. */
+export function MachineConnectionRow({
+  machine,
+  state,
+  testId,
+}: {
+  machine: MachineSummary | null
+  state: ConnectionState
+  testId: string
+}) {
+  const t = useTranslate()
+  const name = machine?.name ?? t("This Mac")
+  return (
+    <li
+      data-testid={testId}
+      data-machine-id={machine?.machineId}
+      data-state={state}
+      className="flex items-baseline justify-between gap-2 text-xs"
+    >
+      <span className="inline-flex min-w-0 items-center gap-1.5">
+        <span
+          className={cn("size-1.5 shrink-0 rounded-full", CONNECTION_DOTS[state])}
+          aria-hidden
+        />
+        <span className="truncate font-medium" title={name}>
+          {name}
+        </span>
+      </span>
+      <span className="inline-flex min-w-0 gap-1 text-muted-foreground">
+        {machine ? (
+          <span className="truncate" title={machine.sshHost}>
+            {machine.sshHost}
+          </span>
+        ) : null}
+        <span className="shrink-0">
+          {machine ? " · " : null}
+          {t(CONNECTION_LABELS[state])}
+        </span>
+      </span>
+    </li>
+  )
 }
 
 /**

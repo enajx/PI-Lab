@@ -1,8 +1,10 @@
 import { CaffeineControl } from "../../../../caffeine"
+import { DeviceQueries } from "../../../../machines/machines"
 import { AgentStatusControl } from "./AgentStatusControl"
 import { IssueReportControl } from "./IssueReportControl"
+import { MachineStatusControl } from "./MachineStatusControl"
 
-/** Issue report, agents and caffeine buttons for every view's top bar, set apart by a short divider. */
+/** Issue report, agents, machines and caffeine buttons for every view's top bar, set apart by a short divider. */
 export function TitleBarSystemControls() {
   return (
     <>
@@ -15,6 +17,9 @@ export function TitleBarSystemControls() {
       <div className="flex shrink-0 items-center gap-2">
         <IssueReportControl />
         <AgentStatusControl />
+        <DeviceQueries>
+          <MachineStatusControl />
+        </DeviceQueries>
         <CaffeineControl />
       </div>
     </>
