@@ -2,6 +2,7 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { createHarness, type Harness } from "../testHarness"
+import { findSkill } from "../workflows/planResearchSkill"
 import { localDateHeading } from "./diary"
 
 let h: Harness
@@ -72,7 +73,7 @@ describe("diary.open", () => {
     const myst = await h.caller.diary.open({ projectId: project.id })
 
     expect(myst.relPath).toBe("md/research-diary/diary.md")
-    expect(myst.content).toBe(`---\ntitle: Research diary\n---\n\n${today}\n\nEntry.\n`)
+    expect(myst.content).toBe(`---\ntitle: Research journal\n---\n\n${today}\n\nEntry.\n`)
     expect(await readFile(join(diaryDir(), "diary.md"), "utf8")).toBe(`${today}\n\nEntry.\n`)
   })
 
@@ -131,7 +132,7 @@ describe("diary.save", () => {
         content: "My stale edit\n",
         baseline: saved.baseline,
       }),
-    ).rejects.toThrow(/changed on disk/)
+    ).rejects.toThrow(/changed on disk.*reopen the Research journal/)
     expect(await readFile(join(diaryDir(), "diary.md"), "utf8")).toBe(
       "Changed by an agent, longer text.\n",
     )
@@ -173,4 +174,18 @@ describe("diary.save", () => {
       "---\ntitle: Lab notes\n---\n\n# Diary\n\n## 2026-11-10\n\nEntry.\n\n### Details\n",
     )
   })
+})
+
+test("the bundled Research journal skill uses the existing Markdown and Quarto files", async () => {
+  const skill = await findSkill(
+    "research-diary",
+    "Research journal",
+    h.repoDir,
+    h.skillsHomeDir,
+    join(__dirname, "../../../../resources/skills"),
+  )
+  expect(skill.content).toContain("# Research journal")
+  expect(skill.content).toMatch(/^description: .*Research journal/m)
+  expect(skill.content).toContain("md/research-diary/diary.md")
+  expect(skill.content).toContain("md/research-diary/diary.qmd")
 })

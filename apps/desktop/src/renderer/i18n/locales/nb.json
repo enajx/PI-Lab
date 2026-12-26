@@ -626,6 +626,7 @@
   "weekly {percent}% left": "uke {percent}% igjen",
   "resets {time}": "nullstilles {time}",
   "Working": "Arbeider",
+  "Past runs": "Tidligere kjøringer",
   "Paused": "På pause",
   "Could not check Git availability:": "Kunne ikke sjekke om Git er tilgjengelig:",
   "Initialize Git to use this Git-backed action.": "Initialiser Git for å bruke denne handlingen.",
