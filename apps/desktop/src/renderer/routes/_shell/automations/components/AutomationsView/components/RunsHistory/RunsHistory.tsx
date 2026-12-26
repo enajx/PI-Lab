@@ -5,7 +5,10 @@ import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/la
 import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 
+import type { ProjectListItem } from "../../../../../../../trpc/types"
+
 interface RunsHistoryProps {
+  projects: ProjectListItem[]
   automationId: string
   /** Timezone the automation is scheduled in (for rendering instants). */
   timezone: string
@@ -26,7 +29,7 @@ function formatInstant(ms: number, language: string): string {
  * progress from pending to running and completed/failed; legacy launched rows
  * remain readable. A notification target focuses its exact run.
  */
-export function RunsHistory({ automationId, targetRunId }: RunsHistoryProps) {
+export function RunsHistory({ automationId, targetRunId, projects }: RunsHistoryProps) {
   const [language] = useInterfaceLanguage()
   const t = useTranslate()
   const trpc = useTRPC()
@@ -91,6 +94,9 @@ export function RunsHistory({ automationId, targetRunId }: RunsHistoryProps) {
             {t(run.state)}
           </Badge>
           <span className="text-muted-foreground">{formatInstant(run.scheduledFor, language)}</span>
+          <span className="truncate text-muted-foreground">
+            {projects.find((project) => project.id === run.projectId)?.name}
+          </span>
           {run.error ? (
             <span className="cursor-text select-text truncate text-destructive" title={run.error}>
               {run.error}

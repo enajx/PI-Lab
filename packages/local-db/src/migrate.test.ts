@@ -782,3 +782,37 @@ it("preserves linked chats, source labels and per-chat settings independently of
     sqlite.close()
   }
 })
+
+it("keeps the original project of legacy routine runs when the workspace or session survives", () => {
+  const before = join(dataDir, "before-run-project")
+  cpSync(resolveMigrationsDir(), before, { recursive: true })
+  const journalPath = join(before, "meta", "_journal.json")
+  const journal = JSON.parse(readFileSync(journalPath, "utf8"))
+  journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx < 45)
+  writeFileSync(journalPath, JSON.stringify(journal))
+  const legacy = runMigrations(dbPath, before)
+  legacy.sqlite.exec(`
+    INSERT INTO projects(id, repo_path, name, created_at, updated_at, last_opened_at)
+      VALUES ('a','/a','A',1,1,1),('b','/b','B',1,1,1);
+    INSERT INTO workspaces(id, project_id, name, branch, kind, created_at, updated_at, last_active_at)
+      VALUES ('ws','a','main','main','branch',1,1,1);
+    INSERT INTO automations(id, project_id, name, agent_id, recurrence_rule, start_at, timezone, created_at, updated_at)
+      VALUES ('routine','b','Routine','test','FREQ=DAILY',1,'UTC',1,1);
+    INSERT INTO automation_runs(id, automation_id, scheduled_for, workspace_id, created_at)
+      VALUES ('first','routine',1,'ws',1),('second','routine',2,NULL,2),('third','routine',3,NULL,3);
+    INSERT INTO agent_sessions(id, session_id, project_id, agent_id, workflow_run_id, created_at, updated_at)
+      VALUES ('s','s','a','test','second',2,2);
+  `)
+  legacy.sqlite.close()
+  const upgraded = runMigrations(dbPath)
+  try {
+    expect(
+      upgraded.sqlite
+        .prepare("SELECT project_id FROM automation_runs ORDER BY scheduled_for")
+        .pluck()
+        .all(),
+    ).toEqual(["a", "a", "b"])
+  } finally {
+    upgraded.sqlite.close()
+  }
+})
