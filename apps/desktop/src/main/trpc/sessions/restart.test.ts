@@ -6,7 +6,7 @@
 // (`$CLAUDE_CONFIG_DIR/projects/<folder>/<id>.jsonl`), stays alive, exits by
 // itself on "quit", exits 143 on "term" (as Claude does on SIGTERM), and fails a
 // resume of the conversation "missing-conversation" with Claude's own message.
-import { chmod, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -80,6 +80,7 @@ async function opencodeStandIn(dir: string): Promise<TerminalAgent> {
     script,
     `#!/bin/sh
 if [ "$1 $2 $3" = "debug paths db" ]; then echo '${opencodeDb}'; exit 0; fi
+printf '%s' "$OPENCODE_CONFIG_CONTENT" > '${dir}/config-'"$2".json
 exec '${process.execPath}' -e "process.stdout.write('ARGV:'+JSON.stringify(process.argv.slice(1))+':END CWD:'+process.cwd()+':CWD');process.stdin.resume()" -- "$@"
 `,
   )
@@ -287,6 +288,7 @@ describe("restart at server start", { timeout: 30_000 }, () => {
       projectId,
       agentId: "opencode",
       origin: "project",
+      task: { relPath: "TODO.md", id: "t1" },
     })
     const fresh = await h.caller.sessions.start({
       projectId,
@@ -298,6 +300,9 @@ describe("restart at server start", { timeout: 30_000 }, () => {
     expect(savedId).toMatch(/^ses_/)
     db.prepare("insert into session_v2 values (?)").run(savedId)
     db.close()
+    await h.caller.settings.updateAgents({
+      launchDefaults: { opencode: { model: "example/new-model" } },
+    })
     await restartServer([saved.sessionId, fresh.sessionId])
 
     const resumed = await h.caller.sessions.restored({ sessionId: saved.sessionId })
@@ -306,6 +311,11 @@ describe("restart at server start", { timeout: 30_000 }, () => {
     const started = await h.caller.sessions.restored({ sessionId: fresh.sessionId })
     if (started.outcome !== "fresh") throw new Error(`Not fresh: ${JSON.stringify(started)}`)
     expect((await launched(started.sessionId)).args).toEqual(["--session", freshId])
+    // OpenCode reads its model from the environment. Only the task keeps the CLI default.
+    const taskConfig = await readFile(join(claudeConfigDir, `config-${savedId}.json`), "utf8")
+    const freshConfig = await readFile(join(claudeConfigDir, `config-${freshId}.json`), "utf8")
+    expect(JSON.parse(taskConfig)).not.toHaveProperty("model")
+    expect(JSON.parse(freshConfig)).toHaveProperty("model", "example/new-model")
   })
 
   test("an agent without a conversation id is started fresh in the same folder", async () => {
@@ -320,6 +330,43 @@ describe("restart at server start", { timeout: 30_000 }, () => {
     const restored = await h.caller.sessions.restored({ sessionId: started.sessionId })
     if (restored.outcome !== "fresh") throw new Error(`Not fresh: ${JSON.stringify(restored)}`)
     expect(await launched(restored.sessionId)).toEqual({ args: [], cwd: first.cwd })
+  })
+
+  test("task agents keep their original model and effort, including CLI defaults", async () => {
+    const task = {
+      projectId,
+      agentId: CLAUDE_STAND_IN.id,
+      origin: "project",
+      task: { relPath: "TODO.md", id: "t1" },
+    } as const
+    const first = await h.caller.sessions.start(task)
+    await h.caller.settings.updateAgents({
+      launchDefaults: { "claude-code": { model: "settings-model", effort: "low" } },
+    })
+    const second = await h.caller.sessions.start({
+      ...task,
+      task: { relPath: "TODO.md", id: "t2" },
+      effort: "high",
+    })
+    const sessions = [first.sessionId, second.sessionId]
+    const original = await Promise.all(sessions.map(launched))
+    expect(original[0]?.args).toEqual(["--session-id", expect.any(String)])
+    expect(original[1]?.args).toContain("settings-model")
+    expect(original[1]?.args).toContain("high")
+
+    await h.caller.settings.updateAgents({
+      launchDefaults: { "claude-code": { model: "new-model", effort: "medium" } },
+    })
+    await restartServer(sessions)
+    for (const [index, sessionId] of sessions.entries()) {
+      const restored = await h.caller.sessions.restored({ sessionId })
+      if (restored.outcome !== "resumed")
+        throw new Error(`Not resumed: ${JSON.stringify(restored)}`)
+      const resumed = await launched(restored.sessionId)
+      expect(resumed.args).toEqual(
+        original[index]?.args.map((arg) => (arg === "--session-id" ? "--resume" : arg)),
+      )
+    }
   })
 
   test("an agent started for a task keeps its task after it is started again", async () => {

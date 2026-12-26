@@ -207,10 +207,11 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
   if (!project || !workspace || workspace.kind === "paper") {
     throw new Error(`The folder ${agent.label} ran in is no longer part of PI Lab.`)
   }
+  const choices = restoredChoices(row)
   const { agentSettings, command, auth } = await agentLaunchSetup(
     ctx,
     agent,
-    row.launchChoices?.model,
+    choices?.model ?? choices?.taskDefaults?.model,
   )
   const launchEnvironment = await ctx.getAgentLaunchEnvironment()
   const conversation = launchesWithConversationId(agent.id)
@@ -232,7 +233,8 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
       const extraDirs = await paperExtraDirs(project, row.origin, dir)
       const [, ...args] = buildLaunchArgv(agent, {
         ...agentSettings.launchDefaults[agent.id],
-        ...restoredChoices(row),
+        ...choices?.taskDefaults,
+        ...choices,
         workingDir: dir,
         extraDirs,
         ...(conversation ? { conversation } : {}),
@@ -264,7 +266,7 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
         rows: 24,
       })
       recordLaunch(ctx.db, session.id, {
-        launchChoices: restoredChoices(row),
+        launchChoices: choices,
         conversationId: conversation?.id ?? null,
         bootId: ctx.bootId,
         daemonInstance: ctx.daemonInstanceOf(session.id),

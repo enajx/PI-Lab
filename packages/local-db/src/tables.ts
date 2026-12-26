@@ -1171,6 +1171,8 @@ export const agentSessions = sqliteTable(
     launchChoices: text("launch_choices", { mode: "json" }).$type<{
       model?: string
       effort?: string
+      /** Task launches keep the original defaults. An empty value means the CLI chooses. */
+      taskDefaults?: { model: string; effort: string }
       permissionMode?: string
       /** Older versions saved full access without asking. */
       explicitFullAccess?: boolean

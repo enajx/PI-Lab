@@ -270,7 +270,7 @@ test("agents running before a restart come back at server start; ended, closed a
  * on a daemon that still runs, is not restarted. After a reboot the agents come
  * back with no tab and are listed in the project's Agents box.
  */
-test("a daemon crash restarts agents at the reconnect; an agent ended unwatched does not come back; with tabs off they show in the Agents box", async () => {
+test("a daemon crash restarts agents at the reconnect; an agent ended unwatched does not come back; with tabs off they show in the Agents box and task settings survive reboot", async () => {
   test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
   test.setTimeout(300_000)
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), "pi-lab-e2e-crash-")))
@@ -322,6 +322,7 @@ test("a daemon crash restarts agents at the reconnect; an agent ended unwatched 
   try {
     await execFileAsync("git", ["init", "-b", "main", repoDir])
     await writeFile(join(repoDir, "notes.md"), "# Crash fixture\n")
+    await writeFile(join(repoDir, "TODO.md"), "- [~] Plot results #id/plot\n")
     await execFileAsync("git", ["-C", repoDir, "add", "."])
     await execFileAsync("git", [
       "-C",
@@ -386,20 +387,50 @@ test("a daemon crash restarts agents at the reconnect; an agent ended unwatched 
     expect(await resumedIds()).toHaveLength(3)
     expect(await pidsMatching(standIn)).toHaveLength(2)
 
-    // 3. A reboot with Restore project tabs off: the two agents come back with no
-    //    tab, and the project's Agents box lists them.
+    // 3. A task launch uses its own model and the effort from Settings at launch.
+    const server = connectServer(dataDir)
+    const [project] = await server.client.projects.list.query()
+    if (!project) throw new Error("Missing task project")
+    await server.client.settings.updateAgents.mutate({
+      launchDefaults: { "claude-code": { model: "settings-model", effort: "high" } },
+    })
+    await server.client.sessions.start.mutate({
+      projectId: project.id,
+      agentId: "claude-code",
+      origin: "project",
+      workspaceMode: "main",
+      task: { relPath: "TODO.md", id: "plot" },
+      model: "task-model",
+      effort: null,
+    })
+    await expect.poll(async () => (await launches(log)).length).toBe(7)
+    const task = (await launches(log)).at(-1)
+    const taskId = flagValue(task, "--session-id")
+    expect(taskId).toBeTruthy()
+    expect(flagValue(task, "--model")).toBe("task-model")
+    expect(flagValue(task, "--effort")).toBe("high")
+    await server.client.settings.updateAgents.mutate({
+      launchDefaults: { "claude-code": { model: "new-model", effort: "low" } },
+    })
+    server.close()
+
+    // A reboot with Restore project tabs off: all three agents come back with
+    // no tab, and the project's Agents box lists them.
     await closeKeepingAgents()
     for (const pid of await pidsMatching(`/pty-daemon/index.js ${socketPath}`)) {
       process.kill(pid, "SIGKILL")
     }
     await expect.poll(async () => (await pidsMatching(standIn)).length).toBe(0)
     window = await start("boot-2")
-    await expect.poll(async () => (await resumedIds()).length, { timeout: 30_000 }).toBe(5)
-    expect((await resumedIds()).slice(3).sort()).toEqual([ids[0], ids[1]].sort())
+    await expect.poll(async () => (await resumedIds()).length, { timeout: 30_000 }).toBe(6)
+    expect((await resumedIds()).slice(3).sort()).toEqual([ids[0], ids[1], taskId].sort())
+    const resumed = (await launches(log)).find((entry) => flagValue(entry, "--resume") === taskId)
+    expect(flagValue(resumed, "--model")).toBe("task-model")
+    expect(flagValue(resumed, "--effort")).toBe("high")
     await window.getByTestId("project-item").click()
     await expect(window.getByTestId("central-tab")).toHaveCount(0)
     const rows = window.getByTestId("project-agent-row")
-    await expect(rows).toHaveCount(2, { timeout: 30_000 })
+    await expect(rows).toHaveCount(3, { timeout: 30_000 })
     for (const row of await rows.all()) await expect(row).toHaveAttribute("data-origin", "project")
   } finally {
     await closeKeepingAgents().catch(() => undefined)
