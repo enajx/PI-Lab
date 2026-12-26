@@ -379,8 +379,19 @@ export function ProjectWorkspace({
     handledPendingOpenFile.current = pendingOpenFile.token
     clearPendingOpenFile(projectId, pendingOpenFile.token)
     if (pendingOpenFile.kind === "new") controller.openNewMarkdown()
-    else if (pendingOpenFile.relPath) controller.openFile(pendingOpenFile.relPath)
-  }, [controller.openFile, controller.openNewMarkdown, pendingOpenFile, projectId, workspaceId])
+    else if (pendingOpenFile.relPath) {
+      const open =
+        pendingOpenFile.target === "centre" ? controller.openInCentre : controller.openFile
+      open(pendingOpenFile.relPath)
+    }
+  }, [
+    controller.openInCentre,
+    controller.openFile,
+    controller.openNewMarkdown,
+    pendingOpenFile,
+    projectId,
+    workspaceId,
+  ])
 
   // The quick editor saves before switching to this route, then opens that same
   // file as a normal project tab after the main workspace is ready.
@@ -641,7 +652,7 @@ export function ProjectWorkspace({
               type="button"
               onClick={() => initializeGit.mutate({ id: projectId })}
               disabled={initializeGit.isPending}
-              className="rounded-md border border-brand/35 bg-brand/8 px-2 py-1 font-medium text-foreground hover:bg-brand/15 disabled:opacity-60"
+              className="rounded-md border border-notice-accent/35 bg-notice-accent/8 px-2 py-1 font-medium text-foreground hover:bg-notice-accent/15 disabled:opacity-60"
             >
               {initializeGit.isPending ? t("Initializing…") : t("Initialize Git")}
             </button>

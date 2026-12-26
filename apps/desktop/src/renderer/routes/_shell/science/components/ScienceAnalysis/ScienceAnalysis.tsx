@@ -68,6 +68,7 @@ import {
 } from "../../../projects/components/SplitDock/SplitDock"
 import { ProjectPicker } from "../ProjectPicker"
 import {
+  analysisFilePins,
   type FocusSessionRequest,
   SciencePanelCollapsedBar,
   SciencePanelDiaryButton,
@@ -112,6 +113,16 @@ const ANALYSIS_VIEWS = {
   set(projectId: string, state: AnalysisViewState): void {
     window.sessionStorage.setItem(this.key(projectId), JSON.stringify(state))
   },
+}
+
+/** Pinned documents show text. Binary results must keep their own preview. */
+function canPinPreview(path: string): boolean {
+  return (
+    /\.py$/i.test(path) ||
+    ["csv", "tsv", "json", "text", "markup", "markdown", "report", "notebook"].includes(
+      classifyDataFile(path),
+    )
+  )
 }
 
 /**
@@ -217,6 +228,10 @@ export function ScienceAnalysis({
   const [formatFilter, setFormatFilter] = useState<string | null>(null)
   // The open preview tabs (saved per project); the active one is the selected file.
   const tabs = useAnalysisTabs(selectedProjectId, initialFile)
+  const pins = analysisFilePins(selectedProjectId, panel)
+  const openFile = (path: string) => {
+    if (!canPinPreview(path) || !pins.open(path)) tabs.openInActiveTab(path)
+  }
   const selectedRelPath = tabs.active
   const closeActiveRef = useRef(() => {})
   closeActiveRef.current = () => {
@@ -482,7 +497,7 @@ export function ScienceAnalysis({
       namePositions={rankedFile.namePositions}
       pathPositions={rankedFile.pathPositions}
       selected={rankedFile.file.relPath === selectedRelPath}
-      onSelect={() => tabs.openInActiveTab(rankedFile.file.relPath)}
+      onSelect={() => openFile(rankedFile.file.relPath)}
       onContextMenu={(event) => {
         event.preventDefault()
         setFileMenu({
@@ -1022,6 +1037,7 @@ export function ScienceAnalysis({
                             active={visible}
                             onSelect={activate}
                             onClose={() => tabs.close(relPath)}
+                            onPin={canPinPreview(relPath) ? () => pins.pin(relPath) : undefined}
                           />
                         ),
                         content: () => (
@@ -1083,8 +1099,11 @@ export function ScienceAnalysis({
           projectId={selectedProjectId}
           menu={fileMenu}
           onClose={closeFileMenu}
-          onOpen={tabs.openInActiveTab}
-          onMoved={tabs.moved}
+          onOpen={openFile}
+          onMoved={(from, to) => {
+            if (to) pins.moved(from, to)
+            tabs.moved(from, to)
+          }}
         />
       ) : null}
       {findOpen ? (
@@ -1095,7 +1114,7 @@ export function ScienceAnalysis({
           allowGlobalSearch
           items={findItems}
           emptyText={t("No matching files")}
-          onSelect={(item) => tabs.openInActiveTab(item.id)}
+          onSelect={(item) => openFile(item.id)}
           onClose={() => setFindOpen(false)}
         />
       ) : null}

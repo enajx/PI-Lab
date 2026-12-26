@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { MachineScope } from "../../../machines/machines"
+import { ProjectMachineScope } from "../-ProjectActivity"
 import { validateSessionViewSearch } from "./components/ScienceSessionPanel/sessionViewSearch"
 import { ScienceTasks } from "./components/ScienceTasks"
 
@@ -16,13 +16,13 @@ export const Route = createFileRoute("/_shell/science/tasks")({
 function TasksRoute() {
   const search = Route.useSearch()
   return (
-    <MachineScope machineId={search.machineId ?? null}>
+    <ProjectMachineScope machineId={search.machineId ?? null}>
       <ScienceTasks
         key={search.machineId ?? "local"}
         initialProjectId={search.projectId}
         initialTaskRelPath={search.taskRelPath}
         initialTaskId={search.taskId}
       />
-    </MachineScope>
+    </ProjectMachineScope>
   )
 }

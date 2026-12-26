@@ -4,6 +4,7 @@ export interface PendingOpenFile {
   token: number
   kind: "file" | "new"
   relPath?: string
+  target?: "centre"
 }
 
 const pendingByProject = new Map<string, PendingOpenFile>()
@@ -32,9 +33,9 @@ function subscribe(projectId: string, listener: () => void): () => void {
  * Carry one just-created file across a project transition, or notify an already
  * mounted view when the chosen project is the current route.
  */
-export function setPendingOpenFile(projectId: string, relPath: string): void {
+export function setPendingOpenFile(projectId: string, relPath: string, target?: "centre"): void {
   nextToken += 1
-  pendingByProject.set(projectId, { token: nextToken, kind: "file", relPath })
+  pendingByProject.set(projectId, { token: nextToken, kind: "file", relPath, target })
   emit(projectId)
 }
 

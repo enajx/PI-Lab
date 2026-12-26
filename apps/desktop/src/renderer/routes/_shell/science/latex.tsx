@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { MachineScope } from "../../../machines/machines"
+import { ProjectMachineScope } from "../-ProjectActivity"
 import { ScienceLatex } from "./components/ScienceLatex"
 
 /** Search params of the LaTeX Editor route. */
@@ -39,13 +39,13 @@ function LatexRoute() {
   const focusSession =
     sessionId && agentId ? { sessionId, agentId, agentLabel: agentLabel ?? agentId } : null
   return (
-    <MachineScope machineId={machineId ?? null}>
+    <ProjectMachineScope machineId={machineId ?? null}>
       <ScienceLatex
         key={`${machineId ?? "local"}/${newPaper ? "new-paper" : (projectId ?? "default")}`}
         initialProjectId={projectId}
         newPaper={newPaper === true}
         focusSession={focusSession}
       />
-    </MachineScope>
+    </ProjectMachineScope>
   )
 }

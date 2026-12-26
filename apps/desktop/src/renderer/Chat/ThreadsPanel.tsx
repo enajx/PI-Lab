@@ -2,7 +2,9 @@ import { useQuery } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { type LiveAgentStatus, needsAgentInput } from "../../shared/agentStatus"
 import { type Subagent, visibleSubagents } from "../../shared/subagents"
+import { useWaitingAgents } from "../Attention/useAttentionItems"
 import { useTranslate } from "../i18n/language"
+import { useMachineScope } from "../machines/machines"
 import { WindowNotice } from "../notifications/WindowNotice"
 import { useAgentStatus } from "../routes/_shell/-ProjectActivity"
 import { useTRPC, useTRPCClient } from "../trpc/react"
@@ -88,6 +90,12 @@ export function ThreadsPanel({
   const t = useTranslate()
   const trpc = useTRPC()
   const status = useAgentStatus()
+  const machineId = useMachineScope()?.machineId ?? null
+  const waiting = new Set(
+    useWaitingAgents().flatMap((item) =>
+      item.machineId === machineId && item.projectId === projectId ? [item.link.sessionId] : [],
+    ),
+  )
   const agents = useQuery(trpc.agents.list.queryOptions())
   const children = useQuery({
     ...trpc.sessions.subagents.queryOptions({ projectId }),
@@ -111,16 +119,14 @@ export function ThreadsPanel({
   )
   const label = (s: LiveAgentStatus) =>
     `${agents.data?.find((a) => a.id === s.agentId)?.label ?? s.agentId} · ${s.sessionId.slice(-6)}`
+  const needsInput = (session: LiveAgentStatus) =>
+    needsAgentInput(session) && waiting.has(session.sessionId)
   const rows = sessions
     .filter((s) => s.sessionId !== sessionId)
     .map((session) => ({
       session,
       child: null as Subagent | null,
-      group: needsAgentInput(session)
-        ? "Needs you"
-        : session.state === "working"
-          ? "Working"
-          : "Idle",
+      group: needsInput(session) ? "Needs you" : session.state === "working" ? "Working" : "Idle",
     }))
   for (const child of visibleSubagents(all, deep)) {
     const session = sessions.find((s) => s.sessionId === child.sessionId)

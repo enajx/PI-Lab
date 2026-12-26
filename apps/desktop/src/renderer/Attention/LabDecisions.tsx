@@ -4,7 +4,7 @@ import { StructuredPrompt, type StructuredPromptProps } from "../Chat/Structured
 import { useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
 import { useTRPCClient } from "../trpc/react"
-import type { MachineItem } from "./attentionList"
+import { isWaitingAgent, type MachineItem } from "./attentionList"
 import { useAttentionItems } from "./useAttentionItems"
 import { useDecisionOptions } from "./useDecisionOptions"
 
@@ -17,13 +17,10 @@ export function LabDecisions({ projectId, sessionId }: { projectId: string; sess
       {error && <WindowNotice role="alert" testId="lab-decisions-error" message={error} />}
       {items.map(
         (item) =>
-          item.kind === "agent-waiting" &&
-          item.link.to === "agent" &&
+          isWaitingAgent(item) &&
           item.machineId === null &&
           item.projectId === projectId &&
-          item.link.sessionId !== sessionId &&
-          !item.triage &&
-          (item.detail === "question" || item.detail === "permission") && (
+          item.link.sessionId !== sessionId && (
             <ThreadDecision
               key={JSON.stringify([item.key, item.fingerprint])}
               item={item}
@@ -54,7 +51,7 @@ function StructuredDecision({ item, sessionId }: { item: MachineItem; sessionId:
       { sessionId, cursor: null },
       {
         onData: (next) => {
-          setPrompts(next.prompts)
+          setPrompts(next.plainQuestion ? [next.plainQuestion] : next.prompts)
           setError(null)
         },
         onError: (cause) => {

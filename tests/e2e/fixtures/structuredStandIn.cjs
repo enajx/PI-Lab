@@ -68,6 +68,10 @@ if (process.stdin.isTTY) {
         : params.prompt[0].text
       appendFileSync(log, `${text}\n`)
       assert.equal(pending, undefined)
+      if (text === "Ask") {
+        chunk("Is the plot ready?")
+        return reply(id, { stopReason: "end_turn" })
+      }
       if (text === "Second") {
         chunk("Queued reply")
         send({

@@ -213,6 +213,34 @@ describe("automations CRUD", () => {
     expect(updated.executionMode).toBe("interactive")
   })
 
+  test("moving a paused routine keeps failures and run history in the project where it ran", async () => {
+    const path = join(h.dataDir, "destination")
+    await mkdir(path)
+    const destination = await h.caller.projects.open({ path })
+    const routine = await h.caller.automations.create({
+      projectId,
+      agentId: "missing-agent",
+      name: "Nightly",
+      recurrenceRule: DAILY_9,
+      timezone: "UTC",
+      enabled: false,
+    })
+    const id = routine.id
+    const first = await h.caller.automations.runNow({ id })
+    await h.caller.automations.update({ id, projectId: destination.id })
+    expect(await h.caller.automations.list({ projectId })).toMatchObject([{ id }])
+    expect(await h.caller.automations.list({ projectId: destination.id })).toEqual([])
+    const items = await h.caller.attention.list({ experimentsRelPath: "EXPERIMENTS.md" })
+    expect(items.find((item) => item.kind === "routine-failed")).toMatchObject({ projectId })
+
+    const second = await h.caller.automations.runNow({ id })
+    expect(await h.caller.automations.list({ projectId: destination.id })).toMatchObject([{ id }])
+    expect(await h.caller.automations.listRuns({ automationId: id })).toMatchObject([
+      { id: second.runId, projectId: destination.id },
+      { id: first.runId, projectId },
+    ])
+  })
+
   test("listRuns includes an exact target older than the requested page", async () => {
     const created = await h.caller.automations.create({
       projectId,
