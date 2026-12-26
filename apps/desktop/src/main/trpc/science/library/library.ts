@@ -26,6 +26,7 @@ import {
   parseZoteroCollections,
   parseZoteroItems,
 } from "./parse"
+import { projectZotero, updateProjectZotero } from "./projectZoteroLinks"
 import {
   grantViewerPath,
   MAX_TEXT_BYTES,
@@ -217,7 +218,7 @@ const viewerReadInput = z.object({ path: z.string().min(1), allowLarge: z.boolea
  * (written before `kind`/`mode` existed) to the discriminated union. This is the single
  * coercion site — every procedure reads through it.
  */
-function readSource(db: Parameters<typeof getSettingsOrDefaults>[0]): LibrarySource | null {
+export function readSource(db: Parameters<typeof getSettingsOrDefaults>[0]): LibrarySource | null {
   return coerceLibrarySource(getSettingsOrDefaults(db).zotero)
 }
 
@@ -249,7 +250,7 @@ function statusOf(source: LibrarySource): LibraryStatus {
 }
 
 /** Library API path prefix for a Zotero source (`/users/{id}` or `/groups/{id}`). */
-function libraryBase(source: ZoteroSource): string {
+export function libraryBase(source: ZoteroSource): string {
   return `/${source.libraryType === "group" ? "groups" : "users"}/${source.libraryId}`
 }
 
@@ -272,7 +273,7 @@ function connectErrorMessage(source: ZoteroSource, message: string): string {
 }
 
 /** Read base URL + auth headers for a Zotero source's mode (local sends no key). */
-function zoteroReadTarget(source: ZoteroSource): {
+export function zoteroReadTarget(source: ZoteroSource): {
   base: string
   headers: Record<string, string>
 } {
@@ -329,7 +330,7 @@ async function isFile(path: string): Promise<boolean> {
  * `Zotero-API-Key` header (never the URL, never logged), or the local desktop API with
  * no key. Used by both the connect probe and item listing.
  */
-async function zoteroGet(
+export async function zoteroGet(
   httpFetch: HttpFetch,
   source: ZoteroSource,
   path: string,
@@ -363,7 +364,18 @@ async function zoteroGet(
   }
 }
 
+const projectInput = z.object({ projectId: z.string().min(1) })
+
 export const libraryRouter = router({
+  projectZotero: publicProcedure
+    .input(projectInput)
+    .query(({ ctx, input }) => projectZotero(ctx, input.projectId)),
+  saveProjectZotero: publicProcedure
+    .input(projectInput.extend({ keys: z.array(z.string().regex(/^[a-zA-Z0-9]{1,32}$/)) }))
+    .mutation(({ ctx, input }) => updateProjectZotero(ctx, input.projectId, input.keys)),
+  refreshProjectZotero: publicProcedure
+    .input(projectInput)
+    .mutation(({ ctx, input }) => updateProjectZotero(ctx, input.projectId)),
   /**
    * Current connection state for the UI (presence + non-secret identifiers
    * only). Reads the singleton settings row; never writes, never returns the key.
@@ -512,9 +524,24 @@ export const libraryRouter = router({
       const path = input?.parentKey
         ? `${base}/collections/${input.parentKey}/collections?limit=100&sort=title`
         : `${base}/collections/top?limit=100&sort=title`
-      const res = await zoteroGet(ctx.httpFetch, source, path)
-      if (!res.ok) return { ok: false, reason: "error", message: res.message }
-      return { ok: true, collections: parseZoteroCollections(res.data) }
+      const collections: LibraryCollection[] = []
+      const seen = new Set<string>()
+      for (let start = 0; ; start += 100) {
+        const res = await zoteroGet(ctx.httpFetch, source, `${path}&start=${start}`)
+        if (!res.ok) return { ok: false, reason: "error", message: res.message }
+        const page = parseZoteroCollections(res.data)
+        for (const collection of page) {
+          if (seen.has(collection.key))
+            return {
+              ok: false,
+              reason: "error",
+              message: "Zotero repeated a collection. Try again.",
+            }
+          seen.add(collection.key)
+          collections.push(collection)
+        }
+        if (page.length < 100) return { ok: true, collections }
+      }
     }),
 
   /** Resolve the current name of a linked Zotero collection from its stable key. */

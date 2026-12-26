@@ -1,8 +1,13 @@
 import { ArrowUp } from "lucide-react"
+import { useState } from "react"
+import type { ProjectZoteroFile } from "../../shared/projectZotero"
 import { useTextareaDictation } from "../dictation/useTextareaDictation"
 import { useTranslate } from "../i18n/language"
+import { WindowNotice } from "../notifications/WindowNotice"
+import { useProjectZotero, useZoteroPicker } from "./ZoteroPicker"
 
 interface ChatDraftProps {
+  projectId?: string
   text: string
   setText: (value: string) => void
   disabled: boolean
@@ -12,13 +17,55 @@ interface ChatDraftProps {
 }
 
 /** The same growing message field for structured and terminal-backed chats. */
-export function ChatDraft({ text, setText, disabled, busy, queue, onSubmit }: ChatDraftProps) {
+export function ChatDraft(props: ChatDraftProps) {
+  return props.projectId ? <ProjectDraft {...props} /> : <DraftField {...props} files={[]} />
+}
+
+function ProjectDraft(props: ChatDraftProps) {
+  const { files, error } = useProjectZotero(props.projectId)
+  return (
+    <>
+      {error && <WindowNotice role="alert" testId="chat-zotero-error" message={error} />}
+      <DraftField {...props} files={files} />
+    </>
+  )
+}
+
+function DraftField({
+  text,
+  setText,
+  disabled,
+  busy,
+  queue,
+  onSubmit,
+  files,
+}: ChatDraftProps & { files: ProjectZoteroFile[] }) {
   const t = useTranslate()
   const dictation = useTextareaDictation(setText, !disabled && !busy)
+  const [caret, setCaret] = useState<number | null>(null)
+  const mention =
+    caret === null || disabled || busy
+      ? null
+      : (/(?:^|\s)@([^@\n]*)$/.exec(text.slice(0, caret))?.[1] ?? null)
+  const close = () => setCaret(null)
+  function trackCaret(input: HTMLTextAreaElement): void {
+    setCaret(input.selectionStart === input.selectionEnd ? input.selectionStart : null)
+  }
+  function insert(path: string): void {
+    const input = dictation.current
+    if (!input || mention === null || caret === null) return
+    input.setRangeText(JSON.stringify(path), caret - mention.length - 1, caret, "end")
+    setText(input.value)
+    close()
+  }
+  const picker = useZoteroPicker(files, mention, insert, close)
   const label = queue ? t("Queue") : t("Send")
   return (
-    <div className="flex min-w-0 items-end gap-2 rounded-3xl border border-border bg-muted/60 py-1.5 ps-4 pe-1.5 transition-colors focus-within:border-foreground/30">
+    <div className="relative flex min-w-0 items-end gap-2 rounded-3xl border border-border bg-muted/60 py-1.5 ps-4 pe-1.5 transition-colors focus-within:border-foreground/30">
+      {picker.menu}
       <textarea
+        aria-controls={picker.listId}
+        aria-activedescendant={picker.activeId}
         ref={dictation}
         data-testid="chat-input"
         disabled={disabled}
@@ -29,9 +76,20 @@ export function ChatDraft({ text, setText, disabled, busy, queue, onSubmit }: Ch
         title={t("Message (Enter sends, Shift+Enter adds a line)")}
         className="field-sizing-content max-h-[min(25vh,12rem)] min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1 text-foreground text-sm leading-5 outline-none placeholder:text-muted-foreground"
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onBlur={close}
+        onSelect={(event) => trackCaret(event.currentTarget)}
+        onChange={(event) => {
+          setText(event.target.value)
+          trackCaret(event.currentTarget)
+        }}
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return
+          if (event.shiftKey || event.nativeEvent.isComposing) return
+          if (!event.altKey && !event.metaKey && !event.ctrlKey && picker.keyDown(event.key)) {
+            event.preventDefault()
+            event.stopPropagation()
+            return
+          }
+          if (event.key !== "Enter") return
           event.preventDefault()
           if (!busy && text.trim()) onSubmit()
         }}

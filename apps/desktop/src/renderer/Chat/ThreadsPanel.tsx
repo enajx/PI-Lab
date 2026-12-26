@@ -53,9 +53,9 @@ export function ThreadBody({ projectId, session, child }: ThreadProps) {
       {child ? (
         <ChildThread projectId={projectId} session={session} child={child} />
       ) : sessionId.startsWith("structured:") ? (
-        <StructuredView sessionId={sessionId} client={client} visible />
+        <StructuredView projectId={projectId} sessionId={sessionId} client={client} visible />
       ) : (
-        <ChatView sessionId={sessionId} client={client} visible />
+        <ChatView projectId={projectId} sessionId={sessionId} client={client} visible />
       )}
       <ThreadModel projectId={projectId} sessionId={sessionId} child={child} />
     </>

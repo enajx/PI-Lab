@@ -2031,5 +2031,15 @@
   "Could not open the local experiment tracker. Check its configuration and start it with exptrack serve.": "无法打开本地实验跟踪器。请检查配置并运行 exptrack serve 启动跟踪器。",
   "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "在分析中显示实验跟踪器按钮。打开仪表板前，请运行 exptrack serve 在本地启动 exp-tracking。",
   "Show Open in new window in Tasks": "在任务中显示“在新窗口中打开”",
-  "Show the button that opens Tasks in its own window.": "显示在独立窗口中打开任务的按钮。"
+  "Show the button that opens Tasks in its own window.": "显示在独立窗口中打开任务的按钮。",
+  "Zotero": "Zotero",
+  "Manage": "管理",
+  "Connect to library": "连接文献库",
+  "Local attachments": "本地附件",
+  "Skipped": "已跳过",
+  "Could not load Zotero collections.": "无法加载 Zotero 分类。",
+  "To use Zotero, change the library source in Settings.": "如需使用 Zotero，请在设置中更改文献库来源。",
+  "Select subcollections separately.": "请单独选择子分类。",
+  "The zotero folder contains symbolic links to the original files. Project agents can read and change those files.": "zotero 文件夹中包含指向原始文件的符号链接。项目智能体可以读取和修改这些原始文件。",
+  "Zotero files": "Zotero 文件"
 }

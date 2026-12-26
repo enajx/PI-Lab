@@ -534,3 +534,94 @@ test("saves a monochrome navigation emoji independently of emoji tags", async ()
     }),
   )
 })
+
+describe("Project Zotero (mocked server)", () => {
+  const empty = { collections: [], files: [], missing: 0, indexPath: null }
+  const handlers = {
+    "server.hello": () => ({ capabilities: ["project-zotero"] }),
+    "paper.get": () => ({ paper: null }),
+    "science.library.projectZotero": () => empty,
+  }
+
+  test("sets up Zotero, selects across levels and applies changes independently of project details", async () => {
+    const root = { key: "A", name: "Methods" }
+    const nested = { key: "B", name: "Field work" }
+    const linked = { ...empty, collections: [root, nested], files: [{}], missing: 2 }
+    const save = vi.fn().mockReturnValueOnce(linked).mockReturnValueOnce(empty)
+    const refresh = vi.fn(() => ({ ...linked, files: [{}, {}, {}], missing: 0 }))
+    let connected = false
+    const { onSave, onClose } = renderDetailsWith(
+      project({ id: "p", name: "Study" }),
+      "edit",
+      null,
+      {
+        ...handlers,
+        "science.library.getStatus": () => ({ connected, kind: connected ? "zotero" : undefined }),
+        "science.library.detectLocal": () => ({ reachable: true }),
+        "science.library.connect": () => {
+          connected = true
+        },
+        "science.library.listCollections": (input) => ({
+          ok: true,
+          collections:
+            (input as { parentKey?: string }).parentKey === "A"
+              ? [nested]
+              : [
+                  { ...root, subcollectionCount: 1 },
+                  { key: "C", name: "Results" },
+                ],
+        }),
+        "science.library.saveProjectZotero": save,
+        "science.library.refreshProjectZotero": refresh,
+      },
+    )
+
+    const connect = await screen.findByText<HTMLButtonElement>("Connect to library")
+    await waitFor(() => expect(connect.disabled).toBe(false))
+    fireEvent.click(connect)
+    fireEvent.click(await screen.findByTestId("zotero-use-local"))
+    expect(screen.queryByTestId("library-source-folder")).toBeNull()
+    fireEvent.change(await screen.findByLabelText("Find a collection by name"), {
+      target: { value: "met" },
+    })
+    fireEvent.click(await screen.findByLabelText("Methods"))
+    expect(screen.queryByLabelText("Results")).toBeNull()
+    fireEvent.click(screen.getByText("Subcollections"))
+    fireEvent.click(await screen.findByLabelText("Field work"))
+    expect(screen.getByText(/symbolic links to the original files/)).toBeTruthy()
+    fireEvent.click(screen.getByTestId("project-zotero-save"))
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ projectId: "p", keys: ["A", "B"] }))
+    const row = screen.getByTestId("project-zotero")
+    await waitFor(() => expect(row.textContent).toContain("Local attachments 1"))
+    expect(row.textContent).toContain("Skipped 2")
+    fireEvent.click(screen.getByTestId("project-zotero-refresh"))
+    await waitFor(() => expect(row.textContent).toContain("Local attachments 3"))
+    expect(refresh).toHaveBeenCalledWith({ projectId: "p" })
+    fireEvent.click(screen.getByTestId("project-zotero-disconnect"))
+    await screen.findByText("Connect to library")
+    expect(save).toHaveBeenLastCalledWith({ projectId: "p", keys: [] })
+    expect(onSave).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  test("reports collection errors and leaves project details open on Escape", async () => {
+    const { onClose } = renderDetailsWith(project({ id: "p", name: "Study" }), "edit", null, {
+      ...handlers,
+      "science.library.getStatus": () => ({ connected: true, kind: "zotero" }),
+      "science.library.listCollections": () => ({
+        ok: false,
+        reason: "error",
+        message: "Zotero unavailable",
+      }),
+    })
+    const connect = await screen.findByText<HTMLButtonElement>("Connect to library")
+    await waitFor(() => expect(connect.disabled).toBe(false))
+    fireEvent.click(connect)
+    expect(await screen.findByText("Zotero unavailable")).toBeTruthy()
+    expect(
+      screen.getByTestId("project-zotero-dialog").closest('dialog[aria-modal="true"]'),
+    ).toBeTruthy()
+    fireEvent.keyDown(screen.getByTestId("project-zotero-dialog"), { key: "Escape" })
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})

@@ -221,6 +221,7 @@ function ProjectManager({ projectId, projects, agents, onSelect }: ManagerProps)
                 <ThreadArtifacts projectId={projectId} sessionId={sessionId} childId={null} />
                 <AgentSessionView
                   key={sessionId}
+                  projectId={projectId}
                   client={client}
                   sessionId={sessionId}
                   visible

@@ -27,7 +27,11 @@ export class StructuredSession {
   #question = false
   #closed = false
   #paused = false
-  constructor(adapter: Adapter, emit: Emit) {
+  constructor(
+    adapter: Adapter,
+    emit: Emit,
+    private initialContext?: string,
+  ) {
     this.#adapter = adapter
     this.#emit = emit
   }
@@ -172,7 +176,13 @@ export class StructuredSession {
     const at = Date.now()
     try {
       this.#emit({ type: "user", ...message, at })
-      const turnId = await this.#adapter.start(message)
+      // Context belongs to the provider, not the saved user message or recovery queue.
+      const turnId = await this.#adapter.start(
+        this.initialContext
+          ? { ...message, text: `${message.text}\n\n${this.initialContext}` }
+          : message,
+      )
+      this.initialContext = undefined
       this.#queue.shift()
       this.#publishQueue()
       if (this.#finishedDuringStart !== turnId && !this.#turn)

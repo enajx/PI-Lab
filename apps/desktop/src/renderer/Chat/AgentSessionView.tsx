@@ -24,6 +24,7 @@ import { StructuredView } from "./StructuredView"
 interface AgentSessionViewProps {
   client: PiLabTrpcClient
   sessionId: string
+  projectId?: string
   visible: boolean
   /** Keep the PTY sized to this pane while its terminal is visible and unfocused. */
   takesPaneSize?: boolean
@@ -44,6 +45,7 @@ interface AgentSessionViewProps {
 export function AgentSessionView({
   client,
   sessionId,
+  projectId,
   visible,
   takesPaneSize,
   footerSlot,
@@ -217,6 +219,7 @@ export function AgentSessionView({
       {structured ? (
         <StructuredView
           key={sessionId}
+          projectId={projectId}
           sessionId={sessionId}
           visible={visible}
           client={client}
@@ -229,6 +232,7 @@ export function AgentSessionView({
             aria-hidden={shown === "chat"}
           >
             <Terminal
+              projectId={projectId}
               client={client}
               inputKind="agent"
               onExit={() => {
@@ -250,7 +254,12 @@ export function AgentSessionView({
           </div>
           {shown === "chat" ? (
             <div className="absolute inset-0 flex flex-col">
-              <ChatView client={client} sessionId={sessionId} visible={visible} />
+              <ChatView
+                projectId={projectId}
+                client={client}
+                sessionId={sessionId}
+                visible={visible}
+              />
             </div>
           ) : null}
         </div>

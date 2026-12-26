@@ -17,6 +17,7 @@ import { buttonAction, type PromptButton, promptButtons, workDuration } from "./
 const CLIENT_ID = crypto.randomUUID()
 
 interface ChatViewProps {
+  projectId?: string
   client: PiLabTrpcClient
   sessionId: string
   /** Whether the view is on screen; a hidden view does not follow the session. */
@@ -31,7 +32,7 @@ interface ChatViewProps {
  * Settings > Terminal), and sends what the user types, and the answers, into
  * the same terminal.
  */
-export function ChatView({ client, sessionId, visible }: ChatViewProps) {
+export function ChatView({ client, sessionId, visible, projectId }: ChatViewProps) {
   const t = useTranslate()
   const [view, setView] = useState<ChatViewModel | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -148,6 +149,7 @@ export function ChatView({ client, sessionId, visible }: ChatViewProps) {
         />
       ) : null}
       <ChatInput
+        projectId={projectId}
         state={view?.state ?? null}
         error={error}
         send={send}
@@ -377,11 +379,13 @@ const STATE_LABELS: Record<ChatViewModel["state"], string> = {
 }
 
 function ChatInput({
+  projectId,
   state,
   error,
   send,
   disabled,
 }: {
+  projectId?: string
   state: ChatViewModel["state"] | null
   error: string | null
   send: (text: string) => Promise<boolean>
@@ -401,6 +405,7 @@ function ChatInput({
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-1 px-4 py-2">
       <ChatDraft
+        projectId={projectId}
         text={text}
         setText={setText}
         disabled={disabled}

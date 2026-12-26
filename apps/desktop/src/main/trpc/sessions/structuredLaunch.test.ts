@@ -35,7 +35,14 @@ test("structured launches clean subscription credentials and refresh shell crede
     executableOverrides: { "claude-code": "/bin/alternate" },
     launchDefaults: { "claude-code": { model: "sonnet" } },
   })
-  const launch = await structuredLaunch(h.context, claude, h.repoDir, { mode: "plan" }, undefined)
+  const launch = await structuredLaunch(
+    h.context,
+    claude,
+    "test-project",
+    h.repoDir,
+    { mode: "plan" },
+    undefined,
+  )
   expect(launch).toMatchObject({
     auth: "subscription",
     cwd: h.repoDir,
@@ -50,6 +57,7 @@ test("structured launches clean subscription credentials and refresh shell crede
   const resumed = await structuredLaunch(
     h.context,
     claude,
+    "test-project",
     h.repoDir,
     { permission: "acceptEdits", model: "opus" },
     "previous",
@@ -70,11 +78,11 @@ test("structured launches use saved API keys and Codex provider settings without
   })
   onTestFinished(() => h.dispose())
   await h.caller.settings.updateAgents({ launchDefaults: { codex: { authMethod: "api-key" } } })
-  await expect(structuredLaunch(h.context, codex, h.repoDir, {}, undefined)).rejects.toThrow(
-    /no API key is saved/,
-  )
+  await expect(
+    structuredLaunch(h.context, codex, "test-project", h.repoDir, {}, undefined),
+  ).rejects.toThrow(/no API key is saved/)
   await h.caller.setup.saveApiKey({ agentId: "codex", apiKey: "saved" })
-  const key = await structuredLaunch(h.context, codex, h.repoDir, {}, undefined)
+  const key = await structuredLaunch(h.context, codex, "test-project", h.repoDir, {}, undefined)
   expect(key.auth).toBe("api-key")
   expect(key.env).toEqual({ OPENAI_API_KEY: "saved", CODEX_API_KEY: "saved" })
   await h.caller.settings.updateAgents({
@@ -87,7 +95,7 @@ test("structured launches use saved API keys and Codex provider settings without
       },
     },
   })
-  const custom = await structuredLaunch(h.context, codex, h.repoDir, {}, undefined)
+  const custom = await structuredLaunch(h.context, codex, "test-project", h.repoDir, {}, undefined)
   expect(custom).toMatchObject({
     auth: "other-provider",
     provider: "custom",
@@ -105,6 +113,7 @@ test("absent launch choices preserve the agent's negotiated model and permission
   const launch = await structuredLaunch(
     h.context,
     codex,
+    "test-project",
     h.repoDir,
     { model: undefined, permission: undefined },
     undefined,

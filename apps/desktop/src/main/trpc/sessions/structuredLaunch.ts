@@ -2,12 +2,14 @@ import type { LaunchOptions, TerminalAgent } from "@pi-lab/shared"
 import type { Controls, Launch } from "../../chat/structured/protocol"
 import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import type { AppContext } from "../context"
+import { projectZoteroIndex } from "../science/library/projectZoteroLinks"
 import { agentLaunchSetup } from "./launchSetup"
 
 /** Resolve credentials and CLI on the machine running the agent. Keep this result on the server. */
 export async function structuredLaunch(
   ctx: AppContext,
   agent: TerminalAgent,
+  projectId: string,
   cwd: string,
   controls: Controls,
   resume: string | undefined,
@@ -18,10 +20,14 @@ export async function structuredLaunch(
   // The shell choice can refresh the cached login environment during setup.
   const shell = await ctx.getAgentLaunchEnvironment()
   const model = controls.model ?? defaults?.model
+  const env = applyAuthEnvironment({ ...shell, ...agent.env }, auth)
+  const index = await projectZoteroIndex(ctx, projectId)
+  if (index) env.PI_LAB_ZOTERO_INDEX = index
+  else delete env.PI_LAB_ZOTERO_INDEX
   return {
     executable: command,
     cwd,
-    env: applyAuthEnvironment({ ...shell, ...agent.env }, auth),
+    env,
     auth: method === "shell-key" ? "shell" : method,
     ...(method === "other-provider"
       ? { provider: defaults?.provider, providerUrl: defaults?.providerUrl }

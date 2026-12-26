@@ -26,6 +26,7 @@ export function SetupActionDialog({
   return (
     <dialog
       ref={dialog}
+      aria-modal="true"
       aria-labelledby={id}
       className="app-no-drag m-auto w-[min(28rem,90vw)] rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl backdrop:bg-background/50"
       onCancel={(event) => {

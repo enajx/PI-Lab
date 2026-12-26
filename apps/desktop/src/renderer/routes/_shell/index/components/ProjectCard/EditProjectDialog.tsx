@@ -13,7 +13,7 @@ import {
 import { cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Plus, X } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import {
   PROJECT_ICONS,
@@ -24,6 +24,7 @@ import { useTranslate } from "../../../../../i18n/language"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useEmojiTagPalette } from "../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../trpc/react"
+import { ProjectZoteroRow } from "../../../components/ProjectZotero"
 import { ConnectOverleafDialog } from "../../../science/components/ScienceLatex/ConnectOverleaf"
 import {
   type ChosenPaperFolder,
@@ -88,6 +89,17 @@ const EMOJI_PICKER_OPTIONS = [
  * keep the current one, use a chosen folder, or clear it.
  */
 type PaperFolderDraft = { kind: "keep" } | ({ kind: "set" } & ChosenPaperFolder) | { kind: "clear" }
+
+/** Scroll the container because a flex fieldset can extend behind the dialog footer. */
+function ProjectFields({ disabled, children }: { disabled: boolean; children: ReactNode }) {
+  return (
+    <div className="min-h-0 overflow-y-auto">
+      <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-3.5 px-4 py-4">
+        {children}
+      </fieldset>
+    </div>
+  )
+}
 
 /**
  * Shared compact form for adding and editing project details. When editing, a
@@ -247,7 +259,11 @@ export function EditProjectDialog({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
+      if (
+        event.key !== "Escape" ||
+        (event.target instanceof Element && event.target.closest("dialog"))
+      )
+        return
       if (emojiPickerOpen) {
         setEmojiPickerOpen(false)
         return
@@ -327,10 +343,7 @@ export function EditProjectDialog({
           <p className="truncate text-muted-foreground text-xs">{project.name}</p>
         </div>
 
-        <fieldset
-          disabled={pending || paperPending}
-          className="flex min-w-0 flex-col gap-3.5 overflow-y-auto px-4 py-4"
-        >
+        <ProjectFields disabled={pending || paperPending}>
           <label className="flex flex-col gap-1 text-xs font-medium">
             {t("Project name")}
             <input
@@ -659,6 +672,7 @@ export function EditProjectDialog({
               ) : null}
             </div>
           ) : null}
+          {mode === "edit" && projectId ? <ProjectZoteroRow projectId={projectId} /> : null}
           {saveError ? (
             <WindowNotice
               role="alert"
@@ -667,7 +681,7 @@ export function EditProjectDialog({
               onDismiss={() => setPaperError(null)}
             />
           ) : null}
-        </fieldset>
+        </ProjectFields>
 
         <div className="flex justify-end gap-2 border-border border-t px-4 py-3">
           {mode === "add" ? (

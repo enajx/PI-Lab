@@ -190,6 +190,7 @@ function QuestionField({
 }
 
 export interface StructuredComposerProps {
+  projectId?: string
   controls: Extract<Event, { type: "controls" }>
   queued: Message[]
   working: boolean
@@ -203,6 +204,7 @@ export interface StructuredComposerProps {
 
 /** The server owns the queue. A retry of the same draft keeps its original message id. */
 export function StructuredComposer({
+  projectId,
   controls,
   queued,
   working,
@@ -255,6 +257,7 @@ export function StructuredComposer({
         </ol>
       )}
       <ChatDraft
+        projectId={projectId}
         text={text}
         setText={setText}
         disabled={!!disabled}

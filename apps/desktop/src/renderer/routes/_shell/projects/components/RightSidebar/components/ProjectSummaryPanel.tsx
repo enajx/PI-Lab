@@ -6,6 +6,7 @@ import { useTranslate } from "../../../../../../i18n/language"
 import { WindowNotice } from "../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../trpc/react"
 import { rememberCurrentSettingsReturnRoute } from "../../../../-settingsReturnRoute"
+import { ProjectZoteroRow } from "../../../../components/ProjectZotero"
 import { useMainDocument } from "./ResearchPanel"
 
 /** Show the stored workflow summary independently of the main Markdown file. */
@@ -29,6 +30,9 @@ export function ProjectSummaryPanel({
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="panel-summary">
       <MainDocumentSetup workspaceId={workspaceId} />
+      <div className="border-border border-b px-4 py-2 empty:hidden">
+        <ProjectZoteroRow projectId={projectId} />
+      </div>
       <ProjectStatusContent
         projectId={projectId}
         projectName={project.data.name}

@@ -8,6 +8,7 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk"
+import { zoteroContext } from "../../agents/zoteroContext"
 import { handshake } from "./handshake"
 import type {
   Adapter,
@@ -149,7 +150,13 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
       permissionMode: permissionMode(current, permissions),
       model: current.model,
       allowDangerouslySkipPermissions,
-      systemPrompt: { type: "preset", preset: "claude_code" },
+      systemPrompt: {
+        type: "preset",
+        preset: "claude_code",
+        ...(launch.env.PI_LAB_ZOTERO_INDEX
+          ? { append: zoteroContext(launch.env.PI_LAB_ZOTERO_INDEX) }
+          : {}),
+      },
     },
   })
   let closed = false
