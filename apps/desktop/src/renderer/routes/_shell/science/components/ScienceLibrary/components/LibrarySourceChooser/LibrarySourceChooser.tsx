@@ -18,6 +18,8 @@ interface LibrarySourceChooserProps {
   onConnect: (values: LibrarySourceValues) => void
   isPending?: boolean
   error?: string | null
+  /** Project connections accept only Zotero collections. */
+  zoteroOnly?: boolean
 }
 
 /**
@@ -28,7 +30,12 @@ interface LibrarySourceChooserProps {
  * can expand its form for the full picker; the folder card opens the native directory
  * dialog and connects to the chosen path.
  */
-export function LibrarySourceChooser({ onConnect, isPending, error }: LibrarySourceChooserProps) {
+export function LibrarySourceChooser({
+  onConnect,
+  isPending,
+  error,
+  zoteroOnly,
+}: LibrarySourceChooserProps) {
   const t = useTranslate()
   const trpc = useTRPC()
   // Live local-reachability hint; short-lived so reopening the tab re-checks, but not
@@ -60,16 +67,20 @@ export function LibrarySourceChooser({ onConnect, isPending, error }: LibrarySou
       data-testid="library-source-chooser"
       className="mx-auto flex w-full max-w-3xl flex-col gap-4"
     >
-      <div className="flex flex-col items-center gap-1 text-center">
-        <h2 className="font-semibold text-foreground text-sm">{t("Choose a library source")}</h2>
-        <p className="max-w-md text-muted-foreground text-xs leading-relaxed">
-          {t(
-            "Connect Zotero locally or through the cloud Web API, or browse a folder of PDFs. You can change this later in Settings.",
-          )}
-        </p>
-      </div>
+      {!zoteroOnly && (
+        <div className="flex flex-col items-center gap-1 text-center">
+          <h2 className="font-semibold text-foreground text-sm">{t("Choose a library source")}</h2>
+          <p className="max-w-md text-muted-foreground text-xs leading-relaxed">
+            {t(
+              "Connect Zotero locally or through the cloud Web API, or browse a folder of PDFs. You can change this later in Settings.",
+            )}
+          </p>
+        </div>
+      )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div
+        className={zoteroOnly ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 gap-3 sm:grid-cols-3"}
+      >
         {/* Zotero local card */}
         <div
           data-testid="zotero-chooser-local"
@@ -158,34 +169,35 @@ export function LibrarySourceChooser({ onConnect, isPending, error }: LibrarySou
           </div>
         </div>
 
-        {/* Local folder card */}
-        <div
-          data-testid="library-source-folder"
-          className="flex flex-col gap-3 rounded-lg border border-border bg-card/40 p-4"
-        >
-          <div className="flex items-center gap-2">
-            <FolderOpen className="size-4 text-muted-foreground" aria-hidden />
-            <span className="font-medium text-foreground text-sm">{t("Folder")}</span>
+        {!zoteroOnly && (
+          <div
+            data-testid="library-source-folder"
+            className="flex flex-col gap-3 rounded-lg border border-border bg-card/40 p-4"
+          >
+            <div className="flex items-center gap-2">
+              <FolderOpen className="size-4 text-muted-foreground" aria-hidden />
+              <span className="font-medium text-foreground text-sm">{t("Folder")}</span>
+            </div>
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              {t("Browse a folder of PDFs and its subfolders without Zotero. Read-only.")}
+            </p>
+            <div className="mt-auto">
+              <Button
+                type="button"
+                size="sm"
+                data-testid="library-source-folder-pick"
+                data-feature-label={t("Choose PDF folder")}
+                data-feature-help={t(
+                  "Browse a local folder of PDFs as a read-only research library.",
+                )}
+                disabled={isPending || pickFolder.isPending}
+                onClick={chooseFolder}
+              >
+                {t("Choose folder…")}
+              </Button>
+            </div>
           </div>
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            {t("Browse a folder of PDFs and its subfolders without Zotero. Read-only.")}
-          </p>
-          <div className="mt-auto">
-            <Button
-              type="button"
-              size="sm"
-              data-testid="library-source-folder-pick"
-              data-feature-label={t("Choose PDF folder")}
-              data-feature-help={t(
-                "Browse a local folder of PDFs as a read-only research library.",
-              )}
-              disabled={isPending || pickFolder.isPending}
-              onClick={chooseFolder}
-            >
-              {t("Choose folder…")}
-            </Button>
-          </div>
-        </div>
+        )}
       </div>
 
       {expanded === "web" ? (

@@ -2031,5 +2031,15 @@
   "Could not open the local experiment tracker. Check its configuration and start it with exptrack serve.": "ローカルの実験トラッカーを開けませんでした。設定を確認し、exptrack serve で起動してください。",
   "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "分析に実験トラッカーのボタンを表示します。ダッシュボードを開く前に、exptrack serve で exp-tracking をローカルで起動してください。",
   "Show Open in new window in Tasks": "タスクに「新しいウィンドウで開く」を表示",
-  "Show the button that opens Tasks in its own window.": "タスクを別のウィンドウで開くボタンを表示します。"
+  "Show the button that opens Tasks in its own window.": "タスクを別のウィンドウで開くボタンを表示します。",
+  "Zotero": "Zotero",
+  "Manage": "管理",
+  "Connect to library": "ライブラリに接続",
+  "Local attachments": "ローカルの添付ファイル",
+  "Skipped": "スキップ",
+  "Could not load Zotero collections.": "Zotero のコレクションを読み込めませんでした。",
+  "To use Zotero, change the library source in Settings.": "Zotero を使うには、設定でライブラリのソースを変更してください。",
+  "Select subcollections separately.": "サブコレクションは個別に選択してください。",
+  "The zotero folder contains symbolic links to the original files. Project agents can read and change those files.": "zotero フォルダーには元のファイルへのシンボリックリンクがあります。プロジェクトのエージェントは元のファイルを読み取ったり変更したりできます。",
+  "Zotero files": "Zotero のファイル"
 }

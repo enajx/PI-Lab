@@ -2031,5 +2031,15 @@
   "Could not open the local experiment tracker. Check its configuration and start it with exptrack serve.": "No se pudo abrir el seguimiento de experimentos local. Revisa la configuración e inicia el servicio con exptrack serve.",
   "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "Muestra un botón de seguimiento de experimentos en Análisis. Ejecuta exptrack serve para iniciar exp-tracking localmente antes de abrir su panel.",
   "Show Open in new window in Tasks": "Mostrar Abrir en una ventana nueva en Tareas",
-  "Show the button that opens Tasks in its own window.": "Muestra el botón que abre Tareas en su propia ventana."
+  "Show the button that opens Tasks in its own window.": "Muestra el botón que abre Tareas en su propia ventana.",
+  "Zotero": "Zotero",
+  "Manage": "Gestionar",
+  "Connect to library": "Conectar a la biblioteca",
+  "Local attachments": "Adjuntos locales",
+  "Skipped": "Omitidos",
+  "Could not load Zotero collections.": "No se pudieron cargar las colecciones de Zotero.",
+  "To use Zotero, change the library source in Settings.": "Para usar Zotero, cambia la fuente de la biblioteca en Configuración.",
+  "Select subcollections separately.": "Selecciona las subcolecciones por separado.",
+  "The zotero folder contains symbolic links to the original files. Project agents can read and change those files.": "La carpeta zotero contiene enlaces simbólicos a los archivos originales. Los agentes del proyecto pueden leer y modificar esos archivos.",
+  "Zotero files": "Archivos de Zotero"
 }

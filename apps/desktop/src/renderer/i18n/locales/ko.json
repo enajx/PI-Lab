@@ -2031,5 +2031,15 @@
   "Could not open the local experiment tracker. Check its configuration and start it with exptrack serve.": "로컬 실험 추적기를 열 수 없습니다. 설정을 확인하고 exptrack serve 명령으로 시작하세요.",
   "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "분석에 실험 추적기 버튼을 표시합니다. 대시보드를 열기 전에 exptrack serve 명령으로 exp-tracking을 로컬에서 시작하세요.",
   "Show Open in new window in Tasks": "할 일에 새 창에서 열기 표시",
-  "Show the button that opens Tasks in its own window.": "할 일을 별도 창에서 여는 버튼을 표시합니다."
+  "Show the button that opens Tasks in its own window.": "할 일을 별도 창에서 여는 버튼을 표시합니다.",
+  "Zotero": "Zotero",
+  "Manage": "관리",
+  "Connect to library": "라이브러리에 연결",
+  "Local attachments": "로컬 첨부 파일",
+  "Skipped": "건너뜀",
+  "Could not load Zotero collections.": "Zotero 컬렉션을 불러올 수 없습니다.",
+  "To use Zotero, change the library source in Settings.": "Zotero를 사용하려면 설정에서 라이브러리 소스를 변경하세요.",
+  "Select subcollections separately.": "하위 컬렉션은 따로 선택하세요.",
+  "The zotero folder contains symbolic links to the original files. Project agents can read and change those files.": "zotero 폴더에는 원본 파일로 연결되는 심볼릭 링크가 있습니다. 프로젝트 에이전트는 원본 파일을 읽고 수정할 수 있습니다.",
+  "Zotero files": "Zotero 파일"
 }

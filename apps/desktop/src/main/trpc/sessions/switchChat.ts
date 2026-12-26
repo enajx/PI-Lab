@@ -206,7 +206,14 @@ export async function switchChatMode(
         })
         id = spawned.id
       } else {
-        const launch = await structuredLaunch(ctx, agent, cwd, chatControls(source), conversationId)
+        const launch = await structuredLaunch(
+          ctx,
+          agent,
+          project.id,
+          cwd,
+          chatControls(source),
+          conversationId,
+        )
         ctx.chat?.assertCanStructure(sessionId, agentId, conversationId)
         await stopTerminal(ctx, source)
         await ctx.chat?.flushTerminal(sessionId, agentId, conversationId)

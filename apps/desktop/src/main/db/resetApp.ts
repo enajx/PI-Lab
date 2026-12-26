@@ -37,6 +37,7 @@ const SERVER_STATE = [
   "planning",
   "agent-processes",
   "agent-hooks",
+  "project-zotero",
 ]
 const PROFILE_STATE = [
   "machines.json",

@@ -14,7 +14,8 @@ import { ComposeLine } from "./ComposeLine"
 import { KeySender } from "./keyInput"
 import { PredictionEngine } from "./localEcho"
 import { LocalEchoOverlay } from "./localEchoOverlay"
-import { mapTerminalKeyEvent, type TerminalInputKind } from "./terminalKeyMapping"
+import { type TerminalPicker, TerminalZotero } from "./TerminalZotero"
+import { mapTerminalKeyEvent, quoteShellPath, type TerminalInputKind } from "./terminalKeyMapping"
 import { TerminalStream } from "./terminalStream"
 
 /**
@@ -78,6 +79,7 @@ const COPY_NOTICE_MS = 1_500
 interface TerminalProps {
   /** Whether this PTY hosts an interactive agent/TUI or an ordinary shell. */
   inputKind: TerminalInputKind
+  projectId?: string
   /**
    * Injectable tRPC client for tests; defaults to the real IPC
    * client. A fresh client per pane keeps subscriptions independent.
@@ -139,6 +141,7 @@ function useDocumentVisible(): boolean {
 export function Terminal({
   client,
   inputKind,
+  projectId,
   sessionId,
   cwd,
   command,
@@ -148,6 +151,7 @@ export function Terminal({
   onExit,
 }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const zotero = useRef<TerminalPicker>(null)
   const t = useTranslate()
   const [localEcho] = useLocalEcho()
   const engineRef = useRef<PredictionEngine | null>(null)
@@ -334,6 +338,7 @@ export function Terminal({
     /** Forward one input chunk exactly once, whether xterm generated or custom-mapped. */
     const forwardInput = (data: string): void => {
       if (cancelled || !sessionId || keySender === null) return
+      zotero.current?.onInput(data)
       const sentAt = performance.now()
       const seq = keySender.send(data)
       keySentAt.set(seq, sentAt)
@@ -363,9 +368,13 @@ export function Terminal({
         return
       }
       clearNotice("drop")
+      releaseQuery()
       forwardInput(paths.map(quoteShellPath).join(" "))
       xterm.focus()
     }
+
+    const releaseQuery = (): void => zotero.current?.release()
+    container.addEventListener("paste", releaseQuery, true)
 
     const onDragOver = (event: DragEvent): void => {
       if (event.dataTransfer?.types.includes("Files")) event.preventDefault()
@@ -377,6 +386,14 @@ export function Terminal({
     // whether this PTY is a shell or an agent TUI. Returning false suppresses
     // xterm's own onData for mapped keys, avoiding a second write.
     xterm.attachCustomKeyEventHandler((event) => {
+      if (
+        event.type === "keydown" &&
+        zotero.current?.keyDown(event, xterm.buffer.active, forwardInput)
+      ) {
+        event.preventDefault()
+        event.stopPropagation()
+        return false
+      }
       const data = mapTerminalKeyEvent(event, {
         platform: isMacOSPlatform(navigator.platform) ? "darwin" : "other",
         inputKind,
@@ -531,7 +548,10 @@ export function Terminal({
       unregisterDictation = registerDictationTarget({
         kind: "terminal",
         element: container,
-        insert: (text) => forwardInput(text.replace(/\s*[\r\n]+\s*/gu, " ")),
+        insert: (text) => {
+          releaseQuery()
+          forwardInput(text.replace(/\s*[\r\n]+\s*/gu, " "))
+        },
         focus: () => xterm.focus(),
       })
 
@@ -586,6 +606,7 @@ export function Terminal({
       window.removeEventListener("blur", cancelSelection)
       container.removeEventListener("dragover", onDragOver)
       container.removeEventListener("drop", onDrop)
+      container.removeEventListener("paste", releaseQuery, true)
       resizeObserver?.disconnect()
       clearTimeout(resizeRetry)
       focusTarget?.removeEventListener("focus", takeSize)
@@ -645,6 +666,9 @@ export function Terminal({
           data-session-id={sessionId}
           style={{ ...paneStyle, background: "var(--background)" }}
         />
+        {inputKind === "agent" && projectId && (
+          <TerminalZotero projectId={projectId} ref={zotero} visible={visible} />
+        )}
         {copiedCharacters !== null ? (
           <div
             role="status"
@@ -684,11 +708,6 @@ export function Terminal({
       ) : null}
     </div>
   )
-}
-
-/** Quote one path as a POSIX shell argument, including apostrophes. */
-function quoteShellPath(path: string): string {
-  return `'${path.replaceAll("'", "'\\''")}'`
 }
 
 function isMacOSPlatform(platform: string): boolean {

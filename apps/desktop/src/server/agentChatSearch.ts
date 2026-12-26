@@ -6,10 +6,12 @@ import { getSettingsOrDefaults, projects } from "@pi-lab/local-db"
 import type { DaemonApi, SessionInfo, SpawnParams } from "@pi-lab/pty-daemon"
 import { eq } from "drizzle-orm"
 import type { ActivityRegistry } from "../main/activity"
+import { zoteroTerminalArgs } from "../main/agents/zoteroContext"
 import { agyChatSearchArgs } from "../main/chat/agyChatSearch"
 import { agyHomeDir } from "../main/chat/agyHooks"
 import { HOOK_DIR_VARIABLE } from "../main/chat/hookLaunch"
 import type { AppContext } from "../main/trpc/context"
+import { projectZoteroIndex } from "../main/trpc/science/library/projectZoteroLinks"
 
 export interface ChatGrant {
   projectId: string
@@ -32,8 +34,18 @@ export async function spawnWithChatSearch(
   // Also strip the daemon's copy when it outlives a server nested in another agent.
   const env = { ...launch.env }
   delete env[TOKEN]
-  const unsetEnv = [...(launch.unsetEnv ?? []), TOKEN]
-  const plain = { ...launch, env, unsetEnv }
+  const unsetEnv = [...(launch.unsetEnv ?? [])]
+  // The project checkout owns the index, even if this launch runs in a worktree.
+  const index = await projectZoteroIndex(ctx, projectId)
+  let args = [...(launch.args ?? [])]
+  if (index) {
+    env.PI_LAB_ZOTERO_INDEX = index
+    args = zoteroTerminalArgs(agentId, args, index)
+  } else {
+    delete env.PI_LAB_ZOTERO_INDEX
+    unsetEnv.push("PI_LAB_ZOTERO_INDEX")
+  }
+  const plain = { ...launch, args, env, unsetEnv: [...unsetEnv, TOKEN] }
   if (
     !service ||
     !getSettingsOrDefaults(ctx.db).editor.agentChatSearchEnabled ||
@@ -44,7 +56,6 @@ export async function spawnWithChatSearch(
   const settings = getSettingsOrDefaults(ctx.db).editor
   if (!settings.agentChatSearchEnabled) return client.spawn(plain)
   const token = randomBytes(32).toString("hex")
-  const args = [...(launch.args ?? [])]
   const hooks =
     agentId === "gemini" && !env[HOOK_DIR_VARIABLE] ? ctx.chat?.prepareLaunch(agentId) : null
   if (hooks) Object.assign(env, hooks.env)
@@ -79,7 +90,7 @@ export async function spawnWithChatSearch(
     settings.agentChatSearchScope === "all",
     () =>
       client
-        .spawn({ ...(agentId === "gemini" ? plain : launch), args, env })
+        .spawn(agentId === "gemini" ? plain : { ...plain, unsetEnv })
         .catch((error: unknown) => {
           const dir = env[HOOK_DIR_VARIABLE]
           if (agentId === "gemini" && dir)

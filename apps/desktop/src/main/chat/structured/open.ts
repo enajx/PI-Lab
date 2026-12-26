@@ -1,3 +1,4 @@
+import { zoteroContext } from "../../agents/zoteroContext"
 import { openAgy } from "./acp"
 import { openClaude } from "./claude"
 import { openCodex } from "./codex"
@@ -18,7 +19,12 @@ export async function openStructured(
     if (session) session.receive(event)
     else initial.push(event)
   })
-  session = new StructuredSession(adapter, emit)
+  const index = launch.env.PI_LAB_ZOTERO_INDEX
+  session = new StructuredSession(
+    adapter,
+    emit,
+    index && agentId !== "claude-code" ? zoteroContext(index) : undefined,
+  )
   try {
     for (const event of initial) session.receive(event)
     return session

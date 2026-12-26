@@ -65,11 +65,13 @@ function history(rows: JournalItem[]) {
 
 /** Keep the cursor while hidden. A socket reconnect starts a new subscription at the last received page. */
 export function StructuredView({
+  projectId,
   client,
   sessionId,
   visible,
   renderFooter,
 }: {
+  projectId?: string
   client: PiLabTrpcClient
   sessionId: string
   visible: boolean
@@ -235,6 +237,7 @@ export function StructuredView({
       )}
       {view && (
         <StructuredComposer
+          projectId={projectId}
           controls={view.controls}
           queued={view.queued}
           working={view.working}

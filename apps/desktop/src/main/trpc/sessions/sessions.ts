@@ -383,6 +383,7 @@ export async function startAgentSession(
         const launch = await structuredLaunch(
           ctx,
           agent,
+          project.id,
           dir,
           controls,
           input.resume?.conversationId,

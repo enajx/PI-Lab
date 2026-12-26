@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { WindowNoticeArea } from "../notifications/WindowNotice"
 import type { PiLabTrpcClient } from "../trpc/client"
@@ -13,6 +13,41 @@ const xtermHarness = vi.hoisted(() => ({
   hasSelection: false,
   viewportY: 0,
   baseY: 0,
+  previousCell: "",
+}))
+
+// Only the project query, xterm and the PTY are mocked. Use the shared picker.
+vi.mock("../Chat/ZoteroPicker", async (load) => ({
+  ...(await load<typeof import("../Chat/ZoteroPicker")>()),
+  useProjectZotero: (projectId: string) => ({
+    error: null,
+    files:
+      projectId === "linked"
+        ? [
+            {
+              title: "Unsafe",
+              authors: [],
+              filename: "line break.pdf",
+              collection: "Lab",
+              path: "/lab/zotero/line\nbreak.pdf",
+            },
+            {
+              title: "Primary",
+              authors: ["Ada"],
+              filename: "notes.pdf",
+              collection: "Lab",
+              path: "/lab/zotero/notes.pdf",
+            },
+            {
+              title: "Secondary",
+              authors: ["Ben"],
+              filename: "Ben's data.pdf",
+              collection: "Lab",
+              path: "/lab/zotero/Ben's data.pdf",
+            },
+          ]
+        : [],
+  }),
 }))
 
 vi.mock("@xterm/addon-fit", () => ({
@@ -64,10 +99,10 @@ vi.mock("@xterm/xterm", () => ({
         active: {
           viewportY: xtermHarness.viewportY,
           baseY: xtermHarness.baseY,
-          cursorX: 0,
+          cursorX: xtermHarness.previousCell.length,
           cursorY: 0,
           type: "normal",
-          getLine: () => undefined,
+          getLine: () => ({ getCell: () => ({ getChars: () => xtermHarness.previousCell }) }),
         },
       }
     }
@@ -103,6 +138,41 @@ function macKeyEvent(key: string, modifiers: Partial<KeyboardEventInit>): Keyboa
   })
 }
 
+/** Emulate xterm forwarding only keys that the custom handler declined. */
+function press(key: string, modifiers: KeyboardEventInit): boolean {
+  const event = macKeyEvent(key, modifiers)
+  act(() => {
+    if (xtermHarness.customKeyHandler?.(event)) xtermHarness.dataHandler?.(key)
+  })
+  return event.defaultPrevented
+}
+
+function mountProjectTerminal(projectId: string, inputKind: "agent" | "terminal") {
+  const sent: string[] = []
+  const client = {
+    terminal: {
+      output: { subscribe: () => ({ unsubscribe: () => {} }) },
+      write: {
+        mutate: async ({ data }: { data: string }) => {
+          sent.push(data)
+          return { status: "applied" }
+        },
+      },
+      resize: { mutate: async () => ({ applied: true }) },
+    },
+  } as unknown as PiLabTrpcClient
+  const view = render(
+    <Terminal
+      client={client}
+      projectId={projectId}
+      inputKind={inputKind}
+      sessionId="session"
+      visible
+    />,
+  )
+  return { view, sent }
+}
+
 describe("Terminal macOS custom key integration", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -115,6 +185,62 @@ describe("Terminal macOS custom key integration", () => {
     xtermHarness.hasSelection = false
     xtermHarness.viewportY = 0
     xtermHarness.baseY = 0
+    xtermHarness.previousCell = ""
+  })
+
+  test("project Zotero inserts just the quoted path by keyboard or click, without submitting", () => {
+    const { view, sent } = mountProjectTerminal("linked", "agent")
+    xtermHarness.previousCell = "❯"
+    expect(press("@", { shiftKey: true })).toBe(true)
+    expect(view.queryByText("Unsafe")).toBeNull()
+    expect(view.getAllByRole("option")).toHaveLength(2)
+    press("c", {})
+    expect(view.getByRole("option").textContent).toContain("Secondary")
+    press("Backspace", {})
+    press("ArrowDown", {})
+    expect(sent).toEqual([])
+    expect(press("Enter", {})).toBe(true)
+    expect(sent).toEqual(["'/lab/zotero/Ben'\\''s data.pdf'"])
+    expect(view.queryByTestId("zotero-picker")).toBeNull()
+    press(" ", {})
+    press("@", {})
+    fireEvent.click(view.getByRole("option", { name: /Primary/ }))
+    expect(sent.slice(1)).toEqual([" ", "'/lab/zotero/notes.pdf'"])
+  })
+
+  test("project Zotero hands off an unmatched query without submitting and preserves paste order", () => {
+    const { view, sent } = mountProjectTerminal("linked", "agent")
+    expect(press("@", { altKey: true })).toBe(true)
+    press("x", {})
+    expect(press("Enter", {})).toBe(true)
+    press(" ", {})
+    press("@", {})
+    press("n", {})
+    fireEvent.paste(view.getByTestId("terminal"))
+    xtermHarness.dataHandler?.("@pasted")
+    expect(sent).toEqual(["@x", " ", "@n", "@pasted"])
+  })
+
+  test("project Zotero preserves email, paste, shortcuts and native @ search through Escape", () => {
+    const { sent } = mountProjectTerminal("linked", "agent")
+    press("a", {})
+    expect(press("@", {})).toBe(false)
+    xtermHarness.dataHandler?.(" @paste ")
+    expect(press("@", { ctrlKey: true })).toBe(false)
+    press(" ", {})
+    expect(press("@", {})).toBe(true)
+    press("n", {})
+    expect(press("Escape", {})).toBe(true)
+    expect(sent).toEqual(["a", "@", " @paste ", "@", " ", "@n"])
+  })
+
+  test.each([
+    ["unlinked", "agent"],
+    ["linked", "terminal"],
+  ] as const)("project Zotero leaves @ to xterm in %s %s", (projectId, kind) => {
+    const { sent } = mountProjectTerminal(projectId, kind)
+    expect(press("@", {})).toBe(false)
+    expect(sent).toEqual(["@"])
   })
 
   test("writes a mapped key once and leaves plain Enter to xterm", async () => {

@@ -43,3 +43,8 @@ export function mapTerminalKeyEvent(
   if (!isUnmodifiedShiftEnter) return null
   return context.inputKind === "agent" ? SHIFT_ENTER_CSI_U : QUOTED_LITERAL_LINE_FEED
 }
+
+/** Quote one path as a POSIX shell argument, including apostrophes. */
+export function quoteShellPath(path: string): string {
+  return `'${path.replaceAll("'", "'\\''")}'`
+}

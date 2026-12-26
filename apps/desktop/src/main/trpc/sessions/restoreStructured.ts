@@ -37,6 +37,7 @@ export async function restoreStructured(ctx: AppContext): Promise<void> {
       const launch = await structuredLaunch(
         ctx,
         agent,
+        projectId,
         workspaceWorkingDir(ctx.db, workspace),
         {},
         conversationId,

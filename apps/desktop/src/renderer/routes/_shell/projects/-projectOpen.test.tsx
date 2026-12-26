@@ -249,3 +249,20 @@ test("opening files follows visible Research and TODOs tabs and respects a close
   act(() => setPendingOpenFile("p1", "PrOjEcT.md"))
   await waitFor(() => expect(openFile).toHaveBeenCalledWith("PrOjEcT.md"))
 })
+
+test("refreshes linked project Zotero files once on open with the Summary panel unmounted (mocked server)", async () => {
+  const connected = {
+    collections: [{ key: "A", name: "Methods" }],
+    files: [],
+    missing: 0,
+    indexPath: null,
+  }
+  const refresh = vi.fn(() => connected)
+  renderWorkspaceUnderStrictMode({
+    "server.hello": () => ({ capabilities: ["project-zotero"] }),
+    "science.library.projectZotero": () => connected,
+    "science.library.refreshProjectZotero": refresh,
+  })
+  await waitFor(() => expect(refresh).toHaveBeenCalledWith({ projectId: "p1" }))
+  expect(refresh).toHaveBeenCalledTimes(1)
+})

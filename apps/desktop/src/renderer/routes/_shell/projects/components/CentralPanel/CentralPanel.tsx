@@ -554,6 +554,7 @@ export function CentralPanel({
             ) : session.kind === "agent" ? (
               <AgentSessionView
                 key={session.sessionId}
+                projectId={controller.projectId}
                 client={client}
                 sessionId={session.sessionId}
                 visible={visible}

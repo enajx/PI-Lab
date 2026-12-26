@@ -38,6 +38,7 @@ import { useDisplayPath } from "../../../trpc/displayPath"
 import { withLaunchId } from "../../../trpc/launch"
 import { useTRPC, useTRPCClient } from "../../../trpc/react"
 import { useOptionalNewFileController } from "../components/NewFileController"
+import { RefreshProjectZotero } from "../components/ProjectZotero"
 import { useReportViewProject } from "../components/StatusBar/viewProjectStore"
 import { TitleBarSystemControls, titleBarControlClass, titleBarInsetHeaderClass } from "../titleBar"
 import { clearPendingLaunch, readPendingLaunch } from "./-pendingLaunch"
@@ -447,6 +448,7 @@ export function ProjectWorkspace({
 
   return (
     <div data-testid="project-view" className="flex h-full flex-col gap-3 p-4">
+      <RefreshProjectZotero projectId={projectId} />
       {autoResearchLink.dialog}
       {touchProject.isError ? (
         <WindowNotice
