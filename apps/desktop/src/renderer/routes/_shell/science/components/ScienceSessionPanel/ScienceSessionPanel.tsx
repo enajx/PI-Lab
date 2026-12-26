@@ -125,6 +125,44 @@ export interface SciencePanelState {
   tabVisibility: RightSidebarTabVisibility | null
 }
 
+/** Project pins are shared, but Analysis decides which pins are shown here. */
+export function analysisFilePins(projectId: string | null, panel: SciencePanelState) {
+  const show = (path: string) => {
+    panel.setDocumentsTab(`pinned:${path}`)
+    panel.setCollapsed(false)
+  }
+  return {
+    pin(path: string): void {
+      if (!projectId) return
+      const pins = readProjectPinnedPanels(projectId)
+      if (!pins.includes(path)) writeProjectPinnedPanels(projectId, [...pins, path])
+      show(path)
+    },
+    open(path: string): boolean {
+      if (
+        !projectId ||
+        !panel.tabVisibility?.shown(`pinned:${path}`) ||
+        !readProjectPinnedPanels(projectId).includes(path)
+      )
+        return false
+      show(path)
+      return true
+    },
+    moved(from: string, to: string): void {
+      if (!projectId) return
+      const pins = readProjectPinnedPanels(projectId)
+      if (!pins.includes(from)) return
+      writeProjectPinnedPanels(
+        projectId,
+        Array.from(new Set(pins.map((path) => (path === from ? to : path)))),
+      )
+      if (panel.documentsTab === `pinned:${from}`) panel.setDocumentsTab(`pinned:${to}`)
+      else if (panel.tabVisibility?.shown(`pinned:${from}`))
+        panel.tabVisibility.setShown(`pinned:${to}`, true)
+    },
+  }
+}
+
 /** The sessionStorage key of a view's last right panel tab. */
 function panelTabKey(view: SessionPanelView): string {
   return `pi-lab.sciencePanel.tab.${view}`
@@ -449,10 +487,6 @@ export function ScienceSessionPanel({
     }),
   )
   const { collapsed, setCollapsed, setDocumentsTab } = panel
-  const showSessions = useCallback(() => {
-    setCollapsed(false)
-    setDocumentsTab(SESSIONS_TAB_ID)
-  }, [setCollapsed, setDocumentsTab])
   const expand = useCallback(() => setCollapsed(false), [setCollapsed])
   const showSessionTab = view === "analysis"
   const sessionsShown = !collapsed && panel.documentsTab === SESSIONS_TAB_ID
@@ -507,7 +541,10 @@ export function ScienceSessionPanel({
           onCollapse={() => setCollapsed(true)}
           onOpenFile={
             onOpenFile ??
-            ((relPath) => setFileRequest({ projectId: project.id, fileRelPath: relPath }))
+            ((relPath) => {
+              if (showSessionTab && analysisFilePins(project.id, panel).open(relPath)) return
+              setFileRequest({ projectId: project.id, fileRelPath: relPath })
+            })
           }
           tabVisibility={panel.tabVisibility}
           // In Analysis the header's settings are the session editor settings, and the
@@ -532,8 +569,7 @@ export function ScienceSessionPanel({
                         view={view}
                         project={project}
                         hidden={!sessionsShown}
-                        onExpand={expand}
-                        onShowSessions={showSessions}
+                        panel={panel}
                         openSession={request?.projectId === project.id ? request : null}
                         onSessionOpened={requestOpened}
                       />
@@ -571,10 +607,7 @@ export function ScienceSessionPanel({
 interface SessionsBodyProps {
   /** Whether the sessions are not shown (another tab, or the panel collapsed). */
   hidden: boolean
-  /** Open the panel on its current tab. */
-  onExpand: () => void
-  /** Open the panel on the Sessions tab. */
-  onShowSessions: () => void
+  panel: SciencePanelState
 }
 
 interface OpenSessionProps {
@@ -587,8 +620,7 @@ function ProjectSessions({
   view,
   project,
   hidden,
-  onExpand,
-  onShowSessions,
+  panel,
   openSession,
   onSessionOpened,
 }: SessionsBodyProps &
@@ -622,8 +654,7 @@ function ProjectSessions({
       project={project}
       workspaceId={workspaceId}
       hidden={hidden}
-      onExpand={onExpand}
-      onShowSessions={onShowSessions}
+      panel={panel}
       openSession={openSession}
       onSessionOpened={onSessionOpened}
     />
@@ -636,8 +667,7 @@ function SessionsBody({
   project,
   workspaceId,
   hidden,
-  onExpand,
-  onShowSessions,
+  panel,
   openSession,
   onSessionOpened,
 }: SessionsBodyProps &
@@ -680,26 +710,30 @@ function SessionsBody({
     }),
     [stateKey],
   )
+  const { setCollapsed, setDocumentsTab } = panel
+  const onShowSessions = useCallback(() => {
+    setCollapsed(false)
+    setDocumentsTab(SESSIONS_TAB_ID)
+  }, [setCollapsed, setDocumentsTab])
+  const pins = analysisFilePins(project.id, panel)
+  const centre = useCentralPanel({
+    client,
+    workspaceId,
+    projectId: project.id,
+    origin: originFor(view),
+    settings,
+    initialState: restoredState,
+    onStateChange,
+    onBuffersChange,
+    retainedBuffers,
+  })
   const controller = {
-    ...useCentralPanel({
-      client,
-      workspaceId,
-      projectId: project.id,
-      origin: originFor(view),
-      settings,
-      initialState: restoredState,
-      onStateChange,
-      onBuffersChange,
-      retainedBuffers,
-    }),
-    onFileRenamed: (from: string, to: string) => {
-      const pins = readProjectPinnedPanels(project.id)
-      if (pins.includes(from))
-        writeProjectPinnedPanels(
-          project.id,
-          Array.from(new Set(pins.map((path) => (path === from ? to : path)))),
-        )
+    ...centre,
+    openInCentre: centre.openFile,
+    openFile: (path: string) => {
+      if (!pins.open(path)) centre.openFile(path)
     },
+    onFileRenamed: pins.moved,
   }
   // Lets the quit dialog save this panel's unsaved files through the mounted editor.
   const editorRef = useRef(controller)
@@ -717,8 +751,8 @@ function SessionsBody({
   }, [onShowSessions, sessionCount])
   const restoredTabs = (restoredState?.buffers.length ?? 0) > 0 || seenSessions.current > 0
   useEffect(() => {
-    if (restoredTabs) onExpand()
-  }, [onExpand, restoredTabs])
+    if (restoredTabs) setCollapsed(false)
+  }, [setCollapsed, restoredTabs])
   useEffect(() => {
     if (controller.agentChooserOpen || controller.launchError) onShowSessions()
   }, [controller.agentChooserOpen, controller.launchError, onShowSessions])
@@ -727,7 +761,7 @@ function SessionsBody({
   // tab and shows the Sessions tab.
   const attachSession = controller.attachSession
   const openNotebook = controller.openNotebook
-  const openFile = controller.openFile
+  const openFile = centre.openFile
   const { openAgentChooser, openAgent, openTerminal, openNewMarkdown } = controller
   useEffect(() => {
     if (!openSession) return
@@ -780,6 +814,7 @@ function SessionsBody({
       <CentralPanel
         launcherTitle={t("Start agents")}
         controller={controller}
+        onPinFile={pins.pin}
         client={client}
         workspaceId={workspaceId}
         openFileFinder={false}

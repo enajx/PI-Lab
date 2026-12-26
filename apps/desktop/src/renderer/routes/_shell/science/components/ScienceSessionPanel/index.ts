@@ -1,5 +1,6 @@
 export { ProjectDocumentsCard } from "./ProjectDocumentsCard"
 export {
+  analysisFilePins,
   PanelExpandButton,
   SciencePanelCollapsedBar,
   SciencePanelDiaryButton,

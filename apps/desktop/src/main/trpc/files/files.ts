@@ -288,6 +288,18 @@ export const filesRouter = router({
           message: `A file or folder already exists at ${input.newRelPath}`,
         })
       }
+      // Only the notebook page knows whether it has unsaved edits. Keep its
+      // file and parent folders in place until the user closes the tab.
+      if (
+        !sourceInfo.isSymbolicLink() &&
+        ctx.notebookServers.runningCount() > 0 &&
+        ctx.notebookServers.usesPath(await realpath(source))
+      ) {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message: "Save and close the notebook before renaming it or its folder.",
+        })
+      }
       await rename(source, destination)
       const relPath = toRelPosix(base, destination)
       if (workspace.kind === "branch") {

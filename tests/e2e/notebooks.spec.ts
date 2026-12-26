@@ -278,3 +278,36 @@ test("Open notebook runs a Jupyter server in a tab, and closing the tab stops it
   await expect.poll(async () => readFile(markerPath, "utf8")).toContain(`stop:${pid}`)
   await expect.poll(() => alive(pid)).toBe(false)
 })
+
+test("Analysis keeps a live notebook and its unsaved edits until closed before rename (stand-in uvx)", async () => {
+  const pid = await openNotebookTab()
+  const window = await app.firstWindow()
+  const page = window.frameLocator('[data-testid="notebook-frame"]')
+  await page.locator("#notebook-edit").evaluate((edit) => {
+    edit.textContent = "Unsaved change"
+  })
+  const file = window.locator(
+    '[data-testid="analysis-file"][data-rel-path="results/run/analysis.ipynb"]',
+  )
+  await file.click({ button: "right" })
+  await window.getByTestId("file-tree-rename").click()
+  await window.getByTestId("analysis-rename-input").fill("renamed.ipynb")
+  await window.getByTestId("analysis-rename-confirm").click()
+  await expect(window.getByTestId("analysis-rename-error")).toContainText(
+    "Save and close the notebook",
+  )
+  await window.getByTestId("analysis-rename-input").press("Escape")
+  await expect(page.locator("#notebook-edit")).toHaveText("Unsaved change")
+  expect(alive(pid)).toBe(true)
+
+  await window.locator('[data-tab-kind="notebook"]').getByTestId("central-tab-close").click()
+  await window.getByTestId("close-session-confirm").click()
+  await expect.poll(() => alive(pid)).toBe(false)
+  await file.click({ button: "right" })
+  await window.getByTestId("file-tree-rename").click()
+  await window.getByTestId("analysis-rename-input").fill("renamed.ipynb")
+  await window.getByTestId("analysis-rename-confirm").click()
+  await expect(
+    window.locator('[data-testid="analysis-file"][data-rel-path="results/run/renamed.ipynb"]'),
+  ).toBeVisible()
+})
