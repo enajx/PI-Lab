@@ -209,6 +209,48 @@ async function addMachine(page: Page, sshHost: string, name: string): Promise<vo
   await expect(row).toHaveAttribute("data-state", "connected", { timeout: 60_000 })
 }
 
+test("title bar Machines adds a server and lists connections from remote projects", async () => {
+  test.setTimeout(120_000)
+  const page = await launch({})
+  if (!sshd) throw new Error("not started")
+  const repo = join(rootDir, "example")
+  await gitRepo(repo, "notes.md")
+  const remote = connectServer(remoteData)
+  await remote.client.projects.open.mutate({ path: repo })
+  remote.close()
+
+  const button = page.getByTestId("machine-status-control")
+  const panel = page.getByTestId("machine-status-panel")
+  await expect(button).toBeVisible()
+  const agents = await page.getByTestId("agent-status-control").boundingBox()
+  const machines = await button.boundingBox()
+  if (!agents || !machines) throw new Error("Missing title bar controls")
+  expect(machines.y).toBe(agents.y)
+  expect(machines.x - agents.x).toBeGreaterThanOrEqual(agents.width)
+  expect(machines.x - agents.x).toBeLessThan(agents.width * 2)
+  await button.click()
+  await expect(panel.getByRole("listitem").filter({ hasText: "This Mac" })).toContainText(
+    "Connected",
+  )
+  await panel.getByRole("button", { name: "Add machine" }).click()
+  await panel.getByTestId("settings-add-machine-host").fill(sshd.host)
+  await panel.getByTestId("settings-add-machine-name").fill("Lab server")
+  await panel.getByTestId("settings-add-machine-submit").click()
+  const server = panel.getByRole("listitem").filter({ hasText: "Lab server" })
+  await expect(server).toContainText("Connected", { timeout: 60_000 })
+  await expect(server).toContainText(sshd.host)
+  await page.keyboard.press("Escape")
+  await expect(panel).toBeHidden()
+  await expect(page.getByTestId("dashboard")).toBeVisible()
+
+  await page.getByTestId("remote-project-item").click()
+  await expect(page.getByTestId("central-add-menu")).toBeVisible()
+  await button.click()
+  await expect(server).toContainText("Connected")
+  await panel.getByRole("button", { name: "Settings" }).click()
+  await expect(page.getByTestId("settings-section-machines")).toBeVisible()
+})
+
 test("Support remote machines starts on, can be turned off and locks on while a machine is added", async () => {
   test.setTimeout(120_000)
   const page = await launch({})
@@ -226,12 +268,14 @@ test("Support remote machines starts on, can be turned off and locks on while a 
   await expect(toggle).toHaveAttribute("aria-checked", "false")
   await expect(page.getByTestId("settings-local-server")).toBeVisible()
   await expect(page.getByTestId("settings-add-machine")).toHaveCount(0)
+  await expect(page.getByTestId("machine-status-control")).toHaveCount(0)
   await expect(page.getByTestId("settings-machines-behind-policy")).toHaveCount(0)
   await expect(page.getByTestId("settings-section-devices")).toHaveCount(0)
 
   await toggle.click()
   await expect(toggle).toHaveAttribute("aria-checked", "true")
   await expect(page.getByTestId("settings-add-machine")).toBeVisible()
+  await expect(page.getByTestId("machine-status-control")).toBeVisible()
   await expect.poll(async () => (await machineFile()).multiMachine).toBe(true)
 
   await addMachine(page, sshd.host, "Lab server")
@@ -954,6 +998,12 @@ test("local server and default machine: New project is preset to the default mac
   await expect(page.getByTestId("add-project-machine").locator("option")).toHaveText(["Lab server"])
   await page.keyboard.press("Escape")
   await expect(page.getByTestId("default-agent-error")).toHaveCount(0)
+
+  await page.getByTestId("machine-status-control").click()
+  const panel = page.getByTestId("machine-status-panel")
+  await expect(panel).toContainText("Lab server")
+  await expect(panel).not.toContainText("This Mac")
+  await page.keyboard.press("Escape")
 
   // A report of the machine streams without a local server.
   await page

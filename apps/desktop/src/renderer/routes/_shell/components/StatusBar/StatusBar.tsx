@@ -9,7 +9,7 @@ import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { DictationShortcut } from "../../../../dictation/DictationShortcut"
 import { LatexBuildStatus } from "../../../../Editor/components/LatexBuildStatus/LatexBuildStatus"
 import { useTranslate } from "../../../../i18n/language"
-import { CONNECTION_DOTS, CONNECTION_LABELS } from "../../../../machines/MachineControls"
+import { CONNECTION_DOTS, MachineRow } from "../../../../machines/MachineControls"
 import {
   MachineScope,
   type MachineSummary,
@@ -307,31 +307,6 @@ function MachineDot({ machine }: { machine: MachineSummary }) {
   )
 }
 
-/** One remote machine in the hosts popover: its name, ssh host and connection state. */
-function MachineRow({ machine }: { machine: MachineSummary }) {
-  const t = useTranslate()
-  const state = useMachineState(machine.machineId)
-  return (
-    <li
-      data-testid="status-bar-machine"
-      data-machine-id={machine.machineId}
-      data-state={state}
-      className="flex items-baseline justify-between gap-2 text-xs"
-    >
-      <span className="inline-flex min-w-0 items-center gap-1.5">
-        <span
-          className={cn("size-1.5 shrink-0 rounded-full", CONNECTION_DOTS[state])}
-          aria-hidden
-        />
-        <span className="truncate font-medium">{machine.name}</span>
-      </span>
-      <span className="truncate text-muted-foreground">
-        {`${machine.sshHost} · ${t(CONNECTION_LABELS[state])}`}
-      </span>
-    </li>
-  )
-}
-
 /**
  * `N hosts` from `~/.ssh/config`, and once machines are added, a dot per
  * machine with its connection state; a click lists the machines and the hosts
@@ -392,7 +367,11 @@ function HostsItem() {
               <h2 className="font-semibold text-sm">{t("Machines")}</h2>
               <ul className="mt-2 mb-3 space-y-1.5">
                 {machines.map((machine) => (
-                  <MachineRow key={machine.machineId} machine={machine} />
+                  <MachineRow
+                    key={machine.machineId}
+                    machine={machine}
+                    testId="status-bar-machine"
+                  />
                 ))}
               </ul>
             </>

@@ -1,5 +1,5 @@
 import { cn } from "@pi-lab/ui"
-import type { ReactNode } from "react"
+import { type ReactNode, useId } from "react"
 import { useTranslate } from "../../../../i18n/language"
 
 function translated(node: ReactNode, t: (english: string) => string): ReactNode {
@@ -212,12 +212,12 @@ export function TextField({
   onChange: (next: string) => void
 }) {
   const t = useTranslate()
-  const listId = `${testId}-suggestions`
+  const listId = useId()
   return (
     <div className="flex items-center justify-between gap-4 px-4 py-3">
       <FieldLabel label={label} description={description} />
       {suggestions ? (
-        <datalist id={listId} data-testid={listId}>
+        <datalist id={listId} data-testid={`${testId}-suggestions`}>
           {suggestions.map((suggestion) => (
             <option key={suggestion} value={suggestion} />
           ))}
