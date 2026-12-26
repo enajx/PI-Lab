@@ -9,6 +9,18 @@ export interface MachineItem extends AttentionItem {
   machineName: string | null
 }
 
+export type WaitingAgent = MachineItem & { link: Extract<MachineItem["link"], { to: "agent" }> }
+
+/** The footer, Threads and Lab all follow untriaged permissions and questions. */
+export function isWaitingAgent(item: MachineItem): item is WaitingAgent {
+  return (
+    item.triage === null &&
+    item.kind === "agent-waiting" &&
+    item.link.to === "agent" &&
+    (item.detail === "question" || item.detail === "permission")
+  )
+}
+
 /** The id of an item's project across machines: `<machine id or "local">/<project id>`. */
 export function projectScopeId(item: Pick<MachineItem, "machineId" | "projectId">): string {
   return `${item.machineId ?? "local"}/${item.projectId}`

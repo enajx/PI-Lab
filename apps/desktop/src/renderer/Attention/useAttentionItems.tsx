@@ -5,7 +5,7 @@ import { machineRuntime } from "../machines/machineRuntime"
 import { MACHINES_REFRESH_MS, useMachines, whileMachinesAdded } from "../machines/machines"
 import { DEFAULT_EXPERIMENT_RUNS_FILE, useExperimentRunsFile } from "../preferences/preferences"
 import { useTRPC, useTRPCClient } from "../trpc/react"
-import type { MachineItem } from "./attentionList"
+import { isWaitingAgent, type MachineItem, type WaitingAgent } from "./attentionList"
 
 /** How often every machine's list is read again. */
 export const ATTENTION_REFRESH_MS = 5_000
@@ -142,6 +142,12 @@ function useAttentionQueries(interval: number | false): {
 }
 
 const PendingCountContext = createContext(0)
+const WaitingAgentsContext = createContext<readonly WaitingAgent[]>([])
+
+/** Share the inbox's untriaged permissions and questions across every machine. */
+export function useWaitingAgents(): readonly WaitingAgent[] {
+  return useContext(WaitingAgentsContext)
+}
 
 /** Share one poll per machine across the inbox, Lab and the two indicators. */
 export function AttentionProvider({ children }: { children: ReactNode }) {
@@ -151,7 +157,12 @@ export function AttentionProvider({ children }: { children: ReactNode }) {
     window.piLab?.appIcon?.setBadgeCount(count)
   }, [count])
 
-  return <PendingCountContext.Provider value={count}>{children}</PendingCountContext.Provider>
+  const waiting = attention.items.filter(isWaitingAgent)
+  return (
+    <PendingCountContext.Provider value={count}>
+      <WaitingAgentsContext.Provider value={waiting}>{children}</WaitingAgentsContext.Provider>
+    </PendingCountContext.Provider>
+  )
 }
 
 /** Refresh on opening the inbox or Lab. The shell already polls the same query cache. */
