@@ -1,6 +1,6 @@
 import { isAbsolute, relative, resolve, sep } from "node:path"
 import { classifyAnalysisArtifact, type DataFileKind } from "@pi-lab/shared/analysis/file-kind"
-import { asRecord, asString, type TranscriptEvent } from "./events"
+import { asRecord, asString, jsonObject, type TranscriptEvent } from "./events"
 
 export interface ThreadArtifact {
   relPath: string
@@ -11,8 +11,12 @@ export interface ThreadArtifact {
 /** Read creation paths only from named write operations, never from replies or tool output. */
 function writePaths(call: Extract<TranscriptEvent, { type: "tool-call" }>): string[] {
   const input = asRecord(call.input)
-  if (["Write", "write", "write_file"].includes(call.name)) {
-    const path = asString(input?.file_path) ?? asString(input?.path)
+  if (["Write", "write", "write_file", "write_to_file"].includes(call.name)) {
+    // agy quotes string arguments again inside the transcript JSON.
+    const target = asString(input?.Path) ?? asString(input?.TargetFile)
+    const path = target?.startsWith('"')
+      ? asString(jsonObject(`{"target":${target}}`)?.target)
+      : (target ?? asString(input?.file_path) ?? asString(input?.filePath) ?? asString(input?.path))
     return path ? [path] : []
   }
   if (call.name === "fileChange" && Array.isArray(call.input)) {
@@ -23,7 +27,7 @@ function writePaths(call: Extract<TranscriptEvent, { type: "tool-call" }>): stri
     })
   }
   if (call.name !== "apply_patch") return []
-  const patch = asString(call.input) ?? asString(input?.patch) ?? ""
+  const patch = asString(call.input) ?? asString(input?.patch) ?? asString(input?.patchText) ?? ""
   return Array.from(patch.matchAll(/^\*\*\* Add File: ([^\r\n]+)$/gm), (match) => match[1]).filter(
     (path) => path !== undefined,
   )

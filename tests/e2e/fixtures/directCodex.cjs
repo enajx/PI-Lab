@@ -4,7 +4,11 @@ const { createInterface } = require("node:readline")
 const root = process.argv[2]
 const log = join(root, "args")
 createInterface({ input: process.stdin }).on("line", (line) => {
-  const { id, method, params: p } = JSON.parse(line)
+  const { id, method, params: p, result, error } = JSON.parse(line)
+  if (method === undefined) {
+    appendFileSync(log, `answer ${id} ${error ? "rejected" : result.decision}\n`)
+    return
+  }
   const reply = (result) => console.log(JSON.stringify({ id, result }))
   const state = method === "thread/read" ? readFileSync(join(root, "state"), "utf8") : ""
   if (method === "initialized") return
@@ -39,6 +43,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         payload: { type: "agent_message", message: `Echo: ${text}` },
       })}\n`,
     )
+    if (text === "ask") {
+      for (const threadId of ["red", "blue"]) {
+        console.log(
+          JSON.stringify({
+            id: threadId,
+            method: "item/commandExecution/requestApproval",
+            params: { threadId, command: `inspect ${threadId}` },
+          }),
+        )
+      }
+    }
     return reply({ turn: { id: "accepted" }, turnId: "live" })
   }
   reply({})

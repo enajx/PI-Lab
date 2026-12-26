@@ -1,4 +1,36 @@
-import { asString, jsonObject, type TranscriptEvent, type TranscriptParser, timeOf } from "./events"
+import {
+  asRecord,
+  asString,
+  jsonObject,
+  type TranscriptEvent,
+  type TranscriptParser,
+  timeOf,
+} from "./events"
+
+/** agy lists calls in one planner response and records their results in order. */
+export function* completedAgyCalls(lines: string[]) {
+  let pending: unknown[] = []
+  let index = 0
+  for (const line of lines) {
+    const row = jsonObject(line)
+    if (row?.type === "PLANNER_RESPONSE")
+      pending = Array.isArray(row.tool_calls) ? row.tool_calls : []
+    if (!row || !["GENERIC", "CODE_ACTION"].includes(asString(row.type) ?? "")) continue
+    const call = asRecord(pending.shift())
+    if (!call || typeof call.name !== "string" || row.status !== "DONE") continue
+    const id = String(index++)
+    const at = stepTime(row.created_at)
+    yield { name: call.name, input: call.args, text: asString(row.content) ?? "", id, at }
+  }
+}
+
+/** Keep tools available for artifact attribution without adding work lines to agy chat. */
+export function* agyToolResults(lines: string[]): Generator<TranscriptEvent> {
+  for (const { name, input, id, at } of completedAgyCalls(lines)) {
+    yield { type: "tool-call", name, input, id, at }
+    yield { type: "tool-result", text: "", failed: false, id, at }
+  }
+}
 
 /**
  * agy's (Antigravity CLI) transcript,

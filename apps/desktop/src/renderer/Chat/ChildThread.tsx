@@ -1,11 +1,58 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { type LiveAgentStatus, needsAgentInput } from "../../shared/agentStatus"
 import type { Subagent } from "../../shared/subagents"
 import { useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
 import { startOnce } from "../trpc/launch"
 import { useTRPC, useTRPCClient } from "../trpc/react"
+import { StructuredPrompt, type StructuredPromptProps } from "./StructuredChat"
+
+/** The owning session receives and resolves the provider's original request. */
+function ChildDecisions({ child }: { child: Subagent }) {
+  const client = useTRPCClient()
+  const { sessionId, id } = child
+  const [prompts, setPrompts] = useState<StructuredPromptProps["prompt"][]>([])
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    const subscription = client.chat.structuredView.subscribe(
+      { sessionId, cursor: null },
+      {
+        onData: (view) => {
+          setError(null)
+          setPrompts(
+            view.closed
+              ? []
+              : view.prompts.filter(
+                  (prompt) =>
+                    prompt.childConversationId &&
+                    `${sessionId}:${prompt.childConversationId}` === id,
+                ),
+          )
+        },
+        onError: (error) => {
+          setPrompts([])
+          setError(error.message)
+        },
+      },
+    )
+    return () => subscription.unsubscribe()
+  }, [client, sessionId, id])
+  if (error) return <WindowNotice role="alert" testId="child-decision-error" message={error} />
+  return prompts.map((prompt) => (
+    <StructuredPrompt
+      key={prompt.id}
+      prompt={prompt}
+      style="cards"
+      onAnswer={async (id, answer) => {
+        await client.chat.structuredCommand.mutate({
+          sessionId,
+          command: { type: "answer", id, answer },
+        })
+      }}
+    />
+  ))
+}
 
 /** Direct input and asking the parent to relay are separate actions. */
 export function ChildThread({
@@ -75,6 +122,7 @@ export function ChildThread({
   return (
     <>
       <div className="min-h-0 flex-1 space-y-2 overflow-auto p-2 text-xs">
+        {child.pendingDecision && <ChildDecisions child={child} />}
         {messages.error && (
           <WindowNotice
             role="alert"

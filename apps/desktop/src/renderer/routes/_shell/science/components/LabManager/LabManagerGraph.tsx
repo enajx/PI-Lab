@@ -16,6 +16,7 @@ interface GraphNode {
   kind: "project" | "live" | "subagent" | "saved"
   state: string
   storage: "saved" | "unsaved" | "unknown"
+  persistent?: boolean
   orchestrator: boolean
 }
 
@@ -133,7 +134,8 @@ export function LabManagerGraph({ projectId, orchestratorId, agents }: GraphProp
           : child.status === "idle"
             ? t("Idle")
             : t("Activity unknown"),
-      storage: "unknown",
+      storage: child.savedHistory ? "saved" : "unknown",
+      persistent: child.persistent,
       orchestrator: false,
     })
   }
@@ -290,13 +292,26 @@ export function LabManagerGraph({ projectId, orchestratorId, agents }: GraphProp
             </p>
           )}
           {selected.orchestrator && <p>{t("Persistent project setup")}</p>}
-          <p>
-            {selected.storage === "saved"
-              ? t("Saved history")
-              : selected.storage === "unsaved"
-                ? t("No saved history")
-                : t("Persistence unknown")}
-          </p>
+          {selected.kind === "subagent" && (
+            <p>
+              {t(
+                selected.persistent === undefined
+                  ? "Persistence unknown"
+                  : selected.persistent
+                    ? "Persistent agent"
+                    : "Temporary agent",
+              )}
+            </p>
+          )}
+          {(selected.kind !== "subagent" || selected.storage === "saved") && (
+            <p>
+              {selected.storage === "saved"
+                ? t("Saved history")
+                : selected.storage === "unsaved"
+                  ? t("No saved history")
+                  : t("Persistence unknown")}
+            </p>
+          )}
         </div>
       )}
     </section>

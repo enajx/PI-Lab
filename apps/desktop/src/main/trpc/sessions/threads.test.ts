@@ -27,7 +27,7 @@ test("thread transcripts only show a verified child of this live project session
   await mkdir(dir, { recursive: true })
   await writeFile(
     join(dir, "agent-blue.meta.json"),
-    JSON.stringify({ description: "Blue", spawnDepth: 1 }),
+    JSON.stringify({ description: "Blue", spawnDepth: 1, persistent: false }),
   )
   await writeFile(
     join(dir, "agent-blue.jsonl"),
@@ -40,6 +40,7 @@ test("thread transcripts only show a verified child of this live project session
   expect(await h.caller.sessions.threadModel({ projectId, sessionId })).toBe("parent-model")
   const [child] = await h.caller.sessions.subagents({ projectId })
   if (!child) throw Error("Child missing")
+  expect(child).toMatchObject({ savedHistory: true, persistent: false })
   const input = { projectId, sessionId, childId: child.id }
   expect(await h.caller.sessions.threadModel(input)).toBe("child-model")
   expect(await h.caller.sessions.threadTranscript(input)).toMatchObject([

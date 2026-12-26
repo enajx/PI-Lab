@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { readdir, readFile } from "node:fs/promises"
+import { readdir, readFile, stat } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { agentSessions } from "@pi-lab/local-db"
@@ -7,10 +7,11 @@ import Database from "better-sqlite3"
 import { and, eq, ne } from "drizzle-orm"
 import type { Subagent } from "../../../shared/subagents"
 import { agyTranscriptPath } from "../../chat/agyHooks"
+import { completedAgyCalls } from "../../chat/agyTranscript"
 import { asRecord, asString, jsonObject } from "../../chat/events"
 import type { AppContext } from "../context"
 
-type Child = Pick<Subagent, "name" | "status" | "model"> & {
+type Child = Pick<Subagent, "name" | "status" | "model" | "persistent" | "savedHistory"> & {
   conversationId: string
   transcriptPath: string | null
 }
@@ -45,11 +46,53 @@ async function claudeChildren(home: string, root: string): Promise<Children> {
         transcriptPath: join(dir, `agent-${id}.jsonl`),
         name: asString(meta.description) || asString(meta.agentType) || id,
         model: asString(meta.model) ?? undefined,
+        persistent: typeof meta.persistent === "boolean" ? meta.persistent : undefined,
         status: meta.finished === true ? "idle" : meta.finished === false ? "working" : "unknown",
       })
       children.set(parent, rows)
     }
     break
+  }
+  return async (parent) => children.get(parent) ?? []
+}
+
+/** OpenCode stores child links and history in SQLite. A fork is not a spawn. */
+function opencodeChildren(path: string, root: string): Children {
+  const children = new Map<string, Child[]>()
+  if (existsSync(path)) {
+    const db = new Database(path, { readonly: true, fileMustExist: true, timeout: 100 })
+    try {
+      const columns = db.pragma("table_info(session_v2)") as { name: string }[]
+      if (!columns.some((c) => c.name === "parent_id")) return async () => []
+      const rows = db
+        .prepare<
+          [string],
+          { id: string; parent_id: string; title?: string; model?: string; saved: number }
+        >(`
+        WITH RECURSIVE tree(id) AS (
+          SELECT id FROM session_v2 WHERE parent_id=?
+          UNION
+          SELECT s.id FROM session_v2 s JOIN tree ON s.parent_id=tree.id
+        )
+        SELECT s.*, EXISTS(SELECT 1 FROM session_message WHERE session_id=s.id) AS saved
+        FROM tree JOIN session_v2 s ON tree.id=s.id`)
+        .all(root)
+      for (const row of rows) {
+        if (!safeId.test(row.id)) continue
+        const list = children.get(row.parent_id) ?? []
+        list.push({
+          conversationId: row.id,
+          transcriptPath: path,
+          name: row.title || row.id.slice(0, 12),
+          model: row.model ? (asString(jsonObject(row.model)?.id) ?? undefined) : undefined,
+          status: "unknown",
+          savedHistory: !!row.saved,
+        })
+        children.set(row.parent_id, list)
+      }
+    } finally {
+      db.close()
+    }
   }
   return async (parent) => children.get(parent) ?? []
 }
@@ -98,31 +141,25 @@ async function agyChildren(home: string, parent: string): Promise<Child[]> {
   const text = await readFile(agyTranscriptPath(home, parent), "utf8").catch(unavailable)
   if (!text) return []
   const children: Child[] = []
-  let pending: unknown[] = []
-  for (const line of text.split("\n")) {
-    const event = jsonObject(line)
-    if (event?.type === "PLANNER_RESPONSE")
-      pending = Array.isArray(event.tool_calls) ? event.tool_calls : []
-    if (event?.type !== "GENERIC") continue
-    const call = asRecord(pending.shift())
-    if (event.status !== "DONE" || typeof event.content !== "string") continue
-    const result = event.content.replace(/^(?:(?:Created|Completed) At:[^\n]*\n)+/, "")
-    const swarm = call?.name === "swarm" ? jsonObject(result) : null
+  for (const call of completedAgyCalls(text.split("\n"))) {
+    const result = call.text.replace(/^(?:(?:Created|Completed) At:[^\n]*\n)+/, "")
+    const swarm = call.name === "swarm" ? jsonObject(result) : null
     const id =
       swarm?.status === "added"
         ? asString(swarm.conversation_id)
-        : call?.name === "invoke_subagent"
+        : call.name === "invoke_subagent"
           ? /^Created the following subagent:\s*\{\s*"conversationId":\s*"([\w-]+)"/.exec(
               result,
             )?.[1]
           : null
     if (!id || !safeId.test(id)) continue
-    const role = asString(asRecord(call?.args)?.TypeName)?.replace(/^"|"$/g, "")
+    const role = asString(asRecord(call.input)?.TypeName)?.replace(/^"|"$/g, "")
     children.push({
       conversationId: id,
       transcriptPath: agyTranscriptPath(home, id),
       name: asString(swarm?.name) || role || id.slice(0, 12),
       model: asString(swarm?.model) ?? undefined,
+      persistent: typeof swarm?.persistent === "boolean" ? swarm.persistent : undefined,
       status: "unknown",
     })
   }
@@ -152,7 +189,12 @@ export async function subagentRecords(
       children = codexChildren(environment.CODEX_HOME || join(home, ".codex"), root)
     else if (agentId === "gemini")
       children = (parent) => agyChildren(environment.GEMINI_HOME || join(home, ".gemini"), parent)
-    else continue
+    else if (agentId === "opencode") {
+      const path = await ctx.chat?.locate(sessionId, agentId, root)
+      if (!path) continue
+      children = opencodeChildren(path, root)
+    } else continue
+    const pending = ctx.structured?.pendingChildren(sessionId)
     const seen = new Set([root])
     const queue = [{ conversationId: root, id: sessionId, depth: 0 }]
     for (const parent of queue) {
@@ -161,6 +203,12 @@ export async function subagentRecords(
         seen.add(child.conversationId)
         const row = {
           ...child,
+          savedHistory:
+            child.savedHistory ??
+            (child.transcriptPath
+              ? ((await stat(child.transcriptPath).catch(unavailable))?.size ?? 0) > 0
+              : undefined),
+          pendingDecision: pending?.has(child.conversationId),
           root,
           parentConversationId: parent.conversationId,
           agentId,

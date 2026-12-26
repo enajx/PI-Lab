@@ -88,6 +88,15 @@ exec '${process.execPath}' '${join(here, "fixtures/directCodex.cjs")}' '${dataDi
     await draft.fill("next")
     await send.click()
     await expect(panel).toContainText("Echo: next")
+    await expect(panel).toContainText("Saved history")
+    await draft.fill("ask")
+    await send.click()
+    const approval = panel.getByTestId("chat-prompt-card")
+    await expect(approval).toContainText("inspect blue")
+    await expect(panel).not.toContainText("inspect red")
+    await approval.getByRole("button", { name: "Decline" }).click()
+    await expect(approval).toHaveCount(0)
+    await expect.poll(() => readFile(log, "utf8")).toContain("answer blue decline")
     const scope = {
       projectId: current.id,
       sessionId: worker.sessionId,
@@ -106,7 +115,9 @@ exec '${process.execPath}' '${join(here, "fixtures/directCodex.cjs")}' '${dataDi
     }
     await expect(send).toHaveCount(0)
     await expect(panel.getByRole("button", { name: "Ask parent to relay" })).toBeVisible()
-    expect(await readFile(log, "utf8")).toBe("turn/start blue  unique\nturn/steer blue live next\n")
+    expect(await readFile(log, "utf8")).toBe(
+      "turn/start blue  unique\nturn/steer blue live next\nturn/steer blue live ask\nanswer red rejected\nanswer blue decline\n",
+    )
     server.close()
   } finally {
     await app.close()

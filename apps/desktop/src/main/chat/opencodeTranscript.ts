@@ -101,10 +101,12 @@ export class OpencodeTranscript {
   }
 
   /** Read a session from the caller's snapshot. Imports can save batches as they arrive. */
-  *events(db: BetterSqlite3.Database): Generator<TranscriptEvent> {
+  *events(db: BetterSqlite3.Database, recent?: boolean): Generator<TranscriptEvent> {
     const messages = db
       .prepare<[string], MessageRow>(
-        "select id, type, time_created, data from session_message where session_id = ? order by seq",
+        recent
+          ? "select * from (select id, type, time_created, data, seq from session_message where session_id = ? order by seq desc limit 250) order by seq"
+          : "select id, type, time_created, data from session_message where session_id = ? order by seq",
       )
       .iterate(this.#sessionId)
     const parts = db.prepare<[string], PartRow>(
@@ -170,6 +172,17 @@ export class OpencodeTranscript {
       }
       if (!complete) return
     }
+  }
+}
+
+/** Read recent messages for a thread without scanning the entire session on every poll. */
+export function recentOpencodeEvents(database: string, sessionId: string): TranscriptEvent[] {
+  if (!existsSync(database)) return []
+  const db = new (Database())(database, { readonly: true, fileMustExist: true, timeout: 100 })
+  try {
+    return Array.from(new OpencodeTranscript(database, sessionId).events(db, true))
+  } finally {
+    db.close()
   }
 }
 

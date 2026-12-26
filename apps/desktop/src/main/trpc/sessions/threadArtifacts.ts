@@ -4,8 +4,10 @@ import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
 import { artifactThreadSchema } from "../../../shared/threadArtifacts"
+import { agyToolResults } from "../../chat/agyTranscript"
 import { createClaudeTranscriptParser } from "../../chat/claudeTranscript"
 import { createCodexTranscriptParser } from "../../chat/codexTranscript"
+import { recentOpencodeEvents } from "../../chat/opencodeTranscript"
 import { type ThreadArtifact, threadArtifactWrites } from "../../chat/threadArtifacts"
 import type { AppContext } from "../context"
 import { requireWorkspace, resolveInsideDir } from "../files/files"
@@ -52,7 +54,8 @@ async function loadArtifacts(ctx: AppContext, input: ArtifactThread) {
   const directory = session.workspaceId
     ? workspaceWorkingDir(ctx.db, requireWorkspace(ctx.db, session.workspaceId))
     : project.repoPath
-  if (session.agentId !== "claude-code" && session.agentId !== "codex") return null
+  if (!["claude-code", "codex", "gemini", "opencode"].includes(session.agentId)) return null
+  let structured: ThreadArtifact[] = []
   if (!input.childId && ctx.structured?.has(session.sessionId)) {
     const { items } = ctx.structured.read(session.sessionId, null).page
     const events = items
@@ -60,7 +63,9 @@ async function loadArtifacts(ctx: AppContext, input: ArtifactThread) {
       .flatMap(({ events }) =>
         events.filter((event) => event.type === "tool-call" || event.type === "tool-result"),
       )
-    return { directory, artifacts: threadArtifactWrites(events, directory) }
+    structured = threadArtifactWrites(events, directory)
+    if (session.agentId === "claude-code" || session.agentId === "codex")
+      return { directory, artifacts: structured }
   }
 
   const child = input.childId
@@ -73,7 +78,20 @@ async function loadArtifacts(ctx: AppContext, input: ArtifactThread) {
   const path = input.childId
     ? child?.transcriptPath
     : conversationId && (await ctx.chat?.locate(session.sessionId, session.agentId, conversationId))
-  if (!path) return null
+  if (!path) return { directory, artifacts: structured }
+  if (session.agentId === "gemini" || session.agentId === "opencode") {
+    const id = child?.conversationId ?? conversationId
+    if (!id) return null
+    const events =
+      session.agentId === "opencode"
+        ? recentOpencodeEvents(path, id)
+        : agyToolResults(await recentTranscript(path))
+    const native = threadArtifactWrites(events, directory)
+    const artifacts = [
+      ...new Map([...structured, ...native].map((item) => [item.relPath, item])).values(),
+    ]
+    return { directory, artifacts: artifacts.sort((a, b) => b.at - a.at) }
+  }
   const parser =
     session.agentId === "codex"
       ? createCodexTranscriptParser()

@@ -77,10 +77,19 @@ test("Lab decisions answer a structured prompt by its request and session IDs an
       kind: "permission",
       id: "new",
       title: "Allow read?",
+      childConversationId: "blue",
       detail: null,
       options: [{ id: "allow", label: "Allow" }],
     },
   ])
+  const open = vi.fn()
+  window.addEventListener("pi-lab:open-thread", open, { once: true })
+  fireEvent.click(screen.getByRole("button", { name: "Open thread" }))
+  expect(open.mock.calls[0]?.[0].detail).toEqual({
+    projectId: "structured",
+    sessionId: "structured:one",
+    childId: "structured:one:blue",
+  })
   fireEvent.click(screen.getByText("Allow"))
   await waitFor(() =>
     expect(structured.mutate).toHaveBeenCalledWith({

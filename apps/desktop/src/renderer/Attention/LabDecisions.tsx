@@ -20,11 +20,12 @@ export function LabDecisions({ projectId, sessionId }: { projectId: string; sess
           isWaitingAgent(item) &&
           item.machineId === null &&
           item.projectId === projectId &&
-          item.link.sessionId !== sessionId && (
+          (item.link.sessionId !== sessionId || sessionId.startsWith("structured:")) && (
             <ThreadDecision
               key={JSON.stringify([item.key, item.fingerprint])}
               item={item}
               sessionId={item.link.sessionId}
+              childrenOnly={sessionId === item.link.sessionId}
             />
           ),
       )}
@@ -33,16 +34,32 @@ export function LabDecisions({ projectId, sessionId }: { projectId: string; sess
 }
 
 /** Follow each menu independently, including replies made from the thread or inbox. */
-function ThreadDecision({ item, sessionId }: { item: MachineItem; sessionId: string }) {
+function ThreadDecision({
+  item,
+  sessionId,
+  childrenOnly,
+}: {
+  item: MachineItem
+  sessionId: string
+  childrenOnly: boolean
+}) {
   return sessionId.startsWith("structured:") ? (
-    <StructuredDecision item={item} sessionId={sessionId} />
+    <StructuredDecision item={item} sessionId={sessionId} childrenOnly={childrenOnly} />
   ) : (
     <TerminalDecision item={item} sessionId={sessionId} />
   )
 }
 
 /** Structured chats identify each pending request directly. */
-function StructuredDecision({ item, sessionId }: { item: MachineItem; sessionId: string }) {
+function StructuredDecision({
+  item,
+  sessionId,
+  childrenOnly,
+}: {
+  item: MachineItem
+  sessionId: string
+  childrenOnly: boolean
+}) {
   const client = useTRPCClient()
   const [prompts, setPrompts] = useState<readonly StructuredPromptProps["prompt"][]>([])
   const [error, setError] = useState<string | null>(null)
@@ -64,22 +81,32 @@ function StructuredDecision({ item, sessionId }: { item: MachineItem; sessionId:
   }, [sessionId, client])
   if (!prompts.length && !error) return null
   return (
-    <Card item={item} sessionId={sessionId}>
+    <>
       {error && <WindowNotice role="alert" testId="structured-decision-error" message={error} />}
-      {prompts.map((prompt) => (
-        <StructuredPrompt
-          key={prompt.id}
-          prompt={prompt}
-          style="cards"
-          onAnswer={async (id, answer) => {
-            await client.chat.structuredCommand.mutate({
-              sessionId,
-              command: { type: "answer", id, answer },
-            })
-          }}
-        />
-      ))}
-    </Card>
+      {prompts
+        .filter((prompt) => !childrenOnly || prompt.childConversationId)
+        .map((prompt) => (
+          <Card
+            key={prompt.id}
+            item={item}
+            sessionId={sessionId}
+            childId={
+              prompt.childConversationId ? `${sessionId}:${prompt.childConversationId}` : null
+            }
+          >
+            <StructuredPrompt
+              prompt={prompt}
+              style="cards"
+              onAnswer={async (id, answer) => {
+                await client.chat.structuredCommand.mutate({
+                  sessionId,
+                  command: { type: "answer", id, answer },
+                })
+              }}
+            />
+          </Card>
+        ))}
+    </>
   )
 }
 
@@ -87,17 +114,19 @@ function StructuredDecision({ item, sessionId }: { item: MachineItem; sessionId:
 function Card({
   item,
   sessionId,
+  childId,
   children,
 }: {
   item: MachineItem
   sessionId: string
+  childId: string | null
   children: ReactNode
 }) {
   const t = useTranslate()
   const open = () =>
     window.dispatchEvent(
       new CustomEvent("pi-lab:open-thread", {
-        detail: { projectId: item.projectId, sessionId, childId: null },
+        detail: { projectId: item.projectId, sessionId, childId },
       }),
     )
   return (
@@ -126,7 +155,7 @@ function TerminalDecision({ item, sessionId }: { item: MachineItem; sessionId: s
   const id = agent.prompt?.menu.id ?? agent.question?.id ?? null
   if (agent.loading || agent.inactive || (answered && (id === answered || !id))) return null
   return (
-    <Card item={item} sessionId={sessionId}>
+    <Card item={item} sessionId={sessionId} childId={null}>
       {agent.error && (
         <WindowNotice role="alert" testId="terminal-decision-error" message={agent.error} />
       )}

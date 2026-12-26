@@ -9,7 +9,7 @@ import type { Event } from "./protocol"
 /** Use the published SDK, with a stand-in for the signed-in binary. */
 const cli = `#!/usr/bin/env node
 const send = data => console.log(JSON.stringify(data))
-const ask = (name,input) => send({type:'control_request',request_id:name,request:{subtype:'can_use_tool',tool_name:name,tool_use_id:name,input}})
+const ask = (name,input) => send({type:'control_request',request_id:name,request:{subtype:'can_use_tool',tool_name:name,tool_use_id:name,input,agent_id:name==='Read'?'blue':undefined}})
 const finish = () => send({type:'result',subtype:'success',usage:{input_tokens:5,output_tokens:9},modelUsage:{previous:{contextWindow:500},current:{contextWindow:100}},result:'Done'})
 const stream = event => send({type:'stream_event',event})
 require('readline').createInterface({input:process.stdin}).on('line',line=>{
@@ -68,6 +68,7 @@ test("Claude SDK streams, answers and controls a turn through the user's executa
     })
   const turnId = await agent.start({ id: randomUUID(), text: "Start" })
   await seen({ type: "prompt", kind: "permission", id: "Read" })
+  expect(events.find((e) => e.type === "prompt")).toMatchObject({ childConversationId: "blue" })
   await agent.answer("Read", { choice: "deny" })
   await seen({ type: "prompt", kind: "plan", detail: "Proposed plan" })
   await agent.answer("ExitPlanMode", { choice: "approve" })

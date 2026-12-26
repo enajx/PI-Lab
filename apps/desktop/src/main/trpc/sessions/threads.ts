@@ -7,6 +7,7 @@ import { createAgyTranscriptParser } from "../../chat/agyTranscript"
 import { createClaudeTranscriptParser } from "../../chat/claudeTranscript"
 import { createCodexTranscriptParser } from "../../chat/codexTranscript"
 import { asRecord, asString, jsonObject } from "../../chat/events"
+import { recentOpencodeEvents } from "../../chat/opencodeTranscript"
 import { TranscriptTail } from "../../chat/transcriptTail"
 import type { AppContext } from "../context"
 import { publicProcedure } from "../trpc"
@@ -85,6 +86,7 @@ export const threads = {
           (row) => row.id === childId && row.sessionId === sessionId,
         )
         if (!child) throw new TRPCError({ code: "NOT_FOUND", message: "Thread unavailable" })
+        if (child.agentId === "opencode") return child.model ?? null
         return (
           reportedModel(recentLines(child.transcriptPath, 128 * 1024), true) ?? child.model ?? null
         )
@@ -109,7 +111,9 @@ export const threads = {
         )
         .get(sessionId)
       const model =
-        transcript && ctx.chat?.currentConversation(sessionId) === transcript.conversationId
+        session.agentId !== "opencode" &&
+        transcript &&
+        ctx.chat?.currentConversation(sessionId) === transcript.conversationId
           ? reportedModel(recentLines(transcript.path, 128 * 1024), false)
           : null
       return (
@@ -129,6 +133,11 @@ export const threads = {
         (row) => row.sessionId === input.sessionId && row.id === input.childId,
       )
       if (!child) throw new TRPCError({ code: "NOT_FOUND", message: "Thread unavailable" })
+      if (child.agentId === "opencode" && child.transcriptPath) {
+        return recentOpencodeEvents(child.transcriptPath, child.conversationId)
+          .filter((event) => event.type === "assistant" || event.type === "user")
+          .slice(-100)
+      }
       const parser =
         child.agentId === "claude-code"
           ? createClaudeTranscriptParser()

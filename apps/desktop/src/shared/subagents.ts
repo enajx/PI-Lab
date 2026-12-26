@@ -9,6 +9,9 @@ export const subagentSchema = z.object({
   depth: z.number().int().positive(),
   status: z.enum(["working", "idle", "unknown"]),
   model: z.string().optional(),
+  savedHistory: z.boolean().optional(),
+  persistent: z.boolean().optional(),
+  pendingDecision: z.boolean().optional(),
 })
 export type Subagent = z.infer<typeof subagentSchema>
 
