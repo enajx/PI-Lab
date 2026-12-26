@@ -2028,6 +2028,7 @@
   "Waiting agents on project hover": "프로젝트 위에 마우스를 올렸을 때 대기 중인 에이전트 표시",
   "Allow linking a task to an agent already running in its project.": "할 일을 해당 프로젝트에서 이미 실행 중인 에이전트에 연결할 수 있도록 합니다.",
   "Experiment tracker": "실험 추적기",
+  "Could not open the local experiment tracker. Check its configuration and start it with exptrack serve.": "로컬 실험 추적기를 열 수 없습니다. 설정을 확인하고 exptrack serve 명령으로 시작하세요.",
   "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "분석에 실험 추적기 버튼을 표시합니다. 대시보드를 열기 전에 exptrack serve 명령으로 exp-tracking을 로컬에서 시작하세요.",
   "Show Open in new window in Tasks": "할 일에 새 창에서 열기 표시",
   "Show the button that opens Tasks in its own window.": "할 일을 별도 창에서 여는 버튼을 표시합니다."

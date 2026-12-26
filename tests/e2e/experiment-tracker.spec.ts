@@ -37,7 +37,8 @@ test("Experimental experiment tracker opens the matching local dashboard only on
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
   const config = join(dir, "config.yaml")
-  await writeFile(config, `port: ${(server.address() as AddressInfo).port}\n`)
+  const settings = `port: ${(server.address() as AddressInfo).port}\n`
+  await writeFile(config, settings)
   let app: ElectronApplication | undefined
   try {
     app = await electron.launch({
@@ -70,16 +71,35 @@ test("Experimental experiment tracker opens the matching local dashboard only on
     await expect(tracker).toBeVisible()
     expect(requests).toEqual([])
     await tracker.click()
-    await expect(
-      page.frameLocator('iframe[title="Experiment tracker"]').getByText("Live experiments"),
-    ).toBeVisible()
+    const dashboard = page
+      .frameLocator('iframe[title="Experiment tracker"]')
+      .getByText("Live experiments")
+    const dialog = page.getByRole("dialog", { name: "Experiment tracker" })
+    const close = dialog.getByRole("button", { name: "Close experiment tracker" })
+    await expect(dashboard).toBeVisible()
     expect(requests).toContain("/?project=Test%20%26%20run")
-    await page.getByRole("button", { name: "Close experiment tracker" }).click()
+    await close.click()
     await expect(page.locator('iframe[title="Experiment tracker"]')).toHaveCount(0)
     await rm(config)
     await tracker.click()
-    await expect(page.getByRole("alert").filter({ hasText: "exptrack serve" })).toBeVisible()
-    await page.getByRole("button", { name: "Close experiment tracker" }).click()
+    const error = dialog.getByRole("alert").filter({ hasText: "exptrack serve" })
+    await expect(error).toBeVisible()
+    await expect(error).toContainText("config.yaml")
+    await expect(dialog.getByText(/exptrack serve/)).toHaveCount(1)
+    const closeBottom = await close.evaluate((element) => element.getBoundingClientRect().bottom)
+    const upperRight = await error.evaluate((element, bottom) => {
+      const box = element.getBoundingClientRect()
+      return box.top >= bottom && box.top <= bottom + 32 && Math.abs(innerWidth - box.right) <= 32
+    }, closeBottom)
+    expect(upperRight).toBe(true)
+    await close.click()
+    await tracker.click()
+    await expect(error).toBeVisible()
+    await writeFile(config, settings)
+    await error.getByRole("button", { name: "Retry" }).click()
+    await expect(dashboard).toBeVisible()
+    await expect(error).toHaveCount(0)
+    await close.click()
     await page.getByTestId("nav-settings").click()
     await page.getByTestId("settings-nav-experimental").click()
     await toggle.click()
