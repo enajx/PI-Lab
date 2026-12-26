@@ -163,3 +163,29 @@ test("the Initialize Git notice uses the theme accent", async () => {
     .toBe(true)
   await expect(notice).toBeHidden()
 })
+
+test("the Initialize Git icon and button follow a custom accent", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.evaluate(() => localStorage.setItem("pi-lab.appAccent.default", "#2266cc"))
+  await window.reload()
+  await window.getByTestId("project-item").click()
+  const notice = window.getByTestId("non-git-project-notice")
+  const colors = await notice.getByRole("button", { name: "Initialize Git" }).evaluate((button) => {
+    const probe = document.createElement("span")
+    probe.style.backgroundColor = "color-mix(in oklab, var(--primary) 8%, transparent)"
+    probe.style.borderColor = "color-mix(in oklab, var(--primary) 35%, transparent)"
+    button.append(probe)
+    const background = getComputedStyle(probe).backgroundColor
+    const border = getComputedStyle(probe).borderColor
+    probe.remove()
+    return {
+      background: getComputedStyle(button).backgroundColor,
+      border: getComputedStyle(button).borderColor,
+      expected: { background, border },
+    }
+  })
+  expect(colors.background).toBe(colors.expected.background)
+  expect(colors.border).toBe(colors.expected.border)
+  await expect(notice.locator("svg").first()).toHaveCSS("color", "rgb(34, 102, 204)")
+})
