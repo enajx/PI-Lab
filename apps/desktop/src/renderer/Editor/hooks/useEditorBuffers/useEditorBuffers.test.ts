@@ -888,3 +888,55 @@ test("restored tabs reload their file once the workspace id arrives (mocked IPC)
   expect(view.result.current.error).toBeNull()
   expect(view.result.current.active).toMatchObject({ content: "disk", savedContent: "disk" })
 })
+
+test("Project Watch checks only watched files more often until turned off (mocked IPC)", async () => {
+  vi.useFakeTimers()
+  const stat = vi.fn(() => ({ exists: true, mtimeMs: 1, size: 3 }))
+  const view = setup({ "files.stat": stat }, initial, false)
+  await act(async () => {
+    await view.result.current.openFile("other.txt")
+  })
+  stat.mockClear()
+  act(() => view.result.current.setWatching(initial.relPath, true))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500)
+  })
+  expect(stat).toHaveBeenCalledTimes(1)
+  expect(stat).toHaveBeenCalledWith(expect.objectContaining({ relPath: initial.relPath }))
+  stat.mockClear()
+  act(() => view.result.current.setWatching(initial.relPath, false))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500)
+  })
+  expect(stat).not.toHaveBeenCalled()
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000)
+  })
+  expect(stat).toHaveBeenCalledTimes(2)
+})
+
+test("Project Watch keeps clean text while a file is missing and reads its replacement (mocked IPC)", async () => {
+  vi.useFakeTimers()
+  let missing = true
+  const view = setup(
+    {
+      "files.stat": () =>
+        missing ? { exists: false, mtimeMs: 0, size: 0 } : { exists: true, mtimeMs: 1, size: 3 },
+      "files.read": () =>
+        missing ? { exists: false, content: "" } : { exists: true, content: "new" },
+    },
+    { ...initial, watching: true },
+    false,
+  )
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500)
+  })
+  expect(view.result.current.active).toMatchObject({ content: "old", waitingForFile: true })
+  // A replacement may preserve the old file's size and timestamp.
+  missing = false
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(500)
+  })
+  expect(view.result.current.active).toMatchObject({ content: "new", savedContent: "new" })
+  expect(view.result.current.active?.waitingForFile).toBeFalsy()
+})

@@ -2,9 +2,10 @@ import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
 import { Button } from "@pi-lab/ui"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { FilePlus2, FolderOpen, LayoutList, NotebookPen, Save } from "lucide-react"
-import { type ReactNode, useEffect, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { CodeMirrorBuffer } from "../Editor/components/CodeMirrorBuffer"
 import { MarkdownModeToggle } from "../Editor/components/MarkdownModeToggle"
+import { useWatchScroll, WATCH_INTERVAL_MS, WatchButton } from "../Editor/WatchButton"
 import { translateKnownError } from "../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
@@ -63,10 +64,13 @@ export function NotesView({
     panelRoot ?? (vault ? { kind: "vault", dir: vault, label: displayPath(vault) } : null)
 
   const [note, setNoteState] = useState<NoteState>(() => readDraft(machineKey))
-  const setNote = (next: NoteState) => {
-    writeDraft(machineKey, next)
-    setNoteState(next)
-  }
+  const setNote = useCallback(
+    (next: NoteState) => {
+      writeDraft(machineKey, next)
+      setNoteState(next)
+    },
+    [machineKey],
+  )
   /**
    * Change some fields of the note as it is now. Reads the cache, not `note`, so
    * text typed while a save was running is kept.
@@ -78,6 +82,75 @@ export function NotesView({
   const [error, setError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<{ mtimeMs: number; size: number } | null>(null)
 
+  const watchScroll = useWatchScroll(!!note.watching)
+  const saving = useRef(false)
+  const [watchError, setWatchError] = useState<string | null>(null)
+  useEffect(() => {
+    setWatchError(null)
+    const path = note.path
+    const baseline = note.baseline
+    if (!note.watching || !path || !baseline || conflict || view !== "editor") return
+
+    let stopped = false
+    // A replacement can have the same size and timestamp as the missing file.
+    let missing = false
+    let timer: number
+    const check = async () => {
+      if (saving.current) return
+      const disk = await client.notes.stat.query({ path })
+      const current = readDraft(machineKey)
+      if (stopped || saving.current || current.baseline !== baseline) return
+      if (!missing && disk.mtimeMs === baseline.mtimeMs && disk.size === baseline.size) {
+        setWatchError(null)
+        return
+      }
+      if (current.draft !== current.saved) {
+        setConflict(disk)
+        return
+      }
+      if (!disk.exists) {
+        missing = true
+        setWatchError(t("Waiting for file to reappear."))
+        return
+      }
+      const snapshot = await client.notes.read.query({ path })
+      if (stopped || saving.current || readDraft(machineKey) !== current) return
+      if (snapshot.status !== "text") {
+        missing = !snapshot.exists
+        setWatchError(
+          t(
+            snapshot.exists
+              ? "This file cannot be opened as a note."
+              : "Waiting for file to reappear.",
+          ),
+        )
+        return
+      }
+      setNote({
+        ...current,
+        key: current.key + Number(snapshot.content !== current.draft),
+        draft: snapshot.content,
+        saved: snapshot.content,
+        baseline: snapshot.baseline,
+      })
+    }
+    // Wait for each round trip before scheduling another check on remote machines.
+    const poll = () => {
+      void check()
+        .catch((cause: Error) => {
+          if (!stopped) setWatchError(cause.message)
+        })
+        .finally(() => {
+          if (!stopped) timer = window.setTimeout(poll, WATCH_INTERVAL_MS)
+        })
+    }
+    timer = window.setTimeout(poll, WATCH_INTERVAL_MS)
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+    }
+  }, [client, machineKey, note.path, note.baseline, note.watching, conflict, view, setNote, t])
+
   const confirmDiscard = () => !dirty || window.confirm(t("Discard the unsaved changes?"))
 
   const startNewNote = () => {
@@ -88,25 +161,27 @@ export function NotesView({
     setView("editor")
   }
 
-  const openNote = async (path: string) => {
-    if (path === note.path) {
+  const openNote = async (path: string, reload?: boolean) => {
+    if (!reload && path === note.path) {
       setView("editor")
       return
     }
-    if (!confirmDiscard()) return
+    if (!reload && !confirmDiscard()) return
+    const before = readDraft(machineKey)
     setError(null)
-    setConflict(null)
     const snapshot = await client.notes.read.query({ path }).catch((cause: Error) => {
       setError(cause.message)
       return null
     })
-    if (!snapshot) return
+    if (!snapshot || readDraft(machineKey) !== before) return
     if (snapshot.status !== "text") {
       setError(t("This file cannot be opened as a note."))
       return
     }
+    setConflict(null)
     setNote({
       key: note.key + 1,
+      watching: reload && note.watching,
       path,
       title: noteFileTitle(path),
       draft: snapshot.content,
@@ -121,7 +196,8 @@ export function NotesView({
 
   /** Write the opened note over the version on disk `expected`. */
   const saveInPlace = async (expected: { mtimeMs: number; size: number }) => {
-    if (note.path === null) return
+    if (note.path === null || saving.current) return
+    saving.current = true
     const content = note.draft
     setError(null)
     const result = await client.notes.write
@@ -130,8 +206,9 @@ export function NotesView({
         setError(cause.message)
         return null
       })
-    if (!result) return
-    if (result.status === "conflict") {
+    saving.current = false
+    if (!result || readDraft(machineKey).baseline !== note.baseline) return
+    if (result.status === "conflict" || !result.matchesWrittenContent) {
       setConflict(result.baseline)
       return
     }
@@ -223,11 +300,11 @@ export function NotesView({
               message={`${t("The default notes folder cannot be opened:")} ${folderError}`}
             />
           ) : null}
-          {error ? (
+          {error || watchError ? (
             <WindowNotice
               role="alert"
               testId="notes-error"
-              message={translateKnownError(language, error)}
+              message={translateKnownError(language, error ?? watchError ?? "")}
             />
           ) : null}
           {conflict ? (
@@ -237,14 +314,24 @@ export function NotesView({
               persistent
               message={t("This note changed on disk since it was opened. Your edit was not saved.")}
               action={
-                <Button
-                  data-testid="notes-overwrite"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void saveInPlace(conflict)}
-                >
-                  {t("Overwrite")}
-                </Button>
+                <>
+                  <Button
+                    data-testid="notes-reload"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => note.path && void openNote(note.path, true)}
+                  >
+                    {t("Reload from disk")}
+                  </Button>
+                  <Button
+                    data-testid="notes-overwrite"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void saveInPlace(conflict)}
+                  >
+                    {t("Overwrite")}
+                  </Button>
+                </>
               }
             />
           ) : null}
@@ -283,10 +370,14 @@ export function NotesView({
                     className="size-2 shrink-0 rounded-full bg-foreground/60"
                   />
                 ) : null}
-                <MarkdownModeToggle
-                  mode={note.mode}
-                  onChange={(mode) => patchNote({ mode, key: note.key + 1 })}
-                />
+                {note.path ? (
+                  <WatchButton
+                    testId="notes-watch"
+                    active={!!note.watching}
+                    onChange={(watching) => patchNote({ watching })}
+                  />
+                ) : null}
+                <MarkdownModeToggle mode={note.mode} onChange={(mode) => patchNote({ mode })} />
                 <Button data-testid="notes-save" variant="outline" size="sm" onClick={save}>
                   <Save className="size-3.5" />
                   {note.path === null ? t("Save…") : t("Save")}
@@ -303,6 +394,7 @@ export function NotesView({
               >
                 <CodeMirrorBuffer
                   key={note.key}
+                  watchScroll={watchScroll}
                   autoFocus={note.path !== null}
                   relPath={note.path ?? "note.md"}
                   initialDoc={note.draft}

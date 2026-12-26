@@ -12,6 +12,7 @@ import {
   toCmDiagnostics,
 } from "../../utils/pythonDiagnostics"
 import type { RejectedRead } from "../../utils/rejectedRead"
+import { WATCH_INTERVAL_MS } from "../../WatchButton"
 import {
   BUFFER_ID,
   type BufferAccess,
@@ -43,6 +44,10 @@ export interface OpenBuffer {
   savedContent: string
   /** Disk fingerprint at the last load/save, for external-change detection. */
   baseline: DiskBaseline
+  /** Check for changes more often and follow appended text at the bottom. */
+  watching?: boolean
+  /** Keep the last text while the watched file is being replaced. */
+  waitingForFile?: boolean
   /** Set when the file changed on disk while this buffer was dirty. */
   externalChange: boolean
   /** Forces a fresh CodeMirror mount when bumped (after an external auto-reload). */
@@ -117,6 +122,7 @@ export interface EditorBuffersApi {
   openUntitled: (relPath: string) => void
   closeFile: (relPath: string) => void
   onEdit: (relPath: string, content: string) => void
+  setWatching: (relPath: string, watching: boolean) => void
   saveFile: (relPath: string) => Promise<boolean>
   overwriteFile: (relPath: string) => Promise<boolean>
   reloadFile: (relPath: string) => Promise<boolean>
@@ -196,7 +202,6 @@ export function useEditorBuffers({
     )
   }, [])
   const openRequestsRef = useRef(new Map<string, symbol>())
-  const externalCheckRef = useRef(false)
   const activeRef = useRef(activeRelPath)
   activeRef.current = activeRelPath
   const typeCheckerRef = useRef(settings.typeChecker)
@@ -396,6 +401,15 @@ export function useEditorBuffers({
     [setBuffers],
   )
 
+  const setWatching = useCallback(
+    (relPath: string, watching: boolean) => {
+      setBuffers((previous) =>
+        previous.map((buffer) => (buffer.relPath === relPath ? { ...buffer, watching } : buffer)),
+      )
+    },
+    [setBuffers],
+  )
+
   const onEdit = useCallback(
     (relPath: string, content: string) => {
       setBuffers((prev) =>
@@ -489,7 +503,15 @@ export function useEditorBuffers({
         const stat = await client.files.stat.query({ workspaceId, relPath: snapshot.relPath })
         const afterStat = currentInstance(snapshot)
         if (!afterStat) return false
-        if (!explicit && !diskChanged(afterStat, stat)) return true
+        if (!explicit && !afterStat.waitingForFile && !diskChanged(afterStat, stat)) return true
+        if (
+          afterStat.waitingForFile &&
+          afterStat.watching &&
+          !stat.exists &&
+          afterStat.content === afterStat.savedContent &&
+          !explicit
+        )
+          return false
         invalidateDiagnostics(snapshot.relPath)
         if (
           !explicit &&
@@ -505,6 +527,14 @@ export function useEditorBuffers({
         const read = await client.files.read.query({ workspaceId, relPath: snapshot.relPath })
         const latest = currentInstance(snapshot)
         if (!latest) return false
+        if (read.status === "missing" && latest.watching) {
+          setBuffers((previous) =>
+            previous.map((entry) =>
+              entry[BUFFER_ID] === snapshot[BUFFER_ID] ? { ...entry, waitingForFile: true } : entry,
+            ),
+          )
+          return false
+        }
         if (read.status === "oversized" || read.status === "binary") {
           setBuffers((previous) =>
             previous.map((entry) =>
@@ -536,6 +566,7 @@ export function useEditorBuffers({
                   savedContent: read.content,
                   baseline: read.baseline,
                   externalChange: false,
+                  waitingForFile: undefined,
                   rejectedRead: undefined,
                   notSaved: undefined,
                   epoch: entry.epoch + 1,
@@ -675,21 +706,28 @@ export function useEditorBuffers({
   // several files at once, not only the active one. Restored tabs exist before the
   // project's workspace id arrives (slow for a project on another machine); the poll
   // starts once it is set, since `reload` changes with `workspaceId`.
+  const hasWatchedFiles = buffers.some((buffer) => buffer.watching)
   useEffect(() => {
     if (!workspaceId) return
-    const id = window.setInterval(() => {
-      if (externalCheckRef.current) return
-      const buffers = buffersRef.current.filter((b) => b.kind !== "pdf")
-      if (buffers.length === 0) return
-      externalCheckRef.current = true
-      void (async () => {
-        for (const buffer of buffers) await reload(buffer, false)
-      })().finally(() => {
-        externalCheckRef.current = false
-      })
-    }, STAT_POLL_MS)
-    return () => window.clearInterval(id)
-  }, [reload, workspaceId])
+    const startPolling = (watching: boolean, interval: number) => {
+      let checking = false
+      return window.setInterval(async () => {
+        if (checking) return
+        checking = true
+        for (const buffer of buffersRef.current) {
+          if (buffer.kind === "pdf" || buffer.untitled || buffer.externalChange) continue
+          if (!!buffer.watching === watching) await reload(buffer, false)
+        }
+        checking = false
+      }, interval)
+    }
+    const regular = startPolling(false, STAT_POLL_MS)
+    const watched = hasWatchedFiles ? startPolling(true, WATCH_INTERVAL_MS) : null
+    return () => {
+      window.clearInterval(regular)
+      if (watched !== null) window.clearInterval(watched)
+    }
+  }, [hasWatchedFiles, reload, workspaceId])
 
   // Autosave: persist a dirty active buffer after a short keystroke debounce.
   const autosave = settings.autosave
@@ -764,6 +802,7 @@ export function useEditorBuffers({
     openUntitled,
     closeFile,
     onEdit,
+    setWatching,
     saveFile,
     overwriteFile,
     reloadFile,

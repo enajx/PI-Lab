@@ -60,6 +60,7 @@ interface EditorStatusBarProps {
   /** The LaTeX Editor's footer items (Sync status, output folder, paper folder); the project view leaves it out. */
   paperFolderItem?: ReactNode
   agentFooter?: ReactNode
+  watchButton?: ReactNode
 }
 
 /**
@@ -94,6 +95,7 @@ export function EditorStatusBar({
   latexBuildStatus,
   paperFolderItem,
   agentFooter,
+  watchButton,
 }: EditorStatusBarProps) {
   const t = useTranslate()
   return (
@@ -165,6 +167,7 @@ export function EditorStatusBar({
           </>
         ) : null}
       </div>
+      {watchButton}
       {markdownMode && onMarkdownModeChange ? (
         <MarkdownModeToggle mode={markdownMode} onChange={onMarkdownModeChange} />
       ) : null}

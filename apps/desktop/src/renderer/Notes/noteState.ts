@@ -1,7 +1,9 @@
 /** The note in the Notes editor. */
 export interface NoteState {
-  /** Changes whenever the editor must load `draft` again (a note opened, saved as, or the view switched). */
+  /** Changes whenever the editor must load `draft` again (a note opened or reloaded). */
   key: number
+  /** Watch applies to this open note only. */
+  watching?: boolean
   /** Full path of the opened note, or null for a new note not saved yet. */
   path: string | null
   /** The title field of a new note, or the file name of an opened one. */

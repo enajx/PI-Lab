@@ -146,3 +146,16 @@ describe("noteFields", () => {
     expect(noteFields("no front matter")).toEqual({ title: null, author: null, createdMs: null })
   })
 })
+
+test("Notes Watch checks the current file without sending its contents", async () => {
+  const path = join(vault, "Watch.md")
+  await writeFile(path, "Notes")
+  const opened = await h.caller.notes.read({ path })
+  if (opened.status !== "text") throw Error("Expected Markdown")
+  expect(await h.caller.notes.stat({ path })).toEqual(opened.baseline)
+  await writeFile(path, "Updated")
+  expect((await h.caller.notes.stat({ path })).size).toBe(7)
+  await expect(h.caller.notes.stat({ path: join(vault, "data.xlsx") })).rejects.toThrow(
+    /not a Markdown file/,
+  )
+})

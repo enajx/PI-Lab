@@ -260,6 +260,12 @@ export const notesRouter = router({
       },
     ),
 
+  /** Watch a note on this machine without transferring the text on each check. */
+  stat: publicProcedure
+    .input(noteInput)
+    .output(fileStatSchema)
+    .query(({ input }) => statFile(requireNotePath(input.path))),
+
   /** One note's text. A missing file is a normal answer (`exists: false`). */
   read: publicProcedure
     .input(noteInput)

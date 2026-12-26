@@ -4,7 +4,14 @@ import { Compartment, EditorState, type Extension, Prec } from "@codemirror/stat
 import { EditorView, keymap } from "@codemirror/view"
 import type { ImportedEditorTheme } from "@pi-lab/local-db/editor-settings"
 import { vim } from "@replit/codemirror-vim"
-import { type CSSProperties, useEffect, useRef, useState } from "react"
+import {
+  type CSSProperties,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 import { registerDictationTarget } from "../../../dictation/targets"
 import { useTranslate } from "../../../i18n/language"
 import { WindowNotice } from "../../../notifications/WindowNotice"
@@ -16,6 +23,7 @@ import {
 import { useTheme } from "../../../providers/ThemeProvider"
 import { focusHeldOnOpen } from "../../focusOnOpen"
 import { languageForPath } from "../../utils/languageForPath"
+import type { WatchPosition } from "../../WatchButton"
 import { editorThemeExtension } from "../editorThemes"
 import { editorSetup } from "./editorSetup"
 import {
@@ -59,6 +67,8 @@ interface CodeMirrorBufferProps {
    * the parent through {@link onChange}/remount, not by mutating this prop.
    */
   initialDoc: string
+  /** Keep scroll, cursor and focus on watched reloads. */
+  watchScroll?: RefObject<WatchPosition | null>
   /** Fires on every user edit with the full document text (drives the dirty dot). */
   onChange: (doc: string) => void
   /**
@@ -168,6 +178,7 @@ export function CodeMirrorBuffer({
   autoFocus,
   shown,
   initialDoc,
+  watchScroll,
   onChange,
   onSave,
   onReady,
@@ -187,6 +198,27 @@ export function CodeMirrorBuffer({
   const t = useTranslate()
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
+  const restoredLocation = useRef<CodeMirrorBufferProps["sourceLocation"]>(null)
+  // Layout cleanup runs before React removes the outgoing scroll container.
+  useLayoutEffect(
+    () => () => {
+      const view = viewRef.current
+      if (!view || !watchScroll) return
+      const { scrollTop, scrollHeight, clientHeight } = view.scrollDOM
+      const { anchor, head } = view.state.selection.main
+      watchScroll.current = {
+        relPath,
+        top: scrollTop,
+        left: view.scrollDOM.scrollLeft,
+        follow: clientHeight > 0 && scrollHeight - scrollTop - clientHeight <= 2,
+        focused: view.hasFocus,
+        anchor,
+        head,
+        sourceLocation,
+      }
+    },
+    [watchScroll, relPath, sourceLocation],
+  )
   /** Focus was asked for (on mount or by a source location) but not yet taken. */
   const focusPending = useRef(false)
   const [fontFamily] = useEditorFontFamily()
@@ -504,7 +536,31 @@ export function CodeMirrorBuffer({
       ],
     })
 
-    const view = new EditorView({ state, parent: host })
+    const previous = watchScroll?.current?.relPath === relPath ? watchScroll.current : null
+    if (watchScroll) watchScroll.current = null
+    restoredLocation.current = previous?.sourceLocation
+    const view = new EditorView({
+      state,
+      parent: host,
+      scrollTo: previous?.follow
+        ? EditorView.scrollIntoView(state.doc.length, { y: "end", yMargin: 0 })
+        : undefined,
+    })
+    let scrollFrame = 0
+    if (previous) {
+      view.dispatch({
+        selection: {
+          anchor: Math.min(previous.anchor, state.doc.length),
+          head: Math.min(previous.head, state.doc.length),
+        },
+      })
+      // Restore pixels once CodeMirror has measured the new document.
+      scrollFrame = requestAnimationFrame(() => {
+        const scroller = view.scrollDOM
+        scroller.scrollTop = previous.follow ? scroller.scrollHeight : previous.top
+        scroller.scrollLeft = previous.left
+      })
+    }
     viewRef.current = view
     // Dictated text replaces the selection as one undoable change.
     const unregisterDictation = registerDictationTarget({
@@ -519,12 +575,13 @@ export function CodeMirrorBuffer({
       focus: () => view.focus(),
     })
     // A file opened from the file tree leaves focus on the tree row that opened it.
-    focusPending.current = autoFocus && !focusHeldOnOpen()
+    focusPending.current = autoFocus && (previous ? previous.focused : !focusHeldOnOpen())
     reportCursor(view)
     onReadyRef.current?.()
     if (markdown) updateMarkdownOverlay(view)
 
     return () => {
+      cancelAnimationFrame(scrollFrame)
       unregisterDictation()
       view.destroy()
       viewRef.current = null
@@ -583,7 +640,9 @@ export function CodeMirrorBuffer({
 
   useEffect(() => {
     const view = viewRef.current
-    if (!view || !sourceLocation) return
+    const restored = restoredLocation.current
+    restoredLocation.current = null
+    if (!view || !sourceLocation || sourceLocation === restored) return
     const line = view.state.doc.line(
       Math.max(1, Math.min(sourceLocation.line, view.state.doc.lines)),
     )

@@ -4,6 +4,8 @@ import { Settings2 } from "lucide-react"
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import type { QuickEditTarget } from "../../shared/quickEdit"
 import { CodeMirrorBuffer } from "../Editor/components/CodeMirrorBuffer"
+import { useWatchScroll, WATCH_INTERVAL_MS, WatchButton } from "../Editor/WatchButton"
+import { useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
 import {
   editorVimChoicePending,
@@ -57,6 +59,7 @@ export function QuickEditor({
   customEditorThemes,
   saveInProject,
 }: QuickEditorProps) {
+  const t = useTranslate()
   const [vim] = useEditorVimCache()
   const [autocomplete] = useQuickEditorAutocomplete()
   const [runPythonEnabled] = useQuickEditorRunPython()
@@ -65,12 +68,16 @@ export function QuickEditor({
   const [cursor, setCursor] = useState({ line: 1, column: 1 })
   const bridge = window.piLab?.quickEdit
   const [buffer, setBuffer] = useState<QuickBuffer | null>(null)
+  const [watchId, setWatchId] = useState<string | null>(null)
+  const watching = buffer?.target.id === watchId
+  const watchScroll = useWatchScroll(watching)
   const [untitled, setUntitled] = useState(false)
   const [untitledContent, setUntitledContent] = useState(readUntitledDraft)
   const untitledRef = useRef(untitledContent)
   const saveUntitledResolver = useRef<((route: string | null) => void) | null>(null)
   const [saveLocationRequested, setSaveLocationRequested] = useState(false)
   const bufferRef = useRef<QuickBuffer | null>(null)
+  const missingBaseline = useRef<QuickBuffer["baseline"] | null>(null)
   const loadGeneration = useRef(0)
   const mounted = useRef(true)
   const [error, setError] = useState<string | null>(null)
@@ -214,7 +221,7 @@ export function QuickEditor({
       if (!bridge || !current || busyRef.current) return false
       if (current.content === current.savedContent && !current.conflict) return true
       if (current.conflict && !overwrite) {
-        setError("The file changed on disk. Reload it or choose Overwrite disk.")
+        setError(null)
         return false
       }
       busyRef.current = true
@@ -234,8 +241,6 @@ export function QuickEditor({
       if (!latest) return false
       if (result.status === "conflict") {
         markQuickBufferConflicted(current.target.id)
-        if (mounted.current && bufferRef.current?.target.id === current.target.id)
-          setError("The file changed on disk. Reload it or choose Overwrite disk.")
         return false
       }
       markQuickBufferSaved(current.target.id, current.content, result.baseline)
@@ -398,22 +403,27 @@ export function QuickEditor({
     const current = bufferRef.current
     if (!bridge || !current) return
     const result = await bridge.read(current.target.id).catch((cause: unknown) => {
-      if (mounted.current && bufferRef.current?.target.id === current.target.id)
+      if (mounted.current && bufferRef.current === current && !busyRef.current)
         setError(`Could not reload ${current.target.path}: ${String(cause)}`)
       return null
     })
     if (!mounted.current) return
     const latest = bufferRef.current
     if (!latest || latest.target.id !== current.target.id) return
+    if (latest.baseline !== current.baseline || busyRef.current) return
     if (latest !== current) {
-      update({ ...latest, conflict: true })
-      setError("The file changed on disk. Reload it or choose Overwrite disk.")
+      markQuickBufferConflicted(latest.target.id)
+      setError(null)
       return
     }
     if (result?.status !== "text") {
-      if (result) setError("The file cannot be reloaded as text.")
+      if (result?.status === "missing" && !current.conflict) {
+        missingBaseline.current = current.baseline
+        setError(t("Waiting for file to reappear."))
+      } else if (result) setError("The file cannot be reloaded as text.")
       return
     }
+    missingBaseline.current = null
     update({
       ...current,
       content: result.content,
@@ -423,30 +433,56 @@ export function QuickEditor({
       epoch: current.epoch + 1,
     })
     setError(null)
-  }, [bridge, update])
+  }, [bridge, t, update])
 
   const activeTargetId = buffer?.target.id
   useEffect(() => {
     if (!bridge || !activeTargetId) return
-    const timer = window.setInterval(() => {
-      const current = bufferRef.current
-      if (!current || busyRef.current) return
-      void bridge
-        .stat(current.target.id)
-        .then((disk) => {
-          const latest = bufferRef.current
-          if (!latest || latest.target.id !== current.target.id || !changed(latest.baseline, disk))
-            return
-          if (latest.content !== latest.savedContent) {
-            update({ ...latest, conflict: true })
-            return
-          }
-          void reload()
-        })
-        .catch((cause: unknown) => setError(`Could not check file: ${String(cause)}`))
-    }, 1_500)
-    return () => window.clearInterval(timer)
-  }, [activeTargetId, bridge, reload, update])
+    let stopped = false
+    let checking = false
+    const timer = window.setInterval(
+      () => {
+        const current = bufferRef.current
+        if (!current || current.conflict || busyRef.current || checking) return
+        checking = true
+        void bridge
+          .stat(current.target.id)
+          .then((disk) => {
+            // Ignore stale replies after a save, edit, or switch to another file.
+            if (
+              stopped ||
+              busyRef.current ||
+              current !== bufferRef.current ||
+              (missingBaseline.current !== current.baseline && !changed(current.baseline, disk))
+            )
+              return
+            if (current.content !== current.savedContent) {
+              markQuickBufferConflicted(current.target.id)
+              setError(null)
+              return
+            }
+            if (!disk.exists) {
+              missingBaseline.current = current.baseline
+              setError(t("Waiting for file to reappear."))
+              return
+            }
+            return reload()
+          })
+          .catch((cause: unknown) => {
+            if (!stopped && current === bufferRef.current)
+              setError(`Could not check file: ${String(cause)}`)
+          })
+          .finally(() => {
+            checking = false
+          })
+      },
+      watching ? WATCH_INTERVAL_MS : 1_500,
+    )
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+    }
+  }, [activeTargetId, bridge, reload, t, watching])
 
   useEffect(() => {
     if (!bridge) return
@@ -689,6 +725,9 @@ export function QuickEditor({
   }
 
   const active = buffer
+  const notice =
+    error ??
+    (active?.conflict ? "The file changed on disk. Reload it or choose Overwrite disk." : null)
   const dirty = active !== null ? active.content !== active.savedContent : untitledContent !== ""
   return (
     <div
@@ -725,6 +764,13 @@ export function QuickEditor({
               </span>
             ) : null}
           </div>
+        )}
+        {active && (
+          <WatchButton
+            active={watching}
+            onChange={(enabled) => setWatchId(enabled ? active.target.id : null)}
+            testId="quick-editor-watch"
+          />
         )}
         <button
           type="button"
@@ -811,11 +857,11 @@ export function QuickEditor({
           </div>
         </div>
       ) : null}
-      {error ? (
+      {notice ? (
         <WindowNotice
           role="alert"
           testId="quick-editor-error"
-          message={error}
+          message={notice}
           persistent={active?.conflict || (!active && !untitled)}
           action={
             active?.conflict ? (
@@ -852,6 +898,7 @@ export function QuickEditor({
           <CodeMirrorBuffer
             autoFocus
             key={`${active.target.id}:${active.epoch}`}
+            watchScroll={watchScroll}
             relPath={active.target.path}
             initialDoc={active.content}
             theme={editorTheme}
