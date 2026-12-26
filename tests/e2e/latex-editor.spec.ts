@@ -1246,6 +1246,10 @@ test("LaTeX Editor shows the editor and diary as separate cards, and keeps the d
     const diary = page.getByTestId("latex-diary")
     // The documents column starts collapsed when a paper is opened.
     await expect(diary).toHaveAttribute("data-collapsed", "true")
+    await expect(page.getByTestId("latex-diary-expand")).toHaveAttribute(
+      "data-feature-help",
+      /Research journal/,
+    )
     await page.getByTestId("latex-diary-expand").click()
     await expect(diary).toHaveAttribute("data-collapsed", "false")
     const box = await latex.getByTestId("central-panel").boundingBox()
