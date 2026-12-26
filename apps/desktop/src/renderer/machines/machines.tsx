@@ -1,5 +1,6 @@
 import {
   hashKey,
+  type QueryClient,
   QueryClientProvider,
   useQueries,
   useQuery,
@@ -15,6 +16,7 @@ import { closeRemovedMachines, type MachineRuntime, machineRuntime } from "./mac
 
 export type { DeviceMachineSettings, MachineSummary }
 
+const DeviceQueryContext = createContext<QueryClient | null>(null)
 const MachineContext = createContext<MachineRuntime | null>(null)
 
 /**
@@ -31,17 +33,27 @@ export function MachineScope({
   machineId: string | null
   children: ReactNode
 }): ReactNode {
+  const device = useContext(DeviceQueryContext)
+  const current = useQueryClient()
   if (machineId === null) return children
   const runtime = machineRuntime(machineId)
   return (
-    <MachineContext.Provider value={runtime}>
-      <QueryClientProvider client={runtime.queryClient}>
-        <TRPCProvider trpcClient={runtime.client} queryClient={runtime.queryClient}>
-          {children}
-        </TRPCProvider>
-      </QueryClientProvider>
-    </MachineContext.Provider>
+    <DeviceQueryContext.Provider value={device ?? current}>
+      <MachineContext.Provider value={runtime}>
+        <QueryClientProvider client={runtime.queryClient}>
+          <TRPCProvider trpcClient={runtime.client} queryClient={runtime.queryClient}>
+            {children}
+          </TRPCProvider>
+        </QueryClientProvider>
+      </MachineContext.Provider>
+    </DeviceQueryContext.Provider>
   )
+}
+
+/** Keep desktop IPC queries and invalidations in the device cache even inside a remote view. */
+export function DeviceQueries({ children }: { children: ReactNode }): ReactNode {
+  const client = useContext(DeviceQueryContext)
+  return client ? <QueryClientProvider client={client}>{children}</QueryClientProvider> : children
 }
 
 /** The remote machine the surrounding {@link MachineScope} names, or null for the local server. */
@@ -57,7 +69,7 @@ export const MACHINES_QUERY_KEY = ["desktop", "machines", "list"] as const
  * added, so a single computer looks as before. The one place this rule lives.
  * A machine added means the multi-machine toggle is on (adding turns it on,
  * Off is refused while one is added), so while the toggle is off no machine
- * UI shows; with the toggle on and no machine only Settings > Machines changes.
+ * UI shows; with the toggle on and no machine, Settings and the title bar offer Add machine.
  */
 export function showMachineUi(machines: MachineSummary[]): boolean {
   return machines.length > 0
@@ -117,7 +129,7 @@ export function whileMachinesAdded(intervalMs: number): MachinesRefetch {
 
 /**
  * The machines this app connects to (Electron main, `desktop.machines.list`).
- * Call it outside every {@link MachineScope}: the list lives in the root
+ * Use outside {@link MachineScope} or inside {@link DeviceQueries}: the list lives in the root
  * query cache. Connections of machines that left the list are closed. Only a
  * failed first read throws; a failed later read keeps the last list.
  */
