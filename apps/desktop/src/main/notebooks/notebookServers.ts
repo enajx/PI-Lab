@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto"
+import { sep } from "node:path"
 import { isPortInUse } from "@pi-lab/port-scanner"
 import { ProcessGroup } from "../runtime/processGroup"
 import { buildNotebookLaunch, NOTEBOOK_HOST, type NotebookLaunchInput } from "./notebookLaunch"
@@ -26,6 +27,8 @@ export interface NotebookServerPort {
   openInBrowser(serverId: string): Promise<void>
   /** True when a notebook server (running or starting) uses this port. */
   servesPort(port: number): boolean
+  /** Whether a live notebook uses this real path or a file under it. */
+  usesPath(path: string): boolean
   /** How many servers run or start (the quit dialog names them). */
   runningCount(): number
   /**
@@ -41,6 +44,7 @@ export interface NotebookServerPort {
 }
 
 interface ManagedServer {
+  absPath: string
   port: number
   group: ProcessGroup
   output: string
@@ -103,6 +107,7 @@ export class NotebookServers implements NotebookServerPort {
     const group = new ProcessGroup(launch.command, launch.args, { cwd: input.cwd, env })
     const child = group.child
     const managed: ManagedServer = {
+      absPath: input.absPath,
       port,
       group,
       output: "",
@@ -170,6 +175,13 @@ export class NotebookServers implements NotebookServerPort {
 
   servesPort(port: number): boolean {
     return [...this.#servers.values()].some((server) => server.port === port && !server.group.ended)
+  }
+
+  usesPath(path: string): boolean {
+    return [...this.#servers.values()].some(
+      (server) =>
+        !server.group.ended && (server.absPath === path || server.absPath.startsWith(path + sep)),
+    )
   }
 
   runningCount(): number {
