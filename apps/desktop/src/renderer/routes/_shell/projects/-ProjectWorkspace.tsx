@@ -641,7 +641,7 @@ export function ProjectWorkspace({
               type="button"
               onClick={() => initializeGit.mutate({ id: projectId })}
               disabled={initializeGit.isPending}
-              className="rounded-md border border-brand/35 bg-brand/8 px-2 py-1 font-medium text-foreground hover:bg-brand/15 disabled:opacity-60"
+              className="rounded-md border border-notice-accent/35 bg-notice-accent/8 px-2 py-1 font-medium text-foreground hover:bg-notice-accent/15 disabled:opacity-60"
             >
               {initializeGit.isPending ? t("Initializing…") : t("Initialize Git")}
             </button>

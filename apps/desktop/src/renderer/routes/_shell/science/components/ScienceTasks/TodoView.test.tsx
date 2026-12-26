@@ -1254,3 +1254,43 @@ test("the issue icon on a card links an issue (search, pick) or creates one, as 
     "not signed in",
   )
 })
+
+test("GitHub setup from comments keeps the typed URL when sync reports a missing remote", async () => {
+  // jsdom has no native modal behavior. The Electron tests cover the real dialog.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false
+  }
+  const error = "Add a GitHub remote to connect this project to GitHub."
+  let record = task({ issue: 7 })
+  let connected = false
+  const sync = vi.fn(() => {
+    if (connected) record = task({ issue: 7 })
+  })
+  renderTasks(() => record, {
+    "science.tasks.issueComments": () => {
+      if (!connected) throw new Error(error)
+      return []
+    },
+    "science.tasks.syncIssues": sync,
+    "projects.addGitHubRemote": () => {
+      connected = true
+    },
+  })
+  const view = await openTask()
+  const comments = within(view).getByTestId("issue-comments")
+  fireEvent.click(await within(comments).findByRole("button", { name: "Set up GitHub" }))
+  const url = "git@github.com:example/repo.git"
+  fireEvent.change(screen.getByLabelText("GitHub repository URL"), { target: { value: url } })
+  record = task({ issue: 7, issueSync: { error, url: null, conflict: null, syncedAt: null } })
+  await act(async () => {
+    await lastQueryClient?.invalidateQueries()
+  })
+  await within(within(view).getByTestId("todo-git-issue")).findByText(error)
+  expect((screen.getByLabelText("GitHub repository URL") as HTMLInputElement).value).toBe(url)
+  fireEvent.click(screen.getByRole("button", { name: "Connect repository" }))
+  await within(comments).findByText("No comments")
+  await waitFor(() => expect(sync).toHaveBeenCalledWith({ projectId: "p1" }))
+})
