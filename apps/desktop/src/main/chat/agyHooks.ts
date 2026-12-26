@@ -51,9 +51,8 @@ function agyCommand(noOpReply: string): string {
 
 /** PI Lab's entry: SessionStart, PreInvocation (a model call starts: working) and Stop (the turn ended). */
 export function agyHooksEntry(): Record<string, unknown> {
-  const hook = (reply: string) => [
-    { hooks: [{ type: "command", command: agyCommand(reply), timeout: 10 }] },
-  ]
+  // agy reads commands directly from each event's list.
+  const hook = (reply: string) => [{ type: "command", command: agyCommand(reply), timeout: 10 }]
   return {
     SessionStart: hook("{}"),
     PreInvocation: hook("{}"),

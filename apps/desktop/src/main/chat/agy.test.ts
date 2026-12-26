@@ -84,18 +84,19 @@ describe("agy hooks", () => {
     })
   })
 
-  test("install adds PI Lab's entry, keeps the user's own, and is idempotent", async () => {
+  test("install replaces obsolete grouped hooks, keeps other hooks, and is idempotent", async () => {
     const home = await mkdtemp(join(tmpdir(), "agy-hooks-"))
     const file = join(home, "config", "hooks.json")
     await mkdir(join(home, "config"))
-    const mine = { "my-hooks": { Stop: [{ hooks: [{ type: "command", command: "echo hi" }] }] } }
-    await writeFile(file, JSON.stringify(mine))
+    const mine = { "my-hooks": { Stop: [{ type: "command", command: "echo hi" }] } }
+    const grouped = { hooks: [{ type: "command", command: "old" }] }
+    await writeFile(file, JSON.stringify({ ...mine, "pi-lab": { Stop: [grouped] } }))
     expect(await agyHooksInstalled(file)).toBe(false)
     await installAgyHooks(file)
     await installAgyHooks(file)
     const written = JSON.parse(await readFile(file, "utf8"))
     expect(written["my-hooks"]).toEqual(mine["my-hooks"])
-    expect(Object.keys(written["pi-lab"])).toEqual(["SessionStart", "PreInvocation", "Stop"])
+    expect(written["pi-lab"].Stop[0].command).toContain("PI_LAB_HOOK_DIR")
     expect(await agyHooksInstalled(file)).toBe(true)
   })
 
