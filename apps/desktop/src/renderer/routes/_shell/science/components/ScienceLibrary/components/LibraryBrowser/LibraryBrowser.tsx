@@ -44,6 +44,20 @@ type Row =
   | { type: "deep"; parent: LibraryCollection; child: LibraryCollection }
   | { type: "paper"; id: string }
 
+/** Keep the keyboard selection on the same row when a refresh changes the row order. */
+function rowKey(row: Row): string {
+  switch (row.type) {
+    case "all-items":
+      return "all-items"
+    case "collection":
+      return `coll:${row.key}`
+    case "deep":
+      return `deep:${row.child.key}`
+    case "paper":
+      return `paper:${row.id}`
+  }
+}
+
 /**
  * The connected-source view: a **collections browser** shared by Zotero and the local
  * folder source. The default (root) shows the top-level collections plus an "All items"
@@ -78,7 +92,7 @@ export function LibraryBrowser({
   const queryClient = useQueryClient()
   const [trail, setTrail] = useState<Crumb[]>([])
   const [viewAll, setViewAll] = useState(false)
-  const [selectedIndex, setSelectedIndex] = useState(0)
+  const [cursorKey, setCursorKey] = useState<string | null>(null)
   // Text typed to filter this level's rows; cleared on every level change.
   const [query, setQuery] = useState("")
   // The context-aware ⌘F finder over this level's collections, their immediate sub-collections
@@ -167,15 +181,15 @@ export function LibraryBrowser({
       : []
     return [...collectionRows, ...paperRows]
   })()
-  // Clamp the raw cursor for reading (rows can shrink on refresh between view resets).
-  const cursor = rows.length > 0 ? Math.min(Math.max(selectedIndex, 0), rows.length - 1) : 0
+  // Follow the active file until the user moves the cursor independently.
+  const selectedKey = cursorKey ?? (activeItemId ? `paper:${activeItemId}` : null)
+  const selectedIndex = selectedKey ? rows.findIndex((row) => rowKey(row) === selectedKey) : 0
+  const cursor = Math.max(0, selectedIndex)
   const selectedRow: Row | undefined = rows[cursor]
-
-  useEffect(() => {
-    if (!activeItemId) return
-    const activeIndex = rows.findIndex((row) => row.type === "paper" && row.id === activeItemId)
-    if (activeIndex >= 0) setSelectedIndex(activeIndex)
-  }, [activeItemId, rows])
+  const moveCursor = (direction: -1 | 1) => {
+    const next = rows[cursor + direction]
+    if (next) setCursorKey(rowKey(next))
+  }
 
   const openCollection = (c: Crumb) => {
     setViewAll(false)
@@ -237,6 +251,8 @@ export function LibraryBrowser({
       })
     if (!result) return
     if (result.ok) {
+      // Picking the already-open file does not change the active tab.
+      setCursorKey(null)
       onOpenTab({ type: "file", id: `file:${paper.id}`, itemId: paper.id, title: paper.title })
       return
     }
@@ -314,13 +330,13 @@ export function LibraryBrowser({
           activateSelected() // ⌘↓ activates the row, same as ⌘→
           return
         }
-        setSelectedIndex((i) => Math.min(i + 1, Math.max(rows.length - 1, 0)))
+        moveCursor(1)
         return
       case "ArrowUp":
         event.preventDefault()
         if (mod)
           goBack() // ⌘↑ goes back
-        else setSelectedIndex((i) => Math.max(i - 1, 0))
+        else moveCursor(-1)
         return
       case "ArrowLeft":
         if (mod) {
@@ -381,20 +397,25 @@ export function LibraryBrowser({
     return () => window.removeEventListener("keydown", onWindowKeyDown)
   }, [])
 
-  // Reset the cursor to the top of each new view (entering/leaving a collection, by key or
+  // Reset the cursor when changing views (entering/leaving a collection, by key or
   // click). Nav now lives on `window`, so no refocus is needed to keep the keyboard working.
   // biome-ignore lint/correctness/useExhaustiveDependencies: trail/viewAll define the view.
   useEffect(() => {
-    setSelectedIndex(0)
+    setCursorKey(null)
     setOpenError(null)
     setOpenNote(null)
     setQuery("")
   }, [trail, viewAll])
-  // Each change to the typed text puts the cursor on the best match.
+  // A new search clears the previous keyboard selection.
   // biome-ignore lint/correctness/useExhaustiveDependencies: query is the intended trigger.
   useEffect(() => {
-    setSelectedIndex(0)
+    setCursorKey(null)
   }, [query])
+
+  // Switching files selects the active paper. Web tabs have no file ID.
+  useEffect(() => {
+    if (activeItemId) setCursorKey(null)
+  }, [activeItemId])
 
   // Keep the highlighted row in view as the cursor moves.
   // biome-ignore lint/correctness/useExhaustiveDependencies: cursor is the intended trigger.
