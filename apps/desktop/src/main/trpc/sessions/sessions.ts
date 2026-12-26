@@ -296,6 +296,7 @@ export async function startAgentSession(
   // Reject incompatible permissions before changing the checkout.
   interactiveArgs(agent, launchChoices)
   const { agentSettings, command, auth } = await agentLaunchSetup(ctx, agent, launchChoices.model)
+  const launchSettings = agentSettings.launchDefaults[agent.id]
   // The agent's own conversation id, known from the start so it can be resumed.
   let conversationId =
     input.resume?.conversationId ??
@@ -428,7 +429,7 @@ export async function startAgentSession(
           )
         }
         const [, ...args] = buildLaunchArgv(agent, {
-          ...agentSettings.launchDefaults[agent.id],
+          ...launchSettings,
           ...launchChoices,
           workingDir: dir,
           extraDirs,
@@ -469,7 +470,16 @@ export async function startAgentSession(
       })
       // After `track`, which writes the session row.
       recordLaunch(ctx.db, spawned.id, {
-        launchChoices,
+        launchChoices:
+          input.task && !structured
+            ? {
+                ...launchChoices,
+                taskDefaults: {
+                  model: launchSettings?.model ?? "",
+                  effort: launchSettings?.effort ?? "",
+                },
+              }
+            : launchChoices,
         conversationId,
         bootId: ctx.bootId,
         daemonInstance: structured ? null : ctx.daemonInstanceOf(spawned.id),
@@ -500,7 +510,6 @@ export async function startAgentSession(
         .where(eq(workspaces.id, workspace.id))
         .run()
 
-      const launchSettings = agentSettings.launchDefaults[agent.id]
       // Only the picker can request this after a change. Saved launches and restarts
       // must never replace a newer choice, or change unattended run permissions.
       if (input.rememberPermission && input.permissionMode) {

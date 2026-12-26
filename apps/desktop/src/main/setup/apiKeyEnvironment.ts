@@ -137,7 +137,7 @@ export async function apiKeyLaunchEnvironment(
       set: opencodeLaunchVariables(
         db,
         cipher,
-        model ? { ...settings, model } : settings,
+        model !== undefined ? { ...settings, model } : settings,
         shell.userDataDir,
       ),
       unset: [...AGENT_SESSION_MARKERS],
@@ -151,7 +151,7 @@ export async function apiKeyLaunchEnvironment(
       db,
       cipher,
       agent,
-      model ? { ...settings, model } : settings,
+      model !== undefined ? { ...settings, model } : settings,
     )
     return {
       set,
