@@ -350,6 +350,7 @@ export function AutomationRow({
       {expanded ? (
         <div className="border-border border-t px-4 py-3">
           <RunsHistory
+            projects={projects}
             automationId={automation.id}
             timezone={automation.timezone}
             targetRunId={targetRunId}

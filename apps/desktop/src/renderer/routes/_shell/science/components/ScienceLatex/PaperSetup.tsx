@@ -76,14 +76,9 @@ export function PaperSetup({
   const [url, setUrl] = useState("")
   const [token, setToken] = useState("")
   const [error, setError] = useState<string | null>(null)
-  const tokenStatus = useQuery({
-    ...trpc.paper.token.status.queryOptions({ checkGit: true }),
-    retry: false,
-    refetchOnReconnect: false,
-    refetchOnWindowFocus: false,
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: 0,
-    enabled: /^https:\/\/(?:git@)?git\.overleaf\.com(?::[0-9]+)?\/[^/\s]/i.test(url.trim()),
+  // A Git helper can prompt for credentials. Only Add may start this check.
+  const tokenStatus = useMutation({
+    mutationFn: () => client.paper.token.status.query({ checkGit: true }),
   })
   const needsToken = tokenStatus.isError || tokenStatus.data?.configured === false
   const tokenFromGit = tokenStatus.data?.source === "git"
@@ -252,6 +247,7 @@ export function PaperSetup({
   const createInto = createDir ?? createTarget.data?.dir ?? null
   const creating = create.isPending || createStandalone.isPending
   const busy =
+    tokenStatus.isPending ||
     addOverleaf.isPending ||
     addStandalone.isPending ||
     link.isPending ||
@@ -281,25 +277,29 @@ export function PaperSetup({
     else picker.choose()
   }
 
-  // A typed token is used for this clone and saved by the server only when it works.
+  /** A typed token is saved by the server only when the clone works. */
+  const clone = (token: string | null): void => {
+    if (projectId === null) {
+      addStandalone.mutate({ source: "overleaf", url: url.trim(), token })
+    } else {
+      addOverleaf.mutate({ projectId, url: url.trim(), token })
+    }
+  }
+
   const submit = (): void => {
     setError(null)
-    if (projectId === null) {
-      addStandalone.mutate({
-        source: "overleaf",
-        url: url.trim(),
-        token: needsToken ? token.trim() : null,
-      })
+    if (needsToken) {
+      clone(token.trim())
       return
     }
-    addOverleaf.mutate({
-      projectId,
-      url: url.trim(),
-      token: needsToken ? token.trim() : null,
+    tokenStatus.mutate(undefined, {
+      onSuccess: (status) => {
+        if (status.configured) clone(null)
+      },
     })
   }
-  const canSubmit =
-    !busy && url.trim() !== "" && (needsToken ? token.trim() !== "" : tokenStatus.isSuccess)
+  const validUrl = /^https:\/\/(?:git@)?git\.overleaf\.com(?::[0-9]+)?\/[^/\s]/i.test(url.trim())
+  const canSubmit = !busy && validUrl && (!needsToken || token.trim() !== "")
 
   return (
     <div data-testid="paper-setup" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -373,9 +373,10 @@ export function PaperSetup({
                   aria-label={t("Overleaf Git URL")}
                   placeholder={t("Overleaf Git URL")}
                   value={url}
+                  disabled={busy}
                   onChange={(event) => setUrl(event.target.value)}
                 />
-                {tokenStatus.isLoading ? <p className={cardTextClass}>{t("Checking…")}</p> : null}
+                {tokenStatus.isPending ? <p className={cardTextClass}>{t("Checking…")}</p> : null}
                 {needsToken ? (
                   <Input
                     data-testid="paper-overleaf-token"

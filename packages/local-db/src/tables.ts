@@ -1040,6 +1040,8 @@ export const automationRuns = sqliteTable(
     automationId: text("automation_id")
       .notNull()
       .references(() => automations.id, { onDelete: "cascade" }),
+    /** Where this run started, even if the routine later moves. */
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     /** The scheduled instant this run covers (epoch ms). */
     scheduledFor: integer("scheduled_for").notNull(),
     state: text("state").notNull().$type<AutomationRunState>().default("pending"),
@@ -1060,6 +1062,7 @@ export const automationRuns = sqliteTable(
     completedAt: integer("completed_at"),
   },
   (t) => [
+    index("ix_automation_runs_project").on(t.projectId, t.automationId),
     index("ix_automation_runs_automation").on(t.automationId, t.createdAt),
     index("ix_automation_runs_workspace").on(t.workspaceId),
     index("ix_automation_runs_session").on(t.sessionId),
