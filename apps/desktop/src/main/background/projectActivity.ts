@@ -1,7 +1,6 @@
 import {
   agentSessions,
   automationRuns,
-  automations,
   type PiLabDatabase,
   projects,
   projectWorkflowRuns,
@@ -40,7 +39,7 @@ export function projectLastActivity(db: PiLabDatabase): ProjectLastActivity[] {
     .as("recent_workflows")
   const recentRoutines = db
     .select({
-      projectId: automations.projectId,
+      projectId: automationRuns.projectId,
       at: sql<
         number | null
       >`max(coalesce(${automationRuns.completedAt}, ${automationRuns.launchedAt}))`.as(
@@ -48,8 +47,7 @@ export function projectLastActivity(db: PiLabDatabase): ProjectLastActivity[] {
       ),
     })
     .from(automationRuns)
-    .innerJoin(automations, eq(automationRuns.automationId, automations.id))
-    .groupBy(automations.projectId)
+    .groupBy(automationRuns.projectId)
     .as("recent_routines")
   return db
     .select({

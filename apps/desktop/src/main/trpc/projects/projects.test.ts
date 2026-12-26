@@ -354,6 +354,32 @@ describe("project Markdown selections", () => {
     expect(await readFile(join(h.repoDir, "ToDoS.Md"), "utf8")).toBe("# Existing tasks\n")
   })
 
+  test("opens a linked default task source and refuses a duplicate", async () => {
+    const target = join(h.dataDir, "Shared.md")
+    await writeFile(target, "- [ ] Shared task\n")
+    await symlink(target, join(h.repoDir, "ToDoS.Md"))
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    expect(project.taskRelPath).toBe("ToDoS.Md")
+    const listing = await h.caller.science.tasks.list()
+    expect(listing.tasks.map((task) => task.title)).toEqual(["Shared task"])
+    await expect(h.caller.projects.canCreateTaskFile({ id: project.id })).resolves.toBe(false)
+    await expect(h.caller.projects.createTaskFile({ id: project.id })).rejects.toMatchObject({
+      code: "CONFLICT",
+    })
+    expect(await readFile(target, "utf8")).toBe("- [ ] Shared task\n")
+  })
+
+  test("does not read a non-Markdown link target or offer a second default file", async () => {
+    const target = join(h.dataDir, "Other.txt")
+    await writeFile(target, "- [ ] Unrelated\n")
+    await symlink(target, join(h.repoDir, "TODOs.md"))
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    const listing = await h.caller.science.tasks.list()
+    expect(listing.sources[0]?.state).toBe("error")
+    expect(listing.tasks).toEqual([])
+    await expect(h.caller.projects.canCreateTaskFile({ id: project.id })).resolves.toBe(false)
+  })
+
   test("remembers one clear root TODO file when a project is opened", async () => {
     await writeFile(join(h.repoDir, "Tasks-TODO.md"), "# Tasks\n")
 

@@ -65,6 +65,7 @@ export function IssueProperty({
   const t = useTranslate()
   const trpc = useTRPC()
   const refresh = useRefreshTasks()
+  const queryClient = useQueryClient()
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState("")
   const [debounced, setDebounced] = useState("")
@@ -125,7 +126,15 @@ export function IssueProperty({
           <GithubSetupAction
             projectId={task.projectId}
             reason={sync.error}
-            onConnected={() => syncIssues.mutate({ projectId: task.projectId })}
+            onConnected={() => {
+              syncIssues.mutate({ projectId: task.projectId })
+              void queryClient.invalidateQueries({
+                queryKey: trpc.science.tasks.issueComments.queryKey({
+                  projectId: task.projectId,
+                  issue,
+                }),
+              })
+            }}
           />
         ) : sync?.error ? (
           <p data-testid="todo-git-issue-error" className="text-destructive text-xs">
@@ -253,7 +262,11 @@ export function IssueDetails({
     }),
     enabled: issue !== null,
     staleTime: 0,
+    retry: false,
   })
+  const syncIssues = useMutation(
+    trpc.science.tasks.syncIssues.mutationOptions({ onSuccess: refresh, onError: report }),
+  )
   const resolve = useMutation(
     trpc.science.tasks.resolveIssueConflict.mutationOptions({
       onSuccess: refresh,
@@ -261,6 +274,9 @@ export function IssueDetails({
     }),
   )
   if (issue === null) return null
+  const syncNeedsSetup = needsGithubSetup(task.issueSync?.error ?? null)
+  const setupReason =
+    comments.error && needsGithubSetup(comments.error.message) ? comments.error.message : null
   const conflict = task.issueSync?.conflict ?? null
   const show = (field: keyof IssueFields, value: unknown): string => {
     if (field === "closed") return value ? t("Closed") : t("Open")
@@ -332,7 +348,20 @@ export function IssueDetails({
         <h3 className="text-muted-foreground text-xs">
           {t("Comments on GitHub issue #{issue}").replace("{issue}", String(issue))}
         </h3>
-        {comments.error ? (
+        <GithubSetupAction
+          key={task.projectId}
+          projectId={task.projectId}
+          reason={syncNeedsSetup ? null : setupReason}
+          onConnected={() => {
+            if (syncNeedsSetup) syncIssues.mutate({ projectId: task.projectId })
+            void comments.refetch()
+          }}
+        />
+        {setupReason ? (
+          syncNeedsSetup ? (
+            <p className="text-muted-foreground text-xs">{t(setupReason)}</p>
+          ) : null
+        ) : comments.error ? (
           <WindowNotice
             role="alert"
             testId="todo-issue-comments-error"

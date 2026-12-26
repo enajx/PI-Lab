@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -43,6 +43,11 @@ test.beforeEach(async () => {
     "-m",
     "initial",
   ])
+  await launchProject()
+})
+
+/** Open the project again after a filesystem change with the same isolated profile. */
+async function launchProject(): Promise<void> {
   app = await electron.launch({
     executablePath: ELECTRON_PATH,
     args: [MAIN_ENTRY],
@@ -55,7 +60,7 @@ test.beforeEach(async () => {
       PI_LAB_TEST_OPEN_PROJECT: repoDir,
     },
   })
-})
+}
 
 test.afterEach(async () => {
   await app?.close()
@@ -128,6 +133,69 @@ test("creates an empty TODO.md when the project template has no task file", asyn
     "true",
   )
   await expect(window.getByTestId("central-panel").getByTestId("editor-buffer")).toBeVisible()
+})
+
+for (const from of ["Tasks", "project setup"]) {
+  test(`focuses the new TODO.md from ${from}`, async () => {
+    const window = await app.firstWindow()
+    await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+    await window.getByTestId("project-item").click()
+    const wizard = window.getByTestId("project-setup-wizard")
+    if (from === "Tasks") {
+      await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+    } else {
+      await window.getByTestId("nav-settings").click()
+      await window.getByTestId("settings-nav-experimental").click()
+      await window.getByTestId("settings-experimental-plan-project").click()
+      await window.getByRole("button", { name: "Plan this project" }).click()
+      await wizard.getByLabel("Short description").fill("Measure a signal.")
+    }
+    const container = from === "Tasks" ? window.getByTestId("tasks-board") : wizard
+    const choice = container.getByTestId("project-markdown-choice-tasks")
+    await choice.getByRole("button", { name: "Create TODO.md" }).click()
+    await expect.poll(() => existsSync(join(repoDir, "TODO.md"))).toBe(true)
+    if (from === "project setup") {
+      await expect(choice).toContainText("Task source: TODO.md")
+      await expect(wizard.getByLabel("Short description")).toHaveValue("Measure a signal.")
+      await wizard.getByRole("button", { name: "Set up later" }).click()
+    }
+    await expect(window.getByTestId("central-tab").filter({ hasText: "TODO.md" })).toHaveAttribute(
+      "data-active",
+      "true",
+    )
+    await expect(window.getByTestId("central-panel").getByTestId("editor-buffer")).toBeVisible()
+  })
+}
+
+test("shows a linked task file without offering a duplicate TODO.md", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  const target = join(dataDir, "Shared.md")
+  await writeFile(target, "- [ ] Shared task\n")
+  await symlink(target, join(repoDir, "ToDoS.Md"))
+  await window.getByTestId("project-item").click()
+  await window.getByTestId("panel-tab-todos").click()
+  const choice = window.getByTestId("project-markdown-choice-tasks")
+  await expect(choice).toContainText("ToDoS.Md")
+  await expect(window.getByTestId("panel-todos")).toContainText("Shared task")
+  await expect(choice.getByRole("button", { name: "Create TODO.md" })).toHaveCount(0)
+
+  await app.close()
+  await launchProject()
+  const reopened = await app.firstWindow()
+  await expect(reopened.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await reopened.getByTestId("project-item").click()
+  await reopened.getByTestId("nav-settings").click()
+  await reopened.getByTestId("settings-nav-experimental").click()
+  await reopened.getByTestId("settings-experimental-plan-project").click()
+  await reopened.getByRole("button", { name: "Plan this project" }).click()
+  const wizard = reopened.getByTestId("project-setup-wizard")
+  await expect(wizard).toContainText("The planning agent will not receive it.")
+  await wizard.getByLabel("Short description").fill("Measure a signal.")
+  await wizard.getByLabel("Project type").selectOption("research")
+  await wizard.getByLabel("CLI agent").selectOption("test-plan")
+  await wizard.getByRole("button", { name: "Draft RESEARCH.md" }).click()
+  await expect(wizard.getByText("Review project files")).toBeVisible({ timeout: 30_000 })
 })
 
 test("copies the configured task template bytes when creating TODO.md", async () => {

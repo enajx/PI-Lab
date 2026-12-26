@@ -137,12 +137,13 @@ function routineItems(db: PiLabDatabase, names: Map<string, string>): UntriagedI
   const latest = new Map<string, (typeof runs)[number]>()
   for (const row of runs) if (!latest.has(row.automation.id)) latest.set(row.automation.id, row)
   return [...latest.values()].flatMap(({ run, automation }) => {
-    const projectName = automation.projectId ? names.get(automation.projectId) : undefined
-    if (run.state !== "failed" || !automation.projectId || projectName === undefined) return []
+    if (run.state !== "failed" || !run.projectId) return []
+    const projectName = names.get(run.projectId)
+    if (projectName === undefined) return []
     return [
       {
         key: `routine-failed:${automation.id}`,
-        projectId: automation.projectId,
+        projectId: run.projectId,
         projectName,
         kind: "routine-failed" as const,
         title: automation.name,

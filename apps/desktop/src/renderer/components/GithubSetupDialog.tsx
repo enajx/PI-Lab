@@ -127,28 +127,33 @@ export function GithubSetupAction({
   onConnected,
 }: {
   projectId: string
-  reason: string
+  reason: string | null
   onConnected: () => void
 }) {
   const t = useTranslate()
-  const [open, setOpen] = useState(false)
+  // A background refresh may remove the action while the user is typing.
+  const [openReason, setOpenReason] = useState<string | null>(null)
   return (
-    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-      <span className="text-muted-foreground">{t(reason)}</span>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        {t("Set up GitHub")}
-      </Button>
-      {open ? (
+    <>
+      {reason ? (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground">{t(reason)}</span>
+          <Button size="sm" variant="outline" onClick={() => setOpenReason(reason)}>
+            {t("Set up GitHub")}
+          </Button>
+        </div>
+      ) : null}
+      {openReason ? (
         <GithubSetupDialog
           projectId={projectId}
-          reason={reason}
-          onClose={() => setOpen(false)}
+          reason={openReason}
+          onClose={() => setOpenReason(null)}
           onConnected={() => {
-            setOpen(false)
+            setOpenReason(null)
             onConnected()
           }}
         />
       ) : null}
-    </div>
+    </>
   )
 }

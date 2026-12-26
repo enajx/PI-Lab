@@ -1150,6 +1150,10 @@ export function ScienceTasks({
                       projectId={source.projectId}
                       kind="tasks"
                       currentPath={source.relPath}
+                      onCreated={(relPath) => {
+                        setPendingOpenFile(source.projectId, relPath, "centre")
+                        void navigate(projectRoute(machineId, source.projectId))
+                      }}
                     />
                   </div>
                 ))}

@@ -224,6 +224,29 @@ describe("project planning", () => {
     expect((await h.caller.projects.get({ id: project.id })).name).toBe("repo")
   })
 
+  test("plans without sharing an external default task link and flags it in setup", async () => {
+    const target = join(h.dataDir, "Shared.md")
+    await writeFile(target, "- [ ] Private task\n")
+    await symlink(target, join(h.repoDir, "ToDoS.Md"))
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    expect(project.taskRelPath).toBe("ToDoS.Md")
+    const started = await h.caller.projects.startPlan({
+      id: project.id,
+      name: "Project",
+      description: "Description.",
+      typeId: "research",
+      customInstructions: "",
+      agentId: "codex",
+      mode: "one-shot",
+    })
+    expect(existsSync(join(stagedPath, "TASK_SOURCE.md"))).toBe(false)
+    expect(await h.caller.projects.getPlanDefaults({ id: project.id })).toMatchObject({
+      externalTaskFileSkipped: true,
+    })
+    expect(await readFile(target, "utf8")).toBe("- [ ] Private task\n")
+    await h.caller.projects.discardPlan({ draftId: started.draftId })
+  })
+
   test("rejects a stored task source that points outside the project", async () => {
     const project = await h.caller.projects.open({ path: h.repoDir })
     await writeFile(join(h.dataDir, "outside.md"), "# Outside\n")

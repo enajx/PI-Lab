@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { runGit } from "../../../git"
 import { createHarness, type Harness, LONG_FAKE_AGENT } from "../../testHarness"
+import { workspaceWorkingDir } from "../../workspaces"
 import { watchTaskReviews } from "./review"
 
 let h: Harness
@@ -294,6 +295,35 @@ describe("science.tasks.pullRequests", () => {
       (entry) => entry.id === workspaceId,
     )
     expect(calls).toEqual([`pr view ${workspace?.branch} --json number,url`])
+  })
+
+  test.each([
+    "main",
+    "worktree",
+  ] as const)("thread connections follow the %s checkout branch and skip detached HEAD", async (workspaceMode) => {
+    await standInGh()
+    const { sessionId, workspaceId } = await h.caller.sessions.start({
+      projectId,
+      agentId: LONG_FAKE_AGENT.id,
+      origin: "project",
+      workspaceMode,
+      task: { relPath: "TODO.md", id: "t1" },
+    })
+    const checkout = workspaceWorkingDir(h.db, await h.caller.workspaces.get({ id: workspaceId }))
+    const connections = () => h.caller.sessions.threadConnections({ projectId, sessionId })
+    await runGit(checkout, ["switch", "-c", "feature/example"])
+    await expect(connections()).resolves.toEqual({
+      task: { relPath: "TODO.md", id: "t1" },
+      pullRequest: { number: 54, url: "https://github.com/example/repo/pull/54" },
+    })
+    await runGit(checkout, ["switch", "--detach"])
+    await expect(connections()).resolves.toEqual({
+      task: { relPath: "TODO.md", id: "t1" },
+      pullRequest: null,
+    })
+    expect((await readFile(ghCalls, "utf8")).trim()).toBe(
+      "pr view feature/example --json number,url",
+    )
   })
 
   test("without gh there are no pull requests and no error", async () => {

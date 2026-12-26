@@ -16,7 +16,7 @@ import {
 } from "@pi-lab/local-db"
 import { ANALYSIS_FORMATS } from "@pi-lab/local-db/editor-settings"
 import { TRPCError } from "@trpc/server"
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm"
 import { z } from "zod"
 import {
   projectNavigationBadgeSchema,
@@ -303,10 +303,11 @@ const createFromTemplateInput = z.object({
 /** Check the root for a default task file before offering or attempting to create one. */
 async function canCreateTaskFile(repoPath: string): Promise<boolean> {
   const discovered = await discoverTaskFile(repoPath)
+  if (discovered.candidates.some(isCanonicalTaskFile)) return false
   if (discovered.state === "error") {
     throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: discovered.error })
   }
-  return !discovered.candidates.some(isCanonicalTaskFile)
+  return true
 }
 
 /**
@@ -571,7 +572,7 @@ function projectRemovalWork(
     .innerJoin(automations, eq(automationRuns.automationId, automations.id))
     .where(
       and(
-        eq(automations.projectId, projectId),
+        or(eq(automations.projectId, projectId), eq(automationRuns.projectId, projectId)),
         inArray(automationRuns.state, ["pending", "running"]),
       ),
     )

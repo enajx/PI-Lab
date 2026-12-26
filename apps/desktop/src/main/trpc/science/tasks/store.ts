@@ -60,6 +60,16 @@ export interface DiscoveredTaskFile {
   error?: string
 }
 
+/** Default TODO files can link to shared Markdown outside the project. */
+async function checkLinkedTaskFile(target: string): Promise<void> {
+  if (extname(target).toLowerCase() !== ".md" || !(await stat(target)).isFile()) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "The TODO link must point to a Markdown file",
+    })
+  }
+}
+
 /** Discover a project's human-owned root TODO Markdown document. */
 export async function discoverTaskFile(repoPath: string): Promise<DiscoveredTaskFile> {
   let entries: Dirent[]
@@ -70,7 +80,11 @@ export async function discoverTaskFile(repoPath: string): Promise<DiscoveredTask
   }
 
   const candidates = entries
-    .filter((entry) => entry.isFile() && TODO_MARKDOWN_NAME.test(entry.name))
+    .filter(
+      (entry) =>
+        (entry.isFile() && TODO_MARKDOWN_NAME.test(entry.name)) ||
+        (entry.isSymbolicLink() && isCanonicalTaskFile(entry.name)),
+    )
     .map((entry) => entry.name)
     .sort((a, b) => a.localeCompare(b))
   if (candidates.length === 0) return { state: "missing", relPath: null, candidates }
@@ -79,6 +93,13 @@ export async function discoverTaskFile(repoPath: string): Promise<DiscoveredTask
   if (canonical.length === 1) {
     const relPath = canonical[0]
     if (!relPath) throw new Error("Canonical TODO candidate is missing")
+    if (entries.some((entry) => entry.name === relPath && entry.isSymbolicLink())) {
+      try {
+        await checkLinkedTaskFile(await realpath(join(repoPath, relPath)))
+      } catch (error) {
+        return { state: "error", relPath: null, candidates, error: errorMessage(error) }
+      }
+    }
     return { state: "ready", relPath, candidates }
   }
   if (canonical.length > 1 || candidates.length > 1) {
@@ -671,6 +692,7 @@ async function validateTaskRelPath(project: Project, relPath: string): Promise<v
     throw new TRPCError({ code: "FORBIDDEN", message: "Task file is outside this project" })
   }
   const target = await realpath(path)
+  if (isCanonicalTaskFile(relPath) && path !== target) return checkLinkedTaskFile(target)
   const realRelative = relative(root, target)
   if (
     realRelative === "" ||

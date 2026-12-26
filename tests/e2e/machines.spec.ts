@@ -1454,6 +1454,25 @@ exec ${quote(process.execPath)} ${quote(join(HERE, "fixtures", "structuredStandI
     await input.press("Enter")
     await expect(chat.getByTestId("chat-assistant")).toHaveText("Reading")
     await writeFile(gate, "resume")
+    // A remote request counts in the shell and only in its own project's Threads.
+    const waiting = page.getByTestId("status-bar-needs-action")
+    await expect(waiting).toHaveText("1 agent needs your action", { timeout: 12000 })
+    await page.getByTestId("right-sidebar-pin").click()
+    await page.getByTestId("pin-menu-tab-threads").click()
+    await page.keyboard.press("Escape")
+    await page.getByTestId("panel-tab-threads").click()
+    const needsYou = page.getByTestId("panel-threads").getByRole("group", { name: "Needs you" })
+    await expect(needsYou).toContainText("Needs you · 1")
+    const permission = (
+      await remote.client.attention.list.query({ experimentsRelPath: "runs.json" })
+    ).find((item) => item.kind === "agent-waiting")
+    if (!permission) throw Error("Missing remote permission")
+    const { key, projectId, fingerprint } = permission
+    await remote.client.attention.dismiss.mutate({ key, projectId, fingerprint })
+    await expect(waiting).toHaveCount(0, { timeout: 12000 })
+    await expect(needsYou).toHaveCount(0)
+    await expect(chat.getByRole("button", { name: "Allow once" })).toBeVisible()
+
     await chat.getByRole("button", { name: "Allow once" }).click()
     await expect(chat.getByTestId("chat-assistant")).toHaveText(["Reading notes", "Allowed"])
     expect(await readFile(log, "utf8")).toBe("First\n")

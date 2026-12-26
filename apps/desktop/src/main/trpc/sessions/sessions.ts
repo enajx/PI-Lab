@@ -847,10 +847,11 @@ export const sessionsRouter = router({
         ? ctx.db.select().from(workspaces).where(eq(workspaces.id, row.workspaceId)).get()
         : undefined
       const project = ctx.db.select().from(projects).where(eq(projects.id, input.projectId)).get()
-      if (!workspace || !project || workspace.branch === project.defaultBranch) {
-        return { task, pullRequest: null }
-      }
-      const pullRequest = await branchPullRequest(project.repoPath, workspace.branch, console)
+      if (!workspace || !project || workspace.kind === "paper") return { task, pullRequest: null }
+      // The stored branch can predate the session or a switch in its checkout.
+      const branch = await currentBranch(workspaceWorkingDir(ctx.db, workspace))
+      if (!branch || branch === project.defaultBranch) return { task, pullRequest: null }
+      const pullRequest = await branchPullRequest(project.repoPath, branch, console)
       return { task, pullRequest }
     }),
   /** The newest agent session of each TODO item that had one (see {@link listTaskSessions}). */
