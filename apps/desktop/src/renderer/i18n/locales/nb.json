@@ -2028,6 +2028,7 @@
   "Waiting agents on project hover": "Vis ventende agenter når pekeren holdes over prosjektet",
   "Allow linking a task to an agent already running in its project.": "Tillat å koble en oppgave til en agent som allerede kjører i prosjektet.",
   "Experiment tracker": "Eksperimentsporing",
+  "Could not open the local experiment tracker. Check its configuration and start it with exptrack serve.": "Kunne ikke åpne den lokale eksperimentsporingen. Sjekk konfigurasjonen og start tjenesten med exptrack serve.",
   "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "Vis en knapp for eksperimentsporing i Analyse. Start exp-tracking lokalt med exptrack serve før du åpner oversikten.",
   "Show Open in new window in Tasks": "Vis Åpne i nytt vindu i Oppgaver",
   "Show the button that opens Tasks in its own window.": "Vis knappen som åpner Oppgaver i et eget vindu."

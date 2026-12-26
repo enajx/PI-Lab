@@ -2028,6 +2028,7 @@
   "Waiting agents on project hover": "عرض الوكلاء المنتظرين عند تمرير المؤشر فوق المشروع",
   "Allow linking a task to an agent already running in its project.": "اسمح بربط مهمة بوكيل يعمل بالفعل في مشروعها.",
   "Experiment tracker": "متتبع التجارب",
+  "Could not open the local experiment tracker. Check its configuration and start it with exptrack serve.": "تعذّر فتح متتبع التجارب المحلي. تحقّق من إعداداته وشغّله بالأمر exptrack serve.",
   "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "أظهر زر متتبع التجارب في التحليل. شغّل exp-tracking محليًا بالأمر exptrack serve قبل فتح لوحة المعلومات.",
   "Show Open in new window in Tasks": "إظهار خيار الفتح في نافذة جديدة في المهام",
   "Show the button that opens Tasks in its own window.": "إظهار الزر الذي يفتح المهام في نافذة مستقلة."

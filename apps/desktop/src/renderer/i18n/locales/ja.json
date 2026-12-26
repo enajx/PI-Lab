@@ -2028,6 +2028,7 @@
   "Waiting agents on project hover": "プロジェクトにカーソルを合わせたときに待機中のエージェントを表示",
   "Allow linking a task to an agent already running in its project.": "タスクを、そのプロジェクトですでに実行中のエージェントにリンクできるようにします。",
   "Experiment tracker": "実験トラッカー",
+  "Could not open the local experiment tracker. Check its configuration and start it with exptrack serve.": "ローカルの実験トラッカーを開けませんでした。設定を確認し、exptrack serve で起動してください。",
   "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "分析に実験トラッカーのボタンを表示します。ダッシュボードを開く前に、exptrack serve で exp-tracking をローカルで起動してください。",
   "Show Open in new window in Tasks": "タスクに「新しいウィンドウで開く」を表示",
   "Show the button that opens Tasks in its own window.": "タスクを別のウィンドウで開くボタンを表示します。"

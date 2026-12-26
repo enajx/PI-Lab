@@ -1,3 +1,4 @@
+import { Button } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { FlaskConical, X } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
@@ -53,7 +54,7 @@ function TrackerDialog({ repoPath, onClose }: { repoPath: string | null; onClose
       ref={ref}
       aria-label={t("Experiment tracker")}
       onCancel={onClose}
-      className="app-no-drag m-auto h-[calc(100vh-3rem)] w-[calc(100vw-3rem)] overflow-hidden rounded-lg border border-border bg-background text-foreground shadow-xl backdrop:bg-background/75"
+      className="app-no-drag m-auto h-[calc(100vh-3rem)] w-[calc(100vw-3rem)] overflow-hidden rounded-lg border border-border bg-background text-foreground shadow-xl backdrop:bg-background/75 [&>[data-window-alerts]]:top-16"
     >
       <div className="flex h-full flex-col">
         <div className="flex items-center justify-between border-border border-b px-4 py-2 text-sm">
@@ -70,25 +71,19 @@ function TrackerDialog({ repoPath, onClose }: { repoPath: string | null; onClose
         {tracker.isPending ? (
           <p className="p-4 text-sm">{t("Connecting to the experiment tracker…")}</p>
         ) : tracker.isError ? (
-          <div className="space-y-2 p-4 text-sm">
-            <p>
-              {t(
-                "Could not open the local experiment tracker. Check its configuration and start it with exptrack serve.",
-              )}
-            </p>
-            <WindowNotice
-              role="alert"
-              testId="experiment-tracker-error"
-              message={tracker.error.message}
-            />
-            <button
-              type="button"
-              className="rounded-md border border-border px-3 py-1 hover:bg-accent"
-              onClick={() => void tracker.refetch()}
-            >
-              {t("Retry")}
-            </button>
-          </div>
+          <WindowNotice
+            role="alert"
+            testId="experiment-tracker-error"
+            message={`${t(
+              "Could not open the local experiment tracker. Check its configuration and start it with exptrack serve.",
+            )}\n${tracker.error.message}`}
+            persistent
+            action={
+              <Button size="sm" onClick={() => void tracker.refetch()}>
+                {t("Retry")}
+              </Button>
+            }
+          />
         ) : (
           <iframe
             title={t("Experiment tracker")}

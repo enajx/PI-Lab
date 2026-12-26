@@ -2028,6 +2028,7 @@
   "Waiting agents on project hover": "Mostrar los agentes en espera al pasar el cursor sobre el proyecto",
   "Allow linking a task to an agent already running in its project.": "Permite vincular una tarea a un agente que ya se esté ejecutando en su proyecto.",
   "Experiment tracker": "Seguimiento de experimentos",
+  "Could not open the local experiment tracker. Check its configuration and start it with exptrack serve.": "No se pudo abrir el seguimiento de experimentos local. Revisa la configuración e inicia el servicio con exptrack serve.",
   "Show an Experiment tracker button in Analysis. Start exp-tracking locally with exptrack serve before opening its dashboard.": "Muestra un botón de seguimiento de experimentos en Análisis. Ejecuta exptrack serve para iniciar exp-tracking localmente antes de abrir su panel.",
   "Show Open in new window in Tasks": "Mostrar Abrir en una ventana nueva en Tareas",
   "Show the button that opens Tasks in its own window.": "Muestra el botón que abre Tareas en su propia ventana."
