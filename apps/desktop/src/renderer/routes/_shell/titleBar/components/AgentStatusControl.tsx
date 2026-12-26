@@ -18,7 +18,7 @@ const SESSION_LABELS = {
   exited: "Exited",
 } as const
 
-/** Title bar view of local CLI sign-in and live agent sessions. */
+/** Title bar view of CLI sign-in and live agent sessions on the current machine. */
 export function AgentStatusControl() {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -150,7 +150,7 @@ export function AgentStatusControl() {
                         setOpen(false)
                         navigateToProjectAgent(
                           navigate,
-                          { ...session, label: agentLabel },
+                          { ...session, machineId: sessions.machineId, label: agentLabel },
                           crypto.randomUUID(),
                         )
                       }}
