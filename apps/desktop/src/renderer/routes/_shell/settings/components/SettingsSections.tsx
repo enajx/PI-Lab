@@ -136,6 +136,7 @@ import {
   TextField,
   ToggleField,
 } from "./SettingsControls"
+import { UxThemeGallery } from "./UxThemeGallery"
 
 const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   muted: false,
@@ -472,7 +473,7 @@ function RunSetupAgainField() {
   )
 }
 
-/** Appearance — independent whole-app palette and light/dark/system mode. */
+/** Appearance keeps layout, palette and light/dark/system mode independent. */
 export function AppearanceSection() {
   const t = useTranslate()
   const { mode, setMode } = useTheme()
@@ -487,6 +488,7 @@ export function AppearanceSection() {
       title="Appearance"
       description="How PI Lab looks."
     >
+      <UxThemeGallery />
       <SelectField
         testId="settings-theme-mode"
         label="Theme mode"

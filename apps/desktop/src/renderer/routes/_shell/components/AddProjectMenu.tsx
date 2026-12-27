@@ -519,7 +519,7 @@ function AddProjectMenuBody({
             )
             setOpen(!open)
           }}
-          className="group flex h-full min-h-0 w-full flex-col items-center justify-center gap-2 rounded-xl border border-border/60 border-dashed bg-muted/15 px-5 text-center text-muted-foreground shadow-sm transition-colors hover:border-border hover:bg-muted/30 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="ux-project-card group flex h-full min-h-0 w-full flex-col items-center justify-center gap-2 rounded-xl border border-border/60 border-dashed bg-muted/15 px-5 text-center text-muted-foreground shadow-sm transition-colors hover:border-border hover:bg-muted/30 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="flex size-9 items-center justify-center rounded-full border border-border/60 bg-background/50 transition-colors group-hover:border-border">
             <FolderPlus className="size-4" aria-hidden />
@@ -534,7 +534,10 @@ function AddProjectMenuBody({
           size="sm"
           aria-haspopup="menu"
           aria-expanded={open}
-          className={cn("w-full text-sm", collapsed ? "justify-center px-0" : "justify-start px-2")}
+          className={cn(
+            "ux-nav-row w-full text-sm",
+            collapsed ? "justify-center px-0" : "justify-start px-2",
+          )}
           title={collapsed ? t("Add project") : undefined}
           data-feature-label={t("Add project")}
           data-feature-help={t(

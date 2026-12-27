@@ -458,7 +458,7 @@ export function ProjectWorkspace({
   const project = projectQuery.data
 
   return (
-    <div data-testid="project-view" className="flex h-full flex-col gap-3 p-4">
+    <div data-testid="project-view" className="ux-project flex h-full flex-col gap-3 p-4">
       <RefreshProjectZotero projectId={projectId} />
       {autoResearchLink.dialog}
       {touchProject.isError ? (
@@ -690,7 +690,7 @@ export function ProjectWorkspace({
         />
       ) : null}
       {workspaceId ? (
-        <div className="flex min-h-0 flex-1 gap-3">
+        <div className="ux-panels flex min-h-0 flex-1 gap-3">
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             <CentralPanel
               launcherTitle={t("Open something to get started")}
@@ -738,7 +738,7 @@ export function ProjectWorkspace({
             />
           ) : (
             <div
-              className="relative flex min-h-0 shrink-0 flex-col gap-3"
+              className="ux-panels relative flex min-h-0 shrink-0 flex-col gap-3"
               style={{ width: rightSidebarWidth }}
             >
               <EdgeResizeHandle

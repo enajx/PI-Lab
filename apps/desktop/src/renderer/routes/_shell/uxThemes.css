@@ -1,0 +1,350 @@
+/* Only opted-in layouts have this attribute. Keep saved widths and palette tokens intact. */
+[data-ux-theme="spruce"] {
+  --ux-row: 28px;
+  --ux-type: 13px;
+  --ux-inset: 8px;
+  --ux-gap: 6px;
+  --ux-radius: 2px;
+  --ux-bar: 32px;
+  --ux-card-gap: 10px;
+}
+
+[data-ux-theme="aspen"] {
+  --ux-row: 38px;
+  --ux-type: 14px;
+  --ux-inset: 20px;
+  --ux-gap: 16px;
+  --ux-radius: 16px;
+  --ux-bar: 40px;
+  --ux-card-gap: 28px;
+}
+
+[data-ux-theme="cypress"] {
+  --ux-row: 30px;
+  --ux-type: 13px;
+  --ux-inset: 10px;
+  --ux-gap: 8px;
+  --ux-radius: 6px;
+  --ux-bar: 32px;
+  --ux-card-gap: 14px;
+}
+
+[data-ux-theme="willow"] {
+  --ux-row: 34px;
+  --ux-type: 14px;
+  --ux-inset: 12px;
+  --ux-gap: 10px;
+  --ux-radius: 10px;
+  --ux-bar: 36px;
+  --ux-card-gap: 18px;
+}
+
+[data-ux-theme="oak"] {
+  --ux-row: 36px;
+  --ux-type: 14px;
+  --ux-inset: 16px;
+  --ux-gap: 12px;
+  --ux-radius: 4px;
+  --ux-bar: 40px;
+  --ux-card-gap: 20px;
+}
+
+[data-ux-theme] {
+  .ux-sidebar-body {
+    gap: min(var(--ux-gap), 12px);
+    padding-inline: min(var(--ux-inset), 12px);
+  }
+
+  /* Scroll only the workspace links so the Add project menu can extend past the sidebar. */
+  .ux-workspace-nav {
+    flex-shrink: 1;
+    overflow-y: auto;
+  }
+
+  .ux-workspace-nav > * {
+    flex-shrink: 0;
+  }
+
+  /* Reserve all three help lines so hovering a project cannot move it away from the pointer. */
+  [data-feature-help-box] {
+    min-height: 6rem;
+  }
+
+  .ux-project-list {
+    min-height: calc(var(--ux-row) + 40px);
+  }
+
+  .ux-nav-row,
+  .ux-project-row {
+    height: var(--ux-row);
+    padding-block: 0;
+    border-radius: var(--ux-radius);
+    font-size: var(--ux-type);
+  }
+
+  .ux-project-row > a {
+    font-size: inherit;
+  }
+
+  .ux-file-row {
+    min-height: calc(var(--ux-row) - 6px);
+    padding-block: 2px;
+  }
+
+  .ux-dashboard {
+    padding: var(--ux-card-gap);
+  }
+
+  .ux-dashboard .card-grid {
+    gap: var(--ux-card-gap);
+  }
+
+  .ux-project {
+    padding: var(--ux-inset);
+  }
+
+  .ux-project,
+  .ux-panels {
+    gap: var(--ux-gap);
+  }
+
+  .ux-panel,
+  .ux-project-card {
+    border-radius: var(--ux-radius);
+  }
+
+  .ux-toolbar,
+  .ux-panel-bar {
+    min-height: var(--ux-bar);
+  }
+
+  .dockview-theme-pi-lab {
+    --dv-tabs-and-actions-container-height: var(--ux-bar);
+  }
+
+  .ux-panel-bar [role="tablist"] > * {
+    flex: none;
+    min-width: 0;
+    max-width: 170px;
+  }
+
+  .ux-panel-bar [role="tab"] {
+    min-height: 26px;
+    padding-inline: 3px;
+  }
+}
+
+/* Joined tabs share a single divider and line up with the editor toolbar. */
+[data-ux-theme="spruce"] {
+  .ux-panel-bar {
+    padding: 0;
+    padding-inline-end: 3px;
+  }
+
+  .ux-panel-bar [role="tablist"] {
+    gap: 0;
+    align-self: stretch;
+  }
+
+  .ux-panel-bar [role="tablist"] > * {
+    border-inline-end: 1px solid var(--border);
+    height: 100%;
+  }
+
+  .ux-panel-bar :is([role="tablist"] > *, [role="tab"]) {
+    border-radius: 0;
+  }
+
+  .ux-panel-bar [role="tab"] {
+    height: 100%;
+  }
+}
+
+/* Leave space all around the rounded tabs, including the selected editor tab. */
+[data-ux-theme="aspen"] {
+  .ux-panel-bar {
+    padding-inline: 6px;
+  }
+
+  .ux-panel-bar [role="tablist"] {
+    gap: 5px;
+    flex-wrap: wrap;
+    max-height: 94px;
+    overflow-y: auto;
+  }
+
+  .ux-panel-bar :is([role="tablist"] > *, [role="tab"]) {
+    border-radius: 999px;
+    min-height: 28px;
+  }
+
+  .ux-panel-bar [role="tab"] {
+    padding-inline: 12px;
+    font-size: 13px;
+  }
+
+  .dockview-theme-pi-lab {
+    --dv-tab-margin: 4px;
+  }
+
+  .dockview-theme-pi-lab .dv-tab {
+    border-radius: 999px;
+  }
+
+  .ux-editor-tab {
+    border: 0;
+    padding-inline: 12px;
+    font-size: 13px;
+  }
+}
+
+/* Keep labels and close buttons in the narrow outer strip, including pinned files. */
+[data-ux-theme="cypress"] {
+  .ux-inspector {
+    flex-direction: row-reverse;
+  }
+
+  .ux-panel-body {
+    min-width: 0;
+  }
+
+  .ux-panel-bar {
+    flex-direction: column;
+    width: 38px;
+    border-bottom: 0;
+    border-inline-start: 1px solid var(--border);
+    gap: 4px;
+  }
+
+  .ux-panel-bar [role="tablist"] {
+    order: 1;
+    flex-direction: column;
+    min-height: 0;
+    width: 100%;
+    overflow: hidden auto;
+    border-top: 1px solid var(--border);
+    padding-top: 4px;
+  }
+
+  .ux-panel-bar [role="tablist"] > span {
+    flex-direction: column;
+  }
+
+  .ux-panel-bar [role="tab"],
+  .ux-panel-bar [role="tablist"] input {
+    writing-mode: vertical-rl;
+    max-height: 150px;
+    min-width: 0;
+    width: 28px;
+    padding: 8px 4px;
+  }
+
+  .ux-panel-bar [role="tablist"] input {
+    height: 144px;
+  }
+
+  .ux-panel-bar [role="tablist"] button:not([role="tab"]) {
+    margin: -4px 0 0;
+  }
+
+  .ux-pin-menu > div {
+    inset-inline-end: 42px;
+    top: 4px;
+  }
+}
+
+[data-ux-theme="willow"] {
+  .ux-inspector {
+    flex-direction: column-reverse;
+  }
+
+  .ux-panel-bar {
+    border-top: 1px solid var(--border);
+    border-bottom: 0;
+  }
+
+  .ux-pin-menu > div,
+  .ux-panel-bar [role="menu"] {
+    top: auto;
+    bottom: 38px;
+  }
+
+  .ux-editor-tab,
+  .ux-panel-bar [role="tab"] {
+    border-radius: 0;
+    border-inline-end: 0;
+  }
+
+  .ux-editor-tab[data-active="true"],
+  .ux-panel-bar [aria-selected="true"] {
+    border-top: 2px solid currentColor;
+  }
+}
+
+/* Keep several rows visible. Long lists of pinned files scroll within the header. */
+[data-ux-theme="oak"] {
+  .ux-panel-bar {
+    align-items: flex-start;
+    padding: 0;
+    padding-inline-end: 4px;
+  }
+
+  .ux-panel-bar > :not([role="tablist"]) {
+    margin-block-start: 6px;
+  }
+
+  .ux-panel-bar [role="tablist"] {
+    flex-wrap: wrap;
+    max-height: 114px;
+    gap: 0;
+    overflow-y: auto;
+  }
+
+  .ux-panel-bar [role="tablist"] > * {
+    flex: 1 0 min(100px, 100%);
+    justify-content: center;
+    max-width: 100%;
+    height: 38px;
+    border-radius: 0;
+  }
+
+  .ux-panel-bar [role="tab"] {
+    padding-inline: 8px;
+  }
+
+  .ux-panel-bar [role="tab"],
+  .ux-editor-tab {
+    font-size: 13px;
+    border-radius: 0;
+    min-height: 38px;
+    border-inline-end: 0;
+  }
+
+  .ux-panel-bar [role="tablist"] > :is([aria-selected="true"], :has([aria-selected="true"])),
+  .ux-editor-tab[data-active="true"] {
+    border-bottom: 2px solid currentColor;
+  }
+}
+
+/* On narrow panels the controls get their own row, leaving the full width for tabs. */
+[data-ux-theme]:not([data-ux-theme="cypress"]) .ux-inspector {
+  container: inspector / inline-size;
+}
+
+@container inspector (width < 310px) {
+  .ux-inspector .ux-panel-bar {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding-block: 4px;
+  }
+
+  .ux-inspector .ux-panel-bar [role="tablist"] {
+    flex-basis: 100%;
+    min-height: 28px;
+    order: 1;
+  }
+
+  [data-ux-theme="willow"] .ux-panel-bar [role="tablist"] {
+    order: -1;
+  }
+}

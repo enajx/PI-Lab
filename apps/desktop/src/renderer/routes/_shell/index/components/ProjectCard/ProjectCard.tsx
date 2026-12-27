@@ -396,7 +396,7 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
       data-state={state}
       data-hidden={Boolean(project.archivedAt)}
       className={cn(
-        "group flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card text-start",
+        "ux-project-card group flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card text-start",
         isDragOver && "border-brand ring-2 ring-brand/40",
         project.archivedAt && "opacity-60 saturate-50",
       )}

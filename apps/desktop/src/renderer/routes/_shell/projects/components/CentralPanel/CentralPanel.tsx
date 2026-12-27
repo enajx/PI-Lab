@@ -955,7 +955,7 @@ export function CentralPanel({
       data-testid="central-panel"
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
-        !frameless && "rounded-lg border border-panel-border",
+        !frameless && "ux-panel rounded-lg border border-panel-border",
       )}
       onBlurCapture={editor.onBlurCapture}
     >
@@ -963,7 +963,7 @@ export function CentralPanel({
       <div
         hidden={hideToolbar}
         className={cn(
-          "@container/controls relative flex shrink-0 items-stretch border-border border-b bg-muted/30",
+          "ux-toolbar @container/controls relative flex shrink-0 items-stretch border-border border-b bg-muted/30",
           hideToolbar && "hidden",
         )}
       >
@@ -1623,7 +1623,7 @@ export function CentralTab({
       data-active={active}
       data-dirty={dirty ?? false}
       className={cn(
-        "flex h-full items-center gap-1.5 border-border border-r pr-1 pl-2.5 text-xs",
+        "ux-editor-tab flex h-full items-center gap-1.5 border-border border-r pr-1 pl-2.5 text-xs",
         active
           ? "bg-background text-selected-foreground"
           : "text-muted-foreground hover:bg-accent/40",
