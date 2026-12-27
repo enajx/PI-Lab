@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { hostname, tmpdir } from "node:os"
 import { join } from "node:path"
 import { DaemonServer } from "@pi-lab/pty-daemon"
@@ -46,6 +46,11 @@ let daemonServer: DaemonServer
 
 beforeAll(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "pi-lab-server-test-"))
+  // The server caches the first login environment. Keep user startup scripts
+  // out of both structured agent tests regardless of which one runs first.
+  const shell = join(dataDir, "login-shell")
+  writeFileSync(shell, "#!/bin/sh\nexec env -0\n", { mode: 0o700 })
+  vi.stubEnv("SHELL", shell)
   process.env.PI_LAB_DATA_DIR = dataDir
   process.env.PI_LAB_SOCKET_PATH = join(dataDir, "daemon.sock")
   // A real PTY daemon in this process; the server adopts it as a running daemon.
@@ -82,6 +87,7 @@ afterAll(async () => {
   await server?.close()
   await runtime?.dispose()
   await daemonServer?.close()
+  vi.unstubAllEnvs()
   rmSync(dataDir, { recursive: true, force: true })
 })
 
@@ -854,10 +860,10 @@ test("an interrupted upload leaves the old file intact; calls stay responsive du
   close()
 })
 
-test("a connected client starts a structured agent, reconnects after a reply and closes without a PTY", async ({
+test("a connected client starts a structured agent, reconnects and retries a message without duplicating it", async ({
   onTestFinished,
 }) => {
-  const { writeFileSync, mkdirSync } = await import("node:fs")
+  const { mkdirSync } = await import("node:fs")
   const executable = join(dataDir, "stand-in")
   writeFileSync(
     executable,
