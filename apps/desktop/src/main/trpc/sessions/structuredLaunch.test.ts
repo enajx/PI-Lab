@@ -152,3 +152,29 @@ test("structured launches reject unsupported choices before preparing the worksp
     (await h.caller.agents.startOptions({ projectId, agentId: "claude-code" })).structuredModes,
   ).toEqual(["default", "acceptEdits", "auto", "manual", "plan"])
 })
+
+test("Chat reaction settings keep five emoji shortcuts and apply the agent choice on each launch", async ({
+  onTestFinished,
+}) => {
+  const h = await createHarness([codex])
+  onTestFinished(() => h.dispose())
+  const api = h.caller.settings
+  const launch = (resume: string | undefined) =>
+    structuredLaunch(h.context, codex, "test-project", h.repoDir, {}, resume)
+  const first = await launch(undefined)
+  expect(first.agentChatReactions).toBe(true)
+  expect((await api.get()).editor.chatReactionShortcuts).toEqual(["👍", "👎", "❓", "🫣", "👀"])
+  const shortcuts = ["🎉", "🧑🏽‍💻", "🇯🇵", "🏳️‍🌈", "🥳"]
+  await api.updateEditor({ chatReactionShortcuts: shortcuts })
+  await api.updateEditor({ agentChatReactions: false })
+  for (const invalid of [
+    shortcuts.slice(1),
+    [...shortcuts.slice(1), "hello"],
+    [...shortcuts.slice(1), "🥳"],
+  ]) {
+    await expect(api.updateEditor({ chatReactionShortcuts: invalid })).rejects.toThrow()
+  }
+  expect((await api.get()).editor.chatReactionShortcuts).toEqual(shortcuts)
+  expect((await launch("previous")).agentChatReactions).toBe(false)
+  expect(first.agentChatReactions).toBe(true)
+})

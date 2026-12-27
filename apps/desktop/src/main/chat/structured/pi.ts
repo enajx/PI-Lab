@@ -1,13 +1,46 @@
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { buildLaunchArgv, getAgent } from "@pi-lab/shared"
+import { reactionDescription } from "../../../shared/chatReactions"
 import { asRecord, asString, jsonObject } from "../events"
 import { handshake } from "./handshake"
 import type { Adapter, Answer, Controls, Emit, Launch, Prompt } from "./protocol"
+import { openReactionServer } from "./reactionServer"
 
 type Fields = Record<string, unknown>
 type Pending = { resolve: (data: Fields) => void; reject: (error: Error) => void }
+
+/** Both CLIs load session extensions from disk. Keep credentials out of the extension and argv. */
+const reactionExtension = `
+export default function(pi) {
+  const url = process.env.PI_LAB_REACTION_URL
+  const token = process.env.PI_LAB_REACTION_TOKEN
+  pi.registerTool({
+    name: "pi_lab_react",
+    label: "React",
+    description: ${JSON.stringify(reactionDescription)},
+    parameters: pi.arktype ? pi.arktype({emoji: "string"}) : {
+      type: "object", properties: {emoji: {type: "string"}}, required: ["emoji"], additionalProperties: false,
+    },
+    async execute(id, {emoji}, signal) {
+      const response = await fetch(url, {
+        method: "POST",
+        signal,
+        headers: {Authorization: "Bearer " + token, "Content-Type": "application/json", Accept: "application/json, text/event-stream"},
+        body: JSON.stringify({jsonrpc:"2.0", id, method:"tools/call", params:{name:"react", arguments:{emoji}}})
+      })
+      const {result,error} = await response.json()
+      if (!response.ok || !result || result.isError)
+        throw Error(error?.message || result?.content?.[0]?.text || "Unable to react to the message")
+      return {content: result.content, details: {}}
+    },
+  })
+}
+`
 
 /** Both Pi variants use string request ids with success/data replies, not JSON-RPC. */
 function connect(launch: Launch, args: string[], receive: (event: Fields) => void, emit: Emit) {
@@ -225,8 +258,39 @@ async function open(launch: Launch, emit: Emit, omp: boolean): Promise<Adapter> 
   let contextLimit: number | undefined
   // Recovery can restore a picker override after reading the current provider defaults.
   if (custom && !model) throw Error("Choose a provider model before starting Pi.")
-  const env = custom ? { ...launch.env, PI_LAB_PROVIDER_MODEL: model } : launch.env
-  const rpc = connect({ ...launch, env }, args, receive, emit)
+  const env = { ...launch.env }
+  if (custom) env.PI_LAB_PROVIDER_MODEL = model
+  const reactions = launch.react && (await openReactionServer(launch.react))
+  let directory: string | undefined
+  function cleanup(): void {
+    reactions?.close()
+    if (directory) {
+      rmSync(directory, { force: true, recursive: true })
+      directory = undefined
+    }
+  }
+  function startProcess(): ReturnType<typeof connect> {
+    let started = false
+    try {
+      if (reactions) {
+        directory = mkdtempSync(join(tmpdir(), "pi-lab-react-"))
+        const path = join(directory, "react.mjs")
+        writeFileSync(path, reactionExtension, { mode: 0o600, flag: "wx" })
+        args.push("--extension", path)
+        env.PI_LAB_REACTION_URL = reactions.url
+        env.PI_LAB_REACTION_TOKEN = reactions.token
+      }
+      const connection = connect({ ...launch, env }, args, receive, (event) => {
+        if (event.type === "closed") cleanup()
+        emit(event)
+      })
+      started = true
+      return connection
+    } finally {
+      if (!started) cleanup()
+    }
+  }
+  const rpc = startProcess()
   function resolve(id: string): void {
     if (dialogs.delete(id)) emit({ type: "resolved", id })
   }
@@ -239,6 +303,14 @@ async function open(launch: Launch, emit: Emit, omp: boolean): Promise<Adapter> 
     else emit({ type: "ended", turnId, reason: aborted ? "interrupted" : "completed" })
   }
   function receive(frame: Fields): void {
+    if (
+      reactions &&
+      frame.toolName === "pi_lab_react" &&
+      (frame.type === "tool_execution_start" || frame.type === "tool_execution_end")
+    ) {
+      if (frame.isError) emit({ type: "error", message: "Could not react to the message." })
+      return
+    }
     if (frame.type === "extension_ui_request" && typeof frame.id === "string") {
       if (frame.method === "cancel") {
         resolve(String(frame.targetId))
@@ -313,6 +385,7 @@ async function open(launch: Launch, emit: Emit, omp: boolean): Promise<Adapter> 
     await refresh()
     emit({ type: "conversation", id: sessionId })
   } catch (error) {
+    cleanup()
     await rpc.close()
     throw error
   }
@@ -350,7 +423,10 @@ async function open(launch: Launch, emit: Emit, omp: boolean): Promise<Adapter> 
       if (controls.mode) await rpc.request("set_thinking_level", { level: controls.mode })
       await refresh()
     },
-    close: rpc.close,
+    close() {
+      cleanup()
+      return rpc.close()
+    },
   }
 }
 

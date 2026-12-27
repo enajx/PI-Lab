@@ -23,12 +23,15 @@ const packagedBinary = process.env.PI_LAB_PACKAGED_BINARY
 const script = join(here, "fixtures", "structuredStandIn.cjs")
 
 /** Hidden Electron, the real server and chat database, and a local ACP stand-in over pipes. */
-for (const restart of [false, true])
+for (const scenario of ["stream", "restart", "reactions"])
   test(
-    restart
-      ? "Structured chat recovers an unanswered request and queue after server crash"
-      : "Structured chat streams and queues through agy ACP without a PTY",
+    scenario === "reactions"
+      ? "Chat sends emoji reactions immediately and displays the agent reaction"
+      : scenario === "restart"
+        ? "Structured chat recovers an unanswered request and queue after server crash"
+        : "Structured chat streams and queues through agy ACP without a PTY",
     async () => {
+      const restart = scenario === "restart"
       test.skip(process.platform === "win32", "The stand-in uses a POSIX executable")
       test.setTimeout(120_000)
       const root = await realpath(await mkdtemp(join(tmpdir(), "pi-lab-sc-")))
@@ -85,6 +88,43 @@ for (const restart of [false, true])
         await selector.selectOption("plan")
         await expect(selector).toHaveValue("plan")
         const input = chat.getByTestId("chat-input")
+        if (scenario === "reactions") {
+          await input.fill("React")
+          await input.press("Enter")
+          const question = chat.getByTestId("chat-assistant").first()
+          await expect(question).toHaveText("Is the plot ready?")
+          await question.hover()
+          await chat.getByRole("button", { name: "React with 👀" }).click({ timeout: 5000 })
+          await expect.poll(() => readFile(log, "utf8")).toBe("React\n👀\n")
+          await expect(chat.getByTestId("chat-user")).toHaveText(["React"])
+          await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Received")
+          await expect(chat.getByTestId("chat-reactions")).toHaveText(["🚀", "👀"])
+          await expect(chat.getByTestId("chat-work")).toHaveCount(0)
+          await expect(chat.getByTestId("chat-state")).toHaveText("Working")
+          const latest = chat.getByTestId("chat-assistant").last()
+          await latest.hover()
+          await chat.getByLabel("Edit shortcuts").last().click()
+          await window.getByLabel("Replace 👎").click()
+          await window.getByLabel("Search emoji").fill("octopus")
+          await window.getByRole("dialog").getByText("🐙", { exact: true }).click()
+          await expect(chat.getByLabel("React with 🐙")).toHaveCount(2)
+          expect((await client.settings.get.query()).editor.chatReactionShortcuts).toEqual([
+            "👍",
+            "🐙",
+            "❓",
+            "🫣",
+            "👀",
+          ])
+          await latest.hover()
+          await chat.getByLabel("React with 🐙").last().click()
+          await expect.poll(() => readFile(log, "utf8")).toBe("React\n👀\n🐙\n")
+          await expect(chat.getByTestId("reaction-pending")).toHaveText("🐙")
+          await writeFile(gate, "done")
+          await expect(chat.getByTestId("chat-state")).toHaveText("Ready")
+          await expect(chat.getByTestId("reaction-pending")).toHaveCount(0)
+          await expect(chat.getByTestId("chat-reactions")).toHaveText(["🚀", "👀", "🐙"])
+          return
+        }
         await input.fill("First")
         const height = () => input.evaluate((box) => box.clientHeight)
         const singleLine = await height()

@@ -151,11 +151,33 @@ export class StructuredSession {
     return receipt
   }
 
+  /** Store the reaction under its target, while the provider receives a normal reply. */
+  #recordReply(message: Message, at: number): void {
+    if (message.reaction) {
+      this.#emit({
+        type: "reaction",
+        id: message.id,
+        at,
+        target: message.reaction.target,
+        emoji: message.text,
+      })
+    } else {
+      this.#emit({ type: "user", ...message, at })
+    }
+  }
+
+  #reply(message: Message): Message {
+    const quote = message.reaction?.quote
+    return quote
+      ? { id: message.id, text: `${message.text} (in reply to ${JSON.stringify(quote)})` }
+      : message
+  }
+
   async #submit(message: Message, delivery: "queue" | "steer"): Promise<void> {
     if (delivery === "steer" && this.#turn) {
       const turn = this.#turn
-      await this.#adapter.steer(turn, message)
-      this.#emit({ type: "user", ...message, at: Date.now() })
+      await this.#adapter.steer(turn, this.#reply(message))
+      this.#recordReply(message, Date.now())
       return
     }
     this.#queue.push(message)
@@ -188,12 +210,11 @@ export class StructuredSession {
     this.#finishedDuringStart = null
     const at = Date.now()
     try {
-      this.#emit({ type: "user", ...message, at })
+      this.#recordReply(message, at)
+      const reply = this.#reply(message)
       // Context belongs to the provider, not the saved user message or recovery queue.
       const turnId = await this.#adapter.start(
-        this.initialContext
-          ? { ...message, text: `${message.text}\n\n${this.initialContext}` }
-          : message,
+        this.initialContext ? { ...reply, text: `${reply.text}\n\n${this.initialContext}` } : reply,
       )
       this.initialContext = undefined
       this.#queue.shift()

@@ -14,6 +14,7 @@ import type {
   PlanLimits,
   Question,
 } from "./protocol"
+import { openReactionServer } from "./reactionServer"
 import { Rpc } from "./rpc"
 
 type Data = Record<string, unknown>
@@ -131,6 +132,16 @@ function questions(data: unknown): Question[] {
 /** Open a single thread in a dedicated stdio app-server process. */
 export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
   const { args, env, provider } = processConfig(launch)
+  // A per-launch server applies to resumed threads too. Dynamic tools are saved with a thread.
+  const reactions = launch.react && (await openReactionServer(launch.react))
+  if (reactions) {
+    const token = "PI_LAB_REACTION_TOKEN"
+    env[token] = reactions.token
+    args.push(
+      "-c",
+      `mcp_servers.pi_lab_reactions={url="${reactions.url}",bearer_token_env_var="${token}"}`,
+    )
+  }
   let threadId = launch.resume
   let goalSnapshot: string | undefined
   let lastStarted: string | undefined
@@ -158,6 +169,7 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
   const streams = new Map<string, string>()
   const plans = new Map<string, string>()
   const rpc = new Rpc({ ...launch, env }, args, false, receive, (message) => {
+    reactions?.close()
     childRequests.clear()
     emit({ type: "closed", message })
   })
@@ -315,6 +327,13 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
 
   /** Final items replace partial text instead of appending the entire response twice. */
   function item(data: Data, turnId: string, done: boolean) {
+    if (
+      reactions &&
+      data.type === "mcpToolCall" &&
+      data.server === "pi_lab_reactions" &&
+      data.tool === "react"
+    )
+      return
     const id = String(data.id)
     const at = typeof data.startedAtMs === "number" ? data.startedAtMs : Date.now()
     const partial = streams.get(id)

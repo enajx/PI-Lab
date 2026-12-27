@@ -1,7 +1,15 @@
 import { z } from "zod"
 
+import { isReactionEmoji } from "../../../shared/chatReactions"
+
 const key = z.string().min(1)
 export const commandSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("react"),
+    id: key.max(200),
+    target: key,
+    emoji: key.refine(isReactionEmoji, "Choose a single emoji"),
+  }),
   z.object({
     type: z.literal("send"),
     message: z.object({ id: key.max(200), text: key }),

@@ -1,3 +1,4 @@
+import { getSettingsOrDefaults } from "@pi-lab/local-db"
 import { isPiAgent, type LaunchOptions, type TerminalAgent } from "@pi-lab/shared"
 import type { Controls, Launch } from "../../chat/structured/protocol"
 import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
@@ -27,6 +28,7 @@ export async function structuredLaunch(
   else delete env.PI_LAB_ZOTERO_INDEX
   return {
     executable: command,
+    agentChatReactions: getSettingsOrDefaults(ctx.db).editor.agentChatReactions,
     cwd,
     env,
     ...(auth.args ? { authArgs: auth.args } : {}),

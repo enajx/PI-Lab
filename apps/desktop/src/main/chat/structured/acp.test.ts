@@ -184,3 +184,86 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   expect(await replacement).toContain("cancelled")
   expect(events.at(-1)).toMatchObject({ type: "ended", turnId: next, reason: "interrupted" })
 })
+
+test("agy stand-in can call only this chat's reaction tool over MCP", async ({
+  onTestFinished,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), "acp-reactions-"))
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
+  const executable = join(cwd, "agent")
+  writeFileSync(
+    executable,
+    `#!/usr/bin/env node
+const send = body => console.log(JSON.stringify({ jsonrpc:"2.0", ...body }))
+const update = fields => send({method:"session/update",params:{sessionId:"s", update:{toolCallId:"r",...fields}}})
+let server, permission
+require("node:readline").createInterface({input:process.stdin}).on("line", async line => {
+  const {id,method,params,result} = JSON.parse(line)
+  if(id==="allow-reaction") return permission(result.outcome.optionId)
+  if(method==="initialize") send({id,result:{protocolVersion:1,agentCapabilities:{mcpCapabilities:{http:true}}}})
+  if(method==="session/new") {
+    server = params.mcpServers[0]
+    send({id,result:{sessionId:"s"}})
+  }
+  if(method==="session/prompt"){
+    const reply = text => {
+      update({sessionUpdate:"agent_message_chunk",content:{type:"text",text}})
+      send({id,result:{stopReason:"end_turn"}})
+    }
+    if(!server) return reply("No tools")
+    const call = async (token,method,params) => fetch(server.url, {
+      method:"POST",
+      headers:{"Authorization":token, "Content-Type":"application/json",Accept:"application/json, text/event-stream"},
+      body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})
+    })
+    const token = server.headers.find(h=>h.name==="Authorization").value
+    const denied = await call("Bearer other","tools/list",{})
+    const list = await (await call(token,"tools/list",{})).json()
+    const args = {name:"react",arguments:{emoji:"🧑🏽‍💻"}}
+    const toolCall = {sessionUpdate:"tool_call",toolCallId:"r",name:"call_mcp_tool",title:"MCP Tool react",
+      rawInput:{Arguments:args.arguments,ServerName:server.name,ToolName:"react"}}
+    update(toolCall)
+    send({id:"allow-reaction",method:"session/request_permission",params:{sessionId:"s",toolCall,
+      options:[{optionId:"allow",name:"Allow",kind:"allow_once"},{optionId:"deny",name:"Deny",kind:"reject_once"}]}})
+    const choice=await new Promise(resolve=>permission=resolve)
+    if(choice!=="allow") return reply("denied")
+    const result = await (await call(token,"tools/call",args)).json()
+    update({sessionUpdate:"tool_call_update",status:"completed",rawOutput:result.result})
+    reply([denied.status,list.result.tools[0].name,result.result.isError?"error":"ok"].join(" "))
+  }
+})`,
+    { mode: 0o700 },
+  )
+  const launch = {
+    cwd,
+    executable,
+    env: { PATH: process.env.PATH },
+    controls: {},
+    auth: "shell" as const,
+  }
+  const reactions: string[] = []
+  for (const enabled of [false, true]) {
+    const events: Event[] = []
+    const agent = await openAgy(
+      { ...launch, react: enabled ? (emoji: string) => reactions.push(emoji) : undefined },
+      (e) => events.push(e),
+    )
+    onTestFinished(() => agent.close())
+    await agent.start({ id: "1", text: "finished" })
+    if (enabled) {
+      await expect
+        .poll(() => events.find((e) => e.type === "prompt"))
+        .toMatchObject({ kind: "permission" })
+      expect(reactions).toEqual([])
+      const id = events.find((e) => e.type === "prompt")?.id
+      if (!id) throw Error("Missing permission request")
+      await agent.answer(id, { choice: "allow" })
+    }
+    await expect.poll(() => events.at(-1)).toMatchObject({ type: "ended" })
+    expect(events.find((e) => e.type === "assistant")?.text).toBe(
+      enabled ? "403 react ok" : "No tools",
+    )
+    expect(events.filter((e) => e.type.startsWith("tool-"))).toHaveLength(0)
+  }
+  expect(reactions).toEqual(["🧑🏽‍💻"])
+})

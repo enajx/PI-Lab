@@ -107,6 +107,10 @@ export interface EditorSettings {
    * cards in the chat (default) or in a bar above the input box.
    */
   chatPromptStyle: ChatPromptStyle
+  /** Five emoji shown first on an agent's message. */
+  chatReactionShortcuts: string[]
+  /** Offer the emoji reaction tool when a Chat session starts. */
+  agentChatReactions: boolean
   /** Keep a local copy of terminal agent chats on the server. */
   saveAgentChats: boolean
   /** Apply the tool output limit when a new chat is first saved. */
@@ -275,6 +279,8 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   customEditorThemes: [],
   pythonRunDestination: "central",
   chatPromptStyle: "cards",
+  chatReactionShortcuts: ["👍", "👎", "❓", "🫣", "👀"],
+  agentChatReactions: true,
   saveAgentChats: true,
   limitChatToolOutput: false,
   chatCleanupPeriod: "month",

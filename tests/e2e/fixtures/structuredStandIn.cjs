@@ -10,6 +10,7 @@ if (process.stdin.isTTY) {
   const { join } = require("node:path")
   const { writeFileSync } = require("node:fs")
   writeFileSync(
+    // biome-ignore lint/suspicious/noUndeclaredEnvVars: Supplied by the terminal hook for this test session.
     join(process.env.PI_LAB_HOOK_DIR, "turn.json"),
     JSON.stringify({ hookEventName: "Stop", conversationId: id }),
   )
@@ -31,8 +32,9 @@ if (process.stdin.isTTY) {
     })
   let mode = "default"
   let resumed = false
+  let reactionServer
   let pending
-  createInterface({ input: process.stdin }).on("line", (line) => {
+  createInterface({ input: process.stdin }).on("line", async (line) => {
     const { method, id, params, result } = JSON.parse(line)
     if (method === "initialize")
       return reply(id, {
@@ -43,7 +45,8 @@ if (process.stdin.isTTY) {
       assert.equal(params.sessionId, sessionId)
       resumed = true
     }
-    if (method === "session/new" || method === "session/resume")
+    if (method === "session/new" || method === "session/resume") {
+      reactionServer = params.mcpServers.find((s) => s.name === "pi_lab_reactions")
       return reply(id, {
         sessionId,
         modes: {
@@ -55,6 +58,7 @@ if (process.stdin.isTTY) {
           ],
         },
       })
+    }
     if (method === "session/set_mode") {
       mode = params.modeId
       return reply(id, {})
@@ -67,8 +71,41 @@ if (process.stdin.isTTY) {
         ? "Resume"
         : params.prompt[0].text
       appendFileSync(log, `${text}\n`)
+      if (text === "🐙") {
+        assert.notEqual(pending, undefined)
+        watchFile(gate, { interval: 30 }, (stat) => {
+          if (!stat.size) return
+          unwatchFile(gate)
+          reply(id, { stopReason: "end_turn" })
+          reply(pending, { stopReason: "end_turn" })
+          pending = undefined
+        })
+        return
+      }
       assert.equal(pending, undefined)
-      if (text === "Ask") {
+      if (text === "👀") {
+        pending = id
+        return chunk("Received")
+      }
+      if (text === "Ask" || text === "React") {
+        if (text === "React") {
+          assert(reactionServer)
+          const response = await fetch(reactionServer.url, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json, text/event-stream",
+              ...Object.fromEntries(reactionServer.headers.map(({ name, value }) => [name, value])),
+            },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/call",
+              params: { name: "react", arguments: { emoji: "🚀" } },
+            }),
+          })
+          assert(response.ok)
+        }
         chunk("Is the plot ready?")
         return reply(id, { stopReason: "end_turn" })
       }

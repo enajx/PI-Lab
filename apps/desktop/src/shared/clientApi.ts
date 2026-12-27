@@ -197,9 +197,16 @@ export type ChatWorkStep = z.infer<typeof chatWorkStepSchema>
  */
 export const chatItemSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("compact"), id: z.string(), at: z.number(), text: z.string() }),
-  z.strictObject({ kind: z.literal("user"), id: z.string(), text: z.string(), at: z.number() }),
+  z.strictObject({
+    kind: z.literal("user"),
+    id: z.string(),
+    text: z.string(),
+    at: z.number(),
+    reactions: z.array(z.string()).optional(),
+  }),
   z.strictObject({
     kind: z.literal("assistant"),
+    reactions: z.array(z.string()).optional(),
     id: z.string(),
     text: z.string(),
     at: z.number(),

@@ -1,6 +1,16 @@
 import type { TranscriptEvent } from "../events"
 
+export interface Reaction {
+  type: "reaction"
+  id: string
+  at: number
+  /** Stored item id including the role prefix. */
+  target: string
+  emoji: string
+}
+
 export interface Message {
+  reaction?: { target: string; quote?: string }
   id: string
   text: string
 }
@@ -60,6 +70,7 @@ export type GoalCommand =
 /** Text and thinking events replace the item with the same id, including while streaming. */
 export type Event =
   | TranscriptEvent
+  | Reaction
   | Prompt
   | { type: "resolved"; id: string }
   | { type: "conversation"; id: string }
@@ -86,6 +97,8 @@ export type Event =
   | { type: "queue"; messages: Message[] }
 export type Emit = (event: Event) => void
 export interface Launch {
+  agentChatReactions?: boolean
+  react?: (emoji: string) => void
   executable: string
   cwd: string
   env: NodeJS.ProcessEnv

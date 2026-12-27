@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto"
 import type Database from "better-sqlite3"
 import type { z } from "zod"
+import { isReactionEmoji } from "../../../shared/chatReactions"
 import { currentModels } from "../../agents/currentModels"
 import type { ChatOrigin } from "../chatStore"
 import type { commandSchema } from "./commands"
@@ -122,7 +124,24 @@ export class StructuredChats {
       }
     }
     try {
-      const session = await openRecoverable(this.db, id, agentId, launch, record)
+      const react = (emoji: string): void => {
+        if (!journal || !isReactionEmoji(emoji))
+          throw Error("Choose a single emoji for this conversation")
+        record({
+          type: "reaction",
+          id: randomUUID(),
+          target: journal.latestUser(),
+          emoji,
+          at: Date.now(),
+        })
+      }
+      const session = await openRecoverable(
+        this.db,
+        id,
+        agentId,
+        launch.agentChatReactions ? { ...launch, react } : launch,
+        record,
+      )
       if (!journal) {
         await session.close()
         throw Error("No conversation id from provider")
@@ -182,8 +201,15 @@ export class StructuredChats {
     return () => entry.changes.delete(push)
   }
   async command(id: string, command: z.infer<typeof commandSchema>): Promise<void> {
-    const { session } = this.#entry(id)
+    const { session, journal } = this.#entry(id)
     switch (command.type) {
+      case "react": {
+        const reaction = journal.replyTo(command.target)
+        return session.send(
+          { id: command.id, text: command.emoji, reaction },
+          session.state().turnId ? "steer" : "queue",
+        )
+      }
       case "send":
         return session.send(command.message, command.delivery)
       case "answer":

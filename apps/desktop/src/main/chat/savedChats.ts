@@ -2,7 +2,8 @@ import { gunzipSync } from "node:zlib"
 import { chatSearchQuery, chatSearchSnippet } from "@pi-lab/local-db"
 import type Database from "better-sqlite3"
 import type { ChatItem, ChatSearchHit } from "../../shared/clientApi"
-import { ChatBuilder } from "./build"
+import { attachReactions, ChatBuilder } from "./build"
+import type { Reaction } from "./structured/protocol"
 
 export interface StoredChat {
   chatId: string
@@ -76,7 +77,8 @@ export function searchStoredChats(
 }
 
 interface StoredItem {
-  kind: "user" | "assistant" | "thinking" | "tool-call" | "usage" | "compact"
+  kind: "user" | "assistant" | "thinking" | "tool-call" | "usage" | "compact" | "reaction"
+  details: string | null
   id: string
   at: number
   text: string | null
@@ -88,7 +90,7 @@ interface StoredItem {
 
 /** Stream one stored chat in display order, with full compressed tool data. */
 export function storedItems(db: Database.Database, chatId: string): IterableIterator<StoredItem> {
-  const rows = db.prepare<[string], StoredItem>(`SELECT id,kind,at,text,tool_name AS name,
+  const rows = db.prepare<[string], StoredItem>(`SELECT id,kind,at,text,details,tool_name AS name,
     tool_input AS input,tool_result AS result,failed FROM chat_items WHERE chat_id=? ORDER BY position`)
   return rows.iterate(chatId)
 }
@@ -96,7 +98,7 @@ export function storedItems(db: Database.Database, chatId: string): IterableIter
 /** Share the complete saved text, one item at a time, with the file and agent search. */
 export function* storedLines(db: Database.Database, chatId: string): IterableIterator<string> {
   for (const row of storedItems(db, chatId)) {
-    if (row.kind === "usage") continue
+    if (row.kind === "usage" || row.kind === "reaction") continue
     const body =
       row.kind === "tool-call"
         ? [
@@ -114,10 +116,14 @@ export function* storedLines(db: Database.Database, chatId: string): IterableIte
 export function savedItems(db: Database.Database, chatId: string): ChatItem[] {
   let builder = new ChatBuilder()
   const items: ChatItem[] = []
+  const reactions: Reaction[] = []
   for (const row of storedItems(db, chatId)) {
     const { id, kind, at } = row
     if (kind === "usage") continue
-    if (kind === "compact") {
+    if (kind === "reaction") {
+      if (!row.details) throw Error("Missing saved reaction")
+      reactions.push(JSON.parse(row.details))
+    } else if (kind === "compact") {
       items.push(...builder.items([]), { kind, id, at, text: "Context compacted" })
       builder = new ChatBuilder()
     } else if (kind === "tool-call") {
@@ -137,7 +143,7 @@ export function savedItems(db: Database.Database, chatId: string): ChatItem[] {
       builder.add([{ type: kind, id, at, text: row.text ?? "" }])
     }
   }
-  return [...items, ...builder.items([])]
+  return attachReactions([...items, ...builder.items([])], reactions, "saved")
 }
 
 /** A fresh session gets the conversation text, without tool output or private reasoning. */

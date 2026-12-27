@@ -2,12 +2,16 @@ import { randomUUID, type UUID } from "node:crypto"
 import { PassThrough } from "node:stream"
 import {
   type CanUseTool,
+  createSdkMcpServer,
   type PermissionMode,
   type PermissionResult,
   query,
   type SDKMessage,
   type SDKUserMessage,
+  tool,
 } from "@anthropic-ai/claude-agent-sdk"
+import { z } from "zod"
+import { reactionDescription } from "../../../shared/chatReactions"
 import { zoteroContext } from "../../agents/zoteroContext"
 import { handshake } from "./handshake"
 import type {
@@ -113,11 +117,44 @@ function decision(
   return { behavior: "allow", updatedInput: input }
 }
 
+const reactionTool = "mcp__pi_lab_reactions__react"
+
+/** Register just this chat's in-process tool without changing Claude's settings. */
+function reactionOptions(react: (emoji: string) => void) {
+  const server = createSdkMcpServer({
+    name: "pi_lab_reactions",
+    tools: [
+      tool(
+        "react",
+        reactionDescription,
+        { emoji: z.string() },
+        async ({ emoji }) => {
+          react(emoji)
+          return { content: [{ type: "text", text: "Reacted" }] }
+        },
+        { alwaysLoad: true },
+      ),
+    ],
+  })
+  return { mcpServers: { pi_lab_reactions: server } }
+}
+
 /** Keep one SDK query alive. The caller supplies the same sanitized environment as terminal launches. */
 export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
+  const reactions = new Set<string>()
   const pending = new Map<string, (answer: Answer) => void>()
-  const canUseTool: CanUseTool = (name, input, { toolUseID: id, signal, agentID }) =>
+  const canUseTool: CanUseTool = (name, input, { toolUseID: id, signal, agentID, mcpServer }) =>
     new Promise((resolve) => {
+      if (
+        launch.react &&
+        name === reactionTool &&
+        mcpServer?.source === "sdk" &&
+        mcpServer.name === "pi_lab_reactions" &&
+        !signal.aborted
+      ) {
+        resolve({ behavior: "allow", updatedInput: input })
+        return
+      }
       const prompt = request(id, name, input)
       if (agentID) prompt.childConversationId = agentID
       const cancel = () => finish({ behavior: "deny", message: "Cancelled" })
@@ -146,6 +183,7 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
       cwd: launch.cwd,
       env: launch.env,
       ...(launch.resume ? { resume: sessionId } : { sessionId }),
+      ...(launch.react && reactionOptions(launch.react)),
       canUseTool,
       includePartialMessages: true,
       permissionMode: permissionMode(current, permissions),
@@ -287,12 +325,15 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
           if (text && (text !== partial || messageId !== msg.message.id))
             emit({ type: b.type === "text" ? "assistant" : "thinking", text, id, at })
         }
-        if (b.type === "tool_use")
-          emit({ type: "tool-call", name: b.name, id: b.id, input: b.input, at })
+        if (b.type === "tool_use") {
+          if (launch.react && b.name === reactionTool) reactions.add(b.id)
+          else emit({ type: "tool-call", name: b.name, id: b.id, input: b.input, at })
+        }
       }
     } else if (msg.type === "user" && Array.isArray(msg.message.content)) {
       for (const b of msg.message.content)
         if (b.type === "tool_result") {
+          if (reactions.delete(b.tool_use_id)) continue
           const text =
             typeof b.content === "string"
               ? b.content

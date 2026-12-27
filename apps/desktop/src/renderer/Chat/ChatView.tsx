@@ -1,7 +1,7 @@
 import { cn } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { ChevronDown, ChevronRight } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import type { ChatItem, ChatPrompt, ChatView as ChatViewModel } from "../../shared/clientApi"
 import { useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
@@ -198,7 +198,9 @@ export function ChatItemRow({
   item,
   running,
   match,
+  reactionBar,
 }: {
+  reactionBar?: ReactNode
   item: ChatItem
   running: boolean
   match?: ChatMatch
@@ -212,28 +214,55 @@ export function ChatItemRow({
         {t("Context compacted")}
       </div>
     )
-  if (item.kind === "user") {
-    return (
+  const reactions =
+    (item.kind === "user" || item.kind === "assistant") && item.reactions?.length ? (
       <div
-        data-testid="chat-user"
-        data-chat-match={matchId ? true : undefined}
+        data-testid="chat-reactions"
         className={cn(
-          "cursor-text select-text self-end whitespace-pre-wrap rounded-md bg-muted px-3 py-2 text-foreground text-sm",
-          matchId && matchStyle,
+          "mt-1 flex max-w-full flex-wrap gap-1",
+          item.kind === "user" && "justify-end",
         )}
       >
-        {item.text}
+        {item.reactions.map((emoji, index) => (
+          <span
+            // biome-ignore lint/suspicious/noArrayIndexKey: Reactions only append and the same emoji can be sent more than once.
+            key={index}
+            className="rounded-full border border-border bg-muted/60 px-2 py-0.5 text-sm"
+          >
+            {emoji}
+          </span>
+        ))}
+      </div>
+    ) : null
+  if (item.kind === "user") {
+    return (
+      <div className="max-w-full self-end">
+        <div
+          data-testid="chat-user"
+          data-chat-match={matchId ? true : undefined}
+          className={cn(
+            "cursor-text select-text self-end whitespace-pre-wrap rounded-md bg-muted px-3 py-2 text-foreground text-sm",
+            matchId && matchStyle,
+          )}
+        >
+          {item.text}
+        </div>
+        {reactions}
       </div>
     )
   }
   if (item.kind === "assistant") {
     return (
-      <div
-        data-testid="chat-assistant"
-        data-chat-match={matchId ? true : undefined}
-        className={matchId ? matchStyle : undefined}
-      >
-        <Markdown content={item.text} />
+      <div className="group/reply relative">
+        <div
+          data-testid="chat-assistant"
+          data-chat-match={matchId ? true : undefined}
+          className={matchId ? matchStyle : undefined}
+        >
+          <Markdown content={item.text} />
+        </div>
+        {reactionBar}
+        {reactions}
       </div>
     )
   }

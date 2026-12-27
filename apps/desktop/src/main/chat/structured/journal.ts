@@ -61,6 +61,7 @@ function decode(row: Row): JournalItem {
           at,
         })
       break
+    case "reaction":
     case "compact":
     case "usage":
       if (!row.details) throw Error("Missing structured chat item details")
@@ -85,6 +86,31 @@ export class Journal {
       .get(this.origin.agentId, this.origin.conversationId) as string | undefined
   }
 
+  /** Only a real message in this conversation can be the target of a reaction. */
+  latestUser(): string {
+    const target = this.db
+      .prepare(
+        "SELECT id FROM chat_items WHERE chat_id=? AND kind='user' ORDER BY position DESC LIMIT 1",
+      )
+      .pluck()
+      .get(this.#chatId())
+    if (typeof target !== "string") throw Error("No user message to react to")
+    return target
+  }
+
+  /** Supply a short quote only when the emoji alone would point to a different message. */
+  replyTo(id: string): { target: string; quote?: string } {
+    const target = `assistant:${id}`
+    const row = this.db
+      .prepare<[string | undefined, string], { text: string; older: number }>(`
+      SELECT text, EXISTS (SELECT 1 FROM chat_items newer WHERE newer.chat_id=item.chat_id
+        AND newer.position>item.position AND newer.kind IN ('assistant','user')) AS older
+      FROM chat_items item WHERE chat_id=? AND id=? AND kind='assistant'`)
+      .get(this.#chatId(), target)
+    if (!row) throw Error("Message is no longer available")
+    return row.older ? { target, quote: row.text.slice(0, 160) } : { target }
+  }
+
   /** Save in the caller's transaction, or create a transaction for a standalone write. */
   record(event: Event): void {
     switch (event.type) {
@@ -95,14 +121,15 @@ export class Journal {
       case "tool-call":
         saveEvents(this.db, this.origin, [event])
         break
+      case "reaction":
       case "compact":
       case "usage": {
-        const at = event.type === "compact" ? event.at : Date.now()
+        const at = event.type === "usage" ? Date.now() : event.at
         saveEvents(this.db, this.origin, [
           {
             type: event.type,
             at,
-            id: event.type === "compact" ? event.id : "latest",
+            id: event.type === "usage" ? "latest" : event.id,
             details: JSON.stringify(event),
           },
         ])
