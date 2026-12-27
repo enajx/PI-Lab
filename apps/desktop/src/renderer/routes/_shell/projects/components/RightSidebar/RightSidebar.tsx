@@ -20,6 +20,7 @@ import {
   useRightSidebarTabOrder,
   useShowCodeChanges,
   useShowSkillsPanel,
+  useUxTheme,
 } from "../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../trpc/react"
 import { FileNameForm } from "../FileNameForm"
@@ -428,6 +429,8 @@ export function RightSidebar({
   )
   const [showCodeChanges, setShowCodeChanges] = useShowCodeChanges()
   const [showSkills] = useShowSkillsPanel()
+  const [uxTheme] = useUxTheme()
+  const vertical = uxTheme === "cypress"
   const [tabOrder, setTabOrder] = useRightSidebarTabOrder()
   const [fileRequest, setFileRequest] = useState<{ source: string | null } | null>(null)
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
@@ -481,7 +484,10 @@ export function RightSidebar({
       event.preventDefault()
       if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
       const rect = event.currentTarget.getBoundingClientRect()
-      setDropTarget({ id, after: event.clientX > rect.left + rect.width / 2 })
+      const after = vertical
+        ? event.clientY > rect.top + rect.height / 2
+        : event.clientX > rect.left + rect.width / 2
+      setDropTarget({ id, after })
     },
     onDrop: (event: DragEvent<HTMLElement>) => {
       event.preventDefault()
@@ -492,12 +498,17 @@ export function RightSidebar({
     },
     onDragEnd: resetDrag,
   })
-  const dropClass = (id: string) =>
-    draggingId === null || draggingId === id || dropTarget?.id !== id
-      ? ""
-      : dropTarget.after
-        ? "shadow-[inset_-2px_0_0_0_var(--color-primary)]"
-        : "shadow-[inset_2px_0_0_0_var(--color-primary)]"
+  const dropClass = (id: string) => {
+    if (draggingId === null || draggingId === id || dropTarget?.id !== id) return ""
+    if (vertical) {
+      return dropTarget.after
+        ? "shadow-[inset_0_-2px_0_0_var(--color-primary)]"
+        : "shadow-[inset_0_2px_0_0_var(--color-primary)]"
+    }
+    return dropTarget.after
+      ? "shadow-[inset_-2px_0_0_0_var(--color-primary)]"
+      : "shadow-[inset_2px_0_0_0_var(--color-primary)]"
+  }
 
   // Alt+Left/Right moves the focused tab one place; focus follows the moved tab
   // after React re-renders the strip in the new order.
@@ -509,13 +520,14 @@ export function RightSidebar({
     setRefocusId(null)
   }, [refocusId])
   const onTabKeyDown = (id: string, event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return
+    if (!event.altKey) return
+    const forward = event.key === "ArrowRight" || (vertical && event.key === "ArrowDown")
+    if (!forward && event.key !== "ArrowLeft" && !(vertical && event.key === "ArrowUp")) return
     event.preventDefault()
     const index = tabIds.indexOf(id)
-    const right = event.key === "ArrowRight"
-    const neighbor = tabIds[right ? index + 1 : index - 1]
+    const neighbor = tabIds[forward ? index + 1 : index - 1]
     if (neighbor === undefined) return
-    moveTab(id, neighbor, right)
+    moveTab(id, neighbor, forward)
     setRefocusId(id)
   }
   // Selection is controlled when the route passes `activeId` (so the palette can switch
@@ -640,11 +652,12 @@ export function RightSidebar({
   return (
     <aside
       data-testid="right-sidebar"
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
+      className="ux-panel ux-inspector relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
     >
-      <div className="flex shrink-0 items-center gap-0.5 border-border border-b p-1">
+      <div className="ux-panel-bar flex shrink-0 items-center gap-0.5 border-border border-b p-1">
         <div
           role="tablist"
+          aria-orientation={vertical ? "vertical" : "horizontal"}
           aria-label={t("Project panels")}
           className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
         >
@@ -653,6 +666,10 @@ export function RightSidebar({
             const tabButton = (
               <button
                 key={tab.id}
+                ref={(node) => {
+                  if (node) tabButtons.current.set(tab.id, node)
+                  else tabButtons.current.delete(tab.id)
+                }}
                 type="button"
                 role="tab"
                 aria-selected={selected}
@@ -660,7 +677,7 @@ export function RightSidebar({
                 data-active={selected}
                 data-feature-label={tab.label}
                 data-feature-help={tab.description}
-                title={tab.onClose ? tab.label : undefined}
+                title={tab.onClose || uxTheme !== "default" ? tab.label : undefined}
                 onClick={() => selectTab(tab.id)}
                 className={cn(
                   "min-w-0 flex-auto truncate rounded-md px-1.5 py-1 text-xs transition-colors",
@@ -721,7 +738,7 @@ export function RightSidebar({
                 data-feature-help={
                   relPath ? `${t("Pinned file panel showing ")}${relPath}.` : t(tab.description)
                 }
-                title={relPath ?? undefined}
+                title={relPath ?? (uxTheme !== "default" ? t(tab.label) : undefined)}
                 onClick={() => {
                   if (relPath && selected && onPinFile && onUnpinFile)
                     setFileRequest({ source: relPath })
@@ -840,7 +857,7 @@ export function RightSidebar({
           </button>
         ) : null}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="ux-panel-body flex min-h-0 flex-1 flex-col">
         {setMain.error ? (
           <WindowNotice
             role="alert"
@@ -875,7 +892,7 @@ export function RightSidebar({
         })}
       </div>
       {pinPickerOpen ? (
-        <div ref={pinMenuRef}>
+        <div className="ux-pin-menu" ref={pinMenuRef}>
           <PinMenu
             workspaceId={workspaceId}
             tabs={menuTabs}

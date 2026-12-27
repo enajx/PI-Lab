@@ -89,7 +89,8 @@ import { RemoveProjectDialog } from "./RemoveProjectDialog"
  * weight/line-height, `size-4` icons. State colours are applied on top via
  * `navStateClass`. Keeping this in one place guarantees no row drifts visually.
  */
-const navRowClass = "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors"
+const navRowClass =
+  "ux-nav-row flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors"
 
 /** Active/inactive colours for a nav row, layered on top of `navRowClass`. */
 const navStateClass = (isActive: boolean): string =>
@@ -563,13 +564,16 @@ export function Sidebar() {
       ) : null}
 
       {/* Nav body — padded; the header above is full-bleed for the traffic lights. */}
-      <div data-testid="sidebar-nav-body" className="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3">
+      <div
+        data-testid="sidebar-nav-body"
+        className="ux-sidebar-body flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3"
+      >
         <WorkspaceNav collapsed={collapsed} />
 
         {/* The project list is the scroll region. */}
         <nav
           aria-label={t("Projects")}
-          className="-me-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto border-sidebar-border border-t pe-1 pt-3"
+          className="ux-project-list -me-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto border-sidebar-border border-t pe-1 pt-3"
         >
           {collapsed ? null : (
             <Link
@@ -1123,7 +1127,7 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
       <nav
         aria-label={t("Workspace")}
         data-testid="science-nav"
-        className="flex shrink-0 flex-col gap-0.5"
+        className="ux-workspace-nav flex shrink-0 flex-col gap-0.5"
       >
         {beforeDashboard.map(renderItem)}
         <ProjectDashboardNav collapsed={collapsed} />
@@ -1456,7 +1460,7 @@ function ProjectItem({
           onContextMenu(event)
         }}
         className={cn(
-          "flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5",
+          "ux-project-row flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5",
           navStateClass(isActive),
         )}
       >

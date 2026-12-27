@@ -19,6 +19,7 @@ import {
   useEditorVimCache,
   useShowStatusBar,
   useSidebarCollapsed,
+  useUxTheme,
 } from "../preferences/preferences"
 import { quickEditorRevision, subscribeQuickEditor } from "../QuickEditor/quickEditorState"
 import { QuickFind, type QuickFindItem } from "../QuickFind"
@@ -37,6 +38,7 @@ import { StatusBar } from "./_shell/components/StatusBar/StatusBar"
 import { WorkspaceRecoveryController } from "./_shell/components/WorkspaceRecoveryController"
 import { QuickAddTodo } from "./_shell/science/components/ScienceTasks/QuickAddTodo"
 import { useTitleBarTrafficLights } from "./_shell/titleBar"
+import "./_shell/uxThemes.css"
 import { isTasksWindow } from "./_shell/utils/tasksWindow"
 
 /** Load setting-choice dependencies only when the command palette is opened. */
@@ -70,6 +72,7 @@ export const Route = createFileRoute("/_shell")({
 })
 
 function ShellLayout() {
+  const [uxTheme] = useUxTheme()
   const [, , defaultAgentError] = useDefaultAgentId()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [findProjectsOpen, setFindProjectsOpen] = useState(false)
@@ -213,7 +216,10 @@ function ShellLayout() {
                   className="flex h-screen w-screen bg-background text-foreground"
                 />
               ) : (
-                <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
+                <div
+                  data-ux-theme={uxTheme === "default" ? undefined : uxTheme}
+                  className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground"
+                >
                   <div className="flex min-h-0 flex-1 overflow-hidden">
                     {isFullScreen ? null : <Sidebar />}
                     {content}

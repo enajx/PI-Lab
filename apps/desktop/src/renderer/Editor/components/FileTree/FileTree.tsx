@@ -871,7 +871,7 @@ function TreeNode({
             }}
             style={indent}
             className={cn(
-              "flex w-full cursor-pointer items-center gap-1 py-1 pr-2 text-left text-foreground/90 text-xs hover:bg-accent/60",
+              "ux-file-row flex w-full cursor-pointer items-center gap-1 py-1 pr-2 text-left text-foreground/90 text-xs hover:bg-accent/60",
               selected && "bg-selected/50 text-selected-foreground",
               selected && menuOpen && "bg-selected/60",
             )}
@@ -935,7 +935,7 @@ function TreeNode({
         style={indent}
         aria-current={active ? "true" : undefined}
         className={cn(
-          "flex w-full cursor-pointer items-center gap-1 py-1 pr-2 text-left text-muted-foreground text-xs hover:bg-accent/60 hover:text-foreground",
+          "ux-file-row flex w-full cursor-pointer items-center gap-1 py-1 pr-2 text-left text-muted-foreground text-xs hover:bg-accent/60 hover:text-foreground",
           selected && "bg-selected/50 text-selected-foreground",
           selected && menuOpen && "bg-selected/60",
         )}

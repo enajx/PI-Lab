@@ -34,6 +34,7 @@ import {
 } from "./components/SettingsSections"
 import { TasksSection } from "./components/TasksSection"
 import { TriggersSection } from "./components/TriggersSection"
+import { UX_THEMES } from "./components/UxThemeGallery"
 
 /**
  * Settings (plan "Settings panel, project-view rework"). A local-only preferences
@@ -253,7 +254,13 @@ export function SettingsView() {
   const visibleGroups = SETTINGS_GROUPS.map(({ label, sections }) => ({
     label,
     sections: sections.filter((section) => {
-      const terms = [label, section.label, section.description]
+      const terms: string[] = [label, section.label, section.description]
+      if (section.id === "appearance") {
+        terms.push(
+          "UX theme",
+          ...UX_THEMES.flatMap(({ label, description }) => [label, description]),
+        )
+      }
       const searchable = [...terms, ...terms.map(t)].join(" ").toLocaleLowerCase()
       return words.every((word) => searchable.includes(word))
     }),

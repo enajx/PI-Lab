@@ -266,8 +266,9 @@ describe("Settings sections", () => {
 
   test("Appearance gallery selects and applies a named app theme", async () => {
     renderSection(<AppearanceSection />)
-    expect(screen.getByTestId("settings-app-themes").querySelectorAll("button")).toHaveLength(14)
-    expect(screen.getByRole("button", { name: "Default" }).getAttribute("aria-pressed")).toBe(
+    const themes = within(screen.getByTestId("settings-app-themes"))
+    expect(themes.getAllByRole("button")).toHaveLength(14)
+    expect(themes.getByRole("button", { name: "Default" }).getAttribute("aria-pressed")).toBe(
       "true",
     )
 

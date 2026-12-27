@@ -261,6 +261,15 @@ export const useDigitalRainSpeed = (): [DigitalRainSpeed, (next: DigitalRainSpee
   return [speed, setStored]
 }
 
+const UX_THEMES = ["default", "spruce", "aspen", "cypress", "willow", "oak"] as const
+export type UxThemeId = (typeof UX_THEMES)[number]
+
+/** Desktop layout is independent of the app palette and each panel's saved size. */
+export function useUxTheme(): [UxThemeId, (next: UxThemeId) => void] {
+  const [stored, setStored] = useStringPref("pi-lab.uxTheme", "default")
+  return [UX_THEMES.find((id) => id === stored) ?? "default", setStored]
+}
+
 // --- Window status bar (shown by default) -------------------------------------
 const SHOW_STATUS_BAR_KEY = "pi-lab.window.showStatusBar"
 export const useShowStatusBar = (): [boolean, (next: boolean) => void] =>

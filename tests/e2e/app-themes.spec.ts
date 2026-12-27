@@ -282,3 +282,123 @@ test("with an accent, hovering a title bar icon button colors its icon; Theme de
   await button.hover()
   await expect.poll(() => style(button, "color")).toBe(await rootColor(window, "--foreground"))
 })
+
+/** Compare the same project and panels after every trip through Appearance. */
+test("UX themes change layout independently of colors and restore the default", async () => {
+  const window = await app.firstWindow()
+  const item = (id: string) => window.getByTestId(id)
+  const group = window.getByRole("group", { name: "UX theme" })
+  const tabs = item("right-sidebar").getByRole("tab")
+  const geometry = async () => {
+    await expect(item("panel-summary")).toBeVisible()
+    return window.evaluate(() => {
+      const node = (id: string) => {
+        const element = document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+        if (!element) throw new Error(`Missing ${id}`)
+        return element
+      }
+      const rect = (id: string) => node(id).getBoundingClientRect()
+      return {
+        row: rect("project-row").height,
+        gap: rect("right-sidebar").left - rect("central-panel").right,
+        radius: getComputedStyle(node("central-panel")).borderRadius,
+        top: rect("panel-tab-summary").top,
+        last: rect("panel-tab-artefacts").top,
+        panel: rect("panel-summary").toJSON(),
+        tab: rect("panel-tab-summary").toJSON(),
+        width: rect("right-sidebar").width,
+      }
+    })
+  }
+  await expect(item("app-ready")).toBeVisible({ timeout: 30000 })
+  await item("project-item").click()
+  await pickAppearance(window, "nord", "ember")
+  const colors = await appearance(window)
+  const original = await geometry()
+  const labels = await tabs.allTextContents()
+  let previous = "default"
+  for (const id of ["spruce", "aspen", "cypress", "willow", "oak", "default"]) {
+    await item("nav-settings").click()
+    await window.getByRole("searchbox", { name: "Search settings" }).fill(`UX theme ${id}`)
+    await item("settings-nav-appearance").click()
+    await expect(group).toBeVisible()
+    await expect(group.getByRole("button")).toHaveCount(6)
+    await expect(group.getByTestId(`settings-ux-theme-${previous}`)).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    )
+    await group.getByTestId(`settings-ux-theme-${id}`).click()
+    await expect(group.getByTestId(`settings-ux-theme-${id}`)).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    )
+    await item("settings-back").click()
+    if (id === "cypress") {
+      await expect(item("panel-summary")).toBeVisible()
+      await window.reload()
+    }
+    const layout = await geometry()
+    expect(await appearance(window)).toEqual(colors)
+    expect(await tabs.allTextContents()).toEqual(labels)
+    expect(layout.width).toEqual(original.width)
+    if (id !== "default") {
+      await expect(item("panel-tab-artefacts")).toBeInViewport({ ratio: 1 })
+      await item("add-project").click()
+      await expect(item("add-project-menu")).toBeInViewport({ ratio: 1 })
+      await window.keyboard.press("Escape")
+    }
+    if (id === "spruce") {
+      expect(layout.gap).toBeLessThan(original.gap)
+      expect(layout.row).toBeLessThan(original.row)
+    }
+    if (id === "aspen") {
+      expect(layout.row).toBeGreaterThan(original.row)
+      expect(parseFloat(layout.radius)).toBeGreaterThan(parseFloat(original.radius))
+    }
+    if (id === "cypress") {
+      expect(layout.tab.left).toBeGreaterThanOrEqual(layout.panel.right)
+      await item("panel-tab-files").press("Alt+ArrowDown")
+      expect(await tabs.allTextContents()).not.toEqual(labels)
+      await item("panel-tab-files").press("Alt+ArrowUp")
+      expect(await tabs.allTextContents()).toEqual(labels)
+    }
+    if (id === "willow") expect(layout.top).toBeGreaterThanOrEqual(layout.panel.bottom)
+    if (id === "oak") expect(layout.last).toBeGreaterThan(layout.top)
+    if (id === "default") expect(layout).toEqual(original)
+    await item("right-sidebar-pin").click()
+    await expect(item("pin-menu-search")).toBeInViewport()
+    await item("pin-menu-search").press("Escape")
+    await item("panel-tab-files").click()
+    await expect(item("file-tree-file").filter({ hasText: "README.md" })).toBeVisible()
+    await item("panel-tab-summary").click()
+    previous = id
+  }
+})
+
+test("UX themes keep the project, file tabs and menus accessible in a small window", async () => {
+  const page = await app.firstWindow()
+  const item = (id: string) => page.getByTestId(id)
+  await expect(item("app-ready")).toBeVisible({ timeout: 30_000 })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(900, 600))
+  await page.evaluate(() => localStorage.setItem("pi-lab.projectView.rightSidebarWidth", "240"))
+  for (const theme of ["cypress", "aspen", "spruce", "oak", "willow"]) {
+    await item("nav-settings").click()
+    await item("settings-nav-appearance").click()
+    await item(`settings-ux-theme-${theme}`).click()
+    await item("settings-back").click()
+    await expect(item("dashboard-grid")).toBeVisible()
+    await item("project-item").click()
+    await expect(item("right-sidebar")).toHaveCSS("width", "240px")
+    await item("panel-tab-artefacts").click()
+    await item("panel-tab-files").click()
+    await item("file-tree-file").filter({ hasText: "README.md" }).click()
+    await expect(item("central-tab-select")).toContainText("README.md")
+    await item("sidebar-collapse-toggle").click()
+    await item("add-project").click()
+    await expect(item("add-project-menu")).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press("Escape")
+    await item("sidebar-collapse-toggle").click()
+    await item("nav-dashboard").click()
+    await expect(item("dashboard-grid")).toBeVisible()
+  }
+})
