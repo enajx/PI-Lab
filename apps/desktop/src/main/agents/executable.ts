@@ -51,11 +51,18 @@ export const liveAgentLaunchEnvironment: AgentLaunchEnvironmentResolver = () => 
       env: process.env,
       maxBuffer: 2 * 1024 * 1024,
       timeout: LOGIN_SHELL_TIMEOUT_MS,
-    }).then(({ stdout }) => launchEnvironment({ ...process.env, ...parseNullEnvironment(stdout) }))
-    const cached = probe.catch((error: unknown) => {
-      if (loginEnvironment === cached) loginEnvironment = null
-      throw error
     })
+    // A background job in the shell profile can keep stderr open after a successful
+    // exit. Stop waiting for it, but let stdout drain and keep diagnostics on failure.
+    probe.child.once("exit", (code) => {
+      if (code === 0) probe.child.stderr?.destroy()
+    })
+    const cached = probe
+      .then(({ stdout }) => launchEnvironment({ ...process.env, ...parseNullEnvironment(stdout) }))
+      .catch((error: unknown) => {
+        if (loginEnvironment === cached) loginEnvironment = null
+        throw error
+      })
     loginEnvironment = cached
   }
   return loginEnvironment
