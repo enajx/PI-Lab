@@ -312,6 +312,16 @@ export function ChatMode({ warn }: { warn?: boolean }) {
           </option>
         </select>
       </div>
+      {editor?.agentChatReactions !== undefined && (
+        <ToggleField
+          testId="settings-agent-chat-reactions"
+          label="Allow agent emoji reactions"
+          description="Give agents a tool to react to your messages with emoji in new Chat sessions."
+          checked={editor.agentChatReactions}
+          disabled={updateEditor.isPending}
+          onChange={(agentChatReactions) => updateEditor.mutate({ agentChatReactions })}
+        />
+      )}
       {warn && editor?.saveAgentChats === true && (
         <p role="note" className="px-4 py-2 text-sm">
           {t(

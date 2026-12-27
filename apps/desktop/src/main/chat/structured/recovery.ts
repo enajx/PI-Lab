@@ -74,7 +74,9 @@ export async function openRecoverable(
           delete state.continuationId
         state.queue = event.messages
         break
+      case "reaction":
       case "user":
+        if (event.type === "reaction" && event.target.startsWith("user:")) break
         // Until start returns, the message stays in the queue with delivery uncertain.
         if (state.queue[0]?.id === event.id) state.dispatching = event.id
         else receipt.run(sessionId, event.id)

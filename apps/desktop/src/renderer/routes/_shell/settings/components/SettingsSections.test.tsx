@@ -64,6 +64,23 @@ describe("Settings sections", () => {
     expect(screen.queryByTestId("settings-chat-mode")).toBeNull()
   })
 
+  test("Terminal lets users turn off agent emoji reactions for new chats", async () => {
+    let editor = { agentChatReactions: true }
+    renderSection(<TerminalSection />, {
+      "server.hello": () => ({ capabilities: ["structured-chat"] }),
+      "settings.get": () => ({ editor }),
+      "settings.updateEditor": (input) => {
+        editor = { ...editor, ...(input as typeof editor) }
+        return editor
+      },
+    })
+    const toggle = await screen.findByRole("switch", { name: "Allow agent emoji reactions" })
+    expect(toggle.getAttribute("aria-checked")).toBe("true")
+    fireEvent.click(toggle)
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"))
+    expect(editor.agentChatReactions).toBe(false)
+  })
+
   test("Terminal lets users choose the default session mode", async () => {
     let editor = { structuredChat: false }
     renderSection(<TerminalSection />, {

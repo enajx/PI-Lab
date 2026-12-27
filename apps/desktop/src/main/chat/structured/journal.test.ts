@@ -123,3 +123,24 @@ test("Journal shows a compaction marker in Past Sessions without displaying usag
     "compact:c",
   )
 })
+
+test("reactions survive reconnect and appear under the original messages in Past sessions", () => {
+  const { db, journal } = fixture()
+  journal.record({ type: "user", id: "same", text: "Ask", at: 1 })
+  journal.record({ type: "assistant", id: "same", text: "Go?", at: 2 })
+  const { cursor } = journal.read(null)
+  journal.record({ type: "reaction", id: "one", at: 3, target: "user:same", emoji: "🫶🏽" })
+  journal.record({ type: "compact", id: "break", at: 4 })
+  journal.record({ type: "reaction", id: "two", at: 5, target: "assistant:same", emoji: "👀" })
+  expect(journal.read(cursor).items.flatMap((i) => i.events)).toMatchObject([
+    { type: "reaction", target: "user:same", emoji: "🫶🏽" },
+    { type: "compact" },
+    { type: "reaction", target: "assistant:same", emoji: "👀" },
+  ])
+  const id = db.prepare("SELECT id FROM chats").pluck().get() as string
+  expect(savedItems(db, id)).toMatchObject([
+    { kind: "user", reactions: ["🫶🏽"] },
+    { kind: "assistant", reactions: ["👀"] },
+    { kind: "compact" },
+  ])
+})

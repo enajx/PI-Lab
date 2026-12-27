@@ -55,6 +55,8 @@ const DEFAULT_SETTINGS: EditorSettings = {
   customEditorThemes: [],
   pythonRunDestination: "central",
   chatPromptStyle: "cards",
+  chatReactionShortcuts: ["👍", "👎", "❓", "🫣", "👀"],
+  agentChatReactions: true,
   saveAgentChats: true,
   agentChatSearchEnabled: false,
   agentChatSearchScope: "project",

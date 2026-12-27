@@ -2,6 +2,29 @@ import { chatCommandLine } from "@pi-lab/local-db/chat-command-line"
 import { asRecord, asString } from "../../shared/chatValues"
 import type { ChatItem, ChatWorkStep } from "../../shared/clientApi"
 import type { TranscriptEvent } from "./events"
+import type { Reaction } from "./structured/protocol"
+
+/** A reaction can arrive long after its message, including across a compaction boundary. */
+export function attachReactions(
+  items: ChatItem[],
+  reactions: Reaction[],
+  source: "saved" | "live",
+): ChatItem[] {
+  if (!reactions.length) return items
+  const byTarget = new Map<string, string[]>()
+  for (const { target, emoji } of reactions) {
+    const list = byTarget.get(target) ?? []
+    list.push(emoji)
+    byTarget.set(target, list)
+  }
+  for (const item of items) {
+    if (item.kind !== "assistant" && item.kind !== "user") continue
+    // The live journal strips the role prefix from ids. Past sessions retain it for search.
+    const emojis = byTarget.get(source === "saved" ? item.id : `${item.kind}:${item.id}`)
+    if (emojis) item.reactions = emojis
+  }
+  return items
+}
 
 /** Longest tool result kept per step (the chat shows a short result, not whole files). */
 const RESULT_LIMIT = 2_000

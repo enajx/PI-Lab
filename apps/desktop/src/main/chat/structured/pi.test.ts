@@ -208,3 +208,51 @@ test.for([
     openRecoverable(db, "chat", cli, launch, () => {}).then((session) => session.close()),
   ).rejects.toThrow(/history/)
 })
+
+test.for(["pi", "omp"] as const)("%s stand-in runs the per-chat reaction extension", async (cli, {
+  onTestFinished,
+}) => {
+  const launch = fixture(cli)
+  onTestFinished(() => rmSync(launch.cwd, { recursive: true, force: true }))
+  writeFileSync(
+    launch.executable,
+    `#!/usr/bin/env node
+const flag = name => process.argv[process.argv.indexOf(name)+1]
+const send = event => console.log(JSON.stringify(event))
+let tool
+require("node:readline").createInterface({input:process.stdin}).on("line",async line=>{
+ const {id,type}=JSON.parse(line)
+ const reply=data=>send({type:"response",command:type,id,success:true,data})
+ if(type==="get_state"){
+   if(process.argv.includes("--extension")){
+     const extension=await import(require("node:url").pathToFileURL(flag("--extension")))
+     extension.default({registerTool:t=>tool=t})
+   }
+   reply({sessionId:flag("--session-id")})
+ }else if(type==="prompt"){
+   reply()
+   if(tool){
+     const args={emoji:"🦦"}
+     const call={toolCallId:"r",toolName:tool.name}
+     send({type:"tool_execution_start",...call,args})
+     const result=await tool.execute("r",args)
+     send({type:"tool_execution_end",...call,result,isError:false})
+   }
+   send(process.env.CLI==="omp"?{type:"prompt_result",id,status:"completed",sessionSettled:true}:{type:"agent_settled"})
+ }else reply({})
+})`,
+  )
+  const reactions: string[] = []
+  for (const enabled of [false, true]) {
+    const events: Event[] = []
+    const agent = await (cli === "omp" ? openOmp : openPi)(
+      { ...launch, react: enabled ? (emoji: string) => reactions.push(emoji) : undefined },
+      (e) => events.push(e),
+    )
+    onTestFinished(() => agent.close())
+    await agent.start({ id: "1", text: "finished" })
+    await expect.poll(() => events.at(-1)).toMatchObject({ type: "ended" })
+    expect(events.filter((e) => e.type.startsWith("tool-"))).toHaveLength(0)
+    expect(reactions).toEqual(enabled ? ["🦦"] : [])
+  }
+})

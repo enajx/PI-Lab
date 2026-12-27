@@ -29,6 +29,7 @@ import { AGENT_EFFORT_LEVELS, AGENT_PERMISSIONS, getProviderPreset } from "@pi-l
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
+import { isReactionEmoji } from "../../../shared/chatReactions"
 import { chatCleanupPeriodSchema } from "../../../shared/clientApi"
 import {
   excludeDefaultOutputs,
@@ -115,6 +116,12 @@ const editorPatch = z.object({
   pythonRunDestination: z.enum(["central", "below-editor"]).optional(),
   structuredChat: z.boolean().optional(),
   chatPromptStyle: z.enum(["cards", "bar"]).optional(),
+  agentChatReactions: z.boolean().optional(),
+  chatReactionShortcuts: z
+    .array(z.string().refine(isReactionEmoji, "Choose a single emoji."))
+    .length(5)
+    .refine((emoji) => new Set(emoji).size === emoji.length, "Choose five different emoji.")
+    .optional(),
   latexProvider: z.enum(["auto", "bundled", "system"]).optional(),
   latexOutputDir: z.string().max(512).optional(),
   showHiddenFiles: z.boolean().optional(),

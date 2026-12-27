@@ -39,7 +39,7 @@ function toolResult(text: string, limit: number | null): Buffer {
 
 type SavedEvent =
   | TranscriptEvent
-  | { type: "compact" | "usage"; id: string; at: number; details: string }
+  | { type: "compact" | "usage" | "reaction"; id: string; at: number; details: string }
 
 function compress(event: SavedEvent, limit: number | null): Buffer | null {
   if (event.type === "tool-call") return gzipSync(JSON.stringify(event.input ?? null))

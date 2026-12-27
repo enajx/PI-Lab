@@ -213,3 +213,51 @@ test("a structured plain question accepts one reply and rejects stale answers (s
   expect(service.read(id, null).plainQuestion).toBeNull()
   expect(service.read(id, null).page.items.at(-1)?.events[0]).toMatchObject({ text: "hello yes" })
 })
+
+test("Chat reacts immediately to the selected reply, retries once and quotes only older messages (synthetic ACP)", async ({
+  onTestFinished,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), "chat-react-"))
+  const { sqlite } = runChatMigrations(join(cwd, "chats.db"), resolveChatMigrationsDir(), null)
+  const service = new StructuredChats(sqlite, () => {})
+  onTestFinished(async () => {
+    await service.shutdown()
+    sqlite.close()
+    rmSync(cwd, { recursive: true, force: true })
+  })
+  const id = "structured:react"
+  await service.open(
+    id,
+    "gemini",
+    { cwd, executable: standIn(cwd), env: { PATH: process.env.PATH }, auth: "shell", controls: {} },
+    { projectId: "p", projectPath: cwd, taskId: null, taskRelPath: null, workingDir: cwd },
+  )
+  const events = () => service.read(id, null).page.items.flatMap((i) => i.events)
+  const waitForReply = () => expect.poll(() => service.read(id, null).working).toBe(false)
+  await service.command(id, {
+    type: "send",
+    delivery: "queue",
+    message: { id: "first", text: "ready?" },
+  })
+  await waitForReply()
+  const question = events().find((e) => e.type === "assistant")
+  if (!question) throw Error("Missing reply")
+  const react = (receipt: string, emoji: string, target: string) =>
+    service.command(id, { type: "react", id: receipt, emoji, target })
+  await expect(react("bad", "👀", "missing")).rejects.toThrow(/message/i)
+  await react("r1", "🧑🏽‍🔬", question.id)
+  await waitForReply()
+  await react("r1", "🧑🏽‍🔬", question.id)
+  expect(events()).toMatchObject([
+    { type: "user" },
+    { type: "assistant" },
+    { type: "reaction", emoji: "🧑🏽‍🔬", target: `assistant:${question.id}` },
+    { type: "assistant", text: "hello 🧑🏽‍🔬" },
+  ])
+  await react("r2", "❓", question.id)
+  await waitForReply()
+  expect(events().at(-1)).toMatchObject({
+    type: "assistant",
+    text: expect.stringContaining("hello ready?"),
+  })
+})

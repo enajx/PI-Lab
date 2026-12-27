@@ -148,3 +148,66 @@ test.for([
   if (fullAccess) await change
   else await expect(change).rejects.toThrow("Unsupported Claude permission")
 })
+
+test.for([
+  true,
+  false,
+])("Claude SDK exposes the chat reaction tool only when enabled (%s)", async (enabled, {
+  onTestFinished,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), "claude-react-"))
+  onTestFinished(() => rmSync(cwd, { recursive: true }))
+  const executable = join(cwd, "claude")
+  writeFileSync(
+    executable,
+    `#!/usr/bin/env node
+const send = data => console.log(JSON.stringify(data))
+const result = () => send({type:'result',subtype:'success',usage:{input_tokens:5,output_tokens:9},modelUsage:{},result:'Done'})
+let server
+require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+ const msg=JSON.parse(line)
+ if(msg.type==='control_request'){
+   if(msg.request.subtype==='initialize')server=msg.request.sdkMcpServers?.[0]
+   send({type:'control_response',response:{subtype:'success',request_id:msg.request_id,response:{models:[],account:{}}}})
+ }else if(msg.type==='user'){
+   if(!server)return result()
+   const name='mcp__'+server+'__react'
+   const input={emoji:'👩🏽‍🔬'}
+   send({type:'assistant',message:{id:'m',content:[{type:'tool_use',id:'call',name,input}]}})
+   send({type:'control_request',request_id:'check',request:{subtype:'can_use_tool',tool_name:name,
+    tool_use_id:'call',input,mcp_server:{name:server,source:'sdk'}}})
+ }else if(msg.type==='control_response' && msg.response.request_id==='check'){
+   if(msg.response.response?.behavior!=='allow')process.exit(1)
+   const input=msg.response.response.updatedInput
+   send({type:'control_request',request_id:'call',request:{subtype:'mcp_message',server_name:server,
+    message:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'react',arguments:input}}}})
+ }else if(msg.type==='control_response' && msg.response.request_id==='call'){
+   const reply=msg.response.response?.mcp_response?.result
+   if(!reply || reply.isError)process.exit(1)
+   send({type:'user',message:{content:[{type:'tool_result',tool_use_id:'call',content:reply.content}]}})
+   result()
+ }
+})`,
+    { mode: 0o700 },
+  )
+  const events: Event[] = []
+  const reactions: string[] = []
+  const agent = await openClaude(
+    {
+      cwd,
+      executable,
+      env: { PATH: process.env.PATH },
+      auth: "shell",
+      controls: {},
+      react: enabled ? (emoji) => reactions.push(emoji) : undefined,
+    },
+    (event) => events.push(event),
+  )
+  onTestFinished(() => agent.close())
+  await agent.start({ id: randomUUID(), text: "hi" })
+  await expect.poll(() => events.at(-1)?.type).toBe("ended")
+  expect(reactions).toEqual(enabled ? ["👩🏽‍🔬"] : [])
+  expect(
+    events.filter((event) => event.type === "tool-call" || event.type === "tool-result"),
+  ).toEqual([])
+})

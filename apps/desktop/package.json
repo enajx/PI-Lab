@@ -99,6 +99,7 @@
     "electron": "^42.11.18",
     "electron-builder": "^26.15.3",
     "electron-vite": "^5.0.0",
+    "emojibase-data": "18.0.0",
     "tailwindcss": "^4.2.2",
     "vite": "^7"
   }

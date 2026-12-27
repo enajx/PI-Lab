@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
-import { ChatBuilder } from "../../main/chat/build"
+import { attachReactions, ChatBuilder } from "../../main/chat/build"
 import type { Event } from "../../main/chat/structured/protocol"
 import type { ChatItem } from "../../shared/clientApi"
 import { useTranslate } from "../i18n/language"
@@ -10,6 +10,7 @@ import { useTRPC } from "../trpc/react"
 import type { RouterInputs } from "../trpc/types"
 import { ChatUsage } from "./ChatUsage"
 import { ChatItemRow } from "./ChatView"
+import { ReactionBar } from "./ReactionBar"
 import { StructuredComposer, StructuredPrompt } from "./StructuredChat"
 
 type Handlers = Parameters<PiLabTrpcClient["chat"]["structuredView"]["subscribe"]>[1]
@@ -30,11 +31,15 @@ function merge(rows: JournalItem[], page: JournalPage): JournalItem[] {
 /** Keep work grouped as in terminal chats, with a new group after a context boundary. */
 function history(rows: JournalItem[]) {
   const items: ChatItem[] = []
+  const reactions: Extract<Event, { type: "reaction" }>[] = []
   let usage: Extract<Event, { type: "usage" }> | undefined
   let builder = new ChatBuilder()
   for (const row of rows) {
     for (const event of row.events) {
       switch (event.type) {
+        case "reaction":
+          reactions.push(event)
+          break
         case "compact":
           items.push(...builder.items([]), {
             kind: "compact",
@@ -60,7 +65,7 @@ function history(rows: JournalItem[]) {
     }
   }
   items.push(...builder.items([]))
-  return { items, usage }
+  return { items: attachReactions(items, reactions, "live"), usage }
 }
 
 /** Keep the cursor while hidden. A socket reconnect starts a new subscription at the last received page. */
@@ -172,6 +177,19 @@ export function StructuredView({
             <ChatItemRow
               key={item.kind === "work" ? `work:${item.steps[0]?.id}` : `${item.kind}:${item.id}`}
               item={item}
+              reactionBar={
+                item.kind === "assistant" &&
+                !view?.closed &&
+                !uncertain &&
+                settings.data?.editor.chatReactionShortcuts && (
+                  <ReactionBar
+                    shortcuts={settings.data.editor.chatReactionShortcuts}
+                    onReact={(emoji) =>
+                      send({ type: "react", id: crypto.randomUUID(), target: item.id, emoji })
+                    }
+                  />
+                )
+              }
               running={!!view?.working && i === items.length - 1}
             />
           ))}

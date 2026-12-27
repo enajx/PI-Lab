@@ -250,3 +250,69 @@ exec '${process.execPath}' '${join(process.cwd(), "tests/e2e/fixtures/directCode
   await expect.poll(() => readFileSync(join(cwd, "args"), "utf8")).toContain("answer blue rejected")
   expect(events.filter((e) => e.type === "prompt")).toEqual([])
 })
+
+/** A stand-in for Codex posts an authenticated call to the launch's actual MCP server. */
+test.for([
+  true,
+  false,
+])("Codex exposes the chat reaction tool only when enabled (%s)", async (enabled, {
+  onTestFinished,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), "codex-react-"))
+  onTestFinished(() => rmSync(cwd, { recursive: true }))
+  const executable = join(cwd, "provider")
+  writeFileSync(
+    executable,
+    `#!/usr/bin/env node
+const send = data => console.log(JSON.stringify(data))
+const config = process.argv.find(arg => arg.startsWith('mcp_servers.pi_lab_reactions='))
+require('node:readline').createInterface({input:process.stdin}).on('line',async line=>{
+ const {id,method}=JSON.parse(line)
+ if(method==='initialized')return
+ if(method==='thread/resume')return send({id,result:{thread:{id:'t'},model:'m'}})
+ if(method==='model/list')return send({id,result:{data:[]}})
+ if(method==='turn/start'){
+   send({id,result:{turn:{id:'a'}}})
+   if(config){
+    const url=config.match(/url="([^"]+)"/)[1]
+    const token=process.env[config.match(/bearer_token_env_var="([^"]+)"/)[1]]
+    const item={type:'mcpToolCall',id:'c',server:'pi_lab_reactions',tool:'react',arguments:{emoji:'🎉'}}
+    const notify=method=>send({method,params:{threadId:'t',turnId:'a',item}})
+    notify('item/started')
+    const reply=await fetch(url,{
+     method:'POST',
+     headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json, text/event-stream'},
+     body: JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'react',arguments:item.arguments}})
+    })
+    if(!reply.ok)process.exit(1)
+    await reply.text()
+    notify('item/completed')
+   }
+   return send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'completed'}}})
+ }
+ send({id,result:{}})
+})`,
+    { mode: 0o700 },
+  )
+  const events: Event[] = []
+  const reactions: string[] = []
+  const agent = await openCodex(
+    {
+      cwd,
+      executable,
+      env: { PATH: process.env.PATH },
+      auth: "shell",
+      controls: {},
+      resume: "t",
+      react: enabled ? (emoji) => reactions.push(emoji) : undefined,
+    },
+    (event) => events.push(event),
+  )
+  onTestFinished(() => agent.close())
+  await agent.start({ id: "u", text: "hi" })
+  await expect.poll(() => events.at(-1)?.type).toBe("ended")
+  expect(reactions).toEqual(enabled ? ["🎉"] : [])
+  expect(
+    events.filter((event) => event.type === "tool-call" || event.type === "tool-result"),
+  ).toEqual([])
+})

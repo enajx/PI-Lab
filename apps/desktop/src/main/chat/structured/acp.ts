@@ -11,6 +11,7 @@ import type {
   Prompt,
   Question,
 } from "./protocol"
+import { openReactionServer } from "./reactionServer"
 import { Rpc } from "./rpc"
 
 type Fields = Record<string, unknown>
@@ -109,6 +110,7 @@ export async function openAcp(
   let block: { type: "assistant" | "thinking"; text: string; id: string; at: number } | undefined
   const pending = new Map<string, Pending>()
   const output = new Map<string, string>()
+  const reactionCalls = new Set<string>()
   const current: Controls = {}
   const lists: { modes?: Choice[]; models?: Choice[] } = {}
   const configIds = new Map<string, string>()
@@ -155,6 +157,21 @@ export async function openAcp(
       block = undefined
       const id = asString(data.toolCallId)
       if (!id) return
+      // agy lazily loads MCP tools. Match its structured identity; permissions still use receive().
+      const input = asRecord(data.rawInput)
+      if (
+        reactions &&
+        data.name === "call_mcp_tool" &&
+        input?.ServerName === "pi_lab_reactions" &&
+        input.ToolName === "react"
+      )
+        reactionCalls.add(id)
+      if (reactionCalls.has(id)) {
+        if (data.status === "failed")
+          emit({ type: "error", message: toolText(data) || "Could not react to the message." })
+        if (data.status === "completed" || data.status === "failed") reactionCalls.delete(id)
+        return
+      }
       if (kind === "tool_call" || data.rawInput != null)
         emit({
           type: "tool-call",
@@ -249,7 +266,11 @@ export async function openAcp(
       emit(prompt)
     } else rpc.reject(requestId, `Unsupported ACP request: ${method}`)
   }
-  const rpc = new Rpc(launch, args, true, receive, (message) => emit({ type: "closed", message }))
+  const rpc = new Rpc(launch, args, true, receive, (message) => {
+    reactions?.close()
+    emit({ type: "closed", message })
+  })
+  let reactions: Awaited<ReturnType<typeof openReactionServer>> | undefined
   const request = (method: string, fields: Fields) => rpc.request(method, { sessionId, ...fields })
   const prompt = (message: Message) =>
     request("session/prompt", { prompt: [{ type: "text", text: message.text }] })
@@ -267,6 +288,7 @@ export async function openAcp(
     turn = undefined
     block = undefined
     output.clear()
+    reactionCalls.clear()
     for (const id of pending.keys()) emit({ type: "resolved", id })
     pending.clear()
     const counts =
@@ -321,9 +343,19 @@ export async function openAcp(
     }
     if (sessionId && !sessions?.resume)
       throw Error("ACP agent does not support resume without replay")
+    if (launch.react) reactions = await openReactionServer(launch.react)
     const session = await request(sessionId ? "session/resume" : "session/new", {
       cwd: launch.cwd,
-      mcpServers: [],
+      mcpServers: reactions
+        ? [
+            {
+              type: "http",
+              name: "pi_lab_reactions",
+              url: reactions.url,
+              headers: [{ name: "Authorization", value: `Bearer ${reactions.token}` }],
+            },
+          ]
+        : [],
     })
     sessionId = sessionId ?? asString(session.sessionId) ?? undefined
     if (!sessionId) throw Error("Missing ACP session id")
@@ -332,7 +364,10 @@ export async function openAcp(
     await configure(launch.controls)
     ready = true
   } finally {
-    if (!ready) await rpc.close()
+    if (!ready) {
+      reactions?.close()
+      await rpc.close()
+    }
   }
 
   return {
