@@ -54,7 +54,7 @@ function TrackerDialog({ repoPath, onClose }: { repoPath: string | null; onClose
       ref={ref}
       aria-label={t("Experiment tracker")}
       onCancel={onClose}
-      className="app-no-drag m-auto h-[calc(100vh-3rem)] w-[calc(100vw-3rem)] overflow-hidden rounded-lg border border-border bg-background text-foreground shadow-xl backdrop:bg-background/75 [&>[data-window-alerts]]:top-16"
+      className="app-no-drag m-auto h-[calc(100vh-3rem)] w-[calc(100vw-3rem)] overflow-hidden rounded-lg border border-border bg-background text-foreground shadow-xl backdrop:bg-background/75"
     >
       <div className="flex h-full flex-col">
         <div className="flex items-center justify-between border-border border-b px-4 py-2 text-sm">

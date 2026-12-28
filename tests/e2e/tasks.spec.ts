@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { expectLowerRight } from "./fixtures/notices"
 import { pinOneShotStandIn } from "./fixtures/oneShotPin"
 import {
   type ElectronApplication,
@@ -720,11 +721,7 @@ test("When Build fails to start, the task's status is put back and the error sho
   await expect(
     window.getByTestId("science-tasks").getByText("Worktree agents require Git", { exact: false }),
   ).toHaveCount(0)
-  const upperRight = await failure.evaluate((element) => {
-    const box = element.getBoundingClientRect()
-    return innerWidth - box.right <= 32 && box.top < innerHeight / 2
-  })
-  expect(upperRight).toBe(true)
+  await expectLowerRight(failure)
   await failure.getByRole("button", { name: "Dismiss" }).click()
   await expect(failure).toBeHidden()
   await expect(view).toBeVisible()

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { expectLowerRight } from "./fixtures/notices"
 import {
   type ElectronApplication,
   _electron as electron,
@@ -86,12 +87,7 @@ test("Experimental experiment tracker opens the matching local dashboard only on
     await expect(error).toBeVisible()
     await expect(error).toContainText("config.yaml")
     await expect(dialog.getByText(/exptrack serve/)).toHaveCount(1)
-    const closeBottom = await close.evaluate((element) => element.getBoundingClientRect().bottom)
-    const upperRight = await error.evaluate((element, bottom) => {
-      const box = element.getBoundingClientRect()
-      return box.top >= bottom && box.top <= bottom + 32 && Math.abs(innerWidth - box.right) <= 32
-    }, closeBottom)
-    expect(upperRight).toBe(true)
+    await expectLowerRight(error)
     await close.click()
     await tracker.click()
     await expect(error).toBeVisible()

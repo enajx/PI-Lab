@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { expectLowerRight } from "./fixtures/notices"
 import { _electron as electron, expect, test } from "./fixtures/playwright"
 
 const desktop = join(process.cwd(), "apps/desktop")
@@ -77,11 +78,7 @@ test("PI Lab menu checks for updates and shows GitHub release highlights", async
       const error = window.getByTestId("desktop-error-notice")
       await offline()
       await expect(error).toContainText("Could not load release notes from GitHub.")
-      const inUpperRight = await error.evaluate((element) => {
-        const box = element.getBoundingClientRect()
-        return box.right > window.innerWidth - 50 && box.top < window.innerHeight / 4
-      })
-      expect(inUpperRight).toBe(true)
+      await expectLowerRight(error)
       await expect(error.getByRole("link", { name: "View on GitHub" })).toHaveAttribute(
         "href",
         "https://github.com/enajx/PI-Lab/releases",
