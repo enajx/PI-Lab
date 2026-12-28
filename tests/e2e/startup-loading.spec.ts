@@ -77,6 +77,15 @@ test("Dashboard startup excludes deferred modules and keeps usable hidden debug 
     expect(startup.has(chunk), `${locale} must be deferred`).toBe(false)
   }
 
+  const emojiChunks = filenames.filter(
+    (name) => name.startsWith("compact-") && scripts.get(name)?.includes('"hexcode"'),
+  )
+  expect(emojiChunks.length, "Emoji translations must remain available").toBeGreaterThan(0)
+  for (const chunk of emojiChunks) {
+    expect(startup.has(chunk), "Emoji translations must be deferred").toBe(false)
+    localeChunks.add(chunk)
+  }
+
   const startupModules: string[] = []
   const allModules: string[] = []
   for (const [name, source] of scripts) {
