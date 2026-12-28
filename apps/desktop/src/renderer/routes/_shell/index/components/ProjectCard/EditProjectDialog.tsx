@@ -383,7 +383,7 @@ export function EditProjectDialog({
             </div>
           ) : null}
           <label className="flex flex-col gap-1 text-xs font-medium">
-            {t("Agent")}
+            {t("Default agent")}
             <select
               data-testid="edit-project-agent"
               className={FIELD_CLASS}

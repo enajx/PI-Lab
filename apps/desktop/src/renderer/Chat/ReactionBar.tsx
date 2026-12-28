@@ -37,7 +37,7 @@ export function ReactionBar({
 
   return (
     <>
-      <div className="app-no-drag pointer-events-none absolute -top-3 end-0 z-10 flex max-w-full items-center overflow-x-auto rounded-xl border border-border bg-popover p-0.5 text-popover-foreground opacity-0 shadow-sm transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/reply:pointer-events-auto group-hover/reply:opacity-100">
+      <div className="app-no-drag pointer-events-none mt-1 flex w-fit max-w-full items-center overflow-x-auto rounded-xl border border-border bg-popover p-0.5 text-popover-foreground opacity-0 shadow-sm transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/reply:pointer-events-auto group-hover/reply:opacity-100">
         {choices.map((emoji) => (
           <button
             key={emoji}

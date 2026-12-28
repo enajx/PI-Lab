@@ -166,7 +166,7 @@ test("Structured view only answers fresh requests, acknowledges uncertain delive
   )
   push({ ...snapshot, page })
   fireEvent.change(screen.getByTestId("chat-input"), { target: { value: "Go" } })
-  fireEvent.click(screen.getByText("Steer"))
+  fireEvent.keyDown(screen.getByTestId("chat-input"), { key: "Enter", metaKey: true })
   await waitFor(() =>
     expect(mutate).toHaveBeenCalledWith({
       sessionId,
@@ -220,4 +220,21 @@ test("Structured view routing keeps terminal-backed chat attached to its existin
   expect(subscribe.mock.calls[0]?.[0]).toEqual({ sessionId: "terminal-demo" })
   fireEvent.click(screen.getByTestId("session-view-terminal"))
   expect(screen.queryByTestId("chat-view")).toBeNull()
+})
+
+test("Chat displays a readable name for the current model even outside the catalog", () => {
+  const { push } = mount()
+  push({
+    ...snapshot,
+    agentId: "claude-code",
+    working: false,
+    controls: {
+      type: "controls",
+      current: { model: "claude-opus-5-6" },
+      models: [{ id: "claude-sonnet-5-4", label: "claude-sonnet-5-4" }],
+    },
+    page: { cursor: 1, reset: true, items: [] },
+  })
+  expect(screen.getByRole("option", { selected: true }).textContent).toBe("Opus 5.6")
+  expect(screen.getByRole("option", { name: "Sonnet 5.4" })).toBeTruthy()
 })

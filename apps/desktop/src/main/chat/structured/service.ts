@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import type Database from "better-sqlite3"
 import type { z } from "zod"
+import { recentModel } from "../../../shared/chatModels"
 import { isReactionEmoji } from "../../../shared/chatReactions"
 import { currentModels } from "../../agents/currentModels"
 import type { ChatOrigin } from "../chatStore"
@@ -145,6 +146,22 @@ export class StructuredChats {
       if (!journal) {
         await session.close()
         throw Error("No conversation id from provider")
+      }
+      // Some CLIs only provide their model catalog once the session is open.
+      const { current, models } = status.controls
+      if (
+        models?.length &&
+        !launch.resume &&
+        !launch.controls.model &&
+        !current.model &&
+        launch.auth !== "other-provider"
+      ) {
+        const model = recentModel(agentId, models)
+        if (model) {
+          await session.configure({ model }).catch((error: unknown) => {
+            status.error = error instanceof Error ? error.message : String(error)
+          })
+        }
       }
       const persisted = this.db
         .prepare("SELECT state FROM structured_sessions WHERE session_id=?")

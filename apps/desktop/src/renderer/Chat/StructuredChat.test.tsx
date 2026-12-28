@@ -122,6 +122,7 @@ test("Structured chat changes modes, queues on Enter, steers and interrupts an a
     "Model",
     "Mode",
     "Permissions",
+    "Message delivery",
   ])
   fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "plan" } })
   await waitFor(() => expect(props.onConfigure).toHaveBeenCalledWith({ mode: "plan" }))
@@ -134,10 +135,12 @@ test("Structured chat changes modes, queues on Enter, steers and interrupts an a
     expect(props.onSend).toHaveBeenCalledWith({ id: expect.any(String), text: "Later" }, "queue"),
   )
   fireEvent.change(box, { target: { value: "Now" } })
-  fireEvent.click(screen.getByText("Steer"))
+  fireEvent.change(screen.getByLabelText("Message delivery"), { target: { value: "steer" } })
+  fireEvent.keyDown(box, { key: "Enter" })
   await waitFor(() =>
     expect(props.onSend).toHaveBeenCalledWith({ id: expect.any(String), text: "Now" }, "steer"),
   )
+  await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe(""))
   fireEvent.click(screen.getByText("Interrupt"))
   await waitFor(() => expect(props.onInterrupt).toHaveBeenCalledTimes(1))
 })
@@ -181,7 +184,8 @@ test("Structured chat can interrupt while an in-flight steer awaits the provider
   render(<StructuredComposer {...props} onSend={() => new Promise(() => {})} />)
   const box = screen.getByRole("textbox")
   fireEvent.change(box, { target: { value: "Change" } })
-  fireEvent.click(screen.getByText("Steer"))
+  fireEvent.keyDown(box, { key: "Enter", metaKey: true })
+  expect(box.matches(":read-only")).toBe(true)
   const stop = screen.getByText("Interrupt")
   expect(stop.matches(":disabled")).toBe(false)
   fireEvent.click(stop)

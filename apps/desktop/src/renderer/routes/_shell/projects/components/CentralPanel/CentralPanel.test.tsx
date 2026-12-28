@@ -471,6 +471,40 @@ describe("CentralPanel — panel", () => {
     expect(rememberedAgentId).toBe("codex")
   })
 
+  test("Remember choice saves the agent and session mode globally after launch", async () => {
+    const saveAgent = vi.fn((patch) => patch)
+    const saveMode = vi.fn((patch) => patch)
+    renderPanel(
+      baseHandlers("main.py", {
+        "settings.updateAgents": saveAgent,
+        "settings.updateEditor": saveMode,
+        "agents.list": () => [
+          { id: "codex", label: "Codex", available: true, executable: "/usr/bin/codex" },
+        ],
+        "agents.startOptions": () => ({
+          models: [],
+          branches: ["main"],
+          currentBranch: "main",
+          gitAvailable: true,
+          workspaceMode: "main",
+          chatModes: ["default"],
+        }),
+      }),
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("central-new-agent").hasAttribute("disabled")).toBe(false),
+    )
+    fireEvent.click(screen.getByTestId("central-new-agent"))
+    fireEvent.click(await screen.findByTestId("start-chat"))
+    fireEvent.click(screen.getByLabelText("Remember choice"))
+    expect(saveAgent).not.toHaveBeenCalled()
+    expect(saveMode).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
+    await waitFor(() => expect(saveAgent).toHaveBeenCalledWith({ defaultAgentId: "codex" }))
+    await waitFor(() => expect(saveMode).toHaveBeenCalledWith({ structuredChat: true }))
+    expect(rememberedAgentId).toBeNull()
+  })
+
   test("structured picker hides unsupported terminal options on the selected server", async () => {
     rememberedAgentId = "codex"
     renderPanel(

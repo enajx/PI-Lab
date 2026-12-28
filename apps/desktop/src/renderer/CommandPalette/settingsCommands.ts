@@ -591,7 +591,7 @@ const SECTION_TERMS = {
     "Chats from removed projects",
     "Clean up chats inactive for more than",
     "Removed chats",
-    "Default terminal agent",
+    "Default agent",
     "Default terminal arguments",
     "Plan research skill",
     "Auto-research skill",

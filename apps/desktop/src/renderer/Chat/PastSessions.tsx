@@ -301,7 +301,7 @@ export function SavedChatView({
       ) : null}
       {!query.error ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-          <div ref={messages} className="mx-auto flex max-w-3xl flex-col gap-3">
+          <div ref={messages} className="mx-auto flex max-w-xl flex-col gap-3">
             <ChatMessages items={chat?.items} working={false} match={match} />
           </div>
         </div>

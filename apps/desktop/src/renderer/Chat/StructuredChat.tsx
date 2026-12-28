@@ -1,5 +1,5 @@
 import { Box, ChevronDown, ListChecks, ShieldCheck, Square, Target } from "lucide-react"
-import { useRef, useState } from "react"
+import { type ReactNode, useRef, useState } from "react"
 import type {
   Answer,
   Controls,
@@ -10,6 +10,7 @@ import type {
   Prompt,
   Question,
 } from "../../main/chat/structured/protocol"
+import { modelLabel } from "../../shared/chatModels"
 import { useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
 import { Markdown } from "../routes/_shell/projects/components/RightSidebar/components/Markdown"
@@ -195,6 +196,7 @@ function QuestionField({
 }
 
 export interface StructuredComposerProps {
+  agent?: ReactNode
   projectId?: string
   controls: Extract<Event, { type: "controls" }>
   queued: Message[]
@@ -209,6 +211,7 @@ export interface StructuredComposerProps {
 
 /** The server owns the queue. A retry of the same draft keeps its original message id. */
 export function StructuredComposer({
+  agent,
   projectId,
   controls,
   queued,
@@ -223,6 +226,7 @@ export function StructuredComposer({
   const t = useTranslate()
   const { busy, run, error } = useRequest()
   const [text, setText] = useState("")
+  const [delivery, setDelivery] = useState<"queue" | "steer">("queue")
   const stop = useRequest()
   const draft = useRef<Message | null>(null)
   const send = (delivery: "steer" | "queue") => {
@@ -242,7 +246,7 @@ export function StructuredComposer({
   return (
     <fieldset
       disabled={disabled}
-      className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-1.5 px-4 pt-1 pb-2"
+      className="mx-auto flex w-full min-w-0 max-w-xl flex-col gap-1.5 px-4 pt-1 pb-2"
     >
       {onGoal && (
         <fieldset disabled={busy}>
@@ -267,8 +271,8 @@ export function StructuredComposer({
         setText={setText}
         disabled={!!disabled}
         busy={busy}
-        queue={working}
-        onSubmit={() => send("queue")}
+        delivery={working ? delivery : undefined}
+        onSubmit={send}
       />
       <div className="flex flex-wrap items-center gap-1 text-muted-foreground text-xs empty:hidden">
         {menus.map(([key, label, items, Icon]) => {
@@ -290,12 +294,12 @@ export function StructuredComposer({
               >
                 {!items.some((i) => i.id === value) && (
                   <option disabled value={value}>
-                    {value || t(label)}
+                    {key === "model" ? modelLabel(value) || t("Auto") : value || t(label)}
                   </option>
                 )}
                 {items.map((o) => (
                   <option key={o.id} value={o.id} title={o.description}>
-                    {t(o.label)}
+                    {key === "model" ? modelLabel(o.label) : t(o.label)}
                   </option>
                 ))}
               </select>
@@ -314,16 +318,25 @@ export function StructuredComposer({
               <Square aria-hidden className="size-2.5 fill-current" />
               {t("Interrupt")}
             </button>
-            <button
-              type="button"
-              className="h-7 rounded-lg px-2 hover:bg-muted hover:text-foreground disabled:opacity-50"
-              disabled={busy || !text.trim()}
-              onClick={() => send("steer")}
-            >
-              {t("Steer")}
-            </button>
+            <label className="relative flex items-center rounded-lg hover:bg-muted hover:text-foreground focus-within:text-foreground">
+              <select
+                className="field-sizing-content h-7 cursor-pointer appearance-none rounded-lg bg-transparent ps-2 pe-6 disabled:opacity-50"
+                aria-label={t("Message delivery")}
+                title={`${t("Steer")} (⌘Enter)`}
+                disabled={busy}
+                value={delivery}
+                onChange={(event) =>
+                  setDelivery(event.target.value === "steer" ? "steer" : "queue")
+                }
+              >
+                <option value="queue">{t("Queue")}</option>
+                <option value="steer">{t("Steer")}</option>
+              </select>
+              <ChevronDown aria-hidden className="pointer-events-none absolute end-1.5 size-3" />
+            </label>
           </div>
         )}
+        {agent}
       </div>
       {error}
       {stop.error}

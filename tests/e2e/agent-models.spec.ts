@@ -63,7 +63,7 @@ echo 'claude-opus-5-5-low Claude Opus 5.5 (Low)'
       .toHaveText(["Settings default", ...expected, "Custom"])
   }
   await choose("Claude Code", ["Default (recommended)", "Opus 5.6", "Haiku 5.5"])
-  await choose("Codex", ["gpt-6.3-astra", "gpt-6.2-sol"])
+  await choose("Codex", ["Astra 6.3", "Sol 6.2"])
   await expect.soft(dialog.getByTestId("start-custom-model")).toHaveValue("gpt-5.3-codex")
   await choose("Gemini", ["Gemini Neon (High)", "Orchestrator (Carbon)"])
 })

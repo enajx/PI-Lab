@@ -1,26 +1,11 @@
 /// <reference types="vite/client" />
 import { getAgent } from "@pi-lab/shared/agents/catalog"
 import { cn } from "@pi-lab/ui"
-import { Bot, CheckCircle2, CircleHelp } from "lucide-react"
-import claude from "../../../../../../../assets/icons/agents/claude.svg?url"
-import codex from "../../../../../../../assets/icons/agents/codex.svg?url"
-import gemini from "../../../../../../../assets/icons/agents/gemini.svg?url"
-import omp from "../../../../../../../assets/icons/agents/omp.svg?url"
-import opencode from "../../../../../../../assets/icons/agents/opencode.svg?url"
-import pi from "../../../../../../../assets/icons/agents/pi.svg?url"
+import { CheckCircle2, CircleHelp } from "lucide-react"
+import { AgentIcon, icons } from "../../../../../components/AgentIcon"
 import { useTranslate } from "../../../../../i18n/language"
 import { SetupActionDialog } from "../../../../../setup/SetupActionDialog"
 import type { AgentOption } from "./useCentralPanel"
-
-// Preset icons from Paradev (MIT, see assets/icons/agents/LICENSE).
-const icons = new Map([
-  ["codex", codex],
-  ["claude-code", claude],
-  ["gemini", gemini],
-  ["pi", pi],
-  ["omp", omp],
-  ["opencode", opencode],
-])
 
 /** Use the launcher's visual order only here. Keep additional agents after the built-ins. */
 export function AgentChoices({
@@ -44,7 +29,6 @@ export function AgentChoices({
       {Array.from(order, (id) => {
         const agent = byId.get(id)
         if (!agent) return null
-        const icon = icons.get(id)
         return (
           <label
             key={id}
@@ -66,18 +50,7 @@ export function AgentChoices({
               }}
               className="sr-only"
             />
-            {icon ? (
-              <img
-                src={icon}
-                alt=""
-                className={cn(
-                  "size-4 shrink-0",
-                  ["codex", "pi", "opencode"].includes(id) && "dark:invert",
-                )}
-              />
-            ) : (
-              <Bot aria-hidden className="size-4 shrink-0" />
-            )}
+            <AgentIcon id={id} />
             <span className="flex-1 truncate text-sm" title={agent.label}>
               {agent.label}
             </span>

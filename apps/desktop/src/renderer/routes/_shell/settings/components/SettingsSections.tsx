@@ -1066,7 +1066,7 @@ export function AgentsSection() {
       <ChatSettings />
       <SelectField
         testId="settings-default-agent"
-        label="Default terminal agent"
+        label="Default agent"
         description="Used when you open an agent in a project."
         value={defaultAgent}
         options={agents.map((agent) => ({ value: agent.id, label: agent.label }))}

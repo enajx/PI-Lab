@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useState } from "react"
 import { z } from "zod"
+import { modelLabel } from "../../shared/chatModels"
 import { useTranslate } from "../i18n/language"
 import { localServerOff } from "../machines/localServer"
 import { machineRuntime } from "../machines/machineRuntime"
@@ -47,6 +48,8 @@ type StartProps = {
   gitAvailable: boolean
   onStart: (place: BuildPlace, choice: LaunchChoice) => Promise<void>
   machineField?: ReactNode
+  preferChat?: boolean
+  onStarted?: (mode: LaunchChoice["sessionMode"]) => void
   onMachineChange?: (away: boolean) => void
   onModelChange?: (model: string | null) => void
   children: (start: () => void, disabled: boolean, remote?: boolean) => ReactNode
@@ -387,6 +390,7 @@ export function rememberedChoice(choice: Partial<LaunchChoice>): Partial<LaunchC
 /** Pick launch settings for one project. Only a successful start updates the defaults. */
 function PickerFields({
   terminalHandoff,
+  preferChat,
   machineField,
   target,
   projectId,
@@ -394,6 +398,7 @@ function PickerFields({
   autonomous,
   dialog,
   gitAvailable,
+  onStarted,
   onStart,
   onModelChange,
   children,
@@ -428,7 +433,7 @@ function PickerFields({
   const [selectedMode, selectMode] = useState<"terminal" | "chat" | null>(null)
   const canChoose = dialog && !terminalHandoff && !!data?.chatModes
   const sessionMode = canChoose
-    ? (selectedMode ?? (data.structuredModes ? "chat" : "terminal"))
+    ? (selectedMode ?? (preferChat || data.structuredModes ? "chat" : "terminal"))
     : undefined
   const structured =
     terminalHandoff || sessionMode === "terminal"
@@ -465,7 +470,10 @@ function PickerFields({
   const [changes, setDraft] = useState<Partial<LaunchChoice>>({})
   const [enterModelId, setEnterModelId] = useState(false)
   const draft = { ...savedDraft, ...changes }
-  const selectedModel = draft.model === undefined ? (data?.model ?? null) : draft.model
+  const selectedModel =
+    draft.model === undefined || (structured && changes.model === undefined && !draft.model)
+      ? (data?.model ?? (structured ? data?.suggestedChatModel : null) ?? null)
+      : draft.model
   const model = selectedModel ?? data?.model
   const modelPermission = data?.modelPermissions?.[model ?? ""]
   // Servers with configurable terminal arguments may report an explicit --yolo.
@@ -522,6 +530,7 @@ function PickerFields({
     const changed = changes.permissionMode !== undefined && !oldServer
     void onStart(workspace, changed ? { ...choice, rememberPermission: true } : choice).then(
       () => {
+        onStarted?.(choice.sessionMode)
         if (changed) void cache.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
         const { branch, model, effort } = choice
         // Keep pre-upgrade project choices local until the user changes them.
@@ -576,7 +585,7 @@ function PickerFields({
                   <option value="">{t("Settings default")}</option>
                   {models.map((id) => (
                     <option key={id} value={id}>
-                      {data?.modelLabels?.[id] ?? id}
+                      {modelLabel(data?.modelLabels?.[id] ?? id)}
                     </option>
                   ))}
                   <option value={customOption}>{t("Custom")}</option>

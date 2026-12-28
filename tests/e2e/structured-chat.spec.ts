@@ -23,13 +23,17 @@ const packagedBinary = process.env.PI_LAB_PACKAGED_BINARY
 const script = join(here, "fixtures", "structuredStandIn.cjs")
 
 /** Hidden Electron, the real server and chat database, and a local ACP stand-in over pipes. */
-for (const scenario of ["stream", "restart", "reactions"])
+for (const scenario of ["stream", "restart", "reactions", "steer", "models"])
   test(
-    scenario === "reactions"
-      ? "Chat sends emoji reactions immediately and displays the agent reaction"
-      : scenario === "restart"
-        ? "Structured chat recovers an unanswered request and queue after server crash"
-        : "Structured chat streams and queues through agy ACP without a PTY",
+    scenario === "models"
+      ? "Chat picks a recent model, remembers changes and opens the agent picker"
+      : scenario === "steer"
+        ? "Structured chat steers with Cmd+Enter or the delivery selector while keeping queued messages"
+        : scenario === "reactions"
+          ? "Chat sends emoji reactions immediately and displays the agent reaction"
+          : scenario === "restart"
+            ? "Structured chat recovers an unanswered request and queue after server crash"
+            : "Structured chat streams and queues through agy ACP without a PTY",
     async () => {
       const restart = scenario === "restart"
       test.skip(process.platform === "win32", "The stand-in uses a POSIX executable")
@@ -49,7 +53,7 @@ for (const scenario of ["stream", "restart", "reactions"])
         await writeFile(join(repo, "notes.md"), "# Notes\n")
         await writeFile(
           standIn,
-          `#!/bin/sh\nexec '${process.execPath}' '${script}' '${log}' '${gate}' "$@"\n`,
+          `#!/bin/sh\n${scenario === "models" ? 'if [ "$1" = models ]; then printf "gemini-4.1-pro\\ngemini-4.3-pro\\n"; exit 0; fi\n' : ""}exec '${process.execPath}' '${script}' '${log}' '${gate}' "$@"\n`,
           { mode: 0o755 },
         )
         app = await electron.launch({
@@ -73,28 +77,112 @@ for (const scenario of ["stream", "restart", "reactions"])
         const { client } = server
         await client.settings.updateAgents.mutate({ executableOverrides: { gemini: standIn } })
         await window.getByTestId("project-item").click()
+        if (scenario === "models") {
+          const [project] = await client.projects.list.query()
+          if (!project) throw new Error("Missing test project")
+          await window.evaluate(
+            (id) =>
+              localStorage.setItem(
+                `pi-lab.agentStart.local.${id}.gemini.structured`,
+                JSON.stringify({ model: null }),
+              ),
+            project.id,
+          )
+        }
         await window.getByTestId("central-add-menu").click()
         await window.getByTestId("central-add-agent").click()
         const chooser = window.getByTestId("new-agent-dialog")
         await chooser.getByLabel("Gemini").locator("..").click()
         await expect(chooser.getByTestId("start-terminal")).toBeChecked()
         await chooser.getByTestId("start-chat").check()
+        if (scenario === "models") {
+          await expect(chooser.getByTestId("start-model")).toHaveValue("gemini-4.3-pro")
+        }
         await chooser.getByRole("button", { name: "Start agent" }).click()
         const chat = window.getByTestId("chat-view")
         await expect(chat).toBeVisible({ timeout: 20000 })
         await expect(window.getByTestId("terminal")).toHaveCount(0)
         expect(await client.terminal.list.query()).toHaveLength(0)
+        if (scenario === "models") {
+          const model = chat.getByRole("combobox", { name: "Model", exact: true })
+          await expect(model).toHaveValue("gemini-4.3-pro")
+          await expect(model.locator("option:checked")).toHaveText("Gemini 4.3 Pro")
+          await model.selectOption("gemini-4.1-pro")
+          await expect(model).toHaveValue("gemini-4.1-pro")
+          await chat.getByTestId("chat-input").fill("Unsent draft")
+          await chat.getByTestId("chat-agent").click()
+          await expect(chooser).toBeVisible()
+          await chooser.getByLabel("Gemini").locator("..").click()
+          await expect(chooser.getByTestId("start-chat")).toBeChecked()
+          await expect(chooser.getByTestId("start-model")).toHaveValue("gemini-4.1-pro")
+          await chooser.getByRole("button", { name: "Cancel" }).click()
+          await expect(chat.getByTestId("chat-input")).toHaveValue("Unsent draft")
+          return
+        }
         const selector = chat.getByRole("combobox", { name: "Mode", exact: true })
         await selector.selectOption("plan")
         await expect(selector).toHaveValue("plan")
         const input = chat.getByTestId("chat-input")
+        if (scenario === "stream") {
+          await expect(chat.getByRole("combobox", { name: "Model", exact: true })).toHaveValue(
+            "gemini-4.3-pro",
+          )
+          await expect(chat.getByText("No messages yet.")).toHaveCount(0)
+          await expect(chat.getByRole("button", { name: "Start dictation" })).toBeVisible()
+          const pane = await chat.boundingBox()
+          const box = await input.boundingBox()
+          if (!pane || !box) throw new Error("Missing chat layout")
+          const center = (box.y + box.height / 2 - pane.y) / pane.height
+          expect(center).toBeGreaterThan(0.45)
+          expect(center).toBeLessThan(0.65)
+          await expect(chat.getByTestId("chat-state")).toHaveAccessibleName("Ready")
+          const { engine } = await client.dictation.status.query()
+          await chat.getByRole("button", { name: "Start dictation" }).click()
+          if (engine.bundled) {
+            await expect(window.getByTestId("dictation-pill")).toHaveAttribute(
+              "data-phase",
+              "prompt",
+            )
+          } else {
+            await expect(window.getByTestId("dictation-error")).toBeVisible()
+          }
+          await window.keyboard.press("Escape")
+          await expect(input).toBeFocused()
+        }
+        if (scenario === "steer") {
+          await input.fill("First")
+          await input.press("Enter")
+          await expect(chat.getByTestId("chat-assistant")).toHaveText("Reading")
+          await input.fill("Second")
+          await input.press("Enter")
+          const queued = chat.getByRole("list", { name: "Queued messages" })
+          await expect(queued).toHaveText("Second")
+          await input.fill("Steer now")
+          await input.press("Meta+Enter")
+          await expect.poll(() => readFile(log, "utf8")).toBe("First\nSteer now\n")
+          const delivery = chat.getByRole("combobox", { name: "Message delivery" })
+          await expect(delivery).toHaveValue("queue")
+          await delivery.selectOption("steer")
+          await input.fill("Steer again")
+          await chat.getByRole("button", { name: "Steer", exact: true }).click()
+          await expect.poll(() => readFile(log, "utf8")).toBe("First\nSteer now\nSteer again\n")
+          await expect(queued).toHaveText("Second")
+          return
+        }
         if (scenario === "reactions") {
           await input.fill("React")
           await input.press("Enter")
           const question = chat.getByTestId("chat-assistant").first()
           await expect(question).toHaveText("Is the plot ready?")
+          const shortcut = chat.getByRole("button", { name: "React with 👀" })
+          await chat.getByTestId("chat-user").hover()
+          await expect(shortcut).toHaveCSS("pointer-events", "none")
           await question.hover()
-          await chat.getByRole("button", { name: "React with 👀" }).click({ timeout: 5000 })
+          await expect(shortcut).toHaveCSS("pointer-events", "auto")
+          const replyBottom = await question.evaluate((node) => node.getBoundingClientRect().bottom)
+          const shortcutTop = await shortcut.evaluate((node) => node.getBoundingClientRect().top)
+          expect(shortcutTop).toBeGreaterThanOrEqual(replyBottom)
+          await shortcut.click({ timeout: 5000 })
           await expect.poll(() => readFile(log, "utf8")).toBe("React\n👀\n")
           await expect(chat.getByTestId("chat-user")).toHaveText(["React"])
           await expect(chat.getByTestId("chat-assistant").last()).toHaveText("Received")
@@ -136,6 +224,18 @@ for (const scenario of ["stream", "restart", "reactions"])
         await input.press("Enter")
         const replies = chat.getByTestId("chat-assistant")
         await expect(replies).toHaveText(["Reading"])
+        if (scenario === "stream") {
+          await expect(chat.getByTestId("chat-state")).toHaveAccessibleName("Working")
+          const transcript = await replies.evaluate((reply) => {
+            const { width, x } = reply.getBoundingClientRect()
+            const pane = reply.closest('[data-testid="chat-view"]')?.getBoundingClientRect()
+            if (!pane) throw new Error("Missing chat layout")
+            const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+            return { width: width / rem, offset: x + width / 2 - (pane.x + pane.width / 2) }
+          })
+          expect(transcript.width).toBeLessThanOrEqual(36)
+          expect(Math.abs(transcript.offset)).toBeLessThan(10)
+        }
         await writeFile(gate, "resume")
         await expect(replies).toHaveText(["Reading notes"])
         const card = chat.getByTestId("chat-prompt-card")
@@ -210,6 +310,15 @@ for (const scenario of ["stream", "restart", "reactions"])
         await expect(chat).not.toContainText("30540")
         await expect(footer).not.toContainText("weekly")
         if (process.platform === "darwin") {
+          const muted = await window
+            .getByTestId("footer-dictation")
+            .evaluate((button) => getComputedStyle(button).color)
+          const agentColor = await footer
+            .getByTestId("editor-status-label")
+            .evaluate((label) => getComputedStyle(label).color)
+          expect(agentColor).not.toBe(muted)
+          await expect(footer.getByTestId("chat-usage")).toHaveCSS("color", agentColor)
+          await expect(footer.getByTestId("agent-session-dictation")).toHaveCSS("color", agentColor)
           await footer.getByTestId("agent-session-dictation").click()
           await expect(footer.getByRole("dialog", { name: "Dictation" })).toBeVisible()
           await window.keyboard.press("Escape")

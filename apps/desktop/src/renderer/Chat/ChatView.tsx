@@ -9,6 +9,8 @@ import { Markdown } from "../routes/_shell/projects/components/RightSidebar/comp
 import type { PiLabTrpcClient } from "../trpc/client"
 import { startOnce } from "../trpc/launch"
 import { useTRPC } from "../trpc/react"
+import { ChatActivity } from "./ChatActivity"
+import { ChatAgent } from "./ChatAgent"
 import { ChatDraft } from "./ChatDraft"
 import type { ChatMatch } from "./ChatSearch"
 import { buttonAction, type PromptButton, promptButtons, workDuration } from "./promptButtons"
@@ -17,6 +19,8 @@ import { buttonAction, type PromptButton, promptButtons, workDuration } from "./
 const CLIENT_ID = crypto.randomUUID()
 
 interface ChatViewProps {
+  onChooseAgent?: () => void
+  onContinue?: () => void
   projectId?: string
   client: PiLabTrpcClient
   sessionId: string
@@ -32,7 +36,14 @@ interface ChatViewProps {
  * Settings > Terminal), and sends what the user types, and the answers, into
  * the same terminal.
  */
-export function ChatView({ client, sessionId, visible, projectId }: ChatViewProps) {
+export function ChatView({
+  client,
+  sessionId,
+  visible,
+  projectId,
+  onChooseAgent,
+  onContinue,
+}: ChatViewProps) {
   const t = useTranslate()
   const [view, setView] = useState<ChatViewModel | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -117,6 +128,7 @@ export function ChatView({ client, sessionId, visible, projectId }: ChatViewProp
     )
   }
   const prompt = view?.prompt ?? null
+  const empty = view?.items.length === 0 && !prompt
   return (
     <div data-testid="chat-view" className="flex min-h-0 flex-1 flex-col bg-background">
       <div
@@ -126,9 +138,9 @@ export function ChatView({ client, sessionId, visible, projectId }: ChatViewProp
           pinnedToBottom.current =
             element.scrollHeight - element.scrollTop - element.clientHeight < 40
         }}
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-3"
+        className={empty ? "min-h-0 flex-[3]" : "min-h-0 flex-1 overflow-y-auto px-4 py-3"}
       >
-        <div className="mx-auto flex max-w-3xl flex-col gap-3">
+        <div className="mx-auto flex max-w-xl flex-col gap-3">
           <ChatMessages items={view?.items} working={view?.state === "working"} />
           {prompt && promptStyle === "cards" ? (
             <PromptPanel
@@ -149,12 +161,16 @@ export function ChatView({ client, sessionId, visible, projectId }: ChatViewProp
         />
       ) : null}
       <ChatInput
+        agent={
+          view && <ChatAgent agentId={view.agentId} onChoose={empty ? onChooseAgent : onContinue} />
+        }
         projectId={projectId}
         state={view?.state ?? null}
         error={error}
         send={send}
         disabled={view?.state === "exited"}
       />
+      {empty && <div aria-hidden className="flex-[2]" />}
     </div>
   )
 }
@@ -172,7 +188,6 @@ export function ChatMessages({
   const t = useTranslate()
   if (!items)
     return <p className="text-muted-foreground text-sm">{t("Loading the conversation…")}</p>
-  if (!items.length) return <p className="text-muted-foreground text-sm">{t("No messages yet.")}</p>
   return items.map((item) => {
     const selected =
       match &&
@@ -408,6 +423,7 @@ const STATE_LABELS: Record<ChatViewModel["state"], string> = {
 }
 
 function ChatInput({
+  agent,
   projectId,
   state,
   error,
@@ -415,6 +431,7 @@ function ChatInput({
   disabled,
 }: {
   projectId?: string
+  agent: ReactNode
   state: ChatViewModel["state"] | null
   error: string | null
   send: (text: string) => Promise<boolean>
@@ -432,19 +449,23 @@ function ChatInput({
     if (sent) setText("")
   }
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-1 px-4 py-2">
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-1 px-4 py-2">
       <ChatDraft
         projectId={projectId}
         text={text}
         setText={setText}
         disabled={disabled}
         busy={sending}
-        queue={false}
         onSubmit={submit}
       />
       <div className="flex items-center justify-between gap-2 text-muted-foreground text-xs">
-        <span data-testid="chat-state">{state ? t(STATE_LABELS[state]) : ""}</span>
+        {state === "ready" || state === "working" ? (
+          <ChatActivity working={state === "working"} />
+        ) : (
+          <span data-testid="chat-state">{state ? t(STATE_LABELS[state]) : ""}</span>
+        )}
         {sending ? <span>{t("Sending…")}</span> : null}
+        {agent}
       </div>
       {error ? <WindowNotice role="alert" testId="chat-error" message={error} /> : null}
     </div>

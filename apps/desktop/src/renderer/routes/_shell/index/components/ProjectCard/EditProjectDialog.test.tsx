@@ -310,10 +310,10 @@ test("Edit loads the saved agent choice and can reset it to Settings default", a
     "codex",
   )
   await waitFor(() =>
-    expect((screen.getByLabelText("Agent") as HTMLSelectElement).value).toBe("codex"),
+    expect((screen.getByLabelText("Default agent") as HTMLSelectElement).value).toBe("codex"),
   )
   expect(screen.queryByRole("option", { name: "Missing" })).toBeNull()
-  fireEvent.change(screen.getByLabelText("Agent"), { target: { value: "" } })
+  fireEvent.change(screen.getByLabelText("Default agent"), { target: { value: "" } })
   fireEvent.change(screen.getByLabelText("Project type"), { target: { value: "" } })
   fireEvent.click(screen.getByTestId("edit-project-save"))
   expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ agentId: null, typeId: "general" }))
