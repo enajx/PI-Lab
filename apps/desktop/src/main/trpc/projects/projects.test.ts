@@ -651,8 +651,6 @@ describe("projects.list / get / touch / remove", () => {
     })
     const launch = withAgentLaunchGuard({
       projectId: project.id,
-      gitAvailable: true,
-      liveAgentCount: () => 0,
       launch: () => gate,
     })
     try {

@@ -245,7 +245,7 @@ describe("Project header", () => {
 
     const notice = await screen.findByTestId("non-git-project-notice")
     expect(notice.textContent).toContain("This project is not git tracked")
-    expect(notice.textContent).toContain("Initialize Git for worktrees and concurrent agents")
+    expect(notice.textContent).toContain("Initialize Git for worktrees.")
     expect(screen.getByTestId("project-view-plan-research").hasAttribute("disabled")).toBe(false)
     expect(screen.getByTestId("project-view-auto-research").hasAttribute("disabled")).toBe(true)
 

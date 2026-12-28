@@ -15,7 +15,6 @@ import { isStructuredSession } from "../../activity/monitor"
 import { recordLaunch } from "../../agents/conversations"
 import { isStructuredAgent } from "../../chat/structured/open"
 import type { Controls } from "../../chat/structured/protocol"
-import { isGitRepo } from "../../git"
 import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
@@ -145,9 +144,6 @@ export async function switchChatMode(
   if (!project) throw Error("Project no longer exists")
   return withAgentLaunchGuard({
     projectId: project.id,
-    gitAvailable: await isGitRepo(project.repoPath),
-    liveAgentCount: () =>
-      ctx.activityMonitor.liveAgents(project.id).filter((s) => s.sessionId !== sessionId).length,
     launch: async () => {
       const source = lookup(ctx, sessionId)
       const { agentId, conversationId, workspaceId, origin, workflowRunId } = source

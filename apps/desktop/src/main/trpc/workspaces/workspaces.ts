@@ -370,19 +370,6 @@ export const workspacesRouter = router({
       }
 
       const dir = workspaceWorkingDir(ctx.db, workspace)
-      const project = ctx.db
-        .select()
-        .from(projects)
-        .where(eq(projects.id, workspace.projectId))
-        .get()
-      const gitAvailable = project ? await isGitRepo(project.repoPath) : true
-      if (project && !gitAvailable && ctx.activityMonitor.liveAgentCount(project.id) > 0) {
-        throw new TRPCError({
-          code: "PRECONDITION_FAILED",
-          message:
-            "A non-Git project can run only one agent at a time. Close the live agent or Initialize Git.",
-        })
-      }
       const [catalogCommand, ...args] = buildLaunchArgv(agent, {
         ...getAgentSettingsOrDefaults(ctx.db).launchDefaults[agent.id],
         workingDir: dir,
@@ -408,8 +395,6 @@ export const workspacesRouter = router({
 
       const session = await withAgentLaunchGuard({
         projectId: workspace.projectId,
-        gitAvailable,
-        liveAgentCount: () => ctx.activityMonitor.liveAgentCount(workspace.projectId),
         launch: async () => {
           if (
             !ctx.db

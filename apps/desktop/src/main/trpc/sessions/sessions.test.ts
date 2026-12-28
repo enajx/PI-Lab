@@ -464,7 +464,7 @@ describe("sessions.start — default policy (worktreePerAgent OFF)", () => {
     await h.caller.terminal.kill({ sessionId: first.sessionId })
   })
 
-  test("a non-Git project permits one main agent but rejects worktrees and a concurrent agent", async () => {
+  test("a non-Git project permits several agents in its main workspace but rejects worktrees", async () => {
     const plain = await mkdtemp(join(tmpdir(), "pi-lab-plain-agent-"))
     const plainProject = await h.caller.projects.open({ path: plain })
 
@@ -488,25 +488,23 @@ describe("sessions.start — default policy (worktreePerAgent OFF)", () => {
     expect(first.kind).toBe("branch")
     await waitFor(() => h.activityMonitor.liveAgentCount(plainProject.id) === 1)
 
-    await expect(
-      h.caller.sessions.start({
-        origin: "project",
-        projectId: plainProject.id,
-        agentId: "fake-agent",
-      }),
-    ).rejects.toMatchObject({
-      code: "PRECONDITION_FAILED",
-      message: expect.stringContaining("one agent"),
+    const second = await h.caller.sessions.start({
+      origin: "project",
+      projectId: plainProject.id,
+      agentId: "long-fake-agent",
     })
-
+    expect(second.workspaceId).toBe(first.workspaceId)
+    expect(second.kind).toBe("branch")
+    await waitFor(() => h.activityMonitor.liveAgentCount(plainProject.id) === 2)
+    await h.caller.terminal.kill({ sessionId: second.sessionId })
     await h.caller.terminal.kill({ sessionId: first.sessionId })
   })
 
-  test("simultaneous non-Git starts cannot race into two live agents", async () => {
+  test("simultaneous non-Git starts create two live agents in the same workspace", async () => {
     const plain = await mkdtemp(join(tmpdir(), "pi-lab-plain-agent-race-"))
     const plainProject = await h.caller.projects.open({ path: plain })
 
-    const results = await Promise.allSettled([
+    const results = await Promise.all([
       h.caller.sessions.start({
         origin: "project",
         projectId: plainProject.id,
@@ -519,19 +517,11 @@ describe("sessions.start — default policy (worktreePerAgent OFF)", () => {
       }),
     ])
 
-    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1)
-    const rejected = results.find((result) => result.status === "rejected")
-    expect(rejected).toMatchObject({
-      status: "rejected",
-      reason: {
-        code: "PRECONDITION_FAILED",
-        message: expect.stringContaining("one agent"),
-      },
-    })
-
-    const started = results.find((result) => result.status === "fulfilled")
-    if (started?.status === "fulfilled") {
-      await h.caller.terminal.kill({ sessionId: started.value.sessionId })
+    expect(results[0].sessionId).not.toBe(results[1].sessionId)
+    expect(results[0].workspaceId).toBe(results[1].workspaceId)
+    await waitFor(() => h.activityMonitor.liveAgentCount(plainProject.id) === 2)
+    for (const result of results) {
+      await h.caller.terminal.kill({ sessionId: result.sessionId })
     }
   })
 

@@ -27,7 +27,6 @@ import {
   withConversation,
 } from "../../agents/conversations"
 import { opencodeDatabasePath, opencodeSessionExists } from "../../chat/opencodeTranscript"
-import { isGitRepo } from "../../git"
 import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
@@ -229,8 +228,6 @@ async function restartAgent(ctx: AppContext, row: AgentSession): Promise<void> {
   // spawn; the wait for an early stop runs outside it, side by side.
   const spawned = await withAgentLaunchGuard({
     projectId: project.id,
-    gitAvailable: await isGitRepo(project.repoPath),
-    liveAgentCount: () => ctx.activityMonitor.liveAgentCount(project.id),
     launch: async (): Promise<{ client: DaemonApi; sessionId: string }> => {
       const dir = workspaceWorkingDir(ctx.db, workspace)
       const extraDirs = await paperExtraDirs(project, row.origin, dir)

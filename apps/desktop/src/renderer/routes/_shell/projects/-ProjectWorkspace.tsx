@@ -584,7 +584,7 @@ export function ProjectWorkspace({
           key={projectId}
           role="status"
           testId="non-git-project-notice"
-          message={`${t("This project is not git tracked.")} ${t("Initialize Git for worktrees and concurrent agents.")}`}
+          message={`${t("This project is not git tracked.")} ${t("Initialize Git for worktrees.")}`}
           dismissLabel={t("Dismiss Git notice")}
           onDismiss={(reason) => {
             if (reason === "manual") setNonGitNoticeDismissed(true)

@@ -194,7 +194,9 @@ test("permissions stay per model across starts and failed launches cannot change
   } as const
   const { sessions, settings } = harness.caller
   await sessions.start(start)
-  await expect(sessions.start({ ...start, permissionMode: "full" })).rejects.toThrow(/one agent/)
+  await expect(
+    sessions.start({ ...start, permissionMode: "full", workspaceMode: "worktree" }),
+  ).rejects.toThrow(/Initialize Git/)
   await settings.updateAgents({
     launchDefaults: { codex: { modelPermissions: { beta: "workspace-write" } } },
   })

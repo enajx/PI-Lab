@@ -11,7 +11,6 @@ import { z } from "zod"
 import { isGitRepo } from "../git"
 import { nativeText } from "../i18n/nativeLanguage"
 import { apiKeyLaunchEnvironment, applyAuthEnvironment } from "../setup/apiKeyEnvironment"
-import { acquireAgentLaunchSlot } from "../trpc/agentLaunchGuard"
 import type { AppContext } from "../trpc/context"
 import { startAgentSession } from "../trpc/sessions/sessions"
 import type {
@@ -182,41 +181,28 @@ async function dispatchNonInteractiveAutomation(
     )
 
     const gitAvailable = await isGitRepo(project.repoPath)
-    const releaseAgentSlot = acquireAgentLaunchSlot({
-      projectId: project.id,
-      gitAvailable,
-      liveAgentCount: () => ctx.activityMonitor.liveAgentCount(project.id),
+    const launchEnvironment = await ctx.getAgentLaunchEnvironment()
+    const started = await ctx.runNonInteractiveProcess({
+      metadata: {
+        kind: "automation",
+        runId: run.id,
+        workflowId: automation.id,
+        workflowName: automation.name,
+        agentLabel: agent.label,
+        projectId: project.id,
+        gitAvailable: String(gitAvailable),
+      },
+      command,
+      args: [...(auth.args ?? []), ...args],
+      cwd: project.repoPath,
+      env: applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),
     })
-    let started: StartedNonInteractiveProcess
-    let endActivity: () => void
-    try {
-      const launchEnvironment = await ctx.getAgentLaunchEnvironment()
-      started = await ctx.runNonInteractiveProcess({
-        metadata: {
-          kind: "automation",
-          runId: run.id,
-          workflowId: automation.id,
-          workflowName: automation.name,
-          agentLabel: agent.label,
-          projectId: project.id,
-          gitAvailable: String(gitAvailable),
-        },
-        command,
-        args: [...(auth.args ?? []), ...args],
-        cwd: project.repoPath,
-        env: applyAuthEnvironment({ ...launchEnvironment, ...agent.env }, auth),
-      })
-      lifecycle.started()
-      endActivity = ctx.caffeine.beginMeaningfulActivity(`workflow:${run.id}`)
-    } catch (error) {
-      releaseAgentSlot()
-      throw error
-    }
+    lifecycle.started()
+    const endActivity = ctx.caffeine.beginMeaningfulActivity(`workflow:${run.id}`)
     runningProjects.set(run.id, project.id)
     void started.completion
       .then(
         async (result) => {
-          releaseAgentSlot()
           endActivity()
           if (result.code === 0 && result.signal === null && result.error === null) {
             lifecycle.completed()
@@ -227,7 +213,6 @@ async function dispatchNonInteractiveAutomation(
           await started.acknowledge?.()
         },
         (error) => {
-          releaseAgentSlot()
           endActivity()
           lifecycle.failed(
             error instanceof Error
@@ -275,16 +260,10 @@ export function restoreAutomationProcess(
     },
   )
   lifecycle.started()
-  const release = acquireAgentLaunchSlot({
-    projectId: metadata.projectId,
-    gitAvailable: metadata.gitAvailable === "true",
-    liveAgentCount: () => ctx.activityMonitor.liveAgentCount(metadata.projectId),
-  })
   const endActivity = ctx.caffeine.beginMeaningfulActivity(`workflow:${metadata.runId}`)
   runningProjects.set(metadata.runId, metadata.projectId)
   return started.completion
     .then(async (result) => {
-      release()
       endActivity()
       if (result.code === 0 && result.signal === null && result.error === null)
         lifecycle.completed()

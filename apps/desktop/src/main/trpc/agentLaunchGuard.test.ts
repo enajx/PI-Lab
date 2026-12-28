@@ -8,7 +8,7 @@ test("only overlapping same-project setup waits, and failure releases the next l
   })
   const events: string[] = []
   const start = (projectId: string, launch: () => Promise<void>) =>
-    withAgentLaunchGuard({ projectId, gitAvailable: true, liveAgentCount: () => 0, launch })
+    withAgentLaunchGuard({ projectId, launch })
   const first = start("project-a", async () => {
     events.push("first")
     await gate

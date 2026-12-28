@@ -260,21 +260,12 @@ export async function startAgentSession(
     throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.projectId}` })
   }
   const gitAvailable = await isGitRepo(project.repoPath)
-  const liveCount = ctx.activityMonitor.liveAgentCount(project.id)
   if (!gitAvailable && input.workspaceMode === "worktree") {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
       message: "Worktree agents require Git. Initialize Git for this project first.",
     })
   }
-  if (!gitAvailable && liveCount > 0) {
-    throw new TRPCError({
-      code: "PRECONDITION_FAILED",
-      message:
-        "A non-Git project can run only one agent at a time. Close the live agent or Initialize Git.",
-    })
-  }
-
   const agent = getAgent(input.agentId, ctx.agentCatalog)
   if (!agent) {
     throw new TRPCError({ code: "NOT_FOUND", message: `No agent ${input.agentId}` })
@@ -306,8 +297,6 @@ export async function startAgentSession(
 
   return withAgentLaunchGuard({
     projectId: project.id,
-    gitAvailable,
-    liveAgentCount: () => ctx.activityMonitor.liveAgentCount(project.id),
     launch: async () => {
       const appSettings = getSettingsOrDefaults(ctx.db)
       const { worktreePerAgent } = appSettings
