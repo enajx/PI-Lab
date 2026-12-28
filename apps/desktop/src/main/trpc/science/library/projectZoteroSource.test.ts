@@ -1,4 +1,4 @@
-import { mkdir, readFile, readlink, symlink, writeFile } from "node:fs/promises"
+import { mkdir, readFile, readlink, rename, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
@@ -211,4 +211,31 @@ test("project Zotero stops when the API repeats a page of collection items", asy
   routes.set("/collections/ROOT/items?limit=100&start=100", page)
   await expect(loadProjectZotero(h.context, ["ROOT"])).rejects.toThrow(/repeated/i)
   expect(requests.some((url) => url.includes("start=200"))).toBe(false)
+})
+
+test("a project viewer rechecks a web attachment if its storage file becomes a symlink", async () => {
+  const api = h.caller.science.library
+  await api.connect({
+    kind: "zotero",
+    mode: "web",
+    apiKey: "fixture",
+    libraryType: "group",
+    libraryId: "42",
+  })
+  const projectId = (await h.caller.projects.open({ path: h.repoDir })).id
+  const folder = join(h.dataDir, "Zotero", "storage", "NOTE")
+  const original = join(folder, "note.md")
+  const outside = join(h.repoDir, "elsewhere.md")
+  await mkdir(folder, { recursive: true })
+  await writeFile(original, "note")
+  await writeFile(outside, "outside")
+  routes.set(
+    "/collections/ROOT/items?limit=100&start=0",
+    Response.json([attachment("NOTE", "imported_file", { filename: "note.md" })]),
+  )
+  await api.saveProjectZotero({ projectId, keys: ["ROOT"] })
+  await rename(original, join(folder, "old.md"))
+  await symlink(outside, original)
+  const itemId = `project:${projectId}:ROOT:NOTE`
+  await expect(api.resolveFile({ itemId })).resolves.toMatchObject({ ok: false })
 })

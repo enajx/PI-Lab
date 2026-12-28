@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { afterEach, describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 import { setInterfaceLanguage } from "../../../../../i18n/language"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fakeTrpcClient"
@@ -12,12 +12,12 @@ import { ScienceLibrary } from "./ScienceLibrary"
  * only — the source chooser (disconnected) vs. the collections browser (connected).
  * Item/navigation detail lives in the LibraryBrowser test.
  */
-function renderLibrary(handlers: FakeHandlers) {
+function renderLibrary(handlers: FakeHandlers, initialFile?: { itemId: string; title: string }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const client = createFakeTrpcClient(handlers)
   return render(
     <AppProviders client={client} queryClient={queryClient}>
-      <ScienceLibrary />
+      <ScienceLibrary initialFile={initialFile} />
     </AppProviders>,
   )
 }
@@ -272,6 +272,40 @@ describe("ScienceLibrary", () => {
     fireEvent.keyDown(window, { key: "Enter" })
     expect(await screen.findByTestId("library-viewer-url")).toBeTruthy()
     expect(second?.getAttribute("data-selected")).toBe("true")
+  })
+
+  test("an older server never receives a saved project attachment ID", async () => {
+    const resolve = vi.fn(viewerHandlers["science.library.resolveFile"])
+    renderLibrary(
+      {
+        ...viewerHandlers,
+        "server.hello": () => ({ capabilities: ["project-zotero"] }),
+        "science.library.getStatus": () => ({ connected: true, kind: "zotero", mode: "local" }),
+        "science.library.resolveFile": resolve,
+      },
+      { itemId: "project:p:C100:SECOND", title: "Field notes" },
+    )
+    expect(
+      await screen.findByText("Update the PI Lab server to open project attachments."),
+    ).toBeTruthy()
+    expect(resolve).not.toHaveBeenCalled()
+  })
+
+  test("opening a project attachment activates the exact viewer tab without duplicating it", async () => {
+    const handlers = {
+      ...viewerHandlers,
+      "server.hello": () => ({ capabilities: ["project-zotero-viewer"] }),
+      "science.library.getStatus": () => ({ connected: true, kind: "zotero", mode: "local" }),
+    }
+    const item = { itemId: "project:p:C100:SECOND", title: "Field notes" }
+    const first = renderLibrary(handlers, item)
+    expect(await screen.findByText("Heading of /papers/neuro/project:p:C100:SECOND")).toBeTruthy()
+    first.unmount()
+    renderLibrary(handlers, item)
+    expect(await screen.findByRole("tab", { name: "Field notes", selected: true })).toBeTruthy()
+    expect(screen.getAllByTestId("library-viewer-tab")).toHaveLength(1)
+    fireEvent.click(screen.getByTestId("library-viewer-tab-close"))
+    expect(screen.queryByTestId("library-viewer")).toBeNull()
   })
 
   test("open tabs come back after the Library is opened again", async () => {

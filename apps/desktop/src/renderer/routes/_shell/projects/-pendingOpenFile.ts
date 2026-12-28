@@ -1,11 +1,10 @@
 import { useCallback, useSyncExternalStore } from "react"
+import type { ProjectZoteroFile } from "../../../../shared/projectZotero"
 
-export interface PendingOpenFile {
-  token: number
-  kind: "file" | "new"
-  relPath?: string
-  target?: "centre"
-}
+export type PendingOpenFile =
+  | { token: number; kind: "file"; relPath: string; target?: "centre" }
+  | { token: number; kind: "new" }
+  | { token: number; kind: "zotero"; file: ProjectZoteroFile }
 
 const pendingByProject = new Map<string, PendingOpenFile>()
 const listenersByProject = new Map<string, Set<() => void>>()
@@ -36,6 +35,13 @@ function subscribe(projectId: string, listener: () => void): () => void {
 export function setPendingOpenFile(projectId: string, relPath: string, target?: "centre"): void {
   nextToken += 1
   pendingByProject.set(projectId, { token: nextToken, kind: "file", relPath, target })
+  emit(projectId)
+}
+
+/** Show the Library preview in the project's central dock without editing its symlink. */
+export function openProjectZoteroFile(projectId: string, file: ProjectZoteroFile): void {
+  nextToken += 1
+  pendingByProject.set(projectId, { token: nextToken, kind: "zotero", file })
   emit(projectId)
 }
 

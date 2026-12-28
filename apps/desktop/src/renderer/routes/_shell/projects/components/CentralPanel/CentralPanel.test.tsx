@@ -344,6 +344,19 @@ function Harness({
   const [filesPanelOpen, setFilesPanelOpen] = useState(false)
   return (
     <div>
+      <button
+        type="button"
+        data-testid="open-project-reference"
+        onClick={() =>
+          controller.openZotero({
+            title: "Field survey",
+            collection: "Papers",
+            authors: [],
+            filename: "notes.md",
+            path: "/sample/zotero/Papers--Z-SURVEY01/notes--FIELD001.md",
+          })
+        }
+      />
       <FilesPanel
         workspaceId="ws-1"
         onOpenFile={controller.openFile}
@@ -1267,6 +1280,39 @@ describe("CentralPanel — panel", () => {
     await openFile()
     fireEvent.click(screen.getByTestId("central-tab-close"))
     await waitFor(() => expect(screen.getByTestId("central-launcher")).toBeTruthy())
+  })
+
+  test("opens a project Zotero attachment once in a read-only tab and closes it with Ctrl+W", async () => {
+    renderPanel(
+      baseHandlers("main.py", {
+        "server.hello": () => ({ capabilities: ["project-zotero-viewer"] }),
+        "science.library.resolveFile": () => ({
+          ok: true,
+          kind: "markdown",
+          path: "/library/notes.md",
+          size: 14,
+          limitBytes: null,
+        }),
+        "science.library.readText": () => "# Survey sites",
+      }),
+    )
+    const reference = screen.getByTestId("open-project-reference")
+    fireEvent.click(reference)
+    expect((await screen.findByTestId("library-viewer-markdown")).textContent).toContain(
+      "Survey sites",
+    )
+    expect(screen.queryByTestId("editor-buffer")).toBeNull()
+    await openFile()
+    fireEvent.click(reference)
+    await waitFor(() =>
+      expect(
+        screen.getByText("notes.md").closest("[data-active]")?.getAttribute("data-active"),
+      ).toBe("true"),
+    )
+    expect(screen.getAllByTestId("central-tab")).toHaveLength(2)
+    fireEvent.keyDown(window, { key: "w", ctrlKey: true })
+    await waitFor(() => expect(screen.queryByTestId("library-viewer-markdown")).toBeNull())
+    expect(screen.getByTestId("central-tab").textContent).toContain("main.py")
   })
 
   test("Ctrl+W closes the active tab and stays in the project (returns to the launcher)", async () => {

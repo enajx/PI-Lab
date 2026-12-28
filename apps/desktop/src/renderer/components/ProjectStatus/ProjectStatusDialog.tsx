@@ -317,7 +317,7 @@ export function ProjectStatusContent({
           <>
             <ProjectEnvironmentSummary workspaceId={workspaceId} />
             <div className="border-border border-t pt-3 empty:hidden">
-              <ProjectZoteroRow projectId={projectId} />
+              <ProjectZoteroRow projectId={projectId} showFiles />
             </div>
           </>
         )}

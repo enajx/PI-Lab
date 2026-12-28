@@ -412,6 +412,7 @@ export const SERVER_CAPABILITIES = [
   "chat-import",
   "chat-import-agent",
   "project-zotero",
+  "project-zotero-viewer",
   "structured-chat",
   "thread-connections",
 ] as const

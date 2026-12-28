@@ -26,7 +26,8 @@ import {
   parseZoteroCollections,
   parseZoteroItems,
 } from "./parse"
-import { projectZotero, updateProjectZotero } from "./projectZoteroLinks"
+import { projectZotero, projectZoteroTarget, updateProjectZotero } from "./projectZoteroLinks"
+import { existingZoteroFile } from "./projectZoteroSource"
 import {
   grantViewerPath,
   MAX_TEXT_BYTES,
@@ -293,10 +294,15 @@ export function zoteroReadTarget(source: ZoteroSource): {
  * `imported_file`/`imported_url` → `{zoteroDataDir}/storage/{key}/{filename}`.
  */
 async function resolveZoteroLocalFile(
-  httpFetch: HttpFetch,
+  ctx: AppContext,
   source: ZoteroSource,
   itemKey: string,
 ): Promise<{ ok: true; path: string | null } | { ok: false; message: string }> {
+  if (itemKey.startsWith("project:")) {
+    const path = await projectZoteroTarget(ctx, itemKey)
+    return { ok: true, path: path && (await existingZoteroFile(path, source)) ? path : null }
+  }
+  const { httpFetch } = ctx
   const dataDir = defaultZoteroDataDir()
   const resolveExisting = async (atts: ZoteroAttachment[]): Promise<string | null> => {
     const attachment = pickBestAttachment(atts)
@@ -643,7 +649,7 @@ export const libraryRouter = router({
           return { ok: false, reason: "error", message: "Path is outside the folder." }
         if (!(await isFile(path))) return { ok: false, reason: "error", message: "File not found." }
       } else {
-        const found = await resolveZoteroLocalFile(ctx.httpFetch, source, input.itemId)
+        const found = await resolveZoteroLocalFile(ctx, source, input.itemId)
         if (!found.ok) return { ok: false, reason: "error", message: found.message }
         path = found.path
       }
@@ -717,7 +723,7 @@ async function openZoteroItemTarget(
       message: "Opening a Zotero local copy needs a Zotero connection.",
     }
   }
-  const found = await resolveZoteroLocalFile(ctx.httpFetch, source, input.itemKey)
+  const found = await resolveZoteroLocalFile(ctx, source, input.itemKey)
   if (!found.ok) return { ok: false, reason: "error", message: found.message }
   if (!found.path) return { ok: false, reason: "no-local-file", message: NO_LOCAL_FILE_MESSAGE }
   return { ok: true, path: found.path }

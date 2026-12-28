@@ -61,6 +61,7 @@ import { Terminal } from "../../../../../Terminal"
 import type { PiLabTrpcClient } from "../../../../../trpc/client"
 import { startOnce } from "../../../../../trpc/launch"
 import { useServerCapability } from "../../../../../trpc/serverCapabilities"
+import { FileTab } from "../../../science/components/ScienceLibrary/components/LibraryViewer/LibraryViewer"
 import { moveEditorFile } from "../../-workspaceEditorOperations"
 import { FileNameForm } from "../FileNameForm"
 import { KindBadge } from "../KindBadge"
@@ -372,6 +373,10 @@ export function CentralPanel({
       closeFilePrompt.requestClose(active.relPath)
       return true
     }
+    if (active?.type === "zotero") {
+      controller.closeZotero(active.id)
+      return true
+    }
     if (active?.type === "history") {
       controller.closeHistory(active.id)
       return true
@@ -612,6 +617,21 @@ export function CentralPanel({
           ),
       }),
     ),
+    ...controller.zoteroTabs.map(
+      ({ id, filename }): DockItem => ({
+        id: `zotero:${id}`,
+        tab: ({ visible, activate }) => (
+          <CentralTab
+            kind="file"
+            label={filename}
+            active={visible}
+            onSelect={activate}
+            onClose={() => controller.closeZotero(id)}
+          />
+        ),
+        content: () => <FileTab itemId={id} kind="zotero" />,
+      }),
+    ),
     ...controller.historyTabs.map(
       ({ id, chat, focusSearch, match }): DockItem => ({
         id: `history:${id}`,
@@ -835,6 +855,7 @@ export function CentralPanel({
     setRunFocused(id.startsWith("run:"))
     if (id.startsWith("file:")) controller.selectFile(id.slice("file:".length))
     else if (id.startsWith("session:")) controller.selectSession(id.slice("session:".length))
+    else if (id.startsWith("zotero:")) controller.selectZotero(id.slice("zotero:".length))
     else if (id.startsWith("history:")) controller.selectHistory(id.slice("history:".length))
     else if (id.startsWith("notebook:")) controller.selectNotebook(id.slice("notebook:".length))
   }

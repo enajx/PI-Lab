@@ -9,11 +9,11 @@ import { onePagePdf } from "./fixtures/pdf"
 import { expect } from "./fixtures/playwright"
 
 /** A loopback stand-in for the Zotero local API. The attachments are real local PDFs. */
-function zoteroApi(attachment: () => string) {
+function zoteroApi(attachment: () => string, notes?: string) {
   const collection = {
     key: "ABCDEF23",
     data: { name: "Field studies" },
-    meta: { numItems: 1, numCollections: 0 },
+    meta: { numItems: notes ? 2 : 1, numCollections: 0 },
   }
   return createServer((request, response) => {
     const path = request.url?.split("?")[0]
@@ -43,6 +43,22 @@ function zoteroApi(attachment: () => string) {
             contentType: "application/pdf",
           },
         },
+        ...(notes
+          ? [
+              {
+                key: "NOTE2345",
+                data: {
+                  itemType: "attachment",
+                  linkMode: "linked_file",
+                  collections: [collection.key],
+                  path: notes,
+                  title: "Field notes",
+                  filename: basename(notes),
+                  contentType: "text/markdown",
+                },
+              },
+            ]
+          : []),
       ],
     }
     response.writeHead(path && path in routes ? 200 : 404, { "Content-Type": "application/json" })
@@ -197,6 +213,7 @@ exec '${process.execPath}' '${resolve("tests/e2e/fixtures/structuredStandIn.cjs"
     expect(await readFile(join(folder, "notes.txt"), "utf8")).toBe("Keep this")
     await summary.getByTestId("project-zotero-disconnect").click()
     await expect(summary.getByTestId("project-zotero-refresh")).toHaveCount(0)
+    await expect(summary.getByTestId("project-zotero-file")).toHaveCount(0)
     expect(existsSync(newLink)).toBe(false)
     expect(existsSync(index)).toBe(false)
     expect(await readFile(join(folder, "notes.txt"), "utf8")).toBe("Keep this")
@@ -204,6 +221,81 @@ exec '${process.execPath}' '${resolve("tests/e2e/fixtures/structuredStandIn.cjs"
     expect(await readFile(revised, "utf8")).toBe(onePagePdf("Revised"))
     expect(await typedKeys(dir)).toBe(`Read '${link}'`)
     expect(existsSync(messages)).toBe(false)
+  } finally {
+    if (previous === undefined) delete process.env[variable]
+    else process.env[variable] = previous
+    api.close()
+  }
+})
+
+test("Zotero files open in the centre from Summary and the optional panel, or in Library", async ({
+  profile,
+}, info) => {
+  const original = join(profile.dir, "survey report.pdf")
+  await writeFile(original, onePagePdf("Survey"))
+  const notes = join(profile.dir, "field.md")
+  await writeFile(notes, "# Tidal observations")
+  const api = zoteroApi(() => original, notes)
+  const variable = "PI_LAB_TEST_ZOTERO_LOCAL_API"
+  const previous = process.env[variable]
+  try {
+    api.listen(0, "127.0.0.1")
+    await once(api, "listening")
+    const address = api.address()
+    if (!address || typeof address === "string") throw new Error("No local Zotero test port")
+    process.env[variable] = `http://127.0.0.1:${address.port}/api`
+    const page = await profile.launch()
+    await page.getByTestId("project-item").click()
+    const summary = page.getByTestId("panel-summary")
+    await expect(page.getByTestId("panel-tab-zotero")).toHaveCount(0)
+    await summary.getByTestId("project-zotero-connect").click()
+    const chooser = page.getByTestId("project-zotero-dialog")
+    await chooser.getByTestId("zotero-use-local").click()
+    await chooser.getByLabel("Field studies", { exact: true }).check()
+    await chooser.getByTestId("project-zotero-save").click()
+    await expect(chooser).toBeHidden()
+    const files = summary.getByTestId("project-zotero-file")
+    await expect(files).toHaveCount(2)
+    const file = files.filter({ hasText: "Coastal survey" })
+    await expect(file).toContainText("Coastal survey")
+    await expect(file).toContainText("Avery Moss")
+    await expect(file).toContainText("2024")
+    await expect(file).toContainText("survey report.pdf")
+    await file.press("Shift+F10")
+    await expect(page.getByRole("menuitem", { name: "Open in Library" })).toBeFocused()
+    await page.keyboard.press("Escape")
+    await expect(file).toBeFocused()
+    await file.click()
+    const centre = page.getByTestId("central-panel")
+    await expect(centre.locator("canvas").first()).toBeVisible()
+    await page.screenshot({ path: info.outputPath("summary.png") })
+    await page.getByTestId("right-sidebar-pin").click()
+    await page.getByTestId("pin-menu-tab-zotero").click()
+    await page.keyboard.press("Escape")
+    await page.getByTestId("panel-tab-zotero").click()
+    const panel = page.getByTestId("panel-zotero")
+    await expect(panel).toContainText("Field studies")
+    const rows = panel.getByTestId("project-zotero-file")
+    const row = rows.filter({ hasText: "Coastal survey" })
+    await row.click()
+    await expect(centre.getByTestId("central-tab")).toHaveCount(1)
+    await rows.filter({ hasText: "Field notes" }).click()
+    await expect(centre.getByTestId("library-viewer-markdown")).toContainText("Tidal observations")
+    await expect(centre.getByTestId("central-tab")).toHaveCount(2)
+    await expect(centre.locator("canvas").first()).toBeHidden()
+    await centre.getByTestId("central-tab").filter({ hasText: "survey report.pdf" }).click()
+    await expect(centre.locator("canvas").first()).toBeVisible()
+    await expect(centre.getByTestId("library-viewer-markdown")).toBeHidden()
+    await row.click({ button: "right" })
+    const open = page.getByRole("menuitem", { name: "Open in Library" })
+    await expect(open).toBeVisible()
+    await page.screenshot({ path: info.outputPath("panel.png") })
+    await open.click()
+    const library = page.getByTestId("science-library")
+    await expect(library.getByTestId("library-viewer-tab")).toContainText("Coastal survey")
+    await expect(library.getByTestId("library-viewer-pdf").locator("canvas").first()).toBeVisible()
+    await page.screenshot({ path: info.outputPath("library.png") })
+    expect(await readFile(original, "utf8")).toBe(onePagePdf("Survey"))
   } finally {
     if (previous === undefined) delete process.env[variable]
     else process.env[variable] = previous

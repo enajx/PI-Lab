@@ -15,3 +15,16 @@ export interface ProjectZotero {
   missing: number
   indexPath: string | null
 }
+
+/** The collection key at the end of the generated directory survives duplicate display names. */
+export function projectZoteroCollectionKey(path: string): string | undefined {
+  return /--Z-([a-z0-9]+)[\\/][^\\/]+$/i.exec(path)?.[1]
+}
+
+/** Stable ID for one linked attachment. Keep local paths out of navigation and tab storage. */
+export function projectZoteroItemId(projectId: string, path: string): string {
+  const collection = projectZoteroCollectionKey(path)
+  const key = /--([a-z0-9]+)(?:\.[a-z0-9]+)?$/i.exec(path)?.[1]
+  if (!collection || !key) throw Error("Invalid project Zotero link.")
+  return `project:${projectId}:${collection}:${key}`
+}

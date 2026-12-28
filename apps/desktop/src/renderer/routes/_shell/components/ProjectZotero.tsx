@@ -10,6 +10,7 @@ import { SetupActionDialog } from "../../../setup/SetupActionDialog"
 import { useTRPC } from "../../../trpc/react"
 import { useServerCapability } from "../../../trpc/serverCapabilities"
 import { LibrarySourceChooser } from "../science/components/ScienceLibrary/components/LibrarySourceChooser"
+import { ProjectZoteroFiles } from "./ProjectZoteroFiles"
 
 /** Keep both project controls, file trees and agent reference pickers in sync. */
 function useProjectZotero(projectId: string) {
@@ -23,6 +24,7 @@ function useProjectZotero(projectId: string) {
     client.setQueryData(options.queryKey, result)
     void client.invalidateQueries({ queryKey: trpc.files.tree.queryKey() })
     void client.invalidateQueries({ queryKey: trpc.files.search.queryKey() })
+    void client.invalidateQueries({ queryKey: library.resolveFile.queryKey() })
   }
   const refresh = useMutation({
     ...library.refreshProjectZotero.mutationOptions({ onSuccess }),
@@ -49,11 +51,27 @@ export function RefreshProjectZotero({ projectId }: { projectId: string }) {
 const actionClass =
   "rounded-md border border-border px-2.5 py-1 text-xs hover:bg-accent/60 disabled:opacity-50"
 
+/** A full-height collection list with the same connection controls as Summary. */
+export function ProjectZoteroPanel({ projectId }: { projectId: string }) {
+  return (
+    <div data-testid="panel-zotero" className="min-h-0 flex-1 overflow-y-auto p-3">
+      <ProjectZoteroRow projectId={projectId} showFiles />
+    </div>
+  )
+}
+
 /** Project connections apply immediately, independent of unsaved project details. */
-export function ProjectZoteroRow({ projectId }: { projectId: string }) {
+export function ProjectZoteroRow({
+  projectId,
+  showFiles,
+}: {
+  projectId: string
+  showFiles?: boolean
+}) {
   const t = useTranslate()
   const library = useTRPC().science.library
   const { supported, state, refresh, onSuccess } = useProjectZotero(projectId)
+  const canPreview = useServerCapability("project-zotero-viewer") && showFiles
   const [open, setOpen] = useState(false)
   const save = useMutation(
     library.saveProjectZotero.mutationOptions({
@@ -121,13 +139,18 @@ export function ProjectZoteroRow({ projectId }: { projectId: string }) {
       </div>
       {state.data && linked ? (
         <div className="text-muted-foreground">
-          <p title={names} className="truncate">
-            {names}
-          </p>
+          {!canPreview && (
+            <p title={names} className="truncate">
+              {names}
+            </p>
+          )}
           <p>
             {t("Local attachments")} {state.data.files.length} · {t("Skipped")} {state.data.missing}
           </p>
         </div>
+      ) : null}
+      {canPreview && state.data && linked ? (
+        <ProjectZoteroFiles projectId={projectId} data={state.data} />
       ) : null}
       {error && <WindowNotice role="alert" testId="project-zotero-error" message={error.message} />}
       {open &&

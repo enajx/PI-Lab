@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { SerializedDockview } from "dockview-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { BuildResult } from "../../../../../../main/trpc/pdf/pdf"
+import { type ProjectZoteroFile, projectZoteroItemId } from "../../../../../../shared/projectZotero"
 import type { ChatMatch, SavedChatTarget } from "../../../../../Chat/ChatSearch"
 import type { BuildPlace, LaunchChoice } from "../../../../../components/AgentStart"
 import type { PdfBuildState } from "../../../../../Editor/components/PdfViewer/PdfViewer"
@@ -32,6 +33,7 @@ export type ActiveRef =
   | { type: "session"; id: string }
   | { type: "notebook"; id: string }
   | { type: "history"; id: string }
+  | { type: "zotero"; id: string }
 
 /** Temporary tabs. Chat labels and selected matches stay in memory only. */
 interface HistoryPane {
@@ -39,6 +41,11 @@ interface HistoryPane {
   chat: SavedChatTarget | null
   focusSearch?: number
   match?: ChatMatch
+}
+
+interface ZoteroPane {
+  id: string
+  filename: string
 }
 
 interface SessionWarnings {
@@ -138,6 +145,11 @@ export interface CentralPanelController {
   selectNotebook: (id: string) => void
   /** Close a notebook tab and stop its server. */
   closeNotebook: (id: string) => void
+  /** Read-only Library previews keyed by project, collection and attachment. */
+  zoteroTabs: ZoteroPane[]
+  openZotero: (file: ProjectZoteroFile) => void
+  selectZotero: (id: string) => void
+  closeZotero: (id: string) => void
   /** The Past sessions list is available from the project view. */
   showPastSessions: boolean
   showChatSearch: boolean
@@ -320,8 +332,8 @@ export function useCentralPanel({
       buffers: editor.bufferAccess.read(),
       activeRelPath: editor.activeRelPath,
       sessions,
-      // Notebook and history tabs are not restored.
-      active: active?.type === "notebook" || active?.type === "history" ? null : active,
+      // Only editor files and sessions are restored.
+      active: active?.type === "file" || active?.type === "session" ? active : null,
       belowEditorRun,
       layout,
     })
@@ -730,6 +742,26 @@ export function useCentralPanel({
     [closeNotebookTab],
   )
 
+  const [zoteroTabs, setZoteroTabs] = useState<ZoteroPane[]>([])
+  const selectZotero = useCallback((id: string) => setActive({ type: "zotero", id }), [])
+  const openZotero = useCallback(
+    (file: ProjectZoteroFile) => {
+      const id = projectZoteroItemId(projectId, file.path)
+      const pane = { id, filename: file.filename }
+      setZoteroTabs((tabs) =>
+        tabs.some((tab) => tab.id === id)
+          ? tabs.map((tab) => (tab.id === id ? pane : tab))
+          : [...tabs, pane],
+      )
+      selectZotero(id)
+    },
+    [projectId, selectZotero],
+  )
+  const closeZotero = useCallback((id: string) => {
+    setZoteroTabs((tabs) => tabs.filter((tab) => tab.id !== id))
+    setActive((cur) => (cur?.type === "zotero" && cur.id === id ? null : cur))
+  }, [])
+
   const historyRequest = useRef(0)
   const [historyTabs, setHistoryTabs] = useState<HistoryPane[]>([])
   const selectHistory = useCallback((id: string) => setActive({ type: "history", id }), [])
@@ -773,8 +805,9 @@ export function useCentralPanel({
     if (active.type === "file") closeFile(active.relPath)
     else if (active.type === "notebook") closeNotebook(active.id)
     else if (active.type === "history") closeHistory(active.id)
+    else if (active.type === "zotero") closeZotero(active.id)
     else closeSession(active.id)
-  }, [active, closeFile, closeHistory, closeNotebook, closeSession])
+  }, [active, closeFile, closeHistory, closeNotebook, closeSession, closeZotero])
 
   // Monotonic pane ids (no Math.random / Date.now needed for uniqueness).
   const nextPaneId = useCallback(() => {
@@ -952,6 +985,10 @@ export function useCentralPanel({
     openNotebook,
     selectNotebook,
     closeNotebook,
+    zoteroTabs,
+    openZotero,
+    selectZotero,
+    closeZotero,
     showPastSessions: origin === "project" && pastSessionsSupported,
     handoffOrigin: origin === "routine" ? "project" : origin,
     showChatHandoff: pastSessionsSupported && handoffSupported,
