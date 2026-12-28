@@ -13,6 +13,10 @@ async function launch() {
   const callbacks = new Map()
   const extensionApi = {
     on: (type, fn) => callbacks.set(type, fn),
+    registerTool: (tool) => {
+      if (tool.name !== "pi_lab_react" || typeof tool.execute !== "function")
+        throw Error("Unexpected Pi tool")
+    },
     registerProvider: (name, config) => {
       const key = process.env[config.apiKey.replace(/^\$/, "")]
       if (key !== "synthetic-key" || args.join(" ").includes(key))
