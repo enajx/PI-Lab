@@ -4,10 +4,13 @@ import { attachReactions, ChatBuilder } from "../../main/chat/build"
 import type { Event } from "../../main/chat/structured/protocol"
 import type { ChatItem } from "../../shared/clientApi"
 import { useTranslate } from "../i18n/language"
+import { useMachineScope } from "../machines/machines"
 import { WindowNotice } from "../notifications/WindowNotice"
 import type { PiLabTrpcClient } from "../trpc/client"
 import { useTRPC } from "../trpc/react"
 import type { RouterInputs } from "../trpc/types"
+import { ChatActivity } from "./ChatActivity"
+import { ChatAgent } from "./ChatAgent"
 import { ChatUsage } from "./ChatUsage"
 import { ChatItemRow } from "./ChatView"
 import { ReactionBar } from "./ReactionBar"
@@ -74,15 +77,20 @@ export function StructuredView({
   client,
   sessionId,
   visible,
+  onChooseAgent,
+  onContinue,
   renderFooter,
 }: {
   projectId?: string
   client: PiLabTrpcClient
   sessionId: string
   visible: boolean
+  onChooseAgent?: () => void
+  onContinue?: () => void
   renderFooter?: (stats: ReactNode) => ReactNode
 }) {
   const t = useTranslate()
+  const machineId = useMachineScope()?.machineId ?? "local"
   const settings = useQuery(useTRPC().settings.get.queryOptions())
   const style = settings.data?.editor.chatPromptStyle ?? "cards"
   const [view, setView] = useState<Snapshot | null>(null)
@@ -156,22 +164,20 @@ export function StructuredView({
   const uncertain = view?.uncertain
   const stats = <ChatUsage usage={usage} limits={view?.limits} />
   const problem = error || view?.error
+  const empty = view && !items.length && !prompts?.length && !view.interrupted.length && !uncertain
   return (
     <div data-testid="chat-view" className="flex min-h-0 flex-1 flex-col bg-background">
       <div
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-3"
+        className={empty ? "min-h-0 flex-[3]" : "min-h-0 flex-1 overflow-y-auto px-4 py-3"}
         ref={scroller}
         onScroll={(e) => {
           const node = e.currentTarget
           pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 40
         }}
       >
-        <div className="mx-auto flex max-w-3xl flex-col gap-3">
+        <div className="mx-auto flex max-w-xl flex-col gap-3">
           {!view && !error && (
             <p className="text-muted-foreground text-sm">{t("Loading the conversation…")}</p>
-          )}
-          {view && !items.length && (
-            <p className="text-muted-foreground text-sm">{t("No messages yet.")}</p>
           )}
           {items.map((item, i) => (
             <ChatItemRow
@@ -215,18 +221,15 @@ export function StructuredView({
         </div>
       </div>
       {style === "bar" && prompts}
-      <div className="mx-auto w-full max-w-3xl px-4 py-1 text-muted-foreground text-xs">
-        {view && (
-          <span data-testid="chat-state">
-            {view.closed
-              ? t("The agent has exited")
-              : view.prompts.length
-                ? t("Waiting for you")
-                : view.working
-                  ? t("Working")
-                  : t("Ready")}
-          </span>
-        )}
+      <div className="mx-auto w-full max-w-xl px-4 py-1 text-muted-foreground text-xs">
+        {view &&
+          (view.closed || view.prompts.length ? (
+            <span data-testid="chat-state">
+              {view.closed ? t("The agent has exited") : t("Waiting for you")}
+            </span>
+          ) : (
+            <ChatActivity working={view.working} />
+          ))}
       </div>
       {visible && problem && (
         <WindowNotice
@@ -256,12 +259,26 @@ export function StructuredView({
       {view && (
         <StructuredComposer
           projectId={projectId}
+          agent={<ChatAgent agentId={view.agentId} onChoose={empty ? onChooseAgent : onContinue} />}
           controls={view.controls}
           queued={view.queued}
           working={view.working}
           disabled={view.closed || !!uncertain}
           onSend={(message, delivery) => send({ type: "send", message, delivery })}
-          onConfigure={(controls) => send({ type: "configure", controls })}
+          onConfigure={async (controls) => {
+            await send({ type: "configure", controls })
+            if (projectId && controls.model) {
+              const key = `pi-lab.agentStart.${machineId}.${projectId}.${view.agentId}.structured`
+              // A model change invalidates only the old model's legacy permission overrides.
+              const {
+                permissionMode: _mode,
+                sandbox: _sandbox,
+                approvalPolicy: _policy,
+                ...previous
+              } = JSON.parse(localStorage.getItem(key) ?? "{}")
+              localStorage.setItem(key, JSON.stringify({ ...previous, model: controls.model }))
+            }
+          }}
           onInterrupt={() => send({ type: "interrupt" })}
           goal={view.goal}
           onGoal={
@@ -269,6 +286,7 @@ export function StructuredView({
           }
         />
       )}
+      {empty && <div aria-hidden className="flex-[2]" />}
       {renderFooter ? (
         renderFooter(stats)
       ) : (

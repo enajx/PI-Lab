@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { gunzipSync } from "node:zlib"
 import { waitForAgentReady } from "./fixtures/chatProfile"
+import { expectLowerRight } from "./fixtures/notices"
 import {
   type ElectronApplication,
   _electron as electron,
@@ -391,11 +392,7 @@ for (const provider of PROVIDERS) {
       const notice = window.getByTestId("chat-error")
       await expect(notice).toContainText("Answer it above")
       await expect(notice).toHaveRole("alert")
-      const upperRight = await notice.evaluate((element) => {
-        const rect = element.getBoundingClientRect()
-        return rect.top < globalThis.innerHeight / 2 && rect.left > globalThis.innerWidth / 2
-      })
-      expect(upperRight).toBe(true)
+      await expectLowerRight(notice)
       await expect(chat.getByTestId("chat-error")).toHaveCount(0)
       await notice.getByRole("button", { name: "Dismiss" }).click()
       await expect(notice).toHaveCount(0)

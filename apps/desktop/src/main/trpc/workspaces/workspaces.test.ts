@@ -221,12 +221,12 @@ describe("workspaces.launchAgent", () => {
     expect(chunks.join("")).toContain("AGENT-OK")
   })
 
-  test("simultaneous launches cannot multiplex agents in a non-Git folder", async () => {
+  test("simultaneous launches start two agents in a non-Git folder", async () => {
     const plain = await mkdtemp(join(tmpdir(), "pi-lab-plain-workspace-race-"))
     const project = await h.caller.projects.open({ path: plain })
     const workspace = await h.caller.workspaces.ensureMain({ projectId: project.id })
 
-    const results = await Promise.allSettled([
+    const results = await Promise.all([
       h.caller.workspaces.launchAgent({
         workspaceId: workspace.id,
         agentId: WORKSPACE_PROMPT_AGENT.id,
@@ -237,19 +237,9 @@ describe("workspaces.launchAgent", () => {
       }),
     ])
 
-    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1)
-    const rejected = results.find((result) => result.status === "rejected")
-    expect(rejected).toMatchObject({
-      status: "rejected",
-      reason: {
-        code: "PRECONDITION_FAILED",
-        message: expect.stringContaining("one agent"),
-      },
-    })
-
-    const started = results.find((result) => result.status === "fulfilled")
-    if (started?.status === "fulfilled") {
-      await h.caller.terminal.kill({ sessionId: started.value.sessionId })
+    expect(results[0].sessionId).not.toBe(results[1].sessionId)
+    for (const result of results) {
+      await h.caller.terminal.kill({ sessionId: result.sessionId })
     }
   })
 

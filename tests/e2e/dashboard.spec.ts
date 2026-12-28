@@ -656,7 +656,7 @@ test("Decisions navigation keeps the project's open workspace tabs", async () =>
   )
 })
 
-test("project view tab rows are no taller than the toolbar row above them", async () => {
+test("project view tabs share a row with Files and actions, aligned with the sidebar", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("project-card").click()
@@ -669,20 +669,71 @@ test("project view tab rows are no taller than the toolbar row above them", asyn
 
   const heightOf = (locator: Locator) =>
     locator.evaluate((element) => element.getBoundingClientRect().height)
-  // The toolbar row holds the files-panel toggle and the +, agent, terminal, file, settings buttons.
   const toolbarRow = window.getByTestId("central-files-toggle").locator("xpath=../..")
   const toolbarHeight = await heightOf(toolbarRow)
-  const tabRows = window.getByTestId("central-panel").locator(".dv-tabs-and-actions-container")
-  expect(await tabRows.count()).toBeGreaterThan(0)
-  for (const row of await tabRows.all()) {
-    expect(await heightOf(row)).toBeLessThanOrEqual(toolbarHeight)
+  const tabRow = window.getByTestId("central-panel").locator(".dv-tabs-and-actions-container")
+  const rect = (locator: Locator) =>
+    locator.evaluate((element) => element.getBoundingClientRect().toJSON())
+  const row = await rect(tabRow)
+  const sidebar = await rect(window.getByTestId("right-sidebar").locator(".ux-panel-bar"))
+  const focused = await rect(window.getByTestId("panel-tab-files"))
+  expect.soft(row.top).toBe(sidebar.top)
+  expect.soft(row.bottom).toBe(sidebar.bottom)
+  expect.soft(sidebar.height - focused.height).toBeGreaterThanOrEqual(10)
+  for (const id of ["central-files-toggle", "central-new-agent", "central-add-menu"]) {
+    const button = await rect(window.getByTestId(id))
+    expect
+      .soft(Math.abs(button.top + button.height / 2 - row.top - row.height / 2))
+      .toBeLessThanOrEqual(1)
   }
+  const files = await rect(window.getByTestId("central-files-toggle"))
+  expect
+    .soft((await rect(window.getByTestId("central-tab").first())).left)
+    .toBeGreaterThanOrEqual(files.right)
   // The tabs fit inside the row and keep readable 12px text.
   for (const tab of await window.getByTestId("central-tab").all()) {
     expect(await heightOf(tab)).toBeLessThanOrEqual(toolbarHeight)
     expect(await tab.evaluate((element) => getComputedStyle(element).fontSize)).toBe("12px")
   }
+  await startStatusAgent(window, "Test Waiting")
+  const terminal = window.getByTestId("terminal").filter({ hasText: "Do you want to proceed?" })
+  await expect(terminal).toBeVisible()
+  expect((await rect(terminal)).top - (await rect(tabRow)).bottom).toBeLessThan(3)
   await window.screenshot({ path: resolve(".cache", "screens", "project-view-tab-rows.png") })
+})
+
+test("project tabs stay clickable when Files opens and closes in a narrow window", async () => {
+  const page = await app.firstWindow()
+  await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await page.getByTestId("project-card").click()
+  await page.getByTestId("panel-tab-files").click()
+  await page.getByTestId("file-tree-file").click()
+  const tab = page.getByTestId("central-tab-select")
+  const toggle = page.getByTestId("central-files-toggle")
+  await expect(tab).toContainText("README.md")
+  await toggle.click()
+  await tab.click({ position: { x: 12, y: 10 } })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(900, 600))
+  await page.getByTestId("editor-settings").click()
+  await expect(page.getByTestId("editor-settings-menu")).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press("Escape")
+  await expect
+    .poll(async () => {
+      const files = await toggle.boundingBox()
+      const fileTab = await tab.boundingBox()
+      return files && fileTab && Math.abs(fileTab.y - files.y) < 5
+    })
+    .toBe(true)
+  await tab.click({ position: { x: 12, y: 10 } })
+  await toggle.click()
+  await expect
+    .poll(async () => {
+      const files = await toggle.boundingBox()
+      const fileTab = await tab.boundingBox()
+      return files && fileTab && fileTab.x >= files.x + files.width
+    })
+    .toBe(true)
+  await tab.click({ position: { x: 12, y: 10 } })
 })
 
 test("relaunching PI Lab restores files and terminals and leaves exited agents closed", async () => {

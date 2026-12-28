@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { expectLowerRight } from "./fixtures/notices"
 import {
   type ElectronApplication,
   _electron as electron,
@@ -159,11 +160,7 @@ test("New file reports a duplicate outside the dialog and allows another attempt
     await create.click()
     await expect(notice).toBeVisible()
     await expect(dialog).not.toContainText("already exists")
-    const upperRight = await notice.evaluate((element) => {
-      const { top, right } = element.getBoundingClientRect()
-      return top >= 0 && top < innerHeight / 4 && Math.abs(innerWidth - right) <= 32
-    })
-    expect(upperRight).toBe(true)
+    await expectLowerRight(notice)
     await notice.getByRole("button", { name: "Dismiss" }).click()
     await expect(notice).toHaveCount(0)
     await expect(name).toHaveValue("RESEARCH.md")

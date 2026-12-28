@@ -49,6 +49,9 @@ if (process.stdin.isTTY) {
       reactionServer = params.mcpServers.find((s) => s.name === "pi_lab_reactions")
       return reply(id, {
         sessionId,
+        models: {
+          availableModels: [{ modelId: "gemini-4.1-pro" }, { modelId: "gemini-4.3-pro" }],
+        },
         modes: {
           currentModeId: mode,
           availableModes: [
@@ -71,6 +74,10 @@ if (process.stdin.isTTY) {
         ? "Resume"
         : params.prompt[0].text
       appendFileSync(log, `${text}\n`)
+      if (text === "Steer now" || text === "Steer again") {
+        assert.notEqual(pending, undefined)
+        return reply(id, { stopReason: "end_turn" })
+      }
       if (text === "🐙") {
         assert.notEqual(pending, undefined)
         watchFile(gate, { interval: 30 }, (stat) => {

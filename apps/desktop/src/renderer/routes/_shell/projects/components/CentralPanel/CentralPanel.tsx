@@ -201,6 +201,10 @@ export function CentralPanel({
   const t = useTranslate()
   const onAnotherMachine = useMachineScope() !== null
   const { editor, sessions, active } = controller
+  const [preferChat, setPreferChat] = useState(false)
+  useEffect(() => {
+    if (!controller.agentChooserOpen) setPreferChat(false)
+  }, [controller.agentChooserOpen])
   const [handoff, setHandoff] = useState<PastSession | null>(null)
   const continueWith = controller.showChatHandoff ? setHandoff : undefined
   const attach = (
@@ -560,6 +564,10 @@ export function CentralPanel({
                 visible={visible}
                 takesPaneSize
                 footerSlot={focusedSession === session ? agentFooter : null}
+                onChooseAgent={() => {
+                  setPreferChat(true)
+                  controller.openAgentChooser()
+                }}
                 onContinueWith={continueWith}
                 onChat={onSessionChat}
                 onOpen={controller.openSavedChat}
@@ -949,17 +957,20 @@ export function CentralPanel({
     controller.openFile(relPath)
   }
 
+  const projectToolbar = controller.handoffOrigin === "project" && !leftColumn && !frameless
+  const toolbarRef = useRef<HTMLDivElement>(null)
   const panel = (
     <section
       data-testid="central-panel"
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
         !frameless && "ux-panel rounded-lg border border-panel-border",
+        projectToolbar && "project-dock",
       )}
       onBlurCapture={editor.onBlurCapture}
     >
-      {/* At narrow widths, keep the unique actions and hide the duplicate agent button. */}
       <div
+        ref={toolbarRef}
         hidden={hideToolbar}
         className={cn(
           "ux-toolbar @container/controls relative flex shrink-0 items-stretch border-border border-b bg-muted/30",
@@ -973,7 +984,6 @@ export function CentralPanel({
           </div>
         )}
 
-        {/* Tabs live in each split's own tab bar below; this row keeps the shared buttons. */}
         <div className="flex min-w-0 flex-1 items-center px-2 @max-[320px]:invisible @max-[320px]:px-0">
           {toolbarTitle}
         </div>
@@ -1151,8 +1161,14 @@ export function CentralPanel({
           </div>
         ) : null}
 
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          className={cn(
+            "relative flex min-h-0 min-w-0 flex-1 flex-col",
+            projectToolbar && "project-tab-area",
+          )}
+        >
           <SplitDock
+            toolbar={projectToolbar ? toolbarRef : undefined}
             handle={dock}
             initialLayout={controller.initialLayout}
             onLayoutChange={controller.setLayout}
@@ -1222,8 +1238,10 @@ export function CentralPanel({
           key={controller.preferredAgentId}
           agents={controller.agentOptions}
           initialAgentId={controller.preferredAgentId}
+          preferChat={preferChat}
           pending={controller.pendingAgent}
           gitAvailable={gitAvailable !== false}
+          onRemember={controller.rememberAgent}
           onStart={controller.launchChosenAgent}
           onClose={controller.closeAgentChooser}
         />
@@ -1253,6 +1271,8 @@ function NewAgentDialog({
   projectId,
   agents,
   initialAgentId,
+  preferChat,
+  onRemember,
   pending,
   gitAvailable,
   onStart,
@@ -1261,8 +1281,10 @@ function NewAgentDialog({
   projectId: string
   agents: CentralPanelController["agentOptions"]
   initialAgentId: string
+  preferChat: boolean
   pending: boolean
   gitAvailable: boolean
+  onRemember: CentralPanelController["rememberAgent"]
   onStart: CentralPanelController["launchChosenAgent"]
   onClose: () => void
 }) {
@@ -1271,6 +1293,7 @@ function NewAgentDialog({
   const initial = agents.some((agent) => agent.id === initialAgentId && agent.available)
     ? initialAgentId
     : firstAvailable
+  const [remember, setRemember] = useState(false)
   const [selected, setSelected] = useState(initial)
   const [away, setAway] = useState(false)
   const [missing, setMissing] = useState<(typeof agents)[number] | null>(null)
@@ -1315,6 +1338,8 @@ function NewAgentDialog({
         {missing && <MissingAgentHelp agent={missing} onClose={() => setMissing(null)} />}
         <div className="px-4 pb-3">
           <AgentStart
+            preferChat={preferChat}
+            onStarted={remember ? (mode) => onRemember(selected, mode) : undefined}
             onMachineChange={setAway}
             projectId={projectId}
             agentId={selected}
@@ -1324,7 +1349,18 @@ function NewAgentDialog({
             onStart={(place, choice) => onStart(selected, place, choice)}
           >
             {(start, disabled, remote) => (
-              <div className="mt-3 flex justify-end gap-2 border-border border-t pt-3">
+              <div className="mt-3 flex flex-wrap justify-end gap-2 border-border border-t pt-3">
+                <label
+                  className="flex cursor-pointer items-center gap-1.5 px-1 text-sm"
+                  title={t("Save the default agent and session mode in Settings")}
+                >
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={(event) => setRemember(event.target.checked)}
+                  />
+                  {t("Remember choice")}
+                </label>
                 <button
                   type="button"
                   onClick={onClose}

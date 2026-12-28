@@ -83,9 +83,6 @@ test("plain folders work and Git features unlock after Initialize Git", async ()
   await window.getByTestId("central-add-menu").click()
   await window.getByTestId("central-add-agent").click()
   const newSession = window.getByTestId("new-agent-dialog")
-  await expect(newSession).toContainText(
-    "Start one CLI coding agent in this folder. Initialize Git to use worktrees or concurrent agents.",
-  )
   await expect(newSession.getByLabel("Worktree", { exact: true })).toBeDisabled()
   await expect(newSession.getByLabel("Test Echo")).toBeChecked()
   await newSession.getByRole("button", { name: "Start agent" }).click()
@@ -188,4 +185,26 @@ test("the Initialize Git icon and button follow a custom accent", async () => {
   expect(colors.background).toBe(colors.expected.background)
   expect(colors.border).toBe(colors.expected.border)
   await expect(notice.locator("svg").first()).toHaveCSS("color", "rgb(34, 102, 204)")
+})
+
+test("a plain folder supports two live agents without initializing Git", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.getByTestId("project-item").click()
+  await expect(window.getByTestId("non-git-project-notice")).toBeVisible()
+  const terminal = window.locator('[data-testid="terminal"][data-input-kind="agent"]:visible')
+  let previous = ""
+  for (let count = 1; count <= 2; count++) {
+    await window.getByTestId("central-add-menu").click()
+    await window.getByTestId("central-add-agent").click()
+    const dialog = window.getByTestId("new-agent-dialog")
+    await dialog.locator("label", { hasText: "Test Activity" }).click()
+    await dialog.getByRole("button", { name: "Start agent" }).click()
+    await expect(dialog).toBeHidden()
+    await expect(terminal).not.toHaveAttribute("data-session-id", previous)
+    await expect(terminal).toContainText("AGENT-ACTIVE")
+    previous = (await terminal.getAttribute("data-session-id")) ?? ""
+    expect(previous).toBeTruthy()
+  }
+  await expect(access(join(folderDir, ".git"))).rejects.toMatchObject({ code: "ENOENT" })
 })

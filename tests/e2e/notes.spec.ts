@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { expectLowerRight } from "./fixtures/notices"
 import {
   type ElectronApplication,
   _electron as electron,
@@ -158,11 +159,7 @@ test("saves new notes to another folder and into a project, and shows project fi
   const notice = window.getByRole("alert").filter({ hasText: "already exists" })
   await expect(notice).toBeVisible()
   await expect(dialog.getByRole("alert")).toHaveCount(0)
-  const upperRight = await notice.evaluate((element) => {
-    const box = element.getBoundingClientRect()
-    return Math.abs(innerWidth - box.right) <= 32 && box.top <= 72
-  })
-  expect(upperRight).toBe(true)
+  await expectLowerRight(notice)
   await notice.getByRole("button", { name: "Dismiss" }).click()
   await expect(notice).toHaveCount(0)
   await window.getByTestId("save-note-submit").click()

@@ -1,3 +1,4 @@
+import { cn } from "@pi-lab/ui"
 import {
   AlertCircle,
   AlertTriangle,
@@ -103,7 +104,10 @@ export function EditorStatusBar({
       data-testid="editor-status-bar"
       className="@container flex h-6 shrink-0 items-center justify-end gap-3 border-border border-t bg-muted/30 px-3 text-[11px] text-muted-foreground"
     >
-      <span data-testid="editor-status-label" className="mr-auto min-w-16 truncate">
+      <span
+        data-testid="editor-status-label"
+        className={cn("mr-auto min-w-16 truncate", !!agentFooter && "text-muted-foreground/75")}
+      >
         {label}
       </span>
       {latexBuildStatus ? (

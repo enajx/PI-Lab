@@ -6,6 +6,7 @@ import { getAgentSettingsOrDefaults, getSettingsOrDefaults, type Project } from 
 import { getAgent, isCodexTerminalBypassArg, isPiAgent, type TerminalAgent } from "@pi-lab/shared"
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
+import { recentModel } from "../../../shared/chatModels"
 import { currentModels } from "../../agents/currentModels"
 import { parsePiModels, piModelArgs } from "../../agents/piModels"
 import { currentBranch, isGitRepo, localBranches } from "../../git"
@@ -150,6 +151,8 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
     structuredModes: appSettings.editor.structuredChat ? structuredModes[agent.id] : undefined,
     workspaceMode,
     model: defaults?.model ?? null,
+    suggestedChatModel:
+      defaults?.authMethod === "other-provider" ? null : recentModel(agentId, choices),
     permissionMode: defaults?.permissionMode ?? null,
     modelPermissions: defaults?.modelPermissions ?? {},
     ...(!effortSupported ? { effortSupported: false } : {}),

@@ -12,7 +12,7 @@
 
 /* With no recent projects the entire panel is only 72px high. */
 .tray-popover ~ [data-window-alerts] {
-  top: 0;
+  bottom: 0;
   max-height: 100vh;
   padding: 4px;
 }

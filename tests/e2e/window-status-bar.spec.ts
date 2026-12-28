@@ -87,6 +87,30 @@ test("Machines and SSH hosts share the server icon", async () => {
   }
 })
 
+test("footer buttons share Dictation's side padding", async () => {
+  test.skip(process.platform !== "darwin", "Dictation is available on macOS")
+  const page = await app.firstWindow()
+  await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await openProject(page)
+  const bar = page.getByTestId("window-status-bar")
+  const padding = await bar
+    .getByTestId("footer-dictation")
+    .evaluate((button) => getComputedStyle(button).paddingInline)
+  expect(parseFloat(padding)).toBeGreaterThan(0)
+  for (const name of [
+    "project",
+    "branch",
+    "agents",
+    "caffeine",
+    "hosts",
+    "version",
+    "ux-theme",
+    "palette-hint",
+  ]) {
+    await expect(bar.getByTestId(`status-bar-${name}`)).toHaveCSS("padding-inline", padding)
+  }
+})
+
 test("footer hides from its last button and can be restored from the palette", async () => {
   const page = await app.firstWindow()
   await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
@@ -149,7 +173,15 @@ test("the status bar is on by default, toggles from the palette and Settings, an
   )
   const positions = rect.map((box) => box?.x)
   expect(positions).toEqual([...positions].sort((a, b) => (a ?? 0) - (b ?? 0)))
-  expect(rect[2]?.x).toBeGreaterThan((box?.width ?? 0) / 2)
+  // The right group can span more than half the window. Check its spacing and right edge.
+  const [, git, agents, caffeine] = rect
+  const hide = await bar.getByRole("button", { name: "Hide status bar" }).boundingBox()
+  if (!box || !git || !agents || !caffeine || !hide) throw new Error("Missing footer items")
+  expect(agents.x - git.x - git.width).toBeGreaterThan(caffeine.x - agents.x - agents.width)
+  const padding = await bar.evaluate((element) =>
+    parseFloat(getComputedStyle(element).paddingRight),
+  )
+  expect(hide.x + hide.width).toBeCloseTo(box.x + box.width - padding, 0)
   // Both controls show and change the same caffeine mode.
   await expect(bar.getByTestId("status-bar-caffeine")).toHaveText("Caffeine off")
   await page.getByTestId("caffeine-control").first().click()

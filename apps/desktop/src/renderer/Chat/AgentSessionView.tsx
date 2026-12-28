@@ -32,6 +32,7 @@ interface AgentSessionViewProps {
   footerSlot?: HTMLElement | null
   /** Buttons at the left of the bar above the session (e.g. Show task in Tasks), or null. */
   actions: ReactNode
+  onChooseAgent?: () => void
   onContinueWith?: (chat: PastSession) => void
   onOpen?: (chat: PastSession) => void
   onChat?: (sessionId: string, chat: PastSession | null) => void
@@ -50,6 +51,7 @@ export function AgentSessionView({
   takesPaneSize,
   footerSlot,
   actions,
+  onChooseAgent,
   onContinueWith,
   onOpen,
   onChat,
@@ -141,6 +143,7 @@ export function AgentSessionView({
     writeSessionView(sessionId, next)
     setView(next)
   }
+  const changeAgent = history && onContinueWith ? () => onContinueWith(history.chat) : onChooseAgent
   const action =
     history && onContinueWith ? (
       <button
@@ -159,7 +162,7 @@ export function AgentSessionView({
   return (
     <div ref={scope} className="flex min-h-0 flex-1 flex-col">
       {canSwitch || (!structured && showWrapper) || actions ? (
-        <div className="flex h-7 shrink-0 items-center justify-end gap-0.5 border-border border-b px-2">
+        <div className="flex h-7 shrink-0 items-center justify-end gap-0.5 border-border border-b px-2 has-[>div:only-child:empty]:hidden">
           <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
             {actions}
             {history && onOpen && (
@@ -223,6 +226,8 @@ export function AgentSessionView({
           sessionId={sessionId}
           visible={visible}
           client={client}
+          onChooseAgent={onChooseAgent}
+          onContinue={changeAgent}
           renderFooter={renderFooter}
         />
       ) : (
@@ -255,6 +260,8 @@ export function AgentSessionView({
           {shown === "chat" ? (
             <div className="absolute inset-0 flex flex-col">
               <ChatView
+                onChooseAgent={onChooseAgent}
+                onContinue={changeAgent}
                 projectId={projectId}
                 client={client}
                 sessionId={sessionId}

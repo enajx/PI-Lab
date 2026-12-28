@@ -276,11 +276,12 @@ describe("workflows.run — git-state cache + re-run", () => {
   })
 
   test("run returns immediately without awaiting the agent's completion", async () => {
-    // The process never completes — yet `run` must resolve promptly with the
-    // running record, proving the mutation does not block on the agent.
-    const { runner } = makeRunner(() => ok("never"), {
-      completion: () => new Promise<NonInteractiveProcessResult>(() => {}),
+    // Hold completion until the mutation has returned its running record.
+    let release!: (result: NonInteractiveProcessResult) => void
+    const completion = new Promise<NonInteractiveProcessResult>((resolve) => {
+      release = resolve
     })
+    const { runner } = makeRunner(() => ok("unused"), { completion: () => completion })
     const { harness, projectId } = await openProject(runner)
     try {
       const started = await Promise.race([
@@ -297,6 +298,8 @@ describe("workflows.run — git-state cache + re-run", () => {
       const record = await recordFor(harness, projectId, "summary")
       expect(record?.running).toBe(true)
     } finally {
+      release(ok("finished"))
+      await settle(harness, projectId, "summary")
       await harness.dispose()
     }
   })

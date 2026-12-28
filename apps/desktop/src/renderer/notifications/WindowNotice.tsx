@@ -14,14 +14,14 @@ import { type DesktopError, RELEASES_PAGE } from "../../shared/desktopError"
 import { useTranslate } from "../i18n/language"
 import "./windowNotice.css"
 
-const WINDOW_NOTICE_MS = 10_000
+const WINDOW_NOTICE_MS = 5_000
 type DismissReason = "manual" | "timeout"
 type NoticeRole = "alert" | "status"
 /** Hidden tabs stay mounted. Show and time their notices only while the tab is visible. */
 export const WindowNoticesVisible = createContext(true)
-const NoticeArea = createContext<Record<NoticeRole, HTMLDivElement | null> | null>(null)
+const NoticeArea = createContext<HTMLDivElement | null | undefined>(undefined)
 const stack =
-  "app-no-drag pointer-events-none fixed right-0 z-[300] flex max-h-[44vh] w-[min(100vw,22rem)] flex-col items-end gap-2 overflow-y-auto p-4"
+  "app-no-drag pointer-events-none fixed right-0 bottom-5 z-[300] flex max-h-[44vh] w-[min(100vw,22rem)] flex-col items-end gap-2 overflow-y-auto p-4"
 
 /** Native modal dialogs make the rest of the window inert, including its dismiss buttons. */
 function useOpenDialog(): HTMLDialogElement | null {
@@ -40,23 +40,21 @@ function useOpenDialog(): HTMLDialogElement | null {
   return dialog
 }
 
-/** Stack errors above and ordinary messages below, independent of the triggering view. */
+/** Keep all notices in one stack so errors and status messages cannot overlap. */
 export function WindowNoticeArea({ children }: { children: ReactNode }) {
-  const [alert, setAlert] = useState<HTMLDivElement | null>(null)
-  const [status, setStatus] = useState<HTMLDivElement | null>(null)
+  const [area, setArea] = useState<HTMLDivElement | null>(null)
   const dialog = useOpenDialog()
-  const errors = <div ref={setAlert} data-window-alerts className={`${stack} top-8`} />
+  const notices = <div ref={setArea} data-window-alerts className={stack} />
   return (
-    <NoticeArea.Provider value={{ alert, status }}>
+    <NoticeArea.Provider value={area}>
       {children}
       <DesktopErrorNotices />
-      {dialog ? createPortal(errors, dialog) : errors}
-      <div ref={setStatus} className={`${stack} bottom-5`} />
+      {dialog ? createPortal(notices, dialog) : notices}
     </NoticeArea.Provider>
   )
 }
 
-/** Expire after ten seconds unless the caller needs the user to resolve a blocking error. */
+/** Expire after five seconds unless the caller needs the user to resolve a blocking error. */
 export function WindowNotice({
   message,
   role,
@@ -155,9 +153,8 @@ export function WindowNotice({
       )}
     </div>
   )
-  if (!area) return notice
-  const container = area[role]
-  return container ? createPortal(notice, container) : null
+  if (area === undefined) return notice
+  return area ? createPortal(notice, area) : null
 }
 
 /** Confirm delivery only after the notice has mounted in a visible window. */

@@ -168,6 +168,7 @@ export interface CentralPanelController {
     workspaceMode: BuildPlace,
     choice: LaunchChoice,
   ) => Promise<void>
+  rememberAgent: (agentId: string, mode: LaunchChoice["sessionMode"]) => void
   agentChooserOpen: boolean
   agentOptions: AgentOption[]
   preferredAgentId: string
@@ -241,7 +242,13 @@ export function useCentralPanel({
 }: UseCentralPanelArgs): CentralPanelController {
   const trpc = useTRPC()
   const queryClient = useQueryClient()
-  const [defaultAgentId, , defaultAgentError, defaultAgentPending] = useDefaultAgentId()
+  const [defaultAgentId, setDefaultAgent, defaultAgentError, defaultAgentPending] =
+    useDefaultAgentId()
+  const updateMode = useMutation(
+    trpc.settings.updateEditor.mutationOptions({
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
+    }),
+  )
   const {
     saved,
     track,
@@ -967,6 +974,10 @@ export function useCentralPanel({
     openAgentChooser,
     closeAgentChooser,
     launchChosenAgent,
+    rememberAgent: (agentId, mode) => {
+      void setDefaultAgent(agentId)
+      if (mode) updateMode.mutate({ structuredChat: mode === "chat" })
+    },
     agentChooserOpen,
     agentOptions: agentsQuery.data ?? [],
     oldSessions: {
@@ -983,6 +994,7 @@ export function useCentralPanel({
     closeBelowEditorRun,
     pendingAgent:
       defaultAgentPending ||
+      updateMode.isPending ||
       startSession.isPending ||
       agentsQuery.isPending ||
       projectChoiceQuery.isPending,
@@ -994,6 +1006,7 @@ export function useCentralPanel({
     launchError:
       restorationError ??
       defaultAgentError ??
+      updateMode.error?.message ??
       startSession.error?.message ??
       agentsQuery.error?.message ??
       projectChoiceQuery.error?.message ??

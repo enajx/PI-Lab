@@ -1,3 +1,9 @@
+/* Project actions and dock tabs occupy the same row. Leave the toolbar in flow
+   when there are no tabs, so the empty launcher starts below it. */
+.ux-project {
+  --project-bar: var(--ux-bar, 33px);
+}
+
 /* Only opted-in layouts have this attribute. Keep saved widths and palette tokens intact. */
 [data-ux-theme="spruce"] {
   --ux-inset: 8px;
@@ -385,19 +391,6 @@
     border: 0;
   }
 
-  .ux-project .ux-toolbar {
-    order: 1;
-    border-block: 1px solid var(--border);
-    border-block-end: 0;
-  }
-
-  .ux-project .ux-toolbar [role="menu"] {
-    top: auto;
-    bottom: calc(100% + 4px);
-    max-height: calc(100vh - 12rem);
-    overflow-y: auto;
-  }
-
   .dockview-theme-pi-lab {
     --dv-tabs-and-actions-container-background-color: var(--ux-frame);
     --dv-tab-divider-color: transparent;
@@ -479,4 +472,51 @@
   .ux-editor-tab[data-active="true"] [data-file-label] {
     font-style: italic;
   }
+}
+
+.ux-project .project-dock {
+  .dockview-theme-pi-lab {
+    --dv-tabs-and-actions-container-height: var(--project-bar);
+  }
+
+  .project-tab-area:has(.dv-tab) {
+    margin-top: calc(-1 * var(--project-bar));
+  }
+
+  > .ux-toolbar[data-actions-first] {
+    > :nth-child(2) {
+      order: 1;
+    }
+
+    > :last-child > :has([role="menu"]) {
+      position: static;
+    }
+
+    [role="menu"] {
+      top: 100%;
+      inset-inline: 4px auto;
+    }
+  }
+
+  > .ux-toolbar {
+    height: var(--project-bar);
+  }
+
+  &:has(.dv-tab) > .ux-toolbar {
+    z-index: 25;
+    background: transparent;
+    pointer-events: none;
+  }
+
+  > .ux-toolbar > :is(:first-child, :last-child) {
+    pointer-events: auto;
+  }
+}
+
+.ux-project .ux-panel-bar {
+  min-height: var(--project-bar);
+}
+
+.ux-project:not([data-ux-theme] *) .ux-panel-bar [role="tab"] {
+  padding-block: 2px;
 }

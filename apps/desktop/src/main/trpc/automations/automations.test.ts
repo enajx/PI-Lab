@@ -468,7 +468,7 @@ describe("runNow — fires via the real session-start flow", () => {
 })
 
 describe("runNow — non-interactive process lifecycle", () => {
-  test("non-Git projects cannot race or mix non-interactive and interactive agents", async () => {
+  test("non-Git projects allow simultaneous non-interactive and interactive agents", async () => {
     let finish: (result: NonInteractiveProcessResult) => void = () => {}
     const completion = new Promise<NonInteractiveProcessResult>((resolve) => {
       finish = resolve
@@ -496,25 +496,7 @@ describe("runNow — non-interactive process lifecycle", () => {
       h.caller.automations.runNow({ id: second.id }),
     ])
 
-    expect(runner).toHaveBeenCalledTimes(1)
-    const simultaneousRuns = [firstRun.runId, secondRun.runId].map((runId) =>
-      h.db
-        .select()
-        .from(automationRuns)
-        .where(eq(automationRuns.id, runId ?? ""))
-        .get(),
-    )
-    expect(simultaneousRuns.filter((run) => run?.state === "running")).toHaveLength(1)
-    expect(simultaneousRuns.find((run) => run?.state === "failed")?.error).toContain("one agent")
-
-    const runningId = simultaneousRuns.find((run) => run?.state === "running")?.id ?? ""
-    finish({ code: 0, signal: null, error: null, stdout: "", stderr: "" })
-    await waitFor(
-      () =>
-        h.db.select().from(automationRuns).where(eq(automationRuns.id, runningId)).get()?.state ===
-        "completed",
-    )
-
+    expect(runner).toHaveBeenCalledTimes(2)
     const interactive = await h.caller.sessions.start({
       origin: "project",
       projectId: plainProject.id,
@@ -523,13 +505,19 @@ describe("runNow — non-interactive process lifecycle", () => {
     await waitFor(() => h.activityMonitor.liveAgentCount(plainProject.id) === 1)
     const third = await createAutomation("Third")
     const thirdRun = await h.caller.automations.runNow({ id: third.id })
-    const thirdRow = h.db
-      .select()
-      .from(automationRuns)
-      .where(eq(automationRuns.id, thirdRun.runId ?? ""))
-      .get()
-    expect(thirdRow).toMatchObject({ state: "failed", error: expect.stringContaining("one agent") })
-    expect(runner).toHaveBeenCalledTimes(1)
+    expect(runner).toHaveBeenCalledTimes(3)
+    const states = () =>
+      [firstRun, secondRun, thirdRun].map(
+        ({ runId }) =>
+          h.db
+            .select()
+            .from(automationRuns)
+            .where(eq(automationRuns.id, runId ?? ""))
+            .get()?.state,
+      )
+    expect(states()).toEqual(["running", "running", "running"])
+    finish({ code: 0, signal: null, error: null, stdout: "", stderr: "" })
+    await waitFor(() => states().every((state) => state === "completed"))
     await h.caller.terminal.kill({ sessionId: interactive.sessionId })
   })
 
