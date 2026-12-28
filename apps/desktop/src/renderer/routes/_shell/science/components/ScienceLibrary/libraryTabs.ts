@@ -17,8 +17,8 @@ interface StoredTabs {
 
 const STORAGE_KEY = "pi-lab.library.viewerTabs"
 
-function readStored(source: string): StoredTabs {
-  const raw = window.localStorage.getItem(STORAGE_KEY)
+function readStored(key: string, source: string): StoredTabs {
+  const raw = window.localStorage.getItem(key)
   const stored = raw ? (JSON.parse(raw) as StoredTabs) : null
   return stored?.source === source ? stored : { source, tabs: [], activeId: null }
 }
@@ -28,19 +28,23 @@ function readStored(source: string): StoredTabs {
  * `localStorage` so they come back after leaving the Library or restarting the app.
  * Opening a tab that is already open switches to it.
  */
-export function useLibraryTabs(source: string): {
+export function useLibraryTabs(
+  machineId: string | undefined,
+  source: string,
+): {
   tabs: ViewerTab[]
   activeId: string | null
   open: (tab: ViewerTab) => void
   close: (id: string) => void
   activate: (id: string) => void
 } {
-  const [state, setState] = useState<StoredTabs>(() => readStored(source))
-  const current = state.source === source ? state : readStored(source)
+  const key = machineId ? `${STORAGE_KEY}.${machineId}` : STORAGE_KEY
+  const [state, setState] = useState<StoredTabs>(() => readStored(key, source))
+  const current = state.source === source ? state : readStored(key, source)
   if (current !== state) setState(current)
 
   const update = (next: StoredTabs) => {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    window.localStorage.setItem(key, JSON.stringify(next))
     setState(next)
   }
   return {

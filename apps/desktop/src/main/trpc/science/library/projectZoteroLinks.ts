@@ -13,7 +13,11 @@ import {
 import { basename, dirname, extname, join } from "node:path"
 import { projects } from "@pi-lab/local-db"
 import { eq } from "drizzle-orm"
-import type { ProjectZotero, ProjectZoteroFile } from "../../../../shared/projectZotero"
+import {
+  type ProjectZotero,
+  type ProjectZoteroFile,
+  projectZoteroItemId,
+} from "../../../../shared/projectZotero"
 import type { AppContext } from "../../context"
 import { libraryBase, readSource } from "./library"
 import { loadProjectZotero } from "./projectZoteroSource"
@@ -263,6 +267,22 @@ export async function projectZotero(ctx: AppContext, projectId: string): Promise
   if (!data || data.projectId !== projectId || dirname(data.indexPath) !== root) return empty
   const { collections, files, missing, indexPath } = data
   return { collections, files, missing, indexPath }
+}
+
+/** Match only an owned attachment from this project and the current Zotero source.
+ * The client supplies an ID, never the file to grant or a path to follow. */
+export async function projectZoteroTarget(ctx: AppContext, itemId: string): Promise<string | null> {
+  const projectId = itemId.split(":")[1]
+  if (!projectId) return null
+  const root = findRoot(ctx, projectId)
+  if (!root) return null
+  const data = await lookup(record(ctx, root))
+  if (!data || data.projectId !== projectId || data.source !== libraryId(ctx)) return null
+  const file = data.files.find((entry) => projectZoteroItemId(projectId, entry.path) === itemId)
+  if (!file) return null
+  const target = data.targets[file.path]
+  if (!target || !(await owns(file.path, target))) return null
+  return target
 }
 
 const updates = new Map<string, Promise<ProjectZotero>>()

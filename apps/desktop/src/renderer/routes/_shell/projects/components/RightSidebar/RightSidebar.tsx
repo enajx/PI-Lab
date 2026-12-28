@@ -23,6 +23,8 @@ import {
   useUxTheme,
 } from "../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../trpc/react"
+import { useServerCapability } from "../../../../../trpc/serverCapabilities"
+import { ProjectZoteroPanel } from "../../../components/ProjectZotero"
 import { FileNameForm } from "../FileNameForm"
 import { ArtefactsPanel } from "./components/ArtefactsPanel"
 import { ChangesPanel } from "./components/ChangesPanel"
@@ -110,6 +112,13 @@ const PROJECT_TABS: readonly PanelTab[] = [
     render: ({ projectId }) => <RoutinesPanel projectId={projectId} />,
   },
 ]
+const ZOTERO_TAB: PanelTab = {
+  id: "zotero",
+  label: "Zotero",
+  description: "Browse the project’s Zotero collections.",
+  render: ({ projectId }) => <ProjectZoteroPanel key={projectId} projectId={projectId} />,
+}
+
 const BASE_TABS: readonly PanelTab[] = [
   {
     id: "research",
@@ -265,6 +274,7 @@ function movedTabOrder(
  */
 function buildPanelTabs(options: {
   projectPanels: boolean
+  zoteroAvailable: boolean
   hasMainDocument: boolean
   summaryAvailable: boolean
   showFilesPanel: boolean
@@ -277,6 +287,7 @@ function buildPanelTabs(options: {
   return orderTabs(
     [
       ...(options.projectPanels ? PROJECT_TABS : options.summaryAvailable ? [SUMMARY_TAB] : []),
+      ...(options.projectPanels && options.zoteroAvailable ? [ZOTERO_TAB] : []),
       ...BASE_TABS.filter((tab) => tab.id !== "research" || options.hasMainDocument),
       ...(options.showFilesPanel ? [] : [FILES_TAB]),
       ...(options.showSkills ? [SKILLS_TAB] : []),
@@ -335,6 +346,7 @@ export function useRightSidebarPanels(
   const [order] = useRightSidebarTabOrder()
   return buildPanelTabs({
     projectPanels: true,
+    zoteroAvailable: useServerCapability("project-zotero-viewer"),
     hasMainDocument: Boolean(useMainDocument(workspaceId).data),
     summaryAvailable: true,
     showFilesPanel: filesPanelOpen,
@@ -442,6 +454,7 @@ export function RightSidebar({
   const summaryAvailable = projectPanels === true || showSummary === true
   const tabs = buildPanelTabs({
     projectPanels: projectPanels === true,
+    zoteroAvailable: useServerCapability("project-zotero-viewer"),
     hasMainDocument: Boolean(mainDocument.data),
     summaryAvailable,
     showFilesPanel: filesPanelOpen,

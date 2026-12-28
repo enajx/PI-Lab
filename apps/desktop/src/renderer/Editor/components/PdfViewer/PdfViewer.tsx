@@ -299,7 +299,8 @@ export function PdfViewer({
           staged = null
           return
         }
-        container.style.visibility = "visible"
+        // Inherit visibility so the loaded PDF stays hidden behind other dock tabs.
+        container.style.removeProperty("visibility")
         runtime.current = next
         staged = null
         previous?.destroy()

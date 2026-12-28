@@ -134,11 +134,27 @@ export function LibraryViewer({ tabs, activeId, kind, onActivate, onClose }: Lib
 }
 
 /** A library item's local file, shown by its kind. */
-function FileTab({ itemId, kind }: { itemId: string; kind: "zotero" | "folder" }) {
+export function FileTab({ itemId, kind }: { itemId: string; kind: "zotero" | "folder" }) {
   const t = useTranslate()
   const trpc = useTRPC()
-  const resolved = useQuery(trpc.science.library.resolveFile.queryOptions({ itemId }))
+  // Stored project tabs can outlive a change to an older remote server.
+  const projectFile = kind === "zotero" && itemId.startsWith("project:")
+  const hello = useQuery({ ...trpc.server.hello.queryOptions(), enabled: projectFile })
+  const supported =
+    !projectFile || hello.data?.capabilities.includes("project-zotero-viewer") === true
+  const resolved = useQuery({
+    ...trpc.science.library.resolveFile.queryOptions({ itemId }),
+    enabled: supported,
+  })
   const [allowLarge, setAllowLarge] = useState(false)
+  if (!supported && hello.error) return <ViewerMessage text={hello.error.message} error="load" />
+  if (!supported && !hello.isPending)
+    return (
+      <ViewerMessage
+        text={t("Update the PI Lab server to open project attachments.")}
+        error="load"
+      />
+    )
   if (resolved.isPending) return <ViewerMessage text={t("Loading…")} />
   if (resolved.error) return <ViewerMessage text={resolved.error.message} error="load" />
   const result = resolved.data

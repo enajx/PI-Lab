@@ -37,7 +37,7 @@ function missingFile(error: NodeJS.ErrnoException): null {
 }
 
 /** Accept a regular local file. Web metadata cannot select a symlink outside storage. */
-async function existingFile(path: string, source: ZoteroSource): Promise<boolean> {
+export async function existingZoteroFile(path: string, source: ZoteroSource): Promise<boolean> {
   if (source.mode === "web") {
     if (!(await lstat(dirname(path)).catch(missingFile))?.isDirectory()) return false
     return (await lstat(path).catch(missingFile))?.isFile() === true
@@ -61,7 +61,7 @@ async function attachmentPath(
     return null
 
   const path = resolveAttachmentPath(attachment, defaultZoteroDataDir())
-  if (path && (await existingFile(path, source))) return path
+  if (path && (await existingZoteroFile(path, source))) return path
   if (source.mode === "web") return null
 
   const { base, headers } = zoteroReadTarget(source)
@@ -77,7 +77,7 @@ async function attachmentPath(
   if (!text.startsWith("file:///") || decodeURIComponent(text).split(/[\\/]/).includes(".."))
     return null
   const local = fileURLToPath(text)
-  return (await existingFile(local, source)) ? local : null
+  return (await existingZoteroFile(local, source)) ? local : null
 }
 
 /** Read the direct items and their attachments. A parent may arrive on a later page. */

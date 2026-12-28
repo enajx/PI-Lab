@@ -158,3 +158,35 @@ test("project links with a replaced index are not sent on launch", async () => {
 })
 
 import { projectZoteroIndex } from "./projectZoteroLinks"
+
+test("the viewer opens the exact project attachment offline and rejects replaced links", async () => {
+  const api = h.caller.science.library
+  const second = join(h.dataDir, "notes.md")
+  await writeFile(second, "selected")
+  items.push({
+    key: "SECOND",
+    data: { itemType: "attachment", linkMode: "linked_file", path: second, title: "Example" },
+  })
+  const { files } = await api.saveProjectZotero({ projectId, keys: ["C100"] })
+  const file = files[1]
+  if (!file) throw Error("Missing second attachment")
+  offline = true
+  const itemId = `project:${projectId}:C100:SECOND`
+  await expect(api.resolveFile({ itemId })).resolves.toMatchObject({
+    ok: true,
+    kind: "markdown",
+    path: second,
+  })
+  await expect(api.readText({ path: second, allowLarge: false })).resolves.toBe("selected")
+  await expect(api.openZoteroItemTarget({ itemKey: itemId })).resolves.toEqual({
+    ok: true,
+    path: second,
+  })
+  await expect(
+    api.resolveFile({ itemId: `project:${projectId}:C100:UNKNOWN` }),
+  ).resolves.toMatchObject({ ok: false })
+  await unlink(file.path)
+  await symlink(pdf, file.path)
+  await expect(api.resolveFile({ itemId })).resolves.toMatchObject({ ok: false })
+  await expect(api.openZoteroItemTarget({ itemKey: itemId })).resolves.toMatchObject({ ok: false })
+})

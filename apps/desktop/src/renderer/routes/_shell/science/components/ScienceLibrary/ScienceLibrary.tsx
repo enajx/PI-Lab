@@ -4,6 +4,7 @@ import { LogOut } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
 import { useTranslate } from "../../../../../i18n/language"
+import { useMachineScope } from "../../../../../machines/machines"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
 import { ScienceTabShell } from "../ScienceTabShell"
@@ -35,7 +36,12 @@ function folderName(folderPath: string): string {
  * list keeps the same element position in both layouts, so its navigation state survives.
  * The body owns its own scroll per AGENTS.md Pitfalls #3.
  */
-export function ScienceLibrary() {
+export function ScienceLibrary({
+  initialFile,
+}: {
+  initialFile?: { itemId: string; title: string }
+}) {
+  const machineId = useMachineScope()?.machineId
   const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
@@ -68,10 +74,19 @@ export function ScienceLibrary() {
   const onConnect = (values: LibrarySourceValues) => connect.mutate(values)
 
   const viewerTabs = useLibraryTabs(
+    machineId,
     status?.kind === "folder"
       ? `folder:${status.folderPath ?? ""}`
       : `zotero:${status?.mode ?? ""}:${status?.libraryType ?? ""}:${status?.libraryId ?? ""}`,
   )
+  // A project link is a one-time open request. Closing its tab must keep it closed.
+  const opened = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (!connected || kind !== "zotero" || !initialFile || opened.current === initialFile.itemId)
+      return
+    opened.current = initialFile.itemId
+    viewerTabs.open({ type: "file", id: `file:${initialFile.itemId}`, ...initialFile })
+  }, [connected, kind, initialFile, viewerTabs])
   const activeTab = viewerTabs.tabs.find((tab) => tab.id === viewerTabs.activeId)
   const activeItemId = activeTab?.type === "file" ? activeTab.itemId : undefined
   const split = connected && viewerTabs.tabs.length > 0
