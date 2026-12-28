@@ -1,0 +1,15 @@
+.notice-countdown {
+  animation: notice-countdown linear forwards;
+}
+
+@keyframes notice-countdown {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice-countdown {
+    animation-timing-function: steps(10);
+  }
+}
