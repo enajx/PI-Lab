@@ -10,6 +10,7 @@ import {
   startAgent,
   test,
   turn,
+  waitForAgentReady,
 } from "./fixtures/chatProfile"
 import { expect, type Page } from "./fixtures/playwright"
 import { connectServer } from "./fixtures/serverClient"
@@ -87,7 +88,7 @@ async function start(page: Page, target: string) {
     .click({ timeout: 15000 })
   await expect(dialog).toBeHidden()
   const terminal = page.locator('[data-testid="terminal"]:visible')
-  await expect(terminal).toContainText(`${target} stand-in`, { timeout: 20000 })
+  await waitForAgentReady(terminal, target)
   const id = await terminal.getAttribute("data-session-id")
   if (!id) throw Error("Missing new terminal")
   return id
@@ -299,7 +300,7 @@ test("An agent started from Tasks can continue with another agent in Project vie
   await page.getByLabel("Main checkout").check()
   await page.getByRole("button", { name: "Start", exact: true }).click()
   const card = page.locator('[data-testid="central-session"]:visible')
-  await expect(card.getByTestId("terminal")).toContainText("Claude Code stand-in")
+  await waitForAgentReady(card.getByTestId("terminal"), "Claude Code")
   const id = await card.getByTestId("terminal").getAttribute("data-session-id")
   if (!id) throw Error("Missing session")
   await turn(profile, page, id, "Check the control data")
