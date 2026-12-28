@@ -15,9 +15,11 @@ import {
   createContext,
   type ReactNode,
   type Ref,
+  type RefObject,
   useContext,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react"
@@ -35,6 +37,8 @@ export interface DockItem {
 }
 
 export interface SplitDockProps {
+  /** Project controls flanking the top row of tabs. */
+  toolbar?: RefObject<HTMLDivElement | null>
   /** Desired tabs, in order. The dock adds and removes tabs to match. */
   items: DockItem[]
   /**
@@ -150,6 +154,7 @@ function hasDraggedFile(event: DragEvent | PointerEvent): boolean {
  */
 export function SplitDock({
   items,
+  toolbar,
   restoringIds,
   activeId,
   onActivate,
@@ -162,6 +167,54 @@ export function SplitDock({
   handle,
 }: SplitDockProps) {
   const [api, setApi] = useState<DockviewApi | null>(null)
+  // Keep shared controls outside the splits so their menus can extend beyond a
+  // narrow split. Reserve only the part of each tab row covered by a control.
+  useLayoutEffect(() => {
+    const bar = toolbar?.current
+    const area = bar?.parentElement?.querySelector<HTMLElement>(".project-tab-area")
+    const start = bar?.firstElementChild
+    const end = bar?.lastElementChild
+    if (!api || !bar || !start || !end || !area) return
+    const fitTabs = (): void => {
+      // With Files open, move the actions above its tree when they would
+      // otherwise leave less than 80 px for the tabs on the same row.
+      const compact = area.clientWidth < bar.clientWidth && area.clientWidth < end.clientWidth + 80
+      bar.toggleAttribute("data-actions-first", compact)
+      const rtl = getComputedStyle(bar).direction === "rtl"
+      const leading = (compact ? end : start).getBoundingClientRect()
+      const trailing = compact ? null : end.getBoundingClientRect()
+      const left = rtl ? trailing : leading
+      const right = rtl ? leading : trailing
+      for (const group of api.groups) {
+        const row = group.element.querySelector<HTMLElement>(".dv-tabs-and-actions-container")
+        if (!row) continue
+        const bounds = row.getBoundingClientRect()
+        const shared = bounds.top < leading.bottom && bounds.bottom > leading.top
+        row.style.paddingLeft =
+          shared && left ? `${Math.min(left.width, Math.max(0, left.right - bounds.left))}px` : ""
+        row.style.paddingRight =
+          shared && right
+            ? `${Math.min(right.width, Math.max(0, bounds.right - right.left))}px`
+            : ""
+      }
+    }
+    const observer = new ResizeObserver(fitTabs)
+    observer.observe(start)
+    observer.observe(end)
+    observer.observe(bar)
+    observer.observe(area)
+    for (const group of api.groups) observer.observe(group.element)
+    const added = api.onDidAddGroup((group) => observer.observe(group.element))
+    const removed = api.onDidRemoveGroup((group) => observer.unobserve(group.element))
+    const layout = api.onDidLayoutChange(fitTabs)
+    fitTabs()
+    return () => {
+      observer.disconnect()
+      added.dispose()
+      removed.dispose()
+      layout.dispose()
+    }
+  }, [api, toolbar])
   /** Drop targets for files that are opening; consumed when their tab first appears. */
   const pendingDrops = useRef(new Map<string, AddPanelPositionOptions>())
   const activeIdRef = useRef(activeId)
