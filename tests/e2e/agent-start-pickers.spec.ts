@@ -121,7 +121,7 @@ exec cat
     await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
     const pinned = connectServer(dataDir)
     await pinned.client.settings.updateAgents.mutate({
-      executableOverrides: { "claude-code": standIn },
+      executableOverrides: { "claude-code": standIn, omp: join(rootDir, "missing-omp") },
     })
     await pinned.client.settings.updateEditor.mutate({ structuredChat: true })
     pinned.close()
@@ -133,6 +133,27 @@ exec cat
     ])
     await window.getByTestId("central-add-agent").click()
     const dialog = window.getByTestId("new-agent-dialog")
+    const marks = dialog.locator("label[data-available] img")
+    await expect(marks).toHaveCount(6)
+    await expect
+      .poll(() =>
+        marks.evaluateAll((icons: HTMLImageElement[]) =>
+          icons.every((icon) => icon.naturalWidth > 0),
+        ),
+      )
+      .toBe(true)
+    const rows = await marks.evaluateAll((icons) =>
+      icons.map((icon) => icon.getBoundingClientRect().top),
+    )
+    expect(new Set(rows).size).toBe(2)
+    expect(rows.filter((y) => y === rows[0])).toHaveLength(3)
+    await dialog.getByLabel("Oh My Pi").locator("..").click()
+    const help = dialog.getByRole("dialog", { name: /Oh My Pi/ })
+    await expect(help).toContainText(join(rootDir, "missing-omp"))
+    await expect(help).toContainText("https://omp.sh/install")
+    await window.keyboard.press("Escape")
+    await expect(help).toBeHidden()
+    await expect(dialog).toBeVisible()
     await dialog.getByLabel("Claude Code").locator("..").click()
     const model = window.getByTestId("start-model")
     const effort = window.getByTestId("start-effort")

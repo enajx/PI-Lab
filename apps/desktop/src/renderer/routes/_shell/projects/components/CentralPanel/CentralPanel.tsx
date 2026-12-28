@@ -5,8 +5,6 @@ import { useQueryClient } from "@tanstack/react-query"
 import type { AddPanelPositionOptions } from "dockview-react"
 import {
   Bot,
-  CheckCircle2,
-  CircleHelp,
   FileText,
   History,
   NotebookPen,
@@ -68,6 +66,7 @@ import { FileNameForm } from "../FileNameForm"
 import { KindBadge } from "../KindBadge"
 import { FilesPanel } from "../RightSidebar/components/FilesPanel"
 import { type DockItem, fileItemId, SplitDock, type SplitDockHandle } from "../SplitDock/SplitDock"
+import { AgentChoices, MissingAgentHelp } from "./AgentChoices"
 import { CloseFilePrompt, useCloseFilePrompt } from "./CloseFilePrompt"
 import { CloseSessionPrompt, useCloseSessionPrompt } from "./CloseSessionPrompt"
 import { CollapsibleSection } from "./CollapsibleSection"
@@ -1274,15 +1273,17 @@ function NewAgentDialog({
     : firstAvailable
   const [selected, setSelected] = useState(initial)
   const [away, setAway] = useState(false)
+  const [missing, setMissing] = useState<(typeof agents)[number] | null>(null)
   const selectedAvailable = agents.some((agent) => agent.id === selected && agent.available)
 
   useEffect(() => {
+    if (missing) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose()
     }
     document.addEventListener("keydown", onKeyDown)
     return () => document.removeEventListener("keydown", onKeyDown)
-  }, [onClose])
+  }, [missing, onClose])
 
   return (
     <div
@@ -1295,72 +1296,23 @@ function NewAgentDialog({
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <div className="max-h-full overflow-y-auto w-full max-w-md rounded-lg border border-border bg-background shadow-xl">
+      <div className="max-h-full overflow-y-auto w-full max-w-[33rem] rounded-lg border border-border bg-background shadow-xl">
         <div className="flex items-start justify-between border-border border-b px-4 py-2">
-          <div>
-            <h2 id="new-agent-title" className="font-semibold text-sm">
-              {t("New session")}
-            </h2>
-            {!gitAvailable && (
-              <p className="mt-1 text-muted-foreground text-xs">
-                {t(
-                  "Start one CLI coding agent in this folder. Initialize Git to use worktrees or concurrent agents.",
-                )}
-              </p>
-            )}
-          </div>
+          <h2 id="new-agent-title" className="font-semibold text-sm">
+            {t("New session")}
+          </h2>
           <button type="button" aria-label={t("Close new session")} onClick={onClose}>
             <X className="size-4" aria-hidden />
           </button>
         </div>
-        <div className="grid grid-cols-2 gap-2 px-4 py-2">
-          {agents.map((agent) => (
-            <label
-              key={agent.id}
-              data-available={agent.available}
-              className={cn(
-                "flex min-w-0 items-center rounded-md border px-2 py-1.5 focus-within:ring-1",
-                selected === agent.id
-                  ? "cursor-pointer border-primary bg-primary/5"
-                  : "cursor-pointer border-border hover:bg-accent/40",
-              )}
-            >
-              <input
-                type="radio"
-                name="agent"
-                aria-label={agent.label}
-                value={agent.id}
-                checked={selected === agent.id}
-                onChange={() => setSelected(agent.id)}
-                className="sr-only"
-              />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center justify-between gap-3 text-sm">
-                  <span className="truncate" title={agent.label}>
-                    {agent.label}
-                  </span>
-                  {!away &&
-                    (agent.available ? (
-                      <CheckCircle2
-                        className="size-4 text-emerald-600"
-                        aria-label={t("Detected")}
-                      />
-                    ) : (
-                      <CircleHelp
-                        className="size-4 text-muted-foreground"
-                        aria-label={t("Not detected")}
-                      />
-                    ))}
-                </span>
-              </span>
-            </label>
-          ))}
-          {agents.length === 0 ? (
-            <p className="text-muted-foreground text-xs">
-              {t("No agent harnesses are configured.")}
-            </p>
-          ) : null}
-        </div>
+        <AgentChoices
+          agents={agents}
+          selected={selected}
+          away={away}
+          onSelect={setSelected}
+          onMissing={setMissing}
+        />
+        {missing && <MissingAgentHelp agent={missing} onClose={() => setMissing(null)} />}
         <div className="px-4 pb-3">
           <AgentStart
             onMachineChange={setAway}
