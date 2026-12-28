@@ -2,7 +2,14 @@ import { randomUUID } from "node:crypto"
 import { copyFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { gunzipSync } from "node:zlib"
-import { Database, type Profile, saved, test, turn } from "./fixtures/chatProfile"
+import {
+  Database,
+  type Profile,
+  saved,
+  test,
+  turn,
+  waitForAgentReady,
+} from "./fixtures/chatProfile"
 import { expect, type Page } from "./fixtures/playwright"
 import { connectServer } from "./fixtures/serverClient"
 
@@ -437,7 +444,7 @@ test("An import uses the project of the worktree and the original nested folder 
     await page.getByTestId("past-chat-continue").click()
     await page.getByTestId("past-chat-confirm").click()
     const terminal = page.locator('[data-testid="terminal"]:visible')
-    await expect(terminal).toContainText("Claude Code stand-in", { timeout: 20000 })
+    await waitForAgentReady(terminal, "Claude Code")
     const sessionId = await terminal.getAttribute("data-session-id")
     if (!sessionId) throw new Error("Missing resumed terminal")
     const db = new Database(join(profile.dir, "local.db"), { readonly: true })
@@ -642,7 +649,7 @@ test("Continue with links No project to its new session and back", async ({ prof
   await dialog.getByLabel("Claude Code", { exact: true }).locator("..").click()
   await dialog.getByRole("button", { name: "Start Claude Code", exact: true }).click()
   const terminal = page.locator('[data-testid="terminal"]:visible')
-  await expect(terminal).toContainText("Claude Code stand-in", { timeout: 20000 })
+  await waitForAgentReady(terminal, "Claude Code")
   const sessionId = await terminal.getAttribute("data-session-id")
   if (!sessionId) throw Error("Missing Claude session")
   await turn(profile, page, sessionId, "Which sample?")
