@@ -164,7 +164,7 @@ export const dismissNonGitNotice = (projectId: string): void =>
   writePref(`pi-lab.project.${projectId}.nonGitNoticeDismissed`, "true")
 
 /** Shared numeric-preference hook — same cross-instance sync semantics as the boolean one. */
-function useNumberPref(key: string, fallback: number): [number, (next: number) => void] {
+export function useNumberPref(key: string, fallback: number): [number, (next: number) => void] {
   const subscribe = useCallback((cb: () => void) => subscribePref(key, cb), [key])
   const getSnapshot = useCallback(() => readNumber(key, fallback), [key, fallback])
   const value = useSyncExternalStore(subscribe, getSnapshot, () => fallback)
@@ -261,7 +261,16 @@ export const useDigitalRainSpeed = (): [DigitalRainSpeed, (next: DigitalRainSpee
   return [speed, setStored]
 }
 
-const UX_THEMES = ["default", "spruce", "aspen", "cypress", "willow", "oak"] as const
+const UX_THEMES = [
+  "default",
+  "spruce",
+  "aspen",
+  "cypress",
+  "willow",
+  "oak",
+  "cedar",
+  "birch",
+] as const
 export type UxThemeId = (typeof UX_THEMES)[number]
 
 /** Desktop layout is independent of the app palette and each panel's saved size. */
@@ -658,7 +667,11 @@ export const useSciencePanelTabToggles = (
       : "pi-lab.sciencePanel.tabToggles.analysis",
     EMPTY_ORDER,
   )
-/** The views whose top bar has a "+" shortcut menu, each with its own saved list. */
+/** Global skill shortcuts resolve by folder name in the active project. */
+export const useSkillShortcuts = (): [string[], (next: string[]) => void] =>
+  useOrderPref("pi-lab.skillShortcuts", EMPTY_ORDER)
+
+/** Views with built-in skill and workflow shortcuts. */
 export type HeaderShortcutsView = "project" | "latex" | "tasks" | "analysis"
 /**
  * Default top bar shortcuts per view, in top bar order. Built-in ids are the

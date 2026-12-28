@@ -29,6 +29,7 @@ test("sidebar uses the new default order and preserves user reordering", async (
         .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-science-tab")))
     // The Editor row is hidden by default, so it is not in the list.
     const defaults = [
+      "dashboard",
       "attention",
       "tasks",
       "library",
@@ -54,26 +55,15 @@ test("sidebar uses the new default order and preserves user reordering", async (
     ).toBeLessThan(3)
     expect(titleBox?.y ?? 0).toBeGreaterThan(24)
     await page.getByTestId("sidebar-collapse-toggle").click()
-    await expect
-      .poll(() =>
-        page.getByTestId("app-sidebar").evaluate((sidebar) => {
-          const actionNeeded = sidebar.querySelector('[data-science-tab="attention"]')
-          const dashboard = sidebar.querySelector('[data-testid="nav-dashboard"]')
-          const tasks = sidebar.querySelector('[data-science-tab="tasks"]')
-          return Boolean(
-            actionNeeded &&
-              dashboard &&
-              tasks &&
-              actionNeeded.compareDocumentPosition(dashboard) & Node.DOCUMENT_POSITION_FOLLOWING &&
-              dashboard.compareDocumentPosition(tasks) & Node.DOCUMENT_POSITION_FOLLOWING,
-          )
-        }),
-      )
-      .toBe(true)
-    await nav
-      .locator('[data-science-tab="cluster"]')
-      .dragTo(nav.locator('[data-science-tab="attention"]'), { targetPosition: { x: 20, y: 2 } })
-    const custom = ["cluster", ...defaults.slice(0, -1)]
+    const dashboard = nav.getByTestId("nav-dashboard")
+    const attention = nav.locator('[data-science-tab="attention"]')
+    const before = { targetPosition: { x: 20, y: 2 } }
+    await attention.dragTo(dashboard, before)
+    await expect.poll(order).toEqual(["attention", "dashboard", ...defaults.slice(2)])
+    await dashboard.dragTo(nav.locator('[data-science-tab="library"]'), before)
+    await expect.poll(order).toEqual(["attention", "tasks", "dashboard", ...defaults.slice(3)])
+    await nav.locator('[data-science-tab="cluster"]').dragTo(attention, before)
+    const custom = ["cluster", "attention", "tasks", "dashboard", ...defaults.slice(3, -1)]
     await expect.poll(order).toEqual(custom)
     await page.reload()
     await expect.poll(order).toEqual(custom)

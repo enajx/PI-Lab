@@ -1,3 +1,4 @@
+import { BUILTIN_AGENTS } from "@pi-lab/shared/agents/catalog"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Settings } from "lucide-react"
 import { allEditorThemes, shownEditorThemeId } from "../Editor/components/editorThemes"
@@ -6,15 +7,28 @@ import { NOTIFICATION_SOUND_OPTIONS } from "../notifications/sounds"
 import {
   useDigitalRainDensity,
   useDigitalRainSpeed,
+  useExperimentalPlanProject,
+  useExperimentTracker,
+  useLabMemory,
+  useLinkTaskAgent,
   useQuickEditorAutocomplete,
   useQuickEditorMarkdownMode,
   useQuickEditorRunPython,
   useRestoreProjectTabs,
   useShowAnalysisSection,
   useShowClusterSection,
+  useShowEditorSection,
+  useShowLabSection,
+  useShownNavEntries,
+  useShowProjectCardTimeline,
+  useShowProjectHoverAttention,
+  useShowProjectHoverSummary,
   useShowSkillsPanel,
   useShowStatusBar,
   useSidebarFeatureHelp,
+  useSwitchChat,
+  useTerminalChat,
+  useUxTheme,
 } from "../preferences/preferences"
 import {
   APP_ACCENTS,
@@ -23,6 +37,10 @@ import {
   type ResolvedThemeMode,
   useTheme,
 } from "../providers/ThemeProvider"
+import type { SettingsSectionId } from "../routes/_shell/-settingsSearch"
+import { UX_THEMES } from "../routes/_shell/settings/components/UxThemeGallery"
+import { SHORTCUTS } from "../shortcuts/shortcuts"
+import { sourceLabels } from "../triggerLabels"
 import { useTRPC } from "../trpc/react"
 import type { PaletteCommand, PaletteSubmenu } from "./usePaletteCommands"
 
@@ -133,8 +151,35 @@ export function useDirectSettingsCommands(): PaletteCommand[] {
   const [density, setDensity] = useDigitalRainDensity()
   const [speed, setSpeed] = useDigitalRainSpeed()
   const [language, setLanguage] = useInterfaceLanguage()
+  const [uxTheme, setUxTheme] = useUxTheme()
+  const [lab, setLab] = useShowLabSection()
+  const [memory, setMemory] = useLabMemory()
+  const [editorSection, setEditorSection] = useShowEditorSection()
+  const [shown, setShown] = useShownNavEntries()
+  const [timeline, setTimeline] = useShowProjectCardTimeline()
+  const [summary, setSummary] = useShowProjectHoverSummary()
+  const [attention, setAttention] = useShowProjectHoverAttention()
+  const [terminalChat, setTerminalChat] = useTerminalChat()
+  const [switchChat, setSwitchChat] = useSwitchChat()
+  const [link, setLink] = useLinkTaskAgent()
+  const [plan, setPlan] = useExperimentalPlanProject()
+  const [tracker, setTracker] = useExperimentTracker()
   const theme = useTheme()
   const commands: PaletteCommand[] = [
+    toggle("lab-section", "Lab manager section", lab, setLab),
+    ...(lab ? [toggle("lab-memory", "Include project memory", memory, setMemory)] : []),
+    toggle("editor-section", "Editor section", editorSection, setEditorSection),
+    toggle("notes-section", "Notes section", shown.has("notes"), (value) =>
+      setShown("notes", value),
+    ),
+    toggle("timeline", "Project timeline", timeline, setTimeline),
+    toggle("hover-summary", "Project summary on hover", summary, setSummary),
+    toggle("hover-attention", "Waiting agents on project hover", attention, setAttention),
+    toggle("terminal-chat", "Chat view for terminal sessions", terminalChat, setTerminalChat),
+    toggle("switch-chat", "Switch between Terminal and Chat", switchChat, setSwitchChat),
+    toggle("link-task-agent", "Link to running agent", link, setLink),
+    toggle("plan-project", "Plan project", plan, setPlan),
+    toggle("experiment-tracker", "Experiment tracker", tracker, setTracker),
     toggle("restore-project-tabs", "Restore project tabs", restore, setRestore),
     toggle("show-skills", "Skills panel", skills, setSkills),
     toggle("show-cluster-section", "Cluster section", cluster, setCluster),
@@ -183,13 +228,33 @@ export function useDirectSettingsCommands(): PaletteCommand[] {
       setSpeed,
       null,
     ),
-    // Switch directly between Light and Dark; System stays in Settings.
+    // Offer only modes different from the saved preference.
     ...(theme.mode === "dark"
       ? []
       : [action("switch-dark-mode", "Switch to Dark mode", () => theme.setMode("dark"))]),
     ...(theme.mode === "light"
       ? []
       : [action("switch-light-mode", "Switch to Light mode", () => theme.setMode("light"))]),
+    ...(theme.mode === "system"
+      ? []
+      : [action("switch-system-mode", "Switch to System mode", () => theme.setMode("system"))]),
+    {
+      ...choice(
+        "ux-theme",
+        "UX theme",
+        UX_THEMES.map(({ id, label }) => [id, label] as const),
+        uxTheme,
+        setUxTheme,
+        null,
+      ),
+      terms: UX_THEMES.map(({ label }) => label),
+    },
+    {
+      ...action("customize-ux-theme", "Customize UX theme", () => {
+        window.dispatchEvent(new Event("pi-lab:customize-ux-theme"))
+      }),
+      terms: ["Row height", "Sidebar text", "Toolbar height", "Panel spacing", "Corner radius"],
+    },
     // Every theme under Light (if it has a light palette) and Dark; each is previewed
     // in that mode with its own saved accent.
     picker("choose-theme", "Choose theme", {
@@ -389,4 +454,197 @@ export function useDirectSettingsCommands(): PaletteCommand[] {
     )
   }
   return commands
+}
+
+/** The first entry names the section. The others find controls that need their Settings form. */
+const SECTION_TERMS = {
+  general: [
+    "General",
+    "When quitting",
+    "Move to background",
+    "Ask every time",
+    "Start at login",
+    "Run setup again",
+    "Reset PI Lab",
+    "Alpha testing",
+    "Clear projects",
+    "Reset settings",
+  ],
+  appearance: [
+    "Appearance",
+    "Theme mode",
+    "Color theme",
+    "App theme",
+    "Custom accent color",
+    "Theme accent",
+    "Digital Rain thumbnails",
+  ],
+  sections: ["Sections", "Sidebar", "Research Heartbeat", "Experiments"],
+  notifications: ["Notifications", "Banners", "Sounds", "Recent notifications", "Preview"],
+  shortcuts: [
+    "Shortcuts",
+    "Keyboard shortcuts",
+    "Keybindings",
+    "New session opens",
+    "Rebind",
+    ...SHORTCUTS.map(({ label }) => label),
+  ],
+  caffeine: ["Caffeine", "Blocker scope", "Sleep"],
+  editor: [
+    "Editor",
+    "Editor font family",
+    "Editor font size",
+    "Reset editor typography",
+    "Custom themes",
+    "Import themes",
+    "Research journal format",
+    "Analysis format",
+    "Report skill",
+    "Custom editor themes",
+  ],
+  "quick-editor": ["Quick Editor", "Default Markdown view"],
+  notes: ["Notes", "Default notes folder", "Vault"],
+  dictation: [
+    "Dictation",
+    "Speech models",
+    "After transcription",
+    "Waveform style",
+    "Whisper",
+    "Allow microphone",
+    "Dictation history",
+  ],
+  latex: [
+    "LaTeX",
+    "LaTeX compiler",
+    "Tectonic",
+    "PDFLaTeX",
+    "TinyTeX",
+    "LaTeX templates",
+    "Overleaf Git token",
+    "Overleaf clone location",
+    "Ask before committing on Sync",
+  ],
+  "document-tools": ["Document tools", "Quarto", "MyST"],
+  "project-view": [
+    "Project view",
+    "Default right panel tabs",
+    "Summary",
+    "Files",
+    "TODOs",
+    "Artefacts",
+    "Project panels",
+    "Project files",
+    "Main readme",
+    "Show Files panel",
+    'Show "Code diffs" panel',
+    'Show "Skills" panel',
+  ],
+  dashboard: [
+    "Dashboard",
+    "Project card buttons",
+    "Project hover summary",
+    "Tasks",
+    "Analysis",
+    "LaTeX Editor",
+    "Auto-research",
+    "Show project timeline",
+  ],
+  "project-template": [
+    "Project template",
+    "Template files",
+    "Import template file",
+    "Files included by default",
+    "Project types",
+    "Guidance",
+  ],
+  tasks: [
+    "Tasks",
+    "Open tasks in",
+    "Show Open in new window in Tasks",
+    "Resources are written as",
+    "Attachments folder",
+    "Priority format",
+    "Confirm before deleting a task with sub-tasks",
+    "Spec check",
+    "Your own checklist lines",
+    "Check these projects automatically",
+    "Written as",
+    "Also read as",
+    "Check TODO items automatically",
+  ],
+  review: [
+    "Review",
+    "Who approves agent work",
+    "Reviewer agent",
+    "The agent's summary",
+    "Code changes",
+    "Artefacts",
+  ],
+  agents: [
+    "Agents & worktrees",
+    "Chat storage",
+    "Save a local copy of agent chats",
+    "Let agents search past chats",
+    "Projects agents can search",
+    "Limit saved tool output to 64 KiB per call",
+    "Saved chats",
+    "Chats from removed projects",
+    "Clean up chats inactive for more than",
+    "Removed chats",
+    "Default terminal agent",
+    "Default terminal arguments",
+    "Plan research skill",
+    "Auto-research skill",
+    "Protect saved keys with Keychain",
+    ...BUILTIN_AGENTS.flatMap(({ label }) =>
+      ["sign-in", "API key", "model", "effort", "executable path"].map(
+        (field) => `${label} ${field}`,
+      ),
+    ),
+    "Reasoning effort",
+    "Install hooks",
+  ],
+  terminal: [
+    "Terminal",
+    "Local echo",
+    "Chat mode",
+    "Default session mode",
+    "Allow agent emoji reactions",
+    "Prompts in the chat view",
+  ],
+  triggers: ["Triggers", "Zotero collections", ...Object.values(sourceLabels)],
+  machines: ["Machines", "Add machine", "SSH", "Servers", "Hosts"],
+  library: [
+    "Library",
+    "Connect to library",
+    "Disconnect library",
+    "Zotero",
+    "Papers folder",
+    "Ask where to put new papers",
+  ],
+  experiments: [
+    "Remote experiments",
+    "Fetch instructions",
+    "Experiment runs source",
+    "Experiments file",
+    "Results folder",
+    "Experiments folder structure",
+    "Chart colors",
+    "Hide folders",
+  ],
+  experimental: ["Experimental", "Plan this project"],
+} satisfies Record<SettingsSectionId, [string, ...string[]]>
+
+/** Keep the deferred Settings views out of the palette bundle. */
+export function settingsSectionCommands(
+  t: (text: string) => string,
+  open: (section: SettingsSectionId) => Promise<void>,
+): PaletteCommand[] {
+  return (Object.keys(SECTION_TERMS) as SettingsSectionId[]).map((section) => {
+    const [label, ...terms] = SECTION_TERMS[section]
+    return {
+      ...action(`open-${section}`, `${t("Settings")} · ${t(label)}`, () => open(section)),
+      terms: terms.map(t),
+    }
+  })
 }

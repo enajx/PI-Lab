@@ -35,6 +35,7 @@ import { AddProjectControllerProvider } from "./_shell/components/AddProjectCont
 import { NewFileControllerProvider } from "./_shell/components/NewFileController"
 import { Sidebar } from "./_shell/components/Sidebar"
 import { StatusBar } from "./_shell/components/StatusBar/StatusBar"
+import { UxThemeMenu, useLayoutProps } from "./_shell/components/StatusBar/UxThemeMenu"
 import { WorkspaceRecoveryController } from "./_shell/components/WorkspaceRecoveryController"
 import { QuickAddTodo } from "./_shell/science/components/ScienceTasks/QuickAddTodo"
 import { useTitleBarTrafficLights } from "./_shell/titleBar"
@@ -73,6 +74,7 @@ export const Route = createFileRoute("/_shell")({
 
 function ShellLayout() {
   const [uxTheme] = useUxTheme()
+  const layout = useLayoutProps(uxTheme)
   const [, , defaultAgentError] = useDefaultAgentId()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [findProjectsOpen, setFindProjectsOpen] = useState(false)
@@ -217,7 +219,7 @@ function ShellLayout() {
                 />
               ) : (
                 <div
-                  data-ux-theme={uxTheme === "default" ? undefined : uxTheme}
+                  {...layout}
                   className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground"
                 >
                   <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -226,7 +228,9 @@ function ShellLayout() {
                   </div>
                   {showStatusBar && !isSetup && !redirectToSetup ? (
                     <StatusBar onOpenPalette={() => setPaletteOpen(true)} />
-                  ) : null}
+                  ) : (
+                    <UxThemeMenu hiddenTrigger />
+                  )}
                   {!isSetup && !isTasksWindow() && <ChatCleanupNotices />}
                 </div>
               )}

@@ -636,6 +636,27 @@ describe("sessions.startAutoResearch — placeholder worktree launch", () => {
 })
 
 describe("sessions.startSkill — header skill shortcut", () => {
+  test("Update research journal uses the bundled skill and project journal even with worktrees on", async () => {
+    enableWorktreePerAgent()
+    h.context.bundledSkillsDir = bundledSkills
+    await writeUserSkill("research-diary")
+    await h.caller.settings.updateEditor({ researchDiaryFormat: "qmd" })
+    await h.caller.agents.setProjectChoice({ projectId, agentId: "prompt-agent" })
+
+    const result = await h.caller.sessions.startSkill({
+      projectId,
+      skillSlug: "research-diary",
+      origin: "project",
+    })
+
+    expect(result.label).toBe("Update research journal")
+    const workspace = await h.caller.workspaces.get({ id: result.workspaceId })
+    expect(workspaceWorkingDir(h.db, workspace)).toBe(h.repoDir)
+    const prompt = await outputUntil(result.sessionId, "Follow its instructions.")
+    expect(prompt).toContain(join(bundledSkills, "research-diary", "SKILL.md"))
+    expect(prompt).toContain("md/research-diary/diary.qmd")
+  })
+
   test("starts the project's agent with a prompt that triggers the named skill", async () => {
     const skillDir = join(h.repoDir, ".claude", "skills", "review-notes")
     await mkdir(skillDir, { recursive: true })

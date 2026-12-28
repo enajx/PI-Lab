@@ -184,7 +184,10 @@ test("the bundled Research journal skill uses the existing Markdown and Quarto f
     h.skillsHomeDir,
     join(__dirname, "../../../../resources/skills"),
   )
-  expect(skill.content).toContain("# Research journal")
+  expect(skill.content).toContain("Update research journal v0.1")
+  expect(skill.content).toContain("git diff")
+  expect(skill.content).toContain("EXPERIMENTS.md")
+  expect(skill.content).toContain("two bullets")
   expect(skill.content).toMatch(/^description: .*Research journal/m)
   expect(skill.content).toContain("md/research-diary/diary.md")
   expect(skill.content).toContain("md/research-diary/diary.qmd")

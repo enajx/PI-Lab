@@ -1,3 +1,4 @@
+import { cn } from "@pi-lab/ui"
 import { Bug } from "lucide-react"
 import { useRef, useState } from "react"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
@@ -11,8 +12,9 @@ import { WindowNotice } from "../../../../notifications/WindowNotice"
 
 const KINDS: readonly IssueKind[] = ["bug", "feature"]
 
-/** Title bar menu that opens the GitHub bug report or feature request form. */
-export function IssueReportControl() {
+/** Menu that opens the GitHub bug report or feature request form. */
+export function IssueReportControl({ placement }: { placement: "header" | "footer" }) {
+  const footer = placement === "footer"
   const t = useTranslate()
   const openIssueForm = useOpenIssueForm()
   const [open, setOpen] = useState(false)
@@ -42,9 +44,12 @@ export function IssueReportControl() {
         data-feature-label={label}
         data-feature-help={t("Report a bug or request a feature on GitHub")}
         onClick={() => setOpen((current) => !current)}
-        className="app-no-drag relative inline-flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground hover:bg-muted hover:text-hover-foreground"
+        className={cn(
+          "app-no-drag relative inline-flex items-center justify-center text-muted-foreground hover:bg-muted hover:text-hover-foreground",
+          footer ? "size-5 rounded" : "size-7 rounded-md border border-border",
+        )}
       >
-        <Bug className="size-4" aria-hidden />
+        <Bug className={footer ? "size-3" : "size-4"} aria-hidden />
       </button>
       {error && (
         <WindowNotice
@@ -59,7 +64,10 @@ export function IssueReportControl() {
           role="menu"
           aria-label={label}
           data-testid="issue-report-menu"
-          className="absolute top-10 right-0 z-50 w-52 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl"
+          className={cn(
+            "absolute right-0 z-50 w-52 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl",
+            footer ? "bottom-7" : "top-10",
+          )}
         >
           {KINDS.map((kind) => (
             <button

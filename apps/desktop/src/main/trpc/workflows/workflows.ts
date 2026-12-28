@@ -31,7 +31,7 @@ import type { AppContext } from "../context"
 import { resolveInsideDir } from "../files/files"
 import { publicProcedure, router } from "../trpc"
 import { ClaudeStreamParser } from "./claudeStreamParser"
-import { planResearchPrompt } from "./planResearchSkill"
+import { findSkill, planResearchPrompt } from "./planResearchSkill"
 import { runningKey, runningProjectWorkflowTasks, runningTasks } from "./running"
 
 /**
@@ -151,19 +151,6 @@ function finishStream(
 }
 
 /**
- * Prompt for the headless "Project summary" run. Instructs the remembered agent
- * (running in the project's repo cwd, non-interactively) to review the project's
- * current status, update the `## Status` section of `RESEARCH.md` in place via its
- * own file tools, and print a short user-facing summary as its final output — that
- * printed text is captured from stdout and shown to the user in the result popup.
- */
-const PROJECT_SUMMARY_PROMPT = `Summarise this project's current status.
-
-1. Review the recent git commits, the project's TODOs, and any experiment results present in the repository.
-2. Update RESEARCH.md in the repository root: create or replace a "## Status" section with a concise, up-to-date summary of where the project stands (what is done, what is in progress, and what is next). Make this edit directly using your file-editing tools.
-3. Finally, print a short (a few sentences) plain-text summary of the project's current status as your last output. This printed text is shown to the user in a popup, so keep it self-contained and free of tool chatter.`
-
-/**
  * Fixed skill PI Lab scaffolds for "Fetch remote experiments". The name is a
  * constant — never user-supplied — so it can't be steered to escape the project's
  * `.claude/skills` directory (the write is still path-jailed below).
@@ -241,8 +228,22 @@ When finished, print a short plain-text summary of how you combined each file as
 }
 
 /** The base prompt for a task, with any extra fetch instructions appended. */
-function promptForTask(task: WorkflowTask, instructions: string | undefined): string {
-  if (task === "summary") return PROJECT_SUMMARY_PROMPT
+async function promptForTask(
+  ctx: AppContext,
+  project: Project,
+  task: WorkflowTask,
+  instructions: string | undefined,
+): Promise<string> {
+  if (task === "summary") {
+    const skill = await findSkill(
+      "project-status",
+      "Project status",
+      project.repoPath,
+      ctx.skillsHomeDir,
+      ctx.bundledSkillsDir,
+    )
+    return `Use the project-status skill at ${skill.path} for this project.\n\n${skill.content}`
+  }
   const extra = instructions?.trim()
   return extra ? `${FETCH_EXPERIMENTS_PROMPT}\n\n${extra}` : FETCH_EXPERIMENTS_PROMPT
 }
@@ -370,7 +371,7 @@ async function executeWorkflow(
         )
       : input.task === "latex-merge"
         ? latexMergePrompt(target.conflictedFiles)
-        : promptForTask(input.task, input.instructions)
+        : await promptForTask(ctx, project, input.task, input.instructions)
 
   // The project's remembered agent choice, falling back to the catalog default.
   const storage = getAgentSettingsOrDefaults(ctx.db).projectConfigStorage

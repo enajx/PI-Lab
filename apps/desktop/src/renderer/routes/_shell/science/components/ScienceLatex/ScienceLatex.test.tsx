@@ -128,7 +128,7 @@ test("with a paper linked, the Sync button is in the page top bar and the other 
   expect(ids).toEqual(["paper-last-sync", "paper-output-folder", "editor-paper-folder"])
 })
 
-test("with a paper open, the documents column starts collapsed; its expand button and the diary button show the project view's right sidebar", async () => {
+test("with a paper open, the documents column starts collapsed; its expand button and journal tab show the project view's right sidebar", async () => {
   renderPageWith(
     () => ({
       paper: {
@@ -165,8 +165,8 @@ test("with a paper open, the documents column starts collapsed; its expand butto
   expect(screen.getAllByTestId("right-sidebar-collapse")).toHaveLength(1)
   fireEvent.click(within(sidebar).getByTestId("right-sidebar-collapse"))
   expect(screen.getByTestId("latex-diary").getAttribute("data-collapsed")).toBe("true")
-  // The top bar diary button opens it on the Diary tab.
-  fireEvent.click(screen.getByTestId("latex-research-diary"))
+  fireEvent.click(screen.getByTestId("latex-diary-expand"))
+  fireEvent.click(await screen.findByTestId("panel-tab-diary"))
   const again = await within(screen.getByTestId("latex-diary")).findByTestId("right-sidebar")
   expect(within(again).getByTestId("panel-tab-diary").getAttribute("aria-selected")).toBe("true")
   expect(await within(again).findByTestId("research-diary-panel")).toBeTruthy()

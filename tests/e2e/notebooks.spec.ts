@@ -192,12 +192,8 @@ test("with the right panel open on Sessions and the research diary, the preview'
   await window
     .locator('[data-testid="analysis-file"][data-rel-path="results/run/analysis.ipynb"]')
     .click()
-  // The right panel starts open on the Sessions tab; the diary button shows the Diary tab.
-  const diaryToggle = window.getByTestId("analysis-research-diary")
-  await expect(diaryToggle).toHaveAttribute("aria-pressed", "false")
-  await window.getByTestId("analysis-actions").click()
-  await diaryToggle.click()
-  await expect(diaryToggle).toHaveAttribute("aria-pressed", "true")
+  await window.getByTestId("science-sessions-expand").click()
+  await window.getByTestId("panel-tab-diary").click()
   await expect(window.getByTestId("science-sessions")).toHaveAttribute("data-collapsed", "false")
   const button = window.getByTestId("analysis-open-notebook")
   await expect(button).toBeVisible()

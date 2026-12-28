@@ -47,10 +47,10 @@ function renderWorkspace(handlers: FakeHandlers = {}) {
 describe("Project header", () => {
   afterEach(() => window.localStorage.clear())
 
-  test("does not show top-right shortcuts or navigation buttons", async () => {
+  test("keeps skill shortcuts inside the menu and removes navigation buttons", async () => {
     renderWorkspace({ "workspaces.ensureMain": () => ({ id: "w1" }) })
     await screen.findByTestId("project-view-title")
-    expect(screen.queryByTestId("project-view-shortcuts-add")).toBeNull()
+    expect(screen.getByTestId("project-view-shortcuts-add")).toBeTruthy()
     expect(screen.queryByTestId("project-view-tasks")).toBeNull()
     expect(screen.queryByTestId("project-header-paper")).toBeNull()
     expect(screen.getByTestId("central-add-menu")).toBeTruthy()
@@ -73,30 +73,23 @@ describe("Project header", () => {
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
     const plan = screen.getByTestId("project-view-plan-research")
     expect(button.nextElementSibling).toBe(plan)
-    // Plan research → Project status → Agents status.
     const status = screen.getByTestId("project-view-status")
-    expect(plan.nextElementSibling).toBe(status)
-    // In the header the Project status button shows only its icon.
-    expect(status.textContent).toBe("")
-    expect(status.getAttribute("title")).toBe("Project status")
-    expect(status.getAttribute("aria-label")).toContain("Project status")
-    expect(status.querySelector("svg")).toBeTruthy()
-    // Project status → Research diary, an icon-only toggle.
-    const diary = screen.getByTestId("project-view-research-diary")
-    expect(status.nextElementSibling).toBe(diary)
-    expect(diary.textContent).toBe("")
-    expect(diary.getAttribute("title")).toBe("Research journal")
-    // The header shows a single menu instead of the individual commands.
-    expect(diary.closest("[hidden]")).not.toBeNull()
+    expect(status.nextElementSibling).toBe(button)
+    expect(screen.queryByTestId("project-view-research-diary")).toBeNull()
     const more = screen.getByTestId("project-view-actions")
+    expect(more.getAttribute("aria-label")).toBe("Skills")
     fireEvent.click(more)
-    expect(diary.closest("[hidden]")).toBeNull()
-    const divider = more.parentElement?.nextElementSibling
+    const skills = screen.getByRole("group", { name: "Skills" })
+    expect(within(skills).getAllByRole("button").at(0)).toBe(status)
+    expect(within(skills).getAllByRole("button").at(-1)).toBe(
+      screen.getByTestId("project-view-shortcuts-add"),
+    )
+    const divider = screen.getByTestId("project-view-routines").parentElement?.nextElementSibling
     expect(divider?.getAttribute("data-testid")).toBe("title-bar-controls-divider")
     expect(
       divider?.nextElementSibling?.querySelector("[data-testid=agent-status-control]"),
     ).toBeTruthy()
-    expect(screen.queryByTestId("project-view-shortcuts-add")).toBeNull()
+    expect(screen.getByTestId("project-view-shortcuts-add")).toBeTruthy()
     expect(screen.queryByTestId("project-view-tasks")).toBeNull()
     expect(screen.queryByTestId("project-header-paper")).toBeNull()
     const caffeine = screen.getByTestId("caffeine-control")
@@ -115,24 +108,36 @@ describe("Project header", () => {
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
   })
 
-  test("the Research diary button opens the right sidebar on the Diary tab", async () => {
+  test("Project status starts the project summary workflow directly", async () => {
+    const run = vi.fn(() => ({ running: true }))
+    renderWorkspace({ "workflows.run": run })
+    fireEvent.click(await screen.findByTestId("project-view-actions"))
+    const button = screen.getByTestId("project-view-status")
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
+    fireEvent.click(button)
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ projectId: "p1", task: "summary" }))
+    expect(await screen.findByTestId("workflow-result-dialog")).toBeTruthy()
+  })
+
+  test("Update research journal launches the bundled skill for the active project", async () => {
+    const start = vi.fn(() => {
+      throw new Error("Journal launch failed")
+    })
     renderWorkspace({
       "workspaces.ensureMain": () => ({ id: "w1" }),
-      "files.tree": () => [],
-      "diary.open": () => ({
-        relPath: "md/research-diary/diary.md",
-        content: "## 2026-11-12\n\n",
-        baseline: { exists: true, mtimeMs: 1, size: 15 },
-      }),
+      "sessions.startSkill": start,
     })
-    fireEvent.click(await screen.findByTestId("right-sidebar-collapse"))
-    expect(screen.queryByTestId("right-sidebar")).toBeNull()
-    expect(screen.queryByTestId("research-diary-panel")).toBeNull()
-
-    fireEvent.click(screen.getByTestId("project-view-research-diary"))
-    expect(screen.getByTestId("panel-tab-diary").getAttribute("data-active")).toBe("true")
-    const panel = await screen.findByTestId("research-diary-panel")
-    expect(screen.getByTestId("right-sidebar").contains(panel)).toBe(true)
+    fireEvent.click(await screen.findByTestId("project-view-actions"))
+    fireEvent.click(screen.getByRole("button", { name: "Update research journal" }))
+    expect((await screen.findByTestId("project-launch-error")).textContent).toContain(
+      "Journal launch failed",
+    )
+    expect(start).toHaveBeenCalledWith({
+      projectId: "p1",
+      origin: "project",
+      skillSlug: "research-diary",
+      launchId: expect.any(String),
+    })
   })
 
   test("Auto research and Plan research show only their icon, named in aria-label, title and helper text", async () => {
@@ -184,7 +189,7 @@ describe("Project header", () => {
     const stage = await screen.findByTestId("project-view-stage")
     const title = screen.getByRole("heading", { level: 1, name: "Photon Drift" })
     expect(title.compareDocumentPosition(stage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.queryByTestId("project-view-shortcuts-add")).toBeNull()
+    expect(screen.getByTestId("project-view-shortcuts-add")).toBeTruthy()
     expect(
       within(stage)
         .getByTestId("project-view-stage-step-paperWriting")

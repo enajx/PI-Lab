@@ -41,8 +41,8 @@ function diaryExtension(format: ResearchDiaryFormat): DiaryExtension {
 }
 
 /** The diary's path relative to the project folder for a file extension. */
-function diaryRelPath(extension: DiaryExtension): string {
-  return `${DIARY_DIR}/diary.${extension}`
+export function diaryRelPath(format: ResearchDiaryFormat): string {
+  return `${DIARY_DIR}/diary.${diaryExtension(format)}`
 }
 
 /**

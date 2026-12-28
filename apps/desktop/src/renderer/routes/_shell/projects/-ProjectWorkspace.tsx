@@ -3,7 +3,7 @@ import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
 import { cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { ListTodo, NotebookPen, ScrollText, Telescope } from "lucide-react"
+import { Telescope } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useSelectedChat } from "../../../Chat/ChatSearch"
 import { EdgeResizeHandle } from "../../../components/EdgeResizeHandle"
@@ -12,7 +12,6 @@ import {
   headerIconButtonClass,
 } from "../../../components/HeaderShortcuts/HeaderShortcuts"
 import { ProjectStageRow } from "../../../components/ProjectStage"
-import { ProjectStatusControl } from "../../../components/ProjectStatus"
 import { ProjectWorkflowControl, useSkillLink } from "../../../components/ProjectWorkflow"
 import type { OpenBuffer } from "../../../Editor/hooks/useEditorBuffers"
 import type { RetainedBuffers } from "../../../Editor/hooks/useEditorBuffers/useEditorBuffers"
@@ -56,7 +55,7 @@ import { useOpenNewSession } from "./components/CentralPanel/newSessionShortcut"
 import type { CentralPanelRestoreState } from "./components/CentralPanel/useCentralPanel"
 import { ProjectAgentsBox } from "./components/ProjectAgents/ProjectAgentsBox"
 import { ProjectPalette } from "./components/ProjectPalette"
-import { DIARY_TAB_ID, RightSidebar } from "./components/RightSidebar"
+import { RightSidebar } from "./components/RightSidebar"
 import { useMainDocument } from "./components/RightSidebar/components/ResearchPanel"
 
 /**
@@ -218,7 +217,6 @@ export function ProjectWorkspace({
   // When the left sidebar is collapsed, the traffic lights ride this view's title-bar
   // strip, so the header clears + drags around them (the path text stays selectable).
   const [collapsed] = useSidebarCollapsed()
-  const diaryShown = !rightSidebarCollapsed && rightSidebarActiveId === DIARY_TAB_ID
   useReportViewProject(projectId)
 
   // Ensure the project's main-checkout (branch) workspace exists, once on mount
@@ -517,42 +515,6 @@ export function ProjectWorkspace({
             }
             builtins={[
               {
-                id: "tasks",
-                label: t("Tasks"),
-                node: (
-                  <button
-                    type="button"
-                    data-testid="project-view-tasks"
-                    aria-label={t("Tasks")}
-                    title={t("Tasks")}
-                    data-feature-label={t("Tasks")}
-                    data-feature-help={t("Open this project's tasks")}
-                    onClick={() => void navigate({ to: "/science/tasks", search: { projectId } })}
-                    className={headerIconButtonClass}
-                  >
-                    <ListTodo className="size-3.5 shrink-0" aria-hidden />
-                  </button>
-                ),
-              },
-              {
-                id: "paper",
-                label: t("Paper"),
-                node: (
-                  <button
-                    type="button"
-                    data-testid="project-header-paper"
-                    aria-label={t("Paper")}
-                    title={t("Paper")}
-                    data-feature-label={t("Paper")}
-                    data-feature-help={t("Open this project's paper in the LaTeX Editor")}
-                    onClick={() => void navigate({ to: "/science/latex", search: { projectId } })}
-                    className={headerIconButtonClass}
-                  >
-                    <ScrollText className="size-3.5 shrink-0" aria-hidden />
-                  </button>
-                ),
-              },
-              {
                 id: "auto-research",
                 label: t("Auto research"),
                 node: (
@@ -591,36 +553,16 @@ export function ProjectWorkspace({
                 id: "project-status",
                 label: t("Project status"),
                 node: (
-                  <ProjectStatusControl
+                  <ProjectWorkflowControl
                     projectId={projectId}
                     projectName={project?.name ?? t("Project")}
-                    lastOpenedAt={project?.lastOpenedAt ?? 0}
+                    task="summary"
+                    label={t("Project status")}
                     variant="icon"
                     testId="project-view-status"
-                    gitAvailable={gitAvailable}
-                    gitDisabledReason={gitDisabledReason}
+                    disabled={!gitAvailable}
+                    disabledReason={!gitAvailable ? gitDisabledReason : undefined}
                   />
-                ),
-              },
-              {
-                id: "research-diary",
-                label: t("Research journal"),
-                node: (
-                  <button
-                    type="button"
-                    data-testid="project-view-research-diary"
-                    aria-label={t("Research journal")}
-                    aria-pressed={diaryShown}
-                    title={t("Research journal")}
-                    data-feature-label={t("Research journal")}
-                    data-feature-help={t("Open the right panel on this project's research journal")}
-                    onClick={() => {
-                      openPanel(DIARY_TAB_ID)
-                    }}
-                    className={cn(headerIconButtonClass, diaryShown && "text-foreground")}
-                  >
-                    <NotebookPen className="size-3.5 shrink-0" aria-hidden />
-                  </button>
                 ),
               },
             ]}

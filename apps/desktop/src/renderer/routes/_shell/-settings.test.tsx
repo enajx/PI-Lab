@@ -2,10 +2,11 @@ import { QueryClient } from "@tanstack/react-query"
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, test, vi } from "vitest"
 import { AppProviders } from "../../providers/AppProviders"
 import { createFakeTrpcClient } from "../../test/fakeTrpcClient"
@@ -121,4 +122,61 @@ describe("SettingsView", () => {
       vi.unstubAllGlobals()
     }
   })
+})
+
+test("Settings restores search and focus for one minute and honors explicit sections", async ({
+  onTestFinished,
+}) => {
+  const scroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {})
+  onTestFinished(() => scroll.mockRestore())
+  const client = createFakeTrpcClient({
+    "caffeine.status": () => ({ mode: "off", scope: "system-only", held: false }),
+    "settings.get": () => ({ editor: {} }),
+  })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const root = createRootRoute()
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({ getParentRoute: () => root, path: "/", component: () => <p>Home</p> }),
+      createRoute({ getParentRoute: () => root, path: "/settings", component: SettingsView }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/settings"] }),
+  })
+  render(
+    <AppProviders client={client} queryClient={queryClient}>
+      {/* biome-ignore lint/suspicious/noExplicitAny: test router type plumbing. */}
+      <RouterProvider router={router as any} />
+    </AppProviders>,
+  )
+  fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "Dashboard" } })
+  fireEvent.click(screen.getByTestId("settings-nav-dashboard"))
+  const control = await screen.findByTestId("settings-card-button-auto-research")
+  control.focus()
+  const back = async (): Promise<void> => {
+    fireEvent.click(screen.getByTestId("settings-back"))
+    await screen.findByText("Home")
+  }
+  const open = async (href: string): Promise<void> => {
+    await act(async () => router.navigate({ href }))
+  }
+  const clock = vi.spyOn(Date, "now").mockReturnValue(100_000)
+  try {
+    await back()
+    clock.mockReturnValue(159_999)
+    await open("/settings")
+    expect(screen.getByTestId("settings-nav-dashboard").getAttribute("aria-current")).toBe("page")
+    expect(screen.getByDisplayValue("Dashboard")).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByTestId("settings-card-button-auto-research"))
+    await back()
+    await open("/settings?section=notifications")
+    expect(screen.getByTestId("settings-nav-notifications").getAttribute("aria-current")).toBe(
+      "page",
+    )
+    await back()
+    clock.mockReturnValue(219_999)
+    await open("/settings")
+    expect(screen.getByTestId("settings-nav-general").getAttribute("aria-current")).toBe("page")
+  } finally {
+    clock.mockRestore()
+  }
 })

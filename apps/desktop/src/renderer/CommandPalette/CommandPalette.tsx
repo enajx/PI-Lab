@@ -101,7 +101,15 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
     if (!q) return source.map((command) => ({ command, positions: [] }))
     return (
       source
-        .map((command) => ({ command, match: fuzzyMatch(q, command.label) }))
+        .map((command) => {
+          const match = fuzzyMatch(q, command.label)
+          if (match) return { command, match }
+          // Keep one result per command. Show the matching setting or option beside it.
+          const hint = command.terms?.find((term) => term.toLowerCase().includes(q.toLowerCase()))
+          return hint
+            ? { command: { ...command, hint }, match: { positions: [], score: 0 } }
+            : { command, match: null }
+        })
         .filter(
           (
             entry,
@@ -165,12 +173,9 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
       previewed.current = submenu.current
       setOpen({ command: entry.command, submenu })
       setQuery("")
-      setHighlight(
-        Math.max(
-          submenu.options.findIndex(([value]) => value === submenu.current),
-          0,
-        ),
-      )
+      const matched = submenu.options.findIndex(([, label]) => label === entry.command.hint)
+      const current = submenu.options.findIndex(([value]) => value === submenu.current)
+      setHighlight(matched >= 0 ? matched : Math.max(current, 0))
       inputRef.current?.focus()
       return
     }
@@ -221,6 +226,7 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
         data-feature-help={t("Close the command palette without running an action")}
         tabIndex={-1}
         onClick={dismiss}
+        data-no-hover
         data-testid="command-palette-dim"
         data-dim={dim}
         className={cn("-z-10 absolute inset-0 cursor-default", dim && "bg-black/40")}

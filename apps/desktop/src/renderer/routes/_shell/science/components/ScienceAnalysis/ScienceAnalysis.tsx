@@ -71,7 +71,6 @@ import {
   analysisFilePins,
   type FocusSessionRequest,
   SciencePanelCollapsedBar,
-  SciencePanelDiaryButton,
   ScienceSessionPanel,
   type ScienceSessionRequest,
   SESSIONS_TAB_ID,
@@ -706,17 +705,6 @@ export function ScienceAnalysis({
                   >
                     <CloudDownload className="size-3.5 shrink-0" aria-hidden />
                   </button>
-                ),
-              },
-              {
-                id: "research-diary",
-                label: t("Research journal"),
-                node: (
-                  <SciencePanelDiaryButton
-                    testId="analysis-research-diary"
-                    panel={panel}
-                    disabled={!selectedProjectId}
-                  />
                 ),
               },
             ]}

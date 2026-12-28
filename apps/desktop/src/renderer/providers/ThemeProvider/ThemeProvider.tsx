@@ -11,7 +11,7 @@ import {
   APP_THEME_TOKENS,
   APP_THEMES,
   DEFAULT_ACCENT_ID,
-  DEFAULT_APP_THEME_ID,
+  defaultAppThemeId,
   normalizeAccentId,
   normalizeAppThemeId,
   type ResolvedThemeMode,
@@ -58,21 +58,23 @@ function readInitialMode(): ThemeMode {
   return stored === "dark" || stored === "system" ? stored : "light"
 }
 
-function readInitialThemeId(): string {
-  if (typeof window === "undefined") return DEFAULT_APP_THEME_ID
-  return normalizeAppThemeId(window.localStorage.getItem(APP_THEME_STORAGE_KEY))
+/** Missing and obsolete choices use the default for the active mode. */
+function readInitialThemeId(): string | null {
+  if (typeof window === "undefined") return null
+  const stored = window.localStorage.getItem(APP_THEME_STORAGE_KEY)
+  return APP_THEMES.some(({ id }) => id === stored) ? stored : null
 }
 
 /**
  * Each theme's saved accent. An accent saved by an earlier build for every theme
  * moves to the saved theme (unless it already has one) and the old key is removed.
  */
-function readInitialAccents(): Record<string, string> {
+function readInitialAccents(themeId: string): Record<string, string> {
   if (typeof window === "undefined") return {}
   const storage = window.localStorage
   const global = storage.getItem(GLOBAL_ACCENT_STORAGE_KEY)
   if (global !== null) {
-    const active = accentStorageKey(readInitialThemeId())
+    const active = accentStorageKey(themeId)
     if (storage.getItem(active) === null) storage.setItem(active, normalizeAccentId(global))
     storage.removeItem(GLOBAL_ACCENT_STORAGE_KEY)
   }
@@ -104,8 +106,8 @@ function applyTheme(themeId: string, mode: ResolvedThemeMode, accentId: string) 
 export function applySavedAppearance(): void {
   const selected = readInitialMode()
   const resolved = selected === "system" ? (systemPrefersDark() ? "dark" : "light") : selected
-  const themeId = readInitialThemeId()
-  applyTheme(themeId, resolved, readInitialAccents()[themeId] ?? DEFAULT_ACCENT_ID)
+  const themeId = readInitialThemeId() ?? defaultAppThemeId(resolved)
+  applyTheme(themeId, resolved, readInitialAccents(themeId)[themeId] ?? DEFAULT_ACCENT_ID)
 }
 
 /**
@@ -118,13 +120,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [savedMode, setSavedMode] = useState<ThemeMode>(readInitialMode)
   const [modePreview, setModePreview] = useState<ThemeMode | null>(null)
   const mode = modePreview ?? savedMode
-  const [savedThemeId, setThemeIdState] = useState<string>(readInitialThemeId)
-  const [accents, setAccents] = useState<Record<string, string>>(readInitialAccents)
+  const [savedThemeId, setThemeIdState] = useState(readInitialThemeId)
   const [themePreview, setThemePreview] = useState<string | null>(null)
   const [accentPreview, setAccentPreview] = useState<string | null>(null)
   const [systemDark, setSystemDark] = useState(systemPrefersDark)
   const resolvedMode: ResolvedThemeMode = mode === "system" ? (systemDark ? "dark" : "light") : mode
-  const themeId = themePreview ?? savedThemeId
+  const activeThemeId = savedThemeId ?? defaultAppThemeId(resolvedMode)
+  const [accents, setAccents] = useState(() => readInitialAccents(activeThemeId))
+  const themeId = themePreview ?? activeThemeId
   const accentId = accentPreview ?? accents[themeId] ?? DEFAULT_ACCENT_ID
 
   useEffect(() => {
@@ -139,7 +142,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     applyTheme(themeId, resolvedMode, accentId)
     window.localStorage.setItem(MODE_STORAGE_KEY, savedMode)
-    window.localStorage.setItem(APP_THEME_STORAGE_KEY, savedThemeId)
+    if (savedThemeId === null) window.localStorage.removeItem(APP_THEME_STORAGE_KEY)
+    else window.localStorage.setItem(APP_THEME_STORAGE_KEY, savedThemeId)
   }, [savedMode, resolvedMode, themeId, savedThemeId, accentId])
 
   const setThemeId = useCallback((nextThemeId: string) => {
@@ -150,10 +154,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     (nextAccentId: string) => {
       const accent = normalizeAccentId(nextAccentId)
       setAccentPreview(null)
-      setAccents((current) => ({ ...current, [savedThemeId]: accent }))
-      window.localStorage.setItem(accentStorageKey(savedThemeId), accent)
+      setAccents((current) => ({ ...current, [activeThemeId]: accent }))
+      window.localStorage.setItem(accentStorageKey(activeThemeId), accent)
     },
-    [savedThemeId],
+    [activeThemeId],
   )
   const previewThemeId = useCallback(
     (next: string | null) => setThemePreview(next === null ? null : normalizeAppThemeId(next)),

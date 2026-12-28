@@ -122,7 +122,7 @@ describe("ThemeProvider", () => {
     fireEvent.click(screen.getByRole("button", { name: "System" }))
 
     await waitFor(() =>
-      expect(screen.getByTestId("theme-state").textContent).toBe("system:dark:default"),
+      expect(screen.getByTestId("theme-state").textContent).toBe("system:dark:slate"),
     )
     expect(document.documentElement.classList.contains("dark")).toBe(true)
 
@@ -175,9 +175,9 @@ describe("ThemeProvider", () => {
     )
 
     await waitFor(() =>
-      expect(screen.getByTestId("theme-state").textContent).toBe("system:dark:default"),
+      expect(screen.getByTestId("theme-state").textContent).toBe("system:dark:slate"),
     )
-    expect(window.localStorage.getItem("pi-lab.appTheme")).toBe("default")
+    expect(window.localStorage.getItem("pi-lab.appTheme")).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "GitHub" }))
     expect(window.localStorage.getItem("pi-lab.appTheme")).toBe("github")
@@ -264,7 +264,7 @@ describe("ThemeProvider", () => {
     expect(screen.getByTestId("theme-accent").textContent).toBe("default")
   })
 
-  test("a saved dropped theme falls back to Default", () => {
+  test("a saved dropped theme falls back to Classic in Light mode", () => {
     installMatchMedia(false)
     window.localStorage.setItem("pi-lab.appTheme", "gruvbox")
     render(

@@ -35,10 +35,6 @@ import { RoutinesPanel } from "./components/RoutinesPanel"
 import { SkillsPanel } from "./components/SkillsPanel"
 import { TodosPanel } from "./components/TodosPanel"
 
-/** Reserve space so hover and keyboard focus never move a neighbouring tab. */
-const closeButtonClass =
-  "-ms-1 flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground/60 opacity-0 transition-opacity group-hover/tab:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 disabled:invisible"
-
 interface PanelRenderContext {
   projectId: string
   workspaceId: string
@@ -65,7 +61,7 @@ function basename(relPath: string): string {
   return relPath.split("/").pop() ?? relPath
 }
 
-/** Id of the right-sidebar Diary tab, which the top bar's Research diary button opens. */
+/** Id of the optional Research journal tab. */
 export const DIARY_TAB_ID = "diary"
 
 /** A tab in the right sidebar: a label + the panel it reveals. */
@@ -431,6 +427,13 @@ export function RightSidebar({
   const [showSkills] = useShowSkillsPanel()
   const [uxTheme] = useUxTheme()
   const vertical = uxTheme === "cypress"
+  // Overlay the close button so hidden controls don't consume horizontal label space.
+  const closeButtonClass = cn(
+    "flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/tab:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 disabled:invisible",
+    vertical
+      ? "-ms-1"
+      : "pointer-events-none absolute end-0 max-w-[40%] bg-background group-hover/tab:pointer-events-auto focus-visible:pointer-events-auto",
+  )
   const [tabOrder, setTabOrder] = useRightSidebarTabOrder()
   const [fileRequest, setFileRequest] = useState<{ source: string | null } | null>(null)
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
@@ -677,10 +680,10 @@ export function RightSidebar({
                 data-active={selected}
                 data-feature-label={tab.label}
                 data-feature-help={tab.description}
-                title={tab.onClose || uxTheme !== "default" ? tab.label : undefined}
+                title={tab.label}
                 onClick={() => selectTab(tab.id)}
                 className={cn(
-                  "min-w-0 flex-auto truncate rounded-md px-1.5 py-1 text-xs transition-colors",
+                  "min-w-0 flex-auto truncate rounded-md px-1.5 py-1 text-xs transition-colors @max-[360px]/inspector:px-[3px]",
                   tab.onClose && "flex-initial",
                   selected
                     ? "bg-selected text-selected-foreground"
@@ -693,10 +696,10 @@ export function RightSidebar({
             const close = tab.onClose
             if (close === null) return tabButton
             return (
-              // A closable tab keeps room for a few letters of its label and its close button.
+              // Keep a few letters visible even when the close button appears.
               <span
                 key={tab.id}
-                className="group/tab flex min-w-20 flex-1 items-center justify-center rounded-md"
+                className="group/tab relative flex min-w-20 flex-1 items-center justify-center rounded-md"
               >
                 {tabButton}
                 <button
@@ -738,7 +741,7 @@ export function RightSidebar({
                 data-feature-help={
                   relPath ? `${t("Pinned file panel showing ")}${relPath}.` : t(tab.description)
                 }
-                title={relPath ?? (uxTheme !== "default" ? t(tab.label) : undefined)}
+                title={relPath ?? t(tab.label)}
                 onClick={() => {
                   if (relPath && selected && onPinFile && onUnpinFile)
                     setFileRequest({ source: relPath })
@@ -747,12 +750,12 @@ export function RightSidebar({
                 onKeyDown={(event) => onTabKeyDown(tab.id, event)}
                 {...(relPath === null ? dragProps(tab.id) : {})}
                 className={cn(
-                  "min-w-0 flex-auto truncate rounded-md px-1.5 py-1 text-xs transition-colors",
+                  "min-w-0 flex-auto truncate rounded-md px-1.5 py-1 text-xs transition-colors @max-[360px]/inspector:px-[3px]",
                   selected
                     ? "bg-selected text-selected-foreground"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
                   relPath && "flex-initial",
-                  projectPanels && tab.id === SUMMARY_TAB_ID && "flex-none",
+                  projectPanels && tab.id === SUMMARY_TAB_ID && "min-w-9 flex-initial",
                   draggingId === tab.id && "opacity-50",
                   relPath === null && dropClass(tab.id),
                 )}
@@ -766,7 +769,7 @@ export function RightSidebar({
                 <span
                   key={tab.id}
                   className={cn(
-                    "group/tab flex shrink-0 items-center rounded-md",
+                    "group/tab relative flex min-w-9 items-center rounded-md",
                     selected && "bg-selected",
                   )}
                 >
@@ -792,7 +795,7 @@ export function RightSidebar({
                 key={tab.id}
                 {...dragProps(tab.id)}
                 className={cn(
-                  "group/tab flex min-w-0 flex-1 items-center justify-center rounded-md",
+                  "group/tab relative flex min-w-0 flex-1 items-center justify-center rounded-md",
                   projectPanels && "min-w-24",
                   dropClass(tab.id),
                 )}
@@ -813,6 +816,12 @@ export function RightSidebar({
             )
           })}
         </div>
+        {!vertical && (
+          <hr
+            aria-orientation="vertical"
+            className="mx-1 h-4 w-px shrink-0 self-center border-0 bg-border @max-[310px]/inspector:hidden"
+          />
+        )}
         {onPinFile && (
           <button
             type="button"

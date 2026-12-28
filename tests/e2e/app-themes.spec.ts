@@ -94,6 +94,36 @@ async function style(
   return locator.evaluate((node, name) => getComputedStyle(node)[name], property)
 }
 
+test("Dark mode starts with Slate and keeps an explicit Classic choice", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.getByTestId("nav-settings").click()
+  await window.getByTestId("settings-nav-appearance").click()
+  await window.getByTestId("settings-theme-mode").selectOption("dark")
+  await expect(window.getByTestId("settings-app-theme-slate")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  )
+  expect(await rootColor(window, "--background")).toBe("rgb(30, 30, 30)")
+  const gallery = window.getByTestId("settings-app-themes")
+  expect(
+    await gallery
+      .getByRole("button")
+      .evaluateAll((items) => items.slice(0, 4).map((item) => item.getAttribute("aria-label"))),
+  ).toEqual(["Slate", "Tokyo Night", "Graphite", "Catppuccin"])
+  await gallery.getByRole("button", { name: "Classic", exact: true }).click()
+  await expect.poll(async () => (await appearance(window)).savedTheme).toBe("default")
+  await window.getByTestId("settings-back").click()
+  await expect(window.getByTestId("app-ready")).toBeVisible()
+  await window.reload()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  expect(await appearance(window)).toMatchObject({
+    savedTheme: "default",
+    savedMode: "dark",
+    background: "",
+  })
+})
+
 test("an accent colors the panel card borders and panel titles; Theme default does not", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
@@ -162,6 +192,56 @@ async function openChooseTheme(window: Page): Promise<void> {
   expect(await backdrop(window)).toBe("rgba(0, 0, 0, 0)")
 }
 
+test("palette finds UX themes by name and opens individual settings across sections", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  const find = async (query: string) => {
+    await window.keyboard.press("ControlOrMeta+Shift+p")
+    await window.getByTestId("command-palette-input").fill(query)
+  }
+  await find("Cypress")
+  await expect(highlightedItem(window)).toContainText("UX theme")
+  await window.keyboard.press("Enter")
+  await expect(highlightedItem(window)).toContainText("Cypress")
+  await window.keyboard.press("Enter")
+  await expect(window.locator('[data-ux-theme="cypress"]').first()).toBeVisible()
+  await find("attachments folder")
+  await window.keyboard.press("Enter")
+  await expect(window.getByTestId("settings-nav-tasks")).toHaveAttribute("aria-current", "page")
+  await find("local echo")
+  await window.keyboard.press("Enter")
+  await expect(window.getByTestId("settings-local-echo")).toBeVisible()
+})
+
+test("palette keeps the Quick Editor return target while changing Settings sections", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.evaluate(() => {
+    location.hash = "/settings?section=quick-editor&returnTarget=fixture"
+  })
+  await expect(window.getByTestId("settings-nav-quick-editor")).toHaveAttribute(
+    "aria-current",
+    "page",
+  )
+  await window.keyboard.press("ControlOrMeta+Shift+p")
+  const input = window.getByTestId("command-palette-input")
+  await input.fill("local echo")
+  await window.keyboard.press("Enter")
+  await expect(window.getByTestId("settings-local-echo")).toBeVisible()
+  await expect(window).toHaveURL(/returnTarget=fixture/)
+  await window.keyboard.press("ControlOrMeta+Shift+p")
+  for (const [label, command] of [
+    ["New session opens", "settings-open-shortcuts"],
+    ["Your own checklist lines", "settings-open-tasks"],
+    ["Keep running after window closes", "settings-keep-running-after-close"],
+    ["Show Files panel", "settings-open-project-view"],
+    ["Experimental v2 features", "settings-experimental-v2"],
+  ] as const) {
+    await input.fill(label)
+    await expect(window.locator(`[data-command-id="${command}"]`)).toBeVisible()
+  }
+})
+
 test("palette Choose theme previews themes in each mode with their own accent, Escape restores, Enter saves", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
@@ -178,6 +258,9 @@ test("palette Choose theme previews themes in each mode with their own accent, E
   expect(before.panelBorder).not.toBe("")
 
   await openChooseTheme(window)
+  await window.mouse.move(15, 150)
+  const dim = window.getByTestId("command-palette-dim")
+  await expect(dim).toHaveCSS("background-image", "none")
   await window.keyboard.press("ArrowDown")
   await window.keyboard.press("ArrowDown")
   await expect.poll(async () => (await appearance(window)).background).not.toBe(before.background)
@@ -317,12 +400,12 @@ test("UX themes change layout independently of colors and restore the default", 
   const original = await geometry()
   const labels = await tabs.allTextContents()
   let previous = "default"
-  for (const id of ["spruce", "aspen", "cypress", "willow", "oak", "default"]) {
+  for (const id of ["spruce", "aspen", "cypress", "willow", "oak", "cedar", "birch", "default"]) {
     await item("nav-settings").click()
     await window.getByRole("searchbox", { name: "Search settings" }).fill(`UX theme ${id}`)
     await item("settings-nav-appearance").click()
     await expect(group).toBeVisible()
-    await expect(group.getByRole("button")).toHaveCount(6)
+    await expect(group.locator("[data-testid^=settings-ux-theme-]")).toHaveCount(8)
     await expect(group.getByTestId(`settings-ux-theme-${previous}`)).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -381,7 +464,7 @@ test("UX themes keep the project, file tabs and menus accessible in a small wind
   await expect(item("app-ready")).toBeVisible({ timeout: 30_000 })
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(900, 600))
   await page.evaluate(() => localStorage.setItem("pi-lab.projectView.rightSidebarWidth", "240"))
-  for (const theme of ["cypress", "aspen", "spruce", "oak", "willow"]) {
+  for (const theme of ["cypress", "aspen", "spruce", "oak", "willow", "cedar", "birch"]) {
     await item("nav-settings").click()
     await item("settings-nav-appearance").click()
     await item(`settings-ux-theme-${theme}`).click()
@@ -393,7 +476,27 @@ test("UX themes keep the project, file tabs and menus accessible in a small wind
     await item("panel-tab-files").click()
     await item("file-tree-file").filter({ hasText: "README.md" }).click()
     await expect(item("central-tab-select")).toContainText("README.md")
+    if (theme === "cedar") {
+      const tab = item("central-tab")
+      await expect.poll(async () => (await tab.boundingBox())?.y).toBeLessThan(12)
+      await item("central-add-menu").click()
+      await expect(item("central-add-agent")).toBeInViewport({ ratio: 1 })
+      await page.keyboard.press("Escape")
+    }
+    if (theme === "birch") {
+      for (const tab of [item("central-tab"), item("panel-tab-files").locator("..")]) {
+        await expect(tab).toHaveCSS("border-top-width", "1px")
+        await expect(tab).toHaveCSS("border-bottom-width", "0px")
+        await expect(tab).toHaveCSS("border-bottom-left-radius", "0px")
+      }
+    }
     await item("sidebar-collapse-toggle").click()
+    if (theme === "cedar") {
+      // The collapsed sidebar puts the window controls over the editor.
+      await expect
+        .poll(async () => (await item("central-tab").boundingBox())?.y)
+        .toBeGreaterThan(30)
+    }
     await item("add-project").click()
     await expect(item("add-project-menu")).toBeInViewport({ ratio: 1 })
     await page.keyboard.press("Escape")
@@ -401,4 +504,60 @@ test("UX themes keep the project, file tabs and menus accessible in a small wind
     await item("nav-dashboard").click()
     await expect(item("dashboard-grid")).toBeVisible()
   }
+})
+
+test("Settings remembers the last section and control on a quick return", async () => {
+  const page = await app.firstWindow()
+  await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await page.getByTestId("nav-settings").click()
+  await page.getByTestId("settings-nav-appearance").click()
+  const control = page.getByTestId("settings-feature-help")
+  await control.scrollIntoViewIfNeeded()
+  await control.focus()
+  const top = await control.evaluate((node) => node.getBoundingClientRect().top)
+  await page.getByTestId("settings-back").click()
+  await page.getByTestId("nav-settings").click()
+  await expect(page.getByTestId("settings-nav-appearance")).toHaveAttribute("aria-current", "page")
+  await expect(control).toBeFocused()
+  await expect
+    .poll(() => control.evaluate((node) => node.getBoundingClientRect().top))
+    .toBeCloseTo(top, 0)
+})
+
+test("footer customizes each UX theme independently and restores its original size", async () => {
+  const page = await app.firstWindow()
+  const item = (id: string) => page.getByTestId(id)
+  await expect(item("app-ready")).toBeVisible({ timeout: 30_000 })
+  const menu = item("status-bar-ux-theme")
+  await expect(menu).toHaveText("Default")
+  await menu.press("Enter")
+  const select = page.getByRole("combobox", { name: "UX theme" })
+  const slider = page.getByRole("slider", { name: "Row height" })
+  const rowHeight = () =>
+    item("project-row")
+      .first()
+      .evaluate((node) => node.getBoundingClientRect().height)
+  await slider.press("End")
+  await expect.poll(rowHeight).toBeCloseTo(44, 1)
+  await select.selectOption("spruce")
+  await expect.poll(rowHeight).toBeCloseTo(28, 1)
+  await slider.press("ArrowRight")
+  await expect.poll(rowHeight).toBeCloseTo(29, 1)
+  await page.reload()
+  await expect(menu).toHaveText("Spruce")
+  await expect.poll(rowHeight).toBeCloseTo(29, 1)
+  await menu.press("Enter")
+  await page.getByRole("button", { name: "Reset layout" }).press("Enter")
+  await expect.poll(rowHeight).toBeCloseTo(28, 1)
+  await select.selectOption("default")
+  await expect.poll(rowHeight).toBeCloseTo(44, 1)
+  await page.keyboard.press("Escape")
+  await expect(select).toBeHidden()
+
+  await page.getByRole("button", { name: "Hide status bar" }).press("Enter")
+  await page.keyboard.press("ControlOrMeta+Shift+p")
+  await item("command-palette-input").fill("Customize UX theme")
+  await page.keyboard.press("Enter")
+  await expect(slider).toHaveValue("44")
+  await expect(menu).toBeHidden()
 })

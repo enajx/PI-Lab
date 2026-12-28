@@ -137,7 +137,6 @@ function renderEditor(
       <PaperEditor
         createdBuild={createdBuild}
         picker={null}
-        diaryButton={null}
         toolbarEnd={null}
         projectId={projectId}
         projectName="Project"
@@ -506,7 +505,7 @@ describe("PaperEditor Start draft and Update paper (mocked server)", () => {
 
   afterEach(() => window.localStorage.clear())
 
-  test("the top bar has no shortcut menu and hides saved skill shortcuts", async () => {
+  test("Skills uses global shortcuts and ignores obsolete per-view shortcuts", async () => {
     window.localStorage.setItem(
       "pi-lab.latexEditor.headerShortcuts",
       JSON.stringify(["update-paper", "sync", "skill:review-notes"]),
@@ -516,7 +515,7 @@ describe("PaperEditor Start draft and Update paper (mocked server)", () => {
     const client = createFakeTrpcClient(handlers())
     renderEditor(client, "p8", null, null, slot)
     await waitFor(() => expect(tabLabels()).toEqual(["main.tex"]))
-    expect(within(slot).queryByTestId("latex-shortcuts-add")).toBeNull()
+    expect(within(slot).getByTestId("latex-shortcuts-add").closest("[hidden]")).toBeTruthy()
     expect(within(slot).queryByTestId("latex-shortcut-skill-review-notes")).toBeNull()
     expect(within(slot).getByTestId("paper-update")).toBeTruthy()
     expect(within(slot).getByTestId("paper-sync")).toBeTruthy()
@@ -530,7 +529,7 @@ describe("PaperEditor Start draft and Update paper (mocked server)", () => {
     renderEditor(createFakeTrpcClient(handlers()), "p9", null, null, slot)
     await waitFor(() => expect(tabLabels()).toEqual(["main.tex"]))
     expect(within(slot).getByTestId("paper-sync")).toBeTruthy()
-    expect(within(slot).queryByTestId("latex-shortcuts-add")).toBeNull()
+    expect(within(slot).getByTestId("latex-shortcuts-add").closest("[hidden]")).toBeTruthy()
     expect(within(slot).getByTestId("paper-update")).toBeTruthy()
     cleanup()
     slot.remove()

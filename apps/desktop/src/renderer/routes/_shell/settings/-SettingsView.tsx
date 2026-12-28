@@ -1,7 +1,7 @@
 import { Button, cn, Input } from "@pi-lab/ui"
-import { useNavigate, useSearch } from "@tanstack/react-router"
+import { useNavigate, useRouter, useSearch } from "@tanstack/react-router"
 import { ArrowLeft, Search } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useTranslate } from "../../../i18n/language"
 import { WindowNotice } from "../../../notifications/WindowNotice"
 import { readSettingsReturnRoute } from "../-settingsReturnRoute"
@@ -242,13 +242,64 @@ type SettingsSection = (typeof SETTINGS_GROUPS)[number]["sections"][number]
 const SECTIONS = SETTINGS_GROUPS.flatMap<SettingsSection>(({ sections }) => [...sections])
 const DEFAULT_SECTION = SETTINGS_GROUPS[0].sections[0]
 
+interface SettingsPosition {
+  section: SettingsSectionId
+  query: string
+  navTop: number
+  contentTop: number
+  control?: string
+  leftAt: number
+}
+
+// Each window has its own router. Never save field values or a previous return route.
+const lastPositions = new WeakMap<object, SettingsPosition>()
+
 export function SettingsView() {
   const t = useTranslate()
   const navigate = useNavigate()
   const search = useSearch({ strict: false }) as SettingsSearch
-  const [activeId, setActiveId] = useState<SettingsSectionId>(search.section ?? DEFAULT_SECTION.id)
+  const router = useRouter()
+  const [resume] = useState(() => {
+    const previous = lastPositions.get(router)
+    if (search.section || !previous || Date.now() - previous.leftAt >= 60_000) return
+    return previous
+  })
+  const [activeId, setActiveId] = useState<SettingsSectionId>(
+    search.section ?? resume?.section ?? DEFAULT_SECTION.id,
+  )
   const [returnError, setReturnError] = useState<string | null>(null)
-  const [query, setQuery] = useState("")
+  const [query, setQuery] = useState(resume?.query ?? "")
+  const navigation = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const lastControl = useRef<string | undefined>(resume?.control)
+
+  useLayoutEffect(() => {
+    const nav = navigation.current
+    const body = content.current
+    if (!resume || !nav || !body) return
+    nav.scrollTop = resume.navTop
+    body.scrollTop = resume.contentTop
+    if (!resume.control) return
+    const controls = body.parentElement?.querySelectorAll<HTMLElement>("[data-testid]")
+    Array.from(controls ?? [])
+      .find((element) => element.dataset.testid === resume.control)
+      ?.focus({ preventScroll: true })
+  }, [resume])
+
+  useLayoutEffect(() => {
+    const nav = navigation.current
+    const body = content.current
+    return () => {
+      lastPositions.set(router, {
+        section: activeId,
+        query,
+        navTop: nav?.scrollTop ?? 0,
+        contentTop: body?.scrollTop ?? 0,
+        control: lastControl.current,
+        leftAt: Date.now(),
+      })
+    }
+  }, [router, activeId, query])
   const active = SECTIONS.find((section) => section.id === activeId) ?? DEFAULT_SECTION
   const words = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean)
   const visibleGroups = SETTINGS_GROUPS.map(({ label, sections }) => ({
@@ -338,7 +389,12 @@ export function SettingsView() {
         <WindowNotice role="alert" testId="settings-return-error" message={returnError} />
       ) : null}
 
-      <div className="flex min-h-0 flex-1">
+      <div
+        className="flex min-h-0 flex-1"
+        onFocusCapture={(event) => {
+          lastControl.current = event.target.dataset.testid
+        }}
+      >
         <nav
           aria-label={t("Settings sections")}
           className="flex w-52 shrink-0 flex-col border-border border-e bg-sidebar"
@@ -350,6 +406,7 @@ export function SettingsView() {
             />
             <Input
               type="search"
+              data-testid="settings-search"
               aria-label={t("Search settings")}
               placeholder={t("Search settings")}
               className="h-8 ps-8 text-sm"
@@ -357,7 +414,7 @@ export function SettingsView() {
               onChange={(event) => setQuery(event.currentTarget.value)}
             />
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          <div ref={navigation} className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
             {visibleGroups.length === 0 ? (
               <p role="status" className="px-2 py-1.5 text-muted-foreground text-sm">
                 {t("No matching settings")}
@@ -403,7 +460,9 @@ export function SettingsView() {
           </div>
         </nav>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-6">{active.render(search)}</div>
+        <div ref={content} className="min-h-0 flex-1 overflow-y-auto p-6">
+          {active.render(search)}
+        </div>
       </div>
     </div>
   )

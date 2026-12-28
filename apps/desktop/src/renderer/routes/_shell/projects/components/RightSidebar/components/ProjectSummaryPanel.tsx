@@ -6,7 +6,6 @@ import { useTranslate } from "../../../../../../i18n/language"
 import { WindowNotice } from "../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../trpc/react"
 import { rememberCurrentSettingsReturnRoute } from "../../../../-settingsReturnRoute"
-import { ProjectZoteroRow } from "../../../../components/ProjectZotero"
 import { useMainDocument } from "./ResearchPanel"
 
 /** Show the stored workflow summary independently of the main Markdown file. */
@@ -30,9 +29,6 @@ export function ProjectSummaryPanel({
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="panel-summary">
       <MainDocumentSetup workspaceId={workspaceId} />
-      <div className="border-border border-b px-4 py-2 empty:hidden">
-        <ProjectZoteroRow projectId={projectId} />
-      </div>
       <ProjectStatusContent
         projectId={projectId}
         projectName={project.data.name}
@@ -83,7 +79,7 @@ function MainDocumentSetup({ workspaceId }: { workspaceId: string }) {
   if (document.data !== null) return null
 
   return (
-    <div className="flex flex-col gap-2 border-border border-b px-4 py-3 text-xs">
+    <div className="mx-3 flex flex-col gap-2 border-border border-b py-3 text-xs">
       <p>{t("This project has no main Markdown file.")}</p>
       {(["RESEARCH.md", "PROJECT.md"] as const).map((filename) => (
         <div key={filename} className="flex flex-wrap items-center gap-2">

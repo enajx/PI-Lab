@@ -69,8 +69,6 @@ interface PaperEditorProps {
   syncSlot: HTMLElement | null
   /** The page's project picker, shown in the top bar right of the "+" button. */
   picker: ReactNode
-  /** The top bar Research diary button, or null for none (a paper-only project). */
-  diaryButton: ReactNode
   /** Shown at the right end of the editor card's toolbar (the collapsed diary's expand button). */
   toolbarEnd: ReactNode
   /**
@@ -161,7 +159,6 @@ export function PaperEditor({
   focusSession,
   syncSlot,
   picker,
-  diaryButton,
   toolbarEnd,
   createdBuild,
 }: PaperEditorProps) {
@@ -513,9 +510,6 @@ export function PaperEditor({
                     />
                   ),
                 },
-                ...(diaryButton === null
-                  ? []
-                  : [{ id: "research-diary", label: t("Research journal"), node: diaryButton }]),
               ]}
             />,
             syncSlot,

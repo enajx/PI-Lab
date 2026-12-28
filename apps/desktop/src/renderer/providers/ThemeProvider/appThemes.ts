@@ -75,7 +75,7 @@ export interface AccentColors {
 export interface AppTheme {
   id: string
   label: string
-  /** Null for a dark-only theme; in Light mode the app then shows Default's light colors. */
+  /** Null for a dark-only theme; in Light mode the app then shows Classic's light colors. */
   light: Palette | null
   dark: Palette
 }
@@ -129,12 +129,126 @@ function palette(values: PaletteValues): Palette {
   }
 }
 
+/** The original CSS palette keeps its storage id for existing choices and accents. */
 export const DEFAULT_APP_THEME_ID = "default"
+
+/** Follow the mode until the user explicitly picks a palette. */
+export function defaultAppThemeId(mode: ResolvedThemeMode): string {
+  return mode === "dark" ? "slate" : DEFAULT_APP_THEME_ID
+}
 
 export const APP_THEMES: readonly AppTheme[] = [
   {
+    id: "slate",
+    label: "Slate",
+    light: palette([
+      "#f8fafc",
+      "#ffffff",
+      "#f1f5f9",
+      "#e2e8f0",
+      "#f1f5f9",
+      "#e2e8f0",
+      "#0f172a",
+      "#64748b",
+      "#334155",
+      "#f8fafc",
+      "#0d9488",
+      "#dc2626",
+      "#ffffff",
+    ]),
+    dark: palette([
+      "#1e1e1e",
+      "#242424",
+      "#2c2c2c",
+      "#353535",
+      "#1a1a1a",
+      "#383838",
+      "#e6e6e6",
+      "#9a9a9a",
+      "#e6e6e6",
+      "#1e1e1e",
+      "#bdbdbd",
+      "#f0f0f0",
+      "#1e1e1e",
+    ]),
+  },
+  {
+    id: "tokyo-night",
+    label: "Tokyo Night",
+    light: null,
+    dark: palette([
+      "#1a1b26",
+      "#1f2335",
+      "#292e42",
+      "#2f3549",
+      "#16161e",
+      "#3b4261",
+      "#c0caf5",
+      "#565f89",
+      "#7aa2f7",
+      "#1a1b26",
+      "#bb9af7",
+      "#f7768e",
+      "#1a1b26",
+    ]),
+  },
+  {
+    id: "graphite",
+    label: "Graphite",
+    light: palette([
+      "#f4f4f5",
+      "#ffffff",
+      "#e9e9eb",
+      "#e1e1e4",
+      "#ececee",
+      "#d6d6da",
+      "#1d1d20",
+      "#6b6b72",
+      "#3a3a40",
+      "#f4f4f5",
+      "#3b82f6",
+      "#d64545",
+      "#ffffff",
+    ]),
+    dark: palette([
+      "#1c1c1e",
+      "#232326",
+      "#2c2c2f",
+      "#36363a",
+      "#18181a",
+      "#38383c",
+      "#e4e4e7",
+      "#9a9aa2",
+      "#e4e4e7",
+      "#1c1c1e",
+      "#5b9cff",
+      "#f06a6a",
+      "#1c1c1e",
+    ]),
+  },
+  {
+    id: "catppuccin",
+    label: "Catppuccin",
+    light: null,
+    dark: palette([
+      "#1e1e2e",
+      "#181825",
+      "#313244",
+      "#45475a",
+      "#181825",
+      "#313244",
+      "#cdd6f4",
+      "#a6adc8",
+      "#cba6f7",
+      "#1e1e2e",
+      "#89b4fa",
+      "#f38ba8",
+      "#1e1e2e",
+    ]),
+  },
+  {
     id: DEFAULT_APP_THEME_ID,
-    label: "Default",
+    label: "Classic",
     light: palette([
       "#ffffff",
       "#ffffff",
@@ -269,40 +383,6 @@ export const APP_THEMES: readonly AppTheme[] = [
     ]),
   },
   {
-    id: "graphite",
-    label: "Graphite",
-    light: palette([
-      "#f4f4f5",
-      "#ffffff",
-      "#e9e9eb",
-      "#e1e1e4",
-      "#ececee",
-      "#d6d6da",
-      "#1d1d20",
-      "#6b6b72",
-      "#3a3a40",
-      "#f4f4f5",
-      "#3b82f6",
-      "#d64545",
-      "#ffffff",
-    ]),
-    dark: palette([
-      "#1c1c1e",
-      "#232326",
-      "#2c2c2f",
-      "#36363a",
-      "#18181a",
-      "#38383c",
-      "#e4e4e7",
-      "#9a9aa2",
-      "#e4e4e7",
-      "#1c1c1e",
-      "#5b9cff",
-      "#f06a6a",
-      "#1c1c1e",
-    ]),
-  },
-  {
     id: "pale-slate",
     label: "Pale Slate",
     light: palette([
@@ -334,80 +414,6 @@ export const APP_THEMES: readonly AppTheme[] = [
       "#8fa9cc",
       "#d88a8a",
       "#2a313b",
-    ]),
-  },
-  {
-    id: "slate",
-    label: "Slate",
-    light: palette([
-      "#f8fafc",
-      "#ffffff",
-      "#f1f5f9",
-      "#e2e8f0",
-      "#f1f5f9",
-      "#e2e8f0",
-      "#0f172a",
-      "#64748b",
-      "#334155",
-      "#f8fafc",
-      "#0d9488",
-      "#dc2626",
-      "#ffffff",
-    ]),
-    dark: palette([
-      "#1e1e1e",
-      "#242424",
-      "#2c2c2c",
-      "#353535",
-      "#1a1a1a",
-      "#383838",
-      "#e6e6e6",
-      "#9a9a9a",
-      "#e6e6e6",
-      "#1e1e1e",
-      "#bdbdbd",
-      "#f0f0f0",
-      "#1e1e1e",
-    ]),
-  },
-  {
-    id: "tokyo-night",
-    label: "Tokyo Night",
-    light: null,
-    dark: palette([
-      "#1a1b26",
-      "#1f2335",
-      "#292e42",
-      "#2f3549",
-      "#16161e",
-      "#3b4261",
-      "#c0caf5",
-      "#565f89",
-      "#7aa2f7",
-      "#1a1b26",
-      "#bb9af7",
-      "#f7768e",
-      "#1a1b26",
-    ]),
-  },
-  {
-    id: "catppuccin",
-    label: "Catppuccin",
-    light: null,
-    dark: palette([
-      "#1e1e2e",
-      "#181825",
-      "#313244",
-      "#45475a",
-      "#181825",
-      "#313244",
-      "#cdd6f4",
-      "#a6adc8",
-      "#cba6f7",
-      "#1e1e2e",
-      "#89b4fa",
-      "#f38ba8",
-      "#1e1e2e",
     ]),
   },
   {
@@ -619,7 +625,7 @@ function accentShade(accentId: string, mode: ResolvedThemeMode): AccentColors | 
 }
 
 /**
- * The theme and palette the app shows for a mode: the theme's own, or Default's
+ * The theme and palette the app shows for a mode: the theme's own, or Classic's
  * for an unknown id or a dark-only theme in Light mode.
  */
 function shownPalette(
@@ -629,14 +635,14 @@ function shownPalette(
   const theme = APP_THEMES.find(({ id }) => id === normalizeAppThemeId(themeId))
   const colors = theme?.[mode]
   if (theme && colors) return { isDefault: theme.id === DEFAULT_APP_THEME_ID, colors }
-  const fallback = APP_THEMES[0]?.[mode]
-  if (!fallback) throw new Error("Default theme has no palette for this mode")
+  const fallback = APP_THEMES.find(({ id }) => id === DEFAULT_APP_THEME_ID)?.[mode]
+  if (!fallback) throw new Error("Classic theme has no palette for this mode")
   return { isDefault: true, colors: fallback }
 }
 
 /**
- * The tokens to set for a theme and accent. Default with Theme default sets none
- * (globals.css applies). Default with an accent sets only the accent colors.
+ * The tokens to set for a theme and accent. Classic with Theme default sets none
+ * (globals.css applies). Classic with an accent sets only the accent colors.
  */
 export function resolveAppThemeTokens(
   themeId: string,

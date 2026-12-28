@@ -79,6 +79,29 @@ async function openProject(page: Page): Promise<void> {
   await expect(page.getByTestId("project-view")).toBeVisible({ timeout: 30_000 })
 }
 
+test("Machines and SSH hosts share the server icon", async () => {
+  const page = await app.firstWindow()
+  await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  for (const button of ["status-bar-hosts", "machine-status-control"]) {
+    await expect(page.getByTestId(button).locator("svg.lucide-server")).toBeVisible()
+  }
+})
+
+test("footer hides from its last button and can be restored from the palette", async () => {
+  const page = await app.firstWindow()
+  await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  const bar = page.getByTestId("window-status-bar")
+  const hide = bar.getByRole("button", { name: "Hide status bar" })
+  await expect(hide).toBeVisible()
+  await expect(bar.getByRole("button").last()).toHaveAccessibleName("Hide status bar")
+  await hide.click()
+  await expect(bar).toHaveCount(0)
+  await page.keyboard.press("ControlOrMeta+Shift+p")
+  await page.getByTestId("command-palette-input").fill("status bar")
+  await page.locator('[data-command-id="settings-status-bar"]').click()
+  await expect(bar).toBeVisible()
+})
+
 test("the status bar is on by default, toggles from the palette and Settings, and shows its items", async () => {
   const page = await app.firstWindow()
   await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
@@ -133,7 +156,7 @@ test("the status bar is on by default, toggles from the palette and Settings, an
   await expect(bar.getByTestId("status-bar-caffeine")).toHaveText("Caffeine on")
   await bar.getByTestId("status-bar-caffeine").click()
   await expect(bar.getByTestId("status-bar-caffeine")).toHaveText("Caffeine auto")
-  await expect(bar.getByTestId("status-bar-version")).toHaveText(/^Alpha ([0-9a-f]{8}|dev)$/)
+  await expect(bar.getByTestId("status-bar-version")).toHaveText(/^PI Lab Alpha ([0-9a-f]{8}|dev)$/)
   await expect(bar.getByTestId("status-bar-palette-hint")).toHaveText(/P Commands$/)
 
   // Every item has a "What's this?" text, like other controls.

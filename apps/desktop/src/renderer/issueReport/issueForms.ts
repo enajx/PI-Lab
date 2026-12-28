@@ -24,17 +24,20 @@ const CHANNEL_LABELS: Record<"beta" | "stable", string> = {
   stable: "Stable",
 }
 
-/** Labels for the two actions, shared by the title bar menu, palette and Settings. */
+/** Labels for the two actions, shared by the footer menu, palette and Settings. */
 export const ISSUE_ACTION_LABELS: Record<IssueKind, string> = {
   bug: "Report a bug",
   feature: "Request a feature",
 }
 
 /** Several Alpha builds share a version, so they name their commit instead. */
-function appLabel(environment: AppEnvironment): string {
+export function appLabel(environment: AppEnvironment): string {
   if (environment.channel === "alpha") {
     if (!environment.commit) throw new Error("Alpha build has no commit")
     return `PI Lab Alpha ${environment.commit}`
+  }
+  if (environment.channel === "beta" && /-beta(?:[.+-]|$)/i.test(environment.version)) {
+    return `PI Lab ${environment.version}`
   }
   return `PI Lab ${environment.version} (${CHANNEL_LABELS[environment.channel]})`
 }
