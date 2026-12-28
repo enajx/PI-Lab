@@ -23,7 +23,7 @@ describe("IssueReportControl", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null)
     render(
       <AppProviders client={client} queryClient={queryClient}>
-        <IssueReportControl />
+        <IssueReportControl placement="footer" />
       </AppProviders>,
     )
 
@@ -57,7 +57,7 @@ describe("IssueReportControl", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null)
     render(
       <AppProviders client={client} queryClient={queryClient}>
-        <IssueReportControl />
+        <IssueReportControl placement="header" />
       </AppProviders>,
     )
 

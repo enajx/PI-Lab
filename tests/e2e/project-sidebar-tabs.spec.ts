@@ -163,9 +163,51 @@ test("remembers the tab and left Files column per project and keeps a global dra
   await expect
     .poll(() => tabOrder(second))
     .toEqual(["summary", "todos", "files", "artefacts", "diary"])
+  await second.getByTestId("panel-tab-todos").hover()
   await second.getByTestId("panel-tab-close-todos").click()
   await expect(second.getByTestId("panel-tab-todos")).toHaveCount(0)
   await expect(second.getByTestId("panel-tab-summary")).toHaveAttribute("aria-selected", "true")
+})
+
+test("narrow panels ellipsize tab titles before the inset action divider", async () => {
+  const project = join(dataDir, "narrow-tabs")
+  await initRepo(project)
+  const page = await launch(project)
+  await openProject(page, "narrow-tabs")
+  const sidebar = page.getByTestId("right-sidebar")
+  await page.addStyleTag({ content: '[data-testid="right-sidebar"] { flex: none; width: 320px; }' })
+  const list = sidebar.getByRole("tablist")
+  const tab = sidebar.getByRole("tab", { name: "Artefacts" })
+  await expect(tab).toHaveCSS("text-overflow", "ellipsis")
+  expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  expect(
+    await list
+      .getByRole("tab")
+      .evaluateAll((tabs) => tabs.every((el) => el.scrollWidth <= el.clientWidth)),
+  ).toBe(true)
+  const close = sidebar.getByTestId("panel-tab-close-artefacts")
+  await expect(close).toHaveCSS("opacity", "0")
+  const initial = await tab.boundingBox()
+  await tab.hover()
+  await expect(close).toHaveCSS("opacity", "1")
+  expect(await tab.boundingBox()).toEqual(initial)
+  await page.addStyleTag({ content: '[role="tab"] { font-size: 18px; }' })
+  expect(await tab.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+  const divider = sidebar
+    .getByRole("separator")
+    .and(sidebar.locator('[aria-orientation="vertical"]'))
+  await expect(divider).toBeVisible()
+  const line = await divider.boundingBox()
+  const tabs = await list.boundingBox()
+  const plus = await sidebar.getByTestId("right-sidebar-new-file").boundingBox()
+  if (!line || !tabs || !plus) throw new Error("Missing tab bar controls")
+  expect(line.x).toBeGreaterThanOrEqual(tabs.x + tabs.width)
+  expect(line.x + line.width).toBeLessThanOrEqual(plus.x)
+  expect(line.height).toBeLessThan(plus.height)
+
+  await page.addStyleTag({ content: '[data-testid="right-sidebar"] { width: 240px; }' })
+  await expect(divider).toBeHidden()
+  expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
 })
 
 test("Project Summary shows the summary, stats, and workspace environment in order", async () => {
@@ -195,6 +237,13 @@ test("Project Summary shows the summary, stats, and workspace environment in ord
   await expect(environment).toContainText("This Mac")
   await expect(environment).toContainText("AGENTS.md, CLAUDE.md")
   await expect(environment).not.toContainText("GEMINI.md")
+  const zotero = panel.getByTestId("project-zotero")
+  await expect(zotero).toBeVisible()
+  const row = await zotero.boundingBox()
+  const section = await environment.boundingBox()
+  if (!row || !section) throw new Error("Missing summary sections")
+  expect(row.y).toBeGreaterThan(section.y + section.height)
+  expect(row.x).toBeCloseTo(section.x)
 })
 
 test("creates a named right tab, rejects collisions, renames and follows that tab", async () => {
@@ -354,6 +403,7 @@ test("shows enabled and previously run routines for the open project in an optio
   expect(destination.map((routine) => routine.id)).not.toContain(previous.id)
   await expect(panel.getByText("Disabled and unused in alpha", { exact: true })).toHaveCount(0)
   await expect(panel.getByText("Enabled in beta", { exact: true })).toHaveCount(0)
+  await tab.hover()
   await window.getByTestId("panel-tab-close-routines").click()
   await expect(tab).toHaveCount(0)
 

@@ -48,6 +48,7 @@ import {
 import { useTheme } from "../providers/ThemeProvider"
 import { readActiveQuickTarget } from "../QuickEditor/quickEditorState"
 import { rememberSettingsReturnRoute } from "../routes/_shell/-settingsReturnRoute"
+import { validateSettingsSearch } from "../routes/_shell/-settingsSearch"
 import {
   type AddProjectRequest,
   useAddProjectController,
@@ -60,7 +61,7 @@ import { setPendingNewFile, setPendingOpenFile } from "../routes/_shell/projects
 import { openQuickAddTodo } from "../routes/_shell/science/components/ScienceTasks/quickAddTodoStore"
 import { useTRPC } from "../trpc/react"
 import { requestUpdateCheck } from "../updates/UpdateFeedback"
-import { useDirectSettingsCommands } from "./settingsCommands"
+import { settingsSectionCommands, useDirectSettingsCommands } from "./settingsCommands"
 
 /** A single entry in the global command palette: searchable label + the action it runs. */
 export interface PaletteCommand {
@@ -70,6 +71,8 @@ export interface PaletteCommand {
   label: string
   /** Secondary muted text shown on the right (e.g. a project's path). */
   hint?: string
+  /** Setting names that should find this command without listing every option. */
+  terms?: readonly string[]
   /** Section this belongs to (kept for ordering; not a header in v1). */
   group: "Navigate" | "View" | "Settings" | "Projects" | "Dictation"
   icon: ComponentType<{ className?: string }>
@@ -259,6 +262,14 @@ export function usePaletteCommands(): PaletteCommand[] {
   const openIssueForm = useOpenIssueForm()
   const settingsCommands: PaletteCommand[] = [
     ...directSettingsCommands,
+    ...settingsSectionCommands(t, (section) => {
+      rememberSettingsReturnRoute(location)
+      const returnTarget =
+        location.pathname === "/settings"
+          ? validateSettingsSearch(location.search).returnTarget
+          : undefined
+      return navigate({ to: "/settings", search: { section, returnTarget } })
+    }),
     {
       id: "check-for-updates",
       label: "Check for updates",

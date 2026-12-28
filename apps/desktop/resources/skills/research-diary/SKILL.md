@@ -1,20 +1,21 @@
 ---
 name: research-diary
-description: Add a short dated entry about today's work when the user asks to update the project's Research journal.
+description: Update the project's Research journal with the latest code changes and experiment results.
 ---
 
-# Research journal
+# Update research journal v0.1
 
-This is a placeholder skill. It will be designed later.
-
-1. Find the journal file at `md/research-diary/diary.md` in the project folder, or
-   `md/research-diary/diary.qmd` when the project uses Quarto. A MyST journal uses
-   `diary.md` with YAML front matter at the top. Keep the front matter as it is.
-2. Look for today's `## YYYY-MM-DD` heading (local date). Days are newest first, so it
-   is near the top. If it is missing, add it at the top, below the front matter and the `# `
-   title line if there are any.
-3. Append a short entry under today's heading. Say what was done, what was found and what
-   comes next. Keep it short and plain. The journal is less formal than RESEARCH.md.
-4. Do not change older entries.
-5. Only days with an entry have a heading. The app removes empty day headings when it
-   saves the journal.
+1. Read the latest journal entries. Use the requested project file, normally
+   `md/research-diary/diary.md` or `md/research-diary/diary.qmd` for Quarto.
+   If only the other file exists, update that file so there is still one journal.
+2. Check what changed since the last entry. In Git projects inspect recent commits,
+   `git diff` and `git diff --cached`. Check `EXPERIMENTS.md` and recent run logs
+   or results where available. For a first entry, cover today's work.
+3. Write at most two bullets, 40 words total. Use one for the main code change
+   and one for the latest experiment outcome or current status. Include a measured
+   result if available. Skip unsupported or repeated information. If nothing new
+   is verified, report that and leave the journal unchanged.
+4. Append under today's local `## YYYY-MM-DD` heading. If absent, insert it above
+   prior days, below any YAML front matter and title. For a new MyST file, add
+   YAML front matter with `title: Research journal`. Preserve all existing text.
+   Edit only the journal. Report the file and the added bullets.

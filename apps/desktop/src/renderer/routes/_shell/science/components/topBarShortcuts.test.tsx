@@ -110,17 +110,19 @@ describe("science view top bars", () => {
       "science.tasks.list": () => ({ tasks: [], sources: [source("p1", "alpha")] }),
     })
     expect(screen.getByTestId("tasks-project-select")).toBeTruthy()
-    expect(screen.queryByTestId("tasks-shortcuts-add")).toBeNull()
-    expect(screen.getByTestId("tasks-research-diary").hasAttribute("disabled")).toBe(true)
+    expect(screen.getByTestId("tasks-shortcuts-add").hasAttribute("disabled")).toBe(true)
+    expect(screen.getByTestId("tasks-shortcut-skill-research-diary").hasAttribute("disabled")).toBe(
+      true,
+    )
   })
 
-  test("Analysis keeps its project picker and actions without the shortcut menu", () => {
+  test("Analysis keeps its project picker and actions in Skills", () => {
     mount(
       <ScienceAnalysis initialProjectId={undefined} initialFile={null} focusSession={null} />,
       analysisHandlers(),
     )
     expect(screen.getByTestId("analysis-project-select")).toBeTruthy()
-    expect(screen.queryByTestId("analysis-shortcuts-add")).toBeNull()
+    expect(screen.getByTestId("analysis-shortcuts-add")).toBeTruthy()
     expect(screen.getByTestId("analysis-analyze-experiments")).toBeTruthy()
   })
 
@@ -166,7 +168,7 @@ describe("science view top bars", () => {
     )
   })
 
-  test("a saved legacy report action stays available without the menu", () => {
+  test("a saved legacy report action stays available in Skills", () => {
     window.localStorage.setItem(
       "pi-lab.analysis.headerShortcuts",
       JSON.stringify(["html-report", "analyze-experiments"]),
@@ -177,12 +179,11 @@ describe("science view top bars", () => {
       analysisHandlers(),
     )
     expect(screen.getByTestId("analysis-report")).toBeTruthy()
-    expect(screen.queryByTestId("analysis-shortcuts-add")).toBeNull()
+    expect(screen.getByTestId("analysis-shortcuts-add")).toBeTruthy()
   })
 })
 
-test("a saved routine header action still runs without the shortcut menu", async () => {
-  window.localStorage.setItem("pi-lab.projectView.headerShortcuts", JSON.stringify(["routine:a1"]))
+test("Routines lists and runs the current project routines separately from Skills", async () => {
   const runs: unknown[] = []
   const errors: (string | null)[] = []
   mount(
@@ -218,6 +219,7 @@ test("a saved routine header action still runs without the shortcut menu", async
       },
     },
   )
+  fireEvent.click(screen.getByTestId("project-view-routines"))
   const button = await screen.findByTestId("project-view-shortcut-routine-a1")
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
   fireEvent.click(button)
@@ -230,5 +232,53 @@ test("a saved routine header action still runs without the shortcut menu", async
       notificationWorkflowId: "a1",
       notificationRunId: "r1",
     },
+  })
+})
+
+test("a skill shortcut is shared between projects and views, and uses the current project", async () => {
+  const started = vi.fn()
+  const run = vi.fn(() => ({ sessionId: "s1", agentId: "codex", kind: "branch", label: "Review" }))
+  const handlers = {
+    ...sessionHandlers(),
+    "sessions.startSkill": run,
+    "science.skills.list": () => ({ roots: [], skills: [{ slug: "review", name: "Review" }] }),
+  }
+  const first = mount(
+    <HeaderShortcuts
+      view="project"
+      projectId="p1"
+      picker={null}
+      builtins={[]}
+      onSkillSessionStarted={started}
+      onError={vi.fn()}
+    />,
+    handlers,
+  )
+  fireEvent.click(screen.getByTestId("project-view-actions"))
+  fireEvent.click(screen.getByRole("button", { name: "Add skill shortcut" }))
+  fireEvent.click(await screen.findByRole("button", { name: "review" }))
+  expect(run).not.toHaveBeenCalled()
+  first.unmount()
+  mount(
+    <HeaderShortcuts
+      view="analysis"
+      projectId="p2"
+      picker={null}
+      builtins={[]}
+      onSkillSessionStarted={started}
+      onError={vi.fn()}
+    />,
+    handlers,
+  )
+  fireEvent.click(screen.getByTestId("analysis-actions"))
+  fireEvent.click(screen.getByRole("button", { name: "review" }))
+  await waitFor(() =>
+    expect(started).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "s1" })),
+  )
+  expect(run).toHaveBeenCalledWith({
+    projectId: "p2",
+    origin: "analysis",
+    skillSlug: "review",
+    launchId: expect.any(String),
   })
 })

@@ -16,7 +16,7 @@ import {
 } from "./appThemes"
 
 const LIGHT_AND_DARK = [
-  "Default",
+  "Classic",
   "Nord",
   "One Dark / One Light",
   "GitHub",
@@ -51,17 +51,21 @@ const ACCENT_IDS = [...APP_ACCENTS.map(({ id }) => id), CUSTOM]
 const MODES = ["light", "dark"] as const
 
 describe("app theme registry", () => {
-  test("offers the final themes, light-and-dark first, then dark-only, with unique ids", () => {
-    expect(APP_THEMES.map(({ label }) => label)).toEqual([...LIGHT_AND_DARK, ...DARK_ONLY])
+  test("lists the four preferred palettes first, with unique ids", () => {
+    const first = ["Slate", "Tokyo Night", "Graphite", "Catppuccin"]
+    expect(APP_THEMES.map(({ label }) => label)).toEqual([
+      ...first,
+      ...[...LIGHT_AND_DARK, ...DARK_ONLY].filter((label) => !first.includes(label)),
+    ])
     expect(APP_THEMES.filter((theme) => theme.light === null).map(({ label }) => label)).toEqual(
       DARK_ONLY,
     )
     expect(APP_ACCENTS.map(({ label }) => label)).toEqual(ACCENT_LABELS)
-    expect(APP_THEMES[0]?.id).toBe(DEFAULT_APP_THEME_ID)
+    expect(APP_THEMES[0]?.id).toBe("slate")
     expect(new Set(APP_THEMES.map(({ id }) => id)).size).toBe(APP_THEMES.length)
   })
 
-  test("renamed themes keep their saved ids; dropped themes fall back to Default", () => {
+  test("renamed themes keep their saved ids; dropped themes fall back to Classic", () => {
     const label = (id: string) => APP_THEMES.find((theme) => theme.id === id)?.label
     expect(label("material")).toBe("Mackerel")
     expect(label("zenburn")).toBe("Sand Beige")
@@ -71,17 +75,17 @@ describe("app theme registry", () => {
     }
   })
 
-  test("a dark-only theme in Light mode shows Default's light colors", () => {
+  test("a dark-only theme in Light mode shows Classic's light colors", () => {
     expect(resolveAppThemeTokens("dracula", "light", "default")).toBeNull()
     expect(resolveAppThemeTokens("dracula", "dark", "default")?.background).toBe("#282a36")
-    // With an accent, only the accent colors are set on top of Default's light look.
+    // With an accent, only the accent colors are set on top of Classic's light look.
     const tokens = resolveAppThemeTokens("dracula", "light", "ember")
     expect(tokens?.background).toBeUndefined()
     expect(tokens?.["panel-border"]).toBe("#c4540f")
   })
 
   test("expands every theme mode into the base app color-token contract", () => {
-    for (const theme of APP_THEMES.slice(1)) {
+    for (const theme of APP_THEMES.filter((theme) => theme.id !== DEFAULT_APP_THEME_ID)) {
       for (const mode of theme.light ? MODES : (["dark"] as const)) {
         const tokens = resolveAppThemeTokens(theme.id, mode, "default")
         expect(tokens).not.toBeNull()
@@ -92,7 +96,7 @@ describe("app theme registry", () => {
     expect(APP_THEME_TOKENS).toEqual([...BASE_THEME_TOKENS, ...ACCENT_THEME_TOKENS])
   })
 
-  test("normalizes an obsolete saved id, including an earlier accent theme, to Default", () => {
+  test("normalizes an obsolete saved id, including an earlier accent theme, to Classic", () => {
     expect(normalizeAppThemeId("removed-theme")).toBe(DEFAULT_APP_THEME_ID)
     expect(normalizeAppThemeId("neon-pink")).toBe(DEFAULT_APP_THEME_ID)
     expect(normalizeAppThemeId(null)).toBe(DEFAULT_APP_THEME_ID)
@@ -119,7 +123,7 @@ describe("app theme registry", () => {
       ["sidebar", "sidebar-foreground"],
     ] as const
 
-    for (const theme of APP_THEMES.slice(1)) {
+    for (const theme of APP_THEMES.filter((theme) => theme.id !== DEFAULT_APP_THEME_ID)) {
       for (const mode of theme.light ? MODES : (["dark"] as const)) {
         const tokens = resolveAppThemeTokens(theme.id, mode, "default")
         expect(tokens).not.toBeNull()
@@ -168,8 +172,9 @@ describe("accent tokens", () => {
         for (const mode of MODES) {
           const label = `${theme.label} + ${accentId} ${mode}`
           const tokens = resolveAppThemeTokens(theme.id, mode, accentId)
-          // A dark-only theme in Light mode uses Default's light colors.
-          const surfaces = theme[mode] ?? APP_THEMES[0]?.light
+          // A dark-only theme in Light mode uses Classic's light colors.
+          const surfaces =
+            theme[mode] ?? APP_THEMES.find((theme) => theme.id === DEFAULT_APP_THEME_ID)?.light
           if (!surfaces) throw new Error("Default has no light palette")
           const shade = tokens?.["panel-border"] ?? ""
           expect(shade, label).toMatch(/^#[0-9a-f]{6}$/u)
@@ -214,7 +219,7 @@ describe("accent tokens", () => {
     )
   })
 
-  test("an accent on Default sets only the accent colors and keeps globals.css for the rest", () => {
+  test("an accent on Classic sets only the accent colors and keeps globals.css for the rest", () => {
     const tokens = resolveAppThemeTokens(DEFAULT_APP_THEME_ID, "dark", "neon-pink")
     expect(tokens?.["panel-border"]).toBeDefined()
     expect(tokens?.background).toBeUndefined()

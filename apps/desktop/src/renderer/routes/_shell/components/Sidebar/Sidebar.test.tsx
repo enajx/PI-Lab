@@ -367,6 +367,7 @@ describe("Sidebar", () => {
         row.getAttribute("data-science-tab"),
       ),
     ).toEqual([
+      "dashboard",
       "attention",
       "tasks",
       "library",
@@ -377,6 +378,28 @@ describe("Sidebar", () => {
       "cluster",
     ])
     expect(screen.queryByTestId("nav-editor")).toBeNull()
+  })
+
+  test("dragging Dashboard and Action needed saves their independent positions", async () => {
+    const first = renderSidebar()
+    const dashboard = await screen.findByTestId("nav-dashboard")
+    const attention = navRow("attention") as HTMLElement
+    const library = navRow("library") as HTMLElement
+    const dataTransfer = { effectAllowed: "", dropEffect: "" }
+    fireEvent.dragStart(dashboard, { dataTransfer })
+    fireEvent.dragOver(library, { dataTransfer })
+    fireEvent.drop(library, { dataTransfer })
+    fireEvent.dragStart(attention, { dataTransfer })
+    fireEvent.dragOver(dashboard, { dataTransfer })
+    fireEvent.drop(dashboard, { dataTransfer })
+    first.unmount()
+    renderSidebar()
+    const nav = await screen.findByTestId("science-nav")
+    expect(
+      [...nav.querySelectorAll("[data-science-tab]")]
+        .slice(0, 4)
+        .map((row) => row.getAttribute("data-science-tab")),
+    ).toEqual(["tasks", "attention", "dashboard", "library"])
   })
 
   test("the Sections setting shows Editor at the bottom, and it opens without a file", async () => {
@@ -471,14 +494,15 @@ describe("Sidebar", () => {
     expect(order.indexOf("latex")).toBe(order.indexOf("tasks") + 1)
   })
 
-  test("puts Action needed first in an older saved nav order", async () => {
+  test("puts Projects Dashboard before Action needed in an older saved nav order", async () => {
     window.localStorage.setItem(
       "pi-lab.sidebar.navOrder",
       JSON.stringify(["library", "tasks", "latex", "analysis"]),
     )
     renderSidebar()
     const nav = await screen.findByTestId("science-nav")
-    expect(nav.children[0]?.getAttribute("data-science-tab")).toBe("attention")
+    expect(nav.children[0]).toBe(screen.getByTestId("nav-dashboard"))
+    expect(nav.children[1]?.getAttribute("data-science-tab")).toBe("attention")
   })
 
   test("hides Cluster/Analysis nav rows when their section preference is off, restores when on", async () => {
@@ -530,11 +554,12 @@ describe("Sidebar", () => {
 
     const projectsDashboard = screen.getByTestId("nav-dashboard")
     expect(projectsDashboard.textContent).toContain("Projects Dashboard")
-    expect(projectsDashboard.parentElement?.className).toContain("border-b")
+    expect(projectsDashboard.dataset.active).toBe("true")
     expect(screen.getByTestId("project-agent-status").getAttribute("data-status")).toBe("empty")
     fireEvent.click(screen.getByTestId("project-item"))
     await waitFor(() => expect(router.state.location.pathname).toBe("/projects/a"))
 
+    expect(projectsDashboard.dataset.active).toBe("false")
     fireEvent.click(screen.getByTestId("nav-project-dashboard"))
     await waitFor(() => expect(router.state.location.pathname).toBe("/"))
   })
@@ -1110,7 +1135,7 @@ describe("Sidebar view-entry menu", () => {
     expect(navRow("library")).toBeTruthy()
     // The saved order is kept: Library is back in its place.
     const nav = screen.getByTestId("science-nav")
-    expect(nav.querySelectorAll("[data-science-tab]")[2]?.getAttribute("data-science-tab")).toBe(
+    expect(nav.querySelectorAll("[data-science-tab]")[3]?.getAttribute("data-science-tab")).toBe(
       "library",
     )
   })

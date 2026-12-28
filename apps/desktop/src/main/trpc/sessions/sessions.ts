@@ -46,6 +46,7 @@ import { branchPullRequest } from "../../git/pullRequest"
 import { applyAuthEnvironment, shellCredentialVariables } from "../../setup/apiKeyEnvironment"
 import { withAgentLaunchGuard } from "../agentLaunchGuard"
 import type { AppContext } from "../context"
+import { diaryRelPath } from "../diary/diary"
 import { effectiveAnalysisFormat } from "../science/analysis/format"
 import { discoverSkills } from "../science/skills/skills"
 import { writeAgentSettings } from "../settings/settings"
@@ -628,7 +629,8 @@ export interface StartSkillResult extends StartSessionResult {
 /**
  * Start the project's agent (remembered choice, else the default) with a prompt
  * that triggers one of the project's skills, found by its folder name (`slug`) in
- * the same project and user skill folders the Skills page lists. Used by a skill
+ * the same project and user skill folders the Skills page lists. The bundled journal
+ * skill works in the project folder so the panel sees its edits. Used by a skill
  * shortcut button in a view's top bar; `origin` is the view that opens the
  * session. A slug the project does not have is a NOT_FOUND error, and no
  * session is started.
@@ -640,6 +642,26 @@ export async function startSkill(
   const project = ctx.db.select().from(projects).where(eq(projects.id, input.projectId)).get()
   if (!project) {
     throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.projectId}` })
+  }
+  if (input.skillSlug === "research-diary") {
+    const label = "Update research journal"
+    const skill = await findSkill(
+      input.skillSlug,
+      label,
+      project.repoPath,
+      ctx.skillsHomeDir,
+      ctx.bundledSkillsDir,
+    )
+    const format = getSettingsOrDefaults(ctx.db).editor.researchDiaryFormat
+    const agentId = await projectAgentId(ctx, project)
+    const result = await startAgentSession(ctx, {
+      projectId: project.id,
+      agentId,
+      origin: input.origin,
+      workspaceMode: "main",
+      prompt: `Use the research-diary skill at ${skill.path} to update ${diaryRelPath(format)} (format: ${format}). Follow its instructions.`,
+    })
+    return { ...result, agentId, label }
   }
   const catalog = await discoverSkills(project.repoPath, ctx.skillsHomeDir)
   const skill = catalog.skills.find((entry) => entry.slug === input.skillSlug)

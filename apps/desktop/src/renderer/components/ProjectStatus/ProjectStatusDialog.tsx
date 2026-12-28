@@ -9,6 +9,7 @@ import {
   useExperimentRunsSource,
 } from "../../preferences/preferences"
 import { useAgentStatus, useProjectActivityState } from "../../routes/_shell/-ProjectActivity"
+import { ProjectZoteroRow } from "../../routes/_shell/components/ProjectZotero"
 import { Markdown } from "../../routes/_shell/projects/components/RightSidebar/components/Markdown"
 import { useTRPC } from "../../trpc/react"
 import { elapsedSince } from "../elapsed"
@@ -312,7 +313,14 @@ export function ProjectStatusContent({
             />
           ) : null}
         </section>
-        {workspaceId && <ProjectEnvironmentSummary workspaceId={workspaceId} />}
+        {workspaceId && (
+          <>
+            <ProjectEnvironmentSummary workspaceId={workspaceId} />
+            <div className="border-border border-t pt-3 empty:hidden">
+              <ProjectZoteroRow projectId={projectId} />
+            </div>
+          </>
+        )}
       </div>
 
       {onClose && (

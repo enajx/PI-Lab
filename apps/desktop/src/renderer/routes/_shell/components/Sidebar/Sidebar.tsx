@@ -103,6 +103,7 @@ const navStateClass = (isActive: boolean): string =>
  * hidden by default and, when shown, goes to the bottom unless the user dragged it.
  */
 const DEFAULT_NAV_ORDER = [
+  "dashboard",
   "attention",
   "tasks",
   "notes",
@@ -116,6 +117,14 @@ const DEFAULT_NAV_ORDER = [
 
 /** Shared row definitions; the default and saved orders determine their positions. */
 const navItems: ScienceNavItem[] = [
+  {
+    id: "dashboard",
+    label: "Projects Dashboard",
+    description: "See every open project and its current activity at a glance",
+    icon: LayoutDashboard,
+    ready: true,
+    to: "/",
+  },
   {
     id: "attention",
     label: "Action needed",
@@ -952,44 +961,7 @@ function EdgeResizeHandle({
   )
 }
 
-/**
- * Projects Dashboard entry, inserted after Action needed in the workspace order.
- */
-function ProjectDashboardNav({ collapsed }: { collapsed: boolean }) {
-  const t = useTranslate()
-  const { location } = useRouterState()
-  const isActive = location.pathname === "/"
-  return (
-    <div className="shrink-0 border-sidebar-border border-b pt-1 pb-3">
-      <Link
-        to="/"
-        data-testid="nav-dashboard"
-        data-active={isActive}
-        title={collapsed ? t("Projects Dashboard") : undefined}
-        data-feature-label={t("Projects Dashboard")}
-        data-feature-help={t("See every open project and its current activity at a glance")}
-        className={cn(navRowClass, collapsed && "justify-center", navStateClass(isActive))}
-      >
-        <LayoutDashboard className="size-4" aria-hidden />
-        {collapsed ? null : <span className="flex-1 truncate">{t("Projects Dashboard")}</span>}
-      </Link>
-    </div>
-  )
-}
-
-/**
- * Unified workspace nav: the
- * `scienceNavItems` registry plus Workflows and Editor, rendered as ONE `gap-0.5` list so every
- * row — Workflows included — sits flush with its peers (Task 2/6: the old gap-3
- * between two separate `<nav>`s was what made Workflows read as a detached block).
- * Built ("ready") tabs are links that highlight when active; not-yet-built tabs render
- * as a disabled "soon" row so the full v1 shape is visible without dead routes.
- *
- * When expanded, every row is drag-reorderable within this list (`useNavOrder`): the
- * cursor shows a move (not a copy "+") and the hovered target row shows a drop line; the
- * collapsed rail keeps a fixed icon order (no DnD). The Dashboard is inserted after Action
- * needed, while the saved order of workspace entries remains intact.
- */
+/** The expanded sidebar allows dragging any workspace link above the Projects list. */
 function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
   const pending = usePendingActionCount()
   const t = useTranslate()
@@ -1008,21 +980,22 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
   // hidden section; the other routes stay reachable). Editor also shows while a file
   // outside every project is open.
   const isShown = (item: ScienceNavItem): boolean =>
-    shownEntries.has(item.id) || (item.id === "editor" && outsideFileOpen)
+    item.id === "dashboard" ||
+    shownEntries.has(item.id) ||
+    (item.id === "editor" && outsideFileOpen)
   // Saved orders predate LaTeX Editor: place it below Tasks once.
   const tasksIndex = navOrder.indexOf("tasks")
   const orderWithLatex =
     navOrder.includes("latex") || tasksIndex < 0
       ? navOrder
       : [...navOrder.slice(0, tasksIndex + 1), "latex", ...navOrder.slice(tasksIndex + 1)]
-  // Saved orders predate Action needed: place it first once.
-  const savedOrder =
-    orderWithLatex.length === 0 || orderWithLatex.includes("attention")
-      ? orderWithLatex
-      : ["attention", ...orderWithLatex]
-  // Every entry in sidebar order (the menu's list); dragging reorders this full
-  // list, so a hidden entry keeps its place for when it is shown again.
-  const allOrdered = orderById(navItems, savedOrder.length ? savedOrder : DEFAULT_NAV_ORDER)
+  // Dashboard used to follow Action needed. Keep the pair in its saved location.
+  const savedOrder = [...(orderWithLatex.length ? orderWithLatex : DEFAULT_NAV_ORDER)]
+  if (!savedOrder.includes("attention")) savedOrder.unshift("attention")
+  if (!savedOrder.includes("dashboard"))
+    savedOrder.splice(savedOrder.indexOf("attention"), 0, "dashboard")
+  // Drag hidden entries along with visible ones so they retain their place.
+  const allOrdered = orderById(navItems, savedOrder)
   const ordered = allOrdered.filter(isShown)
   const navRowProps = useDragReorder(
     allOrdered.map((item) => item.id),
@@ -1032,16 +1005,13 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
     event.preventDefault()
     setEntryMenu({ id: item.id, label: item.label, x: event.clientX, y: event.clientY })
   }
-  const attentionIndex = ordered.findIndex((item) => item.id === "attention")
-  const beforeDashboard = attentionIndex < 0 ? [] : ordered.slice(0, attentionIndex + 1)
-  const afterDashboard = attentionIndex < 0 ? ordered : ordered.slice(attentionIndex + 1)
   const renderItem = (item: ScienceNavItem) => {
     const Icon = item.icon
     const testId =
       item.id === "workflows"
         ? "nav-automations"
-        : item.id === "editor"
-          ? "nav-editor"
+        : item.id === "editor" || item.id === "dashboard"
+          ? `nav-${item.id}`
           : "science-nav-item"
     const reorder = collapsed ? null : navRowProps(item.id)
     if (!item.ready || !item.to) {
@@ -1076,7 +1046,7 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
         </span>
       )
     }
-    const isActive = pathname.startsWith(item.to)
+    const isActive = item.id === "dashboard" ? pathname === "/" : pathname.startsWith(item.to)
     const pendingLabel =
       item.id === "attention" && pending > 0 ? `${t(item.label)} (${pending})` : null
     return (
@@ -1092,7 +1062,7 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
         aria-label={pendingLabel ?? undefined}
         data-feature-label={t(item.label)}
         data-feature-help={t(item.description)}
-        onContextMenu={openEntryMenu(item)}
+        onContextMenu={item.id === "dashboard" ? undefined : openEntryMenu(item)}
         className={cn(
           navRowClass,
           collapsed && "relative justify-center",
@@ -1122,6 +1092,15 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
     )
   }
 
+  const rows = ordered.map(renderItem)
+  const dividerIndex = shownEntries.has("attention") ? 2 : 1
+  if (rows.length > dividerIndex) {
+    rows.splice(
+      dividerIndex,
+      0,
+      <div key="divider" aria-hidden className="my-1.5 border-sidebar-border border-t" />,
+    )
+  }
   return (
     <>
       <nav
@@ -1129,13 +1108,11 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
         data-testid="science-nav"
         className="ux-workspace-nav flex shrink-0 flex-col gap-0.5"
       >
-        {beforeDashboard.map(renderItem)}
-        <ProjectDashboardNav collapsed={collapsed} />
-        {afterDashboard.map(renderItem)}
+        {rows}
       </nav>
       <NavEntryMenu
         menu={entryMenu}
-        entries={allOrdered}
+        entries={allOrdered.filter((item) => item.id !== "dashboard")}
         shown={shownEntries}
         onClose={() => setEntryMenu(null)}
         onSetShown={(id, shown) => {

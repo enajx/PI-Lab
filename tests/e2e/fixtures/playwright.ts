@@ -59,6 +59,19 @@ export const test = base.extend<
       const launch = _electron.launch
       _electron.launch = async (...args: Parameters<typeof launch>) => {
         const app = await launch.apply(_electron, args)
+        // Playwright sends mouse coordinates at 100% even when Electron scales the page.
+        // Keep native zoom for tests that exercise it with the app menu and keyboard.
+        if (args[0]?.env?.PI_LAB_TEST_NATIVE_ZOOM !== "1") {
+          await app.evaluate(({ app, BrowserWindow }) => {
+            const reset = (win: Electron.BrowserWindow) => {
+              const normalize = () => win.webContents.setZoomLevel(0)
+              normalize()
+              win.webContents.on("did-finish-load", normalize)
+            }
+            for (const win of BrowserWindow.getAllWindows()) reset(win)
+            app.on("browser-window-created", (_, win) => reset(win))
+          })
+        }
         watch(app)
         return app
       }

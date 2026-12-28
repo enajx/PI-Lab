@@ -1,7 +1,7 @@
 import { cn } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router"
-import { Bot, Coffee, FolderGit2, GitBranch, Server } from "lucide-react"
+import { Bot, Coffee, FolderGit2, GitBranch, Server, X } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
 import { useWaitingAgents } from "../../../../Attention/useAttentionItems"
 import { nextCaffeineMode, useCaffeine } from "../../../../caffeine"
@@ -9,6 +9,7 @@ import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { DictationShortcut } from "../../../../dictation/DictationShortcut"
 import { LatexBuildStatus } from "../../../../Editor/components/LatexBuildStatus/LatexBuildStatus"
 import { useTranslate } from "../../../../i18n/language"
+import { appLabel } from "../../../../issueReport/issueForms"
 import { CONNECTION_DOTS, MachineRow } from "../../../../machines/MachineControls"
 import {
   MachineScope,
@@ -19,19 +20,20 @@ import {
 } from "../../../../machines/machines"
 import { projectRoute } from "../../../../machines/projectRoute"
 import { WindowNotice } from "../../../../notifications/WindowNotice"
+import { useShowStatusBar } from "../../../../preferences/preferences"
 import { formatBinding, getBinding } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
 import { useAgentStatus } from "../../-ProjectActivity"
 import { rememberSettingsReturnRoute } from "../../-settingsReturnRoute"
+import { IssueReportControl } from "../../titleBar/components/IssueReportControl"
 import { readSshConfigPathOverride } from "../../utils/sshConfigPathOverride"
 import { useLatestLatexBuild } from "./latexBuildStore"
+import { UxThemeMenu } from "./UxThemeMenu"
 import { useViewProject } from "./viewProjectStore"
+import { ZoomIndicator } from "./ZoomIndicator"
 
 /** Same refresh rate as the project view's Code changes panel. */
 const GIT_STATE_REFETCH_MS = 8_000
-
-/** Channel names as the app shows them (status bar, Settings). */
-export const CHANNEL_NAMES = { alpha: "Alpha", beta: "Beta", stable: "Stable" } as const
 
 /** One small item of the bar: an icon and its text; `title` and `help` fill the "What's this?" box. */
 function Item({
@@ -83,6 +85,7 @@ function Item({
 export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
   const t = useTranslate()
   const navigate = useNavigate()
+  const [, setShowStatusBar] = useShowStatusBar()
   const projectId = useViewProject()
   const sessions = useAgentStatus()
   const running = sessions.data ?? []
@@ -116,7 +119,8 @@ export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
           </MachineScope>
         ) : null}
       </div>
-      <div className="ms-auto flex min-w-0 items-center justify-end gap-3">
+      <div className="ms-auto flex min-w-0 items-center justify-end gap-1">
+        <ZoomIndicator />
         {sessions.error ? (
           <WindowNotice
             role="alert"
@@ -139,6 +143,8 @@ export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
         <LatexItem />
         <HostsItem />
         <VersionItem />
+        <UxThemeMenu />
+        <IssueReportControl placement="footer" />
         <DictationShortcut testId="footer-dictation" />
         <Item
           testId="status-bar-palette-hint"
@@ -150,6 +156,17 @@ export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
         >
           {`${formatBinding(getBinding("command-palette"))} ${t("Commands")}`}
         </Item>
+        <button
+          type="button"
+          aria-label={t("Hide status bar")}
+          title={t("Hide status bar")}
+          data-feature-label={t("Hide status bar")}
+          data-feature-help={t("Show the status bar again from Settings or the command palette.")}
+          className="inline-flex size-5 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground"
+          onClick={() => setShowStatusBar(false)}
+        >
+          <X className="size-3" aria-hidden />
+        </button>
       </div>
     </footer>
   )
@@ -258,7 +275,7 @@ function LatexItem() {
   )
 }
 
-/** The app channel and version, e.g. "Beta 0.1.0"; Alpha shows its build commit, e.g. "Alpha 59ed026e". */
+/** Show the same build label as Settings. */
 function VersionItem() {
   const t = useTranslate()
   const navigate = useNavigate()
@@ -289,7 +306,7 @@ function VersionItem() {
         void navigate({ to: "/settings", search: { section: "general" } })
       }}
     >
-      {`${CHANNEL_NAMES[info.data.channel]} ${info.data.commit ?? info.data.version}`}
+      {appLabel(info.data)}
     </Item>
   )
 }

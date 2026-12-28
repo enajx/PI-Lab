@@ -27,6 +27,8 @@ export function buildMainWindowOptions(
       : {}),
     webPreferences: {
       preload: preloadPath,
+      // Electron’s Zoom Out menu action subtracts half a level from 100%.
+      zoomFactor: 1.2 ** -0.5,
       contextIsolation: true,
       nodeIntegration: false,
       nodeIntegrationInSubFrames: false,

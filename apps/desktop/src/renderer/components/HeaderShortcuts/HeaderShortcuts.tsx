@@ -1,12 +1,17 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Ellipsis, Waypoints } from "lucide-react"
-import { Fragment, type ReactNode, useRef, useState } from "react"
+import { FlaskConical, NotebookPen, Plus, Waypoints } from "lucide-react"
+import { Fragment, type ReactNode, useId, useRef, useState } from "react"
 import { useTranslate } from "../../i18n/language"
-import { WindowNotice } from "../../notifications/WindowNotice"
-import { type HeaderShortcutsView, useHeaderShortcuts } from "../../preferences/preferences"
+import {
+  type HeaderShortcutsView,
+  useHeaderShortcuts,
+  useSkillShortcuts,
+} from "../../preferences/preferences"
+import { withLaunchId } from "../../trpc/launch"
 import { useTRPC } from "../../trpc/react"
 import { usePopupDismiss } from "../usePopupDismiss"
+import { SkillShortcutPicker } from "./SkillShortcutPicker"
 
 /** One of a view's own top bar buttons. */
 export interface BuiltinShortcut {
@@ -26,7 +31,7 @@ export interface StartedSkillSession {
   kind: "branch" | "worktree"
 }
 
-const ROUTINE_PREFIX = "routine:"
+type Menu = "skills" | "add" | "routines" | null
 
 /** The data-testid prefix of each view's shortcut elements. */
 const TEST_ID_PREFIX: Record<HeaderShortcutsView, string> = {
@@ -46,12 +51,14 @@ export const headerIconButtonClass =
 const shortcutButtonClass =
   "flex items-center gap-1.5 rounded-md border border-border px-2 py-1.5 text-xs text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-hover-foreground focus-visible:bg-accent/60 disabled:cursor-not-allowed disabled:opacity-50"
 
-/**
- * Only selectors and Sync stay on the bar. Keep the remaining commands under
- * More actions so a skill with no other entry point can still be run.
- */
+const menuClass =
+  "absolute top-9 right-0 z-50 max-h-[70vh] w-max min-w-48 max-w-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl [&>button]:h-auto [&>button]:w-full [&>button]:justify-start [&>button]:gap-2 [&>button]:border-0 [&>button]:px-2 [&>button]:py-1.5 [&>button]:text-left [&>button]:text-sm [&>button]:text-foreground [&>button]:after:truncate [&>button]:after:content-[attr(data-feature-label)]"
+
+/** Project actions share a skills menu. Routines always run against their own project. */
 export function HeaderShortcuts({
   view,
+  projectId,
+  onSkillSessionStarted,
   picker,
   builtins,
   onError,
@@ -68,23 +75,24 @@ export function HeaderShortcuts({
   const trpc = useTRPC()
   const navigate = useNavigate()
   const [shortcuts] = useHeaderShortcuts(view)
+  const menuId = useId()
   const testId = TEST_ID_PREFIX[view]
-  const [open, setOpen] = useState(false)
-  const host = useRef<HTMLDivElement>(null)
+  const [saved, setSaved] = useSkillShortcuts()
+  const [menu, setMenu] = useState<Menu>(null)
+  const host = useRef<HTMLFieldSetElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
-  usePopupDismiss(open, [host], () => setOpen(false))
+  const routineToggle = useRef<HTMLButtonElement>(null)
+  usePopupDismiss(menu !== null, [host], () => setMenu(null))
 
-  const hasRoutine = shortcuts.some((id) => id.startsWith(ROUTINE_PREFIX))
-  const routinesQuery = useQuery({
-    ...trpc.automations.list.queryOptions(),
-    enabled: hasRoutine,
-  })
+  const routinesQuery = useQuery(
+    trpc.automations.list.queryOptions(undefined, { enabled: menu === "routines", staleTime: 0 }),
+  )
+  const routines = routinesQuery.data?.filter((entry) => entry.projectId === projectId) ?? []
   const runRoutine = useMutation(trpc.automations.runNow.mutationOptions())
-
-  const routines = routinesQuery.data ?? []
-
+  const runSkill = useMutation(withLaunchId(trpc.sessions.startSkill.mutationOptions()))
   const onRoutine = (automationId: string) => {
     onError(null)
+    setMenu(null)
     runRoutine.mutate(
       { id: automationId },
       {
@@ -104,94 +112,163 @@ export function HeaderShortcuts({
     )
   }
 
-  const renderShortcut = (id: string): ReactNode => {
-    if (id.startsWith("skill:")) return null
-    const builtin = builtins.find((entry) => entry.id === id)
-    if (builtin)
-      return ["tasks", "paper"].includes(id) ? null : <Fragment key={id}>{builtin.node}</Fragment>
-    if (id.startsWith(ROUTINE_PREFIX)) {
-      const automationId = id.slice(ROUTINE_PREFIX.length)
-      const routine = routines.find((entry) => entry.id === automationId)
-      const missing = routinesQuery.isSuccess && !routine
-      const reason = routinesQuery.isError
-        ? `${t("Could not read routines:")} ${routinesQuery.error.message}`
-        : missing
-          ? t("This routine no longer exists")
-          : `${t("Run the routine now:")} ${routine?.name ?? ""}`
-      return (
-        <button
-          key={id}
-          type="button"
-          data-testid={`${testId}-shortcut-routine-${automationId}`}
-          title={reason}
-          data-feature-label={routine?.name ?? t("Routine")}
-          aria-label={routine?.name ?? t("Routine")}
-          aria-busy={runRoutine.isPending}
-          disabled={!routine || runRoutine.isPending}
-          onClick={() => onRoutine(automationId)}
-          className={shortcutButtonClass}
-        >
-          <Waypoints className="size-3.5 shrink-0" aria-hidden />
-        </button>
-      )
-    }
-    return null
+  const skillButton = (slug: string) => {
+    const journal = slug === "research-diary"
+    const label = journal ? t("Update research journal") : slug
+    const Icon = journal ? NotebookPen : FlaskConical
+    return (
+      <button
+        key={slug}
+        type="button"
+        data-testid={`${testId}-shortcut-skill-${slug}`}
+        title={label}
+        aria-label={label}
+        data-feature-label={label}
+        disabled={!projectId || runSkill.isPending}
+        className={shortcutButtonClass}
+        onClick={() => {
+          if (!projectId) return
+          onError(null)
+          runSkill.mutate(
+            { projectId, skillSlug: slug, origin: view },
+            {
+              onSuccess: (result) => {
+                onSkillSessionStarted(result)
+                if (result.warning) onError(result.warning)
+              },
+              onError: (error) => onError(error.message),
+            },
+          )
+        }}
+      >
+        <Icon className="size-3.5 shrink-0" aria-hidden />
+      </button>
+    )
   }
 
-  const actions = shortcuts
-    .filter((id) => id !== "sync")
-    .map(renderShortcut)
-    .filter(Boolean)
-  const label = t("More actions")
+  const skillsOpen = menu === "skills" || menu === "add"
+  const actions = shortcuts.filter(
+    (id) => !["sync", "research-diary", "project-status"].includes(id),
+  )
+  const builtIn = (id: string) => builtins.find((entry) => entry.id === id)?.node
   return (
     <>
       {picker}
-      {hasRoutine && routinesQuery.isError ? (
-        <WindowNotice
-          role="alert"
-          testId="shortcuts-routines-error"
-          message={`${t("Could not read routines:")} ${routinesQuery.error.message}`}
-        />
-      ) : null}
-      {actions.length > 0 ? (
-        <div ref={host} className="app-no-drag relative shrink-0">
+      <fieldset
+        ref={host}
+        className="app-no-drag relative flex shrink-0 gap-2"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") (skillsOpen ? toggle : routineToggle).current?.focus()
+        }}
+      >
+        <button
+          type="button"
+          ref={toggle}
+          title={t("Skills")}
+          aria-label={t("Skills")}
+          data-testid={`${testId}-actions`}
+          aria-expanded={skillsOpen}
+          aria-controls={menu === "add" ? `${menuId}-add` : menuId}
+          className={headerIconButtonClass}
+          onClick={() => setMenu(skillsOpen ? null : "skills")}
+        >
+          <FlaskConical className="size-4" aria-hidden />
+        </button>
+        {/* Keep active workflows and their portalled dialogs mounted after closing. */}
+        <fieldset
+          id={menuId}
+          hidden={menu !== "skills"}
+          aria-label={t("Skills")}
+          onClickCapture={(event) => {
+            if (
+              event.target instanceof Element &&
+              event.currentTarget.contains(event.target) &&
+              event.target.closest("button:enabled")
+            ) {
+              setMenu(null)
+              toggle.current?.focus()
+            }
+          }}
+          className={menuClass}
+        >
+          {builtIn("project-status")}
+          {actions.map((id) => (
+            <Fragment key={id}>{builtIn(id)}</Fragment>
+          ))}
+          {skillButton("research-diary")}
+          {saved.map(skillButton)}
+          <hr className="mx-2 my-1 border-border" />
           <button
             type="button"
-            ref={toggle}
-            title={label}
-            aria-label={label}
-            data-testid={`${testId}-actions`}
-            aria-expanded={open}
-            className={headerIconButtonClass}
-            onClick={() => setOpen((value) => !value)}
+            data-testid={`${testId}-shortcuts-add`}
+            aria-label={t("Add skill shortcut")}
+            data-feature-label={t("Add skill shortcut")}
+            disabled={!projectId}
+            className={shortcutButtonClass}
+            onClick={() => setMenu("add")}
           >
-            <Ellipsis className="size-4" aria-hidden />
+            <Plus className="size-3.5" aria-hidden />
           </button>
-          {/* Keep the controls mounted when closed so their portalled dialogs
-              and active work survive selecting an action. */}
-          <fieldset
-            hidden={!open}
-            aria-label={label}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") toggle.current?.focus()
-            }}
-            onClickCapture={(event) => {
-              if (
-                event.target instanceof Element &&
-                event.currentTarget.contains(event.target) &&
-                event.target.closest("button:enabled")
-              ) {
-                setOpen(false)
+        </fieldset>
+        {menu === "add" && projectId && (
+          <div id={`${menuId}-add`} className={menuClass}>
+            <SkillShortcutPicker
+              projectId={projectId}
+              saved={saved}
+              onBack={() => setMenu("skills")}
+              onSave={(slugs) => {
+                setSaved(slugs)
+                setMenu("skills")
                 toggle.current?.focus()
-              }
-            }}
-            className="absolute top-9 right-0 z-50 w-max min-w-48 max-w-72 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl [&>button]:h-auto [&>button]:w-full [&>button]:justify-start [&>button]:gap-2 [&>button]:border-0 [&>button]:px-2 [&>button]:py-1.5 [&>button]:text-left [&>button]:text-sm [&>button]:text-foreground [&>button]:after:content-[attr(data-feature-label)]"
-          >
-            {actions}
+              }}
+            />
+          </div>
+        )}
+        <button
+          type="button"
+          ref={routineToggle}
+          title={t("Routines")}
+          aria-label={t("Routines")}
+          data-testid={`${testId}-routines`}
+          aria-expanded={menu === "routines"}
+          aria-controls={menu === "routines" ? `${menuId}-routines` : undefined}
+          className={headerIconButtonClass}
+          disabled={!projectId}
+          onClick={() => setMenu(menu === "routines" ? null : "routines")}
+        >
+          <Waypoints className="size-4" aria-hidden />
+        </button>
+        {menu === "routines" && (
+          <fieldset id={`${menuId}-routines`} className={menuClass} aria-label={t("Routines")}>
+            {routinesQuery.isError ? (
+              <p role="alert" className="p-2 text-sm">
+                {t("Could not read routines:")} {routinesQuery.error.message}
+              </p>
+            ) : routinesQuery.isLoading ? (
+              <p className="p-2 text-sm">{t("Loading…")}</p>
+            ) : !routines.length ? (
+              <p className="p-2 text-sm">{t("No routines for this project")}</p>
+            ) : (
+              routines.map((routine) => (
+                <button
+                  type="button"
+                  key={routine.id}
+                  data-testid={`${testId}-shortcut-routine-${routine.id}`}
+                  title={`${t("Run the routine now:")} ${routine.name}`}
+                  data-feature-label={routine.name}
+                  aria-label={routine.name}
+                  disabled={runRoutine.isPending}
+                  className={shortcutButtonClass}
+                  onClick={() => onRoutine(routine.id)}
+                >
+                  <Waypoints className="size-3.5 shrink-0" aria-hidden />
+                </button>
+              ))
+            )}
           </fieldset>
-        </div>
-      ) : null}
-      {shortcuts.includes("sync") ? renderShortcut("sync") : null}
+        )}
+      </fieldset>
+      {shortcuts.includes("sync") ? builtIn("sync") : null}
     </>
   )
 }

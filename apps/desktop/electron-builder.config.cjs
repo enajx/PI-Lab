@@ -188,6 +188,7 @@ const config = {
     { from: "resources", to: ".", filter: ["skills/**/*"] },
     { from: "out/pi-lab-routine", to: "skills/pi-lab-routine" },
     { from: "resources/Credits.html", to: "Credits.html" },
+    { from: "assets/icons/agents/LICENSE", to: "licenses/agent-icons.txt" },
     { from: "resources/latex", to: "latex", filter: ["manifest.json", "LICENSE", "NOTICE"] },
     { from: "resources/whisper", to: "whisper", filter: ["manifest.json", "LICENSE"] },
     { from: "resources/bin/pilab", to: "bin/pilab" },

@@ -268,7 +268,7 @@ describe("Settings sections", () => {
     renderSection(<AppearanceSection />)
     const themes = within(screen.getByTestId("settings-app-themes"))
     expect(themes.getAllByRole("button")).toHaveLength(14)
-    expect(themes.getByRole("button", { name: "Default" }).getAttribute("aria-pressed")).toBe(
+    expect(themes.getByRole("button", { name: "Classic" }).getAttribute("aria-pressed")).toBe(
       "true",
     )
 

@@ -45,6 +45,7 @@ import {
   useTranslate,
 } from "../../../../i18n/language"
 import {
+  appLabel,
   ISSUE_ACTION_LABELS,
   type IssueKind,
   useOpenIssueForm,
@@ -115,7 +116,6 @@ import { RequiresCapability } from "../../../../trpc/serverCapabilities"
 import { useProjectCardButtons } from "../../../../trpc/useProjectCardButtons"
 import { requestUpdateCheck } from "../../../../updates/UpdateFeedback"
 import { ProjectSetupWizard } from "../../components/ProjectSetupWizard"
-import { CHANNEL_NAMES } from "../../components/StatusBar/StatusBar"
 import {
   oldRunsSentence,
   oldSessionsSentence,
@@ -243,11 +243,7 @@ function VersionInfo() {
     <div className="flex flex-col gap-1 px-4 py-3">
       <p className="text-sm">
         {t("Version")}{" "}
-        <span data-testid="settings-app-version">
-          {app.data
-            ? `${CHANNEL_NAMES[app.data.channel]} ${app.data.commit ?? app.data.version}`
-            : ""}
-        </span>
+        <span data-testid="settings-app-version">{app.data ? appLabel(app.data) : ""}</span>
       </p>
       <p className="text-sm">
         {t("Terminal service")}{" "}
@@ -981,6 +977,7 @@ export function EditorSection() {
                 <button
                   type="button"
                   className="truncate text-left text-xs"
+                  data-testid={`settings-select-editor-theme-${theme.id}`}
                   aria-pressed={editor.editorTheme === theme.id}
                   onClick={() => patch({ editorTheme: theme.id })}
                 >

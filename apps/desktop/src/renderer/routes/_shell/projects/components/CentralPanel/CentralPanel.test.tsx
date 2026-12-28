@@ -1,5 +1,6 @@
 import type { EditorSettings } from "@pi-lab/local-db/editor-settings"
 import { DEFAULT_TASK_PRIORITY_FORMAT } from "@pi-lab/local-db/editor-settings"
+import { BUILTIN_AGENTS } from "@pi-lab/shared/agents/catalog"
 import { QueryClient } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { useEffect, useState } from "react"
@@ -304,7 +305,9 @@ function Harness({
   initialState,
   onPinFile,
   leftColumn,
+  gitAvailable,
 }: {
+  gitAvailable?: boolean
   client: ReturnType<typeof createFakeTrpcClient>
   settings: EditorSettings
   onUpdate: (patch: Partial<EditorSettings>) => void
@@ -348,6 +351,7 @@ function Harness({
       />
       <CentralPanel
         controller={controller}
+        gitAvailable={gitAvailable}
         client={client}
         workspaceId="ws-1"
         openFileFinder={false}
@@ -558,6 +562,59 @@ describe("CentralPanel — panel", () => {
     expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("auto")
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await waitFor(() => expect(launchedAgents).toEqual(["claude-code", "codex", "claude-code"]))
+  })
+
+  test("New session shows agent icons in order and explains missing commands without Git", async () => {
+    const client = createFakeTrpcClient(
+      baseHandlers("main.py", {
+        "agents.list": () =>
+          BUILTIN_AGENTS.map(({ id, label, command }) => ({
+            id,
+            label,
+            executable: command,
+            available: id !== "gemini",
+          })),
+      }),
+    )
+    render(
+      <AppProviders client={client} queryClient={new QueryClient()}>
+        <Harness
+          client={client}
+          settings={DEFAULT_SETTINGS}
+          onUpdate={() => {}}
+          gitAvailable={false}
+        />
+      </AppProviders>,
+    )
+    fireEvent.click(screen.getByTestId("central-add-menu"))
+    fireEvent.click(screen.getByTestId("central-add-agent"))
+    const chooser = within(await screen.findByTestId("new-agent-dialog"))
+    expect(chooser.queryByText(/Start one CLI/)).toBeNull()
+    const options = await chooser.findAllByRole<HTMLInputElement>("radio", {
+      name: /Codex|Claude Code|Gemini|Pi|OpenCode/,
+    })
+    expect(options.map((option) => option.value)).toEqual([
+      "codex",
+      "claude-code",
+      "gemini",
+      "pi",
+      "omp",
+      "opencode",
+    ])
+    for (const option of options) expect(option.closest("label")?.querySelector("img")).toBeTruthy()
+    const gemini = chooser.getByLabelText("Gemini")
+    fireEvent.click(gemini)
+    const help = chooser.getByRole("dialog", { name: /Gemini/ })
+    expect(help.textContent).toContain("Not detected")
+    expect(help.textContent).toContain("PATH")
+    expect(help.textContent).toContain("agy")
+    expect(help.textContent).toContain("https://antigravity.google/cli/install.sh")
+    fireEvent.click(within(help).getByRole("button", { name: "Close" }))
+    expect(chooser.getByRole<HTMLButtonElement>("button", { name: "Start agent" }).disabled).toBe(
+      true,
+    )
+    fireEvent.click(gemini)
+    expect(chooser.getByRole("dialog", { name: /Gemini/ })).toBeTruthy()
   })
 
   test("New session omits placeholder modes and lets a launch choose Main or Worktree", async () => {

@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { execFileSync } from "node:child_process"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -22,12 +23,18 @@ test("Plan research reports a missing skill and runs a user skill after installa
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_SKILLS_HOME: join(dataDir, "home"),
       PI_LAB_TEST_OPEN_PROJECT: repo,
-      PI_LAB_TEST_AGENT_ID: "test-echo",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
+      PI_LAB_TEST_AGENT_ID: "test-routine",
     },
   })
   try {
     const window = await app.firstWindow()
     await expect(window.getByTestId("project-item")).toHaveCount(1)
+    // The non-interactive test agent records its prompt in the synthetic project.
+    execFileSync("/usr/bin/sqlite3", [
+      join(dataDir, "local.db"),
+      `UPDATE projects SET agent_config='{"agentId":"test-routine"}'`,
+    ])
     // Plan research runs only the skill linked in Settings (empty by default).
     await window.getByTestId("nav-settings").click()
     await window.getByTestId("settings-nav-agents").click()
@@ -55,7 +62,10 @@ test("Plan research reports a missing skill and runs a user skill after installa
     await window.getByTestId("project-view-actions").click()
     await window.getByTestId("project-view-plan-research").click()
     await expect(window.getByTestId("workflow-result-error")).toHaveCount(0)
-    await expect(window.getByTestId("workflow-result-text")).toBeVisible({ timeout: 20_000 })
+    await expect(window.getByTestId("workflow-result-text")).toContainText("done", {
+      timeout: 20_000,
+    })
+    expect(await readFile(join(repo, "ROUTINE_RAN.txt"), "utf8")).toContain("plan-research")
   } finally {
     await app.close()
     await rm(dataDir, { recursive: true, force: true })

@@ -134,6 +134,7 @@ async function settle(
 
 async function openProject(runner: NonInteractiveProcessRunner) {
   const harness = await createHarness([CODEX_AGENT], { runNonInteractiveProcess: runner })
+  harness.context.bundledSkillsDir = join(import.meta.dirname, "../../../../resources/skills")
   const project = await harness.caller.projects.open({ path: harness.repoDir })
   await harness.caller.agents.setProjectChoice({ projectId: project.id, agentId: "codex" })
   return { harness, projectId: project.id }
@@ -141,6 +142,7 @@ async function openProject(runner: NonInteractiveProcessRunner) {
 
 async function openClaudeProject(runner: NonInteractiveProcessRunner) {
   const harness = await createHarness([CLAUDE_AGENT], { runNonInteractiveProcess: runner })
+  harness.context.bundledSkillsDir = join(import.meta.dirname, "../../../../resources/skills")
   const project = await harness.caller.projects.open({ path: harness.repoDir })
   await harness.caller.agents.setProjectChoice({ projectId: project.id, agentId: "claude-code" })
   return { harness, projectId: project.id }
@@ -184,6 +186,7 @@ describe("workflows.run — git-state cache + re-run", () => {
       const prompt = calls[0]?.args.at(-1) ?? ""
       expect(prompt).toContain("RESEARCH.md")
       expect(prompt).toContain("## Status")
+      expect(prompt).toContain("Use the project-status skill")
       expect(calls[0]?.cwd).toBe(harness.repoDir)
       expect(calls[0]?.env).toMatchObject({ AGENT_ENV: "kept" })
 

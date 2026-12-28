@@ -164,7 +164,7 @@ test("Agents status dot is quiet on startup and clears when opened", async () =>
   await expect(control).toHaveAttribute("data-attention", "false")
 })
 
-test("title bar bug menu opens the prefilled GitHub issue forms", async () => {
+test("footer bug menu opens the prefilled GitHub issue forms", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   // Record the URL instead of opening the browser.
@@ -181,14 +181,10 @@ test("title bar bug menu opens the prefilled GitHub issue forms", async () => {
   ).stdout.trim()
   const macosVersion = await app.evaluate(() => process.getSystemVersion())
   const expected = `PI Lab Alpha ${commit}, macOS ${macosVersion}`
-  const control = window.getByTestId("issue-report-control")
-  const issueBounds = await control.boundingBox()
-  const agentBounds = await window.getByTestId("agent-status-control").boundingBox()
-  const caffeineBounds = await window.getByTestId("caffeine-control").boundingBox()
-  if (!issueBounds || !agentBounds || !caffeineBounds) throw new Error("Title bar button missing")
-  // Same 8px gap as the other views' title bar buttons.
-  expect(agentBounds.x - (issueBounds.x + issueBounds.width)).toBe(8)
-  expect(caffeineBounds.x - (agentBounds.x + agentBounds.width)).toBe(8)
+  const control = window.getByTestId("window-status-bar").getByTestId("issue-report-control")
+  await expect(control).toBeVisible()
+  await expect(window.getByTestId("issue-report-control")).toHaveCount(1)
+  await expect(control).toHaveText("")
   for (const [name, template] of [
     ["Report a bug", "bug_report.yml"],
     ["Request a feature", "feature_request.yml"],

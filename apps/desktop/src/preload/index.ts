@@ -1,4 +1,4 @@
-import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron"
+import { contextBridge, type IpcRendererEvent, ipcRenderer, webFrame, webUtils } from "electron"
 import { ELECTRON_TRPC_CHANNEL } from "trpc-electron/main"
 import {
   APP_ICON_BADGE_CHANNEL,
@@ -214,6 +214,7 @@ if (process.isMainFrame) {
   contextBridge.exposeInMainWorld("piLab", {
     updates,
     platform: process.platform,
+    getZoomFactor: () => webFrame.getZoomFactor(),
     shutdown,
     closeTab,
     desktopErrors,

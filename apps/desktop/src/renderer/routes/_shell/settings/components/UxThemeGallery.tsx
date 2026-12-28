@@ -10,6 +10,8 @@ export const UX_THEMES = [
   { id: "cypress", label: "Cypress", description: "Vertical side tabs" },
   { id: "willow", label: "Willow", description: "Tabs at the bottom" },
   { id: "oak", label: "Oak", description: "Wide tabs in rows" },
+  { id: "cedar", label: "Cedar", description: "Editor tabs at the window edge" },
+  { id: "birch", label: "Birch", description: "Raised tabs joined to the page" },
 ] as const satisfies readonly { id: UxThemeId; label: string; description: string }[]
 
 /** Show the sidebar, editor and panel tabs in the user's current palette. */
@@ -17,7 +19,7 @@ function LayoutPreview({ id }: { id: UxThemeId }) {
   const compact = id === "spruce"
   const rounded = id === "aspen"
   const wrapped = id === "oak"
-  const gap = compact ? 1 : rounded ? 6 : 3
+  const gap = id === "cedar" ? 0 : compact ? 1 : rounded ? 6 : 3
   const radius = compact ? 0 : rounded ? 5 : 2
   const vertical = id === "cypress"
   const columns = vertical ? 1 : wrapped ? 2 : 3
@@ -42,7 +44,20 @@ function LayoutPreview({ id }: { id: UxThemeId }) {
         <rect x={33 + gap} y={gap} width={79 - gap * 2} height={56 - gap * 2} rx={radius} />
         <rect x="112" y={gap} width={68 - gap} height={56 - gap * 2} rx={radius} />
       </g>
-      <path d={`M${34 + gap} ${gap + 9}H${111 - gap}`} stroke="var(--border)" />
+      {id === "cedar" ? (
+        <rect x="36" y="1" width="21" height="8" rx="3" fill="var(--selected)" />
+      ) : null}
+      {id === "birch" ? (
+        <path
+          d="M36 12h4V8q0-3 3-3h13q3 0 3 3v4h50M112 14h3V8q0-3 3-3h12q3 0 3 3v6h44"
+          stroke="currentColor"
+          fill="none"
+        />
+      ) : null}
+      <path
+        d={`M${34 + gap} ${gap + 9}H${111 - gap}`}
+        stroke={id === "birch" ? "none" : "var(--border)"}
+      />
       <path
         d={`M${37 + gap} ${gap + 5}h14m4 0h10`}
         stroke="currentColor"
@@ -65,7 +80,7 @@ function LayoutPreview({ id }: { id: UxThemeId }) {
             height={wrapped ? 5 : 8}
             rx={rounded ? 4 : radius}
             fill="currentColor"
-            className={index === 0 ? "text-primary" : "opacity-30"}
+            className={index === 0 ? (id === "birch" ? "opacity-0" : "text-primary") : "opacity-30"}
           />
         )
       })}

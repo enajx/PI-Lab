@@ -420,6 +420,7 @@ test("A clicked task opens in the right panel, and its view switches to a pop-up
   await expect(tab).toHaveText("Run benchmark")
   await expect(panelTodo.getByLabel("Title")).toHaveValue("Run benchmark")
   await expect(window.getByTestId("panel-tab-summary")).toBeVisible()
+  await tab.hover()
   await window.getByTestId("panel-tab-close-todo").click()
   await expect(tab).toHaveCount(0)
   await expect(window.getByTestId("panel-tab-summary")).toHaveAttribute("data-active", "true")

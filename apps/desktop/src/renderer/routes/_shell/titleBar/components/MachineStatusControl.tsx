@@ -1,6 +1,6 @@
 import { Button, cn } from "@pi-lab/ui"
 import { useNavigate } from "@tanstack/react-router"
-import { MonitorCloud, Plus, Wrench } from "lucide-react"
+import { Plus, Server, Wrench } from "lucide-react"
 import { useRef, useState } from "react"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../i18n/language"
@@ -34,7 +34,7 @@ export function MachineStatusControl() {
         onClick={() => setOpen((current) => !current)}
         className="app-no-drag relative inline-flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground hover:bg-muted hover:text-hover-foreground"
       >
-        <MonitorCloud className="size-4" aria-hidden />
+        <Server className="size-4" aria-hidden />
       </button>
       {open ? <MachineStatusPanel close={() => setOpen(false)} /> : null}
     </div>

@@ -37,7 +37,6 @@ import { SUMMARY_TAB_ID } from "../../../projects/components/RightSidebar"
 import { ProjectPicker } from "../ProjectPicker"
 import {
   SciencePanelCollapsedBar,
-  SciencePanelDiaryButton,
   ScienceSessionPanel,
   useSciencePanel,
   useSciencePanelRow,
@@ -1065,19 +1064,7 @@ export function ScienceTasks({
                 onChange={chooseProject}
               />
             }
-            builtins={[
-              {
-                id: "research-diary",
-                label: t("Research journal"),
-                node: (
-                  <SciencePanelDiaryButton
-                    testId="tasks-research-diary"
-                    panel={panel}
-                    disabled={!selectedSource}
-                  />
-                ),
-              },
-            ]}
+            builtins={[]}
             onError={report}
             onSkillSessionStarted={(session) => {
               if (!selectedSource) return

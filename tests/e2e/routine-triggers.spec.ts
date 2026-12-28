@@ -713,3 +713,42 @@ test("edit the check interval inline and see independent routine timestamps", as
     triggeredAt,
   )
 })
+
+test("project header remembers skill shortcuts and runs a routine on demand", async () => {
+  const page = await app.firstWindow()
+  const routine = await connection.client.automations.create.mutate({
+    ...base(),
+    enabled: false,
+  })
+  await page.getByTestId("project-item").click()
+  const skills = page.getByTestId("project-view-actions")
+  await skills.click()
+  await page.getByTestId("project-view-shortcuts-add").click()
+  await page.getByRole("button", { name: "survey", exact: true }).click()
+  const shortcut = page.getByTestId("project-view-shortcut-skill-survey")
+  await expect(shortcut).toBeVisible()
+  await page.getByTestId("nav-project-dashboard").click()
+  await page.getByTestId("project-item").click()
+  await skills.click()
+  await expect(shortcut).toBeVisible()
+  await page.getByTestId("project-view-routines").click()
+  await page.getByTestId(`project-view-shortcut-routine-${routine.id}`).click()
+  await expect
+    .poll(async () => {
+      const runs = await connection.client.automations.listRuns.query({ automationId: routine.id })
+      return runs[0]?.state
+    })
+    .toBe("completed")
+})
+
+test("Project status runs the summary workflow from Skills", async () => {
+  await connection.client.agents.setProjectChoice.mutate({ projectId, agentId: "test-routine" })
+  const page = await app.firstWindow()
+  await page.getByTestId("project-item").click()
+  await page.getByTestId("project-view-actions").click()
+  await page.getByTestId("project-view-status").click()
+  await expect(page.getByTestId("workflow-result-text")).toContainText("done")
+  expect(await readFile(join(repo, "ROUTINE_RAN.txt"), "utf8")).toContain(
+    "Use the project-status skill",
+  )
+})

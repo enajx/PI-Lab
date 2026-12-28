@@ -2,6 +2,7 @@ import { CircleAlert, Info, X } from "lucide-react"
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -11,6 +12,7 @@ import {
 import { createPortal } from "react-dom"
 import { type DesktopError, RELEASES_PAGE } from "../../shared/desktopError"
 import { useTranslate } from "../i18n/language"
+import "./windowNotice.css"
 
 const WINDOW_NOTICE_MS = 10_000
 type DismissReason = "manual" | "timeout"
@@ -80,6 +82,14 @@ export function WindowNotice({
   callback.current = onDismiss
   const timer = useRef<number | undefined>(undefined)
 
+  // Moving an alert into or out of a dialog remounts its line without restarting its timer.
+  const startedAt = useRef<number | null>(null)
+  const syncCountdown = useCallback((line: HTMLSpanElement | null) => {
+    if (line && startedAt.current !== null) {
+      line.style.animationDelay = `${startedAt.current - performance.now()}ms`
+    }
+  }, [])
+
   function dismiss(reason: DismissReason) {
     window.clearTimeout(timer.current)
     setVisible(false)
@@ -90,10 +100,14 @@ export function WindowNotice({
   useEffect(() => setVisible(true), [message, persistent])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: message changes restart the timer, dismiss reads the latest callback via a ref
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!tabVisible || !visible || persistent) return
+    startedAt.current = performance.now()
     timer.current = window.setTimeout(() => dismiss("timeout"), WINDOW_NOTICE_MS)
-    return () => window.clearTimeout(timer.current)
+    return () => {
+      startedAt.current = null
+      window.clearTimeout(timer.current)
+    }
   }, [message, persistent, tabVisible, visible])
 
   if (!tabVisible || !visible) return null
@@ -106,8 +120,18 @@ export function WindowNotice({
       onPointerDown={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
-      className="pointer-events-auto flex max-w-full shrink-0 items-start gap-2 rounded-xl border border-border bg-popover p-2.5 text-popover-foreground text-xs leading-4 shadow-md"
+      className="pointer-events-auto relative flex max-w-full shrink-0 items-start gap-2 rounded-xl border border-border bg-popover p-2.5 text-popover-foreground text-xs leading-4 shadow-md"
     >
+      {!persistent && (
+        <span
+          key={message}
+          aria-hidden
+          ref={syncCountdown}
+          data-testid="notice-countdown"
+          className="notice-countdown pointer-events-none absolute inset-x-2 bottom-0 h-0.5 origin-left rounded-full bg-notice-accent"
+          style={{ animationDuration: `${WINDOW_NOTICE_MS}ms` }}
+        />
+      )}
       {role === "alert" ? (
         <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-destructive" />
       ) : (

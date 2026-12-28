@@ -24,7 +24,6 @@ import { ProjectPicker } from "../ProjectPicker"
 import {
   PanelExpandButton,
   ProjectDocumentsCard,
-  SciencePanelDiaryButton,
   type SciencePanelState,
   type SciencePanelWidth,
   useSciencePanelRow,
@@ -52,8 +51,7 @@ import { type CreatedPaper, PaperSetup } from "./PaperSetup"
  * the right of the page the project's documents column (not for a paper-only
  * project): the project view's right sidebar, with Research, TODOs, Files, Research journal and
  * the pinned panels. It starts collapsed each time a paper is opened; its expand
- * button (at the right end of the editor card's toolbar) or the top bar diary button
- * (which opens it on the Research journal tab) shows it, and its own collapse button hides it.
+ * button shows it and its own collapse button hides it.
  * A file the Files tab opens opens in the project view.
  * `focusSession` focuses one agent tab of the initial project (see the Project
  * Agents box).
@@ -253,15 +251,6 @@ export function ScienceLatex({
               focusSession={selected.id === initialProjectId ? focusSession : null}
               syncSlot={syncSlot}
               picker={picker}
-              diaryButton={
-                paperOnly ? null : (
-                  <SciencePanelDiaryButton
-                    testId="latex-research-diary"
-                    panel={diaryPanel}
-                    disabled={false}
-                  />
-                )
-              }
               toolbarEnd={
                 paperOnly || !diaryPanel.collapsed ? null : (
                   <PanelExpandButton
@@ -311,7 +300,6 @@ export function ScienceLatex({
 /**
  * The LaTeX Editor's right panel state for the chosen project: the documents are
  * always on, and the panel starts collapsed each time a paper (project) is opened.
- * The top bar diary button opens it on the Research journal tab, or while that shows, collapses it.
  */
 function useLatexDocumentsPanel(projectId: string | null): SciencePanelState {
   // The project the panel was opened for; another project shows it collapsed.

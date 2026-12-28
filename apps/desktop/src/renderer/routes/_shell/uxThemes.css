@@ -1,51 +1,26 @@
 /* Only opted-in layouts have this attribute. Keep saved widths and palette tokens intact. */
 [data-ux-theme="spruce"] {
-  --ux-row: 28px;
-  --ux-type: 13px;
   --ux-inset: 8px;
-  --ux-gap: 6px;
-  --ux-radius: 2px;
-  --ux-bar: 32px;
   --ux-card-gap: 10px;
 }
 
 [data-ux-theme="aspen"] {
-  --ux-row: 38px;
-  --ux-type: 14px;
   --ux-inset: 20px;
-  --ux-gap: 16px;
-  --ux-radius: 16px;
-  --ux-bar: 40px;
   --ux-card-gap: 28px;
 }
 
 [data-ux-theme="cypress"] {
-  --ux-row: 30px;
-  --ux-type: 13px;
   --ux-inset: 10px;
-  --ux-gap: 8px;
-  --ux-radius: 6px;
-  --ux-bar: 32px;
   --ux-card-gap: 14px;
 }
 
 [data-ux-theme="willow"] {
-  --ux-row: 34px;
-  --ux-type: 14px;
   --ux-inset: 12px;
-  --ux-gap: 10px;
-  --ux-radius: 10px;
-  --ux-bar: 36px;
   --ux-card-gap: 18px;
 }
 
 [data-ux-theme="oak"] {
-  --ux-row: 36px;
-  --ux-type: 14px;
   --ux-inset: 16px;
-  --ux-gap: 12px;
-  --ux-radius: 4px;
-  --ux-bar: 40px;
   --ux-card-gap: 20px;
 }
 
@@ -55,6 +30,35 @@
     padding-inline: min(var(--ux-inset), 12px);
   }
 
+  /* Reserve all three help lines so hovering a project cannot move it away from the pointer. */
+  [data-feature-help-box] {
+    min-height: 6rem;
+  }
+
+  .ux-dashboard {
+    padding: var(--ux-card-gap);
+  }
+
+  .ux-dashboard .card-grid {
+    gap: var(--ux-card-gap);
+  }
+
+  .ux-project {
+    padding: var(--ux-inset);
+  }
+
+  .ux-panel-bar [role="tablist"] > * {
+    min-width: 0;
+    max-width: 170px;
+  }
+
+  .ux-panel-bar [role="tab"] {
+    min-height: 26px;
+    padding-inline: 3px;
+  }
+}
+
+[data-ux-sized] {
   /* Scroll only the workspace links so the Add project menu can extend past the sidebar. */
   .ux-workspace-nav {
     flex-shrink: 1;
@@ -63,11 +67,6 @@
 
   .ux-workspace-nav > * {
     flex-shrink: 0;
-  }
-
-  /* Reserve all three help lines so hovering a project cannot move it away from the pointer. */
-  [data-feature-help-box] {
-    min-height: 6rem;
   }
 
   .ux-project-list {
@@ -91,18 +90,6 @@
     padding-block: 2px;
   }
 
-  .ux-dashboard {
-    padding: var(--ux-card-gap);
-  }
-
-  .ux-dashboard .card-grid {
-    gap: var(--ux-card-gap);
-  }
-
-  .ux-project {
-    padding: var(--ux-inset);
-  }
-
   .ux-project,
   .ux-panels {
     gap: var(--ux-gap);
@@ -120,17 +107,6 @@
 
   .dockview-theme-pi-lab {
     --dv-tabs-and-actions-container-height: var(--ux-bar);
-  }
-
-  .ux-panel-bar [role="tablist"] > * {
-    flex: none;
-    min-width: 0;
-    max-width: 170px;
-  }
-
-  .ux-panel-bar [role="tab"] {
-    min-height: 26px;
-    padding-inline: 3px;
   }
 }
 
@@ -224,6 +200,10 @@
     overflow: hidden auto;
     border-top: 1px solid var(--border);
     padding-top: 4px;
+  }
+
+  .ux-panel-bar [role="tablist"] > * {
+    flex: none;
   }
 
   .ux-panel-bar [role="tablist"] > span {
@@ -327,7 +307,7 @@
 }
 
 /* On narrow panels the controls get their own row, leaving the full width for tabs. */
-[data-ux-theme]:not([data-ux-theme="cypress"]) .ux-inspector {
+.ux-inspector:not([data-ux-theme="cypress"] *) {
   container: inspector / inline-size;
 }
 
@@ -346,5 +326,157 @@
 
   [data-ux-theme="willow"] .ux-panel-bar [role="tablist"] {
     order: -1;
+  }
+}
+
+/* Cedar keeps the real dock tabs at the window edge, including split and
+   draggable tabs. The project controls sit above the open inspector. */
+[data-ux-theme="cedar"] {
+  --ux-inset: 6px;
+  --ux-card-gap: 16px;
+  --ux-frame: color-mix(in oklab, var(--foreground) 9%, var(--background));
+
+  .ux-project {
+    background: var(--ux-frame);
+  }
+
+  .ux-project:has(> .ux-panels > .ux-panels) {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+    padding-top: 0;
+
+    > header {
+      grid-area: 1 / 2;
+      /* Size the column by the user's inspector width. */
+      contain: inline-size;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 4px;
+      padding: 5px 4px 0;
+    }
+
+    > header > :last-child {
+      grid-column: 1 / -1;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
+
+    > .ux-panels {
+      display: contents;
+    }
+
+    > .ux-panels > :first-child {
+      grid-area: 1 / 1 / -1;
+      padding-top: var(--ux-window-buttons, 0px);
+    }
+
+    > .ux-panels > .ux-panels {
+      grid-area: 2 / 2;
+    }
+  }
+
+  /* The native window buttons move over the editor when the sidebar folds. */
+  aside[data-collapsed="true"] + main .ux-project {
+    --ux-window-buttons: 36px;
+  }
+
+  .ux-project .ux-panel {
+    background: var(--background);
+    border: 0;
+  }
+
+  .ux-project .ux-toolbar {
+    order: 1;
+    border-block: 1px solid var(--border);
+    border-block-end: 0;
+  }
+
+  .ux-project .ux-toolbar [role="menu"] {
+    top: auto;
+    bottom: calc(100% + 4px);
+    max-height: calc(100vh - 12rem);
+    overflow-y: auto;
+  }
+
+  .dockview-theme-pi-lab {
+    --dv-tabs-and-actions-container-background-color: var(--ux-frame);
+    --dv-tab-divider-color: transparent;
+    --dv-tab-margin: 4px 2px;
+    --dv-activegroup-visiblepanel-tab-background-color: transparent;
+    --dv-inactivegroup-visiblepanel-tab-background-color: transparent;
+  }
+
+  .dv-tabs-and-actions-container {
+    border-bottom: 0;
+  }
+
+  .ux-editor-tab {
+    min-width: 116px;
+    border: 0;
+    border-radius: var(--ux-radius);
+  }
+
+  .ux-editor-tab[data-active="true"] {
+    background: color-mix(in oklab, var(--foreground) 12%, var(--ux-frame));
+    color: var(--foreground);
+  }
+
+  .ux-editor-tab > button:first-of-type {
+    flex-grow: 1;
+  }
+}
+
+/* Birch draws a continuous line below the inactive tabs. The selected tab
+   opens into the page, with one outline around both the name and close button. */
+[data-ux-theme="birch"] {
+  --ux-inset: 8px;
+  --ux-card-gap: 16px;
+
+  .dockview-theme-pi-lab {
+    --dv-tab-divider-color: transparent;
+    --dv-tab-margin: 6px 0 0;
+    --dv-activegroup-visiblepanel-tab-background-color: transparent;
+    --dv-inactivegroup-visiblepanel-tab-background-color: transparent;
+  }
+
+  .ux-panel-bar,
+  .dv-tabs-and-actions-container {
+    padding-inline-start: 6px;
+    border-bottom: 0;
+    box-shadow: inset 0 -1px var(--border);
+    background: color-mix(in oklab, var(--muted) 35%, var(--background));
+  }
+
+  .ux-panel-bar {
+    padding-block: 0;
+  }
+
+  .ux-panel-bar [role="tablist"] {
+    align-items: stretch;
+    align-self: stretch;
+    padding-top: 6px;
+  }
+
+  .ux-panel-bar [role="tablist"] > *,
+  .ux-editor-tab {
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: var(--ux-radius) var(--ux-radius) 0 0;
+  }
+
+  .ux-panel-bar [role="tablist"] > :is([aria-selected="true"], :has([aria-selected="true"])),
+  .ux-editor-tab[data-active="true"] {
+    background: var(--background);
+    color: var(--foreground);
+    border-color: var(--border);
+  }
+
+  .ux-panel-bar [role="tablist"] span > [aria-selected="true"] {
+    background: transparent;
+    color: inherit;
+  }
+
+  .ux-editor-tab[data-active="true"] [data-file-label] {
+    font-style: italic;
   }
 }

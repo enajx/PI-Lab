@@ -37,6 +37,7 @@ declare global {
       closeTab?: CloseTabBridge
       desktopErrors?: DesktopErrorBridge
       getPathForFile?: (file: File) => string
+      getZoomFactor?: () => number
       setInterfaceLanguage?: (language: string) => void
       quickEdit?: QuickEditBridge
       backgroundTray?: BackgroundTrayBridge
