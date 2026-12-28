@@ -787,7 +787,7 @@ test("Report shows an error without the report skill, then starts the project's 
   expect(
     await notice.evaluate((element) => {
       const bounds = element.getBoundingClientRect()
-      return innerWidth - bounds.right <= 32 && bounds.top <= 72
+      return innerWidth - bounds.right <= 32 && innerHeight - bounds.bottom <= 72
     }),
   ).toBe(true)
   await notice.getByRole("button", { name: "Dismiss" }).click()

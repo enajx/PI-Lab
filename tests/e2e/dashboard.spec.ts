@@ -1022,9 +1022,9 @@ test("a failed local server change shows a dismissible window notice on each att
     await expect(server).toHaveValue("always")
     const position = await error.evaluate((notice) => {
       const bounds = notice.getBoundingClientRect()
-      return { top: bounds.top, right: innerWidth - bounds.right }
+      return { bottom: innerHeight - bounds.bottom, right: innerWidth - bounds.right }
     })
-    expect(position.top).toBeLessThan(100)
+    expect(position.bottom).toBeLessThan(100)
     expect(position.right).toBeLessThan(50)
     await expect(window.getByTestId("settings-section-machines")).not.toContainText(
       "Choose another default machine",

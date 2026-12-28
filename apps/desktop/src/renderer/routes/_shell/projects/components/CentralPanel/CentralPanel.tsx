@@ -1118,17 +1118,6 @@ export function CentralPanel({
         <WindowNotice role="alert" testId="central-error" message={controller.launchError} />
       ) : null}
 
-      {controller.launchShellKey ? (
-        <ShellKeyStartNotice
-          testId="central-shell-key-notice"
-          className="mx-4 my-2"
-          agentId={controller.launchShellKey.agentId}
-          agentLabel={controller.launchShellKey.agentLabel}
-          variables={controller.launchShellKey.variables}
-          onDone={controller.clearLaunchShellKey}
-        />
-      ) : null}
-
       {controller.launchWarning ? (
         <WindowNotice
           role="status"
@@ -1216,6 +1205,18 @@ export function CentralPanel({
           {statusBar}
         </div>
       </div>
+
+      {/* Keep the dock next to the toolbar so its tabs cannot overlap this notice. */}
+      {controller.launchShellKey ? (
+        <ShellKeyStartNotice
+          testId="central-shell-key-notice"
+          className="mx-4 my-2"
+          agentId={controller.launchShellKey.agentId}
+          agentLabel={controller.launchShellKey.agentLabel}
+          variables={controller.launchShellKey.variables}
+          onDone={controller.clearLaunchShellKey}
+        />
+      ) : null}
 
       {closeFilePrompt.prompt ? (
         <CloseFilePrompt
