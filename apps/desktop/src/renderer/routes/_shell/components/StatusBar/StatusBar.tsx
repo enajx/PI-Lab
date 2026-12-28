@@ -71,7 +71,7 @@ function Item({
       data-feature-label={title}
       data-feature-help={help}
       className={cn(
-        "inline-flex min-w-0 cursor-pointer items-center gap-1 rounded hover:bg-muted disabled:cursor-default",
+        "inline-flex min-w-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground disabled:cursor-default",
         className,
       )}
     >
@@ -100,7 +100,7 @@ export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
       data-testid="window-status-bar"
       className="flex h-6 shrink-0 select-none items-center justify-between gap-4 bg-sidebar px-3 text-[11px] text-muted-foreground"
     >
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 items-center gap-1">
         {waiting > 0 ? (
           <Item
             testId="status-bar-needs-action"
@@ -359,7 +359,7 @@ function HostsItem() {
         data-feature-label={t("SSH hosts")}
         data-feature-help={t("The hosts in ~/.ssh/config. Click to list them.")}
         onClick={() => setOpen((current) => !current)}
-        className="inline-flex items-center gap-1 rounded px-1 hover:bg-muted hover:text-foreground"
+        className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground"
       >
         <Server className="size-3 shrink-0" aria-hidden />
         {`${list.length} ${list.length === 1 ? t("host") : t("hosts")}`}

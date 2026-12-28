@@ -58,7 +58,7 @@ export function ChatUsage({
     <span
       data-testid="chat-usage"
       title={title}
-      className="block min-w-0 truncate text-muted-foreground tabular-nums"
+      className="block min-w-0 truncate text-muted-foreground/75 tabular-nums"
     >
       {parts.map(({ label, reset }, index) => (
         <span

@@ -81,7 +81,7 @@ export function UxThemeMenu({ hiddenTrigger }: { hiddenTrigger?: boolean }) {
           type="button"
           ref={trigger}
           data-testid="status-bar-ux-theme"
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded hover:bg-muted"
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground"
           aria-expanded={open}
           aria-haspopup="dialog"
           title={title}

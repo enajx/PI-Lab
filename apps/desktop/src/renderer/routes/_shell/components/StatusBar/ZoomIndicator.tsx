@@ -23,7 +23,7 @@ export function ZoomIndicator() {
     }
   }, [])
   return percent === null ? null : (
-    <output data-testid="app-zoom" className="shrink-0 tabular-nums text-foreground">
+    <output data-testid="app-zoom" className="shrink-0 px-1 tabular-nums text-foreground">
       {percent}%
     </output>
   )

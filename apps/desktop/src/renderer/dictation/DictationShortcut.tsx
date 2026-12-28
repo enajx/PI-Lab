@@ -1,4 +1,4 @@
-import { Button } from "@pi-lab/ui"
+import { Button, cn } from "@pi-lab/ui"
 import { ChevronUp, Mic } from "lucide-react"
 import { createContext, type RefObject, useContext, useId, useRef, useState } from "react"
 import { usePopupDismiss } from "../components/usePopupDismiss"
@@ -70,7 +70,10 @@ export function DictationShortcut({
           setMissingTarget(false)
           setOpen((current) => !current)
         }}
-        className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+        className={cn(
+          "inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground",
+          scope ? "text-muted-foreground/75" : "text-muted-foreground",
+        )}
       >
         <Mic className="size-3 shrink-0" aria-hidden />
         {selected?.name ?? label}
