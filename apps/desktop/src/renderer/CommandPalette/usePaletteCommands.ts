@@ -20,6 +20,7 @@ import {
   ListPlus,
   Microscope,
   Moon,
+  Network,
   NotebookPen,
   PanelLeft,
   Save,
@@ -103,6 +104,7 @@ export interface PaletteSubmenu {
 const NAV_TARGETS = [
   { id: "dashboard", label: "Go to Projects Dashboard", icon: LayoutDashboard, to: "/" },
   { id: "attention", label: "Go to Action needed", icon: Inbox, to: "/attention" },
+  { id: "agent-graph", label: "Go to Agent graph", icon: Network, to: "/agent-graph" },
   { id: "lab", label: "Go to Lab manager", icon: Microscope, to: "/science/lab" },
   { id: "library", label: "Go to Library", icon: Library, to: "/science/library" },
   { id: "analysis", label: "Go to Analysis", icon: ChartArea, to: "/science/analysis" },

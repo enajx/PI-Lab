@@ -166,10 +166,11 @@ test("the footer highlights a waiting agent and opens Action needed", async () =
   expect(gap).toBeGreaterThanOrEqual(0)
   expect(gap).toBeLessThanOrEqual(8)
   await running.click()
-  const graph = window.getByRole("dialog", { name: "Agent graph" })
-  await expect(graph.getByRole("button", { name: /test[- ]waiting/i })).toBeVisible()
-  await window.keyboard.press("Escape")
+  const graph = window.getByTestId("agent-graph")
+  await expect(graph.getByRole("button", { name: /test[- ]waiting.*Waiting/i })).toBeAttached()
+  await running.click()
   await expect(graph).toBeHidden()
+  await expect(window.getByTestId("project-view")).toBeVisible()
 
   const accent = await waiting.evaluate((node) => {
     const swatch = document.createElement("span")

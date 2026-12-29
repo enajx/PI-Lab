@@ -123,10 +123,19 @@ test("Agents status opens the exact live agent session in Project view", async (
   if (!sessionId) throw new Error("Missing test agent session ID")
   await expect(window.getByTestId("status-bar-needs-action")).toHaveCount(0)
   await window.getByTestId("status-bar-agents").click()
-  const graph = window.getByRole("dialog", { name: "Agent graph" })
-  await expect(graph.getByRole("button", { name: /test[- ]activity/i })).toBeVisible()
-  await window.keyboard.press("Escape")
+  // A chosen agent moves to the middle of the graph. A double click there opens its session.
+  const graph = window.getByTestId("agent-graph")
+  const agent = graph.getByRole("button", { name: /test[- ]activity.*Working/i })
+  await agent.press("Enter", { timeout: 15_000 })
+  const card = window.getByTestId("agent-graph-card")
+  await expect(card).toContainText("Working")
+  await window.waitForTimeout(1500)
+  await graph.locator("canvas").last().dblclick()
   await expect(graph).toBeHidden()
+  await expect(window.locator('[data-testid="terminal"]:visible')).toHaveAttribute(
+    "data-session-id",
+    sessionId,
+  )
   await startStatusAgent(window, "Test Waiting")
   const waiting = window.getByTestId("terminal").filter({ hasText: "Do you want to proceed?" })
   await expect(waiting).toBeVisible()

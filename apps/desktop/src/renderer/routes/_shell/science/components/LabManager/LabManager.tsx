@@ -265,7 +265,6 @@ function ProjectManager({ projectId, projects, agents, onSelect }: ManagerProps)
       <LabPanel
         projects={projects}
         projectId={projectId}
-        agents={agents}
         sessionId={sessionId}
         onSelect={onSelect}
       />
