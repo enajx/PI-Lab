@@ -1,6 +1,6 @@
 {
   "No code diffs": "لا توجد فروق في الكود",
-  "A signal runs a command on a schedule and lists its findings in Action needed.": "تشغّل الإشارة أمرًا دوريًا وتعرض النتائج في قسم إجراء مطلوب.",
+  "Signals are routines that can call your attention when something happens.": "الإشارات هي إجراءات روتينية يمكنها لفت انتباهك عند حدوث شيء ما.",
   "Command output": "مخرجات الأمر",
   "Print one JSON line per finding. Print nothing if all is well.": "اطبع سطر JSON لكل نتيجة. لا تطبع شيئًا إذا كان كل شيء سليمًا.",
   "Training": "التدريب",

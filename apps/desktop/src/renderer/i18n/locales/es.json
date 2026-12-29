@@ -1,6 +1,6 @@
 {
   "No code diffs": "Sin cambios de código",
-  "A signal runs a command on a schedule and lists its findings in Action needed.": "Una señal ejecuta un comando periódicamente y muestra los resultados en Acción requerida.",
+  "Signals are routines that can call your attention when something happens.": "Las señales son rutinas que pueden llamar tu atención cuando ocurre algo.",
   "Command output": "Salida del comando",
   "Print one JSON line per finding. Print nothing if all is well.": "Imprime una línea JSON por resultado. Si todo va bien, no imprimas nada.",
   "Training": "Entrenamiento",

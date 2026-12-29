@@ -1,6 +1,6 @@
 {
   "No code diffs": "コードの差分はありません",
-  "A signal runs a command on a schedule and lists its findings in Action needed.": "シグナルは定期的にコマンドを実行し、検出結果を「要対応」に表示します。",
+  "Signals are routines that can call your attention when something happens.": "シグナルは、何かが起きたときに注意を促すルーチンです。",
   "Command output": "コマンド出力",
   "Print one JSON line per finding. Print nothing if all is well.": "検出結果ごとに JSON を1行出力します。問題がなければ何も出力しません。",
   "Training": "トレーニング",
