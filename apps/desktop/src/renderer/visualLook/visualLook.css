@@ -389,8 +389,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .look-mark::before,
-  .look-mark circle,
+  .look-mark[data-look][data-mark]::before,
+  .look-mark[data-mark] circle,
   :root[data-visual-look] progress:indeterminate,
   :root[data-visual-look] .look-task-bar[data-state],
   :root[data-visual-look] .tray-project-dot[data-state="working"]::before,

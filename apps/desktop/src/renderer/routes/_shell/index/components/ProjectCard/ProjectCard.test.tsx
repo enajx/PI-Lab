@@ -352,6 +352,7 @@ describe("ProjectCard metadata", () => {
     const getContext = vi
       .spyOn(HTMLCanvasElement.prototype, "getContext")
       .mockReturnValue({} as unknown as null)
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true)
     let emit: Observer<LiveAgentStatus[], unknown> | undefined
     const session = {
       sessionId: "look-agent",
@@ -381,7 +382,14 @@ describe("ProjectCard metadata", () => {
       expect(screen.getByTestId("project-card-look").dataset.animating).toBe("true"),
     )
     expect(within(status).getByTestId("look-mark").dataset.mark).toBe("working")
+
+    // Like the gradient, it rests while the user is in another app.
+    fireEvent(window, new Event("blur"))
+    expect(screen.getByTestId("project-card-look").dataset.animating).toBe("false")
+    fireEvent(window, new Event("focus"))
+    expect(screen.getByTestId("project-card-look").dataset.animating).toBe("true")
     getContext.mockRestore()
+    hasFocus.mockRestore()
   })
   test("a visual look never redraws the user's own thumbnail", async () => {
     localStorage.setItem("pi-lab.visualLook", "ascii")

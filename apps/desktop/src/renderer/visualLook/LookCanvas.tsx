@@ -8,8 +8,8 @@ export type LookDrawing = (u: number, v: number, time: number) => { density: num
 
 /**
  * A drawing in the characters or dots of a look. Like the Digital Rain cover, it paints
- * once and keeps no timer unless it is animated. It also stops while the window is hidden,
- * the drawing is scrolled out of view, or the system asks for reduced motion.
+ * once and keeps no timer unless it is animated. It also stops while the window is hidden
+ * or not in use, the drawing is scrolled out of view, or the system asks for reduced motion.
  */
 export function LookCanvas({
   look,
@@ -36,6 +36,7 @@ export function LookCanvas({
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")
     let drawing = createDrawing(canvas)
     let onScreen = true
+    let focused = document.hasFocus()
     let timer: number | null = null
     let last = 0
 
@@ -62,7 +63,11 @@ export function LookCanvas({
     }
     const update = (): void => {
       const run =
-        animate && onScreen && document.visibilityState === "visible" && !reducedMotion?.matches
+        animate &&
+        onScreen &&
+        focused &&
+        document.visibilityState === "visible" &&
+        !reducedMotion?.matches
       canvas.dataset.animating = String(run)
       if (run && timer === null) {
         last = performance.now()
@@ -71,6 +76,15 @@ export function LookCanvas({
         window.clearInterval(timer)
         timer = null
       }
+    }
+
+    const onFocus = (): void => {
+      focused = true
+      update()
+    }
+    const onBlur = (): void => {
+      focused = false
+      update()
     }
 
     draw()
@@ -91,6 +105,8 @@ export function LookCanvas({
             update()
           })
     view?.observe(canvas)
+    window.addEventListener("focus", onFocus)
+    window.addEventListener("blur", onBlur)
     document.addEventListener("visibilitychange", update)
     reducedMotion?.addEventListener("change", update)
     return () => {
@@ -98,6 +114,8 @@ export function LookCanvas({
       resize.disconnect()
       theme.disconnect()
       view?.disconnect()
+      window.removeEventListener("focus", onFocus)
+      window.removeEventListener("blur", onBlur)
       document.removeEventListener("visibilitychange", update)
       reducedMotion?.removeEventListener("change", update)
     }

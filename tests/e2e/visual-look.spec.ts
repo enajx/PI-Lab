@@ -29,10 +29,10 @@ let app: ElectronApplication
 let dataDir: string
 let repoDir: string
 
-function launch(): Promise<ElectronApplication> {
+function launch(files: string[]): Promise<ElectronApplication> {
   return electron.launch({
     executablePath: ELECTRON_PATH,
-    args: [MAIN_ENTRY],
+    args: [MAIN_ENTRY, ...files],
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
@@ -56,7 +56,7 @@ test.beforeEach(async () => {
   await writeFile(join(repoDir, "README.md"), "# fixture\n")
   await git(["add", "."])
   await git(["commit", "-m", "initial"])
-  app = await launch()
+  app = await launch([])
 })
 
 test.afterEach(async () => {
@@ -117,7 +117,7 @@ test("a visual look redraws the app's visuals, survives a restart and turns off 
   ).toHaveAttribute("data-mark", "idle")
 
   await app.close()
-  app = await launch()
+  app = await launch([])
   page = await windowOf("index.html")
   await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await expect(page.locator("html")).toHaveAttribute("data-visual-look", "ascii")
@@ -177,7 +177,33 @@ test("a working agent moves the cover and the tray follows the look at once", as
   const still = await picture()
   await page.waitForTimeout(400)
   expect(await picture()).toBe(still)
+  const marker = page.getByTestId("project-card-status").first().getByTestId("look-mark")
+  const markerMotion = (pseudo: string | null, selector: string | null) =>
+    marker.evaluate(
+      (element, [part, inner]) => {
+        const target = inner ? element.querySelector(inner) : element
+        if (!target) throw new Error("The marker has no such part")
+        return getComputedStyle(target, part).animationName
+      },
+      [pseudo, selector] as const,
+    )
+  expect(await markerMotion("::before", null)).toBe("none")
+  await chooseLook(page, "halfdots")
+  await page.getByTestId("nav-dashboard").click()
+  expect(await markerMotion(null, "circle")).toBe("none")
 
   await chooseLook(page, "default")
   await expect(tray.locator("html")).not.toHaveAttribute("data-visual-look")
+})
+
+test("the standalone Quick Editor window has the look too", async () => {
+  const page = await windowOf("index.html")
+  await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await chooseLook(page, "halfdots")
+  await app.close()
+
+  app = await launch([join(repoDir, "README.md")])
+  const quick = await windowOf("quick.html")
+  await expect(quick.getByTestId("quick-editor")).toBeVisible({ timeout: 30_000 })
+  await expect(quick.locator("html")).toHaveAttribute("data-visual-look", "halfdots")
 })
