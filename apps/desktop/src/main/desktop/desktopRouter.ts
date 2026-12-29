@@ -1,6 +1,9 @@
+import { execFile } from "node:child_process"
+import { writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
+import { promisify } from "node:util"
 import { TRPCError } from "@trpc/server"
-import { app, BrowserWindow, clipboard, dialog, shell } from "electron"
+import { app, BrowserWindow, clipboard, dialog, nativeImage, shell } from "electron"
 import { z } from "zod"
 import { type ArtifactWindow, artifactWindowSchema } from "../../shared/threadArtifacts"
 import { electronMicrophone } from "../dictation/electronMicrophone"
@@ -60,6 +63,50 @@ export function createDesktopRouter(deps: DesktopRouterDependencies) {
   let addProgress: InstallProgress | null = null
   return router({
     desktop: router({
+      copyPlot: publicProcedure
+        .input(
+          z
+            .string()
+            .max(96 * 1024 * 1024)
+            .startsWith("data:image/png;base64,"),
+        )
+        .mutation(({ input }) => {
+          const image = nativeImage.createFromDataURL(input)
+          if (image.isEmpty()) throw new Error("Cannot copy image")
+          clipboard.writeImage(image)
+        }),
+      /** Save exactly the bytes shown in chat, even if the agent has since changed the file. */
+      savePlot: publicProcedure
+        .input(
+          z.object({
+            relPath: z.string().regex(/\.(png|jpe?g|gif|svg|webp|avif|bmp|tiff?)$/i),
+            dataUrl: z
+              .string()
+              .max(96 * 1024 * 1024)
+              .regex(/^data:image\/[a-z0-9+.-]+;base64,/i),
+          }),
+        )
+        .mutation(async ({ input }) => {
+          const options = { defaultPath: join(app.getPath("downloads"), basename(input.relPath)) }
+          const parent = dialogParent()
+          const chosen = parent
+            ? await dialog.showSaveDialog(parent, options)
+            : await dialog.showSaveDialog(options)
+          if (chosen.canceled || !chosen.filePath) return
+          await writeFile(
+            chosen.filePath,
+            Buffer.from(input.dataUrl.slice(input.dataUrl.indexOf(",") + 1), "base64"),
+          )
+        }),
+      previewPlot: publicProcedure.input(workspaceEntry).mutation(async ({ input }) => {
+        const path = await (await deps.server()).files.revealTarget.query(input)
+        if (
+          process.platform !== "darwin" ||
+          !/\.(png|jpe?g|gif|svg|webp|avif|bmp|tiff?)$/i.test(path)
+        )
+          throw new Error("Cannot open this file in Preview")
+        await promisify(execFile)("/usr/bin/open", ["-a", "Preview", path])
+      }),
       experimentTracker: publicProcedure
         .input(z.object({ repoPath: z.string().nullable() }))
         .query(({ input }) => experimentTrackerUrl(trackerConfigPath(), input.repoPath)),

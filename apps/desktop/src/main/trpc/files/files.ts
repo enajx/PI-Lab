@@ -1,7 +1,8 @@
 import type { Stats } from "node:fs"
 import { constants, copyFile, lstat, mkdir, realpath, rename, writeFile } from "node:fs/promises"
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
-import { type PiLabDatabase, type Workspace, workspaces } from "@pi-lab/local-db"
+import { fileURLToPath } from "node:url"
+import { agentSessions, type PiLabDatabase, type Workspace, workspaces } from "@pi-lab/local-db"
 import {
   type FileStat,
   listDir,
@@ -10,7 +11,6 @@ import {
   statFile,
   type TextSnapshot,
   verifyWrittenText,
-  walkWorkspace,
   writeTextFile,
 } from "@pi-lab/workspace-fs"
 import { TRPCError } from "@trpc/server"
@@ -19,8 +19,10 @@ import { z } from "zod"
 import { fileWriteResultSchema } from "../../../shared/clientApi"
 import type { AppContext } from "../context"
 import { moveDocumentPaths } from "../projects/documentPaths"
+import { getOrCreateBranchWorkspace } from "../sessions/sessions"
 import { publicProcedure, router } from "../trpc"
 import { workspaceWorkingDir } from "../workspaces/workspaces"
+import { projectArtefacts, readArtefactImage } from "./artefacts"
 
 /**
  * Files router — read/write a single text file *inside a workspace's working
@@ -375,23 +377,26 @@ export const filesRouter = router({
   /** Most recent project figures and reports, excluding hidden and dependency folders. */
   artefacts: publicProcedure
     .input(treeInput.pick({ workspaceId: true }))
+    .query(({ ctx, input }) =>
+      projectArtefacts(ctx.db, requireWorkspace(ctx.db, input.workspaceId)),
+    ),
+
+  /** Resolve a chat image against its own session or read a gallery entry by workspace. */
+  artefactImage: publicProcedure
+    .input(
+      z.union([
+        readInput,
+        z.object({
+          sessionId: z.string().min(1),
+          projectId: z.string().min(1),
+          src: z.string().min(1),
+        }),
+      ]),
+    )
     .query(async ({ ctx, input }) => {
-      const workspace = requireWorkspace(ctx.db, input.workspaceId)
-      const base = resolve(workspaceWorkingDir(ctx.db, workspace))
-      const recent: { path: string; mtime: number }[] = []
-      const result = await walkWorkspace(base, { includeHidden: false }, async (entry) => {
-        if (
-          entry.kind === "file" &&
-          /\.(png|jpe?g|gif|svg|webp|pdf|mp4|mov|webm)$/i.test(entry.name)
-        ) {
-          const info = await lstat(entry.path)
-          recent.push({ path: toRelPosix(base, entry.path), mtime: info.mtimeMs })
-          recent.sort((a, b) => b.mtime - a.mtime)
-          if (recent.length > 50) recent.pop()
-        }
-        return "continue" as const
-      })
-      return { paths: recent.map((item) => item.path), partial: result.partial }
+      const source = "src" in input ? await sessionImagePath(ctx, input) : input
+      const target = await revealTarget(ctx, source)
+      return { ...source, dataUrl: await readArtefactImage(target) }
     }),
 
   /**
@@ -563,4 +568,31 @@ function copyPathText(ctx: AppContext, input: z.infer<typeof copyPathInput>): st
   const base = resolve(workspaceWorkingDir(ctx.db, workspace))
   const target = resolveInsideDir(base, input.relPath)
   return input.form === "absolute" ? target : toRelPosix(base, target)
+}
+
+/** Convert a local Markdown URL to a path in the session's checkout, including macOS /private aliases. */
+async function sessionImagePath(
+  ctx: AppContext,
+  input: { sessionId: string; projectId: string; src: string },
+): Promise<z.infer<typeof readInput>> {
+  const { sessionId, projectId, src } = input
+  const session = ctx.db
+    .select()
+    .from(agentSessions)
+    .where(eq(agentSessions.sessionId, sessionId))
+    .get()
+  if (!session || session.projectId !== projectId)
+    throw new TRPCError({ code: "NOT_FOUND", message: "Missing project session" })
+  const workspace = session.workspaceId
+    ? requireWorkspace(ctx.db, session.workspaceId)
+    : await getOrCreateBranchWorkspace(ctx.db, projectId)
+  if (workspace.projectId !== projectId) throw new TRPCError({ code: "FORBIDDEN" })
+  const path = /^file:/i.test(src)
+    ? fileURLToPath(src)
+    : decodeURIComponent(src.replace(/[?#].*$/, ""))
+  if (!isAbsolute(path) && /^[a-z][a-z0-9+.-]*:/i.test(path))
+    throw new TRPCError({ code: "BAD_REQUEST", message: "Expected a local image" })
+  const base = await realpath(workspaceWorkingDir(ctx.db, workspace))
+  const target = isAbsolute(path) ? await realpath(path) : resolveInsideDir(base, path)
+  return { workspaceId: workspace.id, relPath: toRelPosix(base, target) }
 }

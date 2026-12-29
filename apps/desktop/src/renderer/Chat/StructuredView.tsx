@@ -11,6 +11,7 @@ import { useTRPC } from "../trpc/react"
 import type { RouterInputs } from "../trpc/types"
 import { ChatActivity } from "./ChatActivity"
 import { ChatAgent } from "./ChatAgent"
+import { useChatImage } from "./ChatPlot"
 import { ChatUsage } from "./ChatUsage"
 import { ChatItemRow } from "./ChatView"
 import { ReactionBar } from "./ReactionBar"
@@ -90,6 +91,7 @@ export function StructuredView({
   renderFooter?: (stats: ReactNode) => ReactNode
 }) {
   const t = useTranslate()
+  const image = useChatImage(sessionId, projectId)
   const machineId = useMachineScope()?.machineId ?? "local"
   const settings = useQuery(useTRPC().settings.get.queryOptions())
   const style = settings.data?.editor.chatPromptStyle ?? "cards"
@@ -181,6 +183,7 @@ export function StructuredView({
           )}
           {items.map((item, i) => (
             <ChatItemRow
+              image={image}
               key={item.kind === "work" ? `work:${item.steps[0]?.id}` : `${item.kind}:${item.id}`}
               item={item}
               reactionBar={
