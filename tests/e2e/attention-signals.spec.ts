@@ -86,6 +86,9 @@ test("custom signals: a script's lines show as items, bad output shows Signal fa
   const add = window.getByRole("button", { name: "Add signal", exact: true })
   await add.click({ timeout: 5000 })
   const panel = window.getByRole("dialog", { name: "Add signal" })
+  await expect(
+    panel.getByText("Signals are routines that can call your attention when something happens."),
+  ).toBeVisible()
   await expect(panel.getByLabel("Name")).toBeVisible()
   await panel.locator("summary").filter({ hasText: "Signals" }).click()
   await expect(panel.getByTestId("signal-repo-row")).toBeVisible()
