@@ -193,6 +193,8 @@
   "UX theme": "UX テーマ",
   "Change spacing and panel tabs while keeping your colors.": "配色を変えずに余白とパネルのタブを変更します。",
   "Standard top tabs": "上部の標準タブ",
+  "Navigation row height": "ナビゲーションの行の高さ",
+  "Project row height": "プロジェクトの行の高さ",
   "Cedar": "スギ",
   "Editor tabs at the window edge": "ウィンドウの端にエディターのタブを配置",
   "Fir": "モミ",

@@ -253,7 +253,14 @@ export function useDirectSettingsCommands(): PaletteCommand[] {
       ...action("customize-ux-theme", "Customize UX theme", () => {
         window.dispatchEvent(new Event("pi-lab:customize-ux-theme"))
       }),
-      terms: ["Row height", "Sidebar text", "Toolbar height", "Panel spacing", "Corner radius"],
+      terms: [
+        "Navigation row height",
+        "Project row height",
+        "Sidebar text",
+        "Toolbar height",
+        "Panel spacing",
+        "Corner radius",
+      ],
     },
     // Every theme under Light (if it has a light palette) and Dark; each is previewed
     // in that mode with its own saved accent.
