@@ -11,16 +11,22 @@ const CHANGES_REFETCH_MS = 8_000
  * Folded into the right-sidebar tab set so the panels are consistent (this is
  * the same `workspaces.changes` data the session view previously showed inline).
  */
-export function ChangesPanel({ workspaceId }: { workspaceId: string }) {
+export function ChangesPanel({
+  workspaceId,
+  gitAvailable,
+}: {
+  workspaceId: string
+  gitAvailable?: boolean
+}) {
   const t = useTranslate()
   const trpc = useTRPC()
   const changesQuery = useQuery(
     trpc.workspaces.changes.queryOptions(
       { id: workspaceId },
-      { staleTime: 0, refetchInterval: CHANGES_REFETCH_MS },
+      { enabled: gitAvailable !== false, staleTime: 0, refetchInterval: CHANGES_REFETCH_MS },
     ),
   )
-  const changes = changesQuery.data ?? []
+  const changes = gitAvailable === false ? [] : (changesQuery.data ?? [])
 
   return (
     <section data-testid="panel-changes" className="flex min-h-0 flex-1 flex-col">
@@ -35,7 +41,7 @@ export function ChangesPanel({ workspaceId }: { workspaceId: string }) {
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         <ChangeList
           changes={changes}
-          isPending={changesQuery.isPending}
+          isPending={gitAvailable !== false && changesQuery.isPending}
           emptyTestId="changes-empty"
         />
       </div>

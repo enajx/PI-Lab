@@ -53,6 +53,7 @@ test.beforeEach(async () => {
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: project,
@@ -82,17 +83,21 @@ test("custom signals: a script's lines show as items, bad output shows Signal fa
   await window.waitForTimeout(1_500)
   expect(existsSync(join(project, "ran.txt"))).toBe(false)
 
-  // Add a global signal for every project in the Signals panel.
-  await window.getByTestId("attention-signals-toggle").click()
-  const panel = window.getByTestId("attention-signals-panel")
-  await expect(panel).toBeVisible()
+  const add = window.getByRole("button", { name: "Add signal", exact: true })
+  await add.click({ timeout: 5000 })
+  const panel = window.getByRole("dialog", { name: "Add signal" })
+  await expect(panel.getByLabel("Name")).toBeVisible()
+  await panel.locator("summary").filter({ hasText: "Signals" }).click()
+  await expect(panel.getByTestId("signal-repo-row")).toBeVisible()
   await expect(panel.getByTestId("signal-repo-row")).toContainText("Repo check")
-  await panel.getByTestId("signal-add").click()
+  await window.keyboard.press("Escape")
+  await expect(panel).toHaveCount(0)
+  await add.click()
   await panel.getByLabel("Name").fill("Training")
   await panel.getByLabel("Command").fill("./check.sh")
   await panel.getByLabel("Every (minutes)").fill("5")
   await panel.getByTestId("signal-save").click()
-  await expect(panel.getByTestId("signal-global-row")).toContainText("Training")
+  await expect(panel).toHaveCount(0)
 
   await expect(item("Loss diverged in run 7")).toHaveAttribute("data-kind", "signal", {
     timeout: 30_000,
@@ -101,7 +106,10 @@ test("custom signals: a script's lines show as items, bad output shows Signal fa
   await expect(item("GPU job waiting")).toBeVisible()
 
   // A signal with bad output shows one Signal failed item.
-  await panel.getByTestId("signal-add").click()
+  await add.click()
+  await panel.locator("summary").filter({ hasText: "Signals" }).click()
+  await expect(panel.getByTestId("signal-global-row")).toBeVisible()
+  await expect(panel.getByTestId("signal-global-row")).toContainText("Training")
   await panel.getByLabel("Name").fill("Broken")
   await panel.getByLabel("Command").fill("./bad.sh")
   await panel.getByLabel("Every (minutes)").fill("5")
@@ -116,5 +124,8 @@ test("custom signals: a script's lines show as items, bad output shows Signal fa
   await expect(item("Checked by the repo signal")).toBeVisible({ timeout: 30_000 })
   expect(existsSync(join(project, "ran.txt"))).toBe(true)
   await expect(item("Signal needs approval")).toHaveCount(0)
+  await add.click()
+  await panel.locator("summary").filter({ hasText: "Signals" }).click()
+  await expect(panel.getByTestId("signal-repo-row")).toBeVisible()
   await expect(panel.getByTestId("signal-repo-row")).toContainText("Approved")
 })

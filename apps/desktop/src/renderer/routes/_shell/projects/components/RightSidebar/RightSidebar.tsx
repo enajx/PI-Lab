@@ -38,6 +38,7 @@ import { SkillsPanel } from "./components/SkillsPanel"
 import { TodosPanel } from "./components/TodosPanel"
 
 interface PanelRenderContext {
+  gitAvailable?: boolean
   projectId: string
   workspaceId: string
   onOpenFile: (relPath: string) => void
@@ -212,7 +213,9 @@ const CODE_CHANGES_TAB: PanelTab = {
   id: "changes",
   label: "Code diffs",
   description: "Review staged, unstaged, and untracked Git changes in this workspace.",
-  render: ({ workspaceId }) => <ChangesPanel workspaceId={workspaceId} />,
+  render: ({ workspaceId, gitAvailable }) => (
+    <ChangesPanel workspaceId={workspaceId} gitAvailable={gitAvailable} />
+  ),
 }
 
 const SKILLS_TAB: PanelTab = {
@@ -280,7 +283,6 @@ function buildPanelTabs(options: {
   showFilesPanel: boolean
   showSkills: boolean
   showCodeChanges: boolean
-  gitAvailable: boolean
   pinnedPanels: string[]
   order: string[]
 }): PanelTab[] {
@@ -291,7 +293,7 @@ function buildPanelTabs(options: {
       ...BASE_TABS.filter((tab) => tab.id !== "research" || options.hasMainDocument),
       ...(options.showFilesPanel ? [] : [FILES_TAB]),
       ...(options.showSkills ? [SKILLS_TAB] : []),
-      ...(options.showCodeChanges && options.gitAvailable ? [CODE_CHANGES_TAB] : []),
+      ...(options.showCodeChanges ? [CODE_CHANGES_TAB] : []),
       ...options.pinnedPanels.map(pinnedTab),
     ],
     options.order,
@@ -338,7 +340,6 @@ export interface RightSidebarPanel {
 export function useRightSidebarPanels(
   workspaceId: string,
   pinnedPanels: string[],
-  gitAvailable: boolean | undefined,
   filesPanelOpen: boolean,
 ): RightSidebarPanel[] {
   const t = useTranslate()
@@ -352,7 +353,6 @@ export function useRightSidebarPanels(
     showFilesPanel: filesPanelOpen,
     showSkills,
     showCodeChanges: true,
-    gitAvailable: gitAvailable !== false,
     pinnedPanels,
     order,
   }).map((tab) => ({ id: tab.id, label: pinnedRelPath(tab.id) ? tab.label : t(tab.label) }))
@@ -450,7 +450,6 @@ export function RightSidebar({
   const [fileRequest, setFileRequest] = useState<{ source: string | null } | null>(null)
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
   const mainDocument = useMainDocument(workspaceId)
-  const gitEnabled = gitAvailable !== false
   const summaryAvailable = projectPanels === true || showSummary === true
   const tabs = buildPanelTabs({
     projectPanels: projectPanels === true,
@@ -460,7 +459,6 @@ export function RightSidebar({
     showFilesPanel: filesPanelOpen,
     showSkills,
     showCodeChanges: tabVisibility !== null || showCodeChanges,
-    gitAvailable: gitEnabled,
     pinnedPanels,
     order: tabOrder,
   })
@@ -592,7 +590,7 @@ export function RightSidebar({
   }, [selectedId])
   const toggleTab = (id: string) => {
     if (tabVisibility === null) {
-      if (id === CODE_CHANGES_TAB.id && gitEnabled) setShowCodeChanges(!showCodeChanges)
+      if (id === CODE_CHANGES_TAB.id) setShowCodeChanges(!showCodeChanges)
       return
     }
     if (!isShown(id)) {
@@ -635,13 +633,12 @@ export function RightSidebar({
           const shown = isShown(tab.id)
           return { ...tab, shown, disabled: shown && shownIds.length <= 1 }
         })
-  if (tabVisibility === null || !gitEnabled) {
+  if (tabVisibility === null) {
     menuTabs.push({
       id: CODE_CHANGES_TAB.id,
       label: t(CODE_CHANGES_TAB.label),
-      shown: gitEnabled && showCodeChanges,
-      disabled: !gitEnabled,
-      disabledReason: gitEnabled ? undefined : t("Initialize Git to review Code diffs."),
+      shown: showCodeChanges,
+      disabled: false,
     })
   }
   const pinRef = useRef<HTMLButtonElement | null>(null)
@@ -904,6 +901,7 @@ export function RightSidebar({
         {active?.render({
           projectId,
           workspaceId,
+          gitAvailable,
           onOpenFile,
           activeRelPath,
           onPinFile: pinFile,

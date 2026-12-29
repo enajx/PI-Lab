@@ -16,6 +16,7 @@ import {
   Inbox,
   type LucideIcon,
   MessageCircleQuestion,
+  Plus,
   Radar,
   RotateCcw,
   Search,
@@ -172,7 +173,7 @@ export function AttentionView({ decisions }: { decisions: boolean }) {
   }
   const [selected, setSelected] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [signalsOpen, setSignalsOpen] = useState(false)
+  const [signals, setSignals] = useState<{ machineId: string | null; manage: boolean } | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
   const projectChoices = useMemo(() => {
@@ -216,7 +217,7 @@ export function AttentionView({ decisions }: { decisions: boolean }) {
   const open = (item: MachineItem) => {
     const { link } = item
     if (item.signal && item.signal.state !== "items") {
-      setSignalsOpen(true)
+      setSignals({ machineId: item.machineId ?? null, manage: true })
     } else if (link.to === "url") {
       setError(null)
       desktopIpc()
@@ -318,7 +319,7 @@ export function AttentionView({ decisions }: { decisions: boolean }) {
           <TitleBarSystemControls />
         </div>
       </header>
-      {signalsOpen ? <SignalsPanel /> : null}
+      {signals ? <SignalsPanel initial={signals} onClose={() => setSignals(null)} /> : null}
       <div className="flex flex-wrap items-center gap-2 border-border border-b px-4 py-2">
         <div className="relative min-w-44 flex-1 sm:max-w-xs">
           <Search
@@ -355,15 +356,15 @@ export function AttentionView({ decisions }: { decisions: boolean }) {
           <option value="none">{t("No grouping")}</option>
         </select>
         <Button
-          variant={signalsOpen ? "secondary" : "ghost"}
+          variant="ghost"
           size="sm"
           className="ms-auto"
           data-testid="attention-signals-toggle"
-          aria-pressed={signalsOpen}
+          aria-haspopup="dialog"
           title={t("Your own scripts that add items")}
-          onClick={() => setSignalsOpen(!signalsOpen)}
+          onClick={() => setSignals({ machineId: null, manage: false })}
         >
-          <Radar className="size-3.5" /> {t("Signals")}
+          <Plus className="size-3.5" /> {t("Add signal")}
         </Button>
       </div>
       {offline.map((source) => (

@@ -8,5 +8,5 @@ afterEach(() => setInterfaceLanguage("en"))
 test("shows the empty changes state in the selected interface language", () => {
   setInterfaceLanguage("es")
   render(<ChangeList changes={[]} emptyTestId="changes-empty" />)
-  expect(screen.getByTestId("changes-empty").textContent).toBe("Sin cambios")
+  expect(screen.getByTestId("changes-empty").textContent).toBe("Sin cambios de código")
 })

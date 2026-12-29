@@ -38,6 +38,7 @@ test.beforeEach(async () => {
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: folderDir,
@@ -66,11 +67,7 @@ test("plain folders work and Git features unlock after Initialize Git", async ()
   await expect(window.getByTestId("project-view-fetch-experiments")).toHaveCount(0)
 
   await window.getByTestId("right-sidebar-pin").click()
-  await expect(window.getByTestId("pin-menu-tab-changes")).toBeDisabled()
-  await expect(window.getByTestId("pin-menu-tab-changes")).toHaveAttribute(
-    "data-feature-help",
-    /Initialize Git/,
-  )
+  await expect(window.getByTestId("pin-menu-tab-changes")).toBeEnabled()
   await window.keyboard.press("Escape")
 
   await window.getByTestId("panel-tab-files").click()
