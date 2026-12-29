@@ -50,6 +50,7 @@ import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useLinkTaskAgent } from "../../../../../preferences/preferences"
 import { overlayIsOpen } from "../../../../../shortcuts/keyGuards"
 import { eventMatchesShortcut, getBinding } from "../../../../../shortcuts/shortcuts"
+import { LookMark } from "../../../../../visualLook/LookMark"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
 import { IssuePill, type IssueSyncInfo, LinkIssueButton } from "./IssueSection"
 import { SpecCheckMark, type TaskCheck } from "./SpecCheck"
@@ -2428,7 +2429,7 @@ function WorkedOn({
       data-testid="task-worked-on-bar"
       data-state={state}
       className={cn(
-        "absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-full",
+        "look-task-bar absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-full",
         state === "wip" && "bg-blue-500/70",
         state === "working" && "bg-emerald-500 motion-safe:animate-pulse",
         state === "waiting" && "bg-amber-500 motion-safe:animate-pulse",
@@ -2684,13 +2685,21 @@ function LinkAgentMenu({
               }}
               className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
             >
-              <span
-                aria-hidden
+              <LookMark
+                kind={agent.state === "working" ? "working" : "waiting"}
                 className={cn(
-                  "size-1.5 shrink-0 rounded-full",
-                  agent.state === "working" ? "bg-emerald-500" : "bg-amber-500",
+                  "size-2.5 shrink-0",
+                  agent.state === "working" ? "text-emerald-500" : "text-amber-500",
                 )}
-              />
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    agent.state === "working" ? "bg-emerald-500" : "bg-amber-500",
+                  )}
+                />
+              </LookMark>
               <span className="min-w-0 truncate">
                 {names.find((name) => name.id === agent.agentId)?.label ?? agent.agentId}
               </span>

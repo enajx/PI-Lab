@@ -1,6 +1,7 @@
 import { Button } from "@pi-lab/ui"
 import { Plus, Workflow } from "lucide-react"
 import { useTranslate } from "../../../../../../../i18n/language"
+import { LookScene } from "../../../../../../../visualLook/LookScene"
 
 interface AutomationsEmptyStateProps {
   /** Whether a project + agent exist so a workflow can actually be created. */
@@ -20,7 +21,9 @@ export function AutomationsEmptyState({ canCreate, onCreate }: AutomationsEmptyS
       data-testid="automations-empty"
       className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center"
     >
-      <Workflow className="size-8 text-muted-foreground/40" aria-hidden />
+      <LookScene scene="routines">
+        <Workflow className="size-8 text-muted-foreground/40" aria-hidden />
+      </LookScene>
       <p className="font-medium text-foreground text-sm">{t("No routines yet")}</p>
       <p className="max-w-sm text-muted-foreground text-xs leading-relaxed">
         {t(

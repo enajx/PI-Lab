@@ -406,6 +406,37 @@ test("the waveform style setting persists and changes the listening pill's wavef
   }
 })
 
+test("the ASCII and Halfdots looks bring their own waveform and lock the waveform setting", async () => {
+  const window = await launch(TERMINAL_PROBE, [])
+  const wave = window.getByTestId("dictation-wave")
+  for (const [look, style] of [
+    ["ascii", "ascii-art"],
+    ["halfdots", "halfdots"],
+    ["default", "dots"],
+  ] as const) {
+    await openDictationSettings(window)
+    await window.getByTestId("settings-nav-appearance").click()
+    await window.getByTestId(`settings-visual-look-${look}`).click()
+    await window.getByTestId("settings-nav-dictation").click()
+    const select = window.getByTestId("settings-dictation-waveform-style")
+    if (look === "default") await expect(select).toBeEnabled()
+    else await expect(select).toBeDisabled()
+    await closeSettings(window)
+    await focusTerminal(window)
+    await pressDictationShortcut(window)
+    await expect(wave).toHaveAttribute("data-style", style, { timeout: 10_000 })
+    // The waveform is drawn, and goes on changing while the microphone plays the fixture.
+    const picture = () =>
+      wave.evaluate((element) =>
+        element instanceof HTMLCanvasElement ? element.toDataURL() : element.textContent,
+      )
+    const before = await picture()
+    await expect.poll(picture).not.toBe(before)
+    await window.keyboard.press("Escape")
+    await expect(wave).toHaveCount(0)
+  }
+})
+
 test("dictation inserts the transcribed text at the editor cursor as one undo step", async () => {
   const repoDir = await mkdtemp(join(tmpdir(), "pi-lab-e2e-dictation-repo-"))
   await execFileAsync("git", ["init", "-b", "main", repoDir])

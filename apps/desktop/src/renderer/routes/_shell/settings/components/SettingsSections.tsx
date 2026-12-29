@@ -137,6 +137,7 @@ import {
   ToggleField,
 } from "./SettingsControls"
 import { UxThemeGallery } from "./UxThemeGallery"
+import { VisualLookGallery } from "./VisualLookGallery"
 
 const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   muted: false,
@@ -485,6 +486,7 @@ export function AppearanceSection() {
       description="How PI Lab looks."
     >
       <UxThemeGallery />
+      <VisualLookGallery />
       <SelectField
         testId="settings-theme-mode"
         label="Theme mode"

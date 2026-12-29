@@ -4,6 +4,7 @@ import { Check, Cpu, Eye, EyeOff, Loader2, Pencil, Radar, X } from "lucide-react
 import { useState } from "react"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
 import type { RouterOutputs } from "../../../../../../../trpc/types"
+import { LookMark } from "../../../../../../../visualLook/LookMark"
 
 /** Transient telemetry from the most recent probe. */
 export type MachineTelemetry = Pick<
@@ -208,7 +209,13 @@ export function MachineCard({
           data-feature-help={t("Connect over SSH and refresh this machine's status and telemetry")}
           onClick={onRefresh}
         >
-          {isRefreshing ? <Loader2 className="animate-spin" /> : <Radar />}
+          {isRefreshing ? (
+            <LookMark kind="busy" className="size-3.5">
+              <Loader2 className="animate-spin" />
+            </LookMark>
+          ) : (
+            <Radar />
+          )}
           {isRefreshing ? t("Checking…") : t("Check")}
         </Button>
       </div>

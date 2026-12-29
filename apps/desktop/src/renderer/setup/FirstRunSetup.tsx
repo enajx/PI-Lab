@@ -36,6 +36,7 @@ import { WindowNotice } from "../notifications/WindowNotice"
 import { useDefaultAgentId } from "../preferences/preferences"
 import { type ThemeMode, useTheme } from "../providers/ThemeProvider"
 import { useTRPC, useTRPCClient } from "../trpc/react"
+import { LookMark } from "../visualLook/LookMark"
 import { SetupActionDialog } from "./SetupActionDialog"
 
 interface FirstRunSetupProps {
@@ -624,7 +625,9 @@ function CheckingLabel() {
   const t = useTranslate()
   return (
     <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
-      <Loader2 className="size-3 animate-spin" aria-hidden />
+      <LookMark kind="busy" className="size-3">
+        <Loader2 className="size-3 animate-spin" aria-hidden />
+      </LookMark>
       {t("Checking…")}
     </span>
   )
