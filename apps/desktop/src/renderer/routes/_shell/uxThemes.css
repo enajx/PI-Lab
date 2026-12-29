@@ -68,6 +68,18 @@
   }
 }
 
+.ux-nav-row,
+.ux-project-row,
+.ux-project-session {
+  flex-shrink: 0;
+  height: var(--ux-project, 28px);
+  padding-block: 0;
+}
+
+.ux-nav-row {
+  height: var(--ux-row, 32px);
+}
+
 [data-ux-sized] {
   /* Scroll only the workspace links so the Add project menu can extend past the sidebar. */
   .ux-workspace-nav {
@@ -80,13 +92,11 @@
   }
 
   .ux-project-list {
-    min-height: calc(var(--ux-row) + 40px);
+    min-height: calc(var(--ux-project) + 40px);
   }
 
   .ux-nav-row,
   .ux-project-row {
-    height: var(--ux-row);
-    padding-block: 0;
     border-radius: var(--ux-radius);
     font-size: var(--ux-type);
   }
@@ -96,7 +106,7 @@
   }
 
   .ux-file-row {
-    min-height: calc(var(--ux-row) - 6px);
+    min-height: var(--ux-file);
     padding-block: 2px;
   }
 

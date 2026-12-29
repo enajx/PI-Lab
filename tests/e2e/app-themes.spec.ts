@@ -507,6 +507,8 @@ test("UX themes change layout independently of colors and restore the default", 
     expect(await appearance(window)).toEqual(colors)
     expect(await tabs.allTextContents()).toEqual(labels)
     expect(layout.width).toEqual(original.width)
+    expect(layout.row, id).toBe(28)
+    await expect(item("nav-dashboard")).toHaveCSS("height", "32px")
     if (id !== "default") {
       await expect(item("panel-tab-artefacts")).toBeInViewport({ ratio: 1 })
       await item("add-project").click()
@@ -515,10 +517,8 @@ test("UX themes change layout independently of colors and restore the default", 
     }
     if (id === "spruce") {
       expect(layout.gap).toBeLessThan(original.gap)
-      expect(layout.row).toBeLessThan(original.row)
     }
     if (id === "aspen") {
-      expect(layout.row).toBeGreaterThan(original.row)
       expect(parseFloat(layout.radius)).toBeGreaterThan(parseFloat(original.radius))
     }
     if (id === "cypress") {
@@ -636,15 +636,25 @@ test("footer customizes each UX theme independently and restores its original si
   await expect(menu).toHaveText("Default")
   await menu.press("Enter")
   const select = page.getByRole("combobox", { name: "UX theme" })
-  const slider = page.getByRole("slider", { name: "Row height" })
+  const slider = page.getByRole("slider", { name: "Project row height" })
+  const navigation = page.getByRole("slider", { name: "Navigation row height" })
+  const nav = item("nav-dashboard")
+  await expect(nav).toHaveCSS("height", "32px")
+  await expect(item("project-row")).toHaveCSS("height", "28px")
+  await navigation.press("End")
+  await expect(nav).toHaveCSS("height", "44px")
+  await expect(item("project-row")).toHaveCSS("height", "28px")
+  await navigation.press("ArrowLeft")
   const rowHeight = () =>
     item("project-row")
       .first()
       .evaluate((node) => node.getBoundingClientRect().height)
   await slider.press("End")
   await expect.poll(rowHeight).toBeCloseTo(44, 1)
+  await expect(nav).toHaveCSS("height", "43px")
   await select.selectOption("spruce")
   await expect.poll(rowHeight).toBeCloseTo(28, 1)
+  await expect(nav).toHaveCSS("height", "32px")
   await slider.press("ArrowRight")
   await expect.poll(rowHeight).toBeCloseTo(29, 1)
   await page.reload()
@@ -653,8 +663,10 @@ test("footer customizes each UX theme independently and restores its original si
   await menu.press("Enter")
   await page.getByRole("button", { name: "Reset layout" }).press("Enter")
   await expect.poll(rowHeight).toBeCloseTo(28, 1)
+  await expect(nav).toHaveCSS("height", "32px")
   await select.selectOption("default")
   await expect.poll(rowHeight).toBeCloseTo(44, 1)
+  await expect(nav).toHaveCSS("height", "43px")
   await page.keyboard.press("Escape")
   await expect(select).toBeHidden()
 
@@ -671,7 +683,7 @@ test("window edge layouts keep separate sizes in the footer and Appearance", asy
   await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   const menu = page.getByTestId("status-bar-ux-theme")
   const picker = page.getByRole("combobox", { name: "UX theme" })
-  const height = page.getByRole("slider", { name: "Row height" })
+  const height = page.getByRole("slider", { name: "Navigation row height" })
   await page.getByTestId("project-item").click()
   await page.getByTestId("panel-tab-files").click()
   await page.getByTestId("file-tree-file").filter({ hasText: "README.md" }).click()

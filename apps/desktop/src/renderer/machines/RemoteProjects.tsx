@@ -142,7 +142,7 @@ function RemoteProjectRow({
               : project.repoPath
         }
         className={cn(
-          "flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground",
+          "ux-project-row flex min-w-0 items-center gap-1.5 rounded-md px-2 text-sm transition-colors hover:bg-accent hover:text-accent-foreground",
           collapsed && "justify-center px-0",
           active && "bg-accent text-accent-foreground",
           project.archivedAt && "opacity-60",

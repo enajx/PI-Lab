@@ -1401,7 +1401,7 @@ function ProjectItem({
             onContextMenu(event)
           }}
           className={cn(
-            "flex justify-center rounded-md py-1.5 transition-colors",
+            "ux-project-row flex items-center justify-center rounded-md transition-colors",
             navStateClass(isActive),
             project.archivedAt && "opacity-60 saturate-50",
           )}
@@ -1488,7 +1488,7 @@ function ProjectItem({
       </div>
       {hover.tooltip}
       {sessionsExpanded && agentSessions.length > 0 ? (
-        <div data-testid="project-sessions" className="ms-6 flex flex-col gap-0.5 py-1">
+        <div data-testid="project-sessions" className="ms-6 mt-0.5 flex flex-col gap-0.5">
           {agentSessions.map((session) => (
             <SessionRow
               key={session.sessionId}
@@ -1500,7 +1500,7 @@ function ProjectItem({
               onOpen={() =>
                 void navigate({ to: "/projects/$projectId", params: { projectId: project.id } })
               }
-              className="flex min-w-0 items-center gap-2 rounded-md py-1 text-start text-muted-foreground text-xs transition-colors hover:bg-accent hover:text-accent-foreground"
+              className="ux-project-session flex min-w-0 items-center gap-2 rounded-md text-start text-muted-foreground text-xs transition-colors hover:bg-accent hover:text-accent-foreground"
             >
               {(name) => (
                 <>

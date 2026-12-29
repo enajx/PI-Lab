@@ -6,29 +6,30 @@ import { type UxThemeId, useNumberPref, useUxTheme } from "../../../../preferenc
 import { UX_THEMES, WINDOW_TABS } from "../../settings/components/UxThemeGallery"
 
 const DEFAULTS = {
-  default: { row: 32, type: 14, gap: 12, radius: 8 },
-  spruce: { row: 28, type: 13, gap: 6, radius: 2 },
-  aspen: { row: 38, type: 14, gap: 16, radius: 16 },
-  cypress: { row: 30, type: 13, gap: 8, radius: 6 },
-  willow: { row: 34, type: 14, gap: 10, radius: 10 },
-  oak: { row: 36, type: 14, gap: 12, radius: 4 },
-  cedar: { row: 32, type: 13, gap: 5, radius: 9 },
-  birch: { row: 34, type: 14, gap: 8, radius: 7 },
-  fir: { row: 28, type: 13, gap: 4, radius: 2 },
-  maple: { row: 38, type: 14, gap: 10, radius: 16 },
-  elm: { row: 34, type: 14, gap: 6, radius: 7 },
-  alder: { row: 36, type: 14, gap: 8, radius: 4 },
+  default: { file: 26, type: 14, gap: 12, radius: 8 },
+  spruce: { file: 22, type: 13, gap: 6, radius: 2 },
+  aspen: { file: 32, type: 14, gap: 16, radius: 16 },
+  cypress: { file: 24, type: 13, gap: 8, radius: 6 },
+  willow: { file: 28, type: 14, gap: 10, radius: 10 },
+  oak: { file: 30, type: 14, gap: 12, radius: 4 },
+  cedar: { file: 26, type: 13, gap: 5, radius: 9 },
+  birch: { file: 28, type: 14, gap: 8, radius: 7 },
+  fir: { file: 22, type: 13, gap: 4, radius: 2 },
+  maple: { file: 32, type: 14, gap: 10, radius: 16 },
+  elm: { file: 28, type: 14, gap: 6, radius: 7 },
+  alder: { file: 30, type: 14, gap: 8, radius: 4 },
 } satisfies Record<UxThemeId, Record<string, number>>
 
 /** Bound saved dimensions before applying them to the workspace. */
 function useDimension(
   theme: UxThemeId,
-  key: keyof typeof DEFAULTS.default | "bar",
+  key: "row" | "project" | "type" | "bar" | "gap" | "radius",
   label: string,
   min: number,
   max: number,
 ) {
-  const initial = key === "bar" ? 32 : DEFAULTS[theme][key]
+  const initial =
+    key === "bar" || key === "row" ? 32 : key === "project" ? 28 : DEFAULTS[theme][key]
   const [saved, set] = useNumberPref(`pi-lab.uxTheme.${theme}.${key}`, initial)
   const value = Math.max(min, Math.min(max, Math.round(saved)))
   return { key, label, min, max, initial, value, set }
@@ -37,7 +38,8 @@ function useDimension(
 /** The shell and the footer share live preferences for the active layout. */
 function useDimensions(theme: UxThemeId) {
   return [
-    useDimension(theme, "row", "Row height", 28, 44),
+    useDimension(theme, "row", "Navigation row height", 28, 44),
+    useDimension(theme, "project", "Project row height", 28, 44),
     useDimension(theme, "type", "Sidebar text", 11, 17),
     useDimension(theme, "bar", "Toolbar height", 24, 48),
     useDimension(theme, "gap", "Panel spacing", 0, 24),
@@ -57,7 +59,10 @@ export function useLayoutProps(theme: UxThemeId) {
     "data-ux-window-tabs": WINDOW_TABS[theme] ? "" : undefined,
     "data-ux-theme": theme === "default" ? undefined : theme,
     "data-ux-sized": theme !== "default" || customized ? "" : undefined,
-    style: theme !== "default" || customized ? style : undefined,
+    style:
+      theme !== "default" || customized
+        ? ({ ...style, "--ux-file": `${DEFAULTS[theme].file}px` } as CSSProperties)
+        : undefined,
   }
 }
 
