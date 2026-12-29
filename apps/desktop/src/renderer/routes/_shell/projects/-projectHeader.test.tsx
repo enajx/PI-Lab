@@ -177,7 +177,7 @@ describe("Project header", () => {
     await waitFor(() => expect(touched).toEqual([{ id: "p1" }]))
   })
 
-  test("shows the project stage row right after the project name", async () => {
+  test("omits stage dots even when the project has a saved stage", async () => {
     renderWorkspace({
       "projects.get": () => ({
         id: "p1",
@@ -186,15 +186,10 @@ describe("Project header", () => {
         metadata: { stage: "paperWriting" },
       }),
     })
-    const stage = await screen.findByTestId("project-view-stage")
-    const title = screen.getByRole("heading", { level: 1, name: "Photon Drift" })
-    expect(title.compareDocumentPosition(stage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const heading = await screen.findByRole("heading", { level: 1, name: "Photon Drift" })
+    expect(heading.title).toBe("/tmp/photon-drift")
+    expect(screen.queryByTestId("project-view-stage")).toBeNull()
     expect(screen.getByTestId("project-view-shortcuts-add")).toBeTruthy()
-    expect(
-      within(stage)
-        .getByTestId("project-view-stage-step-paperWriting")
-        .getAttribute("aria-current"),
-    ).toBe("step")
   })
 
   test("keeps project type editing out of the project header", async () => {

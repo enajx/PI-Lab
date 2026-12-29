@@ -244,7 +244,7 @@ export function TableChart({
   const opsText = summary(settings.ops)
 
   return (
-    <div data-testid="analysis-table-chart" className="flex flex-col gap-3">
+    <div data-testid="analysis-table-chart" className="ux-table-chart flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <div
           role="tablist"

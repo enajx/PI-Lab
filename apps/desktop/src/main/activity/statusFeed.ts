@@ -61,6 +61,10 @@ export class ActivityStatusFeed {
           workspaceId: session.workspaceId,
           origin: session.origin,
           state: session.state,
+          // The start of a wait is stable. A working agent reads “now” in the UI.
+          ...(session.state === "waiting"
+            ? { lastActiveAt: session.waitingSince ?? session.updatedAt }
+            : {}),
           ...(session.state === "waiting" && session.waitingReason
             ? { waitingReason: session.waitingReason }
             : {}),

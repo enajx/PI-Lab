@@ -1,7 +1,11 @@
 /* Project actions and dock tabs occupy the same row. Leave the toolbar in flow
    when there are no tabs, so the empty launcher starts below it. */
 .ux-project {
-  --project-bar: var(--ux-bar, 33px);
+  --project-bar: var(--ux-bar, 32px);
+}
+
+.ux-panel-bar [role="tab"] {
+  padding-block: 2px;
 }
 
 /* Only opted-in layouts have this attribute. Keep saved widths and palette tokens intact. */
@@ -59,7 +63,7 @@
   }
 
   .ux-panel-bar [role="tab"] {
-    min-height: 26px;
+    min-height: min(26px, calc(var(--ux-bar) - 2px));
     padding-inline: 3px;
   }
 }
@@ -116,8 +120,31 @@
   }
 }
 
+/* One shape for editor tabs, panel tabs, Library documents and Analysis views. */
+[data-ux-tab-style] {
+  --tab-shape: 0px;
+
+  .ux-panel-bar :is([role="tablist"] > *, [role="tab"]),
+  .ux-editor-tab,
+  .dockview-theme-pi-lab .dv-tab,
+  [data-library-viewer] [role="tablist"] > *,
+  .ux-table-chart :is([role="tablist"], [role="tab"]) {
+    border-radius: var(--tab-shape);
+  }
+}
+
+/* Keep a single horizontal row even at the minimum saved inspector width. */
+.ux-inspector {
+  container: inspector / inline-size;
+}
+
+.ux-project .ux-panel-bar {
+  height: var(--project-bar);
+  padding-block: 0;
+}
+
 /* Joined tabs share a single divider and line up with the editor toolbar. */
-[data-ux-theme="spruce"] {
+[data-ux-tab-style="spruce"] {
   .ux-panel-bar {
     padding: 0;
     padding-inline-end: 3px;
@@ -133,44 +160,34 @@
     height: 100%;
   }
 
-  .ux-panel-bar :is([role="tablist"] > *, [role="tab"]) {
-    border-radius: 0;
-  }
-
   .ux-panel-bar [role="tab"] {
     height: 100%;
   }
 }
 
 /* Leave space all around the rounded tabs, including the selected editor tab. */
-[data-ux-theme="aspen"] {
-  .ux-panel-bar {
-    padding-inline: 6px;
-  }
-
-  .ux-panel-bar [role="tablist"] {
-    gap: 5px;
-    flex-wrap: wrap;
-    max-height: 94px;
-    overflow-y: auto;
-  }
-
-  .ux-panel-bar :is([role="tablist"] > *, [role="tab"]) {
-    border-radius: 999px;
-    min-height: 28px;
-  }
+[data-ux-tab-style="aspen"] {
+  --tab-shape: 999px;
+  --tab-inset: min(4px, calc((var(--ux-bar) - 20px) / 2));
 
   .ux-panel-bar [role="tab"] {
-    padding-inline: 12px;
-    font-size: 13px;
+    min-height: calc(var(--ux-bar) - 2 * var(--tab-inset));
+  }
+
+  @container inspector (width >= 370px) {
+    .ux-panel-bar [role="tablist"] {
+      gap: 5px;
+    }
+
+    .ux-panel-bar [role="tab"] {
+      padding-inline: 6px;
+      font-size: 13px;
+    }
   }
 
   .dockview-theme-pi-lab {
-    --dv-tab-margin: 4px;
-  }
-
-  .dockview-theme-pi-lab .dv-tab {
-    border-radius: 999px;
+    --dv-tab-margin: var(--tab-inset) 4px;
+    --dv-tab-divider-color: transparent;
   }
 
   .ux-editor-tab {
@@ -191,6 +208,7 @@
   }
 
   .ux-panel-bar {
+    height: auto;
     flex-direction: column;
     width: 38px;
     border-bottom: 0;
@@ -257,7 +275,6 @@
 
   .ux-editor-tab,
   .ux-panel-bar [role="tab"] {
-    border-radius: 0;
     border-inline-end: 0;
   }
 
@@ -267,21 +284,24 @@
   }
 }
 
-/* Keep several rows visible. Long lists of pinned files scroll within the header. */
+/* Oak wraps whole rows. Its window-edge variant only shares the underline. */
 [data-ux-theme="oak"] {
   .ux-panel-bar {
+    height: auto;
     align-items: flex-start;
     padding: 0;
     padding-inline-end: 4px;
+    border-bottom: 0;
+    box-shadow: inset 0 -1px var(--border);
   }
 
   .ux-panel-bar > :not([role="tablist"]) {
-    margin-block-start: 6px;
+    margin-block-start: calc((var(--ux-bar) - 24px) / 2);
   }
 
   .ux-panel-bar [role="tablist"] {
     flex-wrap: wrap;
-    max-height: 114px;
+    max-height: calc(3 * var(--ux-bar));
     gap: 0;
     overflow-y: auto;
   }
@@ -290,19 +310,17 @@
     flex: 1 0 min(100px, 100%);
     justify-content: center;
     max-width: 100%;
-    height: 38px;
-    border-radius: 0;
   }
+}
 
-  .ux-panel-bar [role="tab"] {
-    padding-inline: 8px;
+[data-ux-tab-style="oak"] {
+  .ux-panel-bar [role="tablist"] > * {
+    height: var(--ux-bar);
   }
 
   .ux-panel-bar [role="tab"],
   .ux-editor-tab {
     font-size: 13px;
-    border-radius: 0;
-    min-height: 38px;
     border-inline-end: 0;
   }
 
@@ -312,32 +330,9 @@
   }
 }
 
-/* On narrow panels the controls get their own row, leaving the full width for tabs. */
-.ux-inspector:not([data-ux-theme="cypress"] *) {
-  container: inspector / inline-size;
-}
-
-@container inspector (width < 310px) {
-  .ux-inspector .ux-panel-bar {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    padding-block: 4px;
-  }
-
-  .ux-inspector .ux-panel-bar [role="tablist"] {
-    flex-basis: 100%;
-    min-height: 28px;
-    order: 1;
-  }
-
-  [data-ux-theme="willow"] .ux-panel-bar [role="tablist"] {
-    order: -1;
-  }
-}
-
 /* Cedar keeps the real dock tabs at the window edge, including split and
    draggable tabs. The project controls sit above the open inspector. */
-[data-ux-theme="cedar"] {
+[data-ux-window-tabs] {
   --ux-inset: 6px;
   --ux-card-gap: 16px;
   --ux-frame: color-mix(in oklab, var(--foreground) 9%, var(--background));
@@ -353,18 +348,39 @@
 
     > header {
       grid-area: 1 / 2;
-      /* Size the column by the user's inspector width. */
+      /* The inspector determines the width. Keep the path in the title tooltip. */
       contain: inline-size;
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 4px;
-      padding: 5px 4px 0;
+      height: var(--project-bar);
+      margin-top: var(--ux-window-buttons, 0px);
+      gap: 6px;
+      padding: 0 4px;
     }
 
-    > header > :last-child {
-      grid-column: 1 / -1;
-      justify-content: flex-end;
-      flex-wrap: wrap;
+    > header h1 {
+      font-size: 13px;
+    }
+
+    > header p {
+      display: none;
+    }
+
+    > header > :last-child,
+    > header > :last-child > :is(fieldset, div) {
+      gap: 3px;
+    }
+
+    /* Keep inline icons off the text baseline at the minimum toolbar height. */
+    > header > :last-child > :is(fieldset, div) > button,
+    > header > :last-child > div > div > button {
+      display: flex;
+      width: min(26px, var(--project-bar));
+      height: min(26px, var(--project-bar));
+      padding: 0;
+      justify-content: center;
+    }
+
+    .caffeine-control > span {
+      display: none;
     }
 
     > .ux-panels {
@@ -393,8 +409,15 @@
 
   .dockview-theme-pi-lab {
     --dv-tabs-and-actions-container-background-color: var(--ux-frame);
+  }
+}
+
+[data-ux-theme="cedar"] {
+  --tab-shape: var(--ux-radius);
+
+  .dockview-theme-pi-lab {
     --dv-tab-divider-color: transparent;
-    --dv-tab-margin: 4px 2px;
+    --dv-tab-margin: min(4px, calc((var(--ux-bar) - 20px) / 2)) 2px;
     --dv-activegroup-visiblepanel-tab-background-color: transparent;
     --dv-inactivegroup-visiblepanel-tab-background-color: transparent;
   }
@@ -406,7 +429,6 @@
   .ux-editor-tab {
     min-width: 116px;
     border: 0;
-    border-radius: var(--ux-radius);
   }
 
   .ux-editor-tab[data-active="true"] {
@@ -424,10 +446,15 @@
 [data-ux-theme="birch"] {
   --ux-inset: 8px;
   --ux-card-gap: 16px;
+}
+
+[data-ux-tab-style="birch"] {
+  --tab-shape: var(--ux-radius) var(--ux-radius) 0 0;
+  --tab-lift: min(6px, calc(var(--ux-bar) - 21px));
 
   .dockview-theme-pi-lab {
     --dv-tab-divider-color: transparent;
-    --dv-tab-margin: 6px 0 0;
+    --dv-tab-margin: var(--tab-lift) 0 0;
     --dv-activegroup-visiblepanel-tab-background-color: transparent;
     --dv-inactivegroup-visiblepanel-tab-background-color: transparent;
   }
@@ -440,21 +467,39 @@
     background: color-mix(in oklab, var(--muted) 35%, var(--background));
   }
 
-  .ux-panel-bar {
-    padding-block: 0;
+  .ux-toolbar {
+    border-bottom: 0;
+  }
+
+  .ux-toolbar > div:first-child {
+    padding-inline: 4px;
+    border: 0;
+  }
+
+  .ux-toolbar > :first-child > button,
+  .ux-panel-bar > button {
+    margin-top: var(--tab-lift);
+    height: calc(var(--ux-bar) - var(--tab-lift));
+    border-radius: var(--tab-shape);
+    border: 1px solid var(--border);
+    border-bottom: 0;
+    background: var(--background);
+  }
+
+  :is(.ux-toolbar > :first-child, .ux-panel-bar) > button:hover {
+    background: var(--accent);
   }
 
   .ux-panel-bar [role="tablist"] {
     align-items: stretch;
     align-self: stretch;
-    padding-top: 6px;
+    padding-top: var(--tab-lift);
   }
 
   .ux-panel-bar [role="tablist"] > *,
   .ux-editor-tab {
     border: 1px solid transparent;
     border-bottom: 0;
-    border-radius: var(--ux-radius) var(--ux-radius) 0 0;
   }
 
   .ux-panel-bar [role="tablist"] > :is([aria-selected="true"], :has([aria-selected="true"])),
@@ -462,6 +507,10 @@
     background: var(--background);
     color: var(--foreground);
     border-color: var(--border);
+  }
+
+  .ux-panel-bar [role="tab"] {
+    min-height: 0;
   }
 
   .ux-panel-bar [role="tablist"] span > [aria-selected="true"] {
@@ -472,6 +521,11 @@
   .ux-editor-tab[data-active="true"] [data-file-label] {
     font-style: italic;
   }
+}
+
+.ux-project :is(.ux-toolbar, .ux-panel-bar) > button,
+.ux-project .ux-toolbar > div > button {
+  max-height: calc(var(--project-bar) - 1px);
 }
 
 .ux-project .project-dock {
@@ -513,10 +567,27 @@
   }
 }
 
-.ux-project .ux-panel-bar {
-  min-height: var(--project-bar);
-}
+/* Fit the four standard tabs and three actions at the 240px minimum. */
+@container inspector (width < 280px) {
+  .ux-project .ux-panel-bar:has([aria-orientation="horizontal"]) {
+    gap: 0;
+    padding-inline: 1px;
 
-.ux-project:not([data-ux-theme] *) .ux-panel-bar [role="tab"] {
-  padding-block: 2px;
+    > button {
+      width: 20px;
+    }
+
+    [role="tablist"] {
+      gap: 0;
+    }
+
+    [role="tablist"] > * {
+      min-width: 0;
+    }
+
+    [role="tab"] {
+      padding-inline: 1px;
+      font-size: 11px;
+    }
+  }
 }

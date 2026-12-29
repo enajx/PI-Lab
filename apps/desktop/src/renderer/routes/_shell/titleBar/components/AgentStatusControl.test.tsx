@@ -47,6 +47,17 @@ describe("AgentStatusControl", () => {
           origin: "latex",
           state: "working",
         },
+        {
+          sessionId: "s2",
+          projectId: "p2",
+          projectName: "Solar wind",
+          agentId: "codex",
+          workspaceId: "w2",
+          origin: "project",
+          state: "waiting",
+          waitingReason: "turn-complete",
+          lastActiveAt: Date.now() - 5 * 60_000,
+        },
       ],
     })
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -72,6 +83,8 @@ describe("AgentStatusControl", () => {
     expect(panel.textContent).toContain("Codex")
     expect(panel.textContent).toContain("Photon Drift")
     expect(panel.textContent).toContain("Working")
+    const idle = screen.getByRole("button", { name: /Solar wind Codex Idle/ })
+    expect(idle.querySelector("time")?.textContent).toBe("5m")
     const session = screen.getByText("Photon Drift").closest("li")
     expect(session?.querySelector("strong")?.textContent).toBe("Photon Drift")
     expect(session?.querySelector("small")?.textContent).toBe("Codex")
@@ -125,6 +138,9 @@ describe("AgentStatusControl", () => {
     act(() => emit?.next([waiting, { ...waiting, sessionId: "s2" }]))
     expect(control.getAttribute("data-attention")).toBe("true")
     fireEvent.click(control)
+    // Same project and agent, identified the same way as in the graph and Threads.
+    expect(screen.getByRole("button", { name: /Fixture.*s1.*codex/i })).toBeTruthy()
+    expect(screen.getByRole("button", { name: /Fixture.*s2.*codex/i })).toBeTruthy()
     expect(control.getAttribute("data-attention")).toBe("false")
     fireEvent.click(control)
     act(() => emit?.next([waiting, { ...waiting, sessionId: "s2" }]))

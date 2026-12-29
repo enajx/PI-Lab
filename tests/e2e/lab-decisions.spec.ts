@@ -163,7 +163,7 @@ test("Lab decisions open and answer only the selected thread", async () => {
       command: { type: "send", delivery: "queue", message: { id: "start", text: "Ask" } },
     })
     await expect(cards).toContainText("Is the plot ready?", { timeout: 12000 })
-    await expect(count).toHaveText("1 agent needs your action")
+    await expect(count).toHaveText("1 agent needs your attention")
     await expect(needsYou).toContainText(sessionId.slice(-6))
     await cards.getByLabel("Is the plot ready?").fill("Second")
     await cards.getByRole("button", { name: "Send" }).click()

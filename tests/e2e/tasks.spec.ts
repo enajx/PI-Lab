@@ -223,7 +223,9 @@ test("Tasks reads and surgically updates the project's TODO Markdown", async () 
     .poll(async () => readFile(join(repoDir, "TODO.md"), "utf8"))
     .toMatch(/- \[x\] Parse human Markdown #id\/[a-f0-9]{12} #status\/done/)
   await expect(window.getByText("Parse human Markdown")).toBeHidden()
+  await window.getByRole("button", { name: "Display" }).click()
   await window.getByRole("button", { name: "Show done" }).click()
+  await window.keyboard.press("Escape")
   await expect(window.getByText("Parse human Markdown")).toBeVisible()
 
   // Creating a task writes it to TODO.md rather than an application database.

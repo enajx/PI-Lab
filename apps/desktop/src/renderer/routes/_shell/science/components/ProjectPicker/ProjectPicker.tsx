@@ -1,6 +1,7 @@
 import { cn } from "@pi-lab/ui"
 import { Check, ChevronDown } from "lucide-react"
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 
 /** One project the picker offers. */
@@ -25,7 +26,7 @@ interface ProjectPickerProps {
 }
 
 /**
- * Project picker for a science tab's top bar (ScienceTabShell `actions`): a
+ * Project picker for a science view: a
  * button showing the chosen project, a short divider and a chevron, that opens
  * a small list styled like the app's other menus (check mark on the chosen
  * entry). Keyboard: Enter, Space or ArrowDown opens; the arrows move; Enter or
@@ -41,12 +42,13 @@ export function ProjectPicker({
   allLabel,
   onChange,
 }: ProjectPickerProps) {
-  const [open, setOpen] = useState(false)
+  const [anchor, setAnchor] = useState<DOMRect | null>(null)
+  const open = anchor !== null
   const [highlight, setHighlight] = useState(0)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
   const baseId = useId()
-  usePopupDismiss(open, [rootRef], () => setOpen(false))
+  usePopupDismiss(open, [rootRef, listRef], () => setAnchor(null))
 
   const entries: ProjectPickerOption[] =
     allLabel === null ? projects : [{ id: "", name: allLabel }, ...projects]
@@ -62,12 +64,12 @@ export function ProjectPicker({
 
   const openList = () => {
     setHighlight(Math.max(chosenIndex, 0))
-    setOpen(true)
+    setAnchor(rootRef.current?.getBoundingClientRect() ?? null)
   }
 
   const pick = (index: number) => {
     const entry = entries[index]
-    setOpen(false)
+    setAnchor(null)
     if (entry && entry.id !== value) onChange(entry.id)
   }
 
@@ -89,12 +91,12 @@ export function ProjectPicker({
       event.preventDefault()
       pick(highlight)
     } else if (event.key === "Tab") {
-      setOpen(false)
+      setAnchor(null)
     }
   }
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="min-w-0">
       <button
         type="button"
         data-testid={testId}
@@ -108,47 +110,60 @@ export function ProjectPicker({
         title={help ?? undefined}
         data-feature-label={label}
         data-feature-help={help ?? undefined}
-        onClick={() => (open ? setOpen(false) : openList())}
+        onClick={() => (open ? setAnchor(null) : openList())}
         onKeyDown={onKeyDown}
-        className="flex h-8 max-w-56 items-center gap-2 rounded-md border border-border bg-background px-2.5 text-foreground text-sm outline-none transition-colors hover:bg-muted/50 focus-visible:ring-1 focus-visible:ring-ring"
+        className="flex h-[min(1.75rem,calc(var(--ux-bar,32px)-2px))] w-full items-center gap-1.5 rounded-md border border-border bg-background px-2 text-foreground text-xs outline-none transition-colors hover:bg-muted/50 focus-visible:ring-1 focus-visible:ring-ring @max-[400px]/tasks:gap-0 @max-[400px]/tasks:px-1"
       >
-        <span className="min-w-0 truncate">{entries[chosenIndex]?.name ?? ""}</span>
-        <span aria-hidden className="h-3/5 w-px shrink-0 bg-border" />
+        <span className="min-w-0 flex-1 truncate text-start">
+          {entries[chosenIndex]?.name ?? ""}
+        </span>
+        <span aria-hidden className="h-3/5 w-px shrink-0 bg-border @max-[400px]/tasks:hidden" />
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </button>
-      {open ? (
-        <div
-          ref={listRef}
-          id={`${baseId}-list`}
-          role="listbox"
-          aria-label={label}
-          className="absolute top-full right-0 z-40 mt-1 flex max-h-80 w-max min-w-full max-w-72 flex-col overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground text-xs shadow-lg"
-        >
-          {entries.map((entry, index) => (
-            // biome-ignore lint/a11y/useKeyWithClickEvents: the trigger handles the keyboard through aria-activedescendant.
+      {open
+        ? createPortal(
             <div
-              key={entry.id}
-              id={optionId(index)}
-              data-index={index}
-              role="option"
-              tabIndex={-1}
-              aria-selected={index === chosenIndex}
-              onMouseEnter={() => setHighlight(index)}
-              onClick={() => pick(index)}
-              className={cn(
-                "flex h-6 w-full shrink-0 cursor-default items-center gap-1.5 rounded px-1.5 text-start text-foreground text-xs",
-                index === highlight ? "bg-accent" : "",
-              )}
+              ref={listRef}
+              id={`${baseId}-list`}
+              role="listbox"
+              aria-label={label}
+              style={{
+                top: anchor.bottom + 4,
+                ...(anchor.left + 288 > window.innerWidth - 8
+                  ? { right: window.innerWidth - anchor.right }
+                  : { left: anchor.left }),
+                minWidth: anchor.width,
+                maxHeight: Math.min(320, window.innerHeight - anchor.bottom - 12),
+              }}
+              className="fixed z-[60] flex w-max max-w-72 flex-col overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground text-xs shadow-lg"
             >
-              <Check
-                className={cn("size-3 shrink-0", index === chosenIndex ? "" : "invisible")}
-                aria-hidden
-              />
-              <span className="min-w-0 truncate">{entry.name}</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
+              {entries.map((entry, index) => (
+                // biome-ignore lint/a11y/useKeyWithClickEvents: the trigger handles the keyboard through aria-activedescendant.
+                <div
+                  key={entry.id}
+                  id={optionId(index)}
+                  data-index={index}
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={index === chosenIndex}
+                  onMouseEnter={() => setHighlight(index)}
+                  onClick={() => pick(index)}
+                  className={cn(
+                    "flex h-6 w-full shrink-0 cursor-default items-center gap-1.5 rounded px-1.5 text-start text-foreground text-xs",
+                    index === highlight ? "bg-accent" : "",
+                  )}
+                >
+                  <Check
+                    className={cn("size-3 shrink-0", index === chosenIndex ? "" : "invisible")}
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1 truncate text-start">{entry.name}</span>
+                </div>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   )
 }

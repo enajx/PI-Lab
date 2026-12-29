@@ -104,24 +104,24 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe("science view top bars", () => {
-  test("Tasks keeps its project filter and disables project diary across all projects", () => {
+  test("Tasks keeps its project filter and disables project diary across all projects", async () => {
     mount(<ScienceTasks initialProjectId={undefined} />, {
       ...sessionHandlers(),
       "science.tasks.list": () => ({ tasks: [], sources: [source("p1", "alpha")] }),
     })
-    expect(screen.getByTestId("tasks-project-select")).toBeTruthy()
+    expect(await screen.findByTestId("tasks-project-select")).toBeTruthy()
     expect(screen.getByTestId("tasks-shortcuts-add").hasAttribute("disabled")).toBe(true)
     expect(screen.getByTestId("tasks-shortcut-skill-research-diary").hasAttribute("disabled")).toBe(
       true,
     )
   })
 
-  test("Analysis keeps its project picker and actions in Skills", () => {
+  test("Analysis keeps its project picker and actions in Skills", async () => {
     mount(
       <ScienceAnalysis initialProjectId={undefined} initialFile={null} focusSession={null} />,
       analysisHandlers(),
     )
-    expect(screen.getByTestId("analysis-project-select")).toBeTruthy()
+    expect(await screen.findByTestId("analysis-project-select")).toBeTruthy()
     expect(screen.getByTestId("analysis-shortcuts-add")).toBeTruthy()
     expect(screen.getByTestId("analysis-analyze-experiments")).toBeTruthy()
   })
@@ -190,7 +190,6 @@ test("Routines lists and runs the current project routines separately from Skill
     <HeaderShortcuts
       view="project"
       projectId="p1"
-      picker={null}
       builtins={[]}
       onSkillSessionStarted={() => {}}
       onError={(message) => errors.push(message)}
@@ -247,7 +246,6 @@ test("a skill shortcut is shared between projects and views, and uses the curren
     <HeaderShortcuts
       view="project"
       projectId="p1"
-      picker={null}
       builtins={[]}
       onSkillSessionStarted={started}
       onError={vi.fn()}
@@ -263,7 +261,6 @@ test("a skill shortcut is shared between projects and views, and uses the curren
     <HeaderShortcuts
       view="analysis"
       projectId="p2"
-      picker={null}
       builtins={[]}
       onSkillSessionStarted={started}
       onError={vi.fn()}

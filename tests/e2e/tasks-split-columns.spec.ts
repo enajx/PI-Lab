@@ -81,9 +81,8 @@ test("Split by state: parts per heading column, drag sets the state and the head
   const window = await app.firstWindow()
   await expect(window.getByTestId("project-item")).toHaveCount(1, { timeout: 30_000 })
   await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
-  await window.getByRole("button", { name: "Show done" }).click()
-
   await window.getByRole("button", { name: "Display" }).click()
+  await window.getByRole("button", { name: "Show done" }).click()
   const panel = window.getByTestId("tasks-display-panel")
   const toggle = panel.getByRole("checkbox", { name: "Split by state" })
   await expect(toggle).not.toBeChecked()

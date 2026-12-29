@@ -143,7 +143,9 @@ async function benchmark(page: Page, path: string, total: number): Promise<Sampl
     ),
   )
   await page.getByRole("button", { name: "List view" }).click()
+  await page.getByRole("button", { name: "Display" }).click()
   await page.getByRole("button", { name: "Show done" }).click()
+  await page.keyboard.press("Escape")
   const rows = page.getByTestId("task-row")
   samples.push(
     await measure(

@@ -750,6 +750,7 @@ export const liveAgentStatusSchema = z.strictObject({
   state: z.enum(["working", "waiting"]),
   /** Why a waiting agent waits; left out while it works. */
   waitingReason: waitingReasonSchema.optional(),
+  lastActiveAt: z.number().optional(),
 })
 
 const projectAgentStatusSchema = z.enum(["working", "waiting", "done", "failed"])

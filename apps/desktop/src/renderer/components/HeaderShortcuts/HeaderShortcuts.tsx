@@ -59,14 +59,11 @@ export function HeaderShortcuts({
   view,
   projectId,
   onSkillSessionStarted,
-  picker,
   builtins,
   onError,
 }: {
   view: HeaderShortcutsView
   projectId: string | null
-  /** A view's project selector, or null. */
-  picker: ReactNode
   builtins: BuiltinShortcut[]
   onSkillSessionStarted: (session: StartedSkillSession) => void
   onError: (message: string | null) => void
@@ -153,7 +150,6 @@ export function HeaderShortcuts({
   const builtIn = (id: string) => builtins.find((entry) => entry.id === id)?.node
   return (
     <>
-      {picker}
       <fieldset
         ref={host}
         className="app-no-drag relative flex shrink-0 gap-2"

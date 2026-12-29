@@ -315,6 +315,8 @@ describe("TasksWorkspace", () => {
 
     expect(screen.getByText("Still planned")).toBeTruthy()
     expect(screen.queryByText("Already complete")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Show done" })).toBeNull()
+    openDisplay()
     expect(screen.getByRole("button", { name: "Show done" }).getAttribute("aria-pressed")).toBe(
       "false",
     )
@@ -523,6 +525,7 @@ describe("TasksWorkspace", () => {
     const review = task({ key: "review-stage", title: "Checked work", status: "review" })
     const done = task({ key: "done-stage", title: "Finished work", status: "done" })
     renderWorkspace({ tasks: [planned, backlog, inProgress, review, done], onMove })
+    openDisplay()
     fireEvent.click(screen.getByRole("button", { name: "Show done" }))
     fireEvent.click(screen.getByRole("button", { name: "Kanban view" }))
     openDisplay()
@@ -1013,6 +1016,7 @@ describe("Split by state on the board by headings", () => {
   /** The board by headings of Alpha, with done tasks shown. */
   function splitBoard(overrides: Partial<ComponentProps<typeof TasksWorkspace>>) {
     const rendered = renderWorkspace({ tasks, projectId: "p1", splitByState: true, ...overrides })
+    openDisplay()
     fireEvent.click(screen.getByRole("button", { name: "Show done" }))
     return rendered
   }

@@ -19,14 +19,13 @@ import {
 } from "../../../../../skills"
 import { useTRPC } from "../../../../../trpc/react"
 import { useReportViewProject } from "../../../components/StatusBar/viewProjectStore"
-import { ProjectPicker } from "../ProjectPicker"
 import { ScienceTabShell } from "../ScienceTabShell"
 
 const EMPTY_SKILLS: SkillCatalogItem[] = []
 
 /**
  * Skills science tab — a **read-only catalog**:
- * pick a project, then browse its project-local and global agent skills. Each
+ * browse the current project’s local and global agent skills. Each
  * skill is a `<dir>/SKILL.md` discovered under `.claude/skills`,
  * `.codex/skills`, or `.agents/skills` in the repository or home directory (see
  * `science.skills.list`) and shown as a card with name, description, scope,
@@ -34,7 +33,7 @@ const EMPTY_SKILLS: SkillCatalogItem[] = []
  * concern and is intentionally absent.
  *
  * The project is the current one (the one last opened or picked, see
- * `useCurrentProject`), else the first listed, with a selector to switch. A client-side search narrows the list;
+ * `useCurrentProject`), else the first listed. A client-side search narrows the list;
  * the body owns its own scroll.
  *
  * Context-aware ⌘F (the quick-open shortcut): opens a {@link QuickFind} over the
@@ -49,7 +48,7 @@ export function ScienceSkills() {
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data])
 
   // Open on the current project; an unknown or missing one falls back to the first listed.
-  const [currentProjectId, setCurrentProject] = useCurrentProject()
+  const [currentProjectId] = useCurrentProject()
   const selectedId =
     (projects.find((project) => project.id === currentProjectId) ?? projects[0])?.id ?? null
   useReportViewProject(selectedId)
@@ -103,29 +102,12 @@ export function ScienceSkills() {
       ?.scrollIntoView({ block: "nearest" })
   }, [selectedKey])
 
-  const selector =
-    projects.length > 0 ? (
-      <ProjectPicker
-        testId="skills-project-select"
-        label={t("Skills project")}
-        help={t("Choose which project repository to inspect for agent skills.")}
-        value={selectedId ?? ""}
-        projects={projects.map((project) => ({ id: project.id, name: project.name }))}
-        allLabel={null}
-        onChange={(projectId) => {
-          setCurrentProject(projectId)
-          setSelectedKey(null) // drop a stale finder highlight when the skill list changes
-        }}
-      />
-    ) : null
-
   return (
     <ScienceTabShell
       layout="flush"
       testId="science-skills"
       title={t("Skills")}
       subtitle={t("Browse project-local and global agent skills")}
-      actions={selector}
     >
       <div className="flex shrink-0 items-center gap-3 border-border border-b px-6 py-2">
         <div className="relative w-full max-w-sm">

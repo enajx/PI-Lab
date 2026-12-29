@@ -324,10 +324,10 @@ test("LaTeX Editor links a paper, shows its outline and files, and syncs and res
     await outlineHeader.click()
     await filesHeader.click()
     await expect(column.getByTestId("panel-files")).toBeVisible()
-    // The Sync button is in the page top bar, next to the project picker.
+    // Sync stays in the page top bar. The editor toolbar holds the project picker.
     const topBar = page.getByTestId("science-latex").locator("header")
     await expect(topBar.getByTestId("paper-sync")).toBeVisible()
-    await expect(topBar.getByTestId("latex-project-select")).toBeVisible()
+    await expect(centerTopBar.getByTestId("latex-project-select")).toBeVisible()
     const editor = page.getByTestId("central-panel").getByTestId("editor-buffer")
     await expect(editor.locator(".cm-content")).toContainText("Shared first line.")
     await expect(editor.locator(".cm-line span").first()).toBeVisible()

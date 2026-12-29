@@ -1,8 +1,9 @@
 import type { Project } from "@pi-lab/local-db"
 import { QueryClient } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, test } from "vitest"
 import { setInterfaceLanguage } from "../../../../../i18n/language"
+import { setCurrentProject } from "../../../../../preferences/preferences"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fakeTrpcClient"
 import { ScienceSkills } from "./ScienceSkills"
@@ -10,7 +11,7 @@ import { ScienceSkills } from "./ScienceSkills"
 /**
  * Component test for the Skills science tab. The tab renders
  * plain DOM + hand-authored UI primitives, so jsdom suffices and we assert
- * structure only: skill cards, the source badge, the project selector, the
+ * structure only: skill cards, the source badge, the current project, the
  * search filter, and the empty / no-projects states — never copy text or
  * shadcn classes.
  */
@@ -107,20 +108,18 @@ describe("ScienceSkills", () => {
     ])
   })
 
-  test("defaults the selector to the most-recently-opened (first) project", async () => {
+  test("shows the first project without a project selector when no project is current", async () => {
     renderSkills({
       "projects.list": () => [
         project({ id: "recent", name: "recent" }),
         project({ id: "older", name: "older" }),
       ],
-      "science.skills.list": () => catalog([skill("only", ".agents/skills")]),
+      "science.skills.list": (input) =>
+        catalog([skill((input as { projectId: string }).projectId, ".agents/skills")]),
     })
 
-    await waitFor(() => {
-      expect(screen.getByTestId("skills-project-select")).toBeTruthy()
-    })
-    const select = screen.getByTestId("skills-project-select") as HTMLButtonElement
-    expect(select.value).toBe("recent")
+    expect(await screen.findByText("recent")).toBeTruthy()
+    expect(screen.queryByTestId("skills-project-select")).toBeNull()
   })
 
   test("shows the empty state when the project has no skills", async () => {
@@ -187,7 +186,7 @@ describe("ScienceSkills", () => {
     expect(screen.getByTestId("skills-show-global").getAttribute("aria-checked")).toBe("true")
   })
 
-  test("switching projects indexes and renders only the newly selected project", async () => {
+  test("Skills follows changes to the current project", async () => {
     const requested: string[] = []
     renderSkills({
       "projects.list": () => [
@@ -202,8 +201,7 @@ describe("ScienceSkills", () => {
     })
 
     await screen.findByText("alpha-skill")
-    fireEvent.click(screen.getByTestId("skills-project-select"))
-    fireEvent.click(screen.getByRole("option", { name: "beta" }))
+    act(() => setCurrentProject("p2"))
     await screen.findByText("beta-skill")
 
     expect(requested).toContain("p1")

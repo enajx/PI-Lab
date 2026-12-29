@@ -199,7 +199,7 @@ export function FilterSelect({
       data-feature-help={description}
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+      className="h-7 min-w-0 max-w-26 truncate rounded-md border border-border bg-background px-1.5 text-xs"
     >
       <option value="">{label}</option>
       {values.map((item) => (

@@ -270,6 +270,10 @@ const UX_THEMES = [
   "oak",
   "cedar",
   "birch",
+  "fir",
+  "maple",
+  "elm",
+  "alder",
 ] as const
 export type UxThemeId = (typeof UX_THEMES)[number]
 

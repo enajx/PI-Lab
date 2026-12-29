@@ -141,6 +141,7 @@ exec '${process.execPath}' '${join(here, "fixtures/chatStandIn.cjs")}' claude "$
     await expect(graph.getByText("Persistence unknown")).toBeVisible()
     await graph.getByRole("button", { name: /Orchestrator/ }).click()
     await expect(graph.getByText("Persistent project setup")).toBeVisible()
+    await expect(graph.getByText("Idle", { exact: true })).toBeVisible()
     await expect(graph.getByText("Saved history")).toBeVisible({ timeout: 15000 })
     await panel.getByRole("button", { name: /other/ }).click()
     await expect(graph.getByRole("button", { name: "Blue" })).toHaveCount(0)

@@ -662,7 +662,7 @@ export function Sidebar() {
         {/* Bottom cluster: "Add project" then Settings, under a top divider and with a
           compact divider between the two as well (no large blank). Add project is a
           dropdown with three ways in (folder / clone / template). */}
-        <div className="flex shrink-0 flex-col gap-1.5 border-sidebar-border border-t pt-3">
+        <div className="flex shrink-0 flex-col gap-1.5 border-sidebar-border border-t">
           <AddProjectMenu variant="sidebar" collapsed={collapsed} onAdded={invalidateProjects} />
           <SettingsNav collapsed={collapsed} />
         </div>

@@ -1471,7 +1471,7 @@ describe("ScienceAnalysis", () => {
     ).toEqual(["runs/config.yml", "runs/params.yaml"])
   })
 
-  test("the project picker sits in the top bar and switches the project and makes it current", async () => {
+  test("the project picker sits above Results folder and switches the project and makes it current", async () => {
     renderAnalysis({
       "projects.list": () => [
         project({ id: "p1", name: "alpha" }),
@@ -1483,9 +1483,11 @@ describe("ScienceAnalysis", () => {
           : listing([{ relPath: "b.json", name: "b.json", kind: "json" }]),
     })
 
-    const select = (await within(screen.getByRole("banner")).findByTestId(
-      "analysis-project-select",
-    )) as HTMLButtonElement
+    const files = await screen.findByTestId("analysis-files-column")
+    const select = within(files).getByTestId("analysis-project-select")
+    const folder = await within(files).findByTestId("analysis-results-folder")
+    expect(select.compareDocumentPosition(folder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(screen.getByRole("banner")).queryByTestId("analysis-project-select")).toBeNull()
     await waitFor(() => {
       expect(screen.getByTestId("analysis-file").getAttribute("data-rel-path")).toBe("a.csv")
     })
