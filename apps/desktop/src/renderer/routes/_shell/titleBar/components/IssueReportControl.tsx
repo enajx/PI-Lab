@@ -66,7 +66,7 @@ export function IssueReportControl({ placement }: { placement: "header" | "foote
           data-testid="issue-report-menu"
           className={cn(
             "absolute right-0 z-50 w-52 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl",
-            footer ? "bottom-7" : "top-10",
+            footer ? "bottom-6" : "top-10",
           )}
         >
           {KINDS.map((kind) => (

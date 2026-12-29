@@ -84,7 +84,7 @@ export function LibrarySourceChooser({
         {/* Zotero local card */}
         <div
           data-testid="zotero-chooser-local"
-          className="flex flex-col gap-3 rounded-lg border border-border bg-card/40 p-4"
+          className="ux-panel flex flex-col gap-3 rounded-lg border border-border bg-card/40 p-4"
         >
           <div className="flex items-center gap-2">
             <HardDrive className="size-4 text-muted-foreground" aria-hidden />
@@ -144,7 +144,7 @@ export function LibrarySourceChooser({
         {/* Zotero cloud card */}
         <div
           data-testid="zotero-chooser-web"
-          className="flex flex-col gap-3 rounded-lg border border-border bg-card/40 p-4"
+          className="ux-panel flex flex-col gap-3 rounded-lg border border-border bg-card/40 p-4"
         >
           <div className="flex items-center gap-2">
             <Cloud className="size-4 text-muted-foreground" aria-hidden />
@@ -172,7 +172,7 @@ export function LibrarySourceChooser({
         {!zoteroOnly && (
           <div
             data-testid="library-source-folder"
-            className="flex flex-col gap-3 rounded-lg border border-border bg-card/40 p-4"
+            className="ux-panel flex flex-col gap-3 rounded-lg border border-border bg-card/40 p-4"
           >
             <div className="flex items-center gap-2">
               <FolderOpen className="size-4 text-muted-foreground" aria-hidden />

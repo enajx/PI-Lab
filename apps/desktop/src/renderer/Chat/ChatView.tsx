@@ -10,7 +10,6 @@ import type { PiLabTrpcClient } from "../trpc/client"
 import { startOnce } from "../trpc/launch"
 import { useTRPC } from "../trpc/react"
 import { ChatActivity } from "./ChatActivity"
-import { ChatAgent } from "./ChatAgent"
 import { ChatDraft } from "./ChatDraft"
 import { useChatImage } from "./ChatPlot"
 import type { ChatMatch } from "./ChatSearch"
@@ -20,8 +19,6 @@ import { buttonAction, type PromptButton, promptButtons, workDuration } from "./
 const CLIENT_ID = crypto.randomUUID()
 
 interface ChatViewProps {
-  onChooseAgent?: () => void
-  onContinue?: () => void
   projectId?: string
   client: PiLabTrpcClient
   sessionId: string
@@ -37,14 +34,7 @@ interface ChatViewProps {
  * Settings > Terminal), and sends what the user types, and the answers, into
  * the same terminal.
  */
-export function ChatView({
-  client,
-  sessionId,
-  visible,
-  projectId,
-  onChooseAgent,
-  onContinue,
-}: ChatViewProps) {
+export function ChatView({ client, sessionId, visible, projectId }: ChatViewProps) {
   const t = useTranslate()
   const image = useChatImage(sessionId, projectId)
   const [view, setView] = useState<ChatViewModel | null>(null)
@@ -163,9 +153,6 @@ export function ChatView({
         />
       ) : null}
       <ChatInput
-        agent={
-          view && <ChatAgent agentId={view.agentId} onChoose={empty ? onChooseAgent : onContinue} />
-        }
         projectId={projectId}
         state={view?.state ?? null}
         error={error}
@@ -432,7 +419,6 @@ const STATE_LABELS: Record<ChatViewModel["state"], string> = {
 }
 
 function ChatInput({
-  agent,
   projectId,
   state,
   error,
@@ -440,7 +426,6 @@ function ChatInput({
   disabled,
 }: {
   projectId?: string
-  agent: ReactNode
   state: ChatViewModel["state"] | null
   error: string | null
   send: (text: string) => Promise<boolean>
@@ -474,7 +459,6 @@ function ChatInput({
           <span data-testid="chat-state">{state ? t(STATE_LABELS[state]) : ""}</span>
         )}
         {sending ? <span>{t("Sending…")}</span> : null}
-        {agent}
       </div>
       {error ? <WindowNotice role="alert" testId="chat-error" message={error} /> : null}
     </div>

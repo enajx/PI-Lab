@@ -48,7 +48,6 @@ type StartProps = {
   gitAvailable: boolean
   onStart: (place: BuildPlace, choice: LaunchChoice) => Promise<void>
   machineField?: ReactNode
-  preferChat?: boolean
   onStarted?: (mode: LaunchChoice["sessionMode"]) => void
   onMachineChange?: (away: boolean) => void
   onModelChange?: (model: string | null) => void
@@ -390,7 +389,6 @@ export function rememberedChoice(choice: Partial<LaunchChoice>): Partial<LaunchC
 /** Pick launch settings for one project. Only a successful start updates the defaults. */
 function PickerFields({
   terminalHandoff,
-  preferChat,
   machineField,
   target,
   projectId,
@@ -433,7 +431,7 @@ function PickerFields({
   const [selectedMode, selectMode] = useState<"terminal" | "chat" | null>(null)
   const canChoose = dialog && !terminalHandoff && !!data?.chatModes
   const sessionMode = canChoose
-    ? (selectedMode ?? (preferChat || data.structuredModes ? "chat" : "terminal"))
+    ? (selectedMode ?? (data.structuredModes ? "chat" : "terminal"))
     : undefined
   const structured =
     terminalHandoff || sessionMode === "terminal"

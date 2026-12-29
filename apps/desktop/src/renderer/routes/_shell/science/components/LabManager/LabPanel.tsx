@@ -30,7 +30,7 @@ export function LabPanel({ projects, projectId, sessionId, agents, onSelect }: L
     return () => window.removeEventListener("pi-lab:open-thread", open)
   }, [projectId])
   return (
-    <aside className="flex w-1/3 min-w-44 max-w-xs shrink-0 flex-col gap-3 overflow-auto rounded-lg border border-panel-border p-3 text-sm">
+    <aside className="ux-panel flex w-1/3 min-w-44 max-w-xs shrink-0 flex-col gap-3 overflow-auto rounded-lg border border-panel-border p-3 text-sm">
       <div className="flex shrink-0 gap-1 rounded-md bg-muted p-1">
         <button
           type="button"

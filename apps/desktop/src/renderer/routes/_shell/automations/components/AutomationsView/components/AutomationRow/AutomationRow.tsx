@@ -150,7 +150,7 @@ export function AutomationRow({
       data-enabled={automation.enabled}
       data-highlighted={Boolean(targetRunId)}
       className={cn(
-        "flex flex-col rounded-lg border border-border bg-card/40",
+        "ux-panel flex flex-col rounded-lg border border-border bg-card/40",
         targetRunId && "ring-2 ring-brand/70",
       )}
     >

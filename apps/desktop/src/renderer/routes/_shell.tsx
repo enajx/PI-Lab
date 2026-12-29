@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } fro
 import { AttentionProvider } from "../Attention/useAttentionItems"
 import { ChatCleanupNotices } from "../Chat/ChatCleanup"
 import { ChatSearchProvider } from "../Chat/ChatSearch"
+import { WindowFooterSlot } from "../components/WindowFooterSlot"
 import { DictationController } from "../dictation/DictationController"
 import { useTranslate } from "../i18n/language"
 import { localServerOff } from "../machines/localServer"
@@ -142,7 +143,13 @@ function ShellLayout() {
   // strip above the main panel only when the sidebar is shown AND collapsed, and sit
   // on the sidebar header otherwise (expanded, or a full-screen route).
   const [collapsed] = useSidebarCollapsed()
-  const [showStatusBar] = useShowStatusBar()
+  const [showStatusBar, setShowStatusBar] = useShowStatusBar()
+  const [footerClosed, setFooterClosed] = useState(false)
+  // Turning the footer on again also ends the notice, so it cannot appear later.
+  useEffect(() => {
+    if (showStatusBar) setFooterClosed(false)
+  }, [showStatusBar])
+  const [sessionSlot, setSessionSlot] = useState<HTMLElement | null>(null)
   useTitleBarTrafficLights({ sidebarShown: !isFullScreen, collapsed })
 
   // ⌘F (the `quick-open` shortcut) is context-aware. The project view (files) and every science
@@ -194,9 +201,19 @@ function ShellLayout() {
           message={t("You can run the setup wizard again at any time from Settings.")}
         />
       ) : null}
+      {footerClosed && !showStatusBar ? (
+        <WindowNotice
+          role="status"
+          testId="footer-hidden-notice"
+          message={t("Footer hidden. Go to Settings > Appearance to turn it on again.")}
+          onDismiss={() => setFooterClosed(false)}
+        />
+      ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <SetupCompletionContext.Provider value={setSetupFinished}>
-          <Outlet />
+          <WindowFooterSlot.Provider value={sessionSlot}>
+            <Outlet />
+          </WindowFooterSlot.Provider>
         </SetupCompletionContext.Provider>
       </div>
     </main>
@@ -227,7 +244,14 @@ function ShellLayout() {
                     {content}
                   </div>
                   {showStatusBar && !isSetup && !redirectToSetup ? (
-                    <StatusBar onOpenPalette={() => setPaletteOpen(true)} />
+                    <StatusBar
+                      onOpenPalette={() => setPaletteOpen(true)}
+                      onHide={() => {
+                        setShowStatusBar(false)
+                        setFooterClosed(true)
+                      }}
+                      sessionSlot={setSessionSlot}
+                    />
                   ) : (
                     <UxThemeMenu hiddenTrigger />
                   )}

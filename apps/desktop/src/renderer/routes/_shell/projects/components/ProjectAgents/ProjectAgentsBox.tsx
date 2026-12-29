@@ -113,7 +113,7 @@ export function ProjectAgentsBox({
     <section
       data-testid="project-agents-box"
       aria-label={t("Project Agents")}
-      className={cn("rounded-md border border-border bg-background p-2", className)}
+      className={cn("ux-panel rounded-lg border border-panel-border bg-background p-2", className)}
     >
       <ul className="flex flex-col">
         {rows.map((row) => {

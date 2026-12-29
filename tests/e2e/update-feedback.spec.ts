@@ -42,7 +42,7 @@ test("Settings and command palette check updates through the real IPC bridge", a
   await page.getByTestId("settings-check-for-updates").click({ timeout: 5000 })
   await expect(page.getByTestId("update-notice")).toContainText("This build does not auto-update")
   const countdown = page.getByTestId("update-notice").getByTestId("notice-countdown")
-  await expect(countdown).toHaveCSS("animation-duration", "5s")
+  await expect(countdown).toHaveCSS("animation-duration", "4s")
   await page.evaluate(() => document.documentElement.style.setProperty("--panel-border", "#1680ff"))
   await expect(countdown).toHaveCSS("background-color", "rgb(22, 128, 255)")
   const width = () => countdown.evaluate((line) => line.getBoundingClientRect().width)
@@ -102,7 +102,7 @@ test("an update error is actionable above a native modal and after it closes", a
     const notice = page.getByTestId("update-notice")
     await expect(notice).toHaveAttribute("role", "alert")
     await expectLowerRight(notice)
-    await expect(notice.getByTestId("notice-countdown")).toHaveCSS("animation-duration", "5s")
+    await expect(notice.getByTestId("notice-countdown")).toHaveCSS("animation-duration", "4s")
     await notice.getByRole("button", { name: "Dismiss update notification" }).click()
     await expect(notice).toBeHidden()
     if (revision === 10) {

@@ -2,7 +2,7 @@ import { cn } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { Bot, Coffee, FolderGit2, GitBranch, Server, X } from "lucide-react"
-import { type ReactNode, useRef, useState } from "react"
+import { type ReactNode, type Ref, useRef, useState } from "react"
 import { useWaitingAgents } from "../../../../Attention/useAttentionItems"
 import { nextCaffeineMode, useCaffeine } from "../../../../caffeine"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
@@ -20,7 +20,6 @@ import {
 } from "../../../../machines/machines"
 import { projectRoute } from "../../../../machines/projectRoute"
 import { WindowNotice } from "../../../../notifications/WindowNotice"
-import { useShowStatusBar } from "../../../../preferences/preferences"
 import { formatBinding, getBinding } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
 import { useAgentStatus } from "../../-ProjectActivity"
@@ -33,6 +32,9 @@ import { useLatestLatexBuild } from "./latexBuildStore"
 import { UxThemeMenu } from "./UxThemeMenu"
 import { useViewProject } from "./viewProjectStore"
 import { ZoomIndicator } from "./ZoomIndicator"
+
+/** A narrow window gives the space to a session's usage. Settings and the header also show these items. */
+const YIELDS_TO_USAGE = "group-has-[[data-testid=chat-usage]]/footer:max-[1200px]:hidden"
 
 /** Same refresh rate as the project view's Code changes panel. */
 const GIT_STATE_REFETCH_MS = 8_000
@@ -83,11 +85,18 @@ function Item({
   )
 }
 
-/** The bottom row shows the selected project on the left and app controls on the right. */
-export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
+/** The bottom row: the selected project, the focused session's usage, then app controls. */
+export function StatusBar({
+  onOpenPalette,
+  onHide,
+  sessionSlot,
+}: {
+  onOpenPalette: () => void
+  onHide: () => void
+  sessionSlot: Ref<HTMLDivElement>
+}) {
   const t = useTranslate()
   const navigate = useNavigate()
-  const [, setShowStatusBar] = useShowStatusBar()
   const projectId = useViewProject()
   const sessions = useAgentStatus()
   const running = sessions.data ?? []
@@ -106,16 +115,18 @@ export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
   return (
     <footer
       data-testid="window-status-bar"
-      className="flex h-6 shrink-0 select-none items-center justify-between gap-4 bg-sidebar px-3 text-[11px] text-muted-foreground"
+      className="group/footer flex h-5 shrink-0 select-none items-center justify-between gap-4 bg-sidebar px-3 text-[10px] text-muted-foreground"
     >
-      <div className="flex min-w-0 items-center gap-1">
+      {/* Long names give way before the session's usage and the app controls. */}
+      <div className="flex min-w-0 shrink-[9999] items-center gap-1">
         {projectId ? (
           <MachineScope machineId={machineId}>
             <ProjectItems projectId={projectId} machineId={machineId} />
           </MachineScope>
         ) : null}
       </div>
-      <div className="ms-auto flex min-w-0 items-center justify-end gap-1">
+      <div ref={sessionSlot} className="flex flex-1" />
+      <div className="flex min-w-0 items-center justify-end gap-1">
         <ZoomIndicator />
         <div ref={graphRef} className="relative flex shrink-0 items-center gap-1">
           {waiting > 0 ? (
@@ -177,7 +188,7 @@ export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
           data-feature-label={t("Hide status bar")}
           data-feature-help={t("Show the status bar again from Settings or the command palette.")}
           className="inline-flex size-5 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground"
-          onClick={() => setShowStatusBar(false)}
+          onClick={onHide}
         >
           <X className="size-3" aria-hidden />
         </button>
@@ -199,7 +210,7 @@ function AgentGraphPopup({ currentProject }: { currentProject: string | null }) 
     <div
       role="dialog"
       aria-label={t("Agent graph")}
-      className="absolute start-0 bottom-7 z-50 max-h-[calc(100vh-3rem)] w-96 max-w-[calc(100vw-1.5rem)] space-y-2 overflow-auto rounded-lg border border-border bg-popover p-3 text-popover-foreground text-sm shadow-xl"
+      className="absolute start-0 bottom-6 z-50 max-h-[calc(100vh-3rem)] w-96 max-w-[calc(100vw-1.5rem)] space-y-2 overflow-auto rounded-lg border border-border bg-popover p-3 text-popover-foreground text-sm shadow-xl"
     >
       {agents.error && (
         <WindowNotice role="alert" testId="graph-agents-error" message={agents.error.message} />
@@ -291,7 +302,7 @@ function ProjectItems({ projectId, machineId }: { projectId: string; machineId: 
             <div
               role="dialog"
               aria-label={t("Git branch")}
-              className="absolute start-0 bottom-7 z-50 w-64 rounded-lg border border-border bg-popover p-3 text-xs text-popover-foreground shadow-xl"
+              className="absolute start-0 bottom-6 z-50 w-64 rounded-lg border border-border bg-popover p-3 text-xs text-popover-foreground shadow-xl"
             >
               <h2 className="break-words font-semibold">{git.data.branch ?? t("detached HEAD")}</h2>
               <p className="mt-1">
@@ -366,7 +377,7 @@ function VersionItem() {
       help={t(
         "The PI Lab release channel and version you are running. Alpha builds show their git commit.",
       )}
-      className="shrink-0"
+      className={cn("shrink-0", YIELDS_TO_USAGE)}
       onClick={() => {
         rememberSettingsReturnRoute(location)
         void navigate({ to: "/settings", search: { section: "general" } })
@@ -416,7 +427,7 @@ function HostsItem() {
   }
   const list = hosts.data ?? []
   return (
-    <div ref={hostRef} className="relative flex shrink-0 items-center">
+    <div ref={hostRef} className={cn("relative flex shrink-0 items-center", YIELDS_TO_USAGE)}>
       <button
         type="button"
         data-testid="status-bar-hosts"
@@ -443,7 +454,7 @@ function HostsItem() {
           role="dialog"
           aria-label={t("SSH hosts")}
           data-testid="status-bar-hosts-popover"
-          className="absolute right-0 bottom-7 z-50 w-72 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xl"
+          className="absolute right-0 bottom-6 z-50 w-72 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xl"
         >
           {showMachineUi(machines) ? (
             <>

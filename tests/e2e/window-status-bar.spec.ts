@@ -118,12 +118,34 @@ test("footer hides from its last button and can be restored from the palette", a
   const hide = bar.getByRole("button", { name: "Hide status bar" })
   await expect(hide).toBeVisible()
   await expect(bar.getByRole("button").last()).toHaveAccessibleName("Hide status bar")
+  await expect(bar).toHaveCSS("height", "20px")
+  await expect(bar).toHaveCSS("font-size", "10px")
+  await expect(page.getByTestId("footer-hidden-notice")).toHaveCount(0)
   await hide.click()
   await expect(bar).toHaveCount(0)
+  const notice = page.locator("[data-window-alerts]").getByTestId("footer-hidden-notice")
+  await expect(notice).toHaveText("Footer hidden. Go to Settings > Appearance to turn it on again.")
+  await expect(notice.getByTestId("notice-countdown")).toHaveCSS("animation-duration", "4s")
+  await expect(notice).toHaveCount(0, { timeout: 5_000 })
   await page.keyboard.press("ControlOrMeta+Shift+p")
   await page.getByTestId("command-palette-input").fill("status bar")
   await page.locator('[data-command-id="settings-status-bar"]').click()
   await expect(bar).toBeVisible()
+  // Turning it on again ends the notice. Turning it off elsewhere shows none.
+  const toggle = async () => {
+    await page.keyboard.press("ControlOrMeta+Shift+p")
+    await page.getByTestId("command-palette-input").fill("status bar")
+    await page.locator('[data-command-id="settings-status-bar"]').click()
+  }
+  await hide.click()
+  await expect(notice).toBeVisible()
+  await toggle()
+  await expect(bar).toBeVisible()
+  await expect(notice).toHaveCount(0)
+  await toggle()
+  await expect(bar).toHaveCount(0)
+  // Check once: a retry would pass when the notice closes by itself.
+  expect(await notice.count()).toBe(0)
 })
 
 test("the status bar is on by default, toggles from the palette and Settings, and shows its items", async () => {
@@ -289,23 +311,38 @@ Report fixture.
   await expect(page.getByTestId("status-bar-latex-log")).toHaveCount(0)
 })
 
-test("every UX theme starts with a 32px toolbar and allows 24px through 48px", async () => {
+test("every UX theme starts with a 28px toolbar and allows 24px through 48px", async () => {
   const page = await app.firstWindow()
   await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  // Heights saved while the default was 32px do not carry over.
+  await page.evaluate(() => localStorage.setItem("pi-lab.uxTheme.default.bar", "32"))
+  await page.reload()
   await openProject(page)
-  await expect(page.getByTestId("project-view-title")).toContainText("repo")
+  // The header shows only the name. Its tooltip has the path.
+  await expect(page.getByTestId("project-view-title")).toHaveText("repo")
+  await expect(page.getByTestId("project-view-title").getByRole("heading")).toHaveAttribute(
+    "title",
+    /\/repo$/,
+  )
+  expect((await page.getByTestId("project-view-header").boundingBox())?.height).toBeLessThan(32)
   await page.getByTestId("status-bar-ux-theme").press("Enter")
   const theme = page.getByRole("combobox", { name: "UX theme" })
   const slider = page.getByRole("slider", { name: "Toolbar height" })
   const reset = page.getByRole("button", { name: "Reset layout" })
   const toolbar = page.locator(".ux-project .ux-toolbar")
+  const panelBar = page.locator(".ux-project .ux-panel-bar")
   const options = await theme.evaluate((select: HTMLSelectElement) =>
     Array.from(select.options, (option) => option.value),
   )
   expect(options).toContain("default")
   for (const id of options) {
     await theme.selectOption(id)
-    await expect(slider, id).toHaveValue("32")
+    await expect(slider, id).toHaveValue("28")
+    await expect(toolbar, id).toHaveCSS("height", "28px")
+    await expect(panelBar, id).toHaveCSS(
+      id === "cypress" ? "width" : "height",
+      id === "cypress" ? "38px" : "28px",
+    )
     await slider.press("Home")
     await expect(slider, id).toHaveValue("24")
     await expect(toolbar, id).toHaveCSS("height", "24px")
@@ -315,6 +352,6 @@ test("every UX theme starts with a 32px toolbar and allows 24px through 48px", a
     await expect(page.getByTestId("project-view-actions"), id).toBeVisible()
     await expect(page.getByTestId("project-view-stage"), id).toHaveCount(0)
     await reset.press("Enter")
-    await expect(slider, id).toHaveValue("32")
+    await expect(slider, id).toHaveValue("28")
   }
 })

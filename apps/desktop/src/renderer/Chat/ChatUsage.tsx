@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import type { Event, PlanLimits } from "../../main/chat/structured/protocol"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
 
-/** Keep the values together on narrow panels and provide reset times in the tooltip. */
+/** Show as many values and reset times as fit the footer. The tooltip has all of them. */
 export function ChatUsage({
   usage,
   limits,
@@ -55,23 +55,29 @@ export function ChatUsage({
   if (!parts.length) return null
   const title = parts.map(({ label, reset }) => (reset ? `${label} (${reset})` : label)).join(" · ")
   return (
-    <span
-      data-testid="chat-usage"
-      title={title}
-      className="block min-w-0 truncate text-muted-foreground/75 tabular-nums"
-    >
-      {parts.map(({ label, reset }, index) => (
-        <span
-          key={label}
-          className={
-            index === 0 ? undefined : index === 1 ? "hidden @md:inline" : "hidden @xl:inline"
-          }
-        >
-          {index > 0 && " · "}
-          {label}
-          {reset && <span className="hidden @3xl:inline"> ({reset})</span>}
-        </span>
-      ))}
-    </span>
+    <div className="@container/usage min-w-[10em] flex-1 text-end">
+      <span
+        data-testid="chat-usage"
+        title={title}
+        className="inline-block max-w-full truncate align-bottom text-muted-foreground/75 tabular-nums"
+      >
+        {parts.map(({ label, reset }, index) => (
+          <span
+            key={label}
+            className={
+              index === 0
+                ? undefined
+                : index === 1
+                  ? "hidden @[17em]/usage:inline"
+                  : "hidden @[27em]/usage:inline"
+            }
+          >
+            {index > 0 && " · "}
+            {label}
+            {reset && <span className="hidden @[46em]/usage:inline"> ({reset})</span>}
+          </span>
+        ))}
+      </span>
+    </div>
   )
 }
