@@ -2,9 +2,12 @@ import { vi } from "vitest"
 
 /** jsdom has no canvas. Count what is drawn on each one instead. */
 export function stubCanvas() {
-  const counts = new Map<HTMLCanvasElement, { frames: number; names: string[] }>()
+  const counts = new Map<
+    HTMLCanvasElement,
+    { frames: number; names: string[]; colours: Set<unknown> }
+  >()
   const of = (canvas: HTMLCanvasElement) => {
-    const row = counts.get(canvas) ?? { frames: 0, names: [] }
+    const row = counts.get(canvas) ?? { frames: 0, names: [], colours: new Set() }
     counts.set(canvas, row)
     return row
   }
@@ -28,11 +31,13 @@ export function stubCanvas() {
           if (name === "setTransform") {
             of(this).frames += 1
             of(this).names = []
+            of(this).colours = new Set()
           }
           if (name === "fillText") of(this).names.push(String(args[0]))
         }
       },
       set: (target, name: string, value) => {
+        if (name === "fillStyle") of(this).colours.add(value)
         target[name] = value
         return true
       },

@@ -2129,5 +2129,11 @@
   "Show the task and the Git branch of each agent.": "اعرض مهمة كل وكيل وفرع Git الخاص به.",
   "Show a soft shape behind each project.": "اعرض شكلًا ناعمًا خلف كل مشروع.",
   "Show past sessions as small grey dots.": "اعرض الجلسات السابقة كنقاط رمادية صغيرة.",
-  "Color agents by state, project or agent type.": "لوّن الوكلاء حسب الحالة أو المشروع أو نوع الوكيل."
+  "Color agents by state, project or agent type.": "لوّن الوكلاء حسب الحالة أو المشروع أو نوع الوكيل.",
+  "agent": "وكيل",
+  "agents": "وكلاء",
+  "past session": "جلسة سابقة",
+  "past sessions": "جلسات سابقة",
+  "Git branch": "فرع Git",
+  "Orchestrator": "المنسّق"
 }

@@ -2129,5 +2129,11 @@
   "Show the task and the Git branch of each agent.": "显示每个智能体的任务和 Git 分支。",
   "Show a soft shape behind each project.": "在每个项目后面显示柔和的形状。",
   "Show past sessions as small grey dots.": "以灰色小点显示过往会话。",
-  "Color agents by state, project or agent type.": "按状态、项目或类型为智能体着色。"
+  "Color agents by state, project or agent type.": "按状态、项目或类型为智能体着色。",
+  "agent": "个智能体",
+  "agents": "个智能体",
+  "past session": "个过往会话",
+  "past sessions": "个过往会话",
+  "Git branch": "Git 分支",
+  "Orchestrator": "编排智能体"
 }

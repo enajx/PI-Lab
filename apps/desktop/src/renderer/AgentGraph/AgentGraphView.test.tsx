@@ -167,6 +167,22 @@ test("choosing a project shows it in the middle, also after an agent was chosen"
   expect(screen.getByTestId("agent-graph-tip").textContent).toContain("Quiet")
 })
 
+test("Escape closes an open menu first, then clears every highlight", async () => {
+  show(<AgentGraphView />)
+  await wait(2000)
+  fireEvent.click(screen.getByRole("button", { name: /Fit the model/ }))
+  await wait(2000)
+  pointer("pointermove", 500, 350)
+  fireEvent.click(screen.getByRole("button", { name: "Projects" }))
+  fireEvent.keyDown(window, { key: "Escape" })
+  expect(screen.queryByRole("menu")).toBeNull()
+  expect(screen.getByTestId("agent-graph-card")).toBeTruthy()
+  await wait(100)
+  fireEvent.keyDown(window, { key: "Escape" })
+  expect(screen.queryByTestId("agent-graph-card")).toBeNull()
+  expect(screen.queryByTestId("agent-graph-tip")).toBeNull()
+})
+
 test("the card lets the second click of a double click through", async () => {
   show(<AgentGraphView />)
   await wait(2000)

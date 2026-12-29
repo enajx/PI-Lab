@@ -2129,5 +2129,11 @@
   "Show the task and the Git branch of each agent.": "各エージェントのタスクとGitブランチを表示します。",
   "Show a soft shape behind each project.": "各プロジェクトの背景に柔らかい形を表示します。",
   "Show past sessions as small grey dots.": "過去のセッションを小さな灰色の点で表示します。",
-  "Color agents by state, project or agent type.": "状態、プロジェクト、種類でエージェントを色分けします。"
+  "Color agents by state, project or agent type.": "状態、プロジェクト、種類でエージェントを色分けします。",
+  "agent": "エージェント",
+  "agents": "エージェント",
+  "past session": "過去のセッション",
+  "past sessions": "過去のセッション",
+  "Git branch": "Gitブランチ",
+  "Orchestrator": "オーケストレーター"
 }

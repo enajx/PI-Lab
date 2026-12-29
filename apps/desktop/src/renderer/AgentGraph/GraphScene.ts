@@ -348,7 +348,7 @@ export class GraphScene {
       this.hues.set(source.id, hue)
       project = {
         id: source.id,
-        name: source.name,
+        name: shortName(source.name),
         hue,
         x: 0,
         y: 0,
@@ -384,16 +384,16 @@ export class GraphScene {
         node.links.push(other)
         other.links.push(node)
       }
-    project.name = source.name
+    project.name = shortName(source.name)
     if (shape === project.shape) return
 
     project.shape = shape
-    project.layout = layoutProject(source.name, source.nodes, known)
+    project.layout = layoutProject(project.name, source.nodes, known)
     for (const place of project.layout) {
       const node = project.nodes.get(place.id)
       if (node) node.at = [place.x, place.y]
     }
-    const places = placePast(source.past.length, source.name, project.layout)
+    const places = placePast(source.past.length, project.name, project.layout)
     const before = project.past
     project.past = new Map(
       source.past.map((past, i) => {
@@ -553,6 +553,7 @@ export class GraphScene {
       return
     }
     this.dim = 1
+    this.moved = true
     if ("node" in focus && focus.node === focus.project.hub) {
       const size = focus.project.radius * 2 + 60
       const zoom = Math.min(this.width / size, (this.height - 80) / size, 2.2)
@@ -1157,6 +1158,8 @@ function createNode(data: GraphNode, project: SceneProject, parent: SceneNode | 
   }
 }
 
+/** A long name would cover the project beside it. Hovering shows it in full. */
+const shortName = (name: string) => (name.length > 24 ? `${name.slice(0, 23)}…` : name)
 const idOf = (focus: Focus) => ("node" in focus ? focus.node.data.id : focus.past.id)
 const isWork = ({ data }: SceneNode) => data.kind === "task" || data.kind === "branch"
 const isAgent = ({ data }: SceneNode) => data.kind === "live" || data.kind === "subagent"

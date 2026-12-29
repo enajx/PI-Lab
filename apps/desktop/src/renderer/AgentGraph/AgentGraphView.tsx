@@ -142,6 +142,7 @@ export function AgentGraphView() {
       const menuOpen = document.documentElement.hasAttribute("data-popup-open")
       if (event.key !== "Escape" || event.defaultPrevented || menuOpen) return
       scene.current?.chooseId(null)
+      scene.current?.hoverId(null)
       scene.current?.fit(500)
     }
     window.addEventListener("keydown", onKeyDown)

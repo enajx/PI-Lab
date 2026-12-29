@@ -240,6 +240,55 @@ test("a change during a drag ends the drag without moving the view", () => {
   expect(placeOf("hub")).toEqual(before)
 })
 
+test("a long project name is shortened", () => {
+  start(false)
+  const [project] = graph("idle", 0)
+  if (!project) throw new Error("No project")
+  scene.setGraph([{ ...project, name: "A synthetic project with a very long name" }], NOW)
+  vi.advanceTimersByTime(2000)
+  expect(canvas.of(moving).names).toEqual(["A synthetic project wit…"])
+})
+
+test("the view stays where the user went when agents start or end", () => {
+  start(false)
+  scene.setGraph(graph("idle", 0), NOW)
+  vi.advanceTimersByTime(2000)
+  scene.chooseId("agent")
+  vi.advanceTimersByTime(2000)
+  scene.chooseId(null)
+  const before = placeOf("hub")
+  scene.setGraph(withNewAgent(), NOW)
+  vi.advanceTimersByTime(2000)
+  expect(placeOf("hub")).toEqual(before)
+})
+
+test("areas, colours by project and the theme change what is drawn", async () => {
+  start(false)
+  scene.setGraph(graph("waiting", 0), NOW)
+  vi.advanceTimersByTime(2000)
+  const drawn = () => {
+    vi.advanceTimersByTime(100)
+    return { still: [...canvas.of(still).colours], moving: [...canvas.of(moving).colours] }
+  }
+  const usual = drawn()
+  scene.setLook({ areas: false, colourBy: "state", agentIds: ["codex"] })
+  expect(drawn().still.length).toBeLessThan(usual.still.length)
+  scene.setLook({ areas: true, colourBy: "project", agentIds: ["codex"] })
+  expect(drawn().moving).not.toEqual(usual.moving)
+  scene.setLook({ areas: true, colourBy: "state", agentIds: ["codex"] })
+  expect(drawn()).toEqual(usual)
+  document.head.replaceChildren()
+  const theme = document.createElement("style")
+  theme.textContent =
+    ":root { --background: #111111; --foreground: #eeeeee; --muted-foreground: #999999; --accent-brand: #0d9488 }"
+  document.head.append(theme)
+  document.documentElement.className = "dark"
+  // The change is noticed after the current code has run.
+  await Promise.resolve()
+  expect(drawn().still).not.toEqual(usual.still)
+  document.documentElement.className = ""
+})
+
 test("1,000 nodes are laid out quickly", () => {
   vi.useRealTimers()
   start(false)

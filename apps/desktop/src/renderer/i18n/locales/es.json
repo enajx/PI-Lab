@@ -2129,5 +2129,11 @@
   "Show the task and the Git branch of each agent.": "Muestra la tarea y la rama de Git de cada agente.",
   "Show a soft shape behind each project.": "Muestra una forma suave detrás de cada proyecto.",
   "Show past sessions as small grey dots.": "Muestra las sesiones anteriores como pequeños puntos grises.",
-  "Color agents by state, project or agent type.": "Colorea los agentes por estado, proyecto o tipo de agente."
+  "Color agents by state, project or agent type.": "Colorea los agentes por estado, proyecto o tipo de agente.",
+  "agent": "agente",
+  "agents": "agentes",
+  "past session": "sesión anterior",
+  "past sessions": "sesiones anteriores",
+  "Git branch": "Rama de Git",
+  "Orchestrator": "Orquestador"
 }

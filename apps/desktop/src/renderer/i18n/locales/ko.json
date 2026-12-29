@@ -2129,5 +2129,11 @@
   "Show the task and the Git branch of each agent.": "각 에이전트의 작업과 Git 브랜치를 표시합니다.",
   "Show a soft shape behind each project.": "각 프로젝트 뒤에 부드러운 도형을 표시합니다.",
   "Show past sessions as small grey dots.": "지난 세션을 작은 회색 점으로 표시합니다.",
-  "Color agents by state, project or agent type.": "상태, 프로젝트 또는 유형별로 에이전트에 색을 지정합니다."
+  "Color agents by state, project or agent type.": "상태, 프로젝트 또는 유형별로 에이전트에 색을 지정합니다.",
+  "agent": "에이전트",
+  "agents": "에이전트",
+  "past session": "지난 세션",
+  "past sessions": "지난 세션",
+  "Git branch": "Git 브랜치",
+  "Orchestrator": "오케스트레이터"
 }
