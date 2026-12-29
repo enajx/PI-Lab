@@ -1,4 +1,9 @@
 {
+  "Copy Image": "拷贝图像",
+  "Save As…": "存储为…",
+  "Open in Preview": "在“预览”中打开",
+  "Large thumbnails": "大缩略图",
+  "Compact thumbnails": "紧凑缩略图",
   "Refresh preview": "刷新预览",
   "Import threads": "导入话题",
   "Preview threads on {machine}. Threads can contain secrets. Nothing is imported automatically.": "预览 {machine} 上的话题。话题可能包含机密信息。不会自动导入任何内容。",

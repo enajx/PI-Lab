@@ -1,4 +1,9 @@
 {
+  "Copy Image": "이미지 복사",
+  "Save As…": "다른 이름으로 저장…",
+  "Open in Preview": "미리보기에서 열기",
+  "Large thumbnails": "큰 썸네일",
+  "Compact thumbnails": "작은 썸네일",
   "Refresh preview": "미리보기 새로 고침",
   "Import threads": "스레드 가져오기",
   "Preview threads on {machine}. Threads can contain secrets. Nothing is imported automatically.": "{machine}의 스레드를 미리 봅니다. 스레드에는 비밀 정보가 포함될 수 있습니다. 아무것도 자동으로 가져오지 않습니다.",

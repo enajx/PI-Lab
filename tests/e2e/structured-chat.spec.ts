@@ -23,17 +23,19 @@ const packagedBinary = process.env.PI_LAB_PACKAGED_BINARY
 const script = join(here, "fixtures", "structuredStandIn.cjs")
 
 /** Hidden Electron, the real server and chat database, and a local ACP stand-in over pipes. */
-for (const scenario of ["stream", "restart", "reactions", "steer", "models"])
+for (const scenario of ["stream", "restart", "reactions", "steer", "models", "plots"])
   test(
-    scenario === "models"
-      ? "Chat picks a recent model, remembers changes and opens the agent picker"
-      : scenario === "steer"
-        ? "Structured chat steers with Cmd+Enter or the delivery selector while keeping queued messages"
-        : scenario === "reactions"
-          ? "Chat sends emoji reactions immediately and displays the agent reaction"
-          : scenario === "restart"
-            ? "Structured chat recovers an unanswered request and queue after server crash"
-            : "Structured chat streams and queues through agy ACP without a PTY",
+    scenario === "plots"
+      ? "Chat plot menu copies, saves and reveals the displayed file"
+      : scenario === "models"
+        ? "Chat picks a recent model, remembers changes and opens the agent picker"
+        : scenario === "steer"
+          ? "Structured chat steers with Cmd+Enter or the delivery selector while keeping queued messages"
+          : scenario === "reactions"
+            ? "Chat sends emoji reactions immediately and displays the agent reaction"
+            : scenario === "restart"
+              ? "Structured chat recovers an unanswered request and queue after server crash"
+              : "Structured chat streams and queues through agy ACP without a PTY",
     async () => {
       const restart = scenario === "restart"
       test.skip(process.platform === "win32", "The stand-in uses a POSIX executable")
@@ -153,6 +155,57 @@ for (const scenario of ["stream", "restart", "reactions", "steer", "models"])
           }
           await window.keyboard.press("Escape")
           await expect(input).toBeFocused()
+        }
+        if (scenario === "plots") {
+          const path = join(repo, "results", "my plot.png")
+          await mkdir(dirname(path))
+          const bytes = Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            "base64",
+          )
+          await writeFile(path, bytes)
+          const saved = join(root, "saved.png")
+          // Intercept native UI and clipboard writes in this process only.
+          await app.evaluate(({ clipboard, dialog, shell }, target) => {
+            const record = (value: string) => Reflect.set(globalThis, "plotAction", value)
+            clipboard.writeImage = (image) => {
+              record(`image-${image.getSize().width}`)
+            }
+            clipboard.writeText = (text) => {
+              record(`path-${text}`)
+            }
+            shell.showItemInFolder = (file) => {
+              record(`show-${file}`)
+            }
+            dialog.showSaveDialog = async () => ({ canceled: false, filePath: target })
+          }, saved)
+          await input.fill("Plot")
+          await input.press("Enter")
+          const plot = chat.getByRole("img", { name: "A plot" })
+          await expect(plot).toHaveJSProperty("naturalWidth", 1)
+          const instance = app
+          const action = async (name: string) => {
+            await plot.click({ button: "right" })
+            if (process.platform === "darwin")
+              await expect(window.getByRole("menuitem", { name: "Open in Preview" })).toBeVisible()
+            await window.getByRole("menuitem", { name, exact: true }).click()
+          }
+          for (const [name, expected] of [
+            ["Copy Image", "image-1"],
+            ["Copy Path", `path-${path}`],
+            ["Reveal in Finder", `show-${path}`],
+          ] as const) {
+            await action(name)
+            await expect
+              .poll(() => instance.evaluate(() => Reflect.get(globalThis, "plotAction")))
+              .toBe(expected)
+          }
+          await writeFile(path, "changed after rendering")
+          await action("Save As…")
+          await expect
+            .poll(() => readFile(saved, "base64").catch(() => ""))
+            .toBe(bytes.toString("base64"))
+          return
         }
         if (scenario === "steer") {
           await input.fill("First")

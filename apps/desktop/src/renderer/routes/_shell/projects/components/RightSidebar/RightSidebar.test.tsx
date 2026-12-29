@@ -144,18 +144,37 @@ describe("RightSidebar", () => {
     const { onOpenFile } = renderSidebar(
       vi.fn(),
       {
-        "files.artefacts": () => ({ paths: ["report.pdf", "results/plot.png"], partial: false }),
+        "files.artefacts": () => ({
+          paths: ["report.pdf", "results/plot.png"],
+          partial: false,
+          entries: [
+            { workspaceId: "ws-1", relPath: "report.pdf", worktree: null, size: 20, mtimeMs: 1 },
+            {
+              workspaceId: "ws-1",
+              relPath: "results/plot.png",
+              worktree: null,
+              size: 20,
+              mtimeMs: 1,
+            },
+            { workspaceId: "ws-2", relPath: "report.pdf", worktree: "other", size: 30, mtimeMs: 1 },
+          ],
+        }),
         "files.reveal": reveal,
       },
       { projectPanels: true, activeId: "artefacts" },
     )
-    fireEvent.click(await screen.findByText("report.pdf"))
+    fireEvent.click(await screen.findByRole("button", { name: "report.pdf" }))
     expect(onOpenFile).toHaveBeenCalledWith("report.pdf")
-    fireEvent.click(screen.getByText("results/plot.png"))
+    fireEvent.click(screen.getByRole("button", { name: "results/plot.png" }))
     expect(onOpenFile).toHaveBeenCalledTimes(1)
     await waitFor(() =>
       expect(reveal).toHaveBeenCalledWith({ workspaceId: "ws-1", relPath: "results/plot.png" }),
     )
+    fireEvent.click(screen.getByRole("button", { name: "other · report.pdf" }))
+    await waitFor(() =>
+      expect(reveal).toHaveBeenCalledWith({ workspaceId: "ws-2", relPath: "report.pdf" }),
+    )
+    expect(onOpenFile).toHaveBeenCalledTimes(1)
   })
 
   test("TODO panel reads a clear discovered task source when no file is selected yet", async () => {

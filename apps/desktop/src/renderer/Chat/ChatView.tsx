@@ -12,6 +12,7 @@ import { useTRPC } from "../trpc/react"
 import { ChatActivity } from "./ChatActivity"
 import { ChatAgent } from "./ChatAgent"
 import { ChatDraft } from "./ChatDraft"
+import { useChatImage } from "./ChatPlot"
 import type { ChatMatch } from "./ChatSearch"
 import { buttonAction, type PromptButton, promptButtons, workDuration } from "./promptButtons"
 
@@ -45,6 +46,7 @@ export function ChatView({
   onContinue,
 }: ChatViewProps) {
   const t = useTranslate()
+  const image = useChatImage(sessionId, projectId)
   const [view, setView] = useState<ChatViewModel | null>(null)
   const [error, setError] = useState<string | null>(null)
   const trpc = useTRPC()
@@ -141,7 +143,7 @@ export function ChatView({
         className={empty ? "min-h-0 flex-[3]" : "min-h-0 flex-1 overflow-y-auto px-4 py-3"}
       >
         <div className="mx-auto flex max-w-xl flex-col gap-3">
-          <ChatMessages items={view?.items} working={view?.state === "working"} />
+          <ChatMessages image={image} items={view?.items} working={view?.state === "working"} />
           {prompt && promptStyle === "cards" ? (
             <PromptPanel
               testId="chat-prompt-card"
@@ -177,10 +179,12 @@ export function ChatView({
 
 /** The shared transcript, with no terminal subscription, prompts or input of its own. */
 export function ChatMessages({
+  image,
   items,
   working,
   match,
 }: {
+  image?: ReturnType<typeof useChatImage>
   match?: ChatMatch
   items: ChatItem[] | undefined
   working: boolean
@@ -198,6 +202,7 @@ export function ChatMessages({
         : undefined
     return (
       <ChatItemRow
+        image={image}
         key={selected ? JSON.stringify([item.id, selected.request]) : item.id}
         match={selected}
         item={item}
@@ -210,6 +215,7 @@ export function ChatMessages({
 const matchStyle = "rounded-md ring-2 ring-ring ring-offset-2 ring-offset-background"
 
 export function ChatItemRow({
+  image,
   item,
   running,
   match,
@@ -218,6 +224,7 @@ export function ChatItemRow({
   reactionBar?: ReactNode
   item: ChatItem
   running: boolean
+  image?: ReturnType<typeof useChatImage>
   match?: ChatMatch
 }) {
   const matchId = match?.itemId
@@ -274,7 +281,7 @@ export function ChatItemRow({
           data-chat-match={matchId ? true : undefined}
           className={matchId ? matchStyle : undefined}
         >
-          <Markdown content={item.text} />
+          <Markdown image={image} content={item.text} />
         </div>
         <div className="flex flex-wrap items-start gap-x-1">
           {reactions}

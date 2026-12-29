@@ -1,4 +1,9 @@
 {
+  "Copy Image": "Kopier bilde",
+  "Save As…": "Lagre som…",
+  "Open in Preview": "Åpne i Forhåndsvisning",
+  "Large thumbnails": "Store miniatyrbilder",
+  "Compact thumbnails": "Kompakte miniatyrbilder",
   "Refresh preview": "Oppdater forhåndsvisning",
   "Import threads": "Importer tråder",
   "Preview threads on {machine}. Threads can contain secrets. Nothing is imported automatically.": "Forhåndsvis tråder på {machine}. Tråder kan inneholde hemmeligheter. Ingenting importeres automatisk.",

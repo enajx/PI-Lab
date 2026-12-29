@@ -1,4 +1,9 @@
 {
+  "Copy Image": "画像をコピー",
+  "Save As…": "別名で保存…",
+  "Open in Preview": "プレビューで開く",
+  "Large thumbnails": "大きいサムネイル",
+  "Compact thumbnails": "コンパクトなサムネイル",
   "Refresh preview": "プレビューを更新",
   "Import threads": "スレッドをインポート",
   "Preview threads on {machine}. Threads can contain secrets. Nothing is imported automatically.": "{machine} のスレッドをプレビューします。機密情報が含まれる場合があります。自動でインポートされることはありません。",

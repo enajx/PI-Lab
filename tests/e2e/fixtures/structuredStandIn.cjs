@@ -74,6 +74,10 @@ if (process.stdin.isTTY) {
         ? "Resume"
         : params.prompt[0].text
       appendFileSync(log, `${text}\n`)
+      if (text === "Plot") {
+        chunk("![A plot](results/my%20plot.png)")
+        return reply(id, { stopReason: "end_turn" })
+      }
       if (text === "Steer now" || text === "Steer by click" || text === "Steer again") {
         assert.notEqual(pending, undefined)
         return reply(id, { stopReason: "end_turn" })

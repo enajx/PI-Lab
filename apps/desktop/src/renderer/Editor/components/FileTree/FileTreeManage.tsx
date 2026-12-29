@@ -123,26 +123,6 @@ export function FileTreeContextMenu({
   actions: TreeMenuActions
 }) {
   const t = useTranslate()
-  const rootRef = useRef<HTMLDivElement | null>(null)
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
-
-  usePopupDismiss(menu !== null, [rootRef], onClose)
-
-  // Shift the menu up/left when the cursor is near the window's bottom/right edge.
-  useLayoutEffect(() => {
-    if (!menu) {
-      setPosition(null)
-      return
-    }
-    const rect = rootRef.current?.getBoundingClientRect()
-    const width = rect?.width ?? 0
-    const height = rect?.height ?? 0
-    setPosition({
-      left: Math.max(0, Math.min(menu.x, window.innerWidth - width - 4)),
-      top: Math.max(0, Math.min(menu.y, window.innerHeight - height - 4)),
-    })
-  }, [menu])
-
   if (!menu) return null
   const { entry } = menu
   const markdown = entry.kind === "file" && entry.name.endsWith(".md")
@@ -281,9 +261,43 @@ export function FileTreeContextMenu({
         ]
 
   return (
+    <FileActionMenu menu={menu} onClose={onClose} groups={groups} testId="file-tree-context-menu" />
+  )
+}
+
+/** Keep file and inline plot actions inside the window at the click position. */
+export function FileActionMenu({
+  menu,
+  onClose,
+  groups,
+  testId,
+}: {
+  menu: TreeMenuState
+  onClose: () => void
+  groups: MenuItem[][]
+  testId: string
+}) {
+  const { entry } = menu
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
+
+  usePopupDismiss(true, [rootRef], onClose)
+
+  // Shift the menu up/left when the cursor is near the window's bottom/right edge.
+  useLayoutEffect(() => {
+    const rect = rootRef.current?.getBoundingClientRect()
+    const width = rect?.width ?? 0
+    const height = rect?.height ?? 0
+    setPosition({
+      left: Math.max(0, Math.min(menu.x, window.innerWidth - width - 4)),
+      top: Math.max(0, Math.min(menu.y, window.innerHeight - height - 4)),
+    })
+  }, [menu])
+
+  return (
     <div
       ref={rootRef}
-      data-testid="file-tree-context-menu"
+      data-testid={testId}
       data-rel-path={entry.relPath}
       role="menu"
       aria-label={entry.name}

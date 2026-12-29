@@ -990,3 +990,7 @@ export const useAttentionGrouping = (): [AttentionGrouping, (next: AttentionGrou
   const grouping: AttentionGrouping = value === "kind" || value === "none" ? value : "project"
   return [grouping, set]
 }
+
+/** Remember the project Artefacts panel's thumbnail size across projects. */
+export const useLargeArtefactThumbnails = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.artefacts.largeThumbnails", false)

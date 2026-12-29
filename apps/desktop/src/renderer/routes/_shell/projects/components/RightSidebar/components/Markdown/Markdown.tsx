@@ -1,6 +1,6 @@
 import { cn } from "@pi-lab/ui"
 import { memo } from "react"
-import ReactMarkdown, { type Components, type Options } from "react-markdown"
+import ReactMarkdown, { type Components, defaultUrlTransform, type Options } from "react-markdown"
 import remarkGfm from "remark-gfm"
 
 const remarkPlugins: Options["remarkPlugins"] = [remarkGfm]
@@ -73,6 +73,12 @@ const markdownComponents: Components = {
   ),
 }
 
+/** Only a custom image renderer can receive a file URL for workspace validation. */
+const imageUrlTransform: NonNullable<Options["urlTransform"]> = (url, key, node) =>
+  node.tagName === "img" && key === "src" && /^file:\/\//i.test(url)
+    ? url
+    : defaultUrlTransform(url)
+
 /**
  * Lightweight markdown renderer for the doc panels (RESEARCH.md, TODO.md). The
  * tree has no Tailwind `typography`/`prose` plugin, so element styling is mapped
@@ -84,13 +90,23 @@ const markdownComponents: Components = {
  * none` on the body, and a doc the user wants to read should
  * be copyable.
  */
-export const Markdown = memo(function Markdown({ content }: { content: string }) {
+export const Markdown = memo(function Markdown({
+  content,
+  image,
+}: {
+  content: string
+  image?: Components["img"]
+}) {
   return (
     <div
       data-testid="markdown"
       className="cursor-text select-text space-y-3 text-foreground/90 text-sm leading-relaxed"
     >
-      <ReactMarkdown remarkPlugins={remarkPlugins} components={markdownComponents}>
+      <ReactMarkdown
+        remarkPlugins={remarkPlugins}
+        components={image ? { ...markdownComponents, img: image } : markdownComponents}
+        urlTransform={image ? imageUrlTransform : defaultUrlTransform}
+      >
         {content}
       </ReactMarkdown>
     </div>
