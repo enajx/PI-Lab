@@ -74,7 +74,7 @@ if (process.stdin.isTTY) {
         ? "Resume"
         : params.prompt[0].text
       appendFileSync(log, `${text}\n`)
-      if (text === "Steer now" || text === "Steer again") {
+      if (text === "Steer now" || text === "Steer by click" || text === "Steer again") {
         assert.notEqual(pending, undefined)
         return reply(id, { stopReason: "end_turn" })
       }
