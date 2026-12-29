@@ -70,6 +70,20 @@ test.afterEach(async () => {
   if (dataDir) await rm(dataDir, { recursive: true, force: true })
 })
 
+test("Action needed highlights the entire row when hovering its title", async () => {
+  const page = await app.firstWindow()
+  await page.locator('[data-science-tab="attention"]').click()
+  const row = page.getByTestId("attention-item").nth(1)
+  const title = row.getByTestId("attention-item-open")
+  await row.click({ position: { x: 8, y: 12 } })
+  await expect(row).toHaveAttribute("data-selected", "true")
+  await title.hover()
+  await expect(title).toHaveCSS("background-image", "none")
+  await expect(row).not.toHaveCSS("background-image", "none")
+  await expect(row).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+  await expect(title).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+})
+
 test("Action needed indicators track untriaged items even outside the inbox", async () => {
   const page = await app.firstWindow()
   const nav = page.locator('[data-science-tab="attention"]')
@@ -334,7 +348,7 @@ test("The inbox, footer and Lab agree on plan and plain text requests until answ
     if (detail) await expect(requests).toContainText(detail)
     else await expect(requests).toHaveCount(0)
     const count = page.getByTestId("status-bar-needs-action")
-    if (detail) await expect(count).toContainText("1 agent needs your action")
+    if (detail) await expect(count).toContainText("1 agent needs your attention")
     else await expect(count).toHaveCount(0)
     await page.getByTestId("nav-dashboard").click()
     await expect(page.getByTestId("project-card").filter({ hasText: "alpha" })).toHaveAttribute(

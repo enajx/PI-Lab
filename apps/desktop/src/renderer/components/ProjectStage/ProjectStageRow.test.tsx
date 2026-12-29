@@ -8,7 +8,7 @@ import { fireEvent, render, screen, waitFor } from "../../test/render"
 import { useTRPC } from "../../trpc/react"
 import { ProjectStageRow } from "./ProjectStageRow"
 
-/** Show the stage row from the project query, as the project view and card do. */
+/** Show the stage row from the project query and refresh it after edits. */
 function StageFromQuery() {
   const trpc = useTRPC()
   const project = useQuery(trpc.projects.get.queryOptions({ id: "p1" }))

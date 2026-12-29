@@ -38,16 +38,16 @@ import { MissingPaperFolder } from "./PaperFolder"
 import { type CreatedPaper, PaperSetup } from "./PaperSetup"
 
 /**
- * LaTeX Editor science tab: a project picker at the top (remembers the last
+ * LaTeX Editor science tab: a project picker in setup or the editor toolbar (remembers the last
  * project; a project card can open it with a project chosen), then either the
  * setup to choose the project's paper folder or the paper workspace. With a
- * paper folder set, the workspace puts its Sync button next to the picker. A
+ * paper folder set, the workspace puts its Sync button in the page header. A
  * saved paper folder that was moved or deleted shows a message with buttons to
  * choose it again or clear it instead. With no projects, or with New paper…
  * chosen in the picker, the setup cards add a paper with no project (a
  * paper-only project, then chosen); a paper-only project has a Link to
  * project button that moves its paper to a project with none. With the paper
- * workspace shown, the top bar has the "+" shortcut menu left of the picker and
+ * workspace shown, the top bar has the shortcuts menu and
  * the right of the page the project's documents column (not for a paper-only
  * project): the project view's right sidebar, with Research, TODOs, Files, Research journal and
  * the pinned panels. It starts collapsed each time a paper is opened; its expand
@@ -133,7 +133,7 @@ export function ScienceLatex({
     { preferred: LATEX_EDITOR_PREFERRED_WIDTH, min: LATEX_EDITOR_MIN_WIDTH },
   )
   const diaryPanel = diaryRow.panel
-  // The paper workspace puts the picker in its "+" shortcut row (in `syncSlot`).
+  // Keep the picker in setup until the editor toolbar is ready.
   const editorShown =
     !projectsQuery.isError &&
     !standaloneSetup &&
@@ -178,11 +178,10 @@ export function ScienceLatex({
       actions={
         editorShown ? (
           <div ref={setSyncSlot} data-testid="latex-sync-slot" className="contents" />
-        ) : (
-          picker
-        )
+        ) : null
       }
     >
+      {!editorShown && <div className="mb-2 flex shrink-0 items-center gap-2">{picker}</div>}
       {updateEditor.isError ? (
         <WindowNotice
           role="alert"
@@ -250,18 +249,22 @@ export function ScienceLatex({
               onUpdateEditorSettings={(patch) => updateEditor.mutate(patch)}
               focusSession={selected.id === initialProjectId ? focusSession : null}
               syncSlot={syncSlot}
-              picker={picker}
               toolbarEnd={
-                paperOnly || !diaryPanel.collapsed ? null : (
-                  <PanelExpandButton
-                    testId="latex-diary-expand"
-                    label={t("Show documents")}
-                    help={t(
-                      "Show this project's documents: Research, TODOs, Files and Research journal.",
-                    )}
-                    onClick={() => diaryPanel.setCollapsed(false)}
-                  />
-                )
+                <>
+                  <div className="flex max-w-[min(30cqw,12rem)] items-center gap-1 px-1">
+                    {picker}
+                  </div>
+                  {paperOnly || !diaryPanel.collapsed ? null : (
+                    <PanelExpandButton
+                      testId="latex-diary-expand"
+                      label={t("Show documents")}
+                      help={t(
+                        "Show this project's documents: Research, TODOs, Files and Research journal.",
+                      )}
+                      onClick={() => diaryPanel.setCollapsed(false)}
+                    />
+                  )}
+                </>
               }
               createdBuild={
                 created && created.workspaceId === paper.data.workspaceId ? created.build : null

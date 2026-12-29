@@ -121,6 +121,12 @@ test("Agents status opens the exact live agent session in Project view", async (
   await expect(working).toBeVisible({ timeout: 30_000 })
   const sessionId = await working.getAttribute("data-session-id")
   if (!sessionId) throw new Error("Missing test agent session ID")
+  await expect(window.getByTestId("status-bar-needs-action")).toHaveCount(0)
+  await window.getByTestId("status-bar-agents").click()
+  const graph = window.getByRole("dialog", { name: "Agent graph" })
+  await expect(graph.getByRole("button", { name: /test[- ]activity/i })).toBeVisible()
+  await window.keyboard.press("Escape")
+  await expect(graph).toBeHidden()
   await startStatusAgent(window, "Test Waiting")
   const waiting = window.getByTestId("terminal").filter({ hasText: "Do you want to proceed?" })
   await expect(waiting).toBeVisible()
@@ -131,7 +137,11 @@ test("Agents status opens the exact live agent session in Project view", async (
   const panel = window.getByTestId("agent-status-panel")
   const visibleTerminal = window.locator('[data-testid="terminal"]:visible')
   await control.click()
-  await panel.getByRole("button", { name: /test[- ]activity.*Working/i }).click({ timeout: 15_000 })
+  const active = panel.getByRole("button", { name: /test[- ]activity.*Working/i })
+  await expect(active).toBeVisible({ timeout: 15_000 })
+  await expect(active.locator("time")).toHaveText("now")
+  expect(await active.evaluate((row) => row.getBoundingClientRect().height)).toBeLessThanOrEqual(32)
+  await active.click()
   await expect(panel).toBeHidden()
   await expect(window.getByTestId("project-view")).toBeVisible()
   await expect(visibleTerminal).toHaveAttribute("data-session-id", sessionId)
@@ -864,7 +874,7 @@ test("the card title has its own line with the agent status below it", async () 
   await card.screenshot({ path: resolve(".cache", "screens", "card-title.png") })
 })
 
-test("the project stage set in Edit project shows in the project view and survives a restart", async () => {
+test("the project stage stays in Edit project and survives a restart", async () => {
   let window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   const card = window.getByTestId("project-card")
@@ -888,48 +898,32 @@ test("the project stage set in Edit project shows in the project view and surviv
     "data-filled",
     "true",
   )
+  const planning = editStage.getByTestId("edit-project-stage-step-planning")
+  await expect(planning).toHaveAttribute("title", "Planning")
+
+  // Clicking the current step moves back one step.
+  await editStage.getByTestId("edit-project-stage-step-experiments").click()
+  await expect(planning).toHaveAttribute("aria-current", "step")
   await editDialog.getByTestId("edit-project-cancel").click()
   await expect(editDialog).toHaveCount(0)
 
-  // The project view top bar shows the same stage.
   await card.getByTestId("project-card-open").click()
-  const viewStage = window.getByTestId("project-view-stage")
-  await expect(viewStage.getByTestId("project-view-stage-step-experiments")).toHaveAttribute(
-    "aria-current",
-    "step",
-  )
-
-  // Hovering a step: its tooltip is the step's name, and the What's this? card shows
-  // "Project status" with that step, what a click does, and the current stage.
-  await expect(viewStage).toHaveAttribute("title", "Project status")
-  const planning = viewStage.getByTestId("project-view-stage-step-planning")
-  await expect(planning).toHaveAttribute("title", "Planning")
-  await planning.hover()
-  const help = window.getByTestId("sidebar-feature-help")
-  await expect(help.getByTestId("sidebar-feature-help-label")).toHaveText("Project status")
-  await expect(help.getByTestId("sidebar-feature-help-description")).toHaveText(
-    "Planning: click to set. Current: Experiments.",
-  )
-  await window.screenshot({ path: resolve(".cache", "screens", "stage-hint.png") })
-
-  // Clicking the current step moves back one step.
-  await viewStage.getByTestId("project-view-stage-step-experiments").click()
-  await expect(viewStage.getByTestId("project-view-stage-step-planning")).toHaveAttribute(
-    "aria-current",
-    "step",
-  )
+  await expect(window.getByTestId("project-view-title")).toContainText("repo")
+  await expect(window.getByTestId("project-view-stage")).toHaveCount(0)
 
   await closeApp()
   await launchApp()
   window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.getByTestId("nav-dashboard").click()
   await window
-    .getByTestId("project-card")
-    .getByTestId("project-card-open")
-    .click({ timeout: 30_000 })
-  await expect(
-    window.getByTestId("project-view-stage").getByTestId("project-view-stage-step-planning"),
-  ).toHaveAttribute("aria-current", "step", { timeout: 30_000 })
+    .getByTestId("project-card-body")
+    .click({ button: "right", position: { x: 24, y: 24 } })
+  await window.getByTestId("project-card-menu").getByTestId("project-card-menu-edit").click()
+  await expect(window.getByTestId("edit-project-stage-step-planning")).toHaveAttribute(
+    "aria-current",
+    "step",
+  )
 })
 
 test("dragging a project card moves it on the Dashboard and in the sidebar, and the order survives a restart", async () => {

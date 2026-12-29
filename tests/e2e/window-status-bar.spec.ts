@@ -14,7 +14,7 @@ import {
 } from "./fixtures/playwright"
 
 /**
- * Whole-app E2E for the window status bar and the project view's stage dots.
+ * Whole-app E2E for the window status bar and the project header.
  * Launches the real build with one Git project and a fixture ssh config (the
  * `PI_LAB_TEST_SSH_CONFIG` seam, so the real `~/.ssh/config` is never read).
  */
@@ -237,7 +237,10 @@ test("the status bar is on by default, toggles from the palette and Settings, an
   await expect(bar.getByTestId("status-bar-project")).toHaveCount(0)
 
   await bar.getByTestId("status-bar-agents").click()
-  await expect(page).toHaveURL(/\/attention(?:[?#]|$)/)
+  const graph = page.getByRole("dialog", { name: "Agent graph" })
+  await expect(graph).toContainText("No sessions to show.")
+  await page.keyboard.press("Escape")
+  await expect(graph).toBeHidden()
 
   // Settings > Appearance: the switch is on; turning it off hides the bar.
   await bar.getByTestId("status-bar-version").click()
@@ -286,37 +289,32 @@ Report fixture.
   await expect(page.getByTestId("status-bar-latex-log")).toHaveCount(0)
 })
 
-test("the project stage dots are centered between the title and the first project action, and sit after the title when the window is narrow", async () => {
+test("every UX theme starts with a 32px toolbar and allows 24px through 48px", async () => {
   const page = await app.firstWindow()
   await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
-  const setWidth = (width: number) =>
-    app.evaluate(({ BrowserWindow }, next) => {
-      const [main] = BrowserWindow.getAllWindows()
-      main?.setSize(next, 800)
-    }, width)
-  await setWidth(1600)
   await openProject(page)
-  const dots = page.getByTestId("project-view-stage")
-  const title = page.getByTestId("project-view-title")
-  const firstButton = page.getByTestId("project-view-actions")
-  await expect(dots).toBeVisible()
-  const [titleBox, dotsBox, buttonBox] = await Promise.all([
-    title.boundingBox(),
-    dots.boundingBox(),
-    firstButton.boundingBox(),
-  ])
-  if (!titleBox || !dotsBox || !buttonBox) throw new Error("project header is not visible")
-  const freeMiddle = (titleBox.x + titleBox.width + buttonBox.x) / 2
-  expect(Math.abs(dotsBox.x + dotsBox.width / 2 - freeMiddle)).toBeLessThanOrEqual(1)
-  expect(
-    Math.abs(dotsBox.y + dotsBox.height / 2 - (buttonBox.y + buttonBox.height / 2)),
-  ).toBeLessThanOrEqual(1)
-  await page.screenshot({ path: test.info().outputPath("stage-dots.png") })
-
-  await setWidth(720)
-  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThan(1600)
-  const [narrowTitle, narrowDots] = await Promise.all([title.boundingBox(), dots.boundingBox()])
-  if (!narrowTitle || !narrowDots) throw new Error("project header is not visible")
-  expect(narrowDots.x).toBeGreaterThanOrEqual(narrowTitle.x + narrowTitle.width)
-  expect(narrowDots.x - (narrowTitle.x + narrowTitle.width)).toBeLessThanOrEqual(16)
+  await expect(page.getByTestId("project-view-title")).toContainText("repo")
+  await page.getByTestId("status-bar-ux-theme").press("Enter")
+  const theme = page.getByRole("combobox", { name: "UX theme" })
+  const slider = page.getByRole("slider", { name: "Toolbar height" })
+  const reset = page.getByRole("button", { name: "Reset layout" })
+  const toolbar = page.locator(".ux-project .ux-toolbar")
+  const options = await theme.evaluate((select: HTMLSelectElement) =>
+    Array.from(select.options, (option) => option.value),
+  )
+  expect(options).toContain("default")
+  for (const id of options) {
+    await theme.selectOption(id)
+    await expect(slider, id).toHaveValue("32")
+    await slider.press("Home")
+    await expect(slider, id).toHaveValue("24")
+    await expect(toolbar, id).toHaveCSS("height", "24px")
+    await slider.press("End")
+    await expect(slider, id).toHaveValue("48")
+    await expect(toolbar, id).toHaveCSS("height", "48px")
+    await expect(page.getByTestId("project-view-actions"), id).toBeVisible()
+    await expect(page.getByTestId("project-view-stage"), id).toHaveCount(0)
+    await reset.press("Enter")
+    await expect(slider, id).toHaveValue("32")
+  }
 })

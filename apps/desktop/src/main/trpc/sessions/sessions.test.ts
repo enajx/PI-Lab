@@ -221,6 +221,7 @@ describe("sessions.start — default policy (worktreePerAgent OFF)", () => {
     expect(status.find((session) => session.sessionId === result.sessionId)).toMatchObject({
       state: "waiting",
       waitingReason: "permission",
+      lastActiveAt: expect.any(Number),
     })
     const rows = await h.caller.sessions.projectAgents({ projectId })
     expect(rows).toContainEqual(

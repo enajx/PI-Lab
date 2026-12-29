@@ -148,7 +148,7 @@ function selectsLocated(
 
 /**
  * Global Tasks science tab. TODO Markdown remains the only task store. A project
- * picker in the top bar shows the current project (see `useTasksProject`) or All
+ * picker in the board toolbar shows the current project (see `useTasksProject`) or All
  * projects, which holds until another project becomes current. `initialProjectId`
  * (from `?projectId=`) selects a project and makes it the current one; the picker
  * always wins afterwards.
@@ -1050,20 +1050,6 @@ export function ScienceTasks({
           <HeaderShortcuts
             view="tasks"
             projectId={selectedSource?.projectId ?? null}
-            picker={
-              <ProjectPicker
-                testId="tasks-project-select"
-                label={t("Project filter")}
-                help={t("Filter tasks by project")}
-                value={selectedProjectId}
-                projects={sources.map((source) => ({
-                  id: source.projectId,
-                  name: source.projectName,
-                }))}
-                allLabel={t("All projects")}
-                onChange={chooseProject}
-              />
-            }
             builtins={[]}
             onError={report}
             onSkillSessionStarted={(session) => {
@@ -1114,92 +1100,108 @@ export function ScienceTasks({
               {t("Loading tasks…")}
             </div>
           ) : (
-            <>
-              {sources
-                .filter(
-                  (source) =>
-                    source.state !== "ready" &&
-                    (!selectedProjectId || source.projectId === selectedProjectId),
-                )
-                .map((source) => (
-                  <div
-                    key={source.projectId}
-                    data-testid={`tasks-source-choice-${source.projectId}`}
-                    className="border-border border-b px-4 py-3"
-                  >
-                    <p className="mb-2 text-sm">
-                      {t("Choose a task file for {project}").replace(
-                        "{project}",
-                        source.projectName,
-                      )}
-                    </p>
-                    <ProjectMarkdownChoice
-                      projectId={source.projectId}
-                      kind="tasks"
-                      currentPath={source.relPath}
-                      onCreated={(relPath) => {
-                        setPendingOpenFile(source.projectId, relPath, "centre")
-                        void navigate(projectRoute(machineId, source.projectId))
-                      }}
-                    />
-                  </div>
-                ))}
-              <IssueSyncErrors
-                tasks={tasks.filter(
-                  (task) => !selectedProjectId || task.projectId === selectedProjectId,
-                )}
-              />
-              <TasksWorkspace
-                tasks={tasks}
-                sources={sources}
-                projectId={selectedProjectId}
-                agents={agents.data ?? []}
-                defaultAgentId={readDefaultAgentId()}
-                busy={busy}
-                error={listing.error?.message}
-                priorityFormat={priorityFormat}
-                onCreate={create}
-                onUpdate={update}
-                onOpen={(task) => openTodo(locatorOf(task))}
-                onOpenInPanel={(task) => {
-                  openTodo(locatorOf(task))
-                  setForcePanel(true)
-                }}
-                onNewTask={(status) => {
-                  openTodo(null)
-                  setCreating(status)
-                  setPanelCollapsed(false)
-                  setDocumentsTab(TODO_TAB_ID)
-                }}
-                onMove={move}
-                onRun={run}
-                taskSessions={taskSessions}
-                pullRequests={pullRequests}
-                onAgent={build}
-                onAutonomous={autonomous}
-                onShowSession={showSession}
-                onReview={(task) => setReviewing(locatorOf(task))}
-                toolbarEnd={
-                  selectedSource?.state === "ready" ? (
-                    <ImportIssuesButton
-                      key={selectedSource.projectId}
-                      projectId={selectedSource.projectId}
-                      onError={report}
-                    />
-                  ) : null
-                }
-                displayFields={displayFields}
-                onDisplayFieldsChange={changeDisplayFields}
-                displaySaving={updateEditor.isPending}
-                swimlanes={swimlanes}
-                onSwimlanesChange={changeSwimlanes}
-                splitByState={splitByState}
-                onSplitByStateChange={changeSplitByState}
-                runningAgents={runningAgents}
-                autoLinks={autoLinks}
-                onLinkAgent={linkAgent}
-              />
-            </>
+            <TasksWorkspace
+              sourcePrompts={
+                <>
+                  {sources
+                    .filter(
+                      (source) =>
+                        source.state !== "ready" &&
+                        (!selectedProjectId || source.projectId === selectedProjectId),
+                    )
+                    .map((source) => (
+                      <div
+                        key={source.projectId}
+                        data-testid={`tasks-source-choice-${source.projectId}`}
+                        className="border-border border-b px-4 py-3"
+                      >
+                        <p className="mb-2 text-sm">
+                          {t("Choose a task file for {project}").replace(
+                            "{project}",
+                            source.projectName,
+                          )}
+                        </p>
+                        <ProjectMarkdownChoice
+                          projectId={source.projectId}
+                          kind="tasks"
+                          currentPath={source.relPath}
+                          onCreated={(relPath) => {
+                            setPendingOpenFile(source.projectId, relPath, "centre")
+                            void navigate(projectRoute(machineId, source.projectId))
+                          }}
+                        />
+                      </div>
+                    ))}
+                  <IssueSyncErrors
+                    tasks={tasks.filter(
+                      (task) => !selectedProjectId || task.projectId === selectedProjectId,
+                    )}
+                  />
+                </>
+              }
+              tasks={tasks}
+              sources={sources}
+              projectId={selectedProjectId}
+              agents={agents.data ?? []}
+              defaultAgentId={readDefaultAgentId()}
+              busy={busy}
+              error={listing.error?.message}
+              priorityFormat={priorityFormat}
+              onCreate={create}
+              onUpdate={update}
+              onOpen={(task) => openTodo(locatorOf(task))}
+              onOpenInPanel={(task) => {
+                openTodo(locatorOf(task))
+                setForcePanel(true)
+              }}
+              onNewTask={(status) => {
+                openTodo(null)
+                setCreating(status)
+                setPanelCollapsed(false)
+                setDocumentsTab(TODO_TAB_ID)
+              }}
+              onMove={move}
+              onRun={run}
+              taskSessions={taskSessions}
+              pullRequests={pullRequests}
+              onAgent={build}
+              onAutonomous={autonomous}
+              onShowSession={showSession}
+              onReview={(task) => setReviewing(locatorOf(task))}
+              toolbarStart={
+                <ProjectPicker
+                  testId="tasks-project-select"
+                  label={t("Project filter")}
+                  help={t("Filter tasks by project")}
+                  value={selectedProjectId}
+                  projects={sources.map((source) => ({
+                    id: source.projectId,
+                    name: source.projectName,
+                  }))}
+                  allLabel={t("All projects")}
+                  onChange={chooseProject}
+                />
+              }
+              toolbarEnd={
+                selectedSource?.state === "ready" ? (
+                  <ImportIssuesButton
+                    key={selectedSource.projectId}
+                    projectId={selectedSource.projectId}
+                    onError={report}
+                  />
+                ) : null
+              }
+              displayFields={displayFields}
+              onDisplayFieldsChange={changeDisplayFields}
+              displaySaving={updateEditor.isPending}
+              swimlanes={swimlanes}
+              onSwimlanesChange={changeSwimlanes}
+              splitByState={splitByState}
+              onSplitByStateChange={changeSplitByState}
+              runningAgents={runningAgents}
+              autoLinks={autoLinks}
+              onLinkAgent={linkAgent}
+            />
           )}
         </div>
         {selectedSource || creating || (openTask && viewMode === "panel") ? (

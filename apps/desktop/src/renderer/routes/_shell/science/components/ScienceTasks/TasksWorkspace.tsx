@@ -21,6 +21,7 @@ import {
   GitPullRequest,
   Link2,
   List,
+  ListFilter,
   ListTree,
   PanelRight,
   Paperclip,
@@ -35,6 +36,7 @@ import {
   type FormEvent,
   type ReactNode,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -46,6 +48,8 @@ import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useLinkTaskAgent } from "../../../../../preferences/preferences"
+import { overlayIsOpen } from "../../../../../shortcuts/keyGuards"
+import { eventMatchesShortcut, getBinding } from "../../../../../shortcuts/shortcuts"
 import { AgentMenu, type BuildPlace, type LaunchChoice } from "./AgentMenu"
 import { IssuePill, type IssueSyncInfo, LinkIssueButton } from "./IssueSection"
 import { SpecCheckMark, type TaskCheck } from "./SpecCheck"
@@ -209,7 +213,7 @@ export function pullRequestOf(
 interface TasksWorkspaceProps {
   tasks: TaskRecord[]
   sources: TaskSource[]
-  /** The project chosen in the top bar picker, or "" for all projects. */
+  /** The project chosen in the Tasks toolbar, or "" for all projects. */
   projectId: string
   agents: AgentChoice[]
   defaultAgentId: string
@@ -254,8 +258,11 @@ interface TasksWorkspaceProps {
   onShowSession: (task: TaskRecord, session: TaskSessionInfo) => void
   /** Open the review of the agent's work on a task waiting for review. */
   onReview: (task: TaskRecord) => void
-  /** Shown at the right end of the toolbar row (the collapsed right panel's expand button). */
+  /** Project picker before search, issue import after New. */
+  toolbarStart?: ReactNode
   toolbarEnd: ReactNode
+  /** Missing task files and issue sync errors for the chosen projects. */
+  sourcePrompts?: ReactNode
   /** The fields shown on rows and cards (Display panel, Settings > Tasks). */
   displayFields: readonly TaskDisplayField[]
   /** The Display panel changed the shown fields (of the chosen project, or the default). */
@@ -511,7 +518,9 @@ function TaskBoardAndList({
   onAutonomous,
   onShowSession,
   onReview,
+  toolbarStart,
   toolbarEnd,
+  sourcePrompts,
   displayFields,
   onDisplayFieldsChange,
   displaySaving,
@@ -531,6 +540,21 @@ function TaskBoardAndList({
   const [listMode, setListMode] = useState<ListMode>("plain")
   const [boardMode, setBoardMode] = useState<BoardMode>("headings")
   const [query, setQuery] = useState("")
+  const searchRef = useRef<HTMLInputElement>(null)
+  const shortcut = getBinding("quick-open")
+    .replace("Mod", /Mac/.test(navigator.platform) ? "cmd" : "ctrl")
+    .toLowerCase()
+  useEffect(() => {
+    function findTasks(event: KeyboardEvent) {
+      if (event.defaultPrevented || !eventMatchesShortcut(event, "quick-open") || overlayIsOpen())
+        return
+      event.preventDefault()
+      searchRef.current?.focus()
+      searchRef.current?.select()
+    }
+    window.addEventListener("keydown", findTasks)
+    return () => window.removeEventListener("keydown", findTasks)
+  }, [])
   const [status, setStatus] = useState("")
   const [priority, setPriority] = useState("")
   const [owner, setOwner] = useState("")
@@ -668,19 +692,25 @@ function TaskBoardAndList({
               >
                 <section
                   aria-label={t("Tasks")}
-                  className="flex min-h-0 flex-1 flex-col"
+                  className="@container/tasks flex min-h-0 flex-1 flex-col"
                   data-testid="tasks-workspace"
                   onDragOver={() => {
                     if (dragged && !dragMoved) setDragMoved(true)
                   }}
                 >
-                  <div className="flex flex-wrap items-center gap-2 border-border border-b px-4 py-2">
-                    <div className="relative min-w-44 flex-1 sm:max-w-xs">
+                  <div className="relative flex shrink-0 items-center gap-1.5 border-border border-b px-2 py-1.5 @max-[500px]/tasks:gap-1 @max-[500px]/tasks:px-1">
+                    {toolbarStart ? (
+                      <div className="min-w-0 basis-32 @max-[400px]/tasks:basis-40">
+                        {toolbarStart}
+                      </div>
+                    ) : null}
+                    <div className="relative min-w-0 max-w-52 flex-[1_1_180px]">
                       <Search
                         aria-hidden
-                        className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                        className="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground @max-[570px]/tasks:hidden"
                       />
                       <Input
+                        ref={searchRef}
                         data-testid="tasks-search"
                         aria-label={t("Search tasks")}
                         title={t(
@@ -691,60 +721,83 @@ function TaskBoardAndList({
                         )}
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
-                        placeholder={t("Search tasks")}
-                        className="h-8 pl-8"
+                        placeholder={
+                          shortcut ? `${t("Search tasks")} (${shortcut})` : t("Search tasks")
+                        }
+                        className="h-7 text-ellipsis px-1.5 pl-7 text-xs @max-[570px]/tasks:pl-1.5"
                       />
                     </div>
-                    <FilterSelect
-                      label={t("All statuses")}
-                      description={t("Filter tasks by status")}
-                      value={status}
-                      values={STATUS_ORDER}
-                      render={(value) => t(STATUS_LABEL[value as TaskStatus])}
-                      onChange={setStatus}
-                    />
-                    <FilterSelect
-                      label={t("All priorities")}
-                      description={t("Filter tasks by priority")}
-                      value={priority}
-                      values={priorities}
-                      onChange={setPriority}
-                    />
-                    <FilterSelect
-                      label={t("All owners")}
-                      description={t("Filter tasks by owner")}
-                      value={owner}
-                      values={owners}
-                      onChange={setOwner}
-                    />
-                    <FilterSelect
-                      label={t("All labels")}
-                      description={t("Filter tasks by label")}
-                      value={label}
-                      values={labels}
-                      onChange={setLabel}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label={t(showDone ? "Hide done" : "Show done")}
-                      data-feature-help={t(
-                        showDone
-                          ? "Hide completed tasks from this view"
-                          : "Reveal completed tasks in this view",
-                      )}
-                      aria-pressed={showDone}
-                      onClick={() => setShowDone((current) => !current)}
-                      className="h-8 gap-1.5 text-muted-foreground"
-                    >
-                      {showDone ? <EyeOff /> : <Eye />}
-                      {t(showDone ? "Hide done" : "Show done")}
-                    </Button>
+                    <div className="relative flex shrink-0 @max-[540px]/tasks:[&>select]:w-7">
+                      <span
+                        aria-hidden
+                        className="pointer-events-none absolute inset-0 hidden place-items-center rounded-md border border-border bg-background @max-[540px]/tasks:grid"
+                      >
+                        {status ? (
+                          <StatusIcon status={status as TaskStatus} />
+                        ) : (
+                          <ListFilter className="size-3.5" />
+                        )}
+                      </span>
+                      <FilterSelect
+                        label={t("All statuses")}
+                        description={
+                          status
+                            ? t(STATUS_LABEL[status as TaskStatus])
+                            : t("Filter tasks by status")
+                        }
+                        value={status}
+                        values={STATUS_ORDER}
+                        render={(value) => t(STATUS_LABEL[value as TaskStatus])}
+                        onChange={setStatus}
+                      />
+                    </div>
                     <div
                       data-testid="tasks-toolbar-controls"
                       className="ml-auto flex shrink-0 items-center gap-1.5"
                     >
                       <DisplayMenu
+                        filtered={Boolean(priority || label || owner)}
+                        filters={
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={t(showDone ? "Hide done" : "Show done")}
+                              data-feature-help={t(
+                                showDone
+                                  ? "Hide completed tasks from this view"
+                                  : "Reveal completed tasks in this view",
+                              )}
+                              aria-pressed={showDone}
+                              onClick={() => setShowDone((current) => !current)}
+                              className="h-7 justify-start gap-1.5 px-1.5 text-foreground"
+                            >
+                              {showDone ? <EyeOff /> : <Eye />}
+                              {t(showDone ? "Hide done" : "Show done")}
+                            </Button>
+                            <FilterSelect
+                              label={t("All priorities")}
+                              description={t("Filter tasks by priority")}
+                              value={priority}
+                              values={priorities}
+                              onChange={setPriority}
+                            />
+                            <FilterSelect
+                              label={t("All owners")}
+                              description={t("Filter tasks by owner")}
+                              value={owner}
+                              values={owners}
+                              onChange={setOwner}
+                            />
+                            <FilterSelect
+                              label={t("All labels")}
+                              description={t("Filter tasks by label")}
+                              value={label}
+                              values={labels}
+                              onChange={setLabel}
+                            />
+                          </>
+                        }
                         columns={view === "board" && boardMode === "status"}
                         swimlanes={swimlaneMenu}
                         splitByState={
@@ -803,7 +856,7 @@ function TaskBoardAndList({
                       <fieldset
                         aria-label={t("View")}
                         data-testid="tasks-view-toggle"
-                        className="flex rounded-md border border-border bg-muted/30 p-0.5"
+                        className="flex min-w-0 rounded-md border border-border bg-muted/30 p-0.5"
                       >
                         <ViewButton
                           active={view === "list"}
@@ -825,15 +878,17 @@ function TaskBoardAndList({
                     </div>
                     <Button
                       size="sm"
-                      className="h-8 gap-1.5"
+                      aria-label={t("New task")}
+                      title={t("New task")}
+                      className="h-7 gap-1 px-2"
                       disabled={writableSources.length === 0 || busy}
                       data-feature-help={t("Create a task in a project's TODO Markdown")}
                       onClick={() => onNewTask("planned")}
                     >
-                      <Plus className="size-4" />
-                      {t("New task")}
+                      <Plus className="size-3.5" />
+                      <span className="@max-[540px]/tasks:hidden">{t("New")}</span>
                     </Button>
-                    {toolbarEnd ? <div className="-me-2 flex shrink-0">{toolbarEnd}</div> : null}
+                    {toolbarEnd ? <div className="flex shrink-0">{toolbarEnd}</div> : null}
                   </div>
 
                   {error ? (
@@ -843,7 +898,10 @@ function TaskBoardAndList({
                       message={translateKnownError(language, error)}
                     />
                   ) : null}
-                  <SourceNotices sources={shownSources} />
+                  <div className="max-h-[40%] overflow-y-auto">
+                    {sourcePrompts}
+                    <SourceNotices sources={shownSources} />
+                  </div>
 
                   <section
                     aria-label={view === "list" ? t("List view") : t("Kanban view")}
@@ -1161,7 +1219,6 @@ function TaskRows({
               "group relative flex h-9 min-w-0 items-center gap-2.5 border-border/60 border-b pr-2 pl-3.5 text-sm hover:bg-muted/30",
               attached && "pl-10",
               workedOn && "bg-blue-500/[0.06] dark:bg-blue-400/[0.08]",
-              done && "opacity-60",
               hint === "before" && "shadow-[inset_0_2px_0_var(--color-primary)]",
               hint === "after" && "shadow-[inset_0_-2px_0_var(--color-primary)]",
               hint === "child" && "bg-primary/10",
@@ -1207,7 +1264,7 @@ function TaskRows({
               onClick={() => onEdit(task)}
               className="flex min-w-0 flex-1 items-center gap-2 text-left"
             >
-              <span className={cn("truncate", done && "text-muted-foreground")}>{task.title}</span>
+              <span className="truncate text-foreground">{task.title}</span>
               {task.parentKey !== null && !attached ? <ParentLabel task={task} /> : null}
             </button>
             <TaskBadges task={task} />
@@ -2228,7 +2285,6 @@ function BoardCards({
               className={cn(
                 "hover-overlay relative flex w-full min-w-0 cursor-pointer flex-col gap-2 overflow-hidden rounded-[10px] border border-border bg-background px-3 py-2.5 text-left shadow-sm data-[dragging=true]:opacity-50 data-[drop=child]:ring-2 data-[drop=child]:ring-primary",
                 workedOn && "bg-blue-50 dark:bg-blue-950/40",
-                done && "opacity-60",
               )}
             >
               {bar}
@@ -2263,10 +2319,7 @@ function BoardCards({
                     event.stopPropagation()
                     onEdit(task)
                   }}
-                  className={cn(
-                    "line-clamp-3 min-w-0 break-words text-left font-medium text-[13px] leading-snug",
-                    done && "text-muted-foreground",
-                  )}
+                  className="line-clamp-3 min-w-0 break-words text-left font-medium text-[13px] text-foreground leading-snug"
                 >
                   {task.title}
                 </button>
@@ -3069,7 +3122,7 @@ function ViewButton({
       aria-pressed={active}
       data-active={active}
       onClick={onClick}
-      className="grid size-7 place-items-center rounded text-muted-foreground data-[active=true]:bg-background data-[active=true]:text-foreground data-[active=true]:shadow-sm [&_svg]:size-3.5"
+      className="grid size-[22px] place-items-center rounded text-muted-foreground data-[active=true]:bg-background data-[active=true]:text-foreground data-[active=true]:shadow-sm [&_svg]:size-3.5"
     >
       {children}
     </button>

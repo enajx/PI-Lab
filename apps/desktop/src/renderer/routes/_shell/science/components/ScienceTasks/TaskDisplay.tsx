@@ -213,6 +213,8 @@ export interface SplitByStateMenu {
  * that project's own; with All projects they are the default of every project.
  */
 export function DisplayMenu({
+  filters,
+  filtered,
   groupBy,
   columns,
   swimlanes,
@@ -222,6 +224,8 @@ export function DisplayMenu({
   saving,
   onChange,
 }: {
+  filters: ReactNode
+  filtered: boolean
   groupBy: ReactNode
   /** The board by status is shown: the panel has a checkbox per column. */
   columns: boolean
@@ -240,27 +244,32 @@ export function DisplayMenu({
   const rootRef = useRef<HTMLDivElement | null>(null)
   usePopupDismiss(open, [rootRef], () => setOpen(false))
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="relative @max-[560px]/tasks:static">
       <Button
         variant="outline"
         size="sm"
+        title={t("Display")}
+        aria-label={t("Display")}
         aria-expanded={open}
         aria-haspopup="dialog"
         data-feature-help={t("Choose the grouping and the fields shown on rows and cards")}
         onClick={() => setOpen((current) => !current)}
-        className="h-8 gap-1.5"
+        className="relative size-7 p-0"
       >
         <SlidersHorizontal className="size-3.5" />
-        {t("Display")}
+        {filtered && (
+          <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary" />
+        )}
       </Button>
       {open ? (
         <section
           role="dialog"
           aria-label={t("Display")}
           data-testid="tasks-display-panel"
-          className="absolute top-full right-0 z-30 mt-1 flex w-72 flex-col gap-3.5 rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-lg"
+          className="absolute top-full right-0 z-30 mt-1 flex max-h-[65vh] w-72 @max-[560px]/tasks:max-w-full flex-col gap-3.5 overflow-y-auto rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-lg"
         >
           <h2 className="font-semibold text-sm">{t("Display")}</h2>
+          <div className="flex flex-wrap items-center gap-1.5">{filters}</div>
           <div className="flex flex-col gap-1.5">
             <span className="text-muted-foreground text-xs">{t("Group by")}</span>
             {groupBy}

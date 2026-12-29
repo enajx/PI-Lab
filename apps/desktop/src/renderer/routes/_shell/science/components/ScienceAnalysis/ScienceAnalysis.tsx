@@ -147,7 +147,7 @@ function canPinPreview(path: string): boolean {
  * is more than one. A format chip filters
  * to that format; clicking it again shows all formats again.
  *
- * A project picker in the top bar opens on the current project (the one last
+ * A project picker above Results folder opens on the current project (the one last
  * opened or picked, see `useCurrentProject`); `initialProjectId` (from
  * `?projectId=`) selects one and makes it current, and the picker always wins
  * afterwards. With no usable choice it falls back to the
@@ -597,17 +597,6 @@ export function ScienceAnalysis({
           <HeaderShortcuts
             view="analysis"
             projectId={selectedProjectId}
-            picker={
-              <ProjectPicker
-                testId="analysis-project-select"
-                label={t("Analysis project")}
-                help={t("Choose which project repository to scan for data files.")}
-                value={selectedProjectId ?? ""}
-                projects={projects}
-                allLabel={null}
-                onChange={chooseProject}
-              />
-            }
             onError={setShortcutError}
             onSkillSessionStarted={(session) =>
               selectedProjectId
@@ -772,6 +761,15 @@ export function ScienceAnalysis({
                     data-deselect-area
                     className="flex shrink-0 flex-col gap-2 border-border border-b px-4 py-2"
                   >
+                    <ProjectPicker
+                      testId="analysis-project-select"
+                      label={t("Analysis project")}
+                      help={t("Choose which project repository to scan for data files.")}
+                      value={selectedProjectId ?? ""}
+                      projects={projects}
+                      allLabel={null}
+                      onChange={chooseProject}
+                    />
                     {selectedProjectId ? (
                       <ResultsFolderField
                         key={selectedProjectId}

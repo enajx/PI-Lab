@@ -366,6 +366,88 @@ test("with an accent, hovering a title bar icon button colors its icon; Theme de
   await expect.poll(() => style(button, "color")).toBe(await rootColor(window, "--foreground"))
 })
 
+/** Read the same menu users see so new layouts automatically get checked. */
+async function uxThemeIds(page: Page): Promise<string[]> {
+  await page.getByTestId("status-bar-ux-theme").click()
+  const menu = page.getByRole("combobox", { name: "UX theme" })
+  await expect(menu).toBeVisible()
+  const ids = await menu.evaluate((select: HTMLSelectElement) =>
+    Array.from(select.options, (option) => option.value),
+  )
+  await page.keyboard.press("Escape")
+  await expect(menu).toBeHidden()
+  return ids
+}
+
+test("every UX theme aligns its project headers and matches tab shapes", async () => {
+  const page = await app.firstWindow()
+  const item = (id: string) => page.getByTestId(id)
+  await expect(item("app-ready")).toBeVisible({ timeout: 30_000 })
+  await item("project-item").click()
+  await item("panel-tab-files").click()
+  await item("file-tree-file").filter({ hasText: "README.md" }).click()
+  await expect(item("central-tab-select")).toContainText("README.md")
+  const ids = await uxThemeIds(page)
+  await item("status-bar-ux-theme").click()
+  const menu = page.getByRole("combobox", { name: "UX theme" })
+  for (const theme of ids) {
+    await menu.selectOption(theme)
+    const slider = page.getByRole("slider", { name: "Toolbar height" })
+    for (const height of [32, 24, 48]) {
+      if (height !== 32) await slider.press(height === 24 ? "Home" : "End")
+      const layout = await page.evaluate(() => {
+        const get = (selector: string) => {
+          const element = document.querySelector<HTMLElement>(selector)
+          if (!element) throw new Error(`Missing ${selector}`)
+          return element
+        }
+        const rect = (selector: string) => get(selector).getBoundingClientRect().toJSON()
+        return {
+          editor: rect(".project-dock .dv-tabs-and-actions-container"),
+          sidebar: rect(".ux-panel-bar"),
+          first: rect(".ux-panel-bar [role=tablist] > :first-child"),
+          project: rect(".ux-project > header"),
+          title: rect(".ux-project h1"),
+          controls: rect(".ux-project > header > :last-child"),
+          agents: rect('[data-testid="agent-status-control"]'),
+          editorRadius: getComputedStyle(get(".ux-editor-tab")).borderRadius,
+          outerRadius: getComputedStyle(get(".project-dock .dv-tab")).borderRadius,
+          clippedLabels: Array.from(document.querySelectorAll('.ux-panel-bar [role="tab"]'))
+            .filter((node) => node.scrollWidth > node.clientWidth)
+            .map((node) => node.textContent),
+          sideRadius: getComputedStyle(
+            get('.ux-panel-bar [role="tablist"] > :has([aria-selected="true"])'),
+          ).borderRadius,
+          edge: !!document.querySelector("[data-ux-window-tabs]"),
+        }
+      })
+      expect.soft(layout.editor.height, theme).toBe(height)
+      expect.soft(layout.sideRadius, theme).toBe(layout.editorRadius)
+      expect.soft(layout.outerRadius, theme).toBe(layout.editorRadius)
+      expect.soft(layout.clippedLabels, theme).toEqual([])
+      if (layout.edge) {
+        expect.soft(layout.title.right, theme).toBeLessThanOrEqual(layout.controls.left)
+        expect.soft(layout.controls.right, theme).toBeLessThanOrEqual(layout.project.right)
+        expect.soft(layout.agents.top, theme).toBeGreaterThanOrEqual(layout.project.top)
+        expect.soft(layout.agents.bottom, theme).toBeLessThanOrEqual(layout.project.bottom)
+      }
+      // Willow's tabs sit below the content. Cedar puts project controls beside
+      // the editor tabs. Oak wraps, and Cypress uses a vertical tab strip.
+      if (theme === "willow") {
+        expect.soft(layout.sidebar.height, theme).toBe(layout.editor.height)
+        continue
+      }
+      const right = layout.edge ? layout.project : layout.sidebar
+      expect.soft(right.top, theme).toBe(layout.editor.top)
+      if (theme === "oak") {
+        expect.soft(layout.first.bottom, theme).toBe(layout.editor.bottom)
+      } else if (theme !== "cypress") {
+        expect.soft(right.bottom, theme).toBe(layout.editor.bottom)
+      }
+    }
+  }
+})
+
 /** Compare the same project and panels after every trip through Appearance. */
 test("UX themes change layout independently of colors and restore the default", async () => {
   const window = await app.firstWindow()
@@ -400,12 +482,13 @@ test("UX themes change layout independently of colors and restore the default", 
   const original = await geometry()
   const labels = await tabs.allTextContents()
   let previous = "default"
-  for (const id of ["spruce", "aspen", "cypress", "willow", "oak", "cedar", "birch", "default"]) {
+  const ids = await uxThemeIds(window)
+  for (const id of [...ids.filter((id) => id !== "default"), "default"]) {
     await item("nav-settings").click()
     await window.getByRole("searchbox", { name: "Search settings" }).fill(`UX theme ${id}`)
     await item("settings-nav-appearance").click()
     await expect(group).toBeVisible()
-    await expect(group.locator("[data-testid^=settings-ux-theme-]")).toHaveCount(8)
+    await expect(group.locator("[data-testid^=settings-ux-theme-]")).toHaveCount(ids.length)
     await expect(group.getByTestId(`settings-ux-theme-${previous}`)).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -464,39 +547,60 @@ test("UX themes keep the project, file tabs and menus accessible in a small wind
   await expect(item("app-ready")).toBeVisible({ timeout: 30_000 })
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(900, 600))
   await page.evaluate(() => localStorage.setItem("pi-lab.projectView.rightSidebarWidth", "240"))
-  for (const theme of ["cypress", "aspen", "spruce", "oak", "willow", "cedar", "birch"]) {
+  const gapAboveAddProject = () =>
+    item("add-project").evaluate((button) => {
+      const section = button.closest(".ux-sidebar-body > div:has([data-testid=add-project])")
+      if (!section) throw new Error("Missing sidebar actions")
+      return (
+        button.getBoundingClientRect().top - section.getBoundingClientRect().top - section.clientTop
+      )
+    })
+  for (const theme of await uxThemeIds(page)) {
     await item("nav-settings").click()
     await item("settings-nav-appearance").click()
     await item(`settings-ux-theme-${theme}`).click()
     await item("settings-back").click()
     await expect(item("dashboard-grid")).toBeVisible()
+    expect(await gapAboveAddProject(), theme).toBe(0)
     await item("project-item").click()
     await expect(item("right-sidebar")).toHaveCSS("width", "240px")
+    const clipped = await item("right-sidebar")
+      .getByRole("tab")
+      .evaluateAll((tabs) =>
+        tabs.filter((tab) => tab.scrollWidth > tab.clientWidth).map((tab) => tab.textContent),
+      )
+    expect.soft(clipped, theme).toEqual([])
     await item("panel-tab-artefacts").click()
     await item("panel-tab-files").click()
     await item("file-tree-file").filter({ hasText: "README.md" }).click()
     await expect(item("central-tab-select")).toContainText("README.md")
-    if (theme === "cedar") {
+    if (await page.locator("[data-ux-window-tabs]").count()) {
       const tab = item("central-tab")
       await expect.poll(async () => (await tab.boundingBox())?.y).toBeLessThan(12)
       await item("central-add-menu").click()
       await expect(item("central-add-agent")).toBeInViewport({ ratio: 1 })
       await page.keyboard.press("Escape")
     }
-    if (theme === "birch") {
-      for (const tab of [item("central-tab"), item("panel-tab-files").locator("..")]) {
+    if (theme === "birch" || theme === "elm") {
+      for (const tab of [
+        item("central-tab"),
+        item("panel-tab-files").locator(".."),
+        item("central-files-toggle"),
+        item("right-sidebar-collapse"),
+      ]) {
         await expect(tab).toHaveCSS("border-top-width", "1px")
         await expect(tab).toHaveCSS("border-bottom-width", "0px")
         await expect(tab).toHaveCSS("border-bottom-left-radius", "0px")
       }
     }
     await item("sidebar-collapse-toggle").click()
-    if (theme === "cedar") {
+    if (await page.locator("[data-ux-window-tabs]").count()) {
       // The collapsed sidebar puts the window controls over the editor.
       await expect
         .poll(async () => (await item("central-tab").boundingBox())?.y)
         .toBeGreaterThan(30)
     }
+    expect(await gapAboveAddProject(), theme).toBe(0)
     await item("add-project").click()
     await expect(item("add-project-menu")).toBeInViewport({ ratio: 1 })
     await page.keyboard.press("Escape")
@@ -560,4 +664,45 @@ test("footer customizes each UX theme independently and restores its original si
   await page.keyboard.press("Enter")
   await expect(slider).toHaveValue("44")
   await expect(menu).toBeHidden()
+})
+
+test("window edge layouts keep separate sizes in the footer and Appearance", async () => {
+  const page = await app.firstWindow()
+  await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  const menu = page.getByTestId("status-bar-ux-theme")
+  const picker = page.getByRole("combobox", { name: "UX theme" })
+  const height = page.getByRole("slider", { name: "Row height" })
+  await page.getByTestId("project-item").click()
+  await page.getByTestId("panel-tab-files").click()
+  await page.getByTestId("file-tree-file").filter({ hasText: "README.md" }).click()
+  const tab = page.getByTestId("central-tab")
+  await expect(tab).toBeVisible()
+  const styles = new Set<string>()
+  await menu.click()
+  for (const name of ["Cedar", "Fir", "Maple", "Elm", "Alder"]) {
+    await expect(picker.getByRole("option", { name, exact: true })).toHaveCount(1)
+    await picker.selectOption({ label: name })
+    await expect(menu).toHaveText(name)
+    expect.soft((await tab.boundingBox())?.y, name).toBeLessThan(12)
+    const shape = await tab.evaluate((node) => {
+      const style = getComputedStyle(node)
+      return [style.borderRadius, style.borderWidth, style.boxShadow].join(" ")
+    })
+    expect.soft(styles.has(shape), name).toBe(false)
+    styles.add(shape)
+    await expect(height).not.toHaveValue("44")
+    await height.press("End")
+    await expect(height).toHaveValue("44")
+  }
+  await page.keyboard.press("Escape")
+  await page.reload()
+  await expect(menu).toHaveText("Alder")
+  await page.getByTestId("nav-settings").click()
+  await page.getByTestId("settings-nav-appearance").click()
+  await expect(page.getByTestId("settings-ux-theme-alder")).toHaveAttribute("aria-pressed", "true")
+  await page.getByTestId("settings-ux-theme-fir").click()
+  await page.getByTestId("settings-back").click()
+  await expect(menu).toHaveText("Fir")
+  await menu.click()
+  await expect(height).toHaveValue("44")
 })

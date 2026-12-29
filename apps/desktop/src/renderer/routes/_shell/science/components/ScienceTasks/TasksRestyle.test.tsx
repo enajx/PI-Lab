@@ -176,7 +176,10 @@ const openDisplay = () => {
     fireEvent.click(screen.getByRole("button", { name: "Display" }))
   }
 }
-const showDone = () => fireEvent.click(screen.getByRole("button", { name: "Show done" }))
+const showDone = () => {
+  openDisplay()
+  fireEvent.click(screen.getByRole("button", { name: "Show done" }))
+}
 const row = (title: string) =>
   screen.getAllByTestId("task-row").find((element) => element.textContent?.includes(title)) ??
   (() => {
@@ -295,7 +298,7 @@ describe("Tasks restyle", () => {
     ).toBeNull()
   })
 
-  test("done items are greyed and moved to the bottom of each list section and board column", () => {
+  test("done items are moved to the bottom of each list section and board column", () => {
     renderWorkspace()
     showDone()
     const cards = within(screen.getAllByTestId("board-column")[0] as HTMLElement)

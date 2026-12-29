@@ -25,6 +25,8 @@ import { formatBinding, getBinding } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
 import { useAgentStatus } from "../../-ProjectActivity"
 import { rememberSettingsReturnRoute } from "../../-settingsReturnRoute"
+import { LabManagerGraph } from "../../science/components/LabManager/LabManagerGraph"
+import { readLab } from "../../science/components/LabManager/projectLab"
 import { IssueReportControl } from "../../titleBar/components/IssueReportControl"
 import { readSshConfigPathOverride } from "../../utils/sshConfigPathOverride"
 import { useLatestLatexBuild } from "./latexBuildStore"
@@ -90,7 +92,13 @@ export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
   const sessions = useAgentStatus()
   const running = sessions.data ?? []
   const waiting = useWaitingAgents().length
-  const openAttention = () => void navigate({ to: "/attention" })
+  const [graphOpen, setGraphOpen] = useState(false)
+  const graphRef = useRef<HTMLDivElement>(null)
+  usePopupDismiss(graphOpen, [graphRef], () => setGraphOpen(false))
+  const openAttention = () => {
+    setGraphOpen(false)
+    void navigate({ to: "/attention" })
+  }
   // Read the project and branch from the machine selected by the route.
   const params = useParams({ strict: false }) as { machineId?: string }
   const search = useSearch({ strict: false }) as { machineId?: string }
@@ -101,18 +109,6 @@ export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
       className="flex h-6 shrink-0 select-none items-center justify-between gap-4 bg-sidebar px-3 text-[11px] text-muted-foreground"
     >
       <div className="flex min-w-0 items-center gap-1">
-        {waiting > 0 ? (
-          <Item
-            testId="status-bar-needs-action"
-            icon={<Bot className="size-3 shrink-0" aria-hidden />}
-            title={t("Action needed")}
-            help={t("Open Action needed to see which agents are waiting for you.")}
-            className="shrink-0 font-medium text-[var(--panel-title,var(--primary))]"
-            onClick={openAttention}
-          >
-            {`${waiting} ${waiting === 1 ? t("agent needs your action") : t("agents need your actions")}`}
-          </Item>
-        ) : null}
         {projectId ? (
           <MachineScope machineId={machineId}>
             <ProjectItems projectId={projectId} machineId={machineId} />
@@ -121,24 +117,42 @@ export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
       </div>
       <div className="ms-auto flex min-w-0 items-center justify-end gap-1">
         <ZoomIndicator />
-        {sessions.error ? (
-          <WindowNotice
-            role="alert"
-            testId="status-sessions-error"
-            message={`${t("Could not check sessions:")} ${sessions.error.message}`}
-          />
-        ) : (
-          <Item
-            testId="status-bar-agents"
-            icon={<Bot className="size-3 shrink-0" aria-hidden />}
-            title={t("Running agents")}
-            help={t("Agent sessions running now. Click to open Action needed.")}
-            className="shrink-0"
-            onClick={openAttention}
-          >
-            {`${running.length} ${running.length === 1 ? t("agent") : t("agents")}`}
-          </Item>
-        )}
+        <div ref={graphRef} className="relative flex shrink-0 items-center gap-1">
+          {waiting > 0 ? (
+            <Item
+              testId="status-bar-needs-action"
+              icon={<Bot className="size-3 shrink-0" aria-hidden />}
+              title={t("Action needed")}
+              help={t("Open Action needed to see which agents are waiting for you.")}
+              className="shrink-0 font-medium text-[var(--panel-title,var(--primary))]"
+              onClick={openAttention}
+            >
+              {`${waiting} ${waiting === 1 ? t("agent needs your attention") : t("agents need your attention")}`}
+            </Item>
+          ) : null}
+          {sessions.error ? (
+            <WindowNotice
+              role="alert"
+              testId="status-sessions-error"
+              message={`${t("Could not check sessions:")} ${sessions.error.message}`}
+            />
+          ) : (
+            <Item
+              testId="status-bar-agents"
+              icon={<Bot className="size-3 shrink-0" aria-hidden />}
+              title={t("Running agents")}
+              help={t("Agent graph")}
+              className="shrink-0"
+              expanded={graphOpen}
+              onClick={() => setGraphOpen(!graphOpen)}
+            >
+              {`${running.length} ${running.length === 1 ? t("agent") : t("agents")}`}
+            </Item>
+          )}
+          {graphOpen && !sessions.error ? (
+            <AgentGraphPopup currentProject={machineId ? null : projectId} />
+          ) : null}
+        </div>
         <CaffeineItem />
         <LatexItem />
         <HostsItem />
@@ -169,6 +183,58 @@ export function StatusBar({ onOpenPalette }: { onOpenPalette: () => void }) {
         </button>
       </div>
     </footer>
+  )
+}
+
+/** Keep the graph on a project with live agents, even when the current view has none. */
+function AgentGraphPopup({ currentProject }: { currentProject: string | null }) {
+  const t = useTranslate()
+  const trpc = useTRPC()
+  const sessions = useAgentStatus()
+  const agents = useQuery(trpc.agents.list.queryOptions())
+  const projects = new Map(sessions.data?.map((row) => [row.projectId, row.projectName]))
+  const [selected, select] = useState(currentProject)
+  const projectId = selected && projects.has(selected) ? selected : projects.keys().next().value
+  return (
+    <div
+      role="dialog"
+      aria-label={t("Agent graph")}
+      className="absolute start-0 bottom-7 z-50 max-h-[calc(100vh-3rem)] w-96 max-w-[calc(100vw-1.5rem)] space-y-2 overflow-auto rounded-lg border border-border bg-popover p-3 text-popover-foreground text-sm shadow-xl"
+    >
+      {agents.error && (
+        <WindowNotice role="alert" testId="graph-agents-error" message={agents.error.message} />
+      )}
+      {projectId ? (
+        <>
+          {projects.size > 1 ? (
+            <select
+              aria-label={t("Project")}
+              className="w-full rounded-md border border-border bg-background px-2 py-1"
+              value={projectId}
+              onChange={(event) => select(event.target.value)}
+            >
+              {Array.from(projects, ([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <p className="truncate font-medium">{projects.get(projectId)}</p>
+          )}
+          <LabManagerGraph
+            key={projectId}
+            projectId={projectId}
+            orchestratorId={readLab(projectId)?.sessionId ?? null}
+            agents={agents.data ?? []}
+          />
+        </>
+      ) : (
+        <p className="text-muted-foreground text-xs">
+          {sessions.data === undefined ? t("Loading…") : t("No sessions to show.")}
+        </p>
+      )}
+    </div>
   )
 }
 

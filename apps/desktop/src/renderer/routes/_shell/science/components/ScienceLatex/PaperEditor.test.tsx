@@ -136,7 +136,6 @@ function renderEditor(
     <AppProviders client={client} queryClient={queryClient}>
       <PaperEditor
         createdBuild={createdBuild}
-        picker={null}
         toolbarEnd={null}
         projectId={projectId}
         projectName="Project"

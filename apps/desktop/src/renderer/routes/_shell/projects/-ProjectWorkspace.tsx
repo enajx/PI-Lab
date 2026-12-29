@@ -11,7 +11,6 @@ import {
   HeaderShortcuts,
   headerIconButtonClass,
 } from "../../../components/HeaderShortcuts/HeaderShortcuts"
-import { ProjectStageRow } from "../../../components/ProjectStage"
 import { ProjectWorkflowControl, useSkillLink } from "../../../components/ProjectWorkflow"
 import type { OpenBuffer } from "../../../Editor/hooks/useEditorBuffers"
 import type { RetainedBuffers } from "../../../Editor/hooks/useEditorBuffers/useEditorBuffers"
@@ -476,7 +475,7 @@ export function ProjectWorkspace({
           data-testid="project-view-title"
           className={cn("flex min-w-0 flex-col", titleBarControlClass(collapsed))}
         >
-          <h1 className="truncate text-foreground text-sm tracking-tight">
+          <h1 title={project?.repoPath} className="truncate text-foreground text-sm tracking-tight">
             {project?.name ?? t("Loading…")}
           </h1>
           {project ? (
@@ -488,23 +487,15 @@ export function ProjectWorkspace({
             </p>
           ) : null}
         </div>
-        {/* The free space between the title and the buttons: the dots sit centered in it,
-            or right after the title when it is no wider than they are. */}
-        <div className="flex flex-1 justify-center">
-          {project ? (
-            <ProjectStageRow
-              projectId={projectId}
-              stage={project.metadata?.stage ?? null}
-              testId="project-view-stage"
-              className={cn("shrink-0", titleBarControlClass(collapsed))}
-            />
-          ) : null}
-        </div>
-        <div className={cn("flex shrink-0 items-center gap-2", titleBarControlClass(collapsed))}>
+        <div
+          className={cn(
+            "ms-auto flex shrink-0 items-center gap-2",
+            titleBarControlClass(collapsed),
+          )}
+        >
           <HeaderShortcuts
             view="project"
             projectId={projectId}
-            picker={null}
             onError={setShortcutError}
             onSkillSessionStarted={(session) =>
               controller.attachSession({

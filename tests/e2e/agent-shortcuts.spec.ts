@@ -157,9 +157,19 @@ test("the footer highlights a waiting agent and opens Action needed", async () =
   await expect(window.getByTestId("terminal")).toContainText("Do you want to proceed?")
   const waiting = bar.getByTestId("status-bar-needs-action")
   const running = bar.getByTestId("status-bar-agents")
-  await expect(waiting).toHaveText("1 agent needs your action", { timeout: 30_000 })
+  await expect(waiting).toHaveText("1 agent needs your attention", { timeout: 30_000 })
   await expect(running).toHaveText("1 agent")
-  expect((await waiting.boundingBox())?.x).toBeLessThan((await running.boundingBox())?.x ?? 0)
+  const actionBox = await waiting.boundingBox()
+  const agentsBox = await running.boundingBox()
+  if (!actionBox || !agentsBox) throw new Error("Missing agent counts")
+  const gap = agentsBox.x - actionBox.x - actionBox.width
+  expect(gap).toBeGreaterThanOrEqual(0)
+  expect(gap).toBeLessThanOrEqual(8)
+  await running.click()
+  const graph = window.getByRole("dialog", { name: "Agent graph" })
+  await expect(graph.getByRole("button", { name: /test[- ]waiting/i })).toBeVisible()
+  await window.keyboard.press("Escape")
+  await expect(graph).toBeHidden()
 
   const accent = await waiting.evaluate((node) => {
     const swatch = document.createElement("span")

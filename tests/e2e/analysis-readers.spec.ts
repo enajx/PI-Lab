@@ -241,6 +241,7 @@ test("a long-format table opens as a table; the chart builder plots it and the c
   await selectFile(window, "options.csv")
   await expect(window.getByTestId("analysis-preview-table")).toBeVisible({ timeout: 30_000 })
   await expect(window.getByTestId("analysis-view-table")).toHaveAttribute("aria-selected", "true")
+  await expect(window.getByTestId("analysis-view-table")).toHaveCSS("border-radius", "0px")
 
   // Chart: mean probability per question.
   await window.getByTestId("analysis-view-chart").click()

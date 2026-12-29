@@ -67,9 +67,7 @@ interface PaperEditorProps {
   focusSession: FocusSessionRequest | null
   /** The page top bar's element that holds the Update paper and Sync buttons, or null before it mounts. */
   syncSlot: HTMLElement | null
-  /** The page's project picker, shown in the top bar right of the "+" button. */
-  picker: ReactNode
-  /** Shown at the right end of the editor card's toolbar (the collapsed diary's expand button). */
+  /** Shown at the right end of the editor card's toolbar (project picker and diary). */
   toolbarEnd: ReactNode
   /**
    * Right after Start draft: the build of the main .tex it ran before the
@@ -158,7 +156,6 @@ export function PaperEditor({
   onUpdateEditorSettings,
   focusSession,
   syncSlot,
-  picker,
   toolbarEnd,
   createdBuild,
 }: PaperEditorProps) {
@@ -463,7 +460,6 @@ export function PaperEditor({
             <HeaderShortcuts
               view="latex"
               projectId={projectId}
-              picker={picker}
               onError={setOpenError}
               onSkillSessionStarted={(session) =>
                 attachSession({
