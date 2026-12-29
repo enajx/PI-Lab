@@ -2,6 +2,7 @@ import { Button, cn } from "@pi-lab/ui"
 import { CircleCheck, CircleHelp, CircleX, LoaderCircle } from "lucide-react"
 import { useState } from "react"
 import { useTranslate } from "../../../../../i18n/language"
+import { LookMark } from "../../../../../visualLook/LookMark"
 
 /**
  * The spec check of a TODO item (`science.tasks.checkSpec`): ready to hand off
@@ -63,10 +64,16 @@ export function SpecCheckMark({ check }: { check: TaskCheck | null }) {
         check.state === "ready" && "text-green-600",
         check.state === "needs-input" && "text-amber-500",
         check.state === "failed" && "text-destructive",
-        check.state === "checking" && "animate-spin text-muted-foreground",
+        check.state === "checking" && "text-muted-foreground",
       )}
     >
-      <Icon className="size-3.5" aria-hidden />
+      {check.state === "checking" ? (
+        <LookMark kind="busy" className="size-3.5">
+          <Icon className="size-3.5 animate-spin" aria-hidden />
+        </LookMark>
+      ) : (
+        <Icon className="size-3.5" aria-hidden />
+      )}
     </span>
   )
 }

@@ -8,6 +8,7 @@ import { WindowNotice } from "../notifications/WindowNotice"
 import { SetupActionDialog } from "../setup/SetupActionDialog"
 import { useTRPC } from "../trpc/react"
 import { RequiresCapability } from "../trpc/serverCapabilities"
+import { LookMark } from "../visualLook/LookMark"
 import { chatSize } from "./ChatCleanup"
 import { CHAT_SEARCH_KEY } from "./useChatResults"
 
@@ -93,7 +94,9 @@ function ImportControls({ machine, className, agent }: ImportProps) {
           data-testid="chat-import-busy"
           className="flex items-center gap-2 text-muted-foreground"
         >
-          <Loader2 aria-hidden className="size-3.5 animate-spin" />
+          <LookMark kind="busy" className="size-3.5">
+            <Loader2 aria-hidden className="size-3.5 animate-spin" />
+          </LookMark>
           {scan.isPending ? t("Finding chats…") : t("Importing chats…")}
         </p>
       )}

@@ -7,6 +7,7 @@ import { translateKnownError } from "../../../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
 import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
+import { LookMark } from "../../../../../../../visualLook/LookMark"
 import type {
   TaskRecord,
   TaskSessionInfo,
@@ -24,8 +25,16 @@ import {
 export type TodoGroupBy = "status" | "worktree"
 
 const STATUS_ICON: Record<TodoRowStatus, ReactNode> = {
-  waiting: <MessageCircleQuestion className="text-amber-500" />,
-  working: <LoaderCircle className="animate-spin text-emerald-500" />,
+  waiting: (
+    <LookMark kind="waiting" className="size-3.5 text-amber-500">
+      <MessageCircleQuestion className="text-amber-500" />
+    </LookMark>
+  ),
+  working: (
+    <LookMark kind="working" className="size-3.5 text-emerald-500">
+      <LoaderCircle className="animate-spin text-emerald-500" />
+    </LookMark>
+  ),
   review: <Eye className="text-amber-500" />,
   todo: <Circle className="text-muted-foreground" />,
   done: <CircleCheck className="text-muted-foreground" />,

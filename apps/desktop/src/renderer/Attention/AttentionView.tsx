@@ -47,6 +47,7 @@ import {
 } from "../routes/_shell/titleBar"
 import { desktopIpc } from "../trpc/client"
 import { useTRPC } from "../trpc/react"
+import { LookScene } from "../visualLook/LookScene"
 import {
   filterItems,
   groupItems,
@@ -403,7 +404,9 @@ export function AttentionView({ decisions }: { decisions: boolean }) {
           />
         ) : decisions || groups.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-muted-foreground text-sm">
-            <Inbox aria-hidden className="size-8 opacity-50" />
+            <LookScene scene="calm">
+              <Inbox aria-hidden className="size-8 opacity-50" />
+            </LookScene>
             {sources.some((source) => source.loading)
               ? t("Loading…")
               : triaged

@@ -8,6 +8,7 @@ import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../../i18n/language"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
+import { LookMark } from "../../../../../visualLook/LookMark"
 import { AgentMergeReview } from "./AgentMergeReview"
 
 /** What a Sync call returned, as defined by the main-process `paper.sync` procedure. */
@@ -174,10 +175,13 @@ export function PaperSyncBar({
               onClick={() => void startSync(!confirmCommit)}
               className={headerIconButtonClass}
             >
-              <RefreshCw
-                className={busy ? "size-3.5 shrink-0 animate-spin" : "size-3.5 shrink-0"}
-                aria-hidden
-              />
+              {busy ? (
+                <LookMark kind="busy" className="size-3.5">
+                  <RefreshCw className="size-3.5 shrink-0 animate-spin" aria-hidden />
+                </LookMark>
+              ) : (
+                <RefreshCw className="size-3.5 shrink-0" aria-hidden />
+              )}
             </button>,
             syncSlot,
           )
