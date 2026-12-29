@@ -75,7 +75,7 @@ export function LibraryViewer({ tabs, activeId, kind, onActivate, onClose }: Lib
       data-testid="library-viewer"
       data-library-viewer
       tabIndex={-1}
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border focus:outline-none"
+      className="ux-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border focus:outline-none"
     >
       <div role="tablist" className="flex shrink-0 gap-1 border-border border-b px-2 pt-2">
         {tabs.map((tab) => (

@@ -112,7 +112,7 @@ export function ProjectPicker({
         data-feature-help={help ?? undefined}
         onClick={() => (open ? setAnchor(null) : openList())}
         onKeyDown={onKeyDown}
-        className="flex h-[min(1.75rem,calc(var(--ux-bar,32px)-2px))] w-full items-center gap-1.5 rounded-md border border-border bg-background px-2 text-foreground text-xs outline-none transition-colors hover:bg-muted/50 focus-visible:ring-1 focus-visible:ring-ring @max-[400px]/tasks:gap-0 @max-[400px]/tasks:px-1"
+        className="flex h-[min(1.75rem,calc(var(--ux-bar,28px)-2px))] w-full items-center gap-1.5 rounded-md border border-border bg-background px-2 text-foreground text-xs outline-none transition-colors hover:bg-muted/50 focus-visible:ring-1 focus-visible:ring-ring @max-[400px]/tasks:gap-0 @max-[400px]/tasks:px-1"
       >
         <span className="min-w-0 flex-1 truncate text-start">
           {entries[chosenIndex]?.name ?? ""}

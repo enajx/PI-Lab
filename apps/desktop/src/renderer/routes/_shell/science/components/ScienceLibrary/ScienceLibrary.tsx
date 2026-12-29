@@ -167,7 +167,7 @@ export function ScienceLibrary({
             data-split={split || undefined}
             className={
               split
-                ? "min-h-0 min-w-0 flex-1 overflow-y-auto rounded-lg border border-panel-border"
+                ? "ux-panel min-h-0 min-w-0 flex-1 overflow-y-auto rounded-lg border border-panel-border"
                 : "min-h-0 flex-1 overflow-y-auto"
             }
           >

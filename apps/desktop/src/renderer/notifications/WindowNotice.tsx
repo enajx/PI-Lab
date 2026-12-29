@@ -14,7 +14,7 @@ import { type DesktopError, RELEASES_PAGE } from "../../shared/desktopError"
 import { useTranslate } from "../i18n/language"
 import "./windowNotice.css"
 
-const WINDOW_NOTICE_MS = 5_000
+const WINDOW_NOTICE_MS = 4_000
 type DismissReason = "manual" | "timeout"
 type NoticeRole = "alert" | "status"
 /** Hidden tabs stay mounted. Show and time their notices only while the tab is visible. */
@@ -54,7 +54,7 @@ export function WindowNoticeArea({ children }: { children: ReactNode }) {
   )
 }
 
-/** Expire after five seconds unless the caller needs the user to resolve a blocking error. */
+/** Expire after four seconds unless the caller needs the user to resolve a blocking error. */
 export function WindowNotice({
   message,
   role,

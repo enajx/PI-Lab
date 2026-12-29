@@ -1,7 +1,17 @@
 /* Project actions and dock tabs occupy the same row. Leave the toolbar in flow
    when there are no tabs, so the empty launcher starts below it. */
-.ux-project {
-  --project-bar: var(--ux-bar, 32px);
+.ux-toolbar,
+.ux-panel-bar {
+  height: var(--ux-bar, 28px);
+}
+
+.ux-panel-bar {
+  padding-block: 0;
+}
+
+:is(.ux-toolbar, .ux-panel-bar) > button,
+.ux-toolbar > div > button {
+  max-height: calc(var(--ux-bar, 28px) - 1px);
 }
 
 .ux-panel-bar [role="tab"] {
@@ -22,16 +32,6 @@
 [data-ux-theme="cypress"] {
   --ux-inset: 10px;
   --ux-card-gap: 14px;
-}
-
-[data-ux-theme="willow"] {
-  --ux-inset: 12px;
-  --ux-card-gap: 18px;
-}
-
-[data-ux-theme="oak"] {
-  --ux-inset: 16px;
-  --ux-card-gap: 20px;
 }
 
 [data-ux-theme] {
@@ -59,7 +59,7 @@
 
   .ux-panel-bar [role="tablist"] > * {
     min-width: 0;
-    max-width: 170px;
+    max-width: calc-size(max-content, min(170px, size + 13px));
   }
 
   .ux-panel-bar [role="tab"] {
@@ -120,11 +120,6 @@
     border-radius: var(--ux-radius);
   }
 
-  .ux-toolbar,
-  .ux-panel-bar {
-    min-height: var(--ux-bar);
-  }
-
   .dockview-theme-pi-lab {
     --dv-tabs-and-actions-container-height: var(--ux-bar);
   }
@@ -146,11 +141,6 @@
 /* Keep a single horizontal row even at the minimum saved inspector width. */
 .ux-inspector {
   container: inspector / inline-size;
-}
-
-.ux-project .ux-panel-bar {
-  height: var(--project-bar);
-  padding-block: 0;
 }
 
 /* Joined tabs share a single divider and line up with the editor toolbar. */
@@ -267,190 +257,6 @@
   }
 }
 
-[data-ux-theme="willow"] {
-  .ux-inspector {
-    flex-direction: column-reverse;
-  }
-
-  .ux-panel-bar {
-    border-top: 1px solid var(--border);
-    border-bottom: 0;
-  }
-
-  .ux-pin-menu > div,
-  .ux-panel-bar [role="menu"] {
-    top: auto;
-    bottom: 38px;
-  }
-
-  .ux-editor-tab,
-  .ux-panel-bar [role="tab"] {
-    border-inline-end: 0;
-  }
-
-  .ux-editor-tab[data-active="true"],
-  .ux-panel-bar [aria-selected="true"] {
-    border-top: 2px solid currentColor;
-  }
-}
-
-/* Oak wraps whole rows. Its window-edge variant only shares the underline. */
-[data-ux-theme="oak"] {
-  .ux-panel-bar {
-    height: auto;
-    align-items: flex-start;
-    padding: 0;
-    padding-inline-end: 4px;
-    border-bottom: 0;
-    box-shadow: inset 0 -1px var(--border);
-  }
-
-  .ux-panel-bar > :not([role="tablist"]) {
-    margin-block-start: calc((var(--ux-bar) - 24px) / 2);
-  }
-
-  .ux-panel-bar [role="tablist"] {
-    flex-wrap: wrap;
-    max-height: calc(3 * var(--ux-bar));
-    gap: 0;
-    overflow-y: auto;
-  }
-
-  .ux-panel-bar [role="tablist"] > * {
-    flex: 1 0 min(100px, 100%);
-    justify-content: center;
-    max-width: 100%;
-  }
-}
-
-[data-ux-tab-style="oak"] {
-  .ux-panel-bar [role="tablist"] > * {
-    height: var(--ux-bar);
-  }
-
-  .ux-panel-bar [role="tab"],
-  .ux-editor-tab {
-    font-size: 13px;
-    border-inline-end: 0;
-  }
-
-  .ux-panel-bar [role="tablist"] > :is([aria-selected="true"], :has([aria-selected="true"])),
-  .ux-editor-tab[data-active="true"] {
-    border-bottom: 2px solid currentColor;
-  }
-}
-
-/* Cedar keeps the real dock tabs at the window edge, including split and
-   draggable tabs. The project controls sit above the open inspector. */
-[data-ux-window-tabs] {
-  --ux-inset: 6px;
-  --ux-card-gap: 16px;
-  --ux-frame: color-mix(in oklab, var(--foreground) 9%, var(--background));
-
-  .ux-project {
-    background: var(--ux-frame);
-  }
-
-  .ux-project:has(> .ux-panels > .ux-panels) {
-    display: grid;
-    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
-    padding-top: 0;
-
-    > header {
-      grid-area: 1 / 2;
-      /* The inspector determines the width. Keep the path in the title tooltip. */
-      contain: inline-size;
-      height: var(--project-bar);
-      margin-top: var(--ux-window-buttons, 0px);
-      gap: 6px;
-      padding: 0 4px;
-    }
-
-    > header h1 {
-      font-size: 13px;
-    }
-
-    > header p {
-      display: none;
-    }
-
-    > header > :last-child,
-    > header > :last-child > :is(fieldset, div) {
-      gap: 3px;
-    }
-
-    /* Keep inline icons off the text baseline at the minimum toolbar height. */
-    > header > :last-child > :is(fieldset, div) > button,
-    > header > :last-child > div > div > button {
-      display: flex;
-      width: min(26px, var(--project-bar));
-      height: min(26px, var(--project-bar));
-      padding: 0;
-      justify-content: center;
-    }
-
-    .caffeine-control > span {
-      display: none;
-    }
-
-    > .ux-panels {
-      display: contents;
-    }
-
-    > .ux-panels > :first-child {
-      grid-area: 1 / 1 / -1;
-      padding-top: var(--ux-window-buttons, 0px);
-    }
-
-    > .ux-panels > .ux-panels {
-      grid-area: 2 / 2;
-    }
-  }
-
-  /* The native window buttons move over the editor when the sidebar folds. */
-  aside[data-collapsed="true"] + main .ux-project {
-    --ux-window-buttons: 36px;
-  }
-
-  .ux-project .ux-panel {
-    background: var(--background);
-    border: 0;
-  }
-
-  .dockview-theme-pi-lab {
-    --dv-tabs-and-actions-container-background-color: var(--ux-frame);
-  }
-}
-
-[data-ux-theme="cedar"] {
-  --tab-shape: var(--ux-radius);
-
-  .dockview-theme-pi-lab {
-    --dv-tab-divider-color: transparent;
-    --dv-tab-margin: min(4px, calc((var(--ux-bar) - 20px) / 2)) 2px;
-    --dv-activegroup-visiblepanel-tab-background-color: transparent;
-    --dv-inactivegroup-visiblepanel-tab-background-color: transparent;
-  }
-
-  .dv-tabs-and-actions-container {
-    border-bottom: 0;
-  }
-
-  .ux-editor-tab {
-    min-width: 116px;
-    border: 0;
-  }
-
-  .ux-editor-tab[data-active="true"] {
-    background: color-mix(in oklab, var(--foreground) 12%, var(--ux-frame));
-    color: var(--foreground);
-  }
-
-  .ux-editor-tab > button:first-of-type {
-    flex-grow: 1;
-  }
-}
-
 /* Birch draws a continuous line below the inactive tabs. The selected tab
    opens into the page, with one outline around both the name and close button. */
 [data-ux-theme="birch"] {
@@ -533,18 +339,13 @@
   }
 }
 
-.ux-project :is(.ux-toolbar, .ux-panel-bar) > button,
-.ux-project .ux-toolbar > div > button {
-  max-height: calc(var(--project-bar) - 1px);
-}
-
 .ux-project .project-dock {
   .dockview-theme-pi-lab {
-    --dv-tabs-and-actions-container-height: var(--project-bar);
+    --dv-tabs-and-actions-container-height: var(--ux-bar, 28px);
   }
 
   .project-tab-area:has(.dv-tab) {
-    margin-top: calc(-1 * var(--project-bar));
+    margin-top: calc(-1 * var(--ux-bar, 28px));
   }
 
   > .ux-toolbar[data-actions-first] {
@@ -560,10 +361,6 @@
       top: 100%;
       inset-inline: 4px auto;
     }
-  }
-
-  > .ux-toolbar {
-    height: var(--project-bar);
   }
 
   &:has(.dv-tab) > .ux-toolbar {

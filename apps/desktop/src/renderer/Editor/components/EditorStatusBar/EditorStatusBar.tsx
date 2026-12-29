@@ -21,7 +21,7 @@ import { LatexBuildStatus, type LatexBuildStatusData } from "../LatexBuildStatus
 import { MarkdownModeToggle } from "../MarkdownModeToggle"
 
 interface EditorStatusBarProps {
-  /** Name of the focused tab, shown on the left so the bar is never empty. */
+  /** Name of the focused tab, shown on the left. Empty when the window's footer covers the tab. */
   label: string
   /** The focused PDF's refresh state and current page, e.g. "Page 2 / 5". */
   pdfMessage?: string | null

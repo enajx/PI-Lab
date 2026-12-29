@@ -755,7 +755,7 @@ export function ScienceAnalysis({
                 />
                 <div
                   data-deselect-area
-                  className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
+                  className="ux-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
                 >
                   <div
                     data-deselect-area
@@ -1006,7 +1006,7 @@ export function ScienceAnalysis({
               <div
                 data-testid="analysis-preview-column"
                 data-deselect-area
-                className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
+                className="ux-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
               >
                 {selectedProjectId &&
                 tabs.loadedFor === selectedProjectId &&
@@ -1482,7 +1482,7 @@ function NoProjectsState() {
   return (
     <div
       data-testid="science-analysis-no-projects"
-      className="flex flex-col items-center gap-3 rounded-lg border border-border border-dashed p-12 text-center"
+      className="ux-panel flex flex-col items-center gap-3 rounded-lg border border-border border-dashed p-12 text-center"
     >
       <ChartArea className="size-8 text-muted-foreground" aria-hidden />
       <div className="flex flex-col gap-1">
@@ -1658,7 +1658,7 @@ function ResultsMissingState({ resultsFolder }: { resultsFolder: string }) {
     <div className="flex h-full items-center justify-center p-6">
       <div
         data-testid="analysis-results-missing"
-        className="flex flex-col items-center gap-3 rounded-lg border border-border border-dashed p-8 text-center"
+        className="ux-panel flex flex-col items-center gap-3 rounded-lg border border-border border-dashed p-8 text-center"
       >
         <ChartArea className="size-8 text-muted-foreground" aria-hidden />
         <div className="flex flex-col gap-1">
@@ -1681,7 +1681,7 @@ function EmptyState() {
     <div className="flex h-full items-center justify-center p-6">
       <div
         data-testid="science-analysis-empty"
-        className="flex flex-col items-center gap-3 rounded-lg border border-border border-dashed p-8 text-center"
+        className="ux-panel flex flex-col items-center gap-3 rounded-lg border border-border border-dashed p-8 text-center"
       >
         <ChartArea className="size-8 text-muted-foreground" aria-hidden />
         <div className="flex flex-col gap-1">

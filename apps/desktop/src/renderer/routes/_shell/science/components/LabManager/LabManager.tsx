@@ -134,7 +134,7 @@ function ProjectManager({ projectId, projects, agents, onSelect }: ManagerProps)
   const agent = agents.find((a) => a.id === lab?.agentId)
   return (
     <div className="flex min-h-0 flex-1 gap-3">
-      <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border">
+      <section className="ux-panel flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border">
         {start.error && (
           <WindowNotice
             role="alert"

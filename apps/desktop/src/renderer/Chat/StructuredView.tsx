@@ -10,7 +10,6 @@ import type { PiLabTrpcClient } from "../trpc/client"
 import { useTRPC } from "../trpc/react"
 import type { RouterInputs } from "../trpc/types"
 import { ChatActivity } from "./ChatActivity"
-import { ChatAgent } from "./ChatAgent"
 import { useChatImage } from "./ChatPlot"
 import { ChatUsage } from "./ChatUsage"
 import { ChatItemRow } from "./ChatView"
@@ -78,16 +77,12 @@ export function StructuredView({
   client,
   sessionId,
   visible,
-  onChooseAgent,
-  onContinue,
   renderFooter,
 }: {
   projectId?: string
   client: PiLabTrpcClient
   sessionId: string
   visible: boolean
-  onChooseAgent?: () => void
-  onContinue?: () => void
   renderFooter?: (stats: ReactNode) => ReactNode
 }) {
   const t = useTranslate()
@@ -264,7 +259,6 @@ export function StructuredView({
         <StructuredComposer
           agentId={view.agentId}
           projectId={projectId}
-          agent={<ChatAgent agentId={view.agentId} onChoose={empty ? onChooseAgent : onContinue} />}
           controls={view.controls}
           queued={view.queued}
           working={view.working}
@@ -295,7 +289,7 @@ export function StructuredView({
       {renderFooter ? (
         renderFooter(stats)
       ) : (
-        <div className="@container px-3 text-end text-xs empty:hidden">{stats}</div>
+        <div className="px-3 text-xs empty:hidden">{stats}</div>
       )}
     </div>
   )

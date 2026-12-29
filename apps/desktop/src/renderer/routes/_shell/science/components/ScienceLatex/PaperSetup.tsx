@@ -18,7 +18,8 @@ const TOKEN_URL = "https://www.overleaf.com/user/settings"
 const DOCS_URL =
   "https://docs.overleaf.com/integrations-and-add-ons/git-integration-and-github-synchronization/git-integration"
 /** The card of the Library's source chooser (LibrarySourceChooser), so both setup pages look the same. */
-const cardClass = "flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card/40 p-4"
+const cardClass =
+  "ux-panel flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card/40 p-4"
 const cardTitleClass = "font-medium text-foreground text-sm"
 const cardTextClass = "text-muted-foreground text-xs leading-relaxed"
 const linkClass = "text-muted-foreground underline underline-offset-2 hover:text-foreground"

@@ -95,7 +95,7 @@ export function CreateAutomationForm({
   return (
     <form
       data-testid="create-automation-form"
-      className="flex w-full max-w-xl flex-col gap-3 rounded-lg border border-border bg-card/40 p-3"
+      className="ux-panel flex w-full max-w-xl flex-col gap-3 rounded-lg border border-border bg-card/40 p-3"
       onSubmit={(e) => {
         e.preventDefault()
         submit()

@@ -127,7 +127,10 @@ test("opening sibling folders adds each immediately without replacing existing p
     }
     await page.getByTestId("project-card").filter({ hasText: "cpp-research" }).click()
     await expect(page.getByTestId("project-view-type")).toHaveCount(0)
-    await expect(page.getByTestId("project-view")).toContainText(join(repo, "cpp-research"))
+    await expect(page.getByTestId("project-view-title").getByRole("heading")).toHaveAttribute(
+      "title",
+      /\/example-repo\/cpp-research$/,
+    )
   } finally {
     await app?.close()
     await rm(dataDir, { recursive: true, force: true })

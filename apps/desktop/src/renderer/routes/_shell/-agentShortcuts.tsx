@@ -1,17 +1,15 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import type { LiveAgentStatus } from "../../../shared/agentStatus"
 import { useTranslate } from "../../i18n/language"
 import { agentCanOpen, navigateToAgent } from "../../notifications/agentNavigation"
+import { WindowNotice } from "../../notifications/WindowNotice"
 import { useCurrentProject, useTasksProject } from "../../preferences/preferences"
 import { overlayIsOpen } from "../../shortcuts/keyGuards"
 import { eventMatchesShortcut } from "../../shortcuts/shortcuts"
 import { useTRPC } from "../../trpc/react"
 import { useAgentStatus } from "./-ProjectActivity"
-
-/** How long the "nothing to go to" notice stays on screen (ms). */
-const NOTICE_MS = 2_500
 
 /**
  * The agents waiting for input that a view can open, ordered by the sidebar's
@@ -166,20 +164,13 @@ export function AgentShortcuts({ pathname, search }: { pathname: string; search:
     return () => window.removeEventListener("keydown", onKeyDown, true)
   }, [navigate])
 
-  useEffect(() => {
-    if (!notice) return
-    const timer = setTimeout(() => setNotice(null), NOTICE_MS)
-    return () => clearTimeout(timer)
-  }, [notice])
-
   if (!notice) return null
   return (
-    <div
+    <WindowNotice
       role="status"
-      data-testid="agent-shortcut-notice"
-      className="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md border border-border bg-background px-3 py-2 text-foreground text-sm shadow-lg"
-    >
-      {t(notice)}
-    </div>
+      testId="agent-shortcut-notice"
+      message={t(notice)}
+      onDismiss={() => setNotice(null)}
+    />
   )
 }

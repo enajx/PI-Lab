@@ -3,21 +3,14 @@ import { type CSSProperties, useEffect, useRef, useState } from "react"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../i18n/language"
 import { type UxThemeId, useNumberPref, useUxTheme } from "../../../../preferences/preferences"
-import { UX_THEMES, WINDOW_TABS } from "../../settings/components/UxThemeGallery"
+import { UX_THEMES } from "../../settings/components/UxThemeGallery"
 
 const DEFAULTS = {
   default: { file: 26, type: 14, gap: 12, radius: 8 },
   spruce: { file: 22, type: 13, gap: 6, radius: 2 },
   aspen: { file: 32, type: 14, gap: 16, radius: 16 },
   cypress: { file: 24, type: 13, gap: 8, radius: 6 },
-  willow: { file: 28, type: 14, gap: 10, radius: 10 },
-  oak: { file: 30, type: 14, gap: 12, radius: 4 },
-  cedar: { file: 26, type: 13, gap: 5, radius: 9 },
   birch: { file: 28, type: 14, gap: 8, radius: 7 },
-  fir: { file: 22, type: 13, gap: 4, radius: 2 },
-  maple: { file: 32, type: 14, gap: 10, radius: 16 },
-  elm: { file: 28, type: 14, gap: 6, radius: 7 },
-  alder: { file: 30, type: 14, gap: 8, radius: 4 },
 } satisfies Record<UxThemeId, Record<string, number>>
 
 /** Bound saved dimensions before applying them to the workspace. */
@@ -29,8 +22,12 @@ function useDimension(
   max: number,
 ) {
   const initial =
-    key === "bar" || key === "row" ? 32 : key === "project" ? 28 : DEFAULTS[theme][key]
-  const [saved, set] = useNumberPref(`pi-lab.uxTheme.${theme}.${key}`, initial)
+    key === "row" ? 32 : key === "project" || key === "bar" ? 28 : DEFAULTS[theme][key]
+  // "toolbar" leaves out heights saved under "bar", when 32px was the default.
+  const [saved, set] = useNumberPref(
+    `pi-lab.uxTheme.${theme}.${key === "bar" ? "toolbar" : key}`,
+    initial,
+  )
   const value = Math.max(min, Math.min(max, Math.round(saved)))
   return { key, label, min, max, initial, value, set }
 }
@@ -55,8 +52,7 @@ export function useLayoutProps(theme: UxThemeId) {
     dimensions.map(({ key, value }) => [`--ux-${key}`, `${value}px`]),
   ) as CSSProperties
   return {
-    "data-ux-tab-style": WINDOW_TABS[theme] ?? theme,
-    "data-ux-window-tabs": WINDOW_TABS[theme] ? "" : undefined,
+    "data-ux-tab-style": theme,
     "data-ux-theme": theme === "default" ? undefined : theme,
     "data-ux-sized": theme !== "default" || customized ? "" : undefined,
     style:
@@ -109,7 +105,7 @@ export function UxThemeMenu({ hiddenTrigger }: { hiddenTrigger?: boolean }) {
           role="dialog"
           aria-label={title}
           ref={panel}
-          className="fixed end-3 bottom-7 z-50 grid max-h-[calc(100vh-3rem)] w-80 max-w-[calc(100vw-1.5rem)] gap-3 overflow-auto rounded-lg border border-border bg-popover p-4 text-xs text-popover-foreground shadow-xl"
+          className="fixed end-3 bottom-6 z-50 grid max-h-[calc(100vh-3rem)] w-80 max-w-[calc(100vw-1.5rem)] gap-3 overflow-auto rounded-lg border border-border bg-popover p-4 text-xs text-popover-foreground shadow-xl"
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.stopPropagation()

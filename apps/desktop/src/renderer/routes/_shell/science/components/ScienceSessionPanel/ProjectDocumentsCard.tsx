@@ -73,7 +73,7 @@ export function ProjectDocumentsCard({
     return (
       <div
         data-testid="project-documents-loading"
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
+        className="ux-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
       >
         {ensureMain.error ? (
           <WindowNotice

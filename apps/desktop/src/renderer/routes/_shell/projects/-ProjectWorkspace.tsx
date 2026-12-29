@@ -32,7 +32,6 @@ import {
   useSidebarCollapsed,
 } from "../../../preferences/preferences"
 import { stripOuterQuery } from "../../../QuickEditor/routeTarget"
-import { useDisplayPath } from "../../../trpc/displayPath"
 import { withLaunchId } from "../../../trpc/launch"
 import { useTRPC, useTRPCClient } from "../../../trpc/react"
 import { useOptionalNewFileController } from "../components/NewFileController"
@@ -72,7 +71,6 @@ export function ProjectWorkspace({
   activation: ProjectNotificationSearch
 }) {
   const t = useTranslate()
-  const toDisplayPath = useDisplayPath()
   const [language] = useInterfaceLanguage()
   const trpc = useTRPC()
   const newFileController = useOptionalNewFileController()
@@ -473,19 +471,11 @@ export function ProjectWorkspace({
       >
         <div
           data-testid="project-view-title"
-          className={cn("flex min-w-0 flex-col", titleBarControlClass(collapsed))}
+          className={cn("min-w-0", titleBarControlClass(collapsed))}
         >
           <h1 title={project?.repoPath} className="truncate text-foreground text-sm tracking-tight">
             {project?.name ?? t("Loading…")}
           </h1>
-          {project ? (
-            <p
-              title={project.repoPath}
-              className="cursor-text select-text truncate text-muted-foreground text-xs"
-            >
-              {toDisplayPath(project.repoPath)}
-            </p>
-          ) : null}
         </div>
         <div
           className={cn(

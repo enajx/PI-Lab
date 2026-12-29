@@ -279,6 +279,8 @@ test("the agent-session shortcut selects models and starts in its own terminal",
       .click()
     const terminal = window.getByTestId("terminal")
     await expect(terminal).toContainText("AGENT-ACTIVE", { timeout: 30_000 })
+    await expect(window.getByTestId("agent-session-dictation")).toHaveCount(0)
+    await window.getByRole("button", { name: "Hide status bar" }).click()
     const trigger = window.getByTestId("agent-session-dictation")
     await trigger.click()
     const models = window.getByRole("combobox", { name: "Dictation model" })
