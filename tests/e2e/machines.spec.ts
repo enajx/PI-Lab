@@ -1506,7 +1506,7 @@ exec ${quote(process.execPath)} ${quote(join(HERE, "fixtures", "structuredStandI
     await writeFile(gate, "resume")
     // A remote request counts in the shell and only in its own project's Threads.
     const waiting = page.getByTestId("status-bar-needs-action")
-    await expect(waiting).toHaveText("1 agent needs your action", { timeout: 12000 })
+    await expect(waiting).toHaveText("1 agent needs your attention", { timeout: 12000 })
     await page.getByTestId("right-sidebar-pin").click()
     await page.getByTestId("pin-menu-tab-threads").click()
     await page.keyboard.press("Escape")

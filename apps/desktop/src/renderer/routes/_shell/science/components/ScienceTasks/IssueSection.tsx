@@ -505,17 +505,23 @@ export function ImportIssuesButton({
   return (
     <span className="flex items-center gap-1.5">
       {imported !== null ? (
-        <span data-testid="import-issues-result" className="text-muted-foreground text-xs">
-          {imported.imported === 1
-            ? t("1 issue imported")
-            : t("{count} issues imported").replace("{count}", String(imported.imported))}
-          {imported.limited ? ` ${t("(only the 200 newest open issues were read)")}` : ""}
-        </span>
+        <WindowNotice
+          role="status"
+          testId="import-issues-result"
+          message={
+            (imported.imported === 1
+              ? t("1 issue imported")
+              : t("{count} issues imported").replace("{count}", String(imported.imported))) +
+            (imported.limited ? ` ${t("(only the 200 newest open issues were read)")}` : "")
+          }
+        />
       ) : null}
       <Button
         variant="ghost"
         size="sm"
-        className="h-8 gap-1.5"
+        className="h-7 gap-1 px-2"
+        aria-label={t("Import issues")}
+        title={t("Import issues")}
         disabled={run.isPending}
         data-feature-help={t(
           "Add the open GitHub issues of this project that no task links yet as tasks, each linked to its issue",
@@ -526,8 +532,8 @@ export function ImportIssuesButton({
           run.mutate({ projectId })
         }}
       >
-        <Download className="size-4" aria-hidden />
-        {t("Import issues")}
+        <Download className="size-3.5" aria-hidden />
+        <span className="@max-[540px]/tasks:hidden">{t("Import")}</span>
       </Button>
       {setup ? (
         <GithubSetupDialog

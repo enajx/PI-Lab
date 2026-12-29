@@ -30,14 +30,31 @@ test.beforeEach(async () => {
   dataDir = await mkdtemp(join(tmpdir(), "pi-lab-e2e-current-project-"))
   for (const name of NAMES) {
     await mkdir(join(dataDir, name))
-    await writeFile(join(dataDir, name, "TODO.md"), `# ${name}\n\n- [ ] A ${name} task\n`)
+    if (name === "bravo")
+      await writeFile(join(dataDir, name, "TODO.md"), `# ${name}\n\n- [ ] A ${name} task\n`)
   }
+  const paper = join(dataDir, "charlie", "paper")
+  await mkdir(paper)
+  await writeFile(
+    join(paper, "main.tex"),
+    String.raw`\documentclass{article}
+\begin{document}Paper\end{document}
+`,
+  )
+  const skillDir = join(dataDir, "delta", ".agents", "skills", "delta-skill")
+  await mkdir(skillDir, { recursive: true })
+  await writeFile(
+    join(skillDir, "SKILL.md"),
+    "---\nname: delta-skill\ndescription: A local skill.\n---\n\n# Delta skill\n",
+  )
   app = await electron.launch({
     executablePath: ELECTRON_PATH,
     args: [MAIN_ENTRY],
     env: {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
+      PI_LAB_TEST_PICK_DIRECTORY: paper,
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_OPEN_PROJECT: join(dataDir, NAMES[0] ?? ""),
@@ -91,16 +108,40 @@ test("Tasks, Analysis, LaTeX Editor and Skills open on the last opened or picked
   await page.getByTestId("project-item").filter({ hasText: "bravo" }).click()
   await expect(page.getByTestId("project-view")).toBeVisible({ timeout: 30_000 })
   await openScienceTab(page, "tasks")
-  await expect(page.getByTestId("tasks-project-select")).toHaveText("bravo")
+  const tasks = page.getByTestId("tasks-board")
+  const taskPicker = tasks.getByTestId("tasks-project-select")
+  await expect(taskPicker).toHaveText("bravo")
+  const pickerBox = await taskPicker.boundingBox()
+  const searchBox = await tasks.getByTestId("tasks-search").boundingBox()
+  if (!pickerBox || !searchBox) throw new Error("Task controls are missing")
+  expect(pickerBox.x + pickerBox.width).toBeLessThanOrEqual(searchBox.x)
+  expect(
+    Math.abs(pickerBox.y + pickerBox.height / 2 - searchBox.y - searchBox.height / 2),
+  ).toBeLessThan(2)
 
   // All projects in Tasks holds while no other project is opened.
   await pick(page, "tasks-project-select", "All projects")
+  // Missing task files must never push the project picker out of reach.
+  const choices = tasks.getByTestId("project-markdown-choice-tasks")
+  await expect(choices).toHaveCount(3)
+  const firstChoice = await choices.first().boundingBox()
+  if (!firstChoice) throw new Error("Missing task file prompt")
+  expect((await taskPicker.boundingBox())?.y).toBeLessThan(firstChoice.y)
+  await choices.last().scrollIntoViewIfNeeded()
+  await expect(taskPicker).toBeInViewport()
   await openScienceTab(page, "skills")
   await openScienceTab(page, "tasks")
   await expect(page.getByTestId("tasks-project-select")).toHaveText("All projects")
 
   // An older pick in Analysis does not win over a project opened from the Dashboard.
   await openScienceTab(page, "analysis")
+  const files = page.getByTestId("analysis-files-column")
+  const analysisPicker = files.getByTestId("analysis-project-select")
+  await expect(analysisPicker).toBeVisible()
+  const projectBox = await analysisPicker.boundingBox()
+  const folderBox = await files.getByTestId("analysis-results-folder").boundingBox()
+  if (!projectBox || !folderBox) throw new Error("Analysis controls are missing")
+  expect(projectBox.y + projectBox.height).toBeLessThanOrEqual(folderBox.y)
   await pick(page, "analysis-project-select", "alpha")
   await page.getByTestId("nav-dashboard").click()
   await page
@@ -115,9 +156,19 @@ test("Tasks, Analysis, LaTeX Editor and Skills open on the last opened or picked
   // A project picked in one science view carries to the next.
   await openScienceTab(page, "latex")
   await expect(page.getByTestId("latex-project-select")).toHaveText("charlie")
+  await expect(
+    page.getByTestId("science-latex").locator("header").getByTestId("latex-project-select"),
+  ).toHaveCount(0)
+  await page.getByTestId("paper-use-folder").click()
+  await expect(page.getByTestId("central-panel").getByTestId("latex-project-select")).toHaveText(
+    "charlie",
+  )
   await pick(page, "latex-project-select", "delta")
   await openScienceTab(page, "skills")
-  await expect(page.getByTestId("skills-project-select")).toHaveText("delta")
+  await expect(
+    page.getByTestId("science-skills").getByText("delta-skill", { exact: true }),
+  ).toBeVisible()
+  await expect(page.getByTestId("skills-project-select")).toHaveCount(0)
   await openScienceTab(page, "tasks")
   await expect(page.getByTestId("tasks-project-select")).toHaveText("delta")
 })

@@ -1,8 +1,10 @@
 import { providerChoiceReady, providerKeyId } from "@pi-lab/shared/providers/catalog"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Bot, Wrench } from "lucide-react"
-import { useRef, useState } from "react"
+import { Bot, CirclePause, LoaderCircle, MessageCircleQuestion, Wrench } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { liveAgentLabel } from "../../../../../shared/agentStatus"
+import { elapsedSince } from "../../../../components/elapsed"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../i18n/language"
 import { navigateToProjectAgent } from "../../../../notifications/agentNavigation"
@@ -11,12 +13,11 @@ import { useTRPC } from "../../../../trpc/react"
 import { useAgentStatus } from "../../-ProjectActivity"
 import { rememberCurrentSettingsReturnRoute } from "../../-settingsReturnRoute"
 
-const SESSION_LABELS = {
-  working: "Working",
-  waiting: "Waiting",
-  idle: "Idle",
-  exited: "Exited",
-} as const
+/** Short elapsed time for the narrow last-activity column. */
+function age(timestamp: number, now: number, justNow: string): string {
+  const elapsed = elapsedSince(timestamp, now)
+  return elapsed.unit === "now" ? justNow : `${elapsed.count}${elapsed.unit[0]}`
+}
 
 /** Title bar view of CLI sign-in and live agent sessions on the current machine. */
 export function AgentStatusControl() {
@@ -28,7 +29,22 @@ export function AgentStatusControl() {
   const environment = useQuery(
     trpc.setup.environment.queryOptions(undefined, { staleTime: 30_000, refetchInterval: 60_000 }),
   )
+  // The status feed contains main sessions only. Subagents belong to the graph.
   const sessions = useAgentStatus()
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!open) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [open])
+  const counts = new Map<string, number>()
+  if (open && sessions.data) {
+    for (const session of sessions.data) {
+      const key = `${session.agentId}:${session.projectName}`
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+  }
   const settings = useQuery(trpc.settings.get.queryOptions(undefined, { enabled: open }))
   const keys = useQuery(trpc.providers.keys.queryOptions(undefined, { enabled: open }))
   const available = environment.data?.harnesses.flatMap((agent) => {
@@ -86,7 +102,7 @@ export function AgentStatusControl() {
           role="dialog"
           aria-label={label}
           data-testid="agent-status-panel"
-          className="absolute top-10 right-0 z-50 max-h-[calc(100vh-5rem)] w-80 overflow-y-auto rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xl"
+          className="absolute top-10 right-0 z-50 max-h-[calc(100vh-5rem)] w-90 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xl"
         >
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-semibold text-sm">CLI agents</h2>
@@ -123,7 +139,12 @@ export function AgentStatusControl() {
             </ul>
           ) : null}
           <h2 className="mt-4 border-border border-t pt-3 font-semibold text-sm">
-            Current sessions
+            {t("Current sessions")}
+            {sessions.data?.length ? (
+              <span className="ms-2 font-normal text-muted-foreground text-xs tabular-nums">
+                {sessions.data.length}
+              </span>
+            ) : null}
           </h2>
           {!sessions.data && !sessions.error ? (
             <p className="mt-2 text-muted-foreground text-xs">Checking sessions…</p>
@@ -136,16 +157,22 @@ export function AgentStatusControl() {
           ) : sessions.data?.length === 0 ? (
             <p className="mt-2 text-muted-foreground text-xs">No current sessions.</p>
           ) : (
-            <ul className="mt-2 max-h-48 space-y-2 overflow-y-auto">
+            <ul className="mt-2 max-h-64 overflow-y-auto overscroll-contain">
               {sessions.data?.map((session) => {
                 const agentLabel =
                   environment.data?.harnesses.find((agent) => agent.id === session.agentId)
                     ?.label ?? session.agentId
+                const count = counts.get(`${session.agentId}:${session.projectName}`) ?? 0
+                const suffix = count > 1 ? session.sessionId.slice(-6) : null
+                const activity = liveAgentLabel(session)
+                const state = t(activity)
+                const lastActive = session.lastActiveAt
                 return (
                   <li key={session.sessionId}>
                     <button
                       type="button"
-                      className="flex w-full items-start justify-between gap-2 rounded px-1 py-1 text-left text-xs hover:bg-accent/60"
+                      title={`${session.projectName} · ${agentLabel} · ${state}${suffix ? ` · ${suffix}` : ""}`}
+                      className="grid h-7 w-full grid-cols-[14px_minmax(0,1fr)_26%_3rem_2rem] items-center gap-2 rounded px-1 text-start text-xs hover:bg-accent hover:text-accent-foreground"
                       onClick={() => {
                         setOpen(false)
                         navigateToProjectAgent(
@@ -155,20 +182,45 @@ export function AgentStatusControl() {
                         )
                       }}
                     >
-                      <span className="min-w-0">
-                        <strong
-                          className="block truncate font-medium text-sm"
-                          title={session.projectName}
+                      {activity === "Working" ? (
+                        <LoaderCircle
+                          aria-hidden
+                          className="size-3.5 text-emerald-500 motion-safe:animate-spin"
+                        />
+                      ) : activity === "Waiting" ? (
+                        <MessageCircleQuestion aria-hidden className="size-3.5 text-amber-500" />
+                      ) : (
+                        <CirclePause aria-hidden className="size-3.5 text-muted-foreground" />
+                      )}
+                      <span className="flex items-baseline gap-1">
+                        <strong className="truncate font-medium">{session.projectName}</strong>
+                        {suffix && (
+                          <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                            {suffix}
+                          </span>
+                        )}
+                      </span>
+                      <small className="truncate text-[11px] text-muted-foreground">
+                        {agentLabel}
+                      </small>
+                      <span className="truncate text-[11px] text-muted-foreground">{state}</span>
+                      {activity === "Working" || lastActive !== undefined ? (
+                        <time
+                          className="text-end text-[11px] text-muted-foreground tabular-nums"
+                          dateTime={
+                            lastActive === undefined
+                              ? undefined
+                              : new Date(lastActive).toISOString()
+                          }
+                          title={
+                            lastActive === undefined
+                              ? undefined
+                              : new Date(lastActive).toLocaleString()
+                          }
                         >
-                          {session.projectName}
-                        </strong>
-                        <small className="block truncate text-muted-foreground text-xs">
-                          {agentLabel}
-                        </small>
-                      </span>
-                      <span className="shrink-0 text-muted-foreground">
-                        {SESSION_LABELS[session.state] ?? session.state}
-                      </span>
+                          {lastActive === undefined ? t("now") : age(lastActive, now, t("now"))}
+                        </time>
+                      ) : null}
                     </button>
                   </li>
                 )

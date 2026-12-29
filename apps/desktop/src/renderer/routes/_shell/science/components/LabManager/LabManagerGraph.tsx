@@ -1,6 +1,7 @@
 import { cn } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
+import { liveAgentLabel } from "../../../../../../shared/agentStatus"
 import { visibleSubagents } from "../../../../../../shared/subagents"
 import { useTranslate } from "../../../../../i18n/language"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
@@ -111,7 +112,7 @@ export function LabManagerGraph({ projectId, orchestratorId, agents }: GraphProp
         : `${agent} · ${session.sessionId.slice(-6)}`,
       level: 1,
       kind: "live",
-      state: session.state === "working" ? t("Working") : t("Waiting"),
+      state: t(liveAgentLabel(session)),
       storage,
       orchestrator,
     })

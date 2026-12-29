@@ -7,7 +7,7 @@ import { createFakeTrpcClient } from "../../../../../test/fakeTrpcClient"
 import type { TaskRecord, TaskSource } from "./TasksWorkspace"
 
 /**
- * Component test for the Tasks project picker in the top bar. The tRPC server
+ * Component test for the Tasks project picker in the board toolbar. The tRPC server
  * and the router are fakes (mocked); the e2e test covers the real app.
  */
 const mocks = vi.hoisted(() => ({ navigate: vi.fn(), openChat: vi.fn() }))
@@ -155,12 +155,15 @@ test("a saved chat opens the exact task even with no current session and shared 
   expect(mocks.openChat).toHaveBeenCalledWith(chat)
 })
 
-test("with no current project the top bar picker shows All projects and narrows the tasks to the chosen project", async () => {
+test("with no current project the board picker shows All projects and narrows the tasks to the chosen project", async () => {
   renderTasks(undefined)
   const header = screen.getByRole("banner")
   expect(within(header).queryByTestId("tasks-open-window")).toBeNull()
   expect(within(header).queryByTestId("tasks-markdown-switch")).toBeNull()
-  const select = (await within(header).findByTestId("tasks-project-select")) as HTMLButtonElement
+  expect(within(header).queryByTestId("tasks-project-select")).toBeNull()
+  const select = (await within(screen.getByTestId("tasks-board")).findByTestId(
+    "tasks-project-select",
+  )) as HTMLButtonElement
   await waitFor(() => expect(screen.getAllByTestId("task-card")).toHaveLength(2))
   expect(select.value).toBe("")
   fireEvent.click(select)

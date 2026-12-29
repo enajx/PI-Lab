@@ -91,6 +91,94 @@ async function openTasks(window: Window) {
 
 const todoFile = () => readFile(join(repoDir, "TODO.md"), "utf8")
 
+test("Tasks keeps a compact row, finds tasks with Cmd+F and uses the theme text for done tasks", async () => {
+  const window = await app.firstWindow()
+  await openTasks(window)
+  const search = window.getByTestId("tasks-search")
+  const picker = window.getByTestId("tasks-project-select")
+  await picker.click()
+  await window.getByRole("option", { name: "repo", exact: true }).click()
+  const display = window.getByRole("button", { name: "Display", exact: true })
+  const create = window.getByRole("button", { name: "New task", exact: true })
+  const importIssues = window.getByRole("button", { name: "Import issues", exact: true })
+  await expect(importIssues).toBeVisible()
+  const board = window.getByTestId("tasks-board")
+  const mac = process.platform === "darwin"
+  await expect(search).toHaveAttribute(
+    "placeholder",
+    mac ? "Search tasks (cmd+f)" : "Search tasks (ctrl+f)",
+  )
+  await window.keyboard.press(mac ? "Meta+f" : "Control+f")
+  await expect(search).toBeFocused()
+  await expect(display).toHaveText("")
+  await expect(create).toHaveText("New")
+  await expect(importIssues).toHaveText("Import")
+  await window.getByTestId("status-bar-ux-theme").click()
+  const menu = window.getByRole("combobox", { name: "UX theme" })
+  const themes = await menu.evaluate((select: HTMLSelectElement) =>
+    Array.from(select.options, (option) => option.value),
+  )
+  for (const theme of themes) {
+    await menu.selectOption(theme)
+    for (const width of [670, 320]) {
+      await board.evaluate((el, width) => {
+        el.style.maxWidth = `${width}px`
+      }, width)
+      await expect(picker.getByText("repo", { exact: true })).toBeVisible()
+      const bounds = await board.boundingBox()
+      if (!bounds) throw new Error("Missing Tasks board")
+      let right = bounds.x
+      const row = (await search.boundingBox())?.y
+      for (const control of [
+        picker,
+        search,
+        window.getByLabel("All statuses"),
+        display,
+        window.getByTestId("tasks-view-toggle"),
+        create,
+        importIssues,
+      ]) {
+        const box = await control.boundingBox()
+        if (!box || row == null) throw new Error("Missing Tasks control")
+        expect(box.x, theme).toBeGreaterThanOrEqual(right)
+        expect(Math.abs(box.y - row), theme).toBeLessThanOrEqual(2)
+        right = box.x + box.width
+      }
+      expect(right, theme).toBeLessThanOrEqual(bounds.x + bounds.width)
+    }
+  }
+  await window.keyboard.press("Escape")
+  for (const mode of ["light", "dark"]) {
+    if (mode === "dark") {
+      await window.getByTestId("nav-settings").click()
+      await window.getByTestId("settings-nav-appearance").click()
+      await window.getByTestId("settings-theme-mode").selectOption(mode)
+      await window.getByTestId("settings-back").click()
+    }
+    await expect(window.locator("html")).toHaveCSS("color-scheme", mode)
+    await display.click()
+    await window
+      .getByTestId("tasks-display-panel")
+      .getByRole("button", { name: "Show done" })
+      .click()
+    await window.keyboard.press("Escape")
+    const title = window.getByText("Old step", { exact: true })
+    await expect(title).toBeVisible()
+    const foreground = await window.evaluate(() => getComputedStyle(document.body).color)
+    await expect(title).toHaveCSS("color", foreground)
+    await expect(window.getByTestId("task-card").filter({ hasText: "Old step" })).toHaveCSS(
+      "opacity",
+      "1",
+    )
+    await window.getByRole("button", { name: "List view" }).click()
+    await expect(title).toHaveCSS("color", foreground)
+    await expect(window.getByTestId("task-row").filter({ hasText: "Old step" })).toHaveCSS(
+      "opacity",
+      "1",
+    )
+  }
+})
+
 test("Display fields, Add task in a column and a list section, and done tasks last", async () => {
   const window = await app.firstWindow()
   await openTasks(window)
@@ -131,12 +219,12 @@ test("Display fields, Add task in a column and a list section, and done tasks la
     )
   await expect(card("Collect figures")).toBeVisible()
 
-  // List grouped by headings: done tasks are greyed and last; the section's Add task row writes there.
+  // List grouped by headings: done tasks are last; the section's Add task row writes there.
   await window.getByRole("button", { name: "List view" }).click()
   await window.getByRole("button", { name: "Display" }).click()
   await window.getByRole("button", { name: "Group by headings" }).click()
-  await window.keyboard.press("Escape")
   await window.getByRole("button", { name: "Show done" }).click()
+  await window.keyboard.press("Escape")
   const implementation = window
     .getByTestId("task-list-group")
     .filter({ has: window.getByTestId("task-list-heading").filter({ hasText: "Implementation" }) })

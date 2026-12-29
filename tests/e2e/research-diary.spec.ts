@@ -188,7 +188,7 @@ test("Analysis shows the journal alongside Sessions in one collapsible right pan
 
   const topBar = window.getByTestId("science-analysis").locator("header").first()
   await expect(topBar.getByTestId("analysis-shortcuts-add")).toBeHidden()
-  const picker = topBar.getByTestId("analysis-project-select")
+  const picker = window.getByTestId("analysis-files-column").getByTestId("analysis-project-select")
   await expect(picker).toBeVisible()
   await expect(topBar.getByTestId("analysis-actions")).toBeVisible()
   for (const testId of [

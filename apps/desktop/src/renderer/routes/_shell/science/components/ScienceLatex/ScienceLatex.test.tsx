@@ -50,6 +50,7 @@ test("after arriving with a project in the address, the picker still switches pr
   )
   const select = (await screen.findByTestId("latex-project-select")) as HTMLButtonElement
   await waitFor(() => expect(select.value).toBe("p1"))
+  expect(select.closest("header")).toBeNull()
   fireEvent.click(select)
   fireEvent.click(screen.getByRole("option", { name: "Two" }))
   // The address switches to the chosen project and drops the agent to focus.
@@ -112,7 +113,10 @@ test("with a paper linked, the Sync button is in the page top bar and the other 
   }))
   const header = container.querySelector("header") as HTMLElement
   expect(await within(header).findByTestId("paper-sync")).toBeTruthy()
-  expect(within(header).getByTestId("latex-project-select")).toBeTruthy()
+  expect(within(header).queryByTestId("latex-project-select")).toBeNull()
+  expect(
+    within(screen.getByTestId("central-panel")).getByTestId("latex-project-select"),
+  ).toBeTruthy()
   expect(within(header).queryByTestId("paper-last-sync")).toBeNull()
   expect(screen.queryByTestId("paper-sync-bar")).toBeNull()
   const footer = screen.getByTestId("editor-status-bar")

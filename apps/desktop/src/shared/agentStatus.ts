@@ -14,6 +14,8 @@ export interface LiveAgentStatus {
   state: "working" | "waiting"
   /** Why a waiting agent waits; left out while it works. */
   waitingReason?: WaitingReason
+  /** When a waiting agent last worked, in epoch ms. Older servers omit this. */
+  lastActiveAt?: number
 }
 
 /** Older status feeds omit the reason. A known idle or completed turn needs no answer. */
@@ -27,4 +29,10 @@ export function needsAgentInput(session: {
       session.waitingReason === "question" ||
       session.waitingReason === undefined)
   )
+}
+
+/** Keep the live session list and graph consistent when a turn has finished. */
+export function liveAgentLabel(session: LiveAgentStatus): "Working" | "Waiting" | "Idle" {
+  if (session.state === "working") return "Working"
+  return needsAgentInput(session) ? "Waiting" : "Idle"
 }
