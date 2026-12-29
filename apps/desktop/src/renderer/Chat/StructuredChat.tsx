@@ -1,5 +1,5 @@
 import { ChevronDown, ListChecks, ShieldCheck, Square, Target } from "lucide-react"
-import { type ReactNode, useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import type {
   Answer,
   Controls,
@@ -229,7 +229,23 @@ export function StructuredComposer({
   const t = useTranslate()
   const { busy, run, error } = useRequest()
   const [text, setText] = useState("")
-  const [delivery, setDelivery] = useState<"queue" | "steer">("queue")
+  const [preferredDelivery, setDelivery] = useState<"queue" | "steer">("queue")
+  const [commandHeld, setCommandHeld] = useState(false)
+  const delivery = commandHeld ? "steer" : preferredDelivery
+  // Sending can move focus off the composer before Cmd is released.
+  useEffect(() => {
+    if (!commandHeld) return
+    const release = () => setCommandHeld(false)
+    const keyUp = (event: KeyboardEvent) => {
+      if (!event.metaKey) release()
+    }
+    window.addEventListener("keyup", keyUp, true)
+    window.addEventListener("blur", release)
+    return () => {
+      window.removeEventListener("keyup", keyUp, true)
+      window.removeEventListener("blur", release)
+    }
+  }, [commandHeld])
   const stop = useRequest()
   const draft = useRef<Message | null>(null)
   const send = (delivery: "steer" | "queue") => {
@@ -249,6 +265,7 @@ export function StructuredComposer({
   return (
     <fieldset
       disabled={disabled}
+      onKeyDownCapture={(event) => setCommandHeld(event.metaKey)}
       className="mx-auto flex w-full min-w-0 max-w-xl flex-col gap-1.5 px-4 pt-1 pb-2"
     >
       {onGoal && (
