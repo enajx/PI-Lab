@@ -221,16 +221,17 @@ export function StructuredView({
         </div>
       </div>
       {style === "bar" && prompts}
-      <div className="mx-auto w-full max-w-xl px-4 py-1 text-muted-foreground text-xs">
-        {view &&
-          (view.closed || view.prompts.length ? (
-            <span data-testid="chat-state">
-              {view.closed ? t("The agent has exited") : t("Waiting for you")}
-            </span>
-          ) : (
-            <ChatActivity working={view.working} />
-          ))}
-      </div>
+      {view &&
+        (view.closed || view.prompts.length ? (
+          <span
+            data-testid="chat-state"
+            className="mx-auto w-full max-w-xl px-4 py-1 text-muted-foreground text-xs"
+          >
+            {view.closed ? t("The agent has exited") : t("Waiting for you")}
+          </span>
+        ) : (
+          <ChatActivity working={view.working} />
+        ))}
       {visible && problem && (
         <WindowNotice
           role="alert"

@@ -276,8 +276,10 @@ export function ChatItemRow({
         >
           <Markdown content={item.text} />
         </div>
-        {reactionBar}
-        {reactions}
+        <div className="flex flex-wrap items-start gap-x-1">
+          {reactions}
+          {reactionBar}
+        </div>
       </div>
     )
   }
