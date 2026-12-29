@@ -147,6 +147,46 @@ test("each toggle changes what is shown and is remembered", async () => {
   expect(nodes().join("\n")).not.toContain("Blue")
 })
 
+function pointer(type: string, x: number, y: number): void {
+  const moving = [...document.querySelectorAll("canvas")].at(-1)
+  if (!moving) throw new Error("No canvas")
+  moving.setPointerCapture = () => {}
+  fireEvent(moving, new MouseEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true }))
+}
+
+test("choosing a project shows it in the middle, also after an agent was chosen", async () => {
+  show(<AgentGraphView />)
+  await wait(2000)
+  fireEvent.click(screen.getByRole("button", { name: /Fit the model/ }))
+  await wait(2000)
+  fireEvent.click(screen.getByRole("button", { name: "Projects" }))
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Quiet" }))
+  await wait(2000)
+  expect(screen.queryByTestId("agent-graph-card")).toBeNull()
+  pointer("pointermove", 500, 350)
+  expect(screen.getByTestId("agent-graph-tip").textContent).toContain("Quiet")
+})
+
+test("the card lets the second click of a double click through", async () => {
+  show(<AgentGraphView />)
+  await wait(2000)
+  fireEvent.click(screen.getByRole("button", { name: /Fit the model/ }))
+  await wait(2000)
+  fireEvent.keyDown(window, { key: "Escape" })
+  fireEvent.click(screen.getByRole("button", { name: /Fit the model/ }))
+  await wait(2000)
+  // A keyboard choice has no second click to wait for.
+  expect(screen.getByTestId("agent-graph-card").style.pointerEvents).toBe("")
+  pointer("pointerdown", 20, 20)
+  pointer("pointerup", 20, 20)
+  await wait(1000)
+  pointer("pointerdown", 500, 350)
+  pointer("pointerup", 500, 350)
+  expect(screen.getByTestId("agent-graph-card").style.pointerEvents).toBe("none")
+  await wait(1000)
+  expect(screen.getByTestId("agent-graph-card").style.pointerEvents).toBe("")
+})
+
 test("past sessions are requested only after they are turned on", async () => {
   show(<AgentGraphView />)
   await wait(12_000)

@@ -160,6 +160,7 @@ export class GraphScene {
   private eases: Ease[] = []
   private frame: number | null = null
   private timer: number | null = null
+  private cardTimer: number | undefined
   private loopFrame: number | null = null
   private clock = 0
 
@@ -216,6 +217,7 @@ export class GraphScene {
 
   destroy(): void {
     this.pause()
+    window.clearTimeout(this.cardTimer)
     this.eases = []
     this.drag = null
     for (const stop of this.cleanup.splice(0)) stop()
@@ -230,6 +232,16 @@ export class GraphScene {
   setFollowers(card: HTMLElement | null, tip: HTMLElement | null): void {
     this.card = card
     this.tip = tip
+    window.clearTimeout(this.cardTimer)
+    if (card) {
+      // The card can move under the pointer, so it lets the second click of a double click through.
+      const wait = this.lastClick ? DOUBLE_CLICK_MS - (performance.now() - this.lastClick.time) : 0
+      card.style.pointerEvents = wait > 0 ? "none" : ""
+      if (wait > 0)
+        this.cardTimer = window.setTimeout(() => {
+          card.style.pointerEvents = ""
+        }, wait)
+    }
     this.follow()
   }
 
@@ -247,11 +259,24 @@ export class GraphScene {
     const first = this.shape === ""
     this.shape = shape
     const refit = !this.moved && !this.chosen
+    // The new layout replaces the places a drag works on, so the drag ends here.
+    if (this.dragged) {
+      this.drop()
+      this.press = null
+    }
     this.drag = null
-    this.dragged = null
     this.updateProjects(graph, now)
-    if (this.hovered && !this.isShown(this.hovered)) this.hover(null)
-    if (this.chosen && !this.isShown(this.chosen)) this.choose(null)
+    // The nodes may be new objects, or gone.
+    if (this.hovered) {
+      const hovered = this.find(idOf(this.hovered))
+      if (hovered) this.hovered = hovered
+      else this.hover(null)
+    }
+    if (this.chosen) {
+      const chosen = this.find(idOf(this.chosen))
+      if (chosen) this.chosen = chosen
+      else this.choose(null)
+    }
     this.updateLit()
     this.moveNodes(first ? 1100 : 750)
     if (!refit) return
@@ -435,10 +460,6 @@ export class GraphScene {
       if (past) return { project, past }
     }
     return null
-  }
-
-  private isShown(focus: Focus): boolean {
-    return this.find(idOf(focus)) !== null
   }
 
   // --- View -----------------------------------------------------------------------

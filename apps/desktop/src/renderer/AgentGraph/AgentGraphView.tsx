@@ -202,7 +202,16 @@ export function AgentGraphView() {
           </button>
         </div>
       ) : null}
-      <GraphToolbar projects={projects} projectId={projectId} onProject={setProjectId} />
+      <GraphToolbar
+        projects={projects}
+        projectId={projectId}
+        onProject={(id) => {
+          setProjectId(id)
+          // Look at the whole new graph, not at the place of the last choice.
+          scene.current?.chooseId(null)
+          scene.current?.fit(500)
+        }}
+      />
     </div>
   )
 }

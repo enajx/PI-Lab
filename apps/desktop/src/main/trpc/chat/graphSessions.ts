@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { agentSessions, workspaces } from "@pi-lab/local-db"
+import { agentSessions, projects, workspaces } from "@pi-lab/local-db"
 import { eq, ne } from "drizzle-orm"
 import type { GraphSession } from "../../../shared/clientApi"
 import { storedChat } from "../../chat/savedChats"
@@ -11,9 +11,10 @@ import { activeChatCopies } from "./pastSessions"
 /** Describe every live session. Git runs once per folder, and only when branches are shown. */
 export async function graphSessions(ctx: AppContext, branches: boolean): Promise<GraphSession[]> {
   const rows = ctx.db
-    .select({ session: agentSessions, workspace: workspaces })
+    .select({ session: agentSessions, workspace: workspaces, projectPath: projects.repoPath })
     .from(agentSessions)
     .leftJoin(workspaces, eq(agentSessions.workspaceId, workspaces.id))
+    .leftJoin(projects, eq(workspaces.projectId, projects.id))
     .where(ne(agentSessions.state, "exited"))
     .all()
   const db = ctx.chat?.database
@@ -27,8 +28,10 @@ export async function graphSessions(ctx: AppContext, branches: boolean): Promise
   )
   const byFolder = new Map<string, Promise<string | null>>()
   return Promise.all(
-    rows.map(async ({ session, workspace }) => {
-      const folder = branches && workspace ? workspaceWorkingDir(ctx.db, workspace) : null
+    rows.map(async ({ session, workspace, projectPath }) => {
+      // A project folder can be away, for example on another drive. Then there is no branch.
+      const readable = branches && workspace && projectPath && existsSync(projectPath)
+      const folder = readable ? workspaceWorkingDir(ctx.db, workspace) : null
       if (folder && !byFolder.has(folder))
         byFolder.set(folder, existsSync(folder) ? currentBranch(folder) : Promise.resolve(null))
       return {

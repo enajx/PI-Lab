@@ -187,6 +187,59 @@ test("a chosen agent that ends is cleared, and only project names are written", 
   expect(on.onChoose).toHaveBeenLastCalledWith(null)
 })
 
+/** Where the box of a node is on the screen. */
+function placeOf(id: string): [x: number, y: number] {
+  const tip = document.createElement("div")
+  scene.hoverId(null)
+  scene.hoverId(id)
+  scene.setFollowers(null, tip)
+  const [x, y] = [...tip.style.transform.matchAll(/-?\d+/g)].map(Number)
+  if (x === undefined || y === undefined) throw new Error(`No place for ${id}`)
+  return [x, y]
+}
+/** The same project after a second agent starts. */
+function withNewAgent(): GraphProject[] {
+  return graph("idle", 0).map((project) => ({
+    ...project,
+    nodes: [...project.nodes, node("second", "live", "hub", "idle")],
+  }))
+}
+
+test("the card of a past session stays with its dot when the project changes", () => {
+  start(false)
+  scene.setGraph(graph("idle", 30), NOW)
+  vi.advanceTimersByTime(2000)
+  scene.chooseId("past:1")
+  vi.advanceTimersByTime(2000)
+  const card = document.createElement("div")
+  // A newer session takes the first place and moves the others.
+  const [project] = graph("idle", 30)
+  const first = project?.past[0]
+  if (!project || !first) throw new Error("No past session")
+  scene.setGraph([{ ...project, past: [{ ...first, id: "past:new" }, ...project.past] }], NOW)
+  vi.advanceTimersByTime(2000)
+  scene.setFollowers(card, null)
+  const [x, y] = placeOf("past:1")
+  expect(card.style.transform).toBe(`translate(${x}px, ${y}px)`)
+})
+
+test("a change during a drag ends the drag without moving the view", () => {
+  start(false)
+  scene.setGraph(graph("idle", 0), NOW)
+  vi.advanceTimersByTime(2000)
+  scene.chooseId("agent")
+  vi.advanceTimersByTime(2000)
+  pointer("pointerdown", 500, 350)
+  pointer("pointermove", 560, 390)
+  pointer("pointermove", 620, 430)
+  vi.advanceTimersByTime(200)
+  const before = placeOf("hub")
+  scene.setGraph(withNewAgent(), NOW)
+  pointer("pointermove", 625, 435)
+  vi.advanceTimersByTime(2000)
+  expect(placeOf("hub")).toEqual(before)
+})
+
 test("1,000 nodes are laid out quickly", () => {
   vi.useRealTimers()
   start(false)

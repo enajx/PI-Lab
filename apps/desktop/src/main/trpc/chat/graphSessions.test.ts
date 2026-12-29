@@ -2,9 +2,11 @@ import { execFileSync } from "node:child_process"
 import { join } from "node:path"
 import {
   agentSessions,
+  projects,
   resolveChatMigrationsDir,
   runChatMigrations,
   workspaces,
+  worktrees,
 } from "@pi-lab/local-db"
 import { eq } from "drizzle-orm"
 import { expect, test } from "vitest"
@@ -67,6 +69,37 @@ test("chat.graphSessions names live sessions by their saved chat, with the task 
   // Git runs only when the branches are shown.
   const plain = await h.caller.chat.graphSessions({ branches: false })
   expect(plain.map((row) => row.branch)).toEqual([null, null])
+
+  // A project folder that is away, for example on another drive, costs only that branch.
+  h.db.insert(projects).values({ id: "away", name: "Away", repoPath: "/missing/away" }).run()
+  h.db
+    .insert(worktrees)
+    .values({ id: "t", projectId: "away", path: "/missing/tree", branch: "far" })
+    .run()
+  h.db
+    .insert(workspaces)
+    .values({
+      id: "far",
+      projectId: "away",
+      kind: "worktree",
+      name: "far",
+      branch: "far",
+      worktreeId: "t",
+    })
+    .run()
+  h.db
+    .insert(agentSessions)
+    .values({ sessionId: "away", projectId: "away", agentId: "codex", workspaceId: "far" })
+    .run()
+  const some = await h.caller.chat.graphSessions({ branches: true })
+  expect(new Map(some.map((row) => [row.sessionId, row.branch]))).toEqual(
+    new Map([
+      ["named", "study"],
+      ["blank", null],
+      ["away", null],
+    ]),
+  )
+  h.db.delete(agentSessions).where(eq(agentSessions.sessionId, "away")).run()
 
   // Names are optional: a server without saved chats still lists its sessions.
   h.context.chat = undefined as never
