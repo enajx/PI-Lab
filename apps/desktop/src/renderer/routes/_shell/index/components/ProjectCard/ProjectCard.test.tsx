@@ -346,6 +346,50 @@ describe("ProjectCard metadata", () => {
     expect(screen.getByRole("dialog", { name: "Establecer miniatura" })).toBeTruthy()
     act(() => setInterfaceLanguage("en"))
   })
+  test("a visual look redraws the cover and moves it only while an agent works", async () => {
+    localStorage.setItem("pi-lab.visualLook", "halfdots")
+    // jsdom has no canvas. The cover has no size here, so it never draws on this one.
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue({} as unknown as null)
+    let emit: Observer<LiveAgentStatus[], unknown> | undefined
+    const session = {
+      sessionId: "look-agent",
+      projectId: "look",
+      projectName: "Look",
+      agentId: "codex",
+      workspaceId: "w1",
+      origin: "project" as const,
+    }
+    renderCard(project({ id: "look", name: "Look" }), {
+      "sessions.onStatus": () =>
+        observable<LiveAgentStatus[]>((observer) => {
+          emit = observer
+          observer.next([{ ...session, state: "waiting" }])
+          return () => {
+            emit = undefined
+          }
+        }),
+    })
+    const status = await screen.findByTestId("project-card-status")
+    await waitFor(() => expect(within(status).getByTestId("look-mark").dataset.mark).toBe("paused"))
+    expect(screen.getByTestId("project-card-look").dataset.animating).toBe("false")
+    expect(screen.queryByTestId("project-card-gradient")).toBeNull()
+
+    act(() => emit?.next([{ ...session, state: "working" }]))
+    await waitFor(() =>
+      expect(screen.getByTestId("project-card-look").dataset.animating).toBe("true"),
+    )
+    expect(within(status).getByTestId("look-mark").dataset.mark).toBe("working")
+    getContext.mockRestore()
+  })
+  test("a visual look never redraws the user's own thumbnail", async () => {
+    localStorage.setItem("pi-lab.visualLook", "ascii")
+    renderCard(project({ id: "own", name: "Own picture", thumbnail: "data:image/gif;base64,AAAA" }))
+    const image = await screen.findByTestId("project-card-image")
+    await waitFor(() => expect(image.querySelector("img")).toBeTruthy())
+    expect(screen.queryByTestId("project-card-look")).toBeNull()
+  })
   test("Digital Rain refreshes from paused to working without remounting", async () => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
     let emit: Observer<LiveAgentStatus[], unknown> | undefined

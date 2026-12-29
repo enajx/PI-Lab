@@ -270,6 +270,25 @@ export function useUxTheme(): [UxThemeId, (next: UxThemeId) => void] {
   return [UX_THEMES.find((id) => id === stored) ?? "default", setStored]
 }
 
+const VISUAL_LOOK_KEY = "pi-lab.visualLook"
+export const VISUAL_LOOK_IDS = ["default", "ascii", "halfdots"] as const
+export type VisualLookId = (typeof VISUAL_LOOK_IDS)[number]
+
+/** How the app draws its own animations and pictures, in any app theme and UX theme. */
+export function useVisualLook(): [VisualLookId, (next: VisualLookId) => void] {
+  const [stored, setStored] = useStringPref(VISUAL_LOOK_KEY, "default")
+  return [VISUAL_LOOK_IDS.find((id) => id === stored) ?? "default", setStored]
+}
+
+/** Follow a look chosen in another window (the tray and Tasks windows stay open). */
+export function watchVisualLook(): () => void {
+  const onStorage = (event: StorageEvent): void => {
+    if (event.key === VISUAL_LOOK_KEY || event.key === null) emitPref(VISUAL_LOOK_KEY)
+  }
+  window.addEventListener("storage", onStorage)
+  return () => window.removeEventListener("storage", onStorage)
+}
+
 // --- Window status bar (shown by default) -------------------------------------
 const SHOW_STATUS_BAR_KEY = "pi-lab.window.showStatusBar"
 export const useShowStatusBar = (): [boolean, (next: boolean) => void] =>

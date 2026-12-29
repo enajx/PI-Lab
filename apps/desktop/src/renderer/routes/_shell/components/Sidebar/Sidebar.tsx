@@ -56,6 +56,7 @@ import {
   useSidebarCollapsed,
   useSidebarFeatureHelp,
   useSidebarWidth,
+  useVisualLook,
 } from "../../../../preferences/preferences"
 import {
   readActiveQuickTarget,
@@ -65,6 +66,7 @@ import { useDisplayPath } from "../../../../trpc/displayPath"
 import { useTRPC } from "../../../../trpc/react"
 import type { ProjectSummary } from "../../../../trpc/useProjectThumbnail"
 import { useProjectThumbnail } from "../../../../trpc/useProjectThumbnail"
+import { LookMark } from "../../../../visualLook/LookMark"
 import { useProjectActivityStates } from "../../-ProjectActivity"
 import { rememberSettingsReturnRoute } from "../../-settingsReturnRoute"
 import { EditProjectDialog } from "../../index/components/ProjectCard/EditProjectDialog"
@@ -1541,6 +1543,7 @@ function projectAgentStatus(state: ProjectState): ProjectAgentStatus {
 
 function ProjectAgentStatusRing({ status }: { status: ProjectAgentStatus }) {
   const t = useTranslate()
+  const [look] = useVisualLook()
   const title =
     status === "empty"
       ? t("No active agents")
@@ -1555,12 +1558,29 @@ function ProjectAgentStatusRing({ status }: { status: ProjectAgentStatus }) {
       role="img"
       aria-label={title}
       className={cn(
-        "size-2 shrink-0 rounded-full border",
-        status === "empty" && "border-muted-foreground/50",
-        status === "working" && "border-emerald-500 bg-emerald-500",
-        status === "paused" && "border-red-500 bg-red-500",
+        "shrink-0",
+        look !== "default"
+          ? "inline-flex"
+          : cn(
+              "size-2 rounded-full border",
+              status === "empty" && "border-muted-foreground/50",
+              status === "working" && "border-emerald-500 bg-emerald-500",
+              status === "paused" && "border-red-500 bg-red-500",
+            ),
       )}
-    />
+    >
+      <LookMark
+        kind={status === "empty" ? "idle" : status}
+        className={cn(
+          "size-3",
+          status === "empty" && "text-muted-foreground",
+          status === "working" && "text-emerald-500",
+          status === "paused" && "text-red-500",
+        )}
+      >
+        {null}
+      </LookMark>
+    </span>
   )
 }
 

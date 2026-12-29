@@ -2428,7 +2428,7 @@ function WorkedOn({
       data-testid="task-worked-on-bar"
       data-state={state}
       className={cn(
-        "absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-full",
+        "look-task-bar absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-full",
         state === "wip" && "bg-blue-500/70",
         state === "working" && "bg-emerald-500 motion-safe:animate-pulse",
         state === "waiting" && "bg-amber-500 motion-safe:animate-pulse",

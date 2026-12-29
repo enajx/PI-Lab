@@ -33,9 +33,12 @@ import {
   useDigitalRainSpeed,
   useShowAnalysisSection,
   useShowProjectCardTimeline,
+  useVisualLook,
 } from "../../../../../preferences/preferences"
 import { useTRPC } from "../../../../../trpc/react"
 import { type ProjectSummary, useProjectThumbnail } from "../../../../../trpc/useProjectThumbnail"
+import { LookCover } from "../../../../../visualLook/LookCover"
+import { LookMark, type MarkKind } from "../../../../../visualLook/LookMark"
 import { useProjectActivityState } from "../../../-ProjectActivity"
 import { setPendingLaunch } from "../../../projects/-pendingLaunch"
 import type { ProjectState } from "../../utils/deriveProjectState"
@@ -76,6 +79,13 @@ const STATUS_DOT: Record<ProjectState, string> = {
   idle: "border border-muted-foreground/50",
   active: "bg-emerald-500",
   attention: "bg-red-500",
+}
+
+/** The marker and its color in the ASCII and Halfdots looks. */
+const STATUS_MARK: Record<ProjectState, { kind: MarkKind; color: string }> = {
+  idle: { kind: "idle", color: "text-muted-foreground" },
+  active: { kind: "working", color: "text-emerald-500" },
+  attention: { kind: "paused", color: "text-red-500" },
 }
 
 /** Thumbnail height at the base card height; it scales with the card's height. */
@@ -127,6 +137,7 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
   const [showCardTimeline] = useShowProjectCardTimeline()
   const [digitalRainDensity] = useDigitalRainDensity()
   const [digitalRainSpeed] = useDigitalRainSpeed()
+  const [look] = useVisualLook()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const artworkGenerationRef = useRef(0)
@@ -385,7 +396,8 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
   // pauses drift unless the project is active and the card is on-screen/focused,
   // toggling `animation-play-state` directly (no re-render).
   const gradientRef = useRef<HTMLDivElement | null>(null)
-  useGradientPlayState(gradientRef, state === "active")
+  // Another visual look has no gradient; switching back to Default starts it again.
+  useGradientPlayState(gradientRef, state === "active" && look === "default")
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the card's nested title button remains the keyboard-accessible open control; right-clicking anywhere on this visual card exposes its pointer-positioned menu without adding a duplicate tab stop.
@@ -468,6 +480,14 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
               className="pointer-events-none absolute inset-0 bg-white/0 transition-colors group-hover:bg-white/[0.06]"
             />
           </>
+        ) : look !== "default" && gradientSource ? (
+          <LookCover
+            look={look}
+            seed={gradientSource.seed}
+            palette={gradientSource.palette}
+            animate={state === "active"}
+            testId="project-card-look"
+          />
         ) : artwork ? (
           <>
             {/* A stationary seeded base with three independently drifted, baked
@@ -601,7 +621,12 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
             data-state={state}
             className="inline-flex max-w-full items-center gap-1.5 text-muted-foreground text-xs"
           >
-            <span className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[state])} aria-hidden />
+            <LookMark
+              kind={STATUS_MARK[state].kind}
+              className={cn("size-3", STATUS_MARK[state].color)}
+            >
+              <span className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[state])} aria-hidden />
+            </LookMark>
             <span className="min-w-0 truncate">{t(STATUS_LABEL[state])}</span>
           </span>
         </button>

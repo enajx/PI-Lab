@@ -9,9 +9,10 @@ import {
   useRef,
   useState,
 } from "react"
+import { useVisualLook } from "../preferences/preferences"
 import { DownloadProgress } from "./DownloadProgress"
 import type { DictationState } from "./dictationMachine"
-import { Waveform } from "./Waveform"
+import { Waveform, waveformForLook } from "./Waveform"
 import "./dictation.css"
 
 /** The model the first-use prompt offers. */
@@ -78,6 +79,7 @@ export function DictationPill(props: DictationPillProps) {
 
 function PillBody(props: DictationPillProps) {
   const { state } = props
+  const [look] = useVisualLook()
   switch (state.phase) {
     case "prompt":
       return <FirstUsePrompt {...props} />
@@ -86,7 +88,11 @@ function PillBody(props: DictationPillProps) {
     case "listening":
       return (
         <div className="flex items-center gap-3 py-2 ps-4 pe-3">
-          <Waveform style={props.waveformStyle} level={props.level} bands={props.bands} />
+          <Waveform
+            style={waveformForLook(look, props.waveformStyle)}
+            level={props.level}
+            bands={props.bands}
+          />
           <span className="sr-only">Listening</span>
           <button
             type="button"

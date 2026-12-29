@@ -1,8 +1,20 @@
 import type { DictationWaveformStyle } from "@pi-lab/local-db"
 import { useEffect, useRef } from "react"
+import type { VisualLookId } from "../preferences/preferences"
+
+/** The styles offered in Settings, and the round dots of the Halfdots look. */
+export type WaveformShape = DictationWaveformStyle | "halfdots"
+
+/** The ASCII and Halfdots looks bring their own waveform; Default uses the chosen style. */
+export function waveformForLook(look: VisualLookId, chosen: DictationWaveformStyle): WaveformShape {
+  if (look === "ascii") return "ascii-art"
+  return look === "halfdots" ? "halfdots" : chosen
+}
 
 /** Shape of each style: canvas size in CSS pixels and the width of one column. */
 const DOTS = { width: 144, height: 27, pitch: 3, cell: 2, rows: 9 }
+/** The Halfdots look: round dots that grow with the level. */
+const HALFDOTS = { width: 144, height: 28, pitch: 4, rows: 7 }
 /** Must match the font size and line height of `.dictation-wave-ascii-art`. */
 const ASCII_ART = { columns: 24, rows: 5, pitch: 5.8 }
 /** How fast the level history moves to the left, in CSS pixels per second. */
@@ -47,7 +59,7 @@ export function Waveform({
   level,
   bands,
 }: {
-  style: DictationWaveformStyle
+  style: WaveformShape
   level: () => number
   bands: () => readonly number[]
 }) {
@@ -78,7 +90,8 @@ export function Waveform({
         if (top.current) top.current.textContent = asciiArt(shape)
       } else if (canvas.current) {
         const context = prepareCanvas(canvas.current)
-        drawDots(context, shape)
+        if (style === "halfdots") drawHalfdots(context, shape)
+        else drawDots(context, shape)
       }
       frame = requestAnimationFrame(draw)
     }
@@ -98,7 +111,7 @@ export function Waveform({
       />
     )
   }
-  const size = style === "dots" ? DOTS : LINES
+  const size = style === "dots" ? DOTS : style === "halfdots" ? HALFDOTS : LINES
   return (
     <canvas
       ref={canvas}
@@ -113,8 +126,11 @@ export function Waveform({
 }
 
 /** The number of columns a style shows and the width of one column in CSS pixels. */
-function layout(style: DictationWaveformStyle): { columns: number; pitch: number } {
+function layout(style: WaveformShape): { columns: number; pitch: number } {
   if (style === "ascii-art") return { columns: ASCII_ART.columns, pitch: ASCII_ART.pitch }
+  if (style === "halfdots") {
+    return { columns: HALFDOTS.width / HALFDOTS.pitch, pitch: HALFDOTS.pitch }
+  }
   return { columns: Math.floor(DOTS.width / DOTS.pitch), pitch: DOTS.pitch }
 }
 
@@ -174,6 +190,24 @@ function drawDots(context: CanvasRenderingContext2D, history: readonly number[])
       const lit = distance <= reach
       context.globalAlpha = fade * (lit ? 1 - (distance / (middle + 1)) * 0.6 : 0.13)
       context.fillRect(index * pitch, row * pitch, cell, cell)
+    }
+  })
+  context.globalAlpha = 1
+}
+
+/** Halftone: every dot stays visible, and the ones the level reaches grow toward the middle. */
+function drawHalfdots(context: CanvasRenderingContext2D, history: readonly number[]): void {
+  const { pitch, rows } = HALFDOTS
+  const middle = (rows - 1) / 2
+  history.forEach((value, index) => {
+    context.globalAlpha = edgeFade(index, history.length)
+    for (let row = 0; row < rows; row += 1) {
+      const distance = Math.abs(row - middle)
+      const size = Math.max(0, Math.min(1, value * (middle + 1.4) - distance + 0.35))
+      const radius = Math.max(row === middle ? 0.7 : 0.35, size * pitch * 0.48)
+      context.beginPath()
+      context.arc((index + 0.5) * pitch, (row + 0.5) * pitch, radius, 0, 2 * Math.PI)
+      context.fill()
     }
   })
   context.globalAlpha = 1

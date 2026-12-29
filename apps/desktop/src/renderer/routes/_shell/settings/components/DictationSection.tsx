@@ -8,6 +8,7 @@ import { DownloadProgress } from "../../../../dictation/DownloadProgress"
 import { useTranslate } from "../../../../i18n/language"
 import { RequestErrors } from "../../../../notifications/RequestErrors"
 import { WindowNotice } from "../../../../notifications/WindowNotice"
+import { useVisualLook } from "../../../../preferences/preferences"
 import { formatBinding, useShortcutBindings } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
 import { SelectField, SettingsSection } from "./SettingsControls"
@@ -39,6 +40,7 @@ const MICROPHONE_LABELS = {
  */
 export function DictationSection() {
   const t = useTranslate()
+  const [look] = useVisualLook()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -235,7 +237,12 @@ export function DictationSection() {
             <SelectField
               testId="settings-dictation-waveform-style"
               label="Waveform style"
-              description="How the listening pill shows your voice."
+              description={
+                look === "default"
+                  ? "How the listening pill shows your voice."
+                  : "Set by the visual look in Appearance. Choose Default there to change it."
+              }
+              disabled={look !== "default"}
               value={data.waveformStyle}
               options={[...WAVEFORM_STYLES]}
               onChange={(value) => {
