@@ -10,6 +10,7 @@ import { useTranslate } from "../../../../i18n/language"
 import { navigateToProjectAgent } from "../../../../notifications/agentNavigation"
 import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../trpc/react"
+import { LookMark } from "../../../../visualLook/LookMark"
 import { useAgentStatus } from "../../-ProjectActivity"
 import { rememberCurrentSettingsReturnRoute } from "../../-settingsReturnRoute"
 
@@ -183,14 +184,20 @@ export function AgentStatusControl() {
                       }}
                     >
                       {activity === "Working" ? (
-                        <LoaderCircle
-                          aria-hidden
-                          className="size-3.5 text-emerald-500 motion-safe:animate-spin"
-                        />
+                        <LookMark kind="working" className="size-3.5 text-emerald-500">
+                          <LoaderCircle
+                            aria-hidden
+                            className="size-3.5 text-emerald-500 motion-safe:animate-spin"
+                          />
+                        </LookMark>
                       ) : activity === "Waiting" ? (
-                        <MessageCircleQuestion aria-hidden className="size-3.5 text-amber-500" />
+                        <LookMark kind="waiting" className="size-3.5 text-amber-500">
+                          <MessageCircleQuestion aria-hidden className="size-3.5 text-amber-500" />
+                        </LookMark>
                       ) : (
-                        <CirclePause aria-hidden className="size-3.5 text-muted-foreground" />
+                        <LookMark kind="idle" className="size-3.5 text-muted-foreground">
+                          <CirclePause aria-hidden className="size-3.5 text-muted-foreground" />
+                        </LookMark>
                       )}
                       <span className="flex items-baseline gap-1">
                         <strong className="truncate font-medium">{session.projectName}</strong>

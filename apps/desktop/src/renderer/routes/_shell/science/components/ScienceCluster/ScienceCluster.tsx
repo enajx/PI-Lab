@@ -10,6 +10,7 @@ import { QuickFind, type QuickFindItem } from "../../../../../QuickFind"
 import { eventMatchesShortcut } from "../../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../../trpc/react"
 import type { RouterOutputs } from "../../../../../trpc/types"
+import { LookScene } from "../../../../../visualLook/LookScene"
 import { readSshConfigPathOverride } from "../../../utils/sshConfigPathOverride"
 import { ScienceTabShell } from "../ScienceTabShell"
 import { AddMachineForm, type AddMachineValues } from "./components/AddMachineForm"
@@ -430,7 +431,9 @@ function EmptyState({ onImport, importing }: { onImport: () => void; importing?:
       data-testid="science-cluster-empty"
       className="ux-panel flex flex-col items-center gap-3 rounded-lg border border-border border-dashed p-12 text-center"
     >
-      <Server className="size-8 text-muted-foreground" aria-hidden />
+      <LookScene scene="machines">
+        <Server className="size-8 text-muted-foreground" aria-hidden />
+      </LookScene>
       <div className="flex flex-col gap-1">
         <p className="font-medium text-foreground text-sm">{t("No machines yet")}</p>
         <p className="max-w-sm text-muted-foreground text-xs leading-relaxed">

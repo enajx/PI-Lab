@@ -6,6 +6,7 @@ import { WindowNoticeArea } from "./notifications/WindowNotice"
 import { applySavedAppearance, ThemeProvider } from "./providers/ThemeProvider"
 import { QuickEditor } from "./QuickEditor/QuickEditor"
 import { installCloseTabResponder } from "./shortcuts/closeTab"
+import { VisualLookRoot } from "./visualLook/VisualLookRoot"
 
 const root = document.getElementById("root")
 if (!root) throw new Error("Quick editor root element is missing")
@@ -16,6 +17,7 @@ if (closeTabBridge) installCloseTabResponder(closeTabBridge)
 void initializeInterfaceLanguage().then(() => {
   createRoot(root).render(
     <StrictMode>
+      <VisualLookRoot />
       <ThemeProvider>
         <WindowNoticeArea>
           <QuickEditor fullApp={false} />

@@ -24,6 +24,7 @@ import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { desktopIpc } from "../../../../trpc/client"
 import { useTRPC } from "../../../../trpc/react"
 import { useServerCapability } from "../../../../trpc/serverCapabilities"
+import { LookMark } from "../../../../visualLook/LookMark"
 import { SelectField, SettingsSection, TextField, ToggleField } from "./SettingsControls"
 
 /** How often the Add machine form reads the step of the running add. */
@@ -422,7 +423,9 @@ function InstallProgressText({ progress }: { progress: InstallProgress }) {
       data-step={progress.step}
       className="inline-flex items-center gap-1.5 text-muted-foreground text-xs"
     >
-      <Loader2 className="size-3 animate-spin" aria-hidden />
+      <LookMark kind="busy" className="size-3">
+        <Loader2 className="size-3 animate-spin" aria-hidden />
+      </LookMark>
       {label}
     </span>
   )

@@ -7,6 +7,7 @@ import { useInterfaceLanguage, useTranslate } from "../../i18n/language"
 import { WindowNotice } from "../../notifications/WindowNotice"
 import { Markdown } from "../../routes/_shell/projects/components/RightSidebar/components/Markdown"
 import { useTRPCClient } from "../../trpc/react"
+import { LookMark } from "../../visualLook/LookMark"
 import { formatRelativeTime } from "./relativeTime"
 
 /**
@@ -175,7 +176,9 @@ export function WorkflowResultDialog({
                 </span>
                 {running ? (
                   <span className="inline-flex items-center gap-1 text-brand text-xs">
-                    <span className="size-1.5 animate-pulse rounded-full bg-brand" aria-hidden />
+                    <LookMark kind="working" className="size-3 text-brand">
+                      <span className="size-1.5 animate-pulse rounded-full bg-brand" aria-hidden />
+                    </LookMark>
                     {t("live")}
                   </span>
                 ) : null}
@@ -215,7 +218,9 @@ export function WorkflowResultDialog({
                 data-testid="workflow-result-working"
                 className="flex items-center gap-2 text-muted-foreground text-sm"
               >
-                <span className="size-1.5 animate-pulse rounded-full bg-brand" aria-hidden />
+                <LookMark kind="working" className="size-3 text-brand">
+                  <span className="size-1.5 animate-pulse rounded-full bg-brand" aria-hidden />
+                </LookMark>
                 {t("Working… the report appears here when the run finishes.")}
               </p>
             ) : requestError ? null : errorMessage !== null ? (

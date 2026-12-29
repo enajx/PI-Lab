@@ -8,6 +8,7 @@ import { AppProviders } from "./providers/AppProviders"
 import { createAppRouter } from "./router"
 import { isTasksWindow } from "./routes/_shell/utils/tasksWindow"
 import { installCloseTabResponder } from "./shortcuts/closeTab"
+import { VisualLookRoot } from "./visualLook/VisualLookRoot"
 
 const ArtifactWindow = lazy(() =>
   import("./Chat/ArtifactWindow").then(({ ArtifactWindow }) => ({ default: ArtifactWindow })),
@@ -71,6 +72,7 @@ void initializeInterfaceLanguage().then(() => {
   createRoot(rootElement).render(
     <StrictMode>
       <AppProviders>
+        <VisualLookRoot />
         {router ? (
           <>
             <QuickEditOpenController router={router} />

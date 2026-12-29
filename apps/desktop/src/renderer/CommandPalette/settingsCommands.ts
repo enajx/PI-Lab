@@ -29,6 +29,7 @@ import {
   useSwitchChat,
   useTerminalChat,
   useUxTheme,
+  useVisualLook,
 } from "../preferences/preferences"
 import {
   APP_ACCENTS,
@@ -39,6 +40,7 @@ import {
 } from "../providers/ThemeProvider"
 import type { SettingsSectionId } from "../routes/_shell/-settingsSearch"
 import { UX_THEMES } from "../routes/_shell/settings/components/UxThemeGallery"
+import { VISUAL_LOOKS } from "../routes/_shell/settings/components/VisualLookGallery"
 import { SHORTCUTS } from "../shortcuts/shortcuts"
 import { sourceLabels } from "../triggerLabels"
 import { useTRPC } from "../trpc/react"
@@ -152,6 +154,7 @@ export function useDirectSettingsCommands(): PaletteCommand[] {
   const [speed, setSpeed] = useDigitalRainSpeed()
   const [language, setLanguage] = useInterfaceLanguage()
   const [uxTheme, setUxTheme] = useUxTheme()
+  const [visualLook, setVisualLook] = useVisualLook()
   const [lab, setLab] = useShowLabSection()
   const [memory, setMemory] = useLabMemory()
   const [editorSection, setEditorSection] = useShowEditorSection()
@@ -248,6 +251,17 @@ export function useDirectSettingsCommands(): PaletteCommand[] {
         null,
       ),
       terms: UX_THEMES.map(({ label }) => label),
+    },
+    {
+      ...choice(
+        "visual-look",
+        "Visual look",
+        VISUAL_LOOKS.map(({ id, label }) => [id, label] as const),
+        visualLook,
+        setVisualLook,
+        null,
+      ),
+      terms: VISUAL_LOOKS.map(({ label }) => label),
     },
     {
       ...action("customize-ux-theme", "Customize UX theme", () => {
