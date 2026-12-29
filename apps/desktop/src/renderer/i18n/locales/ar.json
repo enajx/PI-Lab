@@ -1,4 +1,9 @@
 {
+  "Copy Image": "نسخ الصورة",
+  "Save As…": "حفظ باسم…",
+  "Open in Preview": "فتح في المعاينة",
+  "Large thumbnails": "صور مصغرة كبيرة",
+  "Compact thumbnails": "صور مصغرة مدمجة",
   "Refresh preview": "تحديث المعاينة",
   "Import threads": "استيراد سلاسل المحادثات",
   "Preview threads on {machine}. Threads can contain secrets. Nothing is imported automatically.": "عاين سلاسل المحادثات على {machine}. قد تحتوي على أسرار. لا يُستورد شيء تلقائيًا.",

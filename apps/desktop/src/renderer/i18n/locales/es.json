@@ -1,4 +1,9 @@
 {
+  "Copy Image": "Copiar imagen",
+  "Save As…": "Guardar como…",
+  "Open in Preview": "Abrir en Vista Previa",
+  "Large thumbnails": "Miniaturas grandes",
+  "Compact thumbnails": "Miniaturas compactas",
   "Refresh preview": "Actualizar vista previa",
   "Import threads": "Importar hilos",
   "Preview threads on {machine}. Threads can contain secrets. Nothing is imported automatically.": "Revisa los hilos de {machine}. Pueden contener secretos. No se importa nada automáticamente.",

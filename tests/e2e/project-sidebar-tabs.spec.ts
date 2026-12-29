@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { onePagePdf } from "./fixtures/pdf"
 import {
   type ElectronApplication,
   _electron as electron,
@@ -482,4 +483,40 @@ test("Zotero is optional, can be reordered and reopens from the project palette"
   await page.keyboard.press("ControlOrMeta+p")
   await page.getByText("Switch to Zotero panel", { exact: true }).click({ timeout: 5000 })
   await expect(connect).toBeVisible()
+})
+
+test("Artefacts shows compact image and PDF thumbnails, remembers large previews and refreshes", async () => {
+  const project = join(dataDir, "gallery")
+  await initRepo(project)
+  const plot =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="100"><circle cx="40" cy="40" r="20"/></svg>'
+  await writeFile(join(project, "plot.svg"), plot)
+  await writeFile(join(project, "report.pdf"), onePagePdf("Report"))
+  const page = await launch(project)
+  await openProject(page, "gallery")
+  await page.getByTestId("panel-tab-artefacts").click()
+  const panel = page.getByTestId("panel-artefacts")
+  const thumbnail = (file: string) => panel.getByRole("button", { name: file }).locator("img")
+  const width = () => thumbnail("plot.svg").evaluate((img) => img.getBoundingClientRect().width)
+  await expect(thumbnail("plot.svg")).toBeVisible()
+  await expect.poll(width).toBeLessThan(90)
+  await expect(thumbnail("report.pdf")).toHaveJSProperty("complete", true)
+  await expect
+    .poll(() => thumbnail("report.pdf").evaluate((img) => (img as HTMLImageElement).naturalWidth))
+    .toBeGreaterThan(0)
+  await panel.getByRole("button", { name: "Large thumbnails" }).click()
+  await expect.poll(width).toBeGreaterThan(140)
+  await page.getByTestId("panel-tab-summary").click()
+  await page.getByTestId("panel-tab-artefacts").click()
+  await expect.poll(width).toBeGreaterThan(140)
+  await panel.getByRole("button", { name: "Compact thumbnails" }).click()
+  await expect.poll(width).toBeLessThan(90)
+  await writeFile(
+    join(project, "new.png"),
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  )
+  await expect(thumbnail("new.png")).toBeVisible({ timeout: 20_000 })
 })

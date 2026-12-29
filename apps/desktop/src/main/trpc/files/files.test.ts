@@ -3,11 +3,13 @@
 // read/write round-trip inside a workspace's working dir and that a path
 // escaping that dir (`../outside`) is rejected. Plus a pure unit on the jailing
 // helper so the guard's edge cases don't need disk.
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
+import { mkdir, readFile, stat, symlink, truncate, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
+import { agentSessions } from "@pi-lab/local-db"
 import * as workspaceFs from "@pi-lab/workspace-fs"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
-import { createHarness, type Harness } from "../testHarness"
+import { createHarness, type Harness, makeRepo } from "../testHarness"
 import { resolveInsideDir } from "./files"
 
 let h: Harness
@@ -261,4 +263,120 @@ test("save checks the opened version: a file changed since it was opened is a co
   })
   expect(saved).toMatchObject({ status: "saved", matchesWrittenContent: true })
   expect(await readFile(path, "utf8")).toBe("my unsaved text\n")
+})
+
+describe("project artefacts", () => {
+  test("includes distinct worktree outputs while keeping legacy paths workspace-relative", async () => {
+    const main = await h.caller.workspaces.ensureMain({ projectId })
+    const ws = await makeWorkspace()
+    for (const dir of [h.repoDir, ws.dir]) {
+      await writeFile(join(dir, "same.pdf"), "same")
+      await writeFile(join(dir, "new.png"), dir === h.repoDir ? "aaa" : "bbb")
+    }
+    await writeFile(join(ws.dir, "plot.svg"), "<svg/>")
+    const unrelated = await h.caller.projects.open({ path: await makeRepo(h.dataDir) })
+    const other = await h.caller.workspaces.create({
+      projectId: unrelated.id,
+      kind: "worktree",
+      name: "Other",
+      branch: "feature/other",
+    })
+    await writeFile(join(other.worktree?.path ?? unrelated.repoPath, "private.svg"), "<svg/>")
+    const result = await h.caller.files.artefacts({ workspaceId: main.id })
+    expect(result.paths.sort()).toEqual(["new.png", "same.pdf"])
+    expect(result.entries).toHaveLength(4)
+    expect(result.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ workspaceId: main.id, relPath: "same.pdf", worktree: null }),
+        expect.objectContaining({ workspaceId: main.id, relPath: "new.png" }),
+        expect.objectContaining({ workspaceId: ws.id, relPath: "new.png" }),
+        expect.objectContaining({
+          workspaceId: ws.id,
+          relPath: "plot.svg",
+          worktree: "Docs",
+          size: 6,
+        }),
+      ]),
+    )
+    const timestamps = result.entries.map((item) => item.mtimeMs)
+    expect(timestamps).toEqual([...timestamps].sort((a, b) => b - a))
+    await writeFile(join(ws.dir, "same.pdf"), "diff")
+    const refreshed = await h.caller.files.artefacts({ workspaceId: main.id })
+    expect(refreshed.entries.filter((item) => item.relPath === "same.pdf")).toHaveLength(2)
+    for (const dir of [h.repoDir, ws.dir]) {
+      const video = join(dir, "large.mp4")
+      await writeFile(video, "")
+      await truncate(video, 13 * 1024 * 1024)
+    }
+    const videos = await h.caller.files.artefacts({ workspaceId: main.id })
+    expect(videos.entries.filter((item) => item.relPath === "large.mp4")).toHaveLength(2)
+  })
+
+  test("resolves local Markdown and gallery images within the session checkout", async () => {
+    const ws = await makeWorkspace()
+    const relPath = "plot 1.svg"
+    const absolute = join(ws.dir, relPath)
+    await writeFile(absolute, "<svg/>")
+    await writeFile(join(h.repoDir, relPath), "<svg>main</svg>")
+    h.db
+      .insert(agentSessions)
+      .values([
+        { sessionId: "other", projectId, workspaceId: ws.id, agentId: "codex" },
+        { sessionId: "legacy", projectId, agentId: "codex" },
+      ])
+      .run()
+    const expected = {
+      workspaceId: ws.id,
+      relPath,
+      dataUrl: `data:image/svg+xml;base64,${Buffer.from("<svg/>").toString("base64")}`,
+    }
+    expect(await h.caller.files.artefactImage({ workspaceId: ws.id, relPath })).toEqual(expected)
+    for (const src of [
+      "./plot%201.svg?raw#plot",
+      absolute,
+      process.platform === "darwin" ? absolute.replace(/^\/private\//, "/") : absolute,
+      pathToFileURL(absolute).href,
+    ]) {
+      expect(await h.caller.files.artefactImage({ sessionId: "other", projectId, src })).toEqual(
+        expected,
+      )
+    }
+    const result = await h.caller.files.artefactImage({
+      sessionId: "legacy",
+      projectId,
+      src: relPath,
+    })
+    expect(result.dataUrl).toContain(Buffer.from("<svg>main</svg>").toString("base64"))
+    expect(result.workspaceId).toEqual((await h.caller.workspaces.ensureMain({ projectId })).id)
+  })
+
+  test("rejects foreign sessions, symlink escapes, non-images and oversized files", async () => {
+    const ws = await makeWorkspace()
+    h.db
+      .insert(agentSessions)
+      .values({ sessionId: "test", projectId, workspaceId: ws.id, agentId: "codex" })
+      .run()
+    const outside = join(h.repoDir, "secret.png")
+    await writeFile(outside, "secret")
+    await symlink(outside, join(ws.dir, "link.png"))
+    await writeFile(join(ws.dir, "note.txt"), "text")
+    await writeFile(join(ws.dir, "big.png"), "")
+    await truncate(join(ws.dir, "big.png"), 32 * 1024 * 1024)
+    await writeFile(join(ws.dir, "ok.png"), "ok")
+    for (const [src, code] of [
+      [outside, "FORBIDDEN"],
+      [pathToFileURL(outside).href, "FORBIDDEN"],
+      ["link.png", "FORBIDDEN"],
+      ["note.txt", "BAD_REQUEST"],
+      ["big.png", "PAYLOAD_TOO_LARGE"],
+      ["https://example.org/a.png", "BAD_REQUEST"],
+    ] as const) {
+      await expect(
+        h.caller.files.artefactImage({ sessionId: "test", projectId, src }),
+      ).rejects.toMatchObject({ code })
+    }
+    await expect(
+      h.caller.files.artefactImage({ sessionId: "test", projectId: "wrong", src: "ok.png" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" })
+  })
 })
