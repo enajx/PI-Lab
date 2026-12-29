@@ -143,7 +143,7 @@ export function AgentSessionView({
     writeSessionView(sessionId, next)
     setView(next)
   }
-  const changeAgent = history && onContinueWith ? () => onContinueWith(history.chat) : onChooseAgent
+  const changeAgent = history && onContinueWith ? () => onContinueWith(history.chat) : undefined
   const action =
     history && onContinueWith ? (
       <button

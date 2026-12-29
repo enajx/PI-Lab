@@ -96,6 +96,7 @@ test("Structured chat submits provider choices, shows failed answers and sends p
 
 function fixture(): StructuredComposerProps {
   return {
+    agentId: "claude-code",
     working: true,
     queued: [{ id: "queue", text: "Waiting" }],
     controls: {

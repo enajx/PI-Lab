@@ -573,7 +573,6 @@ export function CentralPanel({
                   setPreferChat(true)
                   controller.openAgentChooser()
                 }}
-                onContinueWith={continueWith}
                 onChat={onSessionChat}
                 onOpen={controller.openSavedChat}
                 onSwitchMode={
