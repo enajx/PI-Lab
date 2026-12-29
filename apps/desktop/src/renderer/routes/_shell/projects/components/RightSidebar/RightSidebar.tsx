@@ -440,12 +440,27 @@ export function RightSidebar({
   const [uxTheme] = useUxTheme()
   const vertical = uxTheme === "cypress"
   // Overlay the close button so hidden controls don't consume horizontal label space.
-  const closeButtonClass = cn(
-    "flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity group-hover/tab:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 disabled:invisible",
-    vertical
-      ? "-ms-1"
-      : "pointer-events-none absolute end-0 max-w-[40%] bg-background group-hover/tab:pointer-events-auto focus-visible:pointer-events-auto",
-  )
+  const closeButtonClass = (selected: boolean) =>
+    cn(
+      "flex size-4 shrink-0 items-center justify-center rounded opacity-0 transition-opacity group-hover/tab:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 disabled:invisible",
+      selected ? "text-inherit" : "text-muted-foreground",
+      vertical
+        ? "-ms-1"
+        : "pointer-events-none absolute end-0 w-3.5 max-w-[40%] group-hover/tab:pointer-events-auto focus-visible:pointer-events-auto",
+    )
+  // Tabs take space for the close button only when the strip has room. Otherwise the
+  // label uses all of its tab, and is cut before the button while that is shown.
+  const closableLabel = (label: string) =>
+    vertical ? (
+      label
+    ) : (
+      <>
+        <span className="min-w-0 truncate group-hover/tab:max-w-[calc(100%-13px)] group-has-[:focus-visible]/tab:max-w-[calc(100%-13px)]">
+          {label}
+        </span>
+        <span aria-hidden className="max-w-[13px] flex-1" />
+      </>
+    )
   const [tabOrder, setTabOrder] = useRightSidebarTabOrder()
   const [fileRequest, setFileRequest] = useState<{ source: string | null } | null>(null)
   const [pinPickerOpen, setPinPickerOpen] = useState(false)
@@ -695,12 +710,13 @@ export function RightSidebar({
                 className={cn(
                   "min-w-0 flex-auto truncate rounded-md px-1.5 py-1 text-xs transition-colors @max-[360px]/inspector:px-[3px]",
                   tab.onClose && "flex-initial",
+                  tab.onClose && !vertical && "flex items-center justify-center",
                   selected
                     ? "bg-selected text-selected-foreground"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
                 )}
               >
-                {tab.label}
+                {tab.onClose ? closableLabel(tab.label) : tab.label}
               </button>
             )
             const close = tab.onClose
@@ -709,7 +725,10 @@ export function RightSidebar({
               // Keep a few letters visible even when the close button appears.
               <span
                 key={tab.id}
-                className="group/tab relative flex min-w-20 flex-1 items-center justify-center rounded-md"
+                className={cn(
+                  "group/tab relative flex min-w-20 flex-1 items-center justify-center rounded-md",
+                  selected && "bg-selected text-selected-foreground",
+                )}
               >
                 {tabButton}
                 <button
@@ -718,7 +737,7 @@ export function RightSidebar({
                   aria-label={`${t("Close ")}${tab.label}`}
                   title={t("Close tab")}
                   onClick={close}
-                  className={closeButtonClass}
+                  className={closeButtonClass(selected)}
                 >
                   <X className="size-2.5" aria-hidden />
                 </button>
@@ -728,6 +747,8 @@ export function RightSidebar({
           {shownTabs.map((tab) => {
             const selected = tab.id === active?.id
             const relPath = pinnedRelPath(tab.id)
+            const label = relPath ? tab.label : t(tab.label)
+            const closable = relPath !== null || (projectPanels && tab.id !== SUMMARY_TAB_ID)
             if (relPath && fileRequest?.source === relPath) {
               return (
                 <span key={tab.id} className="flex shrink-0">
@@ -747,7 +768,7 @@ export function RightSidebar({
                 aria-selected={selected}
                 data-testid={`panel-tab-${tab.id}`}
                 data-active={selected}
-                data-feature-label={pinnedRelPath(tab.id) ? tab.label : t(tab.label)}
+                data-feature-label={label}
                 data-feature-help={
                   relPath ? `${t("Pinned file panel showing ")}${relPath}.` : t(tab.description)
                 }
@@ -764,23 +785,25 @@ export function RightSidebar({
                   selected
                     ? "bg-selected text-selected-foreground"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                  closable && !vertical && "flex items-center justify-center",
                   relPath && "flex-initial",
                   projectPanels && tab.id === SUMMARY_TAB_ID && "min-w-9 flex-initial",
                   draggingId === tab.id && "opacity-50",
                   relPath === null && dropClass(tab.id),
                 )}
               >
-                {relPath ? tab.label : t(tab.label)}
+                {closable ? closableLabel(label) : label}
               </button>
             )
             if (relPath === null) {
-              if (!projectPanels || tab.id === SUMMARY_TAB_ID) return tabButton
+              if (!closable) return tabButton
               return (
                 <span
                   key={tab.id}
                   className={cn(
                     "group/tab relative flex min-w-9 items-center rounded-md",
-                    selected && "bg-selected",
+                    !vertical && "max-w-[calc-size(max-content,size_+_13px)] flex-auto",
+                    selected && "bg-selected text-selected-foreground",
                   )}
                 >
                   {tabButton}
@@ -791,7 +814,7 @@ export function RightSidebar({
                     title={t("Close tab")}
                     disabled={shownIds.length <= 1}
                     onClick={() => toggleTab(tab.id)}
-                    className={closeButtonClass}
+                    className={closeButtonClass(selected)}
                   >
                     <X className="size-2.5" aria-hidden />
                   </button>
@@ -807,6 +830,7 @@ export function RightSidebar({
                 className={cn(
                   "group/tab relative flex min-w-0 flex-1 items-center justify-center rounded-md",
                   projectPanels && "min-w-24",
+                  selected && "bg-selected text-selected-foreground",
                   dropClass(tab.id),
                 )}
               >
@@ -818,7 +842,7 @@ export function RightSidebar({
                   title={t("Unpin panel")}
                   data-feature-help={t("Remove this pinned file from the sidebar")}
                   onClick={() => removePin(relPath)}
-                  className={closeButtonClass}
+                  className={closeButtonClass(selected)}
                 >
                   <X className="size-2.5" aria-hidden />
                 </button>

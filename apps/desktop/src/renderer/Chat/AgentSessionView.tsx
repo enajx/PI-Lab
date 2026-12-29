@@ -1,9 +1,10 @@
 import { cn } from "@pi-lab/ui"
 import { useQueryClient } from "@tanstack/react-query"
 import { ArrowLeftRight, MessageSquare, TerminalSquare } from "lucide-react"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import type { PastSession, SessionHistory } from "../../shared/clientApi"
+import { WindowFooterSlot } from "../components/WindowFooterSlot"
 import { DictationShortcut } from "../dictation/DictationShortcut"
 import { useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
@@ -28,11 +29,10 @@ interface AgentSessionViewProps {
   visible: boolean
   /** Keep the PTY sized to this pane while its terminal is visible and unfocused. */
   takesPaneSize?: boolean
-  /** Only the focused pane can populate the shared Project footer. Lab has its own row. */
+  /** Null when another pane is focused. Without a window footer, usage goes here or in its own row. */
   footerSlot?: HTMLElement | null
   /** Buttons at the left of the bar above the session (e.g. Show task in Tasks), or null. */
   actions: ReactNode
-  onChooseAgent?: () => void
   onContinueWith?: (chat: PastSession) => void
   onOpen?: (chat: PastSession) => void
   onChat?: (sessionId: string, chat: PastSession | null) => void
@@ -51,7 +51,6 @@ export function AgentSessionView({
   takesPaneSize,
   footerSlot,
   actions,
-  onChooseAgent,
   onContinueWith,
   onOpen,
   onChat,
@@ -59,6 +58,7 @@ export function AgentSessionView({
 }: AgentSessionViewProps) {
   const t = useTranslate()
   const scope = useRef<HTMLDivElement>(null)
+  const windowFooter = useContext(WindowFooterSlot)
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const chatAvailable = useServerCapability("chat-view")
@@ -124,6 +124,8 @@ export function AgentSessionView({
   }
   function renderFooter(stats: ReactNode): ReactNode {
     if (!visible || footerSlot === null) return null
+    // The window's footer has its own Dictation control.
+    if (windowFooter) return createPortal(stats, windowFooter)
     const content = (
       <>
         {stats}
@@ -133,7 +135,7 @@ export function AgentSessionView({
     return footerSlot ? (
       createPortal(content, footerSlot)
     ) : (
-      <div className="@container flex h-6 shrink-0 items-center justify-end gap-3 px-2 text-xs empty:hidden">
+      <div className="flex h-6 shrink-0 items-center justify-end gap-3 px-2 text-xs empty:hidden">
         {content}
       </div>
     )
@@ -143,7 +145,6 @@ export function AgentSessionView({
     writeSessionView(sessionId, next)
     setView(next)
   }
-  const changeAgent = history && onContinueWith ? () => onContinueWith(history.chat) : undefined
   const action =
     history && onContinueWith ? (
       <button
@@ -226,8 +227,6 @@ export function AgentSessionView({
           sessionId={sessionId}
           visible={visible}
           client={client}
-          onChooseAgent={onChooseAgent}
-          onContinue={changeAgent}
           renderFooter={renderFooter}
         />
       ) : (
@@ -260,8 +259,6 @@ export function AgentSessionView({
           {shown === "chat" ? (
             <div className="absolute inset-0 flex flex-col">
               <ChatView
-                onChooseAgent={onChooseAgent}
-                onContinue={changeAgent}
                 projectId={projectId}
                 client={client}
                 sessionId={sessionId}

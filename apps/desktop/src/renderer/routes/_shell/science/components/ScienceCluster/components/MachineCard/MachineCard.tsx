@@ -93,7 +93,7 @@ export function MachineCard({
       data-host={machine.host}
       data-hidden={machine.hidden}
       className={cn(
-        "flex h-full flex-col gap-2 rounded-lg border border-border bg-card/40 p-4",
+        "ux-panel flex h-full flex-col gap-2 rounded-lg border border-border bg-card/40 p-4",
         machine.hidden && "opacity-60",
       )}
     >

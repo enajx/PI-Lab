@@ -1,5 +1,5 @@
 import { ChevronDown, ListChecks, ShieldCheck, Square, Target } from "lucide-react"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type {
   Answer,
   Controls,
@@ -198,7 +198,6 @@ function QuestionField({
 
 export interface StructuredComposerProps {
   agentId: string
-  agent?: ReactNode
   projectId?: string
   controls: Extract<Event, { type: "controls" }>
   queued: Message[]
@@ -214,7 +213,6 @@ export interface StructuredComposerProps {
 /** The server owns the queue. A retry of the same draft keeps its original message id. */
 export function StructuredComposer({
   agentId,
-  agent,
   projectId,
   controls,
   queued,
@@ -362,7 +360,6 @@ export function StructuredComposer({
             </label>
           </div>
         )}
-        {agent}
       </div>
       {error}
       {stop.error}

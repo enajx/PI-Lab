@@ -194,10 +194,13 @@ describe("PaperEditor agents (mocked server)", () => {
     cleanup()
     renderEditor(client, "p1", null, null, null)
     await waitFor(() => expect(tabLabels()).toEqual(["main.tex", "Claude Code"]))
-    const agentTab = screen
-      .getAllByTestId("central-tab")
-      .find((tab) => tab.getAttribute("data-tab-kind") === "agent")
-    expect(agentTab?.getAttribute("data-active")).toBe("true")
+    // The saved tab is selected after the tabs appear.
+    await waitFor(() => {
+      const agentTab = screen
+        .getAllByTestId("central-tab")
+        .find((tab) => tab.getAttribute("data-tab-kind") === "agent")
+      expect(agentTab?.getAttribute("data-active")).toBe("true")
+    })
     expect(started).toHaveLength(1)
     cleanup()
   })

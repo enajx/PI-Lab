@@ -50,7 +50,7 @@ export function AddMachineForm({ onSubmit, onCancel, isPending, error }: AddMach
   return (
     <form
       data-testid="add-machine-form"
-      className="flex flex-col gap-3 rounded-lg border border-border bg-card/40 p-4"
+      className="ux-panel flex flex-col gap-3 rounded-lg border border-border bg-card/40 p-4"
       onSubmit={(e) => {
         e.preventDefault()
         submit()

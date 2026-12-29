@@ -107,18 +107,18 @@ for (const scenario of ["stream", "restart", "reactions", "steer", "models", "pl
         expect(await client.terminal.list.query()).toHaveLength(0)
         if (scenario === "models") {
           const model = chat.getByRole("combobox", { name: "Model", exact: true })
-          const logo = await chat.getByTestId("chat-agent").locator("img").getAttribute("src")
-          if (!logo) throw new Error("Missing Gemini icon")
-          await expect(model.locator("..").locator("img")).toHaveAttribute("src", logo)
+          await expect(model.locator("..").locator("img")).toBeVisible()
+          await expect(chat.getByTitle("Change agent")).toHaveCount(0)
           await expect(model).toHaveValue("gemini-4.3-pro")
           await expect(model.locator("option:checked")).toHaveText("Gemini 4.3 Pro")
           await model.selectOption("gemini-4.1-pro")
           await expect(model).toHaveValue("gemini-4.1-pro")
           await chat.getByTestId("chat-input").fill("Unsent draft")
-          await chat.getByTestId("chat-agent").click()
+          await window.getByTestId("central-add-menu").click()
+          await window.getByTestId("central-add-agent").click()
           await expect(chooser).toBeVisible()
           await chooser.getByLabel("Gemini").locator("..").click()
-          await expect(chooser.getByTestId("start-chat")).toBeChecked()
+          await chooser.getByTestId("start-chat").check()
           await expect(chooser.getByTestId("start-model")).toHaveValue("gemini-4.1-pro")
           await chooser.getByRole("button", { name: "Cancel" }).click()
           await expect(chat.getByTestId("chat-input")).toHaveValue("Unsent draft")
@@ -310,8 +310,8 @@ for (const scenario of ["stream", "restart", "reactions", "steer", "models", "pl
         await expect(replies).toHaveText(["Reading"])
         if (scenario === "stream") {
           await expect(chat.getByTestId("chat-state")).toHaveAccessibleName("Working")
-          await expect(chat.getByTestId("chat-agent")).toHaveText("Gemini")
-          await expect(chat.getByRole("button", { name: "Gemini" })).toHaveCount(0)
+          await expect(chat.getByTitle("Change agent")).toHaveCount(0)
+          await expect(chat.getByText("Gemini", { exact: true })).toHaveCount(0)
           await expect(window.getByTestId("session-continue-with")).toHaveCount(0)
           await expect(chat.getByTestId("chat-state").locator("svg")).toHaveCount(0)
           await expect(chat.getByTestId("chat-state")).toHaveCSS("position", "absolute")
@@ -393,15 +393,46 @@ for (const scenario of ["stream", "restart", "reactions", "steer", "models", "pl
           restart ? ["First", /PI Lab restarted during/, "Second"] : ["First", "Second"],
         )
         await expect(chat.getByTestId("chat-state")).toHaveText("Ready")
+        // The window footer shows the usage, without the agent's name or a second Dictation.
+        const windowFooter = window.getByTestId("window-status-bar")
         const footer = window.getByTestId("editor-status-bar")
+        await expect(windowFooter).toContainText("Context 3% used")
+        await expect(windowFooter.getByTestId("chat-usage")).toBeInViewport({ ratio: 1 })
+        // A narrow window still has room for it.
+        for (const width of [900, 1000, 1280]) {
+          await app.evaluate(({ BrowserWindow }, width) => {
+            BrowserWindow.getAllWindows()[0]?.setSize(width, 800)
+          }, width)
+          await expect.poll(() => window.evaluate(() => innerWidth)).toBe(width)
+          const room = await windowFooter.getByTestId("chat-usage").evaluate((usage) => {
+            const next = usage.closest("footer")?.lastElementChild?.getBoundingClientRect()
+            const { left, right } = usage.getBoundingClientRect()
+            const branch = document.querySelector('[data-testid="status-bar-branch"]')
+            if (!next || !branch) throw new Error("Missing footer items")
+            return {
+              cut: usage.scrollWidth > usage.clientWidth,
+              beforeControls: right <= next.left,
+              afterBranch: left >= branch.getBoundingClientRect().right,
+            }
+          })
+          expect.soft(room, `${width}px`).toEqual({
+            cut: false,
+            beforeControls: true,
+            afterBranch: true,
+          })
+        }
+        await expect(windowFooter).not.toContainText("Gemini")
+        await expect(footer).toHaveCount(0)
+        await expect(window.getByTestId("agent-session-dictation")).toHaveCount(0)
+        await expect(chat).not.toContainText("30540")
+        await expect(windowFooter).not.toContainText("weekly")
+        const muted = await windowFooter
+          .getByTestId("status-bar-version")
+          .evaluate((button) => getComputedStyle(button).color)
+        await window.getByRole("button", { name: "Hide status bar" }).click()
         await expect(footer.getByTestId("editor-status-label")).toContainText("Gemini")
         await expect(footer).toContainText("Context 3% used")
-        await expect(chat).not.toContainText("30540")
-        await expect(footer).not.toContainText("weekly")
         if (process.platform === "darwin") {
-          const muted = await window
-            .getByTestId("footer-dictation")
-            .evaluate((button) => getComputedStyle(button).color)
           const agentColor = await footer
             .getByTestId("editor-status-label")
             .evaluate((label) => getComputedStyle(label).color)
@@ -431,6 +462,12 @@ for (const scenario of ["stream", "restart", "reactions", "steer", "models", "pl
           if (process.platform === "darwin") {
             await expect(footer.getByTestId("agent-session-dictation")).toBeVisible()
           }
+          await window.getByTestId("nav-settings").click()
+          await window.getByTestId("settings-nav-appearance").click()
+          await window.getByTestId("settings-status-bar").click()
+          await window.getByTestId("settings-back").click()
+          await expect(window.getByTestId("terminal")).toBeVisible()
+          await expect(footer).toHaveCount(0)
           await expect
             .poll(async () => readFile(log, "utf8"))
             .toContain("Terminal synthetic-session")

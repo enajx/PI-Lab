@@ -233,7 +233,7 @@ function NoProjectsState() {
   return (
     <div
       data-testid="science-skills-no-projects"
-      className="flex flex-col items-center gap-3 rounded-lg border border-border border-dashed p-12 text-center"
+      className="ux-panel flex flex-col items-center gap-3 rounded-lg border border-border border-dashed p-12 text-center"
     >
       <FlaskConical className="size-8 text-muted-foreground" aria-hidden />
       <div className="flex flex-col gap-1">

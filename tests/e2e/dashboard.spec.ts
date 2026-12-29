@@ -689,7 +689,8 @@ test("project view tabs share a row with Files and actions, aligned with the sid
   const focused = await rect(window.getByTestId("panel-tab-files"))
   expect.soft(row.top).toBe(sidebar.top)
   expect.soft(row.bottom).toBe(sidebar.bottom)
-  expect.soft(sidebar.height - focused.height).toBeGreaterThanOrEqual(10)
+  expect.soft(sidebar.height).toBe(28)
+  expect.soft(sidebar.height - focused.height).toBeGreaterThanOrEqual(8)
   for (const id of ["central-files-toggle", "central-new-agent", "central-add-menu"]) {
     const button = await rect(window.getByTestId(id))
     expect

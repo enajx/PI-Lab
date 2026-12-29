@@ -1,4 +1,4 @@
-const { appendFileSync, readFileSync } = require("node:fs")
+const { appendFileSync, existsSync, readFileSync } = require("node:fs")
 const { join } = require("node:path")
 const { createInterface } = require("node:readline")
 const root = process.argv[2]
@@ -19,6 +19,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       model: "demo",
       modelProvider: "openai",
     })
+  const usage = join(root, "usage.json")
+  if (method === "account/rateLimits/read" && existsSync(usage)) {
+    const { rateLimits, tokenUsage } = JSON.parse(readFileSync(usage, "utf8"))
+    console.log(
+      JSON.stringify({
+        method: "thread/tokenUsage/updated",
+        params: { threadId: "root", tokenUsage },
+      }),
+    )
+    return reply({ rateLimits })
+  }
   if (method === "model/list") return reply({ data: [] })
   if (method === "thread/loaded/list") return reply({ data: ["root", "blue"] })
   if (method === "thread/read")

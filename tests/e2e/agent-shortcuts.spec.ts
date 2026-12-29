@@ -190,9 +190,9 @@ test("⌥Tab with no waiting agent shows a notice and stays on the Dashboard", a
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await expect(window.getByTestId("dashboard")).toBeVisible()
   await window.keyboard.press("Alt+Tab")
-  await expect(window.getByTestId("agent-shortcut-notice")).toHaveText(
-    "No agent is waiting for input",
-  )
+  const notice = window.locator("[data-window-alerts]").getByTestId("agent-shortcut-notice")
+  await expect(notice).toHaveText("No agent is waiting for input")
+  await expect(notice.getByTestId("notice-countdown")).toHaveCSS("animation-duration", "4s")
   await expect(window.getByTestId("dashboard")).toBeVisible()
 })
 

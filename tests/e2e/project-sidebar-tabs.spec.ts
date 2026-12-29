@@ -184,7 +184,11 @@ test("narrow panels ellipsize tab titles before the inset action divider", async
   expect(
     await list
       .getByRole("tab")
-      .evaluateAll((tabs) => tabs.every((el) => el.scrollWidth <= el.clientWidth)),
+      .evaluateAll((tabs) =>
+        tabs
+          .flatMap((tab) => [tab, ...tab.querySelectorAll(".truncate")])
+          .every((el) => el.scrollWidth <= el.clientWidth),
+      ),
   ).toBe(true)
   const close = sidebar.getByTestId("panel-tab-close-artefacts")
   await expect(close).toHaveCSS("opacity", "0")
@@ -193,7 +197,9 @@ test("narrow panels ellipsize tab titles before the inset action divider", async
   await expect(close).toHaveCSS("opacity", "1")
   expect(await tab.boundingBox()).toEqual(initial)
   await page.addStyleTag({ content: '[role="tab"] { font-size: 18px; }' })
-  expect(await tab.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+  expect(await tab.locator(".truncate").evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+    true,
+  )
   const divider = sidebar
     .getByRole("separator")
     .and(sidebar.locator('[aria-orientation="vertical"]'))

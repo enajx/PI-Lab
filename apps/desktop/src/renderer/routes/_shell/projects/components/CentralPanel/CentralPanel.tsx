@@ -20,6 +20,7 @@ import {
   type ReactNode,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -34,6 +35,7 @@ import { AgentStart } from "../../../../../components/AgentStart"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
 import { ShellKeyStartNotice } from "../../../../../components/ShellKeyWarning/ShellKeyWarning"
 import { StartAgentMenu } from "../../../../../components/StartAgentMenu"
+import { WindowFooterSlot } from "../../../../../components/WindowFooterSlot"
 import { CodeMirrorBuffer } from "../../../../../Editor/components/CodeMirrorBuffer"
 import { EditorSettingsMenu } from "../../../../../Editor/components/EditorSettingsMenu"
 import { EditorStatusBar } from "../../../../../Editor/components/EditorStatusBar"
@@ -202,10 +204,6 @@ export function CentralPanel({
   const t = useTranslate()
   const onAnotherMachine = useMachineScope() !== null
   const { editor, sessions, active } = controller
-  const [preferChat, setPreferChat] = useState(false)
-  useEffect(() => {
-    if (!controller.agentChooserOpen) setPreferChat(false)
-  }, [controller.agentChooserOpen])
   const [handoff, setHandoff] = useState<PastSession | null>(null)
   const continueWith = controller.showChatHandoff ? setHandoff : undefined
   const attach = (
@@ -520,6 +518,8 @@ export function CentralPanel({
       <OldVersionMark count={staying.size} staying />
     ) : null
   const [agentFooter, setAgentFooter] = useState<HTMLDivElement | null>(null)
+  // The window's footer shows the focused session's usage, so sessions need no bar here.
+  const windowFooter = useContext(WindowFooterSlot)
   const dockItems: DockItem[] = [
     ...sessions.map(
       (session): DockItem => ({
@@ -568,11 +568,9 @@ export function CentralPanel({
                 sessionId={session.sessionId}
                 visible={visible}
                 takesPaneSize
-                footerSlot={focusedSession === session ? agentFooter : null}
-                onChooseAgent={() => {
-                  setPreferChat(true)
-                  controller.openAgentChooser()
-                }}
+                footerSlot={
+                  focusedSession === session && !hidden ? (windowFooter ?? agentFooter) : null
+                }
                 onChat={onSessionChat}
                 onOpen={controller.openSavedChat}
                 onSwitchMode={
@@ -779,11 +777,13 @@ export function CentralPanel({
     !runFocusedNow && active?.type === "session"
       ? sessions.find((session) => session.id === active.id)
       : undefined
-  const focusedLabel = runFocusedNow
-    ? (belowEditorRun?.label ?? null)
-    : focusedFile
-      ? focusedFile.relPath
-      : (focusedSession?.label ?? null)
+  const focusedLabel = focusedFile
+    ? focusedFile.relPath
+    : windowFooter
+      ? null
+      : runFocusedNow
+        ? (belowEditorRun?.label ?? null)
+        : (focusedSession?.label ?? null)
   const statusBar =
     focusedLabel === null && !paperFolderItem ? null : (
       <EditorStatusBar
@@ -799,7 +799,7 @@ export function CentralPanel({
           ) : null
         }
         agentFooter={
-          focusedSession?.kind === "agent" ? (
+          focusedSession?.kind === "agent" && !windowFooter ? (
             <div ref={setAgentFooter} className="contents" />
           ) : null
         }
@@ -936,7 +936,7 @@ export function CentralPanel({
       <div className="relative flex min-h-0 shrink-0" style={{ width: filesWidth }}>
         <div
           data-testid="central-files-panel"
-          className="flex min-h-0 w-full flex-col overflow-y-auto rounded-lg border border-panel-border"
+          className="ux-panel flex min-h-0 w-full flex-col overflow-y-auto rounded-lg border border-panel-border"
         >
           {leftColumn.filesOpen ? (
             // Open: the tree's own "Files" header carries the collapse chevron
@@ -1259,7 +1259,6 @@ export function CentralPanel({
           key={controller.preferredAgentId}
           agents={controller.agentOptions}
           initialAgentId={controller.preferredAgentId}
-          preferChat={preferChat}
           pending={controller.pendingAgent}
           gitAvailable={gitAvailable !== false}
           onRemember={controller.rememberAgent}
@@ -1292,7 +1291,6 @@ function NewAgentDialog({
   projectId,
   agents,
   initialAgentId,
-  preferChat,
   onRemember,
   pending,
   gitAvailable,
@@ -1302,7 +1300,6 @@ function NewAgentDialog({
   projectId: string
   agents: CentralPanelController["agentOptions"]
   initialAgentId: string
-  preferChat: boolean
   pending: boolean
   gitAvailable: boolean
   onRemember: CentralPanelController["rememberAgent"]
@@ -1359,7 +1356,6 @@ function NewAgentDialog({
         {missing && <MissingAgentHelp agent={missing} onClose={() => setMissing(null)} />}
         <div className="px-4 pb-3">
           <AgentStart
-            preferChat={preferChat}
             onStarted={remember ? (mode) => onRemember(selected, mode) : undefined}
             onMachineChange={setAway}
             projectId={projectId}

@@ -261,20 +261,7 @@ export const useDigitalRainSpeed = (): [DigitalRainSpeed, (next: DigitalRainSpee
   return [speed, setStored]
 }
 
-const UX_THEMES = [
-  "default",
-  "spruce",
-  "aspen",
-  "cypress",
-  "willow",
-  "oak",
-  "cedar",
-  "birch",
-  "fir",
-  "maple",
-  "elm",
-  "alder",
-] as const
+const UX_THEMES = ["default", "spruce", "aspen", "cypress", "birch"] as const
 export type UxThemeId = (typeof UX_THEMES)[number]
 
 /** Desktop layout is independent of the app palette and each panel's saved size. */
