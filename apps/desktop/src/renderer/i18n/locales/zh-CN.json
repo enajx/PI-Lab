@@ -1,6 +1,6 @@
 {
   "No code diffs": "没有代码差异",
-  "A signal runs a command on a schedule and lists its findings in Action needed.": "信号会定期执行命令，并在“待处理”中列出发现的问题。",
+  "Signals are routines that can call your attention when something happens.": "信号是在有事发生时可以提醒您注意的例程。",
   "Command output": "命令输出",
   "Print one JSON line per finding. Print nothing if all is well.": "每个问题输出一行 JSON。无异常时不输出任何内容。",
   "Training": "训练",

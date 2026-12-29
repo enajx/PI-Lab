@@ -1,6 +1,6 @@
 {
   "No code diffs": "Ingen kodeendringer",
-  "A signal runs a command on a schedule and lists its findings in Action needed.": "Et signal kjører en kommando jevnlig og viser funn under Trenger handling.",
+  "Signals are routines that can call your attention when something happens.": "Signaler er rutiner som kan gjøre deg oppmerksom på at noe skjer.",
   "Command output": "Kommandoutdata",
   "Print one JSON line per finding. Print nothing if all is well.": "Skriv én JSON-linje per funn. Ikke skriv noe hvis alt er i orden.",
   "Training": "Trening",

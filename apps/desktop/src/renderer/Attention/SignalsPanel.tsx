@@ -123,7 +123,7 @@ export function SignalsPanel({
           </Button>
         </div>
         <p className="text-muted-foreground">
-          {t("A signal runs a command on a schedule and lists its findings in Action needed.")}
+          {t("Signals are routines that can call your attention when something happens.")}
         </p>
         {error ? <WindowNotice role="alert" testId="signal-action-error" message={error} /> : null}
         {signals.error ? (
