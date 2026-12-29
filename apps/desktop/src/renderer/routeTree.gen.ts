@@ -17,6 +17,7 @@ import { Route as ShellQuickEditRouteImport } from './routes/_shell/quick-edit'
 import { Route as ShellNotesRouteImport } from './routes/_shell/notes'
 import { Route as ShellAutomationsRouteImport } from './routes/_shell/automations'
 import { Route as ShellAttentionRouteImport } from './routes/_shell/attention'
+import { Route as ShellAgentGraphRouteImport } from './routes/_shell/agent-graph'
 import { Route as ShellScienceTasksRouteImport } from './routes/_shell/science/tasks'
 import { Route as ShellScienceSkillsRouteImport } from './routes/_shell/science/skills'
 import { Route as ShellScienceLibraryRouteImport } from './routes/_shell/science/library'
@@ -64,6 +65,11 @@ const ShellAutomationsRoute = ShellAutomationsRouteImport.update({
 const ShellAttentionRoute = ShellAttentionRouteImport.update({
   id: '/attention',
   path: '/attention',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellAgentGraphRoute = ShellAgentGraphRouteImport.update({
+  id: '/agent-graph',
+  path: '/agent-graph',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellScienceTasksRoute = ShellScienceTasksRouteImport.update({
@@ -115,6 +121,7 @@ const ShellMMachineIdProjectsProjectIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof ShellIndexRoute
+  '/agent-graph': typeof ShellAgentGraphRoute
   '/attention': typeof ShellAttentionRoute
   '/automations': typeof ShellAutomationsRoute
   '/notes': typeof ShellNotesRoute
@@ -132,6 +139,7 @@ export interface FileRoutesByFullPath {
   '/m/$machineId/projects/$projectId': typeof ShellMMachineIdProjectsProjectIdRoute
 }
 export interface FileRoutesByTo {
+  '/agent-graph': typeof ShellAgentGraphRoute
   '/attention': typeof ShellAttentionRoute
   '/automations': typeof ShellAutomationsRoute
   '/notes': typeof ShellNotesRoute
@@ -152,6 +160,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_shell': typeof ShellRouteWithChildren
+  '/_shell/agent-graph': typeof ShellAgentGraphRoute
   '/_shell/attention': typeof ShellAttentionRoute
   '/_shell/automations': typeof ShellAutomationsRoute
   '/_shell/notes': typeof ShellNotesRoute
@@ -173,6 +182,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/agent-graph'
     | '/attention'
     | '/automations'
     | '/notes'
@@ -190,6 +200,7 @@ export interface FileRouteTypes {
     | '/m/$machineId/projects/$projectId'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/agent-graph'
     | '/attention'
     | '/automations'
     | '/notes'
@@ -209,6 +220,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_shell'
+    | '/_shell/agent-graph'
     | '/_shell/attention'
     | '/_shell/automations'
     | '/_shell/notes'
@@ -289,6 +301,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellAttentionRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/_shell/agent-graph': {
+      id: '/_shell/agent-graph'
+      path: '/agent-graph'
+      fullPath: '/agent-graph'
+      preLoaderRoute: typeof ShellAgentGraphRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/_shell/science/tasks': {
       id: '/_shell/science/tasks'
       path: '/science/tasks'
@@ -356,6 +375,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface ShellRouteChildren {
+  ShellAgentGraphRoute: typeof ShellAgentGraphRoute
   ShellAttentionRoute: typeof ShellAttentionRoute
   ShellAutomationsRoute: typeof ShellAutomationsRoute
   ShellNotesRoute: typeof ShellNotesRoute
@@ -375,6 +395,7 @@ interface ShellRouteChildren {
 }
 
 const ShellRouteChildren: ShellRouteChildren = {
+  ShellAgentGraphRoute: ShellAgentGraphRoute,
   ShellAttentionRoute: ShellAttentionRoute,
   ShellAutomationsRoute: ShellAutomationsRoute,
   ShellNotesRoute: ShellNotesRoute,

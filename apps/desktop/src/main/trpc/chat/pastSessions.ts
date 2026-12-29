@@ -154,7 +154,7 @@ export function pastSessions(ctx: AppContext, projectId: string): PastSession[] 
 }
 
 /** Match live sessions to their current conversation's saved copy. */
-function activeChatCopies(ctx: AppContext, projectId: string | undefined) {
+export function activeChatCopies(ctx: AppContext, projectId: string | undefined) {
   const find = store(ctx).prepare<[string, string], { id: string }>(
     "SELECT id FROM chats WHERE agent_id=? AND conversation_id=?",
   )
@@ -168,11 +168,6 @@ function activeChatCopies(ctx: AppContext, projectId: string | undefined) {
 /** Keep current conversations, including the caller’s own prompt, out of agent history. */
 export function activeChats(ctx: AppContext): string[] {
   return activeChatCopies(ctx, undefined).map((row) => row.chatId)
-}
-
-/** Only live sessions whose current conversation has a saved copy. */
-export function activeSavedSessions(ctx: AppContext, projectId: string): string[] {
-  return activeChatCopies(ctx, projectId).map((row) => row.sessionId)
 }
 
 /** A removed project's chats stay private until its folder is added back to this server. */

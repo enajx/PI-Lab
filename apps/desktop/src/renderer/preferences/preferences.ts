@@ -1,6 +1,12 @@
 import { DEFAULT_AGENT_ID } from "@pi-lab/shared/agents/catalog"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react"
+import {
+  COLOUR_CHOICES,
+  type ColourBy,
+  HISTORY_RANGES,
+  type HistoryRange,
+} from "../AgentGraph/graphModel"
 import { useTRPC } from "../trpc/react"
 
 /**
@@ -995,6 +1001,25 @@ export const useAttentionGrouping = (): [AttentionGrouping, (next: AttentionGrou
   const [value, set] = useStringPref("pi-lab.attention.grouping", "project")
   const grouping: AttentionGrouping = value === "kind" || value === "none" ? value : "project"
   return [grouping, set]
+}
+
+// --- Agent graph: what the full view shows ------------------------------------------
+export const useGraphSubagents = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.agentGraph.subagents", true)
+/** Tasks and branches. */
+export const useGraphWork = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.agentGraph.work", false)
+/** The soft shape behind each project. */
+export const useGraphAreas = (): [boolean, (next: boolean) => void] =>
+  useBooleanPref("pi-lab.agentGraph.areas", true)
+
+export const useGraphHistory = (): [HistoryRange, (next: HistoryRange) => void] => {
+  const [value, set] = useStringPref("pi-lab.agentGraph.history", "off")
+  return [HISTORY_RANGES.find((range) => range === value) ?? "off", set]
+}
+export const useGraphColourBy = (): [ColourBy, (next: ColourBy) => void] => {
+  const [value, set] = useStringPref("pi-lab.agentGraph.colourBy", "state")
+  return [COLOUR_CHOICES.find((choice) => choice === value) ?? "state", set]
 }
 
 /** Remember the project Artefacts panel's thumbnail size across projects. */

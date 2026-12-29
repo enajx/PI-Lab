@@ -1,6 +1,6 @@
 import { cn } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
-import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router"
+import { useLocation, useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router"
 import { Bot, Coffee, FolderGit2, GitBranch, Server, X } from "lucide-react"
 import { type ReactNode, type Ref, useRef, useState } from "react"
 import { useWaitingAgents } from "../../../../Attention/useAttentionItems"
@@ -24,8 +24,6 @@ import { formatBinding, getBinding } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
 import { useAgentStatus } from "../../-ProjectActivity"
 import { rememberSettingsReturnRoute } from "../../-settingsReturnRoute"
-import { LabManagerGraph } from "../../science/components/LabManager/LabManagerGraph"
-import { readLab } from "../../science/components/LabManager/projectLab"
 import { IssueReportControl } from "../../titleBar/components/IssueReportControl"
 import { readSshConfigPathOverride } from "../../utils/sshConfigPathOverride"
 import { useLatestLatexBuild } from "./latexBuildStore"
@@ -101,12 +99,12 @@ export function StatusBar({
   const sessions = useAgentStatus()
   const running = sessions.data ?? []
   const waiting = useWaitingAgents().length
-  const [graphOpen, setGraphOpen] = useState(false)
-  const graphRef = useRef<HTMLDivElement>(null)
-  usePopupDismiss(graphOpen, [graphRef], () => setGraphOpen(false))
-  const openAttention = () => {
-    setGraphOpen(false)
-    void navigate({ to: "/attention" })
+  const { history } = useRouter()
+  const onGraph = useLocation().pathname === "/agent-graph"
+  /** The same click that opens the graph goes back to the view before it. */
+  const toggleGraph = () => {
+    if (onGraph && history.canGoBack()) history.back()
+    else void navigate({ to: onGraph ? "/" : "/agent-graph" })
   }
   // Read the project and branch from the machine selected by the route.
   const params = useParams({ strict: false }) as { machineId?: string }
@@ -128,7 +126,7 @@ export function StatusBar({
       <div ref={sessionSlot} className="flex flex-1" />
       <div className="flex min-w-0 items-center justify-end gap-1">
         <ZoomIndicator />
-        <div ref={graphRef} className="relative flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           {waiting > 0 ? (
             <Item
               testId="status-bar-needs-action"
@@ -136,7 +134,7 @@ export function StatusBar({
               title={t("Action needed")}
               help={t("Open Action needed to see which agents are waiting for you.")}
               className="shrink-0 font-medium text-[var(--panel-title,var(--primary))]"
-              onClick={openAttention}
+              onClick={() => void navigate({ to: "/attention" })}
             >
               {`${waiting} ${waiting === 1 ? t("agent needs your attention") : t("agents need your attention")}`}
             </Item>
@@ -152,17 +150,13 @@ export function StatusBar({
               testId="status-bar-agents"
               icon={<Bot className="size-3 shrink-0" aria-hidden />}
               title={t("Running agents")}
-              help={t("Agent graph")}
+              help={t("Open or close the agent graph.")}
               className="shrink-0"
-              expanded={graphOpen}
-              onClick={() => setGraphOpen(!graphOpen)}
+              onClick={toggleGraph}
             >
               {`${running.length} ${running.length === 1 ? t("agent") : t("agents")}`}
             </Item>
           )}
-          {graphOpen && !sessions.error ? (
-            <AgentGraphPopup currentProject={machineId ? null : projectId} />
-          ) : null}
         </div>
         <CaffeineItem />
         <LatexItem />
@@ -194,58 +188,6 @@ export function StatusBar({
         </button>
       </div>
     </footer>
-  )
-}
-
-/** Keep the graph on a project with live agents, even when the current view has none. */
-function AgentGraphPopup({ currentProject }: { currentProject: string | null }) {
-  const t = useTranslate()
-  const trpc = useTRPC()
-  const sessions = useAgentStatus()
-  const agents = useQuery(trpc.agents.list.queryOptions())
-  const projects = new Map(sessions.data?.map((row) => [row.projectId, row.projectName]))
-  const [selected, select] = useState(currentProject)
-  const projectId = selected && projects.has(selected) ? selected : projects.keys().next().value
-  return (
-    <div
-      role="dialog"
-      aria-label={t("Agent graph")}
-      className="absolute start-0 bottom-6 z-50 max-h-[calc(100vh-3rem)] w-96 max-w-[calc(100vw-1.5rem)] space-y-2 overflow-auto rounded-lg border border-border bg-popover p-3 text-popover-foreground text-sm shadow-xl"
-    >
-      {agents.error && (
-        <WindowNotice role="alert" testId="graph-agents-error" message={agents.error.message} />
-      )}
-      {projectId ? (
-        <>
-          {projects.size > 1 ? (
-            <select
-              aria-label={t("Project")}
-              className="w-full rounded-md border border-border bg-background px-2 py-1"
-              value={projectId}
-              onChange={(event) => select(event.target.value)}
-            >
-              {Array.from(projects, ([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <p className="truncate font-medium">{projects.get(projectId)}</p>
-          )}
-          <LabManagerGraph
-            key={projectId}
-            projectId={projectId}
-            orchestratorId={readLab(projectId)?.sessionId ?? null}
-            agents={agents.data ?? []}
-          />
-        </>
-      ) : (
-        <p className="text-muted-foreground text-xs">
-          {sessions.data === undefined ? t("Loading…") : t("No sessions to show.")}
-        </p>
-      )}
-    </div>
   )
 }
 

@@ -236,6 +236,18 @@ export const pastSessionSchema = z.strictObject({
 })
 export type PastSession = z.infer<typeof pastSessionSchema>
 
+/** What the agent graph shows about a live session besides its live state. */
+export const graphSessionSchema = z.strictObject({
+  sessionId: z.string(),
+  /** The saved chat's title; null before the first saved message. */
+  title: z.string().nullable(),
+  taskRelPath: z.string().nullable(),
+  taskId: z.string().nullable(),
+  /** The branch checked out in the session's folder; null when not asked for or detached. */
+  branch: z.string().nullable(),
+})
+export type GraphSession = z.infer<typeof graphSessionSchema>
+
 /** The server keeps the file list. The client selects apps from that preview only. */
 export const chatImportPreviewSchema = z.strictObject({
   token: z.string(),

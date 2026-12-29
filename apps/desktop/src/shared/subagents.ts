@@ -15,7 +15,7 @@ export const subagentSchema = z.object({
 })
 export type Subagent = z.infer<typeof subagentSchema>
 
-/** The graph and Threads both start with direct children only. */
+/** Threads starts with direct children only. */
 export function visibleSubagents(rows: Subagent[], showDeeper: boolean): Subagent[] {
   return showDeeper ? rows : rows.filter((row) => row.depth === 1)
 }

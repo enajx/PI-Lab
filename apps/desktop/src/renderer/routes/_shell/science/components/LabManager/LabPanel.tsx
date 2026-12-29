@@ -1,15 +1,14 @@
 import { cn } from "@pi-lab/ui"
 import { Check } from "lucide-react"
 import { useEffect, useState } from "react"
+import { AgentGraphPreview } from "../../../../../AgentGraph/AgentGraphPreview"
 import { ThreadsPanel } from "../../../../../Chat/ThreadsPanel"
 import { useTranslate } from "../../../../../i18n/language"
-import type { AgentOption, ProjectListItem } from "../../../../../trpc/types"
+import type { ProjectListItem } from "../../../../../trpc/types"
 
-import { LabManagerGraph } from "./LabManagerGraph"
 import { labKey } from "./projectLab"
 
 interface LabPanelProps {
-  agents: AgentOption[]
   projects: ProjectListItem[]
   projectId: string
   sessionId: string | null
@@ -18,7 +17,7 @@ interface LabPanelProps {
 }
 
 /** List configured projects, then show only the selected project's other sessions. */
-export function LabPanel({ projects, projectId, sessionId, agents, onSelect }: LabPanelProps) {
+export function LabPanel({ projects, projectId, sessionId, onSelect }: LabPanelProps) {
   const t = useTranslate()
   const [threads, showThreads] = useState(false)
   useEffect(() => {
@@ -71,7 +70,7 @@ export function LabPanel({ projects, projectId, sessionId, agents, onSelect }: L
               </button>
             ))}
           </div>
-          <LabManagerGraph projectId={projectId} orchestratorId={sessionId} agents={agents} />
+          <AgentGraphPreview />
         </>
       )}
       <div className={threads ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
