@@ -188,9 +188,7 @@ test("A long saved chat keeps its first request and recent turns and removes the
   }
 })
 
-test("A live Codex chat continues in Claude Code without ending the original", async ({
-  profile,
-}) => {
+test("A live Codex chat offers no mid-session agent switch", async ({ profile }) => {
   const page = await profile.launch()
   await page.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))
   await page.getByTestId("project-item").click()
@@ -198,29 +196,14 @@ test("A live Codex chat continues in Claude Code without ending the original", a
   await turn(profile, page, original, "Continue the temperature check")
   await expect.poll(() => saved(profile)).toContain("Continue the temperature check")
   await page.getByTestId("session-view-chat").click()
-  const action = page.getByTestId("session-continue-with")
-  await expect(action).toBeVisible()
-  await action.click()
-  const dialog = page.getByTestId("continue-with-dialog")
-  await expect(dialog.getByLabel("Codex", { exact: true })).toHaveCount(0)
-  await expect(dialog.getByTestId("continue-with-text")).toHaveValue(
-    /Continue the temperature check/,
-  )
-  await dialog.getByTestId("start-main").check()
-  const next = await start(page, "Claude Code")
-  expect(next).not.toBe(original)
-  await turn(profile, page, next, "Confirm that result")
-  await expect.poll(() => link(profile)).toMatchObject({ source: "codex", target: "claude-code" })
-  const { client, close } = connectServer(profile.dir)
-  try {
-    const live = (await client.terminal.list.query()).filter((s) => s.alive).map((s) => s.id)
-    expect(live).toEqual(expect.arrayContaining([original, next]))
-  } finally {
-    close()
-  }
+  const chat = page.getByTestId("chat-view")
+  await expect(chat.getByTestId("chat-user")).toContainText("Continue the temperature check")
+  await expect(chat.getByTestId("chat-agent")).toHaveText("Codex")
+  await expect(chat.getByRole("button", { name: "Codex" })).toHaveCount(0)
+  await expect(page.getByTestId("session-continue-with")).toHaveCount(0)
 })
 
-test("A Claude usage limit offers Continue with in the terminal and overload does not", async ({
+test("A Claude usage limit shows a notice without agent switching and overload does not", async ({
   profile,
 }, info) => {
   const page = await profile.launch()
@@ -242,9 +225,7 @@ test("A Claude usage limit offers Continue with in the terminal and overload doe
   await fail("rate_limit")
   await expect(limit).toContainText(/limit/i)
   await limit.screenshot({ path: info.outputPath("continue-with-limit.png") })
-  await limit.getByRole("button", { name: /Continue with/ }).click()
-  await expect(page.getByTestId("continue-with-text")).toHaveValue(/Check your results/)
-  await page.keyboard.press("Escape")
+  await expect(limit.getByRole("button", { name: /Continue with/ })).toHaveCount(0)
   await turn(profile, page, id, "Back to work")
   await expect(limit).toHaveCount(0)
 })
@@ -282,7 +263,7 @@ for (const agent of ["Gemini", "OpenCode"]) {
   })
 }
 
-test("An agent started from Tasks can continue with another agent in Project view", async ({
+test("An agent started from Tasks shows the usage limit without Continue with", async ({
   profile,
 }) => {
   await writeFile(
@@ -313,11 +294,5 @@ test("An agent started from Tasks can continue with another agent in Project vie
     JSON.stringify({ hook_event_name: "StopFailure", error: "rate_limit" }),
   )
   await expect(card.getByTestId("chat-usage-limit")).toBeVisible()
-  await card.getByTestId("session-continue-with").click()
-  const dialog = page.getByTestId("continue-with-dialog")
-  await expect(dialog.getByTestId("continue-with-text")).toHaveValue(/Check the control data/)
-  await dialog.getByTestId("start-main").check()
-  const next = await start(page, "Codex")
-  await turn(profile, page, next, "Double check")
-  await expect.poll(() => link(profile)).toMatchObject({ source: "claude-code", target: "codex" })
+  await expect(card.getByTestId("session-continue-with")).toHaveCount(0)
 })

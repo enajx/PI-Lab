@@ -259,6 +259,7 @@ export function StructuredView({
       )}
       {view && (
         <StructuredComposer
+          agentId={view.agentId}
           projectId={projectId}
           agent={<ChatAgent agentId={view.agentId} onChoose={empty ? onChooseAgent : onContinue} />}
           controls={view.controls}

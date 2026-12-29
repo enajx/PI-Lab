@@ -1,4 +1,4 @@
-import { Box, ChevronDown, ListChecks, ShieldCheck, Square, Target } from "lucide-react"
+import { ChevronDown, ListChecks, ShieldCheck, Square, Target } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
 import type {
   Answer,
@@ -11,6 +11,7 @@ import type {
   Question,
 } from "../../main/chat/structured/protocol"
 import { modelLabel } from "../../shared/chatModels"
+import { AgentIcon } from "../components/AgentIcon"
 import { useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
 import { Markdown } from "../routes/_shell/projects/components/RightSidebar/components/Markdown"
@@ -196,6 +197,7 @@ function QuestionField({
 }
 
 export interface StructuredComposerProps {
+  agentId: string
   agent?: ReactNode
   projectId?: string
   controls: Extract<Event, { type: "controls" }>
@@ -211,6 +213,7 @@ export interface StructuredComposerProps {
 
 /** The server owns the queue. A retry of the same draft keeps its original message id. */
 export function StructuredComposer({
+  agentId,
   agent,
   projectId,
   controls,
@@ -239,7 +242,7 @@ export function StructuredComposer({
     })
   }
   const menus = [
-    ["model", "Model", controls.models, Box],
+    ["model", "Model", controls.models, null],
     ["mode", "Mode", controls.modes, ListChecks],
     ["permission", "Permissions", controls.permissions, ShieldCheck],
   ] as const
@@ -283,7 +286,13 @@ export function StructuredComposer({
               key={key}
               className="relative flex min-w-0 max-w-full items-center rounded-lg hover:bg-muted hover:text-foreground focus-within:text-foreground"
             >
-              <Icon aria-hidden className="pointer-events-none absolute start-2 size-3.5" />
+              {Icon ? (
+                <Icon aria-hidden className="pointer-events-none absolute start-2 size-3.5" />
+              ) : (
+                <span className="pointer-events-none absolute start-2">
+                  <AgentIcon id={agentId} />
+                </span>
+              )}
               <select
                 className="field-sizing-content h-7 min-w-0 max-w-48 cursor-pointer appearance-none truncate rounded-lg bg-transparent ps-7 pe-6 disabled:opacity-50"
                 aria-label={t(label)}

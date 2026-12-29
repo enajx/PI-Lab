@@ -3,21 +3,28 @@ import { ChevronDown } from "lucide-react"
 import { AgentIcon } from "../components/AgentIcon"
 import { useTranslate } from "../i18n/language"
 
-/** A new session starts empty. Existing chats use the handoff preview before sharing any text. */
+/** Show the agent name without a menu when the chat has no agent picker. */
 export function ChatAgent({ agentId, onChoose }: { agentId: string; onChoose?: () => void }) {
   const t = useTranslate()
+  const label = getAgent(agentId)?.label ?? agentId
+  if (!onChoose) {
+    return (
+      <span data-testid="chat-agent" className="ms-auto px-2">
+        {label}
+      </span>
+    )
+  }
   return (
     <button
       type="button"
       data-testid="chat-agent"
       className="ms-auto flex h-7 items-center gap-1.5 rounded-lg px-2 enabled:hover:bg-muted enabled:hover:text-foreground"
-      title={onChoose ? t("Change agent") : undefined}
-      disabled={!onChoose}
+      title={t("Change agent")}
       onClick={onChoose}
     >
       <AgentIcon id={agentId} />
-      {getAgent(agentId)?.label ?? agentId}
-      {onChoose && <ChevronDown aria-hidden className="size-3" />}
+      {label}
+      <ChevronDown aria-hidden className="size-3" />
     </button>
   )
 }
