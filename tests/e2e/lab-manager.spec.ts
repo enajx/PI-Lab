@@ -101,8 +101,6 @@ exec '${process.execPath}' '${join(here, "fixtures/chatStandIn.cjs")}' claude "$
     await input.press("Enter")
     const chat = page.getByTestId("chat-view")
     await expect(chat).toContainText("Echo: check this project", { timeout: 15000 })
-    const graph = panel.getByRole("region", { name: "Agent graph" })
-    await expect(graph.getByRole("button", { name: /Orchestrator/ })).toBeVisible()
     const args = (await readFile(log, "utf8")).split("\n")
     const conversationId = args[args.lastIndexOf("--session-id") + 1]
     expect(conversationId).toMatch(/^[a-f0-9-]{36}$/)
@@ -130,21 +128,24 @@ exec '${process.execPath}' '${join(here, "fixtures/chatStandIn.cjs")}' claude "$
         spawnDepth: 2,
       }),
     )
-    await expect(graph.getByRole("button", { name: "Blue" })).toBeVisible({ timeout: 15000 })
-    await expect(graph.getByRole("button", { name: "Green" })).toHaveCount(0)
-    const branch = graph.locator("line[data-parent$=':blue'][data-child$=':green']")
-    await expect(branch).toHaveCount(0)
-    await graph.getByRole("checkbox", { name: "Show deeper agents" }).check()
-    await expect(branch).toHaveCount(1)
-    await graph.getByRole("button", { name: "Green" }).click()
-    await expect(graph.getByText("Parent: Blue")).toBeVisible()
-    await expect(graph.getByText("Persistence unknown")).toBeVisible()
-    await graph.getByRole("button", { name: /Orchestrator/ }).click()
-    await expect(graph.getByText("Persistent project setup")).toBeVisible()
-    await expect(graph.getByText("Idle", { exact: true })).toBeVisible()
-    await expect(graph.getByText("Saved history")).toBeVisible({ timeout: 15000 })
+    // The small preview opens the full graph, and the footer count goes back.
+    const openGraph = panel.getByRole("button", { name: "Open agent graph" })
+    await openGraph.click()
+    const agents = page.getByRole("list", { name: "Agents" })
+    const orchestrator = agents.getByRole("button", { name: /^Orchestrator, Idle/ })
+    await expect(orchestrator).toBeAttached()
+    await expect(agents.getByRole("button", { name: /^Blue, .*Subagent/ })).toBeAttached({
+      timeout: 15000,
+    })
+    await expect(agents.getByRole("button", { name: /^Green, .*Subagent/ })).toBeAttached()
+    await page.getByRole("button", { name: "Subagents", exact: true }).click()
+    await expect(agents.getByRole("button", { name: /Subagent/ })).toHaveCount(0)
+    await page.getByRole("button", { name: "Subagents", exact: true }).click()
+    await orchestrator.press("Enter")
+    await expect(page.getByTestId("agent-graph-card")).toContainText("Orchestrator")
+    await page.getByTestId("status-bar-agents").click()
+    await expect(chat).toContainText("Echo: check this project")
     await panel.getByRole("button", { name: /other/ }).click()
-    await expect(graph.getByRole("button", { name: "Blue" })).toHaveCount(0)
     await expect(page.getByLabel("Orchestrator prompt")).not.toHaveValue("Check assumptions")
     await page.getByRole("button", { name: "Next", exact: true }).click()
     await expect(page.getByLabel("Project memory")).toHaveValue("")
@@ -157,11 +158,14 @@ exec '${process.execPath}' '${join(here, "fixtures/chatStandIn.cjs")}' claude "$
     await page.getByRole("button", { name: "Stop orchestrator" }).click()
     await page.getByRole("button", { name: "Confirm stop" }).click()
     await expect(page.getByRole("button", { name: "Start orchestrator" })).toBeVisible()
-    await graph.getByRole("checkbox", { name: "Show past sessions" }).check()
-    await graph
-      .getByRole("button", { name: /check this project|check assumptions/i })
-      .click({ timeout: 15000 })
-    await expect(graph.getByText("Saved history")).toBeVisible()
+    // The ended session is now history, which stays off until it is asked for.
+    await openGraph.click()
+    await expect(page.getByText("No sessions to show.")).toBeVisible()
+    await page.getByRole("button", { name: "Past sessions", exact: true }).click()
+    await page.getByRole("menuitemradio", { name: "Today" }).click()
+    await expect(agents.getByRole("button", { name: /^sample, .*1 past session/ })).toBeAttached({
+      timeout: 15000,
+    })
   } finally {
     await app.close()
     await rm(dataDir, { recursive: true, force: true })

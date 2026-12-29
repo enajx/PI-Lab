@@ -259,9 +259,9 @@ test("the status bar is on by default, toggles from the palette and Settings, an
   await expect(bar.getByTestId("status-bar-project")).toHaveCount(0)
 
   await bar.getByTestId("status-bar-agents").click()
-  const graph = page.getByRole("dialog", { name: "Agent graph" })
+  const graph = page.getByTestId("agent-graph")
   await expect(graph).toContainText("No sessions to show.")
-  await page.keyboard.press("Escape")
+  await bar.getByTestId("status-bar-agents").click()
   await expect(graph).toBeHidden()
 
   // Settings > Appearance: the switch is on; turning it off hides the bar.
