@@ -1,4 +1,9 @@
 {
+  "No code diffs": "Sin cambios de código",
+  "A signal runs a command on a schedule and lists its findings in Action needed.": "Una señal ejecuta un comando periódicamente y muestra los resultados en Acción requerida.",
+  "Command output": "Salida del comando",
+  "Print one JSON line per finding. Print nothing if all is well.": "Imprime una línea JSON por resultado. Si todo va bien, no imprimas nada.",
+  "Training": "Entrenamiento",
   "Copy Image": "Copiar imagen",
   "Save As…": "Guardar como…",
   "Open in Preview": "Abrir en Vista Previa",

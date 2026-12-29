@@ -719,7 +719,6 @@ export function ProjectWorkspace({
             controller={controller}
             workspaceId={workspaceId}
             pinnedPanels={pinnedPanels}
-            gitAvailable={gitAvailable}
             filesPanelOpen={filesPanelOpen}
             onSelectPanel={openPanel}
           />

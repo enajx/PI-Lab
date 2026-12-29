@@ -1,7 +1,7 @@
 import { Button, Input } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
-import { Pencil, Plus, Trash2 } from "lucide-react"
-import { useId, useState } from "react"
+import { Pencil, Trash2, X } from "lucide-react"
+import { useId, useLayoutEffect, useRef, useState } from "react"
 import { useTranslate } from "../i18n/language"
 import { machineRuntime } from "../machines/machineRuntime"
 import { MACHINES_REFRESH_MS, useMachines, whileMachinesAdded } from "../machines/machines"
@@ -21,24 +21,39 @@ interface SignalDraft {
 const EMPTY_DRAFT: SignalDraft = { name: "", command: "", intervalMinutes: "30", projectIds: null }
 
 /**
- * Action needed > Signals: the custom signal scripts of one machine (this Mac or
+ * Action needed > Add signal: the custom signal scripts of one machine (this Mac or
  * an added one). Global signals can be added, edited, limited to some projects
  * and deleted; repo signals (from each project's `.pi-lab/config.json`) are
  * listed with their command and can be approved for their project.
  */
-export function SignalsPanel() {
+export function SignalsPanel({
+  initial,
+  onClose,
+}: {
+  initial: { machineId: string | null; manage: boolean }
+  onClose: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const heading = useId()
+  useLayoutEffect(() => {
+    const node = dialog.current
+    node?.showModal()
+    return () => node?.close()
+  }, [])
   const t = useTranslate()
   const localClient = useTRPCClient()
   const machines = useMachines(whileMachinesAdded(MACHINES_REFRESH_MS)) ?? []
-  const [machineId, setMachineId] = useState<string | null>(null)
+  const [machineId, setMachineId] = useState(initial.machineId)
   const client = machineId === null ? localClient : machineRuntime(machineId).client
   const signals = useQuery({
     queryKey: ["attention-signals", machineId],
     queryFn: () => client.attention.signals.list.query(),
+    staleTime: 0,
+    gcTime: 0,
     refetchInterval: 5_000,
     retry: false,
   })
-  const [draft, setDraft] = useState<SignalDraft | null>(null)
+  const [draft, setDraft] = useState<SignalDraft>(EMPTY_DRAFT)
   const [error, setError] = useState<string | null>(null)
 
   const run = (action: () => Promise<unknown>, after?: () => void) => {
@@ -60,164 +75,165 @@ export function SignalsPanel() {
           intervalMinutes: Number(value.intervalMinutes),
           projectIds: value.projectIds,
         }),
-      () => setDraft(null),
+      onClose,
     )
   const projects = signals.data?.projects ?? []
   const projectName = (id: string) => projects.find((project) => project.id === id)?.name ?? id
 
   return (
-    <section
+    <dialog
+      ref={dialog}
+      aria-labelledby={heading}
+      onCancel={onClose}
       data-testid="attention-signals-panel"
-      aria-label={t("Signals")}
-      className="flex max-h-[50%] flex-col gap-3 overflow-y-auto border-border border-b bg-muted/20 px-4 py-3 text-xs"
+      className="app-no-drag m-auto max-h-[85vh] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto rounded-xl border border-border bg-background text-foreground shadow-xl backdrop:bg-black/40"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="font-semibold text-sm">{t("Signals")}</h2>
-        {machines.length > 0 ? (
-          <select
-            aria-label={t("Machine")}
-            value={machineId ?? ""}
-            onChange={(event) => {
-              setMachineId(event.target.value || null)
-              setError(null)
-              setDraft(null)
-            }}
-            className="h-7 rounded-md border border-border bg-background px-2"
-          >
-            <option value="">{t("This Mac")}</option>
-            {machines.map((machine) => (
-              <option key={machine.machineId} value={machine.machineId}>
-                {machine.name}
-              </option>
-            ))}
-          </select>
-        ) : null}
-        <p className="basis-full text-muted-foreground">
-          {t(
-            "A signal is a command run in the project folder on its interval. Each line it prints is one item, as JSON: id, title, and optionally detail, priority and link (an http or https URL).",
-          )}
-        </p>
-      </div>
-      {error ? <WindowNotice role="alert" testId="signal-action-error" message={error} /> : null}
-      {signals.error ? (
-        <WindowNotice role="alert" testId="signals-error" message={signals.error.message} />
-      ) : null}
-
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-3 p-4 text-xs">
         <div className="flex items-center gap-2">
-          <h3 className="font-medium">{t("For all or chosen projects")}</h3>
+          <h2 id={heading} className="me-auto font-semibold text-sm">
+            {t(draft.id ? "Edit signal" : "Add signal")}
+          </h2>
+          {machines.length > 0 ? (
+            <select
+              aria-label={t("Machine")}
+              value={machineId ?? ""}
+              onChange={(event) => {
+                setMachineId(event.target.value || null)
+                setError(null)
+                setDraft(EMPTY_DRAFT)
+              }}
+              className="h-7 rounded-md border border-border bg-background px-2"
+            >
+              <option value="">{t("This Mac")}</option>
+              {machines.map((machine) => (
+                <option key={machine.machineId} value={machine.machineId}>
+                  {machine.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
           <Button
-            variant="ghost"
             size="sm"
-            data-testid="signal-add"
-            onClick={() => setDraft({ ...EMPTY_DRAFT })}
+            variant="ghost"
+            aria-label={t("Close")}
+            onClick={onClose}
+            className="size-6 p-0"
           >
-            <Plus className="size-3.5" /> {t("Add signal")}
+            <X className="size-4" />
           </Button>
         </div>
-        {draft ? (
-          <SignalForm
-            draft={draft}
-            projects={projects}
-            onChange={setDraft}
-            onSave={() => save(draft)}
-            onCancel={() => setDraft(null)}
-          />
-        ) : null}
-        {(signals.data?.global ?? []).length === 0 && !draft ? (
-          <p className="text-muted-foreground">{t("No signals yet.")}</p>
-        ) : null}
-        {(signals.data?.global ?? []).map((signal) => (
-          <div
-            key={signal.id}
-            data-testid="signal-global-row"
-            className="flex items-center gap-3 rounded border border-border/60 bg-background px-2 py-1.5"
-          >
-            <span className="font-medium">{signal.name}</span>
-            <code className="min-w-0 flex-1 truncate text-muted-foreground">{signal.command}</code>
-            <span className="text-muted-foreground">
-              {t("every {count} min").replace("{count}", String(signal.intervalMinutes))}
-            </span>
-            <span className="max-w-48 truncate text-muted-foreground">
-              {signal.projectIds === null
-                ? t("All projects")
-                : signal.projectIds.map(projectName).join(", ")}
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={t("Edit signal")}
-              title={t("Edit signal")}
-              onClick={() =>
-                setDraft({
-                  id: signal.id,
-                  name: signal.name,
-                  command: signal.command,
-                  intervalMinutes: String(signal.intervalMinutes),
-                  projectIds: signal.projectIds,
-                })
-              }
-            >
-              <Pencil className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={t("Delete signal")}
-              title={t("Delete signal")}
-              onClick={() => run(() => client.attention.signals.remove.mutate({ id: signal.id }))}
-            >
-              <Trash2 className="size-3.5" />
-            </Button>
-          </div>
-        ))}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <h3 className="font-medium">{t("From project repositories (.pi-lab/config.json)")}</h3>
         <p className="text-muted-foreground">
-          {t(
-            "A command from a repository runs only after you approve it for that project. If the command text changes, it needs a new approval; a change inside a script it runs does not.",
-          )}
+          {t("A signal runs a command on a schedule and lists its findings in Action needed.")}
         </p>
-        {(signals.data?.repo ?? []).length === 0 ? (
-          <p className="text-muted-foreground">{t("No project defines signals.")}</p>
+        {error ? <WindowNotice role="alert" testId="signal-action-error" message={error} /> : null}
+        {signals.error ? (
+          <WindowNotice role="alert" testId="signals-error" message={signals.error.message} />
         ) : null}
-        {(signals.data?.repo ?? []).map((signal) => (
-          <div
-            key={`${signal.projectId}:${signal.name}`}
-            data-testid="signal-repo-row"
-            className="flex items-center gap-3 rounded border border-border/60 bg-background px-2 py-1.5"
-          >
-            <span className="text-muted-foreground">{signal.projectName}</span>
-            <span className="font-medium">{signal.name}</span>
-            <code className="min-w-0 flex-1 whitespace-pre-wrap break-all">{signal.command}</code>
-            <span className="text-muted-foreground">
-              {t("every {count} min").replace("{count}", String(signal.intervalMinutes))}
-            </span>
-            {signal.approved ? (
-              <span className="text-muted-foreground">{t("Approved")}</span>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  run(() =>
-                    client.attention.signals.approve.mutate({
-                      projectId: signal.projectId,
-                      name: signal.name,
-                      command: signal.command,
-                    }),
-                  )
-                }
-              >
-                {t("Approve")}
-              </Button>
-            )}
-          </div>
-        ))}
+
+        <SignalForm
+          draft={draft}
+          projects={projects}
+          onChange={setDraft}
+          onSave={() => save(draft)}
+          onCancel={onClose}
+        />
+        {signals.data && (signals.data.global.length > 0 || signals.data.repo.length > 0) ? (
+          <details open={initial.manage} className="border-border border-t pt-3">
+            <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+              {t("Signals")} · {signals.data.global.length + signals.data.repo.length}
+            </summary>
+            <div className="mt-2 flex flex-col gap-1">
+              {(signals.data?.global ?? []).map((signal) => (
+                <div
+                  key={signal.id}
+                  data-testid="signal-global-row"
+                  className="flex flex-wrap items-center gap-2 rounded border border-border/60 bg-background px-2 py-1.5"
+                >
+                  <span className="font-medium">{signal.name}</span>
+                  <code className="min-w-20 flex-1 truncate text-muted-foreground">
+                    {signal.command}
+                  </code>
+                  <span className="text-muted-foreground">
+                    {t("every {count} min").replace("{count}", String(signal.intervalMinutes))}
+                  </span>
+                  <span className="max-w-24 truncate text-muted-foreground">
+                    {signal.projectIds === null
+                      ? t("All projects")
+                      : signal.projectIds.map(projectName).join(", ")}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t("Edit signal")}
+                    title={t("Edit signal")}
+                    onClick={() =>
+                      setDraft({
+                        id: signal.id,
+                        name: signal.name,
+                        command: signal.command,
+                        intervalMinutes: String(signal.intervalMinutes),
+                        projectIds: signal.projectIds,
+                      })
+                    }
+                  >
+                    <Pencil className="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t("Delete signal")}
+                    title={t("Delete signal")}
+                    onClick={() =>
+                      run(() => client.attention.signals.remove.mutate({ id: signal.id }))
+                    }
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
+              ))}
+              {signals.data.repo.length > 0 && (
+                <h3 className="mt-1 font-medium">
+                  {t("From project repositories (.pi-lab/config.json)")}
+                </h3>
+              )}
+              {(signals.data?.repo ?? []).map((signal) => (
+                <div
+                  key={`${signal.projectId}:${signal.name}`}
+                  data-testid="signal-repo-row"
+                  className="flex flex-wrap items-center gap-2 rounded border border-border/60 bg-background px-2 py-1.5"
+                >
+                  <span className="text-muted-foreground">{signal.projectName}</span>
+                  <span className="font-medium">{signal.name}</span>
+                  <code className="basis-full whitespace-pre-wrap break-all">{signal.command}</code>
+                  <span className="text-muted-foreground">
+                    {t("every {count} min").replace("{count}", String(signal.intervalMinutes))}
+                  </span>
+                  {signal.approved ? (
+                    <span className="text-muted-foreground">{t("Approved")}</span>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        run(() =>
+                          client.attention.signals.approve.mutate({
+                            projectId: signal.projectId,
+                            name: signal.name,
+                            command: signal.command,
+                          }),
+                        )
+                      }
+                    >
+                      {t("Approve")}
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </details>
+        ) : null}
       </div>
-    </section>
+    </dialog>
   )
 }
 
@@ -241,29 +257,33 @@ function SignalForm({
   return (
     <form
       data-testid="signal-form"
-      className="flex flex-col gap-2 rounded border border-border bg-background p-2"
+      className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault()
         onSave()
       }}
     >
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-[1fr_auto] gap-3">
         <label htmlFor={`${id}-name`} className="flex flex-col gap-1">
           {t("Name")}
           <Input
             id={`${id}-name`}
             value={draft.name}
             onChange={(event) => onChange({ ...draft, name: event.target.value })}
-            className="h-7 w-40"
+            required
+            placeholder={t("Training")}
+            className="h-8"
           />
         </label>
-        <label htmlFor={`${id}-command`} className="flex min-w-60 flex-1 flex-col gap-1">
+        <label htmlFor={`${id}-command`} className="col-span-2 row-start-2 flex flex-col gap-1">
           {t("Command")}
           <Input
             id={`${id}-command`}
             value={draft.command}
             onChange={(event) => onChange({ ...draft, command: event.target.value })}
-            className="h-7 font-mono"
+            required
+            placeholder="./check.sh"
+            className="h-8 font-mono"
           />
         </label>
         <label htmlFor={`${id}-interval`} className="flex flex-col gap-1">
@@ -274,11 +294,21 @@ function SignalForm({
             min={1}
             value={draft.intervalMinutes}
             onChange={(event) => onChange({ ...draft, intervalMinutes: event.target.value })}
-            className="h-7 w-24"
+            required
+            className="h-8 w-28"
           />
         </label>
       </div>
-      <fieldset className="flex flex-wrap items-center gap-3">
+      <details className="text-muted-foreground">
+        <summary className="cursor-pointer hover:text-foreground">{t("Command output")}</summary>
+        <p className="mt-1">
+          {t("Print one JSON line per finding. Print nothing if all is well.")}
+        </p>
+        <code className="mt-1 block rounded bg-muted px-2 py-1 text-foreground">
+          {'{"id":"run-7","title":"Out of memory"}'}
+        </code>
+      </details>
+      <fieldset className="flex max-h-32 flex-wrap items-center gap-3 overflow-y-auto">
         <legend className="sr-only">{t("Projects")}</legend>
         <label className="flex items-center gap-1">
           <input
@@ -316,12 +346,12 @@ function SignalForm({
             ))
           : null}
       </fieldset>
-      <div className="flex gap-2">
-        <Button type="submit" size="sm" data-testid="signal-save">
-          {t("Save")}
-        </Button>
+      <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
           {t("Cancel")}
+        </Button>
+        <Button type="submit" size="sm" data-testid="signal-save">
+          {t("Save")}
         </Button>
       </div>
     </form>

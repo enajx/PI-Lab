@@ -520,3 +520,21 @@ test("Artefacts shows compact image and PDF thumbnails, remembers large previews
   )
   await expect(thumbnail("new.png")).toBeVisible({ timeout: 20_000 })
 })
+
+for (const git of [false, true]) {
+  test(`pin empty Code diffs in a ${git ? "clean repository" : "plain folder"}`, async () => {
+    const project = join(dataDir, "empty-diffs")
+    if (git) await initRepo(project)
+    else await mkdir(project)
+    const page = await launch(project)
+    await openProject(page, "empty-diffs")
+    const sidebar = page.getByTestId("right-sidebar")
+    await sidebar.getByTestId("right-sidebar-pin").click()
+    const toggle = sidebar.getByRole("menuitemcheckbox", { name: "Code diffs" })
+    await expect(toggle).toBeEnabled()
+    await toggle.click()
+    await page.keyboard.press("Escape")
+    await sidebar.getByRole("tab", { name: "Code diffs" }).click()
+    await expect(sidebar.getByTestId("changes-empty")).toHaveText("No code diffs")
+  })
+}

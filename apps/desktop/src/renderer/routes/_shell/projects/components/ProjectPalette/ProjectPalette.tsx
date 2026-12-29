@@ -29,7 +29,6 @@ export function ProjectPalette({
   controller,
   workspaceId,
   pinnedPanels,
-  gitAvailable,
   filesPanelOpen,
   onSelectPanel,
 }: {
@@ -37,8 +36,6 @@ export function ProjectPalette({
   workspaceId: string
   /** Working-dir-relative `.md` paths pinned as sidebar panels (for the switch-panel list). */
   pinnedPanels: string[]
-  /** Whether Git-backed project panels are available. */
-  gitAvailable?: boolean
   /** Whether this project's left Files column is open (Files then leaves the sidebar). */
   filesPanelOpen: boolean
   /** Switch (and reveal) the right-sidebar panel with this id. */
@@ -47,7 +44,7 @@ export function ProjectPalette({
   const t = useTranslate()
   const [open, setOpen] = useState(false)
   const [filePickerOpen, setFilePickerOpen] = useState(false)
-  const panels = useRightSidebarPanels(workspaceId, pinnedPanels, gitAvailable, filesPanelOpen)
+  const panels = useRightSidebarPanels(workspaceId, pinnedPanels, filesPanelOpen)
 
   useEffect(() => {
     const unregister = registerProjectPalette()

@@ -20,7 +20,7 @@ export function ChangeList({ changes, isPending, emptyTestId }: ChangeListProps)
   if (changes.length === 0) {
     return (
       <p data-testid={emptyTestId} className="text-muted-foreground text-xs">
-        {t(isPending ? "Loading…" : "No changes")}
+        {t(isPending ? "Loading…" : "No code diffs")}
       </p>
     )
   }

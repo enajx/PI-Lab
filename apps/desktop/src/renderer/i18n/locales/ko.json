@@ -1,4 +1,9 @@
 {
+  "No code diffs": "코드 변경 사항 없음",
+  "A signal runs a command on a schedule and lists its findings in Action needed.": "신호는 주기적으로 명령을 실행하고 결과를 조치 필요에 표시합니다.",
+  "Command output": "명령 출력",
+  "Print one JSON line per finding. Print nothing if all is well.": "결과마다 JSON 한 줄을 출력하세요. 문제가 없으면 아무것도 출력하지 마세요.",
+  "Training": "학습",
   "Copy Image": "이미지 복사",
   "Save As…": "다른 이름으로 저장…",
   "Open in Preview": "미리보기에서 열기",

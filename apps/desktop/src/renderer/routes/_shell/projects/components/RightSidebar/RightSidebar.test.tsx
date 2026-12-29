@@ -346,15 +346,14 @@ describe("RightSidebar", () => {
     expect(window.localStorage.getItem("pi-lab.projectView.showCodeChanges")).toBe("true")
   })
 
-  test("disables Code diffs with an Initialize Git explanation for a non-Git folder", () => {
+  test("allows pinning Code diffs for a non-Git folder", () => {
     renderSidebar(vi.fn(), {}, { gitAvailable: false })
 
     fireEvent.click(screen.getByTestId("right-sidebar-pin"))
     const toggle = screen.getByTestId("pin-menu-tab-changes")
-    expect(toggle.hasAttribute("disabled")).toBe(true)
-    expect(toggle.getAttribute("data-feature-help")).toContain("Initialize Git")
+    expect(toggle.hasAttribute("disabled")).toBe(false)
     fireEvent.click(toggle)
-    expect(screen.queryByTestId("panel-tab-changes")).toBeNull()
+    expect(screen.getByTestId("panel-tab-changes")).toBeTruthy()
   })
 
   test("Skills stays out of the pin menu even when the panel is enabled in Settings", () => {

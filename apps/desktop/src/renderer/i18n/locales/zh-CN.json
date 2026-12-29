@@ -1,4 +1,9 @@
 {
+  "No code diffs": "没有代码差异",
+  "A signal runs a command on a schedule and lists its findings in Action needed.": "信号会定期执行命令，并在“待处理”中列出发现的问题。",
+  "Command output": "命令输出",
+  "Print one JSON line per finding. Print nothing if all is well.": "每个问题输出一行 JSON。无异常时不输出任何内容。",
+  "Training": "训练",
   "Copy Image": "拷贝图像",
   "Save As…": "存储为…",
   "Open in Preview": "在“预览”中打开",
