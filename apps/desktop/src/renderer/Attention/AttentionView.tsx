@@ -5,7 +5,6 @@ import { useNavigate } from "@tanstack/react-router"
 import {
   AlarmClock,
   Ban,
-  Bot,
   CalendarClock,
   CircleAlert,
   CircleEllipsis,
@@ -47,6 +46,7 @@ import {
 } from "../routes/_shell/titleBar"
 import { desktopIpc } from "../trpc/client"
 import { useTRPC } from "../trpc/react"
+import { LookMark } from "../visualLook/LookMark"
 import { LookScene } from "../visualLook/LookScene"
 import {
   filterItems,
@@ -80,8 +80,8 @@ const KIND: Record<AttentionKind, { label: string; icon: LucideIcon; className: 
   },
   "agent-waiting": {
     label: "Agent waiting",
-    icon: Bot,
-    className: "text-blue-600 dark:text-blue-400",
+    icon: MessageCircleQuestion,
+    className: "text-amber-500",
   },
   "routine-failed": { label: "Routine failed", icon: Waypoints, className: "text-red-500" },
   "workflow-failed": { label: "Workflow failed", icon: CircleAlert, className: "text-red-500" },
@@ -518,6 +518,7 @@ function ItemRow({
   const t = useTranslate()
   const kind = KIND[item.kind]
   const Icon = kind.icon
+  const icon = <Icon aria-hidden className={cn("size-4", kind.className)} />
   const snoozedUntil = item.triage?.snoozedUntil ?? null
   return (
     // biome-ignore lint/a11y: a row is picked by click; the list handles the keys (j/k/Enter)
@@ -533,7 +534,15 @@ function ItemRow({
         selected && "bg-muted",
       )}
     >
-      <Icon aria-label={t(kind.label)} className={cn("size-4 shrink-0", kind.className)} />
+      <span role="img" aria-label={t(kind.label)} className="flex shrink-0">
+        {item.kind === "agent-waiting" ? (
+          <LookMark kind="waiting" className={cn("size-4", kind.className)}>
+            {icon}
+          </LookMark>
+        ) : (
+          icon
+        )}
+      </span>
       <span className="flex w-4 shrink-0 justify-center">{priority}</span>
       <button
         type="button"
