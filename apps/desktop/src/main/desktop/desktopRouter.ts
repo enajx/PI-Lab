@@ -8,7 +8,12 @@ import { z } from "zod"
 import { type ArtifactWindow, artifactWindowSchema } from "../../shared/threadArtifacts"
 import { electronMicrophone } from "../dictation/electronMicrophone"
 import { nativeText } from "../i18n/nativeLanguage"
-import type { InstallProgress, MachineConnections } from "../machines/machineConnections"
+import {
+  ClusterLoginNodeError,
+  type InstallProgress,
+  type MachineConnections,
+  type MachineSummary,
+} from "../machines/machineConnections"
 import { behindPolicySchema, localServerModeSchema } from "../machines/machineStore"
 import type { PortForwards } from "../machines/portForwards"
 import { readSshConfigHosts } from "../machines/sshConfig"
@@ -48,6 +53,12 @@ export interface DesktopRouterDependencies {
 export function desktopContext(notifications: NotificationBrokers): AppContext {
   return { notifications } as AppContext
 }
+
+/** What Add machine answers: the added machine, or that the host is a cluster's login node. */
+export type AddMachineResult =
+  | { kind: "added"; machine: MachineSummary }
+  /** `unsupported`: why the server cannot be installed there at all, or null. */
+  | { kind: "login-node"; unsupported: string | null }
 
 const workspaceEntry = z.object({ workspaceId: z.string().min(1), relPath: z.string().min(1) })
 
@@ -127,18 +138,37 @@ export function createDesktopRouter(deps: DesktopRouterDependencies) {
       machines: router({
         /** Stored machines with their connection state (no tokens). */
         list: publicProcedure.query(() => deps.machines().list()),
-        /** Enroll this app on `sshHost` over ssh, store the token, connect. */
+        /**
+         * Enroll this app on `sshHost` over ssh, store the token, connect. A
+         * cluster's login node is answered as such, for the form to ask the user.
+         */
         add: publicProcedure
-          .input(z.object({ sshHost: z.string().trim().min(1), name: z.string().trim().min(1) }))
-          .mutation(({ input }) =>
-            deps
-              .machines()
-              .add(input, (progress) => {
-                addProgress = progress
-              })
-              .finally(() => {
-                addProgress = null
-              }),
+          .input(
+            z.object({
+              sshHost: z.string().trim().min(1),
+              name: z.string().trim().min(1),
+              installOnLoginNode: z.boolean(),
+            }),
+          )
+          .mutation(
+            ({ input }): Promise<AddMachineResult> =>
+              deps
+                .machines()
+                .add(input, (progress) => {
+                  addProgress = progress
+                })
+                .then(
+                  (machine): AddMachineResult => ({ kind: "added", machine }),
+                  (error: unknown): AddMachineResult => {
+                    if (error instanceof ClusterLoginNodeError) {
+                      return { kind: "login-node", unsupported: error.unsupported }
+                    }
+                    throw error
+                  },
+                )
+                .finally(() => {
+                  addProgress = null
+                }),
           ),
         /** The step (and bytes copied) of the running add, polled by the Add machine form. */
         addProgress: publicProcedure.query(() => addProgress),
@@ -152,7 +182,7 @@ export function createDesktopRouter(deps: DesktopRouterDependencies) {
         endpoint: publicProcedure
           .input(z.object({ machineId: z.string().min(1) }))
           .query(({ input }) => deps.machines().endpoint(input.machineId)),
-        /** Install this app's server bundle on a machine that is behind ("Ask me"'s Update button). */
+        /** Install this app's server version on a machine that is behind ("Ask me"'s Update button). */
         update: publicProcedure
           .input(z.object({ machineId: z.string().min(1) }))
           .mutation(({ input }) => deps.machines().update(input.machineId)),

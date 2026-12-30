@@ -15,17 +15,20 @@ import {
 import {
   bundleEnrollCommand,
   type InstallProgress,
+  installReleasedServer,
   installServerBundle,
   openLocalNetworkAccess,
   probeRemote,
+  probeTarget,
   type RemoteAccess,
   runRemote,
   SSH_CONFIG_TIMEOUT_MS,
   SSH_TIMEOUT_MS,
   shellQuote,
   sshAddress,
+  unsupportedReason,
 } from "./remoteShell"
-import type { ServerBundleFiles } from "./serverBundle"
+import type { ServerBundleFiles, ServerRelease } from "./serverBundle"
 
 export type { InstallProgress, RemoteAccess }
 
@@ -64,9 +67,11 @@ export interface MachineSummary {
   error: string | null
   /** The server version from its hello, once connected. */
   version: string | null
-  /** The machine is older than the server bundle this app carries and can be updated over SSH (not with "Never"). */
+  /** From the server's hello: the sudo command a Linux machine needs to start the server at boot, or null. */
+  startAtBootCommand: string | null
+  /** The machine is older than the server this app installs and can be updated over SSH (not with "Never"). */
   updateAvailable: boolean
-  /** This app is installing its server bundle there now. */
+  /** This app is installing its server version there now. */
   updating: boolean
   /** Why the last update over SSH failed, or null. */
   updateError: string | null
@@ -98,20 +103,28 @@ interface LiveMachine {
   /** From the server's hello: its version, and whether it sends `server-update` (installed by install.sh). */
   version: string | null
   canUpdate: boolean
+  /** From the hello: which bundle the machine needs (`<platform>-<arch>`), and {@link MachineSummary.startAtBootCommand}. */
+  target: string | null
+  startAtBootCommand: string | null
   update: Promise<void> | null
   updateError: string | null
   updateProgress: InstallProgress | null
-  /** The bundle version an automatic update was last started for, so it runs once per bundle version. */
+  /** The server version an automatic update was last started for, so it runs once per version. */
   autoUpdatedTo: string | null
 }
 
 const HELLO_TIMEOUT_MS = 15_000
 
-/** The version and capabilities of the server behind a tunnel, from its hello. */
+/** What the server behind a tunnel says in its hello. */
 async function readHello(
   port: number,
   token: string,
-): Promise<{ version: string; capabilities: string[] }> {
+): Promise<{
+  version: string
+  capabilities: string[]
+  target: string
+  startAtBootCommand: string | null
+}> {
   const socket = createWSClient({
     url: `ws://127.0.0.1:${port}/trpc?token=${encodeURIComponent(token)}`,
     WebSocket: WebSocket as unknown as typeof globalThis.WebSocket,
@@ -120,7 +133,13 @@ async function readHello(
   const hello = await client.server.hello
     .query(undefined, { signal: AbortSignal.timeout(HELLO_TIMEOUT_MS) })
     .finally(() => socket.close())
-  return { version: hello.version, capabilities: hello.capabilities }
+  return {
+    version: hello.version,
+    capabilities: hello.capabilities,
+    target: `${hello.platform}-${hello.arch}`,
+    // Servers older than this field send none.
+    startAtBootCommand: hello.startAtBootCommand ?? null,
+  }
 }
 
 function parseEnroll(stdout: string): { machineId: string; deviceId: string; token: string } {
@@ -145,9 +164,25 @@ export interface MachineConnectionsOptions {
   deviceName: string
   /** The local server's machine id (null: none ever ran), so the local server is not added as a machine. */
   localMachineId: () => Promise<string | null>
-  /** The server bundle this app carries ("Add machine" installs it); null when it has none. */
-  bundle: () => ServerBundleFiles | null
+  /** The server bundle on this Mac for a machine's `<platform>-<arch>`, or null when there is none. */
+  bundle: (target: string) => ServerBundleFiles | null
+  /** The release a Linux machine gets its server from; null in Alpha and source builds, which have none. */
+  release: ServerRelease | null
   log: (message: string) => void
+}
+
+/** Add machine found a cluster's login node: the user decides whether to install the server there anyway. */
+export class ClusterLoginNodeError extends Error {
+  /** `unsupported`: why the server cannot run there at all, or null when it can be installed anyway. */
+  constructor(
+    host: string,
+    readonly unsupported: string | null,
+  ) {
+    super(
+      `${host} has Slurm, so it is probably the login node of a cluster. Clusters typically do not allow programs that keep running there.`,
+    )
+    this.name = "ClusterLoginNodeError"
+  }
 }
 
 export class MachineConnections {
@@ -235,6 +270,7 @@ export class MachineConnections {
       state: live.state,
       error: live.error,
       version: live.version,
+      startAtBootCommand: live.startAtBootCommand,
       updateAvailable: live.update === null && this.#behindPolicy !== "never" && this.#behind(live),
       updating: live.update !== null,
       updateError: live.updateError,
@@ -242,8 +278,29 @@ export class MachineConnections {
     }))
   }
 
+  /** The server version this app can install on a machine of `target`, or null when it has none for it. */
+  #offeredVersion(target: string): string | null {
+    const { bundle, release } = this.#options
+    return (
+      bundle(target)?.version ?? (target.startsWith("linux-") ? release?.version : null) ?? null
+    )
+  }
+
+  /** Install the {@link #offeredVersion} on `host`: a bundle on this Mac first, else the release. */
+  #installServer(
+    host: string,
+    target: string,
+    onProgress: (progress: InstallProgress) => void,
+  ): Promise<void> {
+    const { access, bundle, release, log } = this.#options
+    const files = bundle(target)
+    if (files !== null) return installServerBundle(access, host, files, onProgress)
+    if (release === null) throw new Error(`This app has no PI Lab server for ${target}`)
+    return installReleasedServer(access, host, release, target, onProgress, log)
+  }
+
   /**
-   * Install the server bundle this app carries on a machine that is behind
+   * Install this app's server version on a machine that is behind
    * (install.sh over SSH: only the server restarts, a failed start rolls
    * back), then connect again. One update at a time per machine.
    */
@@ -257,21 +314,16 @@ export class MachineConnections {
   }
 
   async #install(live: LiveMachine): Promise<void> {
-    const bundle = this.#options.bundle()
-    if (bundle === null) throw new Error("This app has no server bundle to install")
-    if (!this.#behind(live)) throw new Error(`${live.stored.name} is not behind this app`)
+    const { target } = live
+    if (target === null || !this.#behind(live))
+      throw new Error(`${live.stored.name} is not behind this app`)
     live.updateError = null
     this.#options.log(
-      `[pi-lab] updating machine ${live.stored.name} from ${live.version} to ${bundle.version}`,
+      `[pi-lab] updating machine ${live.stored.name} from ${live.version} to ${this.#offeredVersion(target)}`,
     )
-    const installed = await installServerBundle(
-      this.#options.access,
-      live.stored.sshHost,
-      bundle,
-      (progress) => {
-        live.updateProgress = progress
-      },
-    )
+    const installed = await this.#installServer(live.stored.sshHost, target, (progress) => {
+      live.updateProgress = progress
+    })
       .then(() => null)
       .catch((error: Error) => error)
     // Connect again either way: the new version, or the old one after the rollback.
@@ -304,23 +356,19 @@ export class MachineConnections {
     return target === null ? null : `${target.address}:${target.port}`
   }
 
-  /** The machine sends `server-update` and is older than the bundle this app carries. */
+  /** The machine sends `server-update` and is older than the server this app can install there. */
   #behind(live: LiveMachine): boolean {
-    const bundle = this.#options.bundle()
-    return (
-      live.canUpdate &&
-      live.version !== null &&
-      bundle !== null &&
-      compareVersions(live.version, bundle.version) < 0
-    )
+    if (!live.canUpdate || live.version === null || live.target === null) return false
+    const offered = this.#offeredVersion(live.target)
+    return offered !== null && compareVersions(live.version, offered) < 0
   }
 
-  /** With "Update automatically", update a machine that is behind, once per bundle version. */
+  /** With "Update automatically", update a machine that is behind, once per server version. */
   #autoUpdate(live: LiveMachine): void {
-    const bundle = this.#options.bundle()
-    if (this.#behindPolicy !== "auto" || bundle === null || !this.#behind(live)) return
-    if (live.update !== null || live.autoUpdatedTo === bundle.version) return
-    live.autoUpdatedTo = bundle.version
+    if (this.#behindPolicy !== "auto" || live.target === null || !this.#behind(live)) return
+    const offered = this.#offeredVersion(live.target)
+    if (live.update !== null || live.autoUpdatedTo === offered) return
+    live.autoUpdatedTo = offered
     void this.update(live.stored.machineId).catch(() => undefined)
   }
 
@@ -377,24 +425,28 @@ export class MachineConnections {
   /**
    * Add a machine: probe `sshHost` over ssh. A running server (the desktop
    * app's or an installed bundle) is used; with none and no desktop app there,
-   * this app's server bundle is copied over and installed (install.sh). Then
-   * run `enroll`, store the device token and connect. Refuses a Linux remote,
-   * the local server and a machine already added. Reports each step (and the
-   * bytes of the copy) to `onProgress`.
+   * this app's server version is installed (install.sh). Then run `enroll`,
+   * store the device token and connect. Refuses a machine the server cannot
+   * run on, the local server and a machine already added. Installing on a
+   * cluster's login node rejects with {@link ClusterLoginNodeError} unless
+   * `installOnLoginNode`. Reports each step (and the bytes of the download or
+   * copy) to `onProgress`.
    */
   async add(
-    input: { sshHost: string; name: string },
+    input: { sshHost: string; name: string; installOnLoginNode: boolean },
     onProgress: (progress: InstallProgress) => void,
   ): Promise<MachineSummary> {
     const { access, deviceName } = this.#options
     onProgress({ step: "connecting", sentBytes: 0, totalBytes: 0 })
     await openLocalNetworkAccess(access, input.sshHost, SSH_CONFIG_TIMEOUT_MS)
     const probe = await probeRemote(access, input.sshHost)
-    if (probe.system === "Linux") {
-      throw new Error("Linux machines come in step 3 of multi-machine PI Lab")
+    const unsupported = unsupportedReason(probe)
+    // Experiments over SSH need no server, so a login node is offered for them also when it is unsupported.
+    if (probe.slurm && probe.server === "none" && !input.installOnLoginNode) {
+      throw new ClusterLoginNodeError(input.sshHost, unsupported)
     }
-    if (probe.system !== "Darwin") {
-      throw new Error(`${input.sshHost} runs ${probe.system}; only macOS is supported`)
+    if (unsupported !== null) {
+      throw new Error(`PI Lab cannot run on ${input.sshHost}: ${unsupported}`)
     }
     let enrollCommand = access.enrollCommand
     if (probe.server === "bundle") enrollCommand = bundleEnrollCommand(access)
@@ -404,13 +456,13 @@ export class MachineConnections {
           `PI Lab is installed on ${input.sshHost}, but its server is not running. Open PI Lab there once, then add the machine again.`,
         )
       }
-      const bundle = this.#options.bundle()
-      if (bundle === null) {
+      const target = probeTarget(probe)
+      if (this.#offeredVersion(target) === null) {
         throw new Error(
-          `No PI Lab server runs on ${input.sshHost}, and this app has no server bundle to install there`,
+          `No PI Lab server runs on ${input.sshHost}, and this app has no server for ${target} to install there`,
         )
       }
-      await installServerBundle(access, input.sshHost, bundle, onProgress)
+      await this.#installServer(input.sshHost, target, onProgress)
       enrollCommand = bundleEnrollCommand(access)
     }
     onProgress({ step: "enrolling", sentBytes: 0, totalBytes: 0 })
@@ -524,6 +576,8 @@ export class MachineConnections {
       stopped: false,
       version: null,
       canUpdate: false,
+      target: null,
+      startAtBootCommand: null,
       update: null,
       updateError: null,
       updateProgress: null,
@@ -604,6 +658,8 @@ export class MachineConnections {
     live.state = "connected"
     live.error = null
     live.version = hello.version
+    live.target = hello.target
+    live.startAtBootCommand = hello.startAtBootCommand
     live.canUpdate = hello.capabilities.includes(SERVER_UPDATE_CAPABILITY)
     this.#autoUpdate(live)
   }

@@ -149,6 +149,7 @@ export function TextField({
   value,
   placeholder,
   suggestions,
+  disabled,
   onChange,
 }: {
   testId: string
@@ -158,6 +159,7 @@ export function TextField({
   placeholder?: string
   /** Values offered in a list under the input (a datalist); typing any other value stays possible. */
   suggestions?: string[]
+  disabled?: boolean
   onChange: (next: string) => void
 }) {
   const t = useTranslate()
@@ -175,6 +177,7 @@ export function TextField({
       <input
         type="text"
         list={suggestions ? listId : undefined}
+        disabled={disabled}
         data-testid={testId}
         aria-label={typeof label === "string" ? t(label) : undefined}
         data-feature-label={typeof label === "string" ? t(label) : undefined}

@@ -48,6 +48,7 @@ import { LOCAL_DEVICE_ID } from "./devices"
 import type { NotificationEvent, NotificationStreamMessage } from "./notificationFeed"
 import type { ServerRuntime } from "./runtime"
 import { readUpdateSettings, writeUpdateSettings } from "./selfUpdate"
+import { startAtBootCommand } from "./startAtBoot"
 
 /** Protocol version of the client API; bumped on breaking changes. */
 export const PROTOCOL_VERSION = 1
@@ -64,6 +65,7 @@ export interface ServerHello {
   homeDir: string
   platform: string
   arch: string
+  startAtBootCommand: string | null
 }
 
 /** The server-only services the control router reaches through the context. */
@@ -148,6 +150,7 @@ export const serverControlRouter = router({
       homeDir: homedir(),
       platform: process.platform,
       arch: process.arch,
+      startAtBootCommand: startAtBootCommand(runtime.config.install),
     }
   }),
 

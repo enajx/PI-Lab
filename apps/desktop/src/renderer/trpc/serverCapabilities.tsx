@@ -14,6 +14,16 @@ export function useServerCapability(capability: ServerCapability): boolean {
   return hello.data?.capabilities.includes(capability) === true
 }
 
+/**
+ * True when the connected server runs on Linux, where the actions that need
+ * macOS (sleep prevention, Keychain) are hidden. False while the hello loads.
+ */
+export function useServerOnLinux(): boolean {
+  const trpc = useTRPC()
+  const hello = useQuery(trpc.server.hello.queryOptions())
+  return hello.data?.platform === "linux"
+}
+
 /** Show `children` only when the connected server supports `capability`. */
 export function RequiresCapability(props: {
   capability: ServerCapability

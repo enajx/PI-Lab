@@ -1,17 +1,20 @@
 #!/bin/sh
-# PI Lab server installer (macOS). Installs the server bundle for machines that
-# run PI Lab without the desktop app, and starts it as a per-user launchd agent.
+# PI Lab server installer (macOS, Linux). Installs the server bundle for machines
+# that run PI Lab without the desktop app, and starts it as a service of the user:
+# a launchd agent on macOS, a systemd user service on Linux.
 #
 #   install.sh [--version <v>] [--from-file <tar.gz>] [--data-dir <dir>]
-#              [--prefix <dir>] [--label <launchd label>] [--no-launchd]
+#              [--prefix <dir>] [--label <service name>] [--no-launchd]
 #
 #   --version     the release to download from GitHub (default: the latest Stable release)
 #   --from-file   install this bundle instead of downloading; its SHA-256 is checked
 #                 against the `.sha256` file next to it
 #   --data-dir    PI Lab's data folder (default: $HOME/.pi-lab)
 #   --prefix      where the server program goes (default: $HOME/.pi-lab/server)
-#   --label       launchd label (default: com.pi-lab.server)
+#   --label       service name (default: com.pi-lab.server, on Linux pi-lab-server)
 #   --no-launchd  start the server as a detached process instead (tests)
+#
+# Linux needs x86-64, systemd and glibc 2.34 or newer (Ubuntu 22.04, Debian 12).
 #
 # Layout: <prefix>/versions/<version>/ (unpacked bundles: the current and the
 # previous version are kept, and any other version a process still runs from,
@@ -26,6 +29,10 @@
 # `failed-versions` is not installed again. One install runs at a time per
 # prefix (`<prefix>/install.lock`).
 #
+# On success the last line of stdout is JSON: version, build, pid, and startsAtBoot
+# (false on Linux when lingering could not be turned on: the server then stops
+# when the user's last session there ends).
+#
 # Exit codes: 0 installed and listening; 1 failed; 2 usage; 3 a PI Lab desktop
 # app server already serves the data folder (PI Lab uses that server); 4 the
 # version did not start before (listed in `failed-versions`); 5 another install
@@ -33,7 +40,12 @@
 set -eu
 
 RELEASES="https://github.com/enajx/PI-Lab/releases"
-DEFAULT_LABEL="com.pi-lab.server"
+case "$(uname -s)" in
+  Linux) DEFAULT_LABEL="pi-lab-server" ;;
+  *) DEFAULT_LABEL="com.pi-lab.server" ;;
+esac
+# The oldest glibc the bundled SQLite runs on.
+MIN_GLIBC_MINOR=34
 
 version=""
 from_file=""
@@ -49,7 +61,7 @@ die() {
   exit 1
 }
 usage() {
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -83,15 +95,38 @@ done
 
 system=$(uname -s)
 case "$system" in
-  Darwin) ;;
-  Linux) die "Linux comes in step 3 of multi-machine PI Lab; only macOS is supported for now" ;;
-  *) die "$system is not supported; only macOS is" ;;
+  Darwin) platform=darwin ;;
+  Linux) platform=linux ;;
+  *) die "$system is not supported; only macOS and Linux are" ;;
 esac
-case "$(uname -m)" in
-  arm64) arch=arm64 ;;
-  x86_64) arch=x64 ;;
+case "$platform $(uname -m)" in
+  "darwin arm64") arch=arm64 ;;
+  *" x86_64") arch=x64 ;;
+  "linux aarch64") die "Linux on ARM is not supported yet; PI Lab needs an x86-64 (Intel or AMD) machine" ;;
   *) die "unsupported processor $(uname -m)" ;;
 esac
+target="$platform-$arch"
+
+if [ "$platform" = linux ]; then
+  glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{ print $2 }' || true)
+  [ -n "$glibc" ] || die "this Linux has no glibc (Alpine, for example); PI Lab needs glibc 2.$MIN_GLIBC_MINOR or newer"
+  glibc_minor=${glibc#2.}
+  glibc_minor=${glibc_minor%%.*}
+  [ "$glibc_minor" -ge "$MIN_GLIBC_MINOR" ] 2>/dev/null ||
+    die "this Linux has glibc $glibc; PI Lab needs 2.$MIN_GLIBC_MINOR or newer (Ubuntu 22.04, Debian 12)"
+  if [ "$use_launchd" = 1 ]; then
+    # An ssh command has no login session of its own, so name the user's service manager.
+    export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    [ -d /run/systemd/system ] || die "this Linux does not run systemd, which PI Lab needs"
+    systemctl --user show-environment >/dev/null 2>&1 ||
+      die "systemd's user services are not available for $(id -un) on this machine"
+  fi
+fi
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi |
+    awk '{ print $1 }'
+}
 
 absolute() {
   case "$1" in
@@ -111,6 +146,8 @@ if [ "${PI_LAB_TEST_MODE:-}" = "1" ]; then
 fi
 
 mkdir -p "$prefix/versions" "$data_dir"
+# Linux homes are often readable by the machine's other users.
+[ "$platform" = darwin ] || chmod 700 "$data_dir"
 prefix=$(cd "$prefix" && pwd -P)
 data_dir=$(cd "$data_dir" && pwd -P)
 
@@ -145,7 +182,7 @@ else
       die "could not find the latest release"
     version=${latest##*/v}
   fi
-  name="pi-lab-server-$version-darwin-$arch.tar.gz"
+  name="pi-lab-server-$version-$target.tar.gz"
   say "downloading $name"
   tarball="$work/$name"
   sum_file="$tarball.sha256"
@@ -154,7 +191,7 @@ else
     die "download of $name.sha256 failed"
 fi
 expected=$(awk 'NR == 1 { print $1 }' "$sum_file")
-actual=$(shasum -a 256 "$tarball" | awk '{ print $1 }')
+actual=$(sha256 "$tarball")
 case "$expected" in
   [0-9a-f]*) [ ${#expected} -eq 64 ] || die "$sum_file holds no SHA-256 sum" ;;
   *) die "$sum_file holds no SHA-256 sum" ;;
@@ -170,11 +207,11 @@ bundle=$1
 json_field() { sed -n "s/.*\"$1\": *\"\\([^\"]*\\)\".*/\\1/p" "$2" | head -n 1; }
 new_version=$(json_field version "$bundle/bundle.json")
 new_build=$(json_field build "$bundle/bundle.json")
-bundle_arch=$(json_field arch "$bundle/bundle.json")
+bundle_target="$(json_field platform "$bundle/bundle.json")-$(json_field arch "$bundle/bundle.json")"
 [ -n "$new_version" ] && [ -n "$new_build" ] || die "$bundle/bundle.json is incomplete"
 [ -z "$version" ] || [ "$version" = "$new_version" ] ||
   die "the bundle holds version $new_version, not $version"
-[ "$bundle_arch" = "$arch" ] || die "the bundle is for $bundle_arch, this Mac is $arch"
+[ "$bundle_target" = "$target" ] || die "the bundle is for $bundle_target, this machine is $target"
 if [ -f "$prefix/failed-versions" ] && grep -qxF "$new_version" "$prefix/failed-versions"; then
   say "version $new_version did not start before, so it is not installed again; to try it anyway, delete its line from $prefix/failed-versions"
   exit 4
@@ -206,6 +243,7 @@ fi
 
 uid=$(id -u)
 plist="$HOME/Library/LaunchAgents/$label.plist"
+unit="$HOME/.config/systemd/user/$label.service"
 
 # The pid in server.json when it is a server of this install (never another process).
 our_server_pid() {
@@ -216,10 +254,14 @@ our_server_pid() {
   esac
 }
 
-# Stop the launchd agent (launchd mode) and the server process $1, or this install's server.
+# Stop the service (unless --no-launchd) and the server process $1, or this install's server.
 stop_server() {
   if [ "$use_launchd" = 1 ]; then
-    launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+    if [ "$platform" = linux ]; then
+      systemctl --user stop "$label.service" 2>/dev/null || true
+    else
+      launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+    fi
   fi
   stop_pid=$1
   if [ -z "$stop_pid" ]; then stop_pid=$(our_server_pid); fi
@@ -264,12 +306,59 @@ set_link() {
 
 xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 
+# A quoted word of a systemd unit file ($1), with its specifiers and escapes turned off.
+unit_word() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/[\\"]/\\&/g' -e 's/%/%%/g')"; }
+
+# Write the systemd user service and start it.
+#   KillMode=process    stopping the server (at every update) must leave the PTY
+#                       daemon with its terminals and agents running; systemd's
+#                       default ends every process the service started.
+#   OOMPolicy=continue  an agent's process that runs out of memory must not stop the server.
+#   TasksMax=infinity   the user's limits count, not a smaller one for this service.
+# Like start_server: says why and returns 1 when it fails.
+start_systemd() {
+  test_mode=""
+  [ -z "${PI_LAB_TEST_MODE:-}" ] || test_mode="Environment=PI_LAB_TEST_MODE=$PI_LAB_TEST_MODE"
+  mkdir -p "$(dirname "$unit")" || return 1
+  cat >"$unit" <<EOF || return 1
+[Unit]
+Description=PI Lab server
+
+[Service]
+ExecStart=$(unit_word "$launcher" | sed 's/\$/$$/g') serve
+Environment=$(unit_word "PI_LAB_DATA_DIR=$data_dir")
+Environment=$(unit_word "PI_LAB_SERVER_LABEL=$label")
+Environment=$(unit_word "SHELL=${SHELL:-/bin/bash}")
+$test_mode
+StandardOutput=append:$(printf '%s' "$data_dir/server.log" | sed 's/%/%%/g')
+StandardError=inherit
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+KillMode=process
+OOMPolicy=continue
+TasksMax=infinity
+
+[Install]
+WantedBy=default.target
+EOF
+  systemctl --user daemon-reload || { say "systemd could not read $unit"; return 1; }
+  systemctl --user enable "$label.service" 2>/dev/null || { say "systemd could not enable $label"; return 1; }
+  systemctl --user restart "$label.service" || { say "systemd could not start $label"; return 1; }
+}
+
+# Start the server of `current`. Returns 1 when the service manager refuses, so
+# the caller can roll back: the old server is stopped by then.
 start_server() {
   rm -f "$data_dir/server-error.json"
   launcher="$prefix/current/bin/pi-lab-server"
-  if [ "$use_launchd" = 1 ]; then
-    mkdir -p "$(dirname "$plist")"
-    cat >"$plist" <<EOF
+  if [ "$use_launchd" = 1 ] && [ "$platform" = linux ]; then
+    started_pid=""
+    start_systemd || return 1
+  elif [ "$use_launchd" = 1 ]; then
+    started_pid=""
+    mkdir -p "$(dirname "$plist")" || return 1
+    cat >"$plist" <<EOF || return 1
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -297,8 +386,7 @@ start_server() {
 </plist>
 EOF
     launchctl bootout "gui/$uid/$label" 2>/dev/null || true
-    launchctl bootstrap "gui/$uid" "$plist" || die "launchctl bootstrap of $plist failed"
-    started_pid=""
+    launchctl bootstrap "gui/$uid" "$plist" || { say "launchctl bootstrap of $plist failed"; return 1; }
   else
     PI_LAB_DATA_DIR="$data_dir" PI_LAB_SERVER_LABEL="" \
       nohup "$launcher" serve >>"$data_dir/server.log" 2>&1 </dev/null &
@@ -350,8 +438,7 @@ fi
 # copy the new server makes now may be restored on a rollback.
 copy="$data_dir/local.db.pre-$new_build"
 if [ -f "$copy" ]; then mv -f "$copy" "$data_dir/local.db.stale-pre-$new_build"; fi
-start_server
-if ! wait_for_server "$new_build"; then
+if ! { start_server && wait_for_server "$new_build"; }; then
   echo "$new_version" >>"$prefix/failed-versions"
   if [ -z "$previous_target" ] || [ "$previous_target" = "versions/$new_version" ] ||
     [ ! -d "$prefix/$previous_target" ]; then
@@ -373,8 +460,7 @@ if ! wait_for_server "$new_build"; then
   rm -f "$prefix/previous"
   remove_version "$prefix/versions/$new_version"
   previous_build=$(json_field build "$prefix/$previous_target/bundle.json")
-  start_server
-  wait_for_server "$previous_build" || die "the previous version did not start either"
+  { start_server && wait_for_server "$previous_build"; } || die "the previous version did not start either"
   die "version $new_version did not start; $previous_target runs again"
 fi
 
@@ -388,5 +474,17 @@ for dir in "$prefix"/versions/*; do
     remove_version "$dir"
 done
 
+# 7. Linux: lingering starts the user's services at boot and keeps them after logout.
+starts_at_boot=true
+if [ "$platform" = linux ] && [ "$use_launchd" = 1 ]; then
+  user=$(id -un)
+  loginctl --no-ask-password enable-linger "$user" 2>/dev/null || true
+  if [ "$(loginctl show-user "$user" -p Linger --value 2>/dev/null || true)" != yes ]; then
+    starts_at_boot=false
+    say "warning: the server stops when you log out of this machine, and does not start at boot; to change that, run: sudo loginctl enable-linger $user"
+  fi
+fi
+
 say "PI Lab server $new_version runs (pid $(server_pid)), data folder $data_dir"
-printf '{"version":"%s","build":"%s","pid":%s}\n' "$new_version" "$new_build" "$(server_pid)"
+printf '{"version":"%s","build":"%s","pid":%s,"startsAtBoot":%s}\n' \
+  "$new_version" "$new_build" "$(server_pid)" "$starts_at_boot"

@@ -244,9 +244,10 @@ const config = {
       {
         from: "release/server",
         to: "server-bundle",
+        // A released app downloads the Linux bundle from its release; other builds have none.
         filter: [
-          "pi-lab-server-*-darwin-*.tar.gz",
-          "pi-lab-server-*-darwin-*.tar.gz.sha256",
+          `pi-lab-server-*-${publicRelease ? "darwin-" : ""}*.tar.gz`,
+          `pi-lab-server-*-${publicRelease ? "darwin-" : ""}*.tar.gz.sha256`,
           "install.sh",
         ],
       },

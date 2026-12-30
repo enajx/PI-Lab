@@ -31,7 +31,11 @@ import {
 } from "./machines/machineConnections"
 import { localServerAtStart } from "./machines/machineStore"
 import { PortForwards } from "./machines/portForwards"
-import { findServerBundle, type ServerBundleFiles } from "./machines/serverBundle"
+import {
+  findServerBundle,
+  type ServerBundleFiles,
+  type ServerRelease,
+} from "./machines/serverBundle"
 import { installNotebookFrameHeaders } from "./notebooks/notebookFrames"
 import { stopNotebooksWithWindow } from "./notebooks/notebookServers"
 import {
@@ -236,7 +240,8 @@ export class DesktopRuntime {
         mode === "off"
           ? readMachineId(resolveDataDir())
           : (await (await this.server()).server.hello.query()).machineId,
-      bundle: carriedServerBundle,
+      bundle: localServerBundle,
+      release: serverRelease(),
       log: (message) => console.log(message),
     })
     if (isTestMode) {
@@ -613,19 +618,32 @@ function remoteAccess(): RemoteAccess {
 }
 
 /**
- * The server bundle this app carries: `Resources/server-bundle/` in a
- * packaged app, `release/server/` (from package-server-bundle.cjs) in source runs.
+ * The server bundle for `target` on this Mac: the one the packaged app carries
+ * in `Resources/server-bundle/` (macOS only), or `release/server/` (from
+ * package-server-bundle.cjs) in source runs.
  */
-function carriedServerBundle(): ServerBundleFiles | null {
+function localServerBundle(target: string): ServerBundleFiles | null {
   if (app.isPackaged) {
     const dir = join(process.resourcesPath, "server-bundle")
-    return findServerBundle(dir, join(dir, "install.sh"))
+    return findServerBundle(dir, join(dir, "install.sh"), target)
   }
   const desktopDir = join(__dirname, "..", "..")
   return findServerBundle(
     join(desktopDir, "release", "server"),
     join(desktopDir, "scripts", "server-install", "install.sh"),
+    target,
   )
+}
+
+/** The GitHub release of this version, for a public release build; other builds have no release. */
+function serverRelease(): ServerRelease | null {
+  if (publicReleaseFromPackage(app.isPackaged, app.getAppPath()) === null) return null
+  const version = app.getVersion()
+  return {
+    version,
+    url: `https://github.com/enajx/PI-Lab/releases/download/v${version}`,
+    installer: join(process.resourcesPath, "server-bundle", "install.sh"),
+  }
 }
 
 /** Decrypt a value the old app saved with safeStorage, or null when it cannot be read. */
