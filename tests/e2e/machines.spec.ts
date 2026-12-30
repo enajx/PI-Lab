@@ -256,6 +256,30 @@ test("title bar Machines adds a server and lists connections from remote project
   await expect(page.getByTestId("settings-section-machines")).toBeVisible()
 })
 
+test("the footer counts the machines with a PI Lab server and installs it on a host from the SSH config", async () => {
+  test.setTimeout(120_000)
+  if (!sshd) throw new Error("not started")
+  const sshConfig = join(rootDir, "ssh-config")
+  await writeFile(sshConfig, `Host gpu-box\nHost ${sshd.host}\n`)
+  const page = await launch({ PI_LAB_TEST_SSH_CONFIG: sshConfig })
+
+  const button = page.getByTestId("status-bar-hosts")
+  const panel = page.getByTestId("status-bar-hosts-popover")
+  const others = panel.getByTestId("status-bar-host")
+  await expect(button).toHaveText("1 host")
+  await button.click()
+  await expect(panel.getByTestId("machine-status-local")).toContainText("Connected")
+  await expect(others).toHaveCount(2)
+  await panel.getByRole("button", { name: sshd.host }).click()
+  await expect(panel.getByTestId("settings-add-machine-host")).toHaveValue(sshd.host)
+  await panel.getByTestId("settings-add-machine-submit").click()
+  await expect(panel.getByTestId("machine-status-remote")).toContainText("Connected", {
+    timeout: 60_000,
+  })
+  await expect(button).toHaveText("2 hosts")
+  await expect(others).toHaveText([/^gpu-box/])
+})
+
 test("Support remote machines starts on, can be turned off and locks on while a machine is added", async () => {
   test.setTimeout(120_000)
   const page = await launch({})
@@ -274,6 +298,14 @@ test("Support remote machines starts on, can be turned off and locks on while a 
   await expect(page.getByTestId("settings-local-server")).toBeVisible()
   await expect(page.getByTestId("settings-add-machine")).toHaveCount(0)
   await expect(page.getByTestId("machine-status-control")).toHaveCount(0)
+  // The footer still counts this Mac, without a way to add machines.
+  await page.getByTestId("status-bar-hosts").click()
+  await expect(page.getByTestId("status-bar-hosts")).toHaveText("1 host")
+  const footer = page.getByTestId("status-bar-hosts-popover")
+  await expect(footer.getByTestId("machine-status-local")).toBeVisible()
+  await expect(footer.getByTestId("status-bar-host")).toHaveCount(0)
+  await expect(footer.getByRole("button", { name: "Add machine" })).toHaveCount(0)
+  await page.keyboard.press("Escape")
   await expect(page.getByTestId("settings-machines-behind-policy")).toHaveCount(0)
   await expect(page.getByTestId("settings-section-devices")).toHaveCount(0)
 
@@ -1057,6 +1089,8 @@ test("local server and default machine: New project is preset to the default mac
   await expect(panel).toContainText("Lab server")
   await expect(panel).not.toContainText("This Mac")
   await page.keyboard.press("Escape")
+  // This Mac has no server now, so the footer counts only the added machine.
+  await expect(page.getByTestId("status-bar-hosts")).toHaveText("1 host")
 
   // A report of the machine streams without a local server.
   await page

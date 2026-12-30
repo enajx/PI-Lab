@@ -88,6 +88,11 @@ export function showMachineUi(machines: MachineSummary[]): boolean {
   return machines.length > 0
 }
 
+/** The Host names of the SSH config without a PI Lab server that this app knows. */
+export function hostsWithoutServer(hosts: string[], machines: MachineSummary[]): string[] {
+  return hosts.filter((host) => !machines.some((machine) => machine.sshHost === host))
+}
+
 export const DEVICE_SETTINGS_QUERY_KEY = ["desktop", "machines", "deviceSettings"] as const
 
 /** Where the device settings come from: Electron main over IPC; renderer unit tests replace it. */

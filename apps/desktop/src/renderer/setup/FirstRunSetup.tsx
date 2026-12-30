@@ -38,6 +38,7 @@ import { useDefaultAgentId } from "../preferences/preferences"
 import { useTheme } from "../providers/ThemeProvider"
 import { useTRPC, useTRPCClient } from "../trpc/react"
 import { LookMark } from "../visualLook/LookMark"
+import { SETUP_ACTION } from "./SetupActionDialog"
 
 interface FirstRunSetupProps {
   onClose: (outcome: "finished" | "skipped") => void
@@ -133,17 +134,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
   const [structuredChatChoice, setStructuredChatChoice] = useState<boolean>()
   const editorSettings = settings.data?.editor
   const structuredChat = structuredChatChoice ?? editorSettings?.structuredChat ?? false
-  const [soundChoice, setSoundChoice] = useState<boolean>()
-  // Before the first setup the sound starts off; later it shows what Settings has.
-  const savedSounds = settings.data?.agents.setupCompleted ? settings.data.notifications : undefined
-  const savedSoundOn =
-    savedSounds !== undefined &&
-    [
-      savedSounds.agentTurnCompletion,
-      savedSounds.terminalCompletion,
-      savedSounds.workflowCompletion,
-    ].some(({ sound }) => sound !== "silent")
-  const soundOn = soundChoice ?? savedSoundOn
   const { resolvedMode, setMode } = useTheme()
   const [language, setLanguage] = useInterfaceLanguage()
   const t = useTranslate()
@@ -243,10 +233,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
           await setStartAtLogin.mutateAsync({ enabled: startAtLoginChoice })
         }
         await complete.mutateAsync({
-          // Running setup again keeps the sounds chosen in Settings unless the switch changed.
-          ...(savedSounds && soundOn === savedSoundOn
-            ? {}
-            : { sound: soundOn ? "success" : "silent" }),
           ...(structuredChatChoice === undefined ? {} : { structuredChat: structuredChatChoice }),
         })
         await queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
@@ -294,7 +280,10 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
       </header>
 
       <div data-testid="first-run-setup-scroll" className="min-h-0 flex-1 overflow-y-auto">
-        <div ref={columnRef} className="mx-auto flex w-full max-w-3xl flex-col gap-2.5 px-4 py-3">
+        <div
+          ref={columnRef}
+          className="mx-auto flex w-full max-w-[614px] flex-col gap-2.5 px-4 py-3"
+        >
           <section className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
             <fieldset aria-label={t("Theme")} className="flex items-center gap-2">
               <span>{t("Theme")}</span>
@@ -310,17 +299,39 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                 />
               </div>
             </fieldset>
-            <div className="flex items-center gap-2">
-              <span>{t("Completion sound")}</span>
-              <Switch
-                testId="setup-completion-sound"
-                label={t("Completion sound")}
-                help={undefined}
-                checked={soundOn}
-                disabled={complete.isPending}
-                onChange={setSoundChoice}
-              />
-            </div>
+            <fieldset
+              aria-label={t("Default session mode")}
+              title={
+                editorSettings?.saveAgentChats === false
+                  ? t("Turn on chat saving in Agents & worktrees to use structured chat.")
+                  : undefined
+              }
+              className="flex items-center gap-2"
+            >
+              <span>{t("Default session mode")}</span>
+              <div className="min-w-36">
+                <SegmentedToggle
+                  testIdPrefix="setup-session-mode"
+                  selected={structuredChat ? "chat" : "terminal"}
+                  options={[
+                    {
+                      value: "terminal",
+                      label: t("Terminal"),
+                      disabled: !editorSettings || complete.isPending,
+                    },
+                    {
+                      value: "chat",
+                      label: t("Chat"),
+                      disabled:
+                        !editorSettings ||
+                        complete.isPending ||
+                        editorSettings.saveAgentChats === false,
+                    },
+                  ]}
+                  onSelect={(value) => setStructuredChatChoice(value === "chat")}
+                />
+              </div>
+            </fieldset>
             <label className="flex items-center gap-2">
               <span>{t("Language")}</span>
               <select
@@ -372,13 +383,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                       })
                     }
                   />
-                ) : (
-                  <p className="truncate text-muted-foreground text-xs">
-                    {t(
-                      "Detected CLI subscriptions are ready to use. Choose a default only if you want one.",
-                    )}
-                  </p>
-                )}
+                ) : null}
               </div>
               <Button
                 type="button"
@@ -393,7 +398,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                 {t("Recheck")}
               </Button>
             </div>
-            <div className="grid items-start gap-2 sm:grid-cols-2">
+            <div className="grid items-start gap-2 min-[600px]:grid-cols-2">
               {(harnessCheck.data?.harnesses ?? PLACEHOLDER_HARNESSES).map((harness) => (
                 <HarnessCard
                   key={harness.id}
@@ -440,7 +445,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                 />
               ))}
             </div>
-            <div className="mt-2 grid items-start gap-2 sm:grid-cols-2">
+            <div className="mt-2 grid items-start gap-2 min-[600px]:grid-cols-2">
               <button
                 type="button"
                 data-testid="setup-add-agent"
@@ -456,39 +461,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                   <span className="text-[11px]">{t("Coming soon: more agents.")}</span>
                 ) : null}
               </button>
-              <fieldset
-                aria-label={t("Default session mode")}
-                title={
-                  editorSettings?.saveAgentChats === false
-                    ? t("Turn on chat saving in Agents & worktrees to use structured chat.")
-                    : undefined
-                }
-                className="flex min-h-9.5 items-center justify-end gap-2 text-xs"
-              >
-                <span>{t("Default session mode")}</span>
-                <div className="min-w-36">
-                  <SegmentedToggle
-                    testIdPrefix="setup-session-mode"
-                    selected={structuredChat ? "chat" : "terminal"}
-                    options={[
-                      {
-                        value: "terminal",
-                        label: t("Terminal"),
-                        disabled: !editorSettings || complete.isPending,
-                      },
-                      {
-                        value: "chat",
-                        label: t("Chat"),
-                        disabled:
-                          !editorSettings ||
-                          complete.isPending ||
-                          editorSettings.saveAgentChats === false,
-                      },
-                    ]}
-                    onSelect={(value) => setStructuredChatChoice(value === "chat")}
-                  />
-                </div>
-              </fieldset>
             </div>
           </section>
 
@@ -693,135 +665,149 @@ function HarnessCard({
       className={cn(
         // The whole card highlights when its select area is hovered; the area itself
         // opts out of the default button hover, which would draw a hard-edged block.
-        "rounded-lg border px-3 py-2 transition-colors has-[[data-card-select]:enabled:hover]:bg-muted/60",
+        "rounded-lg border px-2.5 py-2 transition-colors has-[[data-card-select]:enabled:hover]:bg-muted/60",
         selected ? "border-primary bg-primary/5" : "border-border",
       )}
     >
-      <div className="flex items-start gap-3">
+      <div className="relative">
         <button
           type="button"
           data-card-select
           data-no-hover
-          className="flex h-10 min-w-0 flex-1 flex-col text-start"
+          className="flex h-10 w-full min-w-0 flex-col text-start"
           onClick={detected ? onSelect : undefined}
           disabled={!detected}
         >
-          <span className="flex w-full min-w-0 items-center gap-2 font-medium text-sm">
+          <span className="flex h-6 items-center gap-2 font-medium text-sm">
             <span className="shrink-0">{harness.label}</span>
             {checking ? null : <StateIcon state={status} />}
-            {checking ? (
-              <CheckingLabel />
-            ) : (
+          </span>
+          {checking ? (
+            <CheckingLabel />
+          ) : (
+            <span className="flex w-full min-w-0 items-baseline gap-1 pe-5 text-[11px] text-muted-foreground">
               <span
                 title={statusLabel()}
-                className={cn(
-                  "min-w-0 truncate font-normal text-xs",
-                  detected ? "text-emerald-600" : "text-muted-foreground",
-                )}
+                className={cn("min-w-0 truncate", detected && "text-emerald-600")}
               >
                 {statusLabel()}
               </span>
-            )}
-          </span>
-          {detected ? (
-            <span className="mt-0.5 block text-[11px] text-muted-foreground">
-              {selected ? t("Default agent") : t("Click to set as default")}
+              {detected ? (
+                <>
+                  <span aria-hidden>·</span>
+                  <span className="shrink-0">
+                    {selected ? t("Default agent") : t("Click to set as default")}
+                  </span>
+                </>
+              ) : null}
             </span>
-          ) : null}
+          )}
         </button>
-        {failed ? (
-          <>
+        <div className="absolute end-0 top-0">
+          {failed ? (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className={SETUP_ACTION}
+                data-testid={`setup-error-show-${harness.id}`}
+                onClick={() => setErrorOpen(true)}
+              >
+                {t("Details")}
+              </Button>
+              {errorOpen && (
+                <ConfirmDialog
+                  testId={`setup-error-${harness.id}`}
+                  title={`${t("Check failed")} · ${harness.label}`}
+                  confirmLabel={t("Retry detection")}
+                  pending={false}
+                  onCancel={() => setErrorOpen(false)}
+                  onConfirm={() => {
+                    setErrorOpen(false)
+                    onRetry()
+                  }}
+                >
+                  <p>{harness.message}</p>
+                  <p className="text-muted-foreground">
+                    {t("Run")}{" "}
+                    <code className="font-mono text-foreground" dir="ltr">
+                      {harness.executable} {STATUS_COMMAND[harness.id]}
+                    </code>{" "}
+                    {t("in a terminal to inspect the CLI result, then try again.")}
+                  </p>
+                </ConfirmDialog>
+              )}
+            </>
+          ) : null}
+          {needsSignIn ? (
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm"
-              data-testid={`setup-error-show-${harness.id}`}
-              onClick={() => setErrorOpen(true)}
+              className={SETUP_ACTION}
+              data-testid={`setup-sign-in-${harness.id}`}
+              onClick={onSignIn}
             >
-              {t("Details")}
+              {t("Sign in")}
             </Button>
-            {errorOpen && (
-              <ConfirmDialog
-                testId={`setup-error-${harness.id}`}
-                title={`${t("Check failed")} · ${harness.label}`}
-                confirmLabel={t("Retry detection")}
-                pending={false}
-                onCancel={() => setErrorOpen(false)}
-                onConfirm={() => {
-                  setErrorOpen(false)
-                  onRetry()
-                }}
+          ) : null}
+          {harness.state === "authenticated" && !localServerOff() && !isPiAgent(harness.id) && (
+            <ChatImport machine={t("This Mac")} agent={{ id: harness.id, label: harness.label }} />
+          )}
+          {!checking && harness.state === "missing" && agent?.installCommands && (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className={SETUP_ACTION}
+                data-testid={`setup-install-show-${harness.id}`}
+                onClick={() => setInstallOpen(true)}
               >
-                <p>{harness.message}</p>
-                <p className="text-muted-foreground">
-                  {t("Run")}{" "}
-                  <code className="font-mono text-foreground" dir="ltr">
-                    {harness.executable} {STATUS_COMMAND[harness.id]}
-                  </code>{" "}
-                  {t("in a terminal to inspect the CLI result, then try again.")}
-                </p>
-              </ConfirmDialog>
-            )}
-          </>
-        ) : null}
-        {needsSignIn ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid={`setup-sign-in-${harness.id}`}
-            onClick={onSignIn}
-          >
-            {t("Sign in")}
-          </Button>
-        ) : null}
-        {harness.state === "authenticated" && !localServerOff() && !isPiAgent(harness.id) && (
-          <ChatImport machine={t("This Mac")} agent={{ id: harness.id, label: harness.label }} />
-        )}
-        {!checking && harness.state === "missing" && agent?.installCommands && (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid={`setup-install-show-${harness.id}`}
-              onClick={() => setInstallOpen(true)}
-            >
-              {t("Install")}
-            </Button>
-            {installOpen && (
-              <ConfirmDialog
-                testId={`setup-install-${harness.id}`}
-                title={`${t("Install")} · ${harness.label}`}
-                confirmLabel={t("Install")}
-                confirmTestId={`setup-install-run-${harness.id}`}
-                wide
-                pending={false}
-                onCancel={() => setInstallOpen(false)}
-                onConfirm={() => {
-                  setInstallOpen(false)
-                  onInstall()
-                }}
-              >
-                <div className="space-y-2 text-muted-foreground">
-                  {agent.about && <p>{t(agent.about)}</p>}
-                  <p>{t("Official install commands (Install runs the first):")}</p>
-                  {agent.installCommands.map((command) => (
-                    <code
-                      key={command}
-                      className="block cursor-text select-text break-all rounded-md bg-muted p-2 font-mono text-foreground"
-                      dir="ltr"
-                    >
-                      {command}
-                    </code>
-                  ))}
-                </div>
-              </ConfirmDialog>
-            )}
-          </>
-        )}
+                {t("Install")}
+              </Button>
+              {installOpen && (
+                <ConfirmDialog
+                  testId={`setup-install-${harness.id}`}
+                  title={`${t("Install")} · ${harness.label}`}
+                  confirmLabel={t("Install")}
+                  confirmTestId={`setup-install-run-${harness.id}`}
+                  wide
+                  pending={false}
+                  onCancel={() => setInstallOpen(false)}
+                  onConfirm={() => {
+                    setInstallOpen(false)
+                    onInstall()
+                  }}
+                >
+                  <div className="space-y-2 text-muted-foreground">
+                    {agent.about && <p>{t(agent.about)}</p>}
+                    <p>{t("Official install commands (Install runs the first):")}</p>
+                    {agent.installCommands.map((command) => (
+                      <code
+                        key={command}
+                        className="block cursor-text select-text break-all rounded-md bg-muted p-2 font-mono text-foreground"
+                        dir="ltr"
+                      >
+                        {command}
+                      </code>
+                    ))}
+                  </div>
+                </ConfirmDialog>
+              )}
+            </>
+          )}
+        </div>
+        <div className="absolute end-0 top-6 flex">
+          <ShellKeyWarningButton
+            testId={`setup-shell-key-warning-${harness.id}`}
+            agentId={harness.id}
+            agentLabel={harness.label}
+          />
+        </div>
       </div>
-      <div className="flex h-6 items-center gap-2">
+      <div className="flex h-6 items-center">
         <fieldset
           aria-label={`${harness.label} ${t("sign-in method")}`}
           className="m-0 flex min-w-0 overflow-hidden rounded-md border border-border p-0 text-[11px]"
@@ -835,7 +821,7 @@ function HarnessCard({
               disabled={saving}
               onClick={() => onChooseAuth(method)}
               className={cn(
-                "min-w-0 truncate px-2 py-0.5",
+                "min-w-0 truncate px-1 py-0.5",
                 authMethod === method
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:bg-muted",
@@ -845,11 +831,6 @@ function HarnessCard({
             </button>
           ))}
         </fieldset>
-        <ShellKeyWarningButton
-          testId={`setup-shell-key-warning-${harness.id}`}
-          agentId={harness.id}
-          agentLabel={harness.label}
-        />
       </div>
       {providerChoice && authMethod === (opencode ? "api-key" : "other-provider") ? (
         <ProviderFields

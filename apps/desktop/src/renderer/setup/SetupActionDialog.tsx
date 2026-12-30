@@ -3,6 +3,10 @@ import { type ReactNode, useId, useLayoutEffect, useRef } from "react"
 import { keepTabInside } from "../components/windowFocus"
 import { useTranslate } from "../i18n/language"
 
+/** The small gray button on an agent's card: Import threads, Sign in, Install and Details. */
+export const SETUP_ACTION =
+  "h-6 bg-muted px-2 font-normal text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+
 /** Show instructions or a thread preview without stretching the wizard's agent grid. */
 export function SetupActionDialog({
   title,

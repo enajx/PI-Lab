@@ -6,8 +6,8 @@ import { type UxThemeId, useNumberPref, useUxTheme } from "../../../../preferenc
 import { UX_THEMES } from "../../settings/components/UxThemeGallery"
 
 const DEFAULTS = {
-  default: { file: 26, type: 14, gap: 12, radius: 10 },
   spruce: { file: 22, type: 13, gap: 6, radius: 2 },
+  aspen: { file: 32, type: 14, gap: 16, radius: 16 },
   cypress: { file: 24, type: 13, gap: 8, radius: 6 },
   birch: { file: 28, type: 14, gap: 8, radius: 7 },
 } satisfies Record<UxThemeId, Record<string, number>>
@@ -43,21 +43,15 @@ function useDimensions(theme: UxThemeId) {
   ]
 }
 
-/** Leave the original layout untouched until the user customizes it. */
+/** The active layout and its saved sizes, for the shell's root element. */
 export function useLayoutProps(theme: UxThemeId) {
   const dimensions = useDimensions(theme)
-  const customized = dimensions.some(({ value, initial }) => value !== initial)
   const style = Object.fromEntries(
     dimensions.map(({ key, value }) => [`--ux-${key}`, `${value}px`]),
   ) as CSSProperties
   return {
-    "data-ux-tab-style": theme,
-    "data-ux-theme": theme === "default" ? undefined : theme,
-    "data-ux-sized": theme !== "default" || customized ? "" : undefined,
-    style:
-      theme !== "default" || customized
-        ? ({ ...style, "--ux-file": `${DEFAULTS[theme].file}px` } as CSSProperties)
-        : undefined,
+    "data-ux-theme": theme,
+    style: { ...style, "--ux-file": `${DEFAULTS[theme].file}px` } as CSSProperties,
   }
 }
 
@@ -96,7 +90,7 @@ export function UxThemeMenu({ hiddenTrigger }: { hiddenTrigger?: boolean }) {
           onClick={() => setOpen(!open)}
         >
           <PanelsTopLeft className="size-3" aria-hidden />
-          {t(UX_THEMES.find(({ id }) => id === theme)?.label ?? "Maple")}
+          {t(UX_THEMES.find(({ id }) => id === theme)?.label ?? "Birch")}
         </button>
       )}
       {open && (
