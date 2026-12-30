@@ -194,3 +194,22 @@ test("built-in tabs stay usable beside several open pages", async () => {
     await page.getByTestId(`panel-tab-${id}`).click({ timeout: 5_000 })
   }
 })
+
+test("a page cannot read the project's hidden files", async () => {
+  await writeFile(join(project, ".env"), "TOKEN=secret")
+  await writeFile(join(project, "notes.txt"), "visible")
+  await writeFile(
+    join(project, "root.html"),
+    `<!doctype html><p id="env"></p><p id="notes"></p><script>
+for (const [id, file] of [["env", ".env"], ["notes", "notes.txt"]])
+  fetch(file).then(async (r) => { document.getElementById(id).textContent = r.status + " " + await r.text() })
+</script>`,
+  )
+  const page = await launch()
+  const sidebar = page.getByTestId("right-sidebar")
+  await page.getByTestId("panel-tab-artefacts").click()
+  await sidebar.getByRole("button", { name: "root.html" }).click()
+  const frame = sidebar.frameLocator("iframe")
+  await expect(frame.locator("#notes")).toHaveText("200 visible")
+  await expect(frame.locator("#env")).toHaveText("404 Report asset not found")
+})

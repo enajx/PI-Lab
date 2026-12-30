@@ -60,4 +60,32 @@ describe("AnalysisInteractiveController.handleReportRequest (no Electron)", () =
     await controller.close("owner", "lease")
     expect((await get(`${base}report.html`)).status).toBe(404)
   })
+
+  test("refuses hidden files, by name, in hidden folders and through links", async () => {
+    const repo = await mkdtemp(join(tmpdir(), "report-"))
+    directories.push(repo)
+    await mkdir(join(repo, ".git"))
+    await mkdir(join(repo, "assets", ".cache"), { recursive: true })
+    for (const path of [".env", ".git/config", "assets/.cache/key.txt", "assets/app.js", ".p.html"])
+      await writeFile(join(repo, path), "content")
+    await symlink(join(repo, ".env"), join(repo, "settings.txt"))
+    const controller = new AnalysisInteractiveController()
+    const open = async (name: string) => {
+      const generation = await controller.begin("owner", "lease")
+      const absPath = join(repo, name)
+      return controller.openReport({ ownerId: "owner", generation, absPath, repoPath: repo })
+    }
+    await writeFile(join(repo, "page.html"), "<html>hi</html>")
+    const { url } = await open("page.html")
+    const status = async (path: string) =>
+      (await controller.handleReportRequest(new Request(url.replace("page.html", path)))).status
+    expect(await status("page.html")).toBe(200)
+    expect(await status("assets/app.js")).toBe(200)
+    for (const path of [".env", "%2Eenv", ".git/config", "assets/.cache/key.txt", "settings.txt"])
+      expect(await status(path), path).toBe(404)
+
+    // A hidden page the user opens is shown itself.
+    const hidden = await open(".p.html")
+    expect((await controller.handleReportRequest(new Request(hidden.url))).status).toBe(200)
+  })
 })
