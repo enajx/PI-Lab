@@ -1,5 +1,8 @@
 <h3 align="center">
-  <img src="../../apps/desktop/assets/icons/icon.png" width="96" alt="PI lab icon"><br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/animations/readme-pi-dark.svg">
+    <img src="../../docs/animations/readme-pi-light.svg" width="96" alt="PI lab icon">
+  </picture><br>
   PI lab
 </h3>
 
@@ -16,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/enajx/PI-Lab/releases/download/v0.1.15-beta/PI-Lab-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/enajx/PI-Lab/releases">发布版本</a> · <a href="../../LICENSE">许可证</a>
+  <a href="https://github.com/enajx/PI-Lab/releases/download/v0.1.16-beta/PI-Lab-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/enajx/PI-Lab/releases">发布版本</a> · <a href="../../LICENSE">许可证</a>
 </p>
 
 <p align="center">

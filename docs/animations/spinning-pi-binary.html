@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Binary Π: original and 14 variations</title>
+<style>
+  :root { --bg: #040406; --ink: #f2f2f4; --dim: #8b8b93; --line: #34343a;
+          --mono: Menlo, Consolas, "DejaVu Sans Mono", "Courier New", monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--ink); font: 14px/1.4 var(--mono); }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  h1 { font-size: 16px; font-weight: 400; margin: 0; }
+  button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); cursor: pointer; }
+  button:hover { border-color: var(--dim); }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  #pause { padding: 8px 16px; min-width: 96px; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+  .tile { padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: left; }
+  .tile canvas { width: 100%; aspect-ratio: 1; display: block; }
+  .tile span { align-self: stretch; }
+  .tile small { display: block; font-size: 12px; color: var(--dim); }
+
+  /* One variation enlarged */
+  body.solo #grid { display: block; }
+  body.solo .tile { display: none; }
+  body.solo .tile.on { display: flex; width: 100%; border-color: transparent; text-align: center; }
+  body.solo .tile.on canvas { width: min(100%, calc(100vh - 150px)); }
+</style>
+</head>
+<body>
+<header><h1>Binary Π</h1><button id="pause">Pause</button></header>
+<main id="grid"></main>
+<script>
+const FPS = 30;
+const COLS = 56, ROWS = 28;      // character grid
+const CAM = 7, ZOOM = 3;         // camera distance, magnification
+const INK = "#f2f2f4";
+const { sin, cos, floor, exp, hypot, min, max, PI } = Math;
+
+/* ---------- The bits: π in base 2 ---------- */
+
+const PI_BITS = (() => {
+  const P = 4200n, one = 1n << P;
+  const atanInv = x => {         // arctan(1/x) in fixed point
+    let term = one / x, sum = term, k = 3n, sign = -1n;
+    while (term) { term /= x * x; sum += sign * (term / k); k += 2n; sign = -sign; }
+    return sum;
+  };
+  return (16n * atanInv(5n) - 4n * atanInv(239n)).toString(2).slice(0, 4096);   // Machin's formula
+})();
+const piBit = i => +PI_BITS[((i % 4096) + 4096) % 4096];
+const bitAt = (c, r) => piBit(r * COLS + c);
+
+/* ---------- Small helpers ---------- */
+
+const hash = (a, b = 0) => { const s = sin(a * 127.1 + b * 311.7) * 43758.5453; return s - floor(s); };
+const clamp = x => max(0, min(1, x));
+const ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+const mod = (a, b) => ((a % b) + b) % b;
+
+const mul = (...ms) => ms.reduce((A, B) => A.map(row => [0, 1, 2].map(j =>
+  row[0] * B[0][j] + row[1] * B[1][j] + row[2] * B[2][j])));
+const rx = a => [[1, 0, 0], [0, cos(a), -sin(a)], [0, sin(a), cos(a)]];
+const ry = a => [[cos(a), 0, sin(a)], [0, 1, 0], [-sin(a), 0, cos(a)]];
+const rz = a => [[cos(a), -sin(a), 0], [sin(a), cos(a), 0], [0, 0, 1]];
+
+/* ---------- 3D: ray-cast Π into a brightness grid ---------- */
+
+// [center x, y, z, half-width, half-height, half-depth]
+const D = 0.36;
+const BOXES = [
+  [ 0,     1.22, 0, 1.50, 0.24, D],   // top bar
+  [-0.88, -0.12, 0, 0.30, 1.10, D],   // legs
+  [ 0.88, -0.12, 0, 0.30, 1.10, D],
+  [-0.88, -1.34, 0, 0.56, 0.12, D],   // feet
+  [ 0.88, -1.34, 0, 0.56, 0.12, D],
+];
+const RADIUS2 = 2.15 ** 2;            // bounding sphere, squared
+const LIGHT = [-0.447, 0.537, -0.716];
+
+// pose: { R: rotation, T: position, twist: radians per unit of height, fog: depth fade }
+function cast({ R, T = [0, 0, 0], twist = 0, fog = 0.12 }, cols = COLS, rows = ROWS) {
+  const lum = new Float32Array(cols * rows);      // 0 = empty, otherwise 0.08..1
+  const p = [-T[0], -T[1], -CAM - T[2]], o = [0, 0, 0], d = [0, 0, 0], base = R;
+  for (let r = 0; r < rows; r++) {
+    const y = 1 - (r + 0.5) / rows * 2;
+    if (twist) R = mul(base, ry(twist * y * CAM / ZOOM));
+    for (let i = 0; i < 3; i++) o[i] = R[0][i] * p[0] + R[1][i] * p[1] + R[2][i] * p[2];
+    for (let c = 0; c < cols; c++) {
+      const x = (c + 0.5) / cols * 2 - 1;
+      const pd = p[0] * x + p[1] * y + p[2] * ZOOM, dd = x * x + y * y + ZOOM * ZOOM;
+      if (p[0] * p[0] + p[1] * p[1] + p[2] * p[2] - pd * pd / dd > RADIUS2) continue;
+      for (let i = 0; i < 3; i++) d[i] = (R[0][i] * x + R[1][i] * y + R[2][i] * ZOOM) || 1e-9;
+      let best = Infinity, axis = 0;
+      for (const b of BOXES) {
+        let near = -Infinity, far = Infinity, ax = 0;
+        for (let i = 0; i < 3; i++) {
+          const t1 = (b[i] - b[i + 3] - o[i]) / d[i], t2 = (b[i] + b[i + 3] - o[i]) / d[i];
+          const lo = t1 < t2 ? t1 : t2, hi = t1 < t2 ? t2 : t1;
+          if (lo > near) { near = lo; ax = i; }
+          if (hi < far) far = hi;
+        }
+        if (near <= far && near < best) { best = near; axis = ax; }
+      }
+      if (best === Infinity) continue;
+      const s = d[axis] > 0 ? -1 : 1;
+      const lit = s * (R[0][axis] * LIGHT[0] + R[1][axis] * LIGHT[1] + R[2][axis] * LIGHT[2]);
+      lum[r * cols + c] = min(1, max(0.08, 0.12 + 0.88 * max(0, lit) - fog * (best * Math.sqrt(dd) - CAM)));
+    }
+  }
+  return lum;
+}
+
+/* ---------- Drawing ---------- */
+
+const sprites = new Map();       // pre-drawn 0 and 1 for each canvas size
+function spriteFor(S) {
+  if (!sprites.has(S)) {
+    const w = S / COLS, h = S / ROWS;
+    sprites.set(S, ["0", "1"].map(ch => {
+      const k = document.createElement("canvas"), g = k.getContext("2d");
+      k.width = Math.ceil(w * 1.3); k.height = Math.ceil(h);
+      g.font = `${w / 0.6}px Menlo, Consolas, "DejaVu Sans Mono", "Courier New", monospace`;
+      g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = INK;
+      g.fillText(ch, k.width / 2, k.height / 2);
+      return k;
+    }));
+  }
+  return sprites.get(S);
+}
+// put(column, row, bit, opacity, size): positions may be fractional
+function pen(g, S) {
+  const glyph = spriteFor(S), w = S / COLS, h = S / ROWS;
+  return (c, r, bit, alpha, size = 1) => {
+    if (alpha < 0.02) return;
+    const k = glyph[bit], kw = k.width * size, kh = k.height * size;
+    g.globalAlpha = min(1, alpha);
+    g.drawImage(k, Math.round((c + 0.5) * w - kw / 2), Math.round((r + 0.5) * h - kh / 2), kw, kh);
+  };
+}
+const each = f => { for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) f(c, r, r * COLS + c); };
+const shade = l => 0.18 + 0.82 * l;
+
+/* ---------- The original and 14 variations: pose(t) is the motion, draw(...) is the effect; t in seconds.
+   Nothing rotates faster than the original (about 1.05 radians per second). ---------- */
+
+const HALF_TURN = 4.8, HALF_TURN_CYCLE = 6.4;   // seconds moving, seconds per cycle
+
+// Glitch shared by Still and Angled
+function stillGlitch(put, lum, t) {
+  const step = floor(t * 4), on = mod(t, 3.4) < 1.6;
+  each((c, r, i) => {
+    if (!lum[i]) return;
+    const band = floor((r + (step % 3)) / 2), slip = on && hash(band, step) > 0.6;
+    const dx = slip ? Math.round((hash(band + 9, step) - 0.5) * 18) : 0;
+    const gap = on && hash(floor(c / 5) + 31 * floor(r / 2), step) > 0.9;     // blocks drop out
+    const flip = hash(c + 57 * r, floor(t * 2 + hash(r, c))) < (slip ? 0.5 : 0.06);
+    if (slip) put(c, r, bitAt(c, r), 0.2);
+    put(c + dx, r, bitAt(c, r) ^ flip, shade(lum[i]) * (gap ? 0.15 : 1));
+  });
+}
+
+const VARIATIONS = [
+  { name: "Original", note: "Full spin with a rocking tilt, random bits",
+    pose: t => ({ R: mul(rx(0.45 * sin(0.525 * t)), ry(1.05 * t)) }),
+    draw(put, _, t, pose) {                      // 2 x 4 samples per character for smoother edges
+      const fine = cast(pose(t), COLS * 2, ROWS * 4);
+      each((c, r) => {
+        let sum = 0, hits = 0;
+        for (let y = r * 4; y < r * 4 + 4; y++) for (let x = c * 2; x < c * 2 + 2; x++) {
+          const l = fine[y * COLS * 2 + x];
+          if (l) { sum += l; hits++; }
+        }
+        if (hits >= 4) put(c, r, +(hash(c, r) >= 0.5), shade(sum / hits));
+      });
+    } },
+
+  { name: "Spotlight", note: "Leaning spin, a light wanders over the bits",
+    pose: t => ({ R: mul(rz(-0.45), ry(0.4 + 0.7 * t)) }),
+    draw(put, lum, t) {
+      const x = COLS / 2 + 13 * sin(0.8 * t), y = ROWS / 2 + 7 * sin(0.55 * t + 1);
+      each((c, r, i) => {
+        const glow = exp(-(((c - x) / 2) ** 2 + (r - y) ** 2) / 22);
+        put(c, r, bitAt(c, r), lum[i] ? 0.1 + lum[i] * (0.25 + 0.9 * glow) : 0.13 * glow);
+      });
+    } },
+
+  { name: "Echo", note: "Pendulum swing, fading afterimages",
+    pose: t => {                                 // hangs from its top bar
+      const R = mul(rz(0.42 * sin(1.4 * t)), ry(0.4)), pivot = 1.5;
+      return { R, T: [R[0][1] * -pivot, pivot - R[1][1] * pivot, 1.6] };
+    },
+    draw(put, lum, t, pose) {
+      const ghosts = [0.75, 0.5, 0.25].map(dt => cast(pose(t - dt)));
+      each((c, r, i) => {
+        if (lum[i]) return put(c, r, bitAt(c, r), shade(lum[i]));
+        let a = 0;
+        ghosts.forEach((g, k) => { if (g[i]) a = max(a, (0.1 + 0.1 * k) * (0.4 + g[i])); });
+        put(c, r, bitAt(c, r), a);
+      });
+    } },
+
+  { name: "Scan", note: "Full tumble, a scan line rewrites the bits",
+    pose: t => ({ R: mul(rx(0.5 * t), ry(0.4 + 0.5 * t)) }),
+    draw(put, lum, t) {
+      const gap = ROWS + 8, line = t * 6;
+      each((c, r, i) => {
+        const pass = floor((line - r) / gap), dist = mod(line - r + gap / 2, gap) - gap / 2;
+        const glow = exp(-((dist / 1.3) ** 2)), bit = bitAt(c, r + pass * 5);
+        put(c, r, bit, lum[i] ? 0.12 + 0.5 * lum[i] + glow : 0.22 * glow);
+      });
+    } },
+
+  { name: "Ripple", note: "Side-to-side rock, rings that flip bits",
+    pose: t => ({ R: mul(rx(-0.12), ry(0.95 * sin(0.9 * t))) }),
+    draw(put, lum, t) {
+      each((c, r, i) => {
+        if (!lum[i]) return;
+        const d = hypot((c - COLS / 2) / 2, r - ROWS / 2), wave = sin(d * 0.8 - t * 2.4);
+        put(c, r, bitAt(c, r) ^ (wave > 0.5), shade(lum[i]) * (0.3 + 0.7 * ease(wave * 0.6 + 0.5)));
+      });
+    } },
+
+  { name: "Dissolve", note: "Cartwheel, bits lift off and return",
+    pose: t => ({ R: mul(rz(-0.6 * t), ry(0.45)), T: [0, 0, 0.6] }),
+    draw(put, lum, t) {
+      const gone = 0.95 * ease(0.42 - 0.6 * cos(0.6 * t)) - 0.2;
+      each((c, r, i) => {
+        if (!lum[i]) return;
+        const stay = clamp((hash(c, r) - gone) * 5 + 0.2);
+        put(c, r - 4 * (1 - stay), bitAt(c, r), shade(lum[i]) * stay);
+      });
+    } },
+
+  { name: "Mirror", note: "Slow float, reflected in moving water",
+    pose: t => ({ R: ry(0.4 + 0.5 * t), T: [0, 1.0 + 0.2 * sin(1.1 * t), 3.2] }),
+    draw(put, lum, t) {
+      const floorRow = 17;
+      each((c, r, i) => {
+        if (r < floorRow) return lum[i] && put(c, r, bitAt(c, r), shade(lum[i]));
+        const src = 2 * floorRow - 1 - r, depth = r - floorRow;
+        const x = c + Math.round((0.4 + depth * 0.16) * sin(r * 1.3 - t * 2));
+        const l = src >= 0 && x >= 0 && x < COLS ? lum[src * COLS + x] : 0;
+        put(c, r, bitAt(c, src), l ? shade(l) * 0.5 * exp(-depth / 9) : 0.05);
+      });
+    } },
+
+  { name: "Glitch", note: "Wobbling top, rows slip out of line",
+    pose: t => ({ R: mul(ry(-0.3 * t), rx(0.32), ry(0.4 + 0.95 * t)) }),
+    draw(put, lum, t) {
+      const step = floor(t * 4), on = mod(t, 3.6) < 1.3;
+      each((c, r, i) => {
+        if (!lum[i]) return;
+        const band = floor((r + (step % 3)) / 3), slip = on && hash(band, step) > 0.62;
+        const dx = slip ? Math.round((hash(band + 9, step) - 0.5) * 14) : 0;
+        if (slip) put(c, r, bitAt(c, r), 0.18);
+        put(c + dx, r, bitAt(c, r) ^ (slip && hash(c, step) > 0.5), shade(lum[i]));
+      });
+    } },
+
+  { name: "Still", note: "Glitch only, no rotation or tilt",
+    pose: () => ({ R: rx(0) }), draw: stillGlitch },
+
+  { name: "Angled", note: "Glitch only, held still at a slight angle",
+    pose: () => ({ R: mul(rx(-0.18), ry(0.42)) }),
+    draw: (put, lum, t) => stillGlitch(put, lum, t + 1.75) },
+
+  { name: "Scramble", note: "Half turns with rests, bits settle when it stops",
+    pose: t => ({ R: mul(rx(-0.15), ry(0.5 + PI * (floor(t / HALF_TURN_CYCLE)
+                    + ease(mod(t, HALF_TURN_CYCLE) / HALF_TURN)))) }),
+    draw(put, lum, t) {
+      const p = clamp(mod(t, HALF_TURN_CYCLE) / HALF_TURN), moving = 4 * p * (1 - p);
+      each((c, r, i) => {
+        if (!lum[i]) return;
+        const loose = hash(c, r) < moving;
+        const bit = loose ? +(hash(c + floor(t * 5 + 9 * hash(r, c)), r) > 0.5) : bitAt(c, r);
+        put(c, r, bit, shade(lum[i]) * (loose ? 0.6 : 1));
+      });
+    } },
+
+  { name: "Burst", note: "Slow zoom in and out, bits scatter and regroup",
+    pose: t => ({ R: mul(rx(-0.25), ry(0.5 * sin(0.35 * t))), T: [0, 0, 1.2 + 1.2 * cos(0.7 * t)] }),
+    draw(put, lum, t) {
+      const e = ease(-cos(0.7 * t) * 1.1 - 0.1);
+      each((c, r, i) => {
+        if (!lum[i]) return;
+        const k = e * (0.1 + 0.9 * hash(c, r) ** 2), a = (hash(r, c) - 0.5) * 1.2;
+        const x = (c - COLS / 2) / 2, y = r - ROWS / 2;
+        put(c + 2 * k * (x * cos(a) - y * sin(a)), r + k * (x * sin(a) + y * cos(a)),
+            bitAt(c, r), shade(lum[i]) * (1 - 0.6 * k));
+      });
+    } },
+
+  { name: "Orbit", note: "Circles near and far, bits grow with light",
+    pose: t => ({ R: mul(rx(-0.2), ry(0.4 - 0.5 * t)), fog: 0.13,
+                  T: [1.1 * sin(0.5 * t), 0.25 * cos(0.5 * t), 1.1 - 1.1 * cos(0.5 * t)] }),
+    draw(put, lum) {
+      each((c, r, i) => lum[i] && put(c, r, bitAt(c, r), 0.3 + 0.7 * lum[i], 0.6 + 0.6 * lum[i]));
+    } },
+
+  { name: "Twist", note: "Winds and unwinds, digits of π stream across",
+    pose: t => ({ R: ry(0.4 + 0.45 * t), twist: 0.75 * sin(0.45 * t) }),
+    draw(put, lum, t) {
+      const shift = floor(t * 4);
+      each((c, r, i) => {
+        const bit = piBit(r * COLS + c + shift);
+        if (lum[i]) put(c, r, bit, shade(lum[i]) * (bit ? 1 : 0.5));
+      });
+    } },
+
+  { name: "Negative", note: "Somersault, Π cut out of a field of bits",
+    pose: t => ({ R: mul(rx(0.7 * t), ry(0.45)) }),
+    draw(put, lum) {
+      each((c, r, i) => put(c, r, bitAt(c, r), lum[i] ? 0.42 * (1 - lum[i]) ** 1.5 : 0.75));
+    } },
+];
+
+/* ---------- Page ---------- */
+
+const grid = document.getElementById("grid"), pauseBtn = document.getElementById("pause");
+const seen = new IntersectionObserver(es => es.forEach(e => {
+  const tile = tiles.find(x => x.canvas === e.target);
+  tile.visible = e.isIntersecting;
+  if (tile.visible) render(tile);
+}));
+const tiles = VARIATIONS.map(v => {
+  const el = document.createElement("button"), canvas = document.createElement("canvas");
+  const label = document.createElement("span"), note = document.createElement("small");
+  const id = v.name.toLowerCase();
+  el.className = "tile"; label.textContent = v.name; note.textContent = v.note;
+  label.append(note); el.append(canvas, label); grid.append(el);
+  el.onclick = () => { location.hash = location.hash === "#" + id ? "" : id; };
+  return { ...v, el, canvas, id, visible: false };
+});
+tiles.forEach(x => seen.observe(x.canvas));
+
+let time = 1, last = 0, paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function render(tile) {
+  const S = Math.round(tile.canvas.clientWidth * devicePixelRatio);
+  if (!S) return;
+  if (tile.canvas.width !== S) tile.canvas.width = tile.canvas.height = S;
+  const g = tile.canvas.getContext("2d");
+  g.clearRect(0, 0, S, S);
+  tile.draw(pen(g, S), cast(tile.pose(time)), time, tile.pose);
+}
+const renderAll = () => tiles.forEach(x => x.visible && render(x));
+
+function route() {   // #still, #twist, ... shows one variation; no hash shows all
+  const id = location.hash.slice(1), hit = tiles.some(x => x.id === id);
+  document.body.classList.toggle("solo", hit);
+  tiles.forEach(x => x.el.classList.toggle("on", x.id === id));
+  renderAll();
+}
+const setPaused = p => { paused = p; pauseBtn.textContent = p ? "Play" : "Pause"; };
+pauseBtn.onclick = () => setPaused(!paused);
+addEventListener("hashchange", route);
+addEventListener("resize", () => { sprites.clear(); renderAll(); });
+
+function tick(now) {
+  const dt = now - last;
+  if (dt >= 1000 / FPS - 2) {
+    last = now;
+    if (!paused) { time += min(dt, 100) / 1000; renderAll(); }
+  }
+  requestAnimationFrame(tick);
+}
+setPaused(paused);
+route();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
