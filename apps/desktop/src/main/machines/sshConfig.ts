@@ -1,6 +1,7 @@
 import { existsSync, globSync, readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join, resolve } from "node:path"
+import { parseSshConfig } from "../lib/ssh-config"
 
 /** ssh stops following Include lines this deep. */
 const MAX_INCLUDE_DEPTH = 16
@@ -75,4 +76,24 @@ export function readSshConfigHosts(configPath: string): string[] {
   }
   read(configPath, 0)
   return [...hosts]
+}
+
+/**
+ * The ssh config's hosts to offer for a new machine: without those that lead to the address and
+ * port of an added machine, which can be stored as another alias or as `user@address`.
+ */
+export function sshHostsToAdd(configPath: string, added: string[]): string[] {
+  const text = existsSync(configPath) ? (readIfAllowed(configPath) ?? "") : ""
+  const places = new Map(
+    parseSshConfig(text).map(({ alias, hostname, port }) => [
+      alias,
+      `${hostname ?? alias}:${port ?? 22}`,
+    ]),
+  )
+  const placeOf = (host: string): string => {
+    const name = host.slice(host.lastIndexOf("@") + 1)
+    return places.get(name) ?? `${name}:22`
+  }
+  const taken = new Set(added.map(placeOf))
+  return readSshConfigHosts(configPath).filter((host) => !taken.has(placeOf(host)))
 }

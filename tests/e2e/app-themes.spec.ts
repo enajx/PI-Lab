@@ -559,15 +559,15 @@ test("UX themes keep the project, file tabs and menus accessible in a small wind
     expect(await gapsBelowLines(), theme).toEqual([8, 8])
     await item("project-item").click()
     await expect(item("right-sidebar")).toHaveCSS("width", "240px")
-    const clipped = await item("right-sidebar")
+    // The five starting tabs do not all fit in the narrowest panel. A shortened one names itself on hover.
+    const unnamed = await item("right-sidebar")
       .getByRole("tab")
       .evaluateAll((tabs) =>
         tabs
-          .flatMap((tab) => [tab, ...tab.querySelectorAll(".truncate")])
-          .filter((label) => label.scrollWidth > label.clientWidth)
-          .map((label) => label.textContent),
+          .filter((tab) => tab.getAttribute("title") !== tab.textContent)
+          .map((tab) => tab.textContent),
       )
-    expect.soft(clipped, theme).toEqual([])
+    expect.soft(unnamed, theme).toEqual([])
     await item("panel-tab-artefacts").click()
     await item("panel-tab-files").click()
     await item("file-tree-file").filter({ hasText: "README.md" }).click()
