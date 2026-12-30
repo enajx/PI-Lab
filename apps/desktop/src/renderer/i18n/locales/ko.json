@@ -2128,5 +2128,6 @@
   "past session": "지난 세션",
   "past sessions": "지난 세션",
   "Git branch": "Git 브랜치",
-  "Orchestrator": "오케스트레이터"
+  "Orchestrator": "오케스트레이터",
+  "PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:": "PI Lab은 저장된 가져오기 지침을 더 이상 사용하지 않습니다. 유지하려면 이 텍스트를 프로젝트의 .claude/skills/fetch-experiments/SKILL.md에 추가하세요:"
 }
