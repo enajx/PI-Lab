@@ -60,6 +60,28 @@ test("app keeps the compact layout at 100% on launch, reload and Actual Size", a
     await checkSize()
     await window.reload()
     await checkSize()
+    // Chromium saves zoom per address, and every view has its own. A resize reads it again.
+    const visit = async (hash: string, width: number) => {
+      await window.evaluate((next) => {
+        location.hash = next
+      }, hash)
+      const before = await window.evaluate(() => innerWidth)
+      await application.evaluate(({ BrowserWindow }, next) => {
+        BrowserWindow.getAllWindows()
+          .find((w) => !w.webContents.getURL().includes("tray.html"))
+          ?.setSize(next, 820)
+      }, width)
+      await expect.poll(() => window.evaluate(() => innerWidth)).not.toBe(before)
+    }
+    await visit("#/science/tasks", 1330)
+    await checkSize()
+    await expect(indicator).toHaveCount(0)
+    await zoom("zoomin")
+    await visit("#/settings", 1360)
+    expect(await window.evaluate(() => window.piLab?.getZoomFactor?.())).toBeCloseTo(1.2 ** 0.5, 3)
+    await zoom("resetzoom")
+    await visit("#/", 1300)
+    await checkSize()
     const entry = window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]')
     await entry.evaluate((el) =>
       el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 60, clientY: 180 })),
