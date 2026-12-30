@@ -8,6 +8,7 @@ import { resolveDataDir } from "@pi-lab/local-db"
 import type BetterSqlite3 from "better-sqlite3"
 import { DATABASE, findRuns } from "../records/discovery"
 import { type Host, homePath, hostFor, trackerProject } from "./config"
+import { alias, safeFolder } from "./hosts"
 
 export { trackerDefaults } from "./config"
 
@@ -21,7 +22,7 @@ type Remote = {
 type Poll = Remote & { job: string | null; next: number; running: boolean; active: boolean }
 
 const execute = promisify(execFile)
-const sshArgs = [
+export const sshArgs = [
   "-o",
   "BatchMode=yes",
   "-o",
@@ -47,9 +48,17 @@ const files = [
   "run.heartbeat",
   "*.status",
   "run.json",
+  "*.jsonl",
+  "*.ndjson",
+  "config.yaml",
+  "config.yml",
+  "params.yaml",
+  "params.yml",
+  "params.json",
   "config.json",
   "summary.json",
   "pi-lab-run.json",
+  "pi-lab-changes.diff",
   "*.log",
   "*.out",
   "*.err",
@@ -85,6 +94,35 @@ async function source(host: Host, path: string): Promise<string> {
   return `${folder}/`
 }
 
+/** Share validation between background monitoring, manual fetch and GPU sampling. */
+function location(
+  project: NonNullable<Awaited<ReturnType<typeof trackerProject>>>,
+  resultsFolder: string,
+  row: Row,
+) {
+  const match = hostFor(row.server, project.hosts)
+  if (!match) return null
+  const { host, job } = match
+  const repo = host.repo ?? project.repo
+  if (
+    !safeName(row.id) ||
+    !safeFolder(repo) ||
+    !resultsFolder.split("/").every(safeName) ||
+    (host.ssh && !alias.test(host.ssh))
+  )
+    throw Error("Unsafe tracker host or experiment path")
+  return { host, job, path: [repo, resultsFolder, row.id].join("/") }
+}
+
+/** Resolve only an explicitly trusted machine for the caller's project and index row. */
+export async function remoteLocation(repoPath: string, resultsFolder: string, row: Row) {
+  const project = await trackerProject(repoPath)
+  if (!project) return null
+  const match = location(project, resultsFolder, row)
+  if (!match) return null
+  return { ...match, src: await source(match.host, match.path) }
+}
+
 /** Poll Slurm from the login node. No compute allocation is needed to read shared results. */
 async function slurmState(host: Host, job: string | null): Promise<string | null> {
   if (!host.ssh || !job || host.scheduler !== "slurm") return null
@@ -94,6 +132,40 @@ async function slurmState(host: Host, job: string | null): Promise<string | null
     { timeout: 30000 },
   )
   return stdout.trim().split(/[\s|+]/)[0] || null
+}
+
+/** Use the same rsync sender for live monitoring, preview and manual downloads. */
+async function transferSource(
+  host: Host,
+  job: string | null,
+  path: string,
+  status: string | null,
+  live: boolean,
+) {
+  if (host.scratch && live && !job)
+    throw Error("Add the Slurm job ID to the server column before fetching scratch results.")
+  if (host.scratch && live && !status)
+    throw Error("Waiting for Slurm to report the job state before reading scratch results.")
+  if (host.scratch && job && host.repo && status === "RUNNING") {
+    const scratch = host.scratch.replaceAll("{job}", job) + path.slice(host.repo.length)
+    return {
+      src: await source(host, scratch),
+      senderArgs: [`--rsync-path=srun --jobid=${job} --overlap -N1 -n1 rsync`],
+    }
+  }
+  return { src: await source(host, path), senderArgs: [] }
+}
+
+/** Recheck Slurm on confirmation in case a job finished after preview. */
+export async function fetchLocation(root: string, resultsFolder: string, row: Row) {
+  const remote = await remoteLocation(root, resultsFolder, row)
+  if (!remote) return null
+  const { host, job, path } = remote
+  if (!host.scratch) return { src: remote.src, senderArgs: [] }
+  const status = await slurmState(host, job)
+  if (status && pending.has(status))
+    throw Error("Slurm job pending. Preview its files once it starts.")
+  return transferSource(host, job, path, status, active.has(row.status.toUpperCase()))
 }
 
 /** Exclude torn copies from the published view. The reader prefers snapshots to open databases. */
@@ -126,7 +198,7 @@ async function refresh(
 ): Promise<void> {
   poll.status = await slurmState(host, job)
   if (poll.status && pending.has(poll.status)) return
-  const src = await source(host, path)
+  const { src, senderArgs } = await transferSource(host, job, path, poll.status, poll.active)
   await mkdir(cache, { recursive: true, mode: 0o700 })
   if ((await realpath(cache)) !== cache) throw Error("Unsafe experiment cache")
   const staging = await mkdtemp(join(cache, "incoming-"))
@@ -140,6 +212,7 @@ async function refresh(
         "-rtzc",
         "-e",
         ["ssh", ...sshArgs].join(" "),
+        ...senderArgs,
         "--include=.pilab-exit",
         "--exclude=.*",
         "--include=*/",
@@ -200,19 +273,21 @@ export async function remoteExperiments(
   const project = await trackerProject(repoPath)
   if (!project) return results
   for (const row of rows) {
-    const match = hostFor(row.server, project.hosts)
+    const match = await Promise.resolve()
+      .then(() => location(project, resultsFolder, row))
+      .catch((error: Error) => {
+        results.set(row.id, { resultsDir: null, status: null, warning: error.message })
+        return null
+      })
     if (!match) continue
-    const { host, job } = match
-    const path = [project.repo, resultsFolder, row.id].join("/")
-    if (
-      !safeName(row.id) ||
-      !path.split("/").every(safeName) ||
-      (host.ssh && !/^(?:[\w.][\w.-]*@)?[\w][\w.-]*$/.test(host.ssh))
-    ) {
+    const { host, job, path } = match
+    const live = active.has(row.status.toUpperCase())
+    if (live && host.scratch && !job) {
       results.set(row.id, {
         resultsDir: null,
         status: null,
-        warning: "Unsafe tracker host or experiment path",
+        warning:
+          "Add the Slurm job ID to the server column to follow scratch results, for example cluster (job 123).",
       })
       continue
     }
@@ -223,7 +298,6 @@ export async function remoteExperiments(
     const poll = polls.get(cache) ?? (await loadPoll(cache))
     if (!polls.has(cache)) polls.set(cache, poll)
     const shared = polls.get(cache) ?? poll
-    const live = active.has(row.status.toUpperCase())
     // Only settle a job after its final records passed validation. A new job on the
     // same experiment can start immediately, even when the index still says RUNNING.
     const newJob = job !== shared.job

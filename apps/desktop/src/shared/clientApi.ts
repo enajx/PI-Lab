@@ -32,10 +32,12 @@ export const notificationEventTypeSchema = z.enum([
   "workflowStart",
   "workflowCompletion",
   "workflowFailure",
+  "experiment",
 ])
 
 /** What a click on a notification opens. */
 export const notificationActivationSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("experiment"), projectId: z.string().min(1) }),
   z.object({
     type: z.literal("agent"),
     projectId: z.string().min(1),
@@ -530,6 +532,7 @@ export const ptyDaemonsSchema = z.array(
 export const backgroundTraySnapshotSchema = z.strictObject({
   projects: z.array(
     z.strictObject({
+      runningExperiments: z.number().int().positive().optional(),
       id: z.string(),
       name: z.string(),
       state: z.enum(["working", "waiting", "idle"]),

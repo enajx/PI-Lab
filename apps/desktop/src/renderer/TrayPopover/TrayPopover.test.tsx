@@ -93,3 +93,15 @@ test("empty content and header clicks open Dashboard", async () => {
   fireEvent.click(screen.getByText("PI Lab"))
   expect(api.openDashboard).toHaveBeenCalledTimes(2)
 })
+
+test("the experiment count preserves the existing agent activity indicator", async () => {
+  const { publish } = bridge({
+    projects: [{ id: "p", name: "Trial", state: "working", runningExperiments: 2 }],
+  })
+  render(<TrayPopover />)
+  const button = await screen.findByRole("button", { name: /Trial.*Working/ })
+  expect(button.querySelector('[aria-label="2 experiments running"]')?.textContent).toContain("2")
+  publish({ projects: [{ id: "p", name: "Trial", state: "waiting" }] })
+  await screen.findByRole("button", { name: /Trial.*Waiting/ })
+  expect(screen.queryByLabelText(/experiments running/)).toBeNull()
+})

@@ -1007,3 +1007,89 @@ test("uncertain first delivery opens the structured chat for review without laun
   await client.settings.updateEditor.mutate({ structuredChat: false })
   await client.projects.remove.mutate({ id: project.id })
 })
+
+test("background experiment changes reach the tray independently of agent activity", async ({
+  onTestFinished,
+}) => {
+  const { mkdirSync } = await import("node:fs")
+  const { client, close } = connect(token)
+  onTestFinished(() => close())
+  const path = join(dataDir, "background-trial")
+  const run = join(path, "results", "trial", "one")
+  mkdirSync(run, { recursive: true })
+  mkdirSync(join(path, "results", "trial", "two"), { recursive: true })
+  const { id } = await client.projects.open.mutate({ path })
+  await client.science.experiments.saveAlerts.mutate({
+    projectId: id,
+    settings: { failed: true, completed: false, stalled: false, rules: [] },
+  })
+  const events: unknown[] = []
+  const sub = client.server.onTray.subscribe(undefined, { onData: (event) => events.push(event) })
+  onTestFinished(() => sub.unsubscribe())
+  await client.server.traySnapshot.query()
+  writeFileSync(
+    join(path, "EXPERIMENTS.md"),
+    "|id|status|\n|---|---|\n|trial|RUNNING|\n|queued|QUEUED|\n",
+  )
+  writeFileSync(join(run, "run.json"), JSON.stringify({ status: "RUNNING" }))
+  writeFileSync(
+    join(run, "..", "two", "run.json"),
+    JSON.stringify({ status: "COMPLETED", startedAt: Date.now() + 1000 }),
+  )
+  await runtime.experimentMonitor.refresh()
+  const active = { id, state: "idle", runningExperiments: 1 }
+  await expect
+    .poll(() => events.at(-1))
+    .toMatchObject({ projects: expect.arrayContaining([expect.objectContaining(active)]) })
+  expect(
+    (await client.server.traySnapshot.query()).projects.find((p) => p.id === id),
+  ).toMatchObject(active)
+  const count = events.length
+  await runtime.experimentMonitor.refresh()
+  writeFileSync(join(run, "run.json"), JSON.stringify({ status: "FAILED" }))
+  await runtime.experimentMonitor.refresh()
+  await expect.poll(() => events.length).toEqual(count + 1)
+  expect(
+    (await client.server.traySnapshot.query()).projects.find((p) => p.id === id),
+  ).not.toHaveProperty("runningExperiments")
+  await runtime.experimentMonitor.refresh()
+  const messages = (await client.server.notificationHistory.query()).filter(
+    (event) => event.request.eventType === "experiment",
+  )
+  expect(messages).toHaveLength(1)
+  expect(messages[0]?.request).toMatchObject({
+    body: expect.stringContaining("trial / one"),
+    target: { type: "experiment", projectId: id },
+  })
+  await client.projects.remove.mutate({ id })
+})
+
+test("background tracking skips archived experiments and paper-only projects", async ({
+  onTestFinished,
+}) => {
+  const { mkdirSync } = await import("node:fs")
+  const { client, close } = connect(token)
+  onTestFinished(() => close())
+  const path = join(dataDir, "paper-trial")
+  mkdirSync(path)
+  const { id } = await client.projects.open.mutate({ path })
+  writeFileSync(join(path, "EXPERIMENTS.md"), "|id|status|\n|---|---|\n|trial|RUNNING|\n")
+  const input = { projectId: id, id: "trial" }
+  await client.science.experiments.setExperimentArchived.mutate({ ...input, archived: true })
+  await runtime.experimentMonitor.refresh()
+  expect(runtime.experimentMonitor.count(id)).toEqual(0)
+  await client.science.experiments.setExperimentArchived.mutate({ ...input, archived: false })
+  await runtime.experimentMonitor.refresh()
+  expect(runtime.experimentMonitor.count(id)).toEqual(1)
+  const { projects } = await import("@pi-lab/local-db")
+  const { eq } = await import("drizzle-orm")
+  runtime
+    .createAppContext()
+    .db.update(projects)
+    .set({ metadata: { paperOnly: true } })
+    .where(eq(projects.id, id))
+    .run()
+  await runtime.experimentMonitor.refresh()
+  expect(runtime.experimentMonitor.count(id)).toEqual(0)
+  await client.projects.remove.mutate({ id })
+})

@@ -749,6 +749,14 @@ export function PreviewBody({
               ))}
             </select>
           </label>
+          {/\.(db|sqlite3?)$/i.test(relPath) && !readOnly && (
+            <SqlQuery
+              key={JSON.stringify([projectId, relPath, preview.selected])}
+              projectId={projectId}
+              relPath={relPath}
+              table={preview.selected}
+            />
+          )}
           {preview.truncated ? (
             <p className="text-right text-muted-foreground text-xs">
               {t("First {count} datasets").replace("{count}", String(preview.datasets.length))}
@@ -827,8 +835,92 @@ export function PreviewBody({
   }
 }
 
+/** Keep the draft next to its source table. Editing the query hides stale results. */
+function SqlQuery({
+  projectId,
+  relPath,
+  table,
+}: {
+  projectId: string
+  relPath: string
+  table: string
+}) {
+  const t = useTranslate()
+  const trpc = useTRPC()
+  const [expanded, setExpanded] = useState(false)
+  const [sql, setSql] = useState(() => `SELECT * FROM "${table.replaceAll('"', '""')}" LIMIT 50`)
+  const result = useMutation(trpc.science.analysis.sqlQuery.mutationOptions())
+  const run = () => {
+    if (!result.isPending && sql.trim()) result.mutate({ projectId, relPath, sql })
+  }
+  return (
+    <div className="flex flex-col gap-2 text-xs">
+      <button
+        type="button"
+        data-testid="analysis-sql-toggle"
+        aria-expanded={expanded}
+        className="self-start rounded-md border border-border px-2 py-1 hover:bg-muted aria-expanded:bg-muted"
+        onClick={() => setExpanded(!expanded)}
+      >
+        {t("SQL query")}
+      </button>
+      {expanded && (
+        <>
+          <textarea
+            data-testid="analysis-sql-input"
+            aria-label={t("SQL query")}
+            className="min-h-16 w-full resize-y rounded-md border border-border bg-background p-2 font-mono"
+            spellCheck={false}
+            rows={3}
+            maxLength={16384}
+            value={sql}
+            onChange={(event) => setSql(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault()
+                run()
+              }
+            }}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="analysis-sql-run"
+              disabled={result.isPending || !sql.trim()}
+              className="rounded-md bg-primary px-2 py-1 text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              onClick={run}
+            >
+              {result.isPending ? t("Running…") : t("Run query")}
+            </button>
+            <span className="text-muted-foreground">
+              {t("Read-only · up to 500 rows · 3 seconds")}
+            </span>
+          </div>
+          {result.variables?.sql === sql && result.isError && (
+            <p role="alert" className="select-text text-destructive">
+              {result.error.message}
+            </p>
+          )}
+          {result.variables?.sql === sql && result.data && (
+            <div data-testid="analysis-sql-results" className="max-h-80 overflow-auto">
+              <TableBody preview={result.data} />
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
 /** A sampled CSV/TSV table. */
-function TableBody({ preview }: { preview: Extract<DataFilePreview, { type: "table" }> }) {
+function TableBody({
+  preview,
+}: {
+  preview: Pick<
+    Extract<DataFilePreview, { type: "table" }>,
+    "headers" | "rows" | "totalRows" | "partial" | "truncated"
+  >
+}) {
   const t = useTranslate()
   return (
     <div className="flex flex-col gap-2">

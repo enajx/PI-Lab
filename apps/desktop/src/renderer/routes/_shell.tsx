@@ -18,6 +18,7 @@ import {
   settleEditorVimChoice,
   useDefaultAgentId,
   useEditorVimCache,
+  useInitializeExperimentPaths,
   useShowStatusBar,
   useSidebarCollapsed,
   useUxTheme,
@@ -85,6 +86,7 @@ function ShellLayout() {
   const trpc = useTRPC()
   const client = useTRPCClient()
   const settings = useQuery(trpc.settings.get.queryOptions())
+  const experimentPathError = useInitializeExperimentPaths(settings.data?.editor)
   const [cachedVim] = useEditorVimCache()
   const [vimSyncError, setVimSyncError] = useState<string | null>(null)
   const [vimSyncRetry, setVimSyncRetry] = useState(0)
@@ -175,6 +177,7 @@ function ShellLayout() {
       {defaultAgentError && !localServerOff() ? (
         <WindowNotice message={defaultAgentError} role="alert" testId="default-agent-error" />
       ) : null}
+      {experimentPathError && <WindowNotice message={experimentPathError} role="alert" />}
       {vimSyncError ? (
         <WindowNotice
           key={vimSyncRetry}

@@ -6,6 +6,7 @@ import type {
   NotificationRequest,
   NotificationSoundEvent,
 } from "./types"
+import { eventPreferences } from "./types"
 
 export interface NativeNotificationInput {
   title: string
@@ -61,7 +62,7 @@ export class NotificationService {
   notify(request: NotificationRequest): NotificationOutcome {
     const preferences = this.options.getPreferences()
     if (this.options.suppressDelivery || preferences.muted) return "muted"
-    const eventSetting = preferences[request.eventType]
+    const eventSetting = eventPreferences(preferences, request.eventType)
     if (!eventSetting.enabled) return "disabled"
     if (this.options.focus.isFocused()) return "focused"
 

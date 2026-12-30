@@ -1,6 +1,6 @@
 import { DEFAULT_AGENT_ID } from "@pi-lab/shared/agents/catalog"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react"
 import {
   COLOUR_CHOICES,
   type ColourBy,
@@ -761,6 +761,41 @@ export const DEFAULT_RESULTS_FOLDER = "results"
  */
 export const useDefaultResultsFolder = (): [string, (next: string) => void] =>
   useStringPref("pi-lab.experiments.resultsFolder", DEFAULT_RESULTS_FOLDER)
+
+/** Share paths saved before the server monitored experiments with the dashboard closed. */
+export function useInitializeExperimentPaths(
+  editor: { experimentRunsFile: string; experimentResultsFolder: string } | undefined,
+): string | null {
+  const trpc = useTRPC()
+  const client = useQueryClient()
+  const initialized = useRef(false)
+  const { mutate, error } = useMutation(
+    trpc.settings.updateEditor.mutationOptions({
+      onSuccess: () => void client.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
+    }),
+  )
+  useEffect(() => {
+    if (!editor || initialized.current) return
+    initialized.current = true
+    const file = readString("pi-lab.experiments.runsFile", "").trim()
+    const folder = readString("pi-lab.experiments.resultsFolder", "").trim()
+    const patch: Partial<typeof editor> = {}
+    if (
+      file &&
+      file !== DEFAULT_EXPERIMENT_RUNS_FILE &&
+      editor.experimentRunsFile === DEFAULT_EXPERIMENT_RUNS_FILE
+    )
+      patch.experimentRunsFile = file
+    if (
+      folder &&
+      folder !== DEFAULT_RESULTS_FOLDER &&
+      editor.experimentResultsFolder === DEFAULT_RESULTS_FOLDER
+    )
+      patch.experimentResultsFolder = folder
+    if (Object.keys(patch).length) mutate(patch)
+  }, [editor, mutate])
+  return error?.message ?? null
+}
 
 // --- Global emoji-tag palette: shared across ALL projects ---------------------
 // The reusable set of emoji the "Edit project…" dialog offers as toggle chips.

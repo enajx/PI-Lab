@@ -102,3 +102,19 @@ test("experiment starter creates a planned row and a metrics header once, preser
   await expect(api.createTemplate({ projectId })).rejects.toThrow()
   expect(await readFile(md, "utf8")).toBe("user notes")
 })
+
+test("project wrapper can be enabled alongside a template and exposes optional tracking guidance", async () => {
+  h = await createHarness()
+  h.context.bundledSkillsDir = join(import.meta.dirname, "../../../../../resources/skills")
+  const { id: projectId } = await h.caller.projects.open({ path: h.repoDir })
+  const api = h.caller.science.experiments
+  await api.createTemplate({ projectId, experimentWrapper: true })
+  expect(await api.setup({ projectId })).toMatchObject({
+    experimentWrapper: true,
+    enhancementSkillPath: join(
+      h.context.bundledSkillsDir,
+      "enhance-experiment-tracking",
+      "SKILL.md",
+    ),
+  })
+})

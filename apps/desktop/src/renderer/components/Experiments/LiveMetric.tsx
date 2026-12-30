@@ -33,7 +33,7 @@ export const LiveMetric = memo(function LiveMetric({
           <span className="break-all">{metric.name}</span>
         </span>
         <span data-testid={`experiment-value-${metric.name}`} className="font-mono tabular-nums">
-          {latest ?? "—"}
+          {metric.hasNaN ? "NaN" : (latest ?? "—")}
         </span>
       </figcaption>
       <div ref={ref} className="w-full select-none">

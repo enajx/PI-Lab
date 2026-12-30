@@ -1018,6 +1018,41 @@ describe("ScienceAnalysis", () => {
     ])
   })
 
+  test("Analysis SQL on a selected database runs only on request and shows results (fixture IPC)", async () => {
+    const rows = tableStubs(["loss"], [["0.45"]])
+    const query = vi.fn(() => ({
+      headers: ["best"],
+      rows: [["0.12"]],
+      totalRows: 1,
+      truncated: false,
+      partial: false,
+    }))
+    renderAnalysis({
+      "projects.list": () => [project({ id: "p1", name: "alpha" })],
+      "science.analysis.listFiles": () =>
+        listing([{ relPath: "runs.db", name: "runs.db", kind: "dataset" }]),
+      ...rows,
+      "science.analysis.preview": () => ({
+        type: "datasets",
+        datasets: [{ path: "metrics", shape: [10, 1], dtype: "table" }],
+        selected: "metrics",
+        preview: rows["science.analysis.preview"]?.(),
+      }),
+      "science.analysis.sqlQuery": query,
+    })
+    fireEvent.click(await screen.findByTestId("analysis-file"))
+    fireEvent.click(await screen.findByTestId("analysis-sql-toggle"))
+    const sql = "SELECT min(loss) AS best FROM metrics"
+    const input = screen.getByTestId("analysis-sql-input")
+    fireEvent.change(input, { target: { value: sql } })
+    expect(query).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId("analysis-sql-run"))
+    expect((await screen.findByTestId("analysis-sql-results")).textContent).toContain("0.12")
+    expect(query).toHaveBeenCalledWith({ projectId: "p1", relPath: "runs.db", sql })
+    fireEvent.change(input, { target: { value: "SELECT count(*) FROM metrics" } })
+    expect(screen.queryByTestId("analysis-sql-results")).toBeNull()
+  })
+
   test("selecting a CSV file renders a table preview", async () => {
     renderAnalysis({
       "projects.list": () => [project({ id: "p1", name: "alpha" })],

@@ -13,11 +13,17 @@ Use Node and the `pilab` file beside this skill. Give a project-relative path. T
 node /path/to/this/skill/pilab track results/trial/run1 -- python -u train.py --output results/trial/run1
 ```
 
-The wrapper saves the command, Git details, process status and heartbeat in `pi-lab-run.json`, both output streams in `pi-lab.log`, and numeric lines like `step=1 loss=0.4` in `pi-lab-metrics.csv`. Keep secrets out of arguments and logs.
+The wrapper saves the command, working directory, Git details, process status and heartbeat in `pi-lab-run.json`, both output streams in `pi-lab.log`, and numeric lines like `step=1 loss=0.4` in `pi-lab-metrics.csv`. Keep secrets out of arguments and logs.
+
+For tracked edits it saves a limited preview of changes against HEAD in `pi-lab-changes.diff`. Hidden, untracked, large and sensitive-looking changes can be absent. Filtering cannot identify every secret. Set `PI_LAB_SKIP_DIFF=1` for sensitive projects.
+
+Only if the researcher asks to expose unavailable or expensive measurements, use the [optional enhancement skill](../enhance-experiment-tracking/SKILL.md) in the adjacent skills folder.
 
 Update the index at submission, start and completion as you observe them. Use QUEUED, RUNNING, COMPLETED, FAILED or ABORTED. Include the machine, job ID or session, commit and results path where possible. For concurrent runs, keep RUNNING while any run is active. Re-read the file before editing. Never infer success from submission.
 
-For SSH or Slurm, wrap the training command on the run machine, inside the job. Use the wrapper there if Node and the script are available. For scratch jobs record the original commit before copying. If wrapping is unavailable or the program needs to create its own folder, tell the user and use basic tracking. Never launch a second copy of a job that already started.
+For SSH or Slurm, wrap the training command on the run machine, inside the job. Use the wrapper there if Node and the script are available. If wrapping is unavailable or the program needs to create its own folder, tell the user and use basic tracking. Never launch a second copy of a job that already started.
+
+For Slurm, record the SSH alias and job number in the server column, for example `cluster (job 123)`. For scratch jobs, export `PI_LAB_SOURCE_COMMIT=$(git rev-parse HEAD)` from the source checkout and pass it into the job before copying to scratch. Verify the value matches the code you copied. Set the node-local project path in the project's remote settings, for example `/scratch/{job}/repo`. Live reads use `srun --overlap`. Copy results back to the shared project results folder before the job exits.
 
 ## Register an existing job for routines
 

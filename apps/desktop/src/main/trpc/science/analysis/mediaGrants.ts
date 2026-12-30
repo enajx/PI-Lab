@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { createReadStream } from "node:fs"
-import { stat } from "node:fs/promises"
+import { realpath, stat } from "node:fs/promises"
 import { basename, extname } from "node:path"
 import { Readable } from "node:stream"
 
@@ -24,6 +24,11 @@ const MEDIA_TYPES: Readonly<Record<string, string>> = {
   ".ogv": "video/ogg",
   ".avi": "video/x-msvideo",
   ".gif": "image/gif",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
 }
 
 /**
@@ -57,7 +62,14 @@ export class MediaGrants {
   async handle(request: Request): Promise<Response> {
     const absPath = this.#files.get(new URL(request.url).hostname)
     if (absPath === undefined) return new Response("Media preview expired", { status: 404 })
+    // A run may replace a chart after selection. Never follow a new link through an old grant.
+    const target = await realpath(absPath).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT" || error.code === "ELOOP") return null
+      throw error
+    })
+    if (target !== absPath) return new Response("Media preview expired", { status: 404 })
     const info = await stat(absPath)
+    if (!info.isFile()) return new Response("Media preview expired", { status: 404 })
     const type = MEDIA_TYPES[extname(absPath).toLowerCase()] ?? "application/octet-stream"
     const size = info.size
     const range = parseRange(request.headers.get("range"), size)

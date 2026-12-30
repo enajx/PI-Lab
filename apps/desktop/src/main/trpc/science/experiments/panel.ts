@@ -1,4 +1,5 @@
-import { join } from "node:path"
+import { realpath } from "node:fs/promises"
+import { join, relative, sep } from "node:path"
 import { worktrees } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
@@ -12,22 +13,27 @@ import { readStructureFile, structureFilePath } from "../analysis/structure"
 import { experiment, experimentIndex, readExperimentFile } from "./indexFile"
 import { inspectRun } from "./inspect"
 import { type FoundRun, findRuns, readRunSummary } from "./records"
+import { DATABASE } from "./records/discovery"
+import { databaseSummary } from "./records/summaryCache"
 import { remoteExperiments, trackerDefaults } from "./remote"
 import { requireExperimentProject } from "./setup"
 
 const key = z.string().min(1)
-const query = z.object({
+export const experimentInput = z.object({
   projectId: key,
   relPath: key,
   defaultResultsFolder: key,
   id: key.optional(),
+  allRuns: z.boolean().optional(),
+  includeArchived: z.boolean().optional(),
 })
 
 /** Reuse Analysis defaults. Only fall back to a conventional folder for unconfigured projects. */
-async function sources(ctx: AppContext, input: z.infer<typeof query>) {
+export async function sources(ctx: AppContext, input: z.infer<typeof experimentInput>) {
   const project = requireExperimentProject(ctx, input.projectId)
   const root = project.repoPath
   const own = project.metadata
+  const archived = new Set(own?.archivedExperiments)
   const warnings: string[] = []
   const [markdown, settings, tracker] = await Promise.all([
     readExperimentFile(root, own?.experimentRunsFile ?? input.relPath),
@@ -61,7 +67,9 @@ async function sources(ctx: AppContext, input: z.infer<typeof query>) {
       ? remoteExperiments(
           root,
           resultsFolder,
-          [...index.values()].filter((row) => !input.id || row.id === input.id),
+          [...index.values()].filter(
+            (row) => !archived.has(row.id) && (!input.id || row.id === input.id),
+          ),
         )
       : new Map<string, never>(),
   ])
@@ -70,7 +78,19 @@ async function sources(ctx: AppContext, input: z.infer<typeof query>) {
     if (input.id && input.id !== found.experiment) return
     const runs = groups.get(found.experiment) ?? new Map<string, FoundRun>()
     const previous = runs.get(found.run)
-    if (!previous || previous.mtime < found.mtime) runs.set(found.run, found)
+    if (
+      !previous ||
+      previous.mtime < found.mtime ||
+      (found.observedAt != null &&
+        found.records.includes("pi-lab-run.json") &&
+        !previous.records.includes("pi-lab-run.json"))
+    )
+      runs.set(
+        found.run,
+        previous && found.observedAt != null
+          ? { ...found, localDir: previous.dir, localRecords: previous.records }
+          : found,
+      )
     groups.set(found.experiment, runs)
     if (!index.has(found.experiment))
       index.set(found.experiment, experiment(found.experiment, new Map()))
@@ -103,8 +123,17 @@ async function sources(ctx: AppContext, input: z.infer<typeof query>) {
     }
     if (state.resultsDir)
       for (const run of await findRuns(state.resultsDir, "auto", [id]))
-        if (run.experiment === id) add({ ...run, observedAt: state.fetchedAt })
+        if (run.experiment === id) {
+          // A user can fetch only a video or a log. Such directories have no record files.
+          const path = join(root, resultsFolder, relative(state.resultsDir, run.dir))
+          const localDir =
+            info && (await statOrNull(path))?.isDirectory() && (await realpath(path)) === path
+              ? path
+              : undefined
+          add({ ...run, observedAt: state.fetchedAt, localDir, localRecords: [] })
+        }
   }
+  if (!input.includeArchived && !input.id) for (const id of archived) index.delete(id)
   return { root, index, groups, warnings, resultsFolder }
 }
 
@@ -133,39 +162,57 @@ async function loadRun(ctx: AppContext, found: FoundRun) {
   return ctx.analysisPreview.experimentRun(found)
 }
 
-export const panelProcedures = {
-  panel: publicProcedure.input(query).query(async ({ ctx, input }): Promise<ExperimentPanel> => {
-    const { index, groups, warnings, resultsFolder } = await sources(ctx, input)
-    const experiments = [...index.values()].filter((item) => !input.id || input.id === item.id)
-    for (const item of experiments) {
-      const runs = groups.get(item.id)
-      if (!runs) continue
-      for (const found of runs.values()) {
-        if (!input.id) {
-          const run = summary(found)
-          const meta = await readRunSummary(found)
-          run.status = meta.status
-          run.startedAt = meta.startedAt
-          for (const warning of meta.warnings ?? []) warnings.push(`${found.run}: ${warning}`)
-          item.runs.push(run)
-          continue
-        }
-        const run = await loadRun(ctx, found)
-        for (const warning of run.warnings ?? []) warnings.push(`${found.run}: ${warning}`)
+export async function readPanel(
+  ctx: AppContext,
+  input: z.infer<typeof experimentInput>,
+): Promise<ExperimentPanel> {
+  const { root, index, groups, warnings, resultsFolder } = await sources(ctx, input)
+  const experiments = [...index.values()].filter((item) => !input.id || input.id === item.id)
+  for (const item of experiments) {
+    const runs = groups.get(item.id)
+    if (!runs) continue
+    for (const found of runs.values()) {
+      if (!input.id) {
+        const run = summary(found)
+        const meta = found.records.some((name) => DATABASE.test(name))
+          ? await databaseSummary(ctx, found)
+          : await readRunSummary(found)
+        run.status = meta.status
+        run.startedAt = meta.startedAt
+        run.duration = meta.duration
+        run.step = meta.step
+        run.totalSteps = meta.totalSteps
+        run.server = meta.server
+        for (const warning of meta.warnings ?? []) warnings.push(`${found.run}: ${warning}`)
         item.runs.push(run)
+        continue
       }
-      item.runs.sort((a, b) => (b.startedAt ?? b.mtime) - (a.startedAt ?? a.mtime))
-      const latest = item.runs[0]
-      if (latest?.status && !item.observedStatus) {
-        item.observedStatus = latest.status
-        item.observedSource = "Latest run"
-      }
-      for (const run of item.runs.slice(1)) run.metrics = []
+      const run = await loadRun(ctx, found)
+      const folder = found.localDir ?? found.dir
+      const rel = relative(root, folder)
+      if (rel === resultsFolder || rel.startsWith(resultsFolder + sep))
+        run.files = (found.localRecords ?? found.records)
+          .filter((file) => !file.startsWith("."))
+          .map((file) => join(rel, file).split(sep).join("/"))
+      for (const warning of run.warnings ?? []) warnings.push(`${found.run}: ${warning}`)
+      item.runs.push(run)
     }
-    return { experiments, resultsFolder, warnings: [...new Set(warnings)] }
-  }),
+    item.runs.sort((a, b) => (b.startedAt ?? b.mtime) - (a.startedAt ?? a.mtime))
+    const latest = item.runs[0]
+    if (latest?.status && !item.observedStatus) {
+      item.observedStatus = latest.status
+      item.observedSource = "Latest run"
+    }
+    if (!input.allRuns) for (const run of item.runs.slice(1)) run.metrics = []
+  }
+  return { experiments, resultsFolder, warnings: [...new Set(warnings)] }
+}
+export const panelProcedures = {
+  panel: publicProcedure.input(experimentInput).query(({ ctx, input }) => readPanel(ctx, input)),
   inspect: publicProcedure
-    .input(query.extend({ id: key, run: z.string(), kind: z.enum(["Logs", "Code", "Diff"]) }))
+    .input(
+      experimentInput.extend({ id: key, run: z.string(), kind: z.enum(["Logs", "Code", "Diff"]) }),
+    )
     .query(async ({ ctx, input }) => {
       const { root, index, groups } = await sources(ctx, input)
       const item = index.get(input.id)
@@ -175,12 +222,18 @@ export const panelProcedures = {
           code: "NOT_FOUND",
           message: "Experiment or run no longer available.",
         })
-      return inspectRun(
+      const result = await inspectRun(
         root,
         item,
         found ? await loadRun(ctx, found) : undefined,
         found?.dir ?? null,
         input.kind,
       )
+      if (input.kind === "Logs" && found?.localDir) {
+        const extra = await inspectRun(root, item, undefined, found.localDir, "Logs")
+        if (extra !== result && extra !== "No log files found for this run.")
+          return result === "No log files found for this run." ? extra : `${result}\n\n${extra}`
+      }
+      return result
     }),
 }

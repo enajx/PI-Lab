@@ -86,15 +86,15 @@ export function createDesktopRouter(deps: DesktopRouterDependencies) {
           if (image.isEmpty()) throw new Error("Cannot copy image")
           clipboard.writeImage(image)
         }),
-      /** Save exactly the bytes shown in chat, even if the agent has since changed the file. */
+      /** Save a chart or its displayed CSV data from the renderer. */
       savePlot: publicProcedure
         .input(
           z.object({
-            relPath: z.string().regex(/\.(png|jpe?g|gif|svg|webp|avif|bmp|tiff?)$/i),
+            relPath: z.string().regex(/\.(png|jpe?g|gif|svg|webp|avif|bmp|tiff?|csv)$/i),
             dataUrl: z
               .string()
               .max(96 * 1024 * 1024)
-              .regex(/^data:image\/[a-z0-9+.-]+;base64,/i),
+              .regex(/^data:(?:image\/[a-z0-9+.-]+|text\/csv);base64,/i),
           }),
         )
         .mutation(async ({ input }) => {

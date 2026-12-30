@@ -79,3 +79,20 @@ test("experiment detail shows latest values, history and lineage and requests lo
   fireEvent.click(detail.getByRole("button", { name: /base/i }))
   expect(onOpen).toHaveBeenCalledWith("base")
 })
+
+test("a NaN reading does not leave a previous good value beside the live curve", async () => {
+  const client = createFakeTrpcClient({
+    "science.experiments.panel": () => ({
+      ...panel,
+      experiments: [
+        { ...trial, runs: [{ ...run, metrics: [{ ...run.metrics[0], hasNaN: true }] }] },
+      ],
+    }),
+  })
+  render(
+    <AppProviders client={client} queryClient={new QueryClient()}>
+      <ExperimentDetail projectId="project" id="trial" onOpen={vi.fn()} />
+    </AppProviders>,
+  )
+  expect((await screen.findByTestId("experiment-value-loss")).textContent).toBe("NaN")
+})

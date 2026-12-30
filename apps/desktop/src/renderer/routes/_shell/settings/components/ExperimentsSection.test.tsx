@@ -151,3 +151,21 @@ describe("Settings > Analysis", () => {
     )
   })
 })
+
+test("Basic tracking keeps both paths in server settings when the wrapper is off (fixture IPC)", async () => {
+  const update = vi.fn(() => null)
+  renderSection({
+    "settings.get": () => ({ editor: { experimentWrapper: false } }),
+    "settings.updateEditor": update,
+  })
+  fireEvent.change(screen.getByTestId("settings-experiment-runs-file"), {
+    target: { value: "notes/status.md" },
+  })
+  fireEvent.change(screen.getByTestId("settings-results-folder"), {
+    target: { value: "artifacts" },
+  })
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith({ experimentRunsFile: "notes/status.md" }),
+  )
+  expect(update).toHaveBeenCalledWith({ experimentResultsFolder: "artifacts" })
+})

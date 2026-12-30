@@ -82,3 +82,51 @@ test("reopening experiment settings shows paths just changed in Analysis", async
   fireEvent.click(toggle)
   await screen.findByDisplayValue(folder)
 })
+
+test("project wrapper choices survive agent discovery without being set by the agent (fixture IPC)", async () => {
+  const save = vi.fn(() => defaults)
+  await openSetup({
+    "science.experiments.setup": () => ({ ...defaults, experimentWrapper: false }),
+    "science.experiments.discoverSetup": () => ({
+      ...defaults,
+      details: "CSV data",
+      experimentWrapper: false,
+    }),
+    "science.experiments.saveSetup": save,
+  })
+  const wrapper = screen.getByLabelText<HTMLSelectElement>("Experiment wrapper")
+  expect(wrapper.value).toBe("disabled")
+  expect([...wrapper.options].map((option) => option.textContent)).toEqual([
+    "Use global setting",
+    "Enabled",
+    "Disabled",
+  ])
+  fireEvent.change(wrapper, { target: { value: "enabled" } })
+  fireEvent.click(screen.getByRole("button", { name: "Find with agent" }))
+  await screen.findByText("CSV data")
+  expect(wrapper.value).toBe("enabled")
+  fireEvent.click(screen.getByRole("button", { name: "Apply suggestion" }))
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith({ ...defaults, experimentWrapper: true, projectId: "p1" }),
+  )
+})
+
+test("project wrapper applies when creating a template and optional enhancements show a copyable agent prompt (fixture IPC)", async () => {
+  const create = vi.fn(() => defaults)
+  await openSetup({
+    "science.experiments.setup": () => ({
+      ...defaults,
+      enhancementSkillPath: "skills/enhancement/SKILL.md",
+    }),
+    "science.experiments.createTemplate": create,
+  })
+  fireEvent.click(screen.getByText("Optional code changes"))
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Agent prompt").value).toContain(
+    "skills/enhancement/SKILL.md",
+  )
+  fireEvent.change(screen.getByLabelText("Experiment wrapper"), { target: { value: "enabled" } })
+  fireEvent.click(screen.getByRole("button", { name: "Create template" }))
+  await waitFor(() =>
+    expect(create).toHaveBeenCalledWith({ projectId: "p1", experimentWrapper: true }),
+  )
+})

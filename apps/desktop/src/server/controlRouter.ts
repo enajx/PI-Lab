@@ -225,11 +225,15 @@ export const serverControlRouter = router({
     .query(({ ctx }): BackgroundTraySnapshot => control(ctx).runtime.traySnapshot()),
   onTray: publicProcedure.subscription(({ ctx }) => {
     const { runtime } = control(ctx)
-    return observable<BackgroundTraySnapshot>((emit) =>
-      runtime.activityRegistry.subscribe(() =>
-        emit.next(backgroundTraySnapshotSchema.parse(runtime.traySnapshot())),
-      ),
-    )
+    return observable<BackgroundTraySnapshot>((emit) => {
+      const publish = () => emit.next(backgroundTraySnapshotSchema.parse(runtime.traySnapshot()))
+      const stopActivity = runtime.activityRegistry.subscribe(publish)
+      const stopExperiments = runtime.experimentMonitor.subscribe(publish)
+      return () => {
+        stopActivity()
+        stopExperiments()
+      }
+    })
   }),
   hasProject: publicProcedure
     .input(z.object({ id: z.string().min(1) }))

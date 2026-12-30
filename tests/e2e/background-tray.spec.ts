@@ -535,3 +535,54 @@ test("opening the tray under regular macOS activation does not reopen the full a
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+/** No open project or dashboard is required to discover a new run or see it finish. */
+test("PI Lab monitors experiments with its dashboard closed", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-lab-tray-experiments-"))
+  const repo = join(dir, "trial")
+  const run = join(repo, "results", "simulation", "one")
+  let app: ElectronApplication | null = null
+  try {
+    await mkdir(run, { recursive: true })
+    app = await electron.launch({
+      executablePath: packagedBinary ?? electronPath,
+      args: appArgs,
+      env: {
+        ...process.env,
+        PI_LAB_TEST_MODE: "1",
+        PI_LAB_TEST_HIDE_WINDOWS: "1",
+        PI_LAB_TEST_SHOW_TRAY: "1",
+        PI_LAB_TEST_OPEN_PROJECT: repo,
+        PI_LAB_DATA_DIR: join(dir, "app-data"),
+        PI_LAB_SOCKET_PATH: join(dir, "daemon.sock"),
+        EXPTRACK_CONFIG: join(dir, "missing.yaml"),
+      },
+    })
+    await expect
+      .poll(() => app?.windows().some((page) => page.url().includes("index.html")))
+      .toBe(true)
+    const window = app.windows().find((page) => page.url().includes("index.html"))
+    if (!window) throw new Error("Main app window did not open")
+    await expect(window.getByTestId("project-item")).toBeVisible()
+    await window.evaluate(() => window.close())
+    await expect.poll(() => window.isClosed()).toBe(true)
+    await expect
+      .poll(() => app?.windows().some((page) => page.url().includes("tray.html")))
+      .toBe(true)
+    const tray = app.windows().find((page) => page.url().includes("tray.html"))
+    if (!tray) throw new Error("Missing tray window")
+    const project = tray.getByRole("button", { name: /trial/ })
+    await expect(project).toBeVisible()
+    await writeFile(join(repo, "EXPERIMENTS.md"), "|id|status|\n|---|---|\n|simulation|RUNNING|\n")
+    await writeFile(join(run, "run.json"), JSON.stringify({ status: "RUNNING" }))
+    const label = project.getByLabel("1 experiment running")
+    await expect(label).toBeVisible({ timeout: 9000 })
+    await writeFile(join(run, "run.json"), JSON.stringify({ status: "COMPLETED" }))
+    await expect(label).toHaveCount(0, { timeout: 9000 })
+    await expect(project).toBeVisible()
+    expect(app.windows().some((page) => page.url().includes("index.html"))).toBe(false)
+  } finally {
+    await app?.close()
+    await rm(dir, { recursive: true, force: true })
+  }
+})

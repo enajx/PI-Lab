@@ -129,7 +129,17 @@
   white-space: nowrap;
 }
 
+.tray-experiments {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  color: #4b7457;
+}
 .tray-project-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: #6d746b;
   font-size: 11px;
 }
