@@ -53,6 +53,7 @@ import { useOpenNewSession } from "./components/CentralPanel/newSessionShortcut"
 import type { CentralPanelRestoreState } from "./components/CentralPanel/useCentralPanel"
 import { ProjectAgentsBox } from "./components/ProjectAgents/ProjectAgentsBox"
 import { ProjectPalette } from "./components/ProjectPalette"
+import { ProjectPlace } from "./components/ProjectPlace"
 import { RightSidebar } from "./components/RightSidebar"
 import { useMainDocument } from "./components/RightSidebar/components/ResearchPanel"
 
@@ -471,11 +472,18 @@ export function ProjectWorkspace({
       >
         <div
           data-testid="project-view-title"
-          className={cn("min-w-0", titleBarControlClass(collapsed))}
+          className="flex h-5 min-w-0 flex-1 flex-wrap content-start overflow-hidden"
         >
-          <h1 title={project?.repoPath} className="truncate text-foreground text-sm tracking-tight">
+          <h1
+            title={project?.repoPath}
+            className={cn(
+              "truncate text-foreground text-sm tracking-tight",
+              titleBarControlClass(collapsed),
+            )}
+          >
             {project?.name ?? t("Loading…")}
           </h1>
+          {project ? <ProjectPlace path={project.repoPath} /> : null}
         </div>
         <div
           className={cn(

@@ -1,4 +1,4 @@
-import { hostname } from "node:os"
+import { homedir, hostname } from "node:os"
 import { agentCredentials, getSettingsOrDefaults, serviceCredentials } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
 import { observable } from "@trpc/server/observable"
@@ -61,6 +61,7 @@ export interface ServerHello {
   capabilities: string[]
   machineId: string
   hostname: string
+  homeDir: string
   platform: string
   arch: string
 }
@@ -144,6 +145,7 @@ export const serverControlRouter = router({
       ],
       machineId: runtime.machineId,
       hostname: hostname(),
+      homeDir: homedir(),
       platform: process.platform,
       arch: process.arch,
     }

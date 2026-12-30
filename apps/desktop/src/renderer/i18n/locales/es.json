@@ -1581,6 +1581,7 @@
   "Update machines automatically": "Actualizar las máquinas automáticamente",
   "Update": "Actualizar",
   "Machine": "Máquina",
+  "machine:{name}": "máquina:{name}",
   "The machine the new project is created on.": "La máquina en la que se crea el proyecto nuevo.",
   "Folder on that machine": "Carpeta en esa máquina",
   "Parent folder on that machine": "Carpeta superior en esa máquina",

@@ -1581,6 +1581,7 @@
   "Update machines automatically": "自动更新机器",
   "Update": "更新",
   "Machine": "机器",
+  "machine:{name}": "机器:{name}",
   "The machine the new project is created on.": "新项目创建所在的机器。",
   "Folder on that machine": "该机器上的文件夹",
   "Parent folder on that machine": "该机器上的父文件夹",

@@ -25,7 +25,7 @@ export function AgentChoices({
   const byId = new Map(agents.map((agent) => [agent.id, agent]))
   const order = new Set([...icons.keys(), ...byId.keys()])
   return (
-    <div className="grid grid-cols-3 gap-2 px-4 py-2">
+    <div className="grid grid-cols-3 gap-1.5 px-3 py-2">
       {Array.from(order, (id) => {
         const agent = byId.get(id)
         if (!agent) return null
@@ -34,7 +34,7 @@ export function AgentChoices({
             key={id}
             data-available={agent.available}
             className={cn(
-              "flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1.5 focus-within:ring-1",
+              "flex min-w-0 cursor-pointer items-center gap-1 rounded-md border px-1 py-1 [&>img]:size-3.5 focus-within:ring-1",
               selected === id ? "border-primary bg-primary/5" : "border-border hover:bg-accent/40",
             )}
           >
@@ -51,18 +51,18 @@ export function AgentChoices({
               className="sr-only"
             />
             <AgentIcon id={id} />
-            <span className="flex-1 truncate text-sm" title={agent.label}>
+            <span className="flex-1 truncate text-[11px] tracking-tight" title={agent.label}>
               {agent.label}
             </span>
             {!away &&
               (agent.available ? (
                 <CheckCircle2
-                  className="size-4 shrink-0 text-emerald-600"
+                  className="size-3 shrink-0 text-emerald-600"
                   aria-label={t("Detected")}
                 />
               ) : (
                 <CircleHelp
-                  className="size-4 shrink-0 text-muted-foreground"
+                  className="size-3 shrink-0 text-muted-foreground"
                   aria-label={t("Not detected")}
                 />
               ))}

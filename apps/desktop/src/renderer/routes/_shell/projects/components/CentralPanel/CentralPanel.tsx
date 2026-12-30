@@ -1329,6 +1329,7 @@ function NewAgentDialog({
   return (
     <div
       data-testid="new-agent-dialog"
+      data-compact
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-agent-title"
@@ -1337,13 +1338,13 @@ function NewAgentDialog({
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <div className="max-h-full overflow-y-auto w-full max-w-[33rem] rounded-lg border border-border bg-background shadow-xl">
-        <div className="flex items-start justify-between border-border border-b px-4 py-2">
-          <h2 id="new-agent-title" className="font-semibold text-sm">
+      <div className="max-h-full overflow-y-auto w-full max-w-[23.1rem] rounded-lg border border-border bg-background shadow-xl">
+        <div className="flex items-start justify-between border-border border-b px-3 py-1.5">
+          <h2 id="new-agent-title" className="font-semibold text-xs">
             {t("New session")}
           </h2>
           <button type="button" aria-label={t("Close new session")} onClick={onClose}>
-            <X className="size-4" aria-hidden />
+            <X className="size-3.5" aria-hidden />
           </button>
         </div>
         <AgentChoices
@@ -1354,7 +1355,7 @@ function NewAgentDialog({
           onMissing={setMissing}
         />
         {missing && <MissingAgentHelp agent={missing} onClose={() => setMissing(null)} />}
-        <div className="px-4 pb-3">
+        <div className="px-3 pb-2">
           <AgentStart
             onStarted={remember ? (mode) => onRemember(selected, mode) : undefined}
             onMachineChange={setAway}
@@ -1366,13 +1367,14 @@ function NewAgentDialog({
             onStart={(place, choice) => onStart(selected, place, choice)}
           >
             {(start, disabled, remote) => (
-              <div className="mt-3 flex flex-wrap justify-end gap-2 border-border border-t pt-3">
+              <div className="mt-2 flex items-center gap-1 border-border border-t pt-2 text-xs">
                 <label
-                  className="flex cursor-pointer items-center gap-1.5 px-1 text-sm"
+                  className="me-auto flex min-w-0 cursor-pointer items-center gap-1 text-[11px] text-muted-foreground"
                   title={t("Save the default agent and session mode in Settings")}
                 >
                   <input
                     type="checkbox"
+                    className="size-3"
                     checked={remember}
                     onChange={(event) => setRemember(event.target.checked)}
                   />
@@ -1381,7 +1383,7 @@ function NewAgentDialog({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded px-3 py-1.5 text-sm hover:bg-accent"
+                  className="shrink-0 rounded px-2 py-1 hover:bg-accent"
                 >
                   {t("Cancel")}
                 </button>
@@ -1389,7 +1391,7 @@ function NewAgentDialog({
                   type="button"
                   disabled={disabled || (!remote && !selectedAvailable) || pending}
                   onClick={start}
-                  className="rounded bg-primary px-3 py-1.5 text-primary-foreground text-sm disabled:opacity-50"
+                  className="shrink-0 rounded bg-primary px-2 py-1 text-primary-foreground disabled:opacity-50"
                 >
                   {t("Start agent")}
                 </button>
