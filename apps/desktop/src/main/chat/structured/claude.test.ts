@@ -418,3 +418,13 @@ test("Claude exiting during the goal check closes the chat instead of leaving it
   const { events } = await goalAgent(onTestFinished, { EXIT: "1" }, randomUUID(), null)
   await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: "closed" })))
 })
+
+test("Claude exiting during the check after a goal turn does not end that turn first", async ({
+  onTestFinished,
+}) => {
+  const { events, run } = await goalAgent(onTestFinished, { EXIT: "1" }, undefined, null)
+  await run("/goal give up")
+  await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: "closed" })))
+  // An ended turn would send the next queued message to the closed process.
+  expect(events.some((e) => e.type === "ended")).toBe(false)
+})

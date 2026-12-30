@@ -206,7 +206,7 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
   let goalCheck: { reply?: string; done?: () => void; met: boolean } | undefined
   const close = () => {
     closed = true
-    goalCheck?.done?.()
+    goalCheck = undefined
     for (const reply of pending.values()) reply({ choice: "deny" })
     stream.end()
     sdk.close()
@@ -430,6 +430,7 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
           end()
         }
         const timer = setTimeout(() => {
+          if (closed) return
           if (goal) publishGoal({ ...goal, status: "paused" })
           emit({ type: "error", message: "Claude Code did not report the state of its goal." })
           done()

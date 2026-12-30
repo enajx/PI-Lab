@@ -114,7 +114,11 @@ export class StructuredSession {
       }
     }
     this.#emit(event)
-    if (event.type === "ended" || event.type === "resolved") this.#advance()
+    // Without an unfinished goal there is nothing left to hold messages back for.
+    const released =
+      this.#held && event.type === "goal" && (!event.goal || event.goal.status === "complete")
+    if (released) this.#held = false
+    if (released || event.type === "ended" || event.type === "resolved") this.#advance()
   }
 
   /** Restore the entire queue before starting the continuation, even for an instant reply. */

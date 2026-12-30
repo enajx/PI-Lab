@@ -254,3 +254,28 @@ test("pausing a goal holds waiting messages until the user goes on", async () =>
   end()
   await expect.poll(() => sent.at(-1)).toBe("waiting")
 })
+
+test("a held message goes on when the paused goal turns out to be met", async () => {
+  const sent: string[] = []
+  const session = new StructuredSession(
+    {
+      start: async (m) => {
+        sent.push(m.text)
+        return m.id
+      },
+      async steer() {},
+      async interrupt() {},
+      async answer() {},
+      async configure() {},
+      async close() {},
+      goal: async () => undefined,
+    },
+    () => {},
+  )
+  await session.send({ id: "1", text: "/goal demo" }, "queue")
+  await session.send({ id: "2", text: "waiting" }, "queue")
+  await session.goal({ action: "pause" })
+  session.receive({ type: "goal", goal: { objective: "demo", status: "complete" } })
+  session.receive({ type: "ended", turnId: "1", reason: "completed" })
+  await expect.poll(() => sent).toEqual(["/goal demo", "waiting"])
+})
