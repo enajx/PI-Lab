@@ -40,6 +40,7 @@ const SETTINGS: EditorSettings = {
   latexProvider: "bundled",
   latexOutputDir: "build",
   showHiddenFiles: true,
+  pagesReadHiddenFiles: false,
   confirmFileDelete: true,
   confirmOverleafCommit: true,
   papersFolder: "~/Papers",
