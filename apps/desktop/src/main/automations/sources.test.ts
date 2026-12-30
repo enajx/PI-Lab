@@ -342,3 +342,11 @@ test("uses registration worktree for relative result paths and rejects oversized
   expect(await read("experiment", "", "", (message) => warnings.push(message))).toHaveLength(1)
   expect(warnings).toHaveLength(1)
 })
+
+test("experiment triggers use the project's experiments file and report its path", async () => {
+  project = { ...project, metadata: { experimentRunsFile: "records.md" } }
+  await writeFile(join(root, "records.md"), "|id|status|\n|---|---|\n|trial|COMPLETED|")
+  expect(await read("experiment", "", "finished")).toMatchObject([
+    { title: "trial", status: "finished", path: "records.md" },
+  ])
+})

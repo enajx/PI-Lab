@@ -397,6 +397,8 @@ export interface ProjectMetadata {
    * separators). Absent: the default folder from Settings is used.
    */
   resultsFolder?: string
+  /** Path to the experiments index in this project. Absent uses the app setting. */
+  experimentRunsFile?: string
   /** Slides folder relative to the project. Defaults to slides/. */
   slidesFolder?: string
   /**

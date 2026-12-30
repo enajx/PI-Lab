@@ -1,20 +1,165 @@
 #!/usr/bin/env node
-// No PI Lab server connection is needed at registration time.
-const { mkdirSync, writeFileSync, realpathSync } = require("node:fs")
+// No running PI Lab server or installed packages are needed.
+const { spawn, spawnSync } = require("node:child_process")
 const { randomUUID } = require("node:crypto")
-const { join } = require("node:path")
-const [command, machine, job, results] = process.argv.slice(2)
-if (command !== "experiment" || !/^[a-zA-Z0-9_][\w.@-]*$/.test(machine || "") ||
-    !/^(pid|slurm):[1-9]\d*$/.test(job || "") || !results) {
-  console.error("Usage: pilab experiment local|ssh-host pid:N|slurm:N results-folder")
+const { createWriteStream, mkdirSync, realpathSync, writeFileSync } = require("node:fs")
+const { rename, writeFile } = require("node:fs/promises")
+const { hostname, constants } = require("node:os")
+const { join, isAbsolute, sep } = require("node:path")
+
+/** Make each directory separately so a linked parent cannot redirect a later mkdir. */
+function projectDir(parts) {
+  let dir = process.cwd()
+  for (const part of parts) {
+    dir = join(dir, part)
+    mkdirSync(dir, { recursive: true })
+    if (realpathSync(dir) !== dir) throw Error("Expected a directory inside the project")
+  }
+  return dir
+}
+
+/** Record a process or scheduler job already started by the agent. */
+function register(machine, job, results) {
+  if (
+    !/^[a-zA-Z0-9_][\w.@-]*$/.test(machine || "") ||
+    !/^(pid|slurm):[1-9]\d*$/.test(job || "") ||
+    !results
+  ) {
+    console.error("Usage: pilab experiment local|ssh-host pid:N|slurm:N results-folder")
+    process.exit(1)
+  }
+  const dir = projectDir([".pi-lab", "runs"])
+  const id = randomUUID()
+  writeFileSync(join(dir, id + ".json"), JSON.stringify({ machine, job, results, id }), {
+    flag: "wx",
+    mode: 0o600,
+  })
+  console.log(id)
+}
+
+/** A copied project or a detached checkout may have no Git metadata. */
+function git(...args) {
+  const result = spawnSync("git", args, { encoding: "utf8", timeout: 3000 })
+  return result.status === 0 ? result.stdout.trim() : ""
+}
+
+/** Quote for display only. The child receives the original argv without a shell. */
+function quote(value) {
+  return /^[\w@%+=:,./-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'"
+}
+
+/** Extract explicit step or epoch measurements only, without guessing from plain numbers. */
+function measure(line, metrics) {
+  const fields = new Map()
+  for (const [, key, value] of line.matchAll(
+    /(?:^|[\s,{])["']?([A-Za-z_][\w./-]*)["']?\s*[:=]\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?=$|[\s,}])/g,
+  )) {
+    if (Number.isFinite(Number(value))) fields.set(key, Number(value))
+  }
+  const step = fields.get("step") ?? fields.get("epoch")
+  if (step === undefined) return
+  for (const [key, value] of fields) {
+    if (key !== "step" && key !== "epoch") metrics.write([step, key, value].join(",") + "\n")
+  }
+}
+
+/** Preserve the bytes of both streams. Limit the partial line held for parsing. */
+function tee(source, output, log, metrics) {
+  // The agent can close its pipes while a background job still has output.
+  output.on("error", (error) => {
+    if (error.code !== "EPIPE" && error.code !== "ECONNRESET") throw error
+    source.unpipe(output)
+  })
+  source.pipe(output, { end: false })
+  source.pipe(log, { end: false })
+  let pending = ""
+  source.on("data", (chunk) => {
+    const lines = (pending + chunk.toString()).split(/[\r\n]/)
+    pending = lines.pop().slice(-16384)
+    for (const line of lines) measure(line, metrics)
+  })
+  source.on("end", () => measure(pending, metrics))
+}
+
+/** Run in the project directory. Keep each run's files in a new directory. */
+function track(folder, separator, ...argv) {
+  const parts = folder?.split(sep) ?? []
+  if (
+    !folder ||
+    isAbsolute(folder) ||
+    parts.some((p) => !p || p === "." || p === "..") ||
+    separator !== "--" ||
+    !argv[0]
+  ) {
+    console.error("Usage: pilab track results/experiment/new-run -- command [args...]")
+    process.exit(1)
+  }
+  const leaf = parts.pop()
+  const dir = join(projectDir(parts), leaf)
+  mkdirSync(dir, { mode: 0o700 })
+  const state = {
+    branch: git("branch", "--show-current"),
+    commit: git("rev-parse", "--verify", "HEAD"),
+    command: argv.map(quote).join(" "),
+    code:
+      argv.find((arg) => !arg.startsWith("-") && /\.(?:py|jl|sh|[cm]?js|ts|r)$/i.test(arg)) ?? "",
+    server: hostname(),
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    status: "RUNNING",
+  }
+  const options = { flag: "wx", mode: 0o600 }
+  const warn = (error) => console.error("PI Lab tracking failed:", error.message)
+  /** Publish each snapshot atomically, including the last one on exit. */
+  async function snapshot() {
+    if (realpathSync(dir) !== dir) throw Error("Run directory moved")
+    const path = join(dir, ".pi-lab-" + randomUUID())
+    await writeFile(
+      path,
+      JSON.stringify({ ...state, heartbeat: new Date().toISOString() }) + "\n",
+      options,
+    )
+    await rename(path, join(dir, "pi-lab-run.json"))
+  }
+  const stream = (name) =>
+    createWriteStream(join(dir, name), { flags: "wx", mode: 0o600 }).on("error", warn)
+  const log = stream("pi-lab.log")
+  const metrics = stream("pi-lab-metrics.csv")
+  metrics.write("step,key,value\n")
+  const child = spawn(argv[0], argv.slice(1), { stdio: ["inherit", "pipe", "pipe"] })
+  state.pid = child.pid ?? null
+  let saving = snapshot().catch(warn)
+  const heartbeat = setInterval(() => {
+    saving = saving.then(snapshot).catch(warn)
+  }, 15000)
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"]
+  const forward = (signal) => child.kill(signal)
+  for (const signal of signals) process.on(signal, forward)
+  tee(child.stdout, process.stdout, log, metrics)
+  tee(child.stderr, process.stderr, log, metrics)
+  child.on("error", (error) => console.error(error.message))
+  child.on("close", async (code, signal) => {
+    clearInterval(heartbeat)
+    log.end()
+    metrics.end()
+    state.finishedAt = new Date().toISOString()
+    state.signal = signal
+    state.exitCode = signal ? 128 + constants.signals[signal] : code < 0 ? 127 : code
+    state.status = signal ? "ABORTED" : state.exitCode === 0 ? "COMPLETED" : "FAILED"
+    await saving
+      .then(snapshot)
+      .then(() => writeFile(join(dir, ".pilab-exit"), state.exitCode + "\n", options))
+      .catch(warn)
+    for (const name of signals) process.off(name, forward)
+    process.exitCode = state.exitCode
+    if (signal) process.kill(process.pid, signal)
+  })
+}
+
+const [command, ...args] = process.argv.slice(2)
+if (command === "track") track(...args)
+else if (command === "experiment") register(...args)
+else {
+  console.error("Usage: pilab experiment ... | pilab track ...")
   process.exit(1)
 }
-const root = process.cwd()
-const base = join(root, ".pi-lab")
-for (const path of [base, join(base, "runs")]) {
-  mkdirSync(path, {recursive:true})
-  if (realpathSync(path) !== path) throw Error("Registration folder must be in this project")
-}
-const id = randomUUID()
-writeFileSync(join(base,"runs",id+".json"),JSON.stringify({machine,job,results,id}),{flag:"wx",mode:0o600})
-console.log(id)

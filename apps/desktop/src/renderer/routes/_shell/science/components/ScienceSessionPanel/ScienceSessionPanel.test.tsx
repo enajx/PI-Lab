@@ -364,12 +364,12 @@ describe("ScienceSessionPanel", () => {
     expect(screen.getByLabelText("File name")).toBeTruthy()
   })
 
-  test("Analysis shows only Sessions, Files and Diary by default", async () => {
+  test("Analysis shows Sessions, Files, Experiments and Diary by default", async () => {
     window.localStorage.removeItem("pi-lab.researchDiary.open")
     writeProjectPinnedPanels("p-4", ["notes/plan.md"])
     renderPanel("analysis", { id: "p-4", name: "Project 4" }, handlers())
     await expandPanel()
-    expect(tabIds()).toEqual(["sessions", "files", "diary"])
+    expect(tabIds()).toEqual(["sessions", "files", "experiments", "diary"])
   })
 
   test("the pin menu lists the tabs with which are shown, and a shown tab is kept per view", async () => {
@@ -387,6 +387,7 @@ describe("ScienceSessionPanel", () => {
       ["files", "true"],
       ["research", "false"],
       ["todos", "false"],
+      ["experiments", "true"],
       ["diary", "true"],
       ["changes", "false"],
     ])
@@ -397,14 +398,14 @@ describe("ScienceSessionPanel", () => {
     expect(within(menu).getByTestId("pin-menu-tab-research").getAttribute("aria-checked")).toBe(
       "true",
     )
-    expect(tabIds()).toEqual(["sessions", "files", "research", "diary"])
+    expect(tabIds()).toEqual(["sessions", "files", "research", "experiments", "diary"])
     first.unmount()
 
     // Kept after a reload, and only for Analysis.
     const second = renderPanel("analysis", { id: "p-5", name: "Project 5" }, handlers())
     await expandPanel()
     await screen.findByTestId("panel-tab-research")
-    expect(tabIds()).toEqual(["sessions", "files", "research", "diary"])
+    expect(tabIds()).toEqual(["sessions", "files", "research", "experiments", "diary"])
     second.unmount()
     window.localStorage.setItem("pi-lab.researchDiary.open", "true")
     renderPanel("tasks", { id: "p-5", name: "Project 5" }, handlers())
@@ -419,14 +420,14 @@ describe("ScienceSessionPanel", () => {
     fireEvent.click(screen.getByTestId("panel-tab-diary"))
     fireEvent.click(screen.getByTestId("right-sidebar-pin"))
     fireEvent.click(screen.getByTestId("pin-menu-tab-diary"))
-    expect(tabIds()).toEqual(["sessions", "files"])
+    expect(tabIds()).toEqual(["sessions", "files", "experiments"])
     expect(tabSelected("sessions")).toBe("true")
     fireEvent.keyDown(window, { key: "Escape" })
     expect(screen.queryByTestId("pin-menu")).toBeNull()
 
     // The top bar diary button shows the Diary tab again.
     fireEvent.click(screen.getByTestId("diary-button"))
-    expect(tabIds()).toEqual(["sessions", "files", "diary"])
+    expect(tabIds()).toEqual(["sessions", "files", "experiments", "diary"])
     expect(tabSelected("diary")).toBe("true")
   })
 

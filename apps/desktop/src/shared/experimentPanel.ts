@@ -1,0 +1,50 @@
+/** One measured series, in step order. */
+export interface ExperimentMetric {
+  name: string
+  steps: number[]
+  values: number[]
+}
+
+/** Timestamps are Unix milliseconds. Duration is in seconds. */
+export interface ExperimentRun {
+  name: string
+  status: string
+  server: string
+  startedAt: number | null
+  finishedAt: number | null
+  mtime: number
+  duration: number | null
+  phases: string[]
+  result: string
+  metrics: ExperimentMetric[]
+  branch: string
+  commit: string
+  command: string
+  code: string
+}
+
+/** The experiment index and its runs, newest first. */
+export interface ExperimentItem {
+  id: string
+  title: string
+  /** Independent of the agent-maintained Markdown status. */
+  observedStatus?: string
+  observedSource?: "Scheduler" | "Latest run"
+  status: string
+  description: string
+  parents: string[]
+  runs: ExperimentRun[]
+  server: string
+  branch: string
+  commit: string
+  parentBranch: string
+  created: string
+  command: string
+  code: string
+}
+
+export interface ExperimentPanel {
+  experiments: ExperimentItem[]
+  warnings: string[]
+  resultsFolder: string
+}

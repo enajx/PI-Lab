@@ -1,12 +1,18 @@
 import { execFile } from "node:child_process"
 import { constants } from "node:fs"
-import { open, readdir, readFile } from "node:fs/promises"
+import { open, readdir } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { promisify } from "node:util"
-import { type PiLabDatabase, type Project, worktrees } from "@pi-lab/local-db"
+import {
+  getSettingsOrDefaults,
+  type PiLabDatabase,
+  type Project,
+  worktrees,
+} from "@pi-lab/local-db"
 import { eq, sql } from "drizzle-orm"
 import { z } from "zod"
 import type { EventDetails } from "../../shared/triggers"
+import { readExperimentFile } from "../trpc/science/experiments/indexFile"
 import { type Launch, transcriptHistory } from "./experimentTranscripts"
 
 const registration = z.object({
@@ -112,7 +118,7 @@ async function probe(root: string, launch: Launch, env: NodeJS.ProcessEnv): Prom
 }
 
 /** Reuse the status vocabulary of the experiment summary and identify each row by its run column. */
-function tableEvents(content: string): Record<string, EventDetails> {
+function tableEvents(content: string, path: string): Record<string, EventDetails> {
   const events: Record<string, EventDetails> = {}
   let column = -1,
     titleColumn = 0
@@ -142,7 +148,7 @@ function tableEvents(content: string): Record<string, EventDetails> {
     events[`experiment:${title}:${n}:${status}`] = {
       title,
       status,
-      path: "EXPERIMENTS.md",
+      path,
       row: line,
     }
   }
@@ -160,9 +166,9 @@ export async function experimentEvents(
 ) {
   const warn = onWarning ?? console.warn
   const root = project.repoPath
-  const events = tableEvents(
-    (await readFile(join(root, "EXPERIMENTS.md"), "utf8").catch(optional)) ?? "",
-  )
+  const path =
+    project.metadata?.experimentRunsFile ?? getSettingsOrDefaults(db).editor.experimentRunsFile
+  const events = tableEvents((await readExperimentFile(root, path)) ?? "", path)
   const roots = [
     root,
     ...db

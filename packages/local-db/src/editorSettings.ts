@@ -206,6 +206,12 @@ export interface EditorSettings {
   researchDiaryFormat: ResearchDiaryFormat
   /** Default format agents write analysis in; a project can override it (default `md`). */
   analysisFormat: AnalysisFormat
+  /** Ask agents in new sessions to use the experiment wrapper. */
+  experimentWrapper: boolean
+  /** Project-relative experiments index passed to the wrapper when a project has no override. */
+  experimentRunsFile: string
+  /** Project-relative results folder passed to the wrapper when a project has no override. */
+  experimentResultsFolder: string
   /**
    * Folder name of the skill the Analysis view's Report button starts an agent
    * with, found in the project and user skills folders (default `experiment-report`).
@@ -315,6 +321,9 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   overleafCloneFolder: "",
   researchDiaryFormat: "md",
   analysisFormat: "md",
+  experimentWrapper: false,
+  experimentRunsFile: "EXPERIMENTS.md",
+  experimentResultsFolder: "results",
   reportSkill: "experiment-report",
   planResearchSkill: "",
   autoResearchSkill: "",

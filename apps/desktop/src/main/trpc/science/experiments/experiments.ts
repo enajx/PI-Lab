@@ -1,10 +1,11 @@
-import { readFile } from "node:fs/promises"
-import { projects } from "@pi-lab/local-db"
-import { TRPCError } from "@trpc/server"
-import { eq } from "drizzle-orm"
+import { readExperimentFile, tableCells } from "./indexFile"
+import { panelProcedures } from "./panel"
+
+export { readExperimentFile } from "./indexFile"
+
 import { z } from "zod"
-import { resolveInsideDir } from "../../files/files"
 import { publicProcedure, router } from "../../trpc"
+import { requireExperimentProject, setupProcedures } from "./setup"
 
 /** Experiment run counts read from a project's experiments file. */
 export type ExperimentRunStatus =
@@ -30,16 +31,6 @@ const STATUS_GROUPS: Record<string, "running" | "finished" | "failed"> = {
   RUNNING: "running",
   COMPLETED: "finished",
   FAILED: "failed",
-}
-
-/** Split one Markdown table row into trimmed cells. */
-function tableCells(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split(/(?<!\\)\|/)
-    .map((cell) => cell.trim())
 }
 
 /**
@@ -85,18 +76,6 @@ export function countExperimentStatuses(
   }
 }
 
-/** Read the same configured project file for both Project status and chat links. */
-export async function readExperimentFile(
-  repoPath: string,
-  relPath: string,
-): Promise<string | null> {
-  const path = resolveInsideDir(repoPath, relPath)
-  return readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null
-    throw error
-  })
-}
-
 /** Read one or more agent:conversation references from each run's optional PI Lab session cell. */
 export function experimentSessions(markdown: string): Map<string, Set<string>> {
   const sessions = new Map<string, Set<string>>()
@@ -131,6 +110,8 @@ export function experimentSessions(markdown: string): Map<string, Set<string>> {
 }
 
 export const experimentsRouter = router({
+  ...setupProcedures,
+  ...panelProcedures,
   /**
    * Experiment run counts for the Project status card, read from the configured
    * source file inside the project. A missing file is `found: false` (shown as
@@ -139,12 +120,10 @@ export const experimentsRouter = router({
   status: publicProcedure
     .input(z.object({ projectId: z.string().min(1), source: sourceSchema }))
     .query(async ({ ctx, input }): Promise<ExperimentRunStatus> => {
-      const project = ctx.db.select().from(projects).where(eq(projects.id, input.projectId)).get()
-      if (!project) {
-        throw new TRPCError({ code: "NOT_FOUND", message: `No project ${input.projectId}` })
-      }
-      const content = await readExperimentFile(project.repoPath, input.source.relPath)
-      if (content === null) return { found: false, relPath: input.source.relPath }
-      return { found: true, relPath: input.source.relPath, ...countExperimentStatuses(content) }
+      const project = requireExperimentProject(ctx, input.projectId)
+      const relPath = project.metadata?.experimentRunsFile ?? input.source.relPath
+      const content = await readExperimentFile(project.repoPath, relPath)
+      if (content === null) return { found: false, relPath }
+      return { found: true, relPath, ...countExperimentStatuses(content) }
     }),
 })

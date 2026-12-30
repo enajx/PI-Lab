@@ -49,6 +49,7 @@ import type {
 } from "../../../projects/components/CentralPanel/useCentralPanel"
 import {
   DIARY_TAB_ID,
+  EXPERIMENT_PREFIX,
   FILES_TAB_ID,
   type RightSidebarLeadingTab,
   type RightSidebarTabVisibility,
@@ -100,9 +101,14 @@ export function useFocusSessionRequest(
 export const SESSIONS_TAB_ID = "sessions"
 
 /** The tabs Analysis shows until the user changes them in the pin menu. */
-const ANALYSIS_DEFAULT_TABS: readonly string[] = [SESSIONS_TAB_ID, FILES_TAB_ID, DIARY_TAB_ID]
+const ANALYSIS_DEFAULT_TABS: readonly string[] = [
+  SESSIONS_TAB_ID,
+  FILES_TAB_ID,
+  "experiments",
+  DIARY_TAB_ID,
+]
 
-/** Analysis starts with Sessions, Files and Diary. Tasks starts with Project Summary. */
+/** Analysis starts with Sessions, Files, Experiments and Diary. Tasks starts with Project Summary. */
 function tabShownByDefault(view: SessionPanelView, id: string): boolean {
   return view === "analysis" ? ANALYSIS_DEFAULT_TABS.includes(id) : id === SUMMARY_TAB_ID
 }
@@ -202,8 +208,11 @@ export function useSciencePanel(view: SessionPanelView, defaultTab: string): Sci
   })
   const setDocumentsTab = useCallback(
     (id: string) => {
-      setShown(id, true)
-      window.sessionStorage.setItem(panelTabKey(view), id)
+      // A detail tab is temporary and its id belongs to one project only.
+      if (!id.startsWith(EXPERIMENT_PREFIX)) {
+        setShown(id, true)
+        window.sessionStorage.setItem(panelTabKey(view), id)
+      }
       setTab(id)
     },
     [setShown, view],
@@ -536,6 +545,7 @@ export function ScienceSessionPanel({
           projectId={project.id}
           hidden={collapsed}
           showSummary={view === "tasks"}
+          showExperiments={view === "analysis"}
           // Collapsed, only the Sessions content stays mounted: the other tabs unmount,
           // so the diary saves its unsaved edits on leaving, as it does on a tab switch.
           activeId={collapsed && showSessionTab ? SESSIONS_TAB_ID : panel.documentsTab}

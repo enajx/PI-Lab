@@ -12,7 +12,6 @@ import {
 } from "@anthropic-ai/claude-agent-sdk"
 import { z } from "zod"
 import { reactionDescription } from "../../../shared/chatReactions"
-import { zoteroContext } from "../../agents/zoteroContext"
 import { handshake } from "./handshake"
 import type {
   Adapter,
@@ -194,9 +193,7 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
       systemPrompt: {
         type: "preset",
         preset: "claude_code",
-        ...(launch.env.PI_LAB_ZOTERO_INDEX
-          ? { append: zoteroContext(launch.env.PI_LAB_ZOTERO_INDEX) }
-          : {}),
+        ...(launch.projectContext ? { append: launch.projectContext } : {}),
       },
     },
   })

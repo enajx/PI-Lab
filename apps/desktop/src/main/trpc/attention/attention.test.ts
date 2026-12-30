@@ -183,3 +183,17 @@ describe("attention router", () => {
     expect((await h.caller.attention.list(LIST)).map((item) => item.triage)).toEqual([null, null])
   })
 })
+
+test("attention uses the project's experiments file before the default", async () => {
+  const project = await openProject()
+  await writeFile(join(h.repoDir, "records.md"), "|id|status|\n|---|---|\n|trial|FAILED|")
+  await h.caller.science.experiments.saveSetup({
+    projectId: project.id,
+    runsFile: "records.md",
+    resultsFolder: null,
+    structure: null,
+  })
+  expect(await h.caller.attention.list(LIST)).toMatchObject([
+    { kind: "experiments-failed", title: "records.md", detail: "1" },
+  ])
+})

@@ -29,6 +29,35 @@ describe("Settings > Analysis", () => {
     expect(path.value).toBe("notes/runs.md")
   })
 
+  test("opts into the experiment wrapper and shares the chosen file with agents", async () => {
+    window.localStorage.setItem("pi-lab.experiments.runsFile", "notes/runs.md")
+    window.localStorage.setItem("pi-lab.experiments.resultsFolder", "my/runs")
+    const editor = {
+      experimentWrapper: false,
+      experimentRunsFile: "EXPERIMENTS.md",
+      experimentResultsFolder: "results",
+    }
+    const update = vi.fn((input: unknown) => Object.assign(editor, input))
+    renderSection({
+      "settings.get": () => ({ editor: { ...editor } }),
+      "settings.updateEditor": update,
+    })
+    const toggle = screen.getByTestId("settings-experiment-wrapper")
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+    fireEvent.click(toggle)
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"))
+    expect(editor.experimentRunsFile).toBe("notes/runs.md")
+    expect(editor.experimentResultsFolder).toBe("my/runs")
+    fireEvent.change(screen.getByTestId("settings-results-folder"), { target: { value: "out" } })
+    await waitFor(() => expect(editor.experimentResultsFolder).toBe("out"))
+    fireEvent.change(screen.getByTestId("settings-experiment-runs-file"), {
+      target: { value: "other.md" },
+    })
+    await waitFor(() => expect(editor.experimentRunsFile).toBe("other.md"))
+    fireEvent.click(toggle)
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"))
+  })
+
   test("offers the six analysis formats and saves the choice", async () => {
     const patches: unknown[] = []
     renderSection({
