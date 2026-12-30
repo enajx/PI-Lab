@@ -1,5 +1,8 @@
 <h3 align="center">
-  <img src="../../apps/desktop/assets/icons/icon.png" width="96" alt="PI lab-ikon"><br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/animations/readme-pi-dark.svg">
+    <img src="../../docs/animations/readme-pi-light.svg" width="96" alt="PI lab-ikon">
+  </picture><br>
   PI lab
 </h3>
 
