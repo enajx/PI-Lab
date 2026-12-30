@@ -27,7 +27,7 @@ const storedMachineSchema = z.object({
 export type StoredMachine = z.infer<typeof storedMachineSchema>
 
 /**
- * "When a machine is behind this app": auto installs this app's server bundle
+ * "When a machine is behind this app": auto installs this app's server version
  * over SSH, ask shows an Update button, never does nothing.
  */
 export const behindPolicySchema = z.enum(["auto", "ask", "never"])

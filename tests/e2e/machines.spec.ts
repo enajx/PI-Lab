@@ -339,9 +339,45 @@ test("add form: offers the Hosts of the ssh config, fills the Name, and shows th
   const progress = page.getByTestId("settings-install-progress")
   await expect(progress).toHaveAttribute("data-step", "enrolling")
   await expect(progress).toContainText("Starting and enrolling…")
+  await expect(host).toBeDisabled()
+  await expect(name).toBeDisabled()
   const row = page.getByTestId("settings-machine").filter({ hasText: sshd.host })
   await expect(row).toHaveAttribute("data-state", "connected", { timeout: 60_000 })
   await expect(progress).toHaveCount(0)
+  await expect(host).toBeEnabled()
+  await expect(name).toBeEnabled()
+})
+
+test("add form: a login node needs the local server for experiments only", async () => {
+  test.setTimeout(120_000)
+  if (!sshd) throw new Error("not started")
+  let page = await launch({})
+  await addMachine(page, sshd.host, "Lab server")
+  const machineId = (await storedMachines())[0]?.machineId ?? ""
+  await page.getByTestId("settings-default-machine").selectOption(machineId)
+  await expect.poll(async () => (await machineFile()).defaultMachine).toBe(machineId)
+  await page.getByTestId("settings-local-server").selectOption("off")
+  await expect.poll(async () => (await machineFile()).localServer).toBe("off")
+  await app?.close()
+  app = null
+  page = await launch({})
+  await openMachinesSettings(page)
+  await expect(page.getByTestId("settings-machine")).toHaveAttribute("data-state", "connected")
+
+  // The test sshd stands in for a Slurm login node for the next probe.
+  const probe = join(sshd.dir, "probe")
+  await writeFile(
+    probe,
+    "system=Linux\narch=x86_64\nglibc=2.35\nsystemd=works\nslurm=yes\nserver=none\napp=no\n",
+  )
+  const key = await readFile(join(sshd.dir, "client_key.pub"), "utf8")
+  await writeFile(join(sshd.dir, "authorized_keys"), `command="cat ${probe}" ${key}`)
+  await page.getByTestId("settings-add-machine-host").fill(sshd.host)
+  await page.getByTestId("settings-add-machine-name").fill("Cluster")
+  await page.getByTestId("settings-add-machine-submit").click()
+  await expect(page.getByTestId("settings-login-node-experiments")).toBeDisabled()
+  await expect(page.getByTestId("settings-login-node")).toContainText("turn on Local server")
+  await expect(page.getByTestId("settings-login-node-install")).toBeEnabled()
 })
 
 test("tokens: adding a machine enrolls a device; removing it revokes the token on the remote", async () => {

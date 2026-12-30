@@ -29,9 +29,11 @@ function fixture() {
   writeFileSync(join(directory, `${stem}.dmg`), dmg)
   writeFileSync(join(directory, `${stem}.zip.blockmap`), "ZIP blockmap fixture")
   writeFileSync(join(directory, `${stem}.dmg.blockmap`), "not an updater asset")
-  const server = `pi-lab-server-${VERSION}-darwin-arm64.tar.gz`
-  writeFileSync(join(directory, server), "server bundle fixture")
-  writeFileSync(join(directory, `${server}.sha256`), `${"0".repeat(64)}  ${server}\n`)
+  for (const target of ["darwin-arm64", "linux-x64"]) {
+    const server = `pi-lab-server-${VERSION}-${target}.tar.gz`
+    writeFileSync(join(directory, server), "server bundle fixture")
+    writeFileSync(join(directory, `${server}.sha256`), `${"0".repeat(64)}  ${server}\n`)
+  }
   writeFileSync(join(directory, "install.sh"), "#!/bin/sh\n")
   writeFileSync(
     join(directory, "beta-mac.yml"),
@@ -46,7 +48,7 @@ function fixture() {
   }
 }
 
-test("a real candidate produces exactly seven checked release assets and pinned source notes", () => {
+test("a real candidate produces exactly nine checked release assets and pinned source notes", () => {
   const input = fixture()
   try {
     createBetaManifest(input)
@@ -63,6 +65,8 @@ test("a real candidate produces exactly seven checked release assets and pinned 
         "beta-mac.yml",
         `pi-lab-server-${VERSION}-darwin-arm64.tar.gz`,
         `pi-lab-server-${VERSION}-darwin-arm64.tar.gz.sha256`,
+        `pi-lab-server-${VERSION}-linux-x64.tar.gz`,
+        `pi-lab-server-${VERSION}-linux-x64.tar.gz.sha256`,
         "install.sh",
       ].sort(),
     )
@@ -175,7 +179,7 @@ test("publish CLI runs from an isolated directory with Node built-ins only", () 
 })
 
 /** Mocked GitHub boundary; real artifacts and argument validation still run. */
-test("publishes only a draft prerelease at the exact source commit with the seven checked assets", () => {
+test("publishes only a draft prerelease at the exact source commit with the nine checked assets", () => {
   const input = fixture()
   try {
     createBetaManifest(input)
@@ -200,7 +204,7 @@ test("publishes only a draft prerelease at the exact source commit with the seve
     assert.equal(
       create.filter((arg) => arg.startsWith(input.artifactDir) && !arg.endsWith("release-notes.md"))
         .length,
-      7,
+      9,
     )
     assert.ok(!create.some((arg) => arg.endsWith(".dmg.blockmap")))
   } finally {

@@ -174,16 +174,19 @@ it("refuses a bundle whose SHA-256 does not match", async () => {
   expect(existsSync(join(t.prefix, "current"))).toBe(false)
 })
 
-it("refuses Linux", async () => {
-  const t = setup("linux")
+it.each([
+  ["an ARM Linux", 'case "$1" in -m) echo aarch64 ;; *) echo Linux ;; esac', "Linux on ARM"],
+  ["another system", "echo FreeBSD", "FreeBSD is not supported"],
+])("refuses %s", async (_name, uname, message) => {
+  const t = setup(message.replaceAll(" ", "-"))
   const shims = join(t.dir, "shims")
   mkdirSync(shims, { recursive: true })
-  writeFileSync(join(shims, "uname"), "#!/bin/sh\necho Linux\n")
+  writeFileSync(join(shims, "uname"), `#!/bin/sh\n${uname}\n`)
   chmodSync(join(shims, "uname"), 0o755)
   const env = { ...t.env, PATH: `${shims}:${t.env.PATH}` }
   const result = await runInstall(INSTALLER, t.args(bundles[0] as BuiltBundle), env)
   expect(result.code).toBe(1)
-  expect(result.stderr).toContain("Linux comes in step 3")
+  expect(result.stderr).toContain(message)
 })
 
 it("refuses when a desktop app server already serves the data folder", async () => {

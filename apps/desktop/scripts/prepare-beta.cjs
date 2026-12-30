@@ -96,19 +96,22 @@ function digestFile(filename, algorithm) {
 
 /**
  * Release uploads deliberately exclude the app directory and DMG blockmap. The
- * server bundle, its SHA-256 and install.sh are for machines without the app.
+ * server bundles (macOS and Linux), their SHA-256 files and install.sh are for
+ * machines without the app.
  */
 function assetNames(arch, version) {
   if (!["arm64", "x64"].includes(arch)) throw new Error("Candidate architecture is invalid")
   const stem = `PI-Lab-${arch}`
-  const server = `pi-lab-server-${version}-darwin-${arch}.tar.gz`
+  const servers = [`darwin-${arch}`, "linux-x64"].flatMap((target) => {
+    const server = `pi-lab-server-${version}-${target}.tar.gz`
+    return [server, `${server}.sha256`]
+  })
   return [
     `${stem}.dmg`,
     `${stem}.zip`,
     `${stem}.zip.blockmap`,
     "beta-mac.yml",
-    server,
-    `${server}.sha256`,
+    ...servers,
     "install.sh",
   ]
 }

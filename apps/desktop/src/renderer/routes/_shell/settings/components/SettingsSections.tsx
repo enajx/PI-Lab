@@ -108,6 +108,7 @@ import {
   useShortcutBindings,
 } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
+import { useServerOnLinux } from "../../../../trpc/serverCapabilities"
 import { useProjectCardButtons } from "../../../../trpc/useProjectCardButtons"
 import { requestUpdateCheck } from "../../../../updates/UpdateFeedback"
 import { ProjectSetupWizard } from "../../components/ProjectSetupWizard"
@@ -1025,6 +1026,8 @@ function SecretProtectionField() {
         void queryClient.invalidateQueries({ queryKey: trpc.server.secretProtection.queryKey() }),
     }),
   )
+  // Keychain is part of macOS.
+  if (useServerOnLinux()) return null
   return (
     <>
       <ToggleField
@@ -1600,6 +1603,19 @@ function RecentNotifications() {
 export function CaffeineSection() {
   const t = useTranslate()
   const { status, setMode, setScope } = useCaffeine()
+  if (useServerOnLinux()) {
+    return (
+      <SettingsSection
+        testId="settings-section-caffeine"
+        title="Caffeine"
+        description="Prevent the computer from sleeping."
+      >
+        <p className="px-4 py-3 text-muted-foreground text-sm">
+          {t("Not available for a PI Lab server on Linux.")}
+        </p>
+      </SettingsSection>
+    )
+  }
 
   return (
     <SettingsSection

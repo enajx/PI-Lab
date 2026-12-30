@@ -1078,6 +1078,7 @@ describe("Settings sections", () => {
         addedAt: 0,
         error: null,
         version: null,
+        startAtBootCommand: null,
         updateAvailable: false,
         updating: false,
         updateError: null,
@@ -1285,6 +1286,20 @@ describe("Settings sections", () => {
     expect((await screen.findByTestId("settings-agents-error")).textContent).toContain(
       "Could not save agent settings",
     )
+  })
+
+  test("Agents section has no Keychain switch for a Linux server", async () => {
+    const hello = vi.fn(() => ({ platform: "linux", capabilities: [] }))
+    renderSection(<AgentsSection />, {
+      "agents.list": () => [],
+      "settings.get": () => ({
+        agents: { projectConfigStorage: "app", executableOverrides: {}, launchDefaults: {} },
+      }),
+      "server.secretProtection": () => "file",
+      "server.hello": hello,
+    })
+    await waitFor(() => expect(hello).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByTestId("settings-secret-protection")).toBeNull())
   })
 
   test("Agents section turns Keychain protection on and shows a failure", async () => {

@@ -35,15 +35,15 @@ test("a release carries the server bundle of its version, its SHA-256 and instal
     writeFileSync(join(server, tarball), bytes)
     writeFileSync(join(server, "install.sh"), "#!/bin/sh\n")
     assert.throws(
-      () => copyServerBundleAssets(server, release, "1.0.0", "arm64"),
+      () => copyServerBundleAssets(server, release, "1.0.0", "darwin-arm64"),
       /tar\.gz\.sha256/,
     )
     writeFileSync(join(server, `${tarball}.sha256`), `${"0".repeat(64)}  ${tarball}\n`)
-    assert.throws(() => copyServerBundleAssets(server, release, "1.0.0", "arm64"), /SHA-256/)
+    assert.throws(() => copyServerBundleAssets(server, release, "1.0.0", "darwin-arm64"), /SHA-256/)
     const sum = createHash("sha256").update(bytes).digest("hex")
     writeFileSync(join(server, `${tarball}.sha256`), `${sum}  ${tarball}\n`)
-    assert.throws(() => copyServerBundleAssets(server, release, "1.0.1", "arm64"), /missing/)
-    copyServerBundleAssets(server, release, "1.0.0", "arm64")
+    assert.throws(() => copyServerBundleAssets(server, release, "1.0.1", "darwin-arm64"), /missing/)
+    copyServerBundleAssets(server, release, "1.0.0", "darwin-arm64")
     assert.equal(readFileSync(join(release, tarball), "utf8"), bytes)
     assert.equal(readFileSync(join(release, `${tarball}.sha256`), "utf8"), `${sum}  ${tarball}\n`)
     assert.equal(readFileSync(join(release, "install.sh"), "utf8"), "#!/bin/sh\n")

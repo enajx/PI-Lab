@@ -20,8 +20,8 @@ import type { ServerConfig, ServerInstall } from "./config"
  *
  * Feed: the GitHub releases list (`/repos/enajx/PI-Lab/releases`). A release
  * `v<version>` offers a server update when it has the assets
- * `pi-lab-server-<version>-darwin-<arch>.tar.gz` and its `.sha256` (the same
- * files the one-line installer downloads). Stable takes releases that are not
+ * `pi-lab-server-<version>-<platform>-<arch>.tar.gz` and its `.sha256` (the
+ * same files the one-line installer downloads). Stable takes releases that are not
  * prereleases; Beta takes both.
  */
 
@@ -67,14 +67,14 @@ export interface ServerUpdate {
 }
 
 /**
- * The newest release of `channel` with a server bundle for `arch` that is
- * newer than `current` and not in `failed` (versions that did not start).
+ * The newest release of `channel` with a server bundle for `target`
+ * (`<platform>-<arch>`) that is newer than `current` and not in `failed` (versions that did not start).
  */
 export function pickServerUpdate(
   releases: Release[],
   channel: PublicUpdateChannel,
   current: string,
-  arch: string,
+  target: string,
   failed: string[],
 ): ServerUpdate | null {
   let best: ServerUpdate | null = null
@@ -84,7 +84,7 @@ export function pickServerUpdate(
     if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version) || failed.includes(version)) continue
     if (compareVersions(version, current) <= 0) continue
     if (best !== null && compareVersions(version, best.version) <= 0) continue
-    const tarballName = `pi-lab-server-${version}-darwin-${arch}.tar.gz`
+    const tarballName = `pi-lab-server-${version}-${target}.tar.gz`
     const tarball = release.assets.find((asset) => asset.name === tarballName)
     const sum = release.assets.find((asset) => asset.name === `${tarballName}.sha256`)
     if (!tarball || !sum) continue
@@ -181,7 +181,7 @@ export class ServerSelfUpdate {
       releases,
       this.#options.channel(),
       config.version,
-      process.arch,
+      `${process.platform}-${process.arch}`,
       failedVersions(install),
     )
     if (update === null) return

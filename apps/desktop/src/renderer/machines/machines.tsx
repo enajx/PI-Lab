@@ -6,17 +6,18 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
-import { createContext, type ReactNode, useContext, useEffect } from "react"
+import { createContext, type ReactNode, useContext, useEffect, useMemo } from "react"
 import type { DeviceMachineSettings, MachineSummary } from "../../main/machines/machineConnections"
-import { desktopIpc } from "../trpc/client"
+import { desktopIpc, type PiLabTrpcClient } from "../trpc/client"
 import { type ConnectionState, useStatusState } from "../trpc/connectionStatus"
-import { TRPCProvider, useTRPC } from "../trpc/react"
+import { TRPCProvider, useTRPC, useTRPCClient } from "../trpc/react"
 import type { ProjectListItem } from "../trpc/types"
 import { closeRemovedMachines, type MachineRuntime, machineRuntime } from "./machineRuntime"
 
 export type { DeviceMachineSettings, MachineSummary }
 
-const DeviceQueryContext = createContext<QueryClient | null>(null)
+/** The app's root query cache and tRPC client, inside a {@link MachineScope}; null outside one. */
+const DeviceContext = createContext<{ queries: QueryClient; client: PiLabTrpcClient } | null>(null)
 const MachineContext = createContext<MachineRuntime | null>(null)
 
 /**
@@ -33,12 +34,14 @@ export function MachineScope({
   machineId: string | null
   children: ReactNode
 }): ReactNode {
-  const device = useContext(DeviceQueryContext)
-  const current = useQueryClient()
+  const device = useContext(DeviceContext)
+  const queries = useQueryClient()
+  const client = useTRPCClient()
+  const current = useMemo(() => ({ queries, client }), [queries, client])
   if (machineId === null) return children
   const runtime = machineRuntime(machineId)
   return (
-    <DeviceQueryContext.Provider value={device ?? current}>
+    <DeviceContext.Provider value={device ?? current}>
       <MachineContext.Provider value={runtime}>
         <QueryClientProvider client={runtime.queryClient}>
           <TRPCProvider trpcClient={runtime.client} queryClient={runtime.queryClient}>
@@ -46,14 +49,24 @@ export function MachineScope({
           </TRPCProvider>
         </QueryClientProvider>
       </MachineContext.Provider>
-    </DeviceQueryContext.Provider>
+    </DeviceContext.Provider>
   )
 }
 
 /** Keep desktop IPC queries and invalidations in the device cache even inside a remote view. */
 export function DeviceQueries({ children }: { children: ReactNode }): ReactNode {
-  const client = useContext(DeviceQueryContext)
-  return client ? <QueryClientProvider client={client}>{children}</QueryClientProvider> : children
+  const device = useContext(DeviceContext)
+  return device ? (
+    <QueryClientProvider client={device.queries}>{children}</QueryClientProvider>
+  ) : (
+    children
+  )
+}
+
+/** The tRPC client of the app's own server, also inside a remote view. */
+export function useDeviceClient(): PiLabTrpcClient {
+  const current = useTRPCClient()
+  return useContext(DeviceContext)?.client ?? current
 }
 
 /** The remote machine the surrounding {@link MachineScope} names, or null for the local server. */

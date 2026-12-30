@@ -74,13 +74,15 @@ it("installs this app's server bundle on a machine without PI Lab, then enrolls"
       deviceName: "PI Lab on the test Mac",
       localMachineId: async () => "not-this-machine",
       bundle: () => files,
+      release: null,
       log: (message) => logs.push(message),
     })
 
   const first = connections()
   const progress: InstallProgress[] = []
-  const added = await first.add({ sshHost: sshd.host, name: "Test Mac" }, (step) =>
-    progress.push(step),
+  const added = await first.add(
+    { sshHost: sshd.host, name: "Test Mac", installOnLoginNode: false },
+    (step) => progress.push(step),
   )
   expect(added.state, added.error ?? "").toBe("connected")
   expect(readlinkSync(join(remotePrefix, "current"))).toBe(`versions/${bundle.version}`)
@@ -115,8 +117,9 @@ it("installs this app's server bundle on a machine without PI Lab, then enrolls"
   const second = connections()
   await second.remove(added.machineId)
   const againProgress: string[] = []
-  const again = await second.add({ sshHost: sshd.host, name: "Test Mac" }, (entry) =>
-    againProgress.push(entry.step),
+  const again = await second.add(
+    { sshHost: sshd.host, name: "Test Mac", installOnLoginNode: false },
+    (entry) => againProgress.push(entry.step),
   )
   expect([...new Set(againProgress)]).toEqual(["connecting", "enrolling"])
   expect(again.state, again.error ?? "").toBe("connected")

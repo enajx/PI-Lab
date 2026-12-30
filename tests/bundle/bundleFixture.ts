@@ -31,9 +31,18 @@ export async function tempDir(prefix: string): Promise<string> {
   return realpathSync(await mkdtemp(join(tmpdir(), prefix)))
 }
 
-/** Build the bundle for `version` from `apps/desktop/out/` and copy it into `into`. */
+/** Build this machine's bundle for `version` from `apps/desktop/out/` and copy it into `into`. */
 export function buildBundle(version: string, into: string): BuiltBundle {
-  const stdout = execFileSync(process.execPath, [PACKAGE_SCRIPT, version], {
+  return packageBundle([version], version, into)
+}
+
+/** The same for Linux x64, whatever this machine is. */
+export function buildLinuxBundle(version: string, into: string): BuiltBundle {
+  return packageBundle([version, "linux-x64"], version, into)
+}
+
+function packageBundle(args: string[], version: string, into: string): BuiltBundle {
+  const stdout = execFileSync(process.execPath, [PACKAGE_SCRIPT, ...args], {
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   })
@@ -64,9 +73,11 @@ export function repackBundle(
   const work = join(into, `.repack-${version}`)
   mkdirSync(work, { recursive: true })
   execFileSync("/usr/bin/tar", ["-xzf", source.tarball, "-C", work])
-  const arch = process.arch
-  const from = join(work, `pi-lab-server-${source.version}-darwin-${arch}`)
-  const name = `pi-lab-server-${version}-darwin-${arch}`
+  const target = /-((?:darwin|linux)-(?:arm64|x64))\.tar\.gz$/.exec(source.tarball)?.[1]
+  if (target === undefined) throw new Error(`no target in ${source.tarball}`)
+  const [platform, arch] = target.split("-")
+  const from = join(work, `pi-lab-server-${source.version}-${target}`)
+  const name = `pi-lab-server-${version}-${target}`
   const root = join(work, name)
   renameSync(from, root)
   const launcher = join(root, "bin", "pi-lab-server")
@@ -78,11 +89,11 @@ export function repackBundle(
   )
   writeFileSync(
     join(root, "bundle.json"),
-    `${JSON.stringify({ version, build, platform: "darwin", arch }, null, 2)}\n`,
+    `${JSON.stringify({ version, build, platform, arch }, null, 2)}\n`,
   )
   edit?.(root)
   const tarball = join(into, `${name}.tar.gz`)
-  execFileSync("/usr/bin/tar", ["-czf", tarball, "-C", work, name], {
+  execFileSync("/usr/bin/tar", ["--no-xattrs", "-czf", tarball, "-C", work, name], {
     env: { ...process.env, COPYFILE_DISABLE: "1" },
   })
   writeSha256(tarball)

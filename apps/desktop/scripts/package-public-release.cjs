@@ -112,8 +112,8 @@ function fanOutUpdateMetadata(root, channel) {
  * folder: install.sh and the server's self-update download them from the
  * GitHub release `v<version>`.
  */
-function copyServerBundleAssets(serverDir, destination, version, arch) {
-  const tarball = `pi-lab-server-${version}-darwin-${arch}.tar.gz`
+function copyServerBundleAssets(serverDir, destination, version, target) {
+  const tarball = `pi-lab-server-${version}-${target}.tar.gz`
   const names = [tarball, `${tarball}.sha256`, "install.sh"]
   for (const name of names) {
     if (!lstatSync(join(serverDir, name), { throwIfNoEntry: false })) {
@@ -161,7 +161,9 @@ function packagePublicRelease(channel, version) {
     )
     writeCompatibilityMetadata(stage, release.updaterChannel)
     fanOutUpdateMetadata(stage, release.updaterChannel)
-    copyServerBundleAssets(SERVER_RELEASE_DIR, stage, release.version, process.arch)
+    for (const target of [`darwin-${process.arch}`, "linux-x64"]) {
+      copyServerBundleAssets(SERVER_RELEASE_DIR, stage, release.version, target)
+    }
     if (lstatSync(destination, { throwIfNoEntry: false })) {
       throw new Error(`Public release already exists: ${destination}`)
     }
