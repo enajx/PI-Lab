@@ -58,10 +58,7 @@ test("Git capability probes are cached on a quick Dashboard return and refresh a
         ).length
 
     await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
-    // Auto-research is a card menu item by default; it is disabled until Git exists.
-    await window.getByTestId("project-card-body").click({ button: "right" })
-    await expect(window.getByTestId("project-card-menu-auto-research")).toBeDisabled()
-    await window.keyboard.press("Escape")
+    await expect(window.getByTestId("project-card-body")).toBeVisible()
     // Opening the folder and loading the Dashboard card each probe Git.
     const dashboardProbes = 2
     await expect.poll(probeCount).toBe(dashboardProbes)

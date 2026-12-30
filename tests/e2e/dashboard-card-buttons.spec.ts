@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -9,6 +9,7 @@ import {
   type ElectronApplication,
   _electron as electron,
   expect,
+  type Page,
   test,
 } from "./fixtures/playwright"
 
@@ -70,7 +71,7 @@ test("Settings > Dashboard chooses card buttons and the project timeline, which 
   let card = window.getByTestId("project-card")
   await expect(card).toBeVisible({ timeout: 30_000 })
 
-  // Default: Tasks, Analysis and LaTeX Editor are buttons; Auto-research is in the menu.
+  // Default: Tasks, Analysis and LaTeX Editor are buttons; Auto-research is off.
   await expect(card.getByTestId("project-card-tasks")).toBeVisible()
   await expect(card.getByTestId("project-card-analysis")).toBeVisible()
   await expect(card.getByTestId("project-card-latex")).toBeVisible()
@@ -78,7 +79,7 @@ test("Settings > Dashboard chooses card buttons and the project timeline, which 
   await expect(card.getByTestId("project-card-auto-research")).toHaveCount(0)
   await card.getByTestId("project-card-body").click({ button: "right", position: { x: 24, y: 24 } })
   const menu = window.getByTestId("project-card-menu")
-  await expect(menu.getByTestId("project-card-menu-auto-research")).toBeEnabled()
+  await expect(menu.getByTestId("project-card-menu-auto-research")).toHaveCount(0)
   await expect(menu.getByTestId("project-card-menu-analysis")).toHaveCount(0)
   await window.keyboard.press("Escape")
   await expect(menu).toHaveCount(0)
@@ -121,5 +122,76 @@ test("Settings > Dashboard chooses card buttons and the project timeline, which 
   app = await launchApp()
   window = await app.firstWindow()
   await expectChangedCard()
+  await app.close()
+})
+
+/** The menu entries, in order, of the open menu with `testId`. */
+async function menuEntries(window: Page, testId: string): Promise<string[]> {
+  return window.getByTestId(testId).getByRole("menuitem").allTextContents()
+}
+
+test("the project menus reveal the folder, and a hidden card can be unhidden by right-click", async () => {
+  test.setTimeout(120_000)
+  const app = await launchApp()
+  const window = await app.firstWindow()
+  const shot = (name: string) => window.screenshot({ path: test.info().outputPath(`${name}.png`) })
+  // Record what would be shown in Finder instead of opening a Finder window.
+  await app.evaluate(({ shell }) => {
+    const revealed: string[] = []
+    Object.assign(globalThis, { revealed })
+    shell.showItemInFolder = (path: string) => void revealed.push(path)
+  })
+  const revealed = () =>
+    app.evaluate(() => (globalThis as unknown as { revealed: string[] }).revealed)
+  const folder = await realpath(repoDir)
+  const card = window.getByTestId("project-card")
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  const openCardMenu = () =>
+    card.getByTestId("project-card-body").click({ button: "right", position: { x: 24, y: 24 } })
+  const cardMenu = ["Edit project…", "Set thumbnail…", "Reveal in Finder", "Hide project"]
+
+  // Pointing at a card opens no box.
+  await card.getByTestId("project-card-body").hover()
+  await window.waitForTimeout(1_000)
+  await expect(window.getByRole("tooltip")).toHaveCount(0)
+
+  await openCardMenu()
+  expect(await menuEntries(window, "project-card-menu")).toEqual(cardMenu)
+  await shot("card-menu")
+  await window.getByTestId("project-card-menu-reveal").click()
+  await expect.poll(revealed).toEqual([folder])
+
+  await window.getByTestId("project-item").click({ button: "right" })
+  expect(await menuEntries(window, "project-context-menu")).toEqual([
+    "Edit project…",
+    "Reveal in Finder",
+    "Hide project",
+    "Remove from PI Lab",
+  ])
+  await shot("sidebar-menu")
+  await window.getByTestId("project-reveal").click()
+  await expect.poll(revealed).toEqual([folder, folder])
+
+  await openCardMenu()
+  await window.getByTestId("project-card-menu-hide").click()
+  await window.getByTestId("dashboard-show-hidden-projects").click()
+  await expect(card).toHaveAttribute("data-hidden", "true")
+  await shot("hidden-card")
+  await openCardMenu()
+  expect(await menuEntries(window, "project-card-menu")).toEqual([
+    ...cardMenu.slice(0, -1),
+    "Unhide project",
+  ])
+  // The whole menu is drawn on top, not clipped to the card or dimmed with it.
+  const restore = window.getByTestId("project-card-menu-restore")
+  const onTop = await restore.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    return element.contains(hit)
+  })
+  expect(onTop).toBe(true)
+  await shot("hidden-card-menu")
+  await restore.click()
+  await expect(card).toHaveAttribute("data-hidden", "false")
   await app.close()
 })

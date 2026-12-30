@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   FileCode2,
+  FolderSearch,
   Inbox,
   LayoutDashboard,
   NotebookPen,
@@ -491,6 +492,12 @@ export function Sidebar() {
     }),
   )
   const [projectMenu, setProjectMenu] = useState<ProjectMenuState | null>(null)
+  const [revealError, setRevealError] = useState<string | null>(null)
+  const revealProject = useMutation(
+    trpc.files.revealProject.mutationOptions({
+      onError: (error: { message: string }) => setRevealError(error.message),
+    }),
+  )
   // The Machines group's right-click menu: which machine, at the pointer.
   const [machineMenu, setMachineMenu] = useState<{
     machineId: string
@@ -684,6 +691,11 @@ export function Sidebar() {
           setEditingProjectId(id)
           setProjectMenu(null)
         }}
+        onReveal={(id) => {
+          setRevealError(null)
+          revealProject.mutate({ projectId: id })
+          setProjectMenu(null)
+        }}
         onRemove={(id) => {
           removeProject.mutate({ id, whenBusy: "prompt" })
           setProjectMenu(null)
@@ -713,6 +725,14 @@ export function Sidebar() {
         />
       ) : null}
 
+      {revealError ? (
+        <WindowNotice
+          role="alert"
+          testId="sidebar-reveal-error"
+          message={revealError}
+          onDismiss={() => setRevealError(null)}
+        />
+      ) : null}
       {machineMenu !== null && machineMenuEntry !== null ? (
         <MachineMenu
           key={machineMenu.machineId}
@@ -823,17 +843,19 @@ function CollapseToggle({
   )
 }
 
-/** Edit, hide or restore, and remove a project from the sidebar's right-click menu. */
+/** Edit, reveal, hide or restore, and remove a project from the sidebar's right-click menu. */
 function ProjectContextMenu({
   menu,
   onClose,
   onEdit,
+  onReveal,
   onRemove,
   onSetHidden,
 }: {
   menu: ProjectMenuState | null
   onClose: () => void
   onEdit: (id: string) => void
+  onReveal: (id: string) => void
   onRemove: (id: string) => void
   onSetHidden: (id: string, hidden: boolean) => void
 }) {
@@ -860,6 +882,16 @@ function ProjectContextMenu({
       >
         <Pencil className="size-4 shrink-0" aria-hidden />
         <span className="min-w-0 truncate">{t("Edit project…")}</span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="project-reveal"
+        onClick={() => onReveal(menu.id)}
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors hover:bg-accent/60"
+      >
+        <FolderSearch className="size-4 shrink-0" aria-hidden />
+        <span className="min-w-0 truncate">{t("Reveal in Finder")}</span>
       </button>
       <button
         type="button"

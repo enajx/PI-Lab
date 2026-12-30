@@ -95,6 +95,11 @@ async function readHead(path: string): Promise<string> {
   return buffer.subarray(0, bytesRead).toString("utf8")
 }
 
+/** True when the .tex file at `path` starts a document of its own (see {@link isRootSource}). */
+export async function isRootTex(path: string): Promise<boolean> {
+  return isRootSource(await readHead(path))
+}
+
 /** True when `source` has an uncommented `\documentclass` that is not `standalone` (a figure). */
 function isRootSource(source: string): boolean {
   return source
@@ -125,7 +130,7 @@ export async function guessMainDoc(dir: string, files: PaperFile[]): Promise<str
   if (texFiles.includes("main.tex")) return "main.tex"
   const roots: string[] = []
   for (const relPath of texFiles.slice(0, MAX_TEX_READS)) {
-    if (isRootSource(await readHead(join(dir, relPath)))) roots.push(relPath)
+    if (await isRootTex(join(dir, relPath))) roots.push(relPath)
   }
   if (roots.length === 1) return roots[0] ?? null
   const listed = new Set(files.map((file) => file.relPath))

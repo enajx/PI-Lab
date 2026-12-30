@@ -10,7 +10,7 @@ import { useDisplayPath } from "../../../../../trpc/displayPath"
 import { useTRPC, useTRPCClient } from "../../../../../trpc/react"
 import { useOverleafCloneDestination } from "./OverleafCloneDestination"
 import { usePaperDestination } from "./PaperDestination"
-import { usePaperFolderPicker } from "./PaperFolder"
+import { detectedPaperFolder, usePaperFolderPicker } from "./PaperFolder"
 
 /** Overleaf's account settings, where a Git token is created. */
 const TOKEN_URL = "https://www.overleaf.com/user/settings"
@@ -33,9 +33,10 @@ export interface CreatedPaper {
 
 /**
  * Shown when the chosen project has no paper folder yet. With `autoDetect` on
- * it first looks for Overleaf clones in the project (`paper.detect`): exactly
- * one is used right away, and several are listed to pick one (with a note when
- * the search stopped early on a large project). With it off (the user cleared
+ * it first looks in the project (`paper.detect`): exactly one Overleaf clone,
+ * or with none the folder found by its name, is used right away, and several
+ * clones are listed to pick one (with a note when the search stopped early on a
+ * large project). With it off (the user cleared
  * the paper folder) it does not search. Then it offers the three
  * agreed ways to set a paper folder as three cards of the same height, laid out like the
  * Library's source chooser (same width, padding, card style, text sizes and buttons): clone an Overleaf project from its
@@ -256,20 +257,22 @@ export function PaperSetup({
     creating ||
     pickCreateDir.isPending
 
-  // Exactly one Overleaf clone in the project: link it once, without asking.
+  // One folder to use (see `detectedPaperFolder`): link it once, without asking.
   // A disabled query still returns cached data (from a visit before the folder
   // was cleared), so results are ignored while auto-detection is off.
   const search = autoDetect ? detect.data : undefined
   const clones = search?.clones ?? []
-  const onlyClone = clones.length === 1 ? (clones[0] ?? null) : null
+  const found = search ? detectedPaperFolder(search) : null
+  // Its own mutation, so the pending and error states of the automatic link stay apart.
+  const autoLink = useMutation(trpc.paper.link.mutationOptions({ onSuccess: linked, onError }))
   const autoLinked = useRef(false)
-  const { mutate: linkMutate } = link
+  const { mutate: linkFound } = autoLink
   useEffect(() => {
-    if (!onlyClone || autoLinked.current || projectId === null) return
+    if (!found || autoLinked.current || projectId === null) return
     autoLinked.current = true
-    linkMutate({ projectId, dir: onlyClone.dir, rootChoice: null })
-  }, [onlyClone, linkMutate, projectId])
-  const autoLinking = autoDetect && (detect.isPending || (onlyClone !== null && !link.isError))
+    linkFound({ projectId, dir: found.dir, rootChoice: null, detected: true })
+  }, [found, linkFound, projectId])
+  const autoLinking = autoDetect && (detect.isPending || (found !== null && !autoLink.isError))
 
   /** Ask for a folder, check it (see {@link usePaperFolderPicker}), then use it. */
   const chooseFolder = (): void => {
@@ -316,9 +319,9 @@ export function PaperSetup({
         </div>
         {autoLinking ? (
           <p data-testid="paper-detecting" className="text-center text-muted-foreground text-sm">
-            {link.isPending
-              ? t("Opening the Overleaf folder…")
-              : t("Looking for Overleaf folders…")}
+            {autoLink.isPending
+              ? t("Opening the paper folder…")
+              : t("Looking for the paper folder…")}
           </p>
         ) : (
           <>

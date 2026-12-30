@@ -75,6 +75,24 @@ function renderSidebar(handlers: FakeHandlers = {}) {
 }
 
 describe("Sidebar", () => {
+  test("Reveal in Finder in a project's menu reveals the project folder", async () => {
+    const reveal = vi.fn(() => undefined)
+    renderSidebar({
+      "projects.list": () => [{ id: "p1", name: "Fixture", repoPath: "/tmp/p1", sortIndex: 0 }],
+      "files.revealProject": reveal,
+    })
+    fireEvent.contextMenu(await screen.findByTestId("project-item"))
+    const menu = screen.getByTestId("project-context-menu")
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Edit project…", "Reveal in Finder", "Hide project", "Remove from PI Lab"])
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Reveal in Finder" }))
+    await waitFor(() => expect(reveal).toHaveBeenCalledWith({ projectId: "p1" }))
+    expect(screen.queryByTestId("project-context-menu")).toBeNull()
+  })
+
   // Reset persisted layout prefs (nav/project order) so tests don't bleed order.
   beforeEach(() => {
     window.localStorage.clear()
@@ -1249,4 +1267,45 @@ describe("Sidebar project menu: Edit project…", () => {
     expect(keys.some((key) => key.includes("thumbnail"))).toBe(true)
     expect(keys.some((key) => key.includes("projectChoice"))).toBe(true)
   })
+})
+
+test("project hover in the sidebar shows the stored summary and timestamps only this project's unresolved requests", async () => {
+  const since = Date.UTC(2026, 0, 2, 10)
+  const request = {
+    key: "request",
+    projectId: "p1",
+    kind: "agent-waiting",
+    title: "Test Waiting",
+    detail: "permission",
+    since,
+    triage: null,
+  }
+  renderSidebar({
+    "projects.list": () => [{ id: "p1", name: "Fixture", repoPath: "/tmp/p1", sortIndex: 0 }],
+    "workflows.status": () => ({
+      fetchExperiments: null,
+      summary: { result: "Analysis is ready." },
+    }),
+    "attention.list": () => [
+      request,
+      { ...request, key: "another-request", title: "Second agent" },
+      { ...request, key: "third-request", title: "Third agent" },
+      { ...request, key: "fourth-request", title: "Fourth agent", since: since - 60_000 },
+      { ...request, key: "elsewhere", projectId: "p2", title: "Other project" },
+      { ...request, key: "triaged", triage: { dismissed: true }, title: "Dismissed" },
+      { ...request, key: "finished", detail: "turn-complete", title: "Finished" },
+    ],
+  })
+  fireEvent.pointerEnter(await screen.findByTestId("project-row"))
+  const summary = await screen.findByTestId("project-hover-summary")
+  await within(summary).findByText("Analysis is ready.")
+  await within(summary).findByText("Test Waiting")
+  expect(summary.querySelector("time")?.dateTime).toBe(new Date(since).toISOString())
+  const fourthRequest = within(summary).getByText("Fourth agent").closest("li")
+  expect(fourthRequest?.querySelector("time")?.dateTime).toBe(
+    new Date(since - 60_000).toISOString(),
+  )
+  expect(summary.textContent).not.toMatch(/Other project|Dismissed|Finished/)
+  fireEvent.keyDown(window, { key: "Escape" })
+  expect(screen.queryByRole("tooltip")).toBeNull()
 })

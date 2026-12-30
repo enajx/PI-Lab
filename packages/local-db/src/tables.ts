@@ -358,6 +358,8 @@ export interface ProjectPaper {
    * only: Sync then refuses to run. Absent: Sync is on.
    */
   syncEnabled?: boolean
+  /** True when PI Lab found the folder by itself; absent when the user chose it. */
+  detected?: true
 }
 
 /** The project stage set by the user on the stage row, in order. */
