@@ -253,3 +253,122 @@ test.each([
     expect(launch).toHaveBeenCalledWith("main", expect.objectContaining({ effort: null })),
   )
 })
+
+/** Render the New session fields for one agent, with synthetic start options. */
+async function openPicker(agentId: string, options: Record<string, unknown>) {
+  const launch = vi.fn(async () => {})
+  const client = createFakeTrpcClient({
+    "agents.startOptions": () => ({
+      gitAvailable: true,
+      workspaceMode: "main",
+      model: null,
+      effort: null,
+      branches: ["main"],
+      currentBranch: "main",
+      models: [],
+      modelsError: null,
+      modelPermissions: {},
+      ...options,
+    }),
+  })
+  render(
+    <AppProviders client={client}>
+      <AgentStart
+        projectId="project"
+        agentId={agentId}
+        dialog
+        gitAvailable
+        autonomous={false}
+        onStart={launch}
+      >
+        {(start, disabled) => (
+          <button type="button" disabled={disabled} onClick={start}>
+            Start
+          </button>
+        )}
+      </AgentStart>
+    </AppProviders>,
+  )
+  await screen.findByTestId("start-branch")
+  const field = (name: string) => screen.getByTestId<HTMLSelectElement>(`start-${name}`)
+  return {
+    launch,
+    field,
+    texts: (name: string) => Array.from(field(name).options, (option) => option.text),
+    choose: (name: string, text: string) => {
+      const option = Array.from(field(name).options).find((item) => item.text === text)
+      if (!option) throw new Error(`No option ${text}`)
+      fireEvent.change(field(name), { target: { value: option.value } })
+    },
+    start: () => fireEvent.click(screen.getByText("Start")),
+  }
+}
+
+test("the model is always a list, with saved models and a visible note when the list fails", async () => {
+  localStorage.clear()
+  localStorage.setItem(
+    "pi-lab.agentStart.local.project.claude-code",
+    JSON.stringify({ model: "claude-opus-4-8", effort: null }),
+  )
+  const picker = await openPicker("claude-code", { modelsError: "timed out" })
+  expect(picker.field("model").tagName).toBe("SELECT")
+  expect(picker.texts("model")).toEqual(["Settings default", "Opus 4.8", "Custom"])
+  expect(picker.field("model").value).toBe("claude-opus-4-8")
+  expect(screen.queryByTestId("start-custom-model")).toBeNull()
+  expect(screen.getByText(/Could not read this agent's model list/).title).toBe("timed out")
+  picker.choose("model", "Settings default")
+  expect(picker.texts("model")).toContain("Opus 4.8")
+  picker.choose("model", "Custom")
+  fireEvent.change(screen.getByTestId("start-custom-model"), { target: { value: "typed" } })
+  picker.start()
+  await waitFor(() =>
+    expect(picker.launch).toHaveBeenCalledWith("main", expect.objectContaining({ model: "typed" })),
+  )
+})
+
+test("the current branch is listed once", async () => {
+  localStorage.clear()
+  localStorage.setItem("pi-lab.agentStart.local.project.branch", "main")
+  const picker = await openPicker("claude-code", {})
+  expect(picker.texts("branch")).toEqual(["Current branch main"])
+  expect(picker.field("branch").value).toBe("")
+})
+
+test("models that name their effort are split into model and effort", async () => {
+  localStorage.clear()
+  // Saved before the split: the model says medium while the effort says high.
+  localStorage.setItem(
+    "pi-lab.agentStart.local.project.gemini",
+    JSON.stringify({ model: "neon-medium", effort: "high" }),
+  )
+  const picker = await openPicker("gemini", {
+    models: ["neon-high", "neon-medium", "carbon-low", "carbon-high", "plain"],
+    modelLabels: {
+      "neon-high": "Neon (High)",
+      "neon-medium": "Neon (Medium)",
+      "carbon-low": "Carbon (Low)",
+      "carbon-high": "Carbon (High)",
+      plain: "Plain",
+    },
+  })
+  expect(picker.texts("model")).toEqual(["Settings default", "Neon", "Carbon", "Plain", "Custom"])
+  expect(picker.field("model").selectedOptions[0]?.text).toBe("Neon")
+  expect(picker.texts("effort")).toEqual(["medium", "high"])
+  expect(picker.field("effort").value).toBe("medium")
+  const started = async (count: number, choice: { model: string; effort: string | null }) => {
+    picker.start()
+    await waitFor(() => expect(picker.launch).toHaveBeenCalledTimes(count))
+    expect(picker.launch).toHaveBeenLastCalledWith("main", expect.objectContaining(choice))
+  }
+  await started(1, { model: "neon-medium", effort: null })
+  fireEvent.change(picker.field("permission"), { target: { value: "plan" } })
+  picker.choose("effort", "high")
+  expect(picker.field("permission").value).toBe("plan")
+  await started(2, { model: "neon-high", effort: null })
+  picker.choose("model", "Carbon")
+  expect(picker.texts("effort")).toEqual(["low", "high"])
+  await started(3, { model: "carbon-high", effort: null })
+  picker.choose("model", "Plain")
+  picker.choose("effort", "max")
+  await started(4, { model: "plain", effort: "max" })
+})

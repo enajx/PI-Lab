@@ -1,5 +1,6 @@
 import { codexProviderArgs } from "../providers/catalog"
 import { isPiAgent, type TerminalAgent } from "./catalog"
+import { modelSetsEffort } from "./modelEffort"
 
 const PI_THINKING = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 
@@ -265,6 +266,8 @@ export function buildLaunchArgv(agent: TerminalAgent, options: LaunchOptions = {
 /** The provider's model and effort flags, shared by interactive and one-shot launches. */
 function launchDefaultsArgv(agent: TerminalAgent, options: LaunchOptions): string[] {
   const defaults: string[] = []
+  const effort =
+    options.model && modelSetsEffort(agent.id, options.model) ? undefined : options.effort
   if (agent.id === "codex" && options.authMethod === "other-provider") {
     defaults.push(
       ...codexProviderArgs({
@@ -275,11 +278,11 @@ function launchDefaultsArgv(agent: TerminalAgent, options: LaunchOptions): strin
   }
   if (agent.id === "codex" || agent.id === "claude-code" || agent.id === "gemini") {
     if (options.model) defaults.push("--model", options.model)
-    if (options.effort) {
+    if (effort) {
       defaults.push(
         ...(agent.id === "codex"
-          ? ["--config", `model_reasoning_effort=${JSON.stringify(options.effort)}`]
-          : ["--effort", options.effort]),
+          ? ["--config", `model_reasoning_effort=${JSON.stringify(effort)}`]
+          : ["--effort", effort]),
       )
     }
   }
@@ -290,8 +293,7 @@ function launchDefaultsArgv(agent: TerminalAgent, options: LaunchOptions): strin
         options.authMethod === "other-provider" ? `pi-lab/${options.model}` : options.model
       defaults.push("--model", model)
     }
-    if (options.effort && options.authMethod !== "other-provider")
-      defaults.push("--thinking", options.effort)
+    if (effort && options.authMethod !== "other-provider") defaults.push("--thinking", effort)
   }
   if (options.conversation && launchesWithConversationId(agent.id)) {
     const { id, resume } = options.conversation

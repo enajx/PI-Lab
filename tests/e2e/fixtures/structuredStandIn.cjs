@@ -50,7 +50,12 @@ if (process.stdin.isTTY) {
       reply(id, {
         sessionId,
         models: {
-          availableModels: [{ modelId: "gemini-4.1-pro" }, { modelId: "gemini-4.3-pro" }],
+          availableModels: [
+            { modelId: "gemini-4.1-pro" },
+            { modelId: "gemini-4.3-pro" },
+            { modelId: "gemini-4.3-neon-low", name: "Gemini Neon (Low)" },
+            { modelId: "gemini-4.3-neon-high", name: "Gemini Neon (High)" },
+          ],
         },
         modes: {
           currentModeId: mode,

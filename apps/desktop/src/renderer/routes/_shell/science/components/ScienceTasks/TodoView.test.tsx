@@ -1128,7 +1128,10 @@ test("Autonomous waits for the answers and opens the session in Project view", a
   const view = await openTask()
   fireEvent.click(within(view).getByRole("button", { name: "Assign to agent" }))
   fireEvent.click(screen.getByLabelText("Autonomous"))
-  fireEvent.change(screen.getByLabelText("Model"), { target: { value: "opus-test" } })
+  const model = screen.getByLabelText<HTMLSelectElement>("Model")
+  const custom = Array.from(model.options).find((option) => option.text === "Custom")
+  fireEvent.change(model, { target: { value: custom?.value } })
+  fireEvent.change(screen.getByLabelText("Custom"), { target: { value: "opus-test" } })
   fireEvent.change(screen.getByLabelText("Reasoning effort"), { target: { value: "high" } })
   await screen.findByTestId("start-branch")
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
@@ -1161,7 +1164,7 @@ test("Autonomous waits for the answers and opens the session in Project view", a
   // The waiting start keeps the chosen model and effort.
   expect(starts[1]).toMatchObject({ model: "opus-test", effort: "high" })
   fireEvent.click(within(view).getByRole("button", { name: "Assign to agent" }))
-  expect(((await screen.findByLabelText("Model")) as HTMLInputElement).value).toBe("opus-test")
+  expect(((await screen.findByLabelText("Model")) as HTMLSelectElement).value).toBe("opus-test")
   expect((screen.getByLabelText("Reasoning effort") as HTMLSelectElement).value).toBe("high")
 })
 

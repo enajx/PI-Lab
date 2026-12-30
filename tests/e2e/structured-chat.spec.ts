@@ -57,7 +57,7 @@ for (const scenario of ["stream", "restart", "reactions", "steer", "models", "pl
         await writeFile(join(repo, "notes.md"), "# Notes\n")
         await writeFile(
           standIn,
-          `#!/bin/sh\n${scenario === "models" ? 'if [ "$1" = models ]; then printf "gemini-4.1-pro\\ngemini-4.3-pro\\n"; exit 0; fi\n' : ""}exec '${process.execPath}' '${script}' '${log}' '${gate}' "$@"\n`,
+          `#!/bin/sh\n${scenario === "models" ? 'if [ "$1" = models ]; then printf "gemini-4.1-pro\\ngemini-4.3-pro\\ngemini-4.3-neon-low\\ngemini-4.3-neon-high\\n"; exit 0; fi\n' : ""}exec '${process.execPath}' '${script}' '${log}' '${gate}' "$@"\n`,
           { mode: 0o755 },
         )
         app = await electron.launch({
@@ -113,8 +113,26 @@ for (const scenario of ["stream", "restart", "reactions", "steer", "models", "pl
           await expect(chat.getByTitle("Change agent")).toHaveCount(0)
           await expect(model).toHaveValue("gemini-4.3-pro")
           await expect(model.locator("option:checked")).toHaveText("Gemini 4.3 Pro")
+          const effort = chat.getByRole("combobox", { name: "Reasoning effort", exact: true })
+          await expect(effort).toHaveCount(0)
+          await model.selectOption({ label: "Gemini Neon" })
+          await expect(effort.locator("option")).toHaveText(["low", "high"])
+          await expect(effort.locator("option:checked")).toHaveText("low")
+          await effort.selectOption({ label: "high" })
+          await expect(effort.locator("option:checked")).toHaveText("high")
+          await expect(model.locator("option:checked")).toHaveText("Gemini Neon")
+          await window.getByTestId("central-add-menu").click()
+          await window.getByTestId("central-add-agent").click()
+          await chooser.getByLabel("Gemini").locator("..").click()
+          await chooser.getByTestId("start-chat").check()
+          await expect(chooser.getByTestId("start-effort")).toHaveValue("high")
+          await expect(chooser.getByTestId("start-model").locator("option:checked")).toHaveText(
+            "Gemini 4.3 Neon",
+          )
+          await chooser.getByRole("button", { name: "Cancel" }).click()
           await model.selectOption("gemini-4.1-pro")
           await expect(model).toHaveValue("gemini-4.1-pro")
+          await expect(effort).toHaveCount(0)
           await chat.getByTestId("chat-input").fill("Unsent draft")
           await window.getByTestId("central-add-menu").click()
           await window.getByTestId("central-add-agent").click()

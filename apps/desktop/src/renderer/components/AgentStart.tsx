@@ -1,5 +1,6 @@
 import { isPiAgent } from "@pi-lab/shared/agents/catalog"
 import { AGENT_EFFORT_LEVELS, AGENT_PERMISSIONS as MODES } from "@pi-lab/shared/agents/command"
+import { findModel, groupModels, modelAtEffort } from "@pi-lab/shared/agents/modelEffort"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useState } from "react"
@@ -370,7 +371,7 @@ function TargetPicker(props: StartProps & { target: Target; source: string; sour
 
 /** The New session dialog marks itself `data-compact`: its fields are smaller than elsewhere. */
 const SELECT =
-  "h-8 w-full min-w-0 rounded-md border border-border bg-background px-2 text-sm in-data-compact:h-6 in-data-compact:truncate in-data-compact:px-1 in-data-compact:text-xs"
+  "h-8 w-full min-w-0 rounded-md border border-border bg-background px-2 text-sm in-data-compact:h-7 in-data-compact:truncate in-data-compact:px-1.5 in-data-compact:text-xs"
 /** Settings puts each label beside its input. The compact dialog has room only for one above the other. */
 const MACHINE_FORM =
   "in-data-compact:[&>div>div]:flex-wrap in-data-compact:[&>div>div]:gap-1 in-data-compact:[&>div>div]:px-0 in-data-compact:[&>div>div]:py-1 in-data-compact:[&_input]:w-full in-data-compact:[&_input]:text-xs"
@@ -501,8 +502,27 @@ function PickerFields({
     (terminalBypass ? "full" : undefined)
   const preferred = preferredPermission(agentId, saved)
   const mode = modes?.includes(preferred) ? preferred : preferredPermission(agentId, "default")
-  const hideEffort = data?.effortSupported === false || (structured && !isPiAgent(agentId))
-  const levels = hideEffort ? [] : (AGENT_EFFORT_LEVELS[agentId] ?? [])
+  const listed = data?.models ?? []
+  // Saved models stay in the list after the agent stops listing them.
+  const savedModels = [savedDraft.model, data?.model].flatMap((id) => (id ? [id] : []))
+  const models = groupModels(
+    [...new Set([...listed, ...savedModels])].map((id) => ({
+      id,
+      label: data?.modelLabels?.[id] ?? id,
+    })),
+  )
+  const group =
+    findModel(models, model ?? "") ?? groupModels(model ? [{ id: model, label: model }] : [])[0]
+  const efforts = group?.efforts ?? []
+  // Some models are listed once per effort. Their id sets it, also in Chat.
+  const modelEffort = efforts.find(({ id }) => id === model)?.level
+  const hideEffort =
+    !modelEffort && (data?.effortSupported === false || (structured && !isPiAgent(agentId)))
+  const levels = modelEffort
+    ? efforts.map(({ level }) => level)
+    : hideEffort
+      ? []
+      : (AGENT_EFFORT_LEVELS[agentId] ?? [])
   // Older PI Lab servers accept these choices through their original fields.
   const oldServer = data && !("modelPermissions" in data)
   const oldSandbox =
@@ -511,17 +531,19 @@ function PickerFields({
   const choice: LaunchChoice = {
     ...(sessionMode ? { sessionMode } : {}),
     model: selectedModel,
-    effort: hideEffort ? null : draft.effort === undefined ? (data?.effort ?? null) : draft.effort,
+    effort:
+      hideEffort || modelEffort
+        ? null
+        : draft.effort === undefined
+          ? (data?.effort ?? null)
+          : draft.effort,
     permissionMode: oldSandbox || oldManual ? "default" : mode,
     sandbox: oldSandbox ? mode : null,
     approvalPolicy: oldSandbox ? "on-request" : null,
     branch: git ? (draft.branch ?? null) : null,
   }
-  const models = data?.models ?? []
-  const hasModels = models.length > 0
   const modelId = `${id}-model`
   const customOption = `${id}-custom`
-  const customModel = enterModelId || (!!choice.model && !models.includes(choice.model))
   useLayoutEffect(() => {
     if (model !== undefined) onModelChange?.(model)
   }, [model, onModelChange])
@@ -553,7 +575,7 @@ function PickerFields({
   }
   return (
     <>
-      <div className="grid grid-cols-2 gap-2 text-xs in-data-compact:gap-y-1.5 in-data-compact:text-[11px]">
+      <div className="grid grid-cols-2 gap-2 text-xs in-data-compact:gap-2.5 in-data-compact:text-[11px]">
         {machineField && (
           <div className={sessionMode ? "min-w-0" : "col-span-2"}>{machineField}</div>
         )}
@@ -576,32 +598,31 @@ function PickerFields({
           <>
             <div className={levels.length ? "min-w-0" : "col-span-2"}>
               <label htmlFor={modelId}>{t("Model")}</label>
-              {hasModels && (
-                <select
-                  id={modelId}
-                  data-testid="start-model"
-                  className={SELECT}
-                  value={customModel ? customOption : (choice.model ?? "")}
-                  onChange={(e) => {
-                    const custom = e.target.value === customOption
-                    setEnterModelId(custom)
-                    if (!custom) patch({ model: e.target.value || null })
-                  }}
-                >
-                  <option value="">{t("Settings default")}</option>
-                  {models.map((id) => (
-                    <option key={id} value={id}>
-                      {modelLabel(data?.modelLabels?.[id] ?? id)}
-                    </option>
-                  ))}
-                  <option value={customOption}>{t("Custom")}</option>
-                </select>
-              )}
-              {(!hasModels || customModel) && (
+              <select
+                id={modelId}
+                data-testid="start-model"
+                className={SELECT}
+                value={enterModelId ? customOption : choice.model ? group?.id : ""}
+                onChange={(e) => {
+                  const custom = e.target.value === customOption
+                  setEnterModelId(custom)
+                  if (custom) return
+                  const next = findModel(models, e.target.value)
+                  patch({ model: next ? modelAtEffort(next, modelEffort ?? choice.effort) : null })
+                }}
+              >
+                <option value="">{t("Settings default")}</option>
+                {models.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {modelLabel(label)}
+                  </option>
+                ))}
+                <option value={customOption}>{t("Custom")}</option>
+              </select>
+              {enterModelId && (
                 <input
-                  data-testid={hasModels ? "start-custom-model" : "start-model"}
-                  id={hasModels ? undefined : modelId}
-                  aria-label={hasModels ? t("Custom") : undefined}
+                  data-testid="start-custom-model"
+                  aria-label={t("Custom")}
                   placeholder={t("Settings default")}
                   className={SELECT}
                   value={choice.model ?? ""}
@@ -616,10 +637,16 @@ function PickerFields({
                   data-testid="start-effort"
                   aria-label={t("Reasoning effort")}
                   className={SELECT}
-                  value={choice.effort ?? ""}
-                  onChange={(e) => patch({ effort: e.target.value || null })}
+                  value={modelEffort ?? choice.effort ?? ""}
+                  onChange={(e) => {
+                    const effort = e.target.value || null
+                    // The model stays the same, so keep the permission chosen for it.
+                    if (group && modelEffort)
+                      setDraft((prev) => ({ ...prev, model: modelAtEffort(group, effort) }))
+                    else patch({ effort })
+                  }}
                 >
-                  <option value="">{t("Settings default")}</option>
+                  {!modelEffort && <option value="">{t("Settings default")}</option>}
                   {levels.map((level) => (
                     <option key={level}>{level}</option>
                   ))}
@@ -657,6 +684,11 @@ function PickerFields({
             onSelect={setPlace}
           />
         ) : null}
+        {modes && data && (data.modelsError || !listed.length) && (
+          <p className="col-span-2 text-muted-foreground" title={data.modelsError ?? undefined}>
+            {t("Could not read this agent's model list. Choose Custom for other models.")}
+          </p>
+        )}
         {agentId === "pi" && (
           <p className="col-span-2 text-muted-foreground">
             {t("Pi handles tool permissions. It may run commands without asking.")}
@@ -673,7 +705,7 @@ function PickerFields({
             <select
               data-testid="start-branch"
               className={SELECT}
-              value={choice.branch ?? ""}
+              value={choice.branch === data.currentBranch ? "" : (choice.branch ?? "")}
               onChange={(e) => patch({ branch: e.target.value || null })}
             >
               <option value="">
@@ -684,9 +716,11 @@ function PickerFields({
                   {choice.branch} ({t("Unavailable")})
                 </option>
               ) : null}
-              {data.branches.map((branch) => (
-                <option key={branch}>{branch}</option>
-              ))}
+              {data.branches
+                .filter((branch) => branch !== data.currentBranch)
+                .map((branch) => (
+                  <option key={branch}>{branch}</option>
+                ))}
             </select>
           </label>
         ) : null}
