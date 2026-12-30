@@ -1624,8 +1624,8 @@ describe("Settings sections", () => {
     expect(cluster.getAttribute("aria-checked")).toBe("true")
     expect(analysis.getAttribute("aria-checked")).toBe("true")
 
-    // The unbuilt sections are shown as not-yet-available (disabled toggles).
-    expect((experiments as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(experiments)
+    expect(window.localStorage.getItem("pi-lab.sections.showExperiments")).toBe("false")
     expect((heartbeat as HTMLButtonElement).disabled).toBe(true)
     expect((cluster as HTMLButtonElement).disabled).toBe(false)
 
