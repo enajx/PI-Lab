@@ -247,7 +247,7 @@ export function useUxTheme(): [UxThemeId, (next: UxThemeId) => void] {
 }
 
 const VISUAL_LOOK_KEY = "pi-lab.visualLook"
-export const VISUAL_LOOK_IDS = ["default", "ascii", "halfdots"] as const
+export const VISUAL_LOOK_IDS = ["default", "ascii", "halfdots", "terminal"] as const
 export type VisualLookId = (typeof VISUAL_LOOK_IDS)[number]
 
 /** How the app draws its own animations and pictures, in any app theme and UX theme. */

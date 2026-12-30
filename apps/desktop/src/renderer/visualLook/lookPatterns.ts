@@ -1,6 +1,6 @@
 import type { VisualLookId } from "../preferences/preferences"
 
-/** The looks that draw with cells: characters or dots. */
+/** The looks that draw with cells: characters, dots or shaded blocks. */
 export type DrawnLook = Exclude<VisualLookId, "default">
 
 /** Characters from light to dark. */
@@ -8,12 +8,87 @@ const RAMP = " .,-~:;=!*#$@"
 const CHARACTER = { width: 6.4, height: 10.5, font: 10.5 }
 /** Distance between dots. Every other row is shifted by half of it. */
 const DOT_PITCH = 5.6
+/** A Terminal cell is half as wide as it is high, like a character. */
+const BLOCK = { width: 4, height: 8 }
+/**
+ * The light, medium and dark shade blocks as 1px dots. Cells are a whole number of these
+ * tiles, so the dots of neighbouring cells go on in one even grid.
+ */
+const SHADES = [
+  ["#...", "..#."],
+  ["#.#.", ".#.#"],
+  [".###", "##.#"],
+]
 const TAU = Math.PI * 2
 
 const clamp = (value: number): number => Math.max(0, Math.min(1, value))
 
 export function asciiCharacter(density: number): string {
   return RAMP[Math.round(clamp(density) * (RAMP.length - 1))] ?? " "
+}
+
+/** 0 is empty, 1 to 3 are the light, medium and dark shades, 4 is a full block. */
+export function shadeLevel(density: number): number {
+  return Math.round(clamp(density) * (SHADES.length + 1))
+}
+
+/** The empty pixels of each shade, made once and used as patterns to cut the dots free. */
+let shadeHoles: HTMLCanvasElement[] | null = null
+
+function createShadeHoles(): HTMLCanvasElement[] {
+  return SHADES.map((rows) => {
+    const tile = document.createElement("canvas")
+    tile.width = 4
+    tile.height = rows.length
+    const context = tile.getContext("2d")
+    if (!context) throw new Error("The shade tile has no 2D context")
+    rows.forEach((row, y) => {
+      ;[...row].forEach((dot, x) => {
+        if (dot === ".") context.fillRect(x, y, 1, 1)
+      })
+    })
+    return tile
+  })
+}
+
+/** A rectangle drawn with one shade, in CSS pixels. */
+export interface ShadeCell {
+  level: number
+  color: string
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/**
+ * Draw shaded blocks as shapes. A font leaves gaps between its shade characters and moves
+ * their dots. Edges sit on whole screen pixels, so cells join without a seam.
+ */
+export function drawShades(context: CanvasRenderingContext2D, cells: readonly ShadeCell[]): void {
+  shadeHoles ??= createShadeHoles()
+  const ratio = context.getTransform().a
+  const snap = (value: number): number => Math.round(value * ratio) / ratio
+  const areas = shadeHoles.map(() => new Path2D())
+  for (const { level, color, x, y, width, height } of cells) {
+    if (level === 0) continue
+    const left = snap(x)
+    const top = snap(y)
+    const box = [left, top, snap(x + width) - left, snap(y + height) - top] as const
+    context.fillStyle = color
+    context.fillRect(...box)
+    areas[level - 1]?.rect(...box)
+  }
+  context.imageSmoothingEnabled = false
+  context.globalCompositeOperation = "destination-out"
+  shadeHoles.forEach((tile, index) => {
+    const pattern = context.createPattern(tile, "repeat")
+    const area = areas[index]
+    if (!pattern || !area) throw new Error("A shade has no pattern")
+    context.fillStyle = pattern
+    context.fill(area)
+  })
+  context.globalCompositeOperation = "source-over"
 }
 
 /**
@@ -114,6 +189,20 @@ export function drawCells(
       }
     }
     context.globalAlpha = 1
+    return
+  }
+  if (look === "terminal") {
+    const cells: ShadeCell[] = []
+    for (let y = 0; y < height; y += BLOCK.height) {
+      for (let x = 0; x < width; x += BLOCK.width) {
+        const { density, color } = cell(
+          (x + BLOCK.width / 2) / width,
+          (y + BLOCK.height / 2) / height,
+        )
+        cells.push({ ...BLOCK, level: shadeLevel(density), color, x, y })
+      }
+    }
+    drawShades(context, cells)
     return
   }
   const rowHeight = DOT_PITCH * 0.87

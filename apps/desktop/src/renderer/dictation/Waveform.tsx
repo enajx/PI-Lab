@@ -1,20 +1,23 @@
 import type { DictationWaveformStyle } from "@pi-lab/local-db"
 import { useEffect, useRef } from "react"
 import type { VisualLookId } from "../preferences/preferences"
+import { drawShades, shadeLevel } from "../visualLook/lookPatterns"
 
-/** The styles offered in Settings, and the round dots of the Halfdots look. */
-export type WaveformShape = DictationWaveformStyle | "halfdots"
+/** The styles offered in Settings, and the ones of the Halfdots and Terminal looks. */
+export type WaveformShape = DictationWaveformStyle | "halfdots" | "terminal"
 
-/** The ASCII and Halfdots looks bring their own waveform; Default uses the chosen style. */
+/** Every look brings its own waveform; Default uses the chosen style. */
 export function waveformForLook(look: VisualLookId, chosen: DictationWaveformStyle): WaveformShape {
   if (look === "ascii") return "ascii-art"
-  return look === "halfdots" ? "halfdots" : chosen
+  return look === "default" ? chosen : look
 }
 
 /** Shape of each style: canvas size in CSS pixels and the width of one column. */
 const DOTS = { width: 144, height: 27, pitch: 3, cell: 2, rows: 9 }
 /** The Halfdots look: round dots that grow with the level. */
 const HALFDOTS = { width: 144, height: 28, pitch: 4, rows: 7 }
+/** The Terminal look: joined block columns that grow from the bottom in steps. */
+const TERMINAL = { width: 144, height: 28, pitch: 4, step: 2 }
 /** Must match the font size and line height of `.dictation-wave-ascii-art`. */
 const ASCII_ART = { columns: 24, rows: 5, pitch: 5.8 }
 /** How fast the level history moves to the left, in CSS pixels per second. */
@@ -91,6 +94,7 @@ export function Waveform({
       } else if (canvas.current) {
         const context = prepareCanvas(canvas.current)
         if (style === "halfdots") drawHalfdots(context, shape)
+        else if (style === "terminal") drawTerminal(context, shape)
         else drawDots(context, shape)
       }
       frame = requestAnimationFrame(draw)
@@ -111,7 +115,7 @@ export function Waveform({
       />
     )
   }
-  const size = style === "dots" ? DOTS : style === "halfdots" ? HALFDOTS : LINES
+  const size = { dots: DOTS, halfdots: HALFDOTS, terminal: TERMINAL, lines: LINES }[style]
   return (
     <canvas
       ref={canvas}
@@ -130,6 +134,9 @@ function layout(style: WaveformShape): { columns: number; pitch: number } {
   if (style === "ascii-art") return { columns: ASCII_ART.columns, pitch: ASCII_ART.pitch }
   if (style === "halfdots") {
     return { columns: HALFDOTS.width / HALFDOTS.pitch, pitch: HALFDOTS.pitch }
+  }
+  if (style === "terminal") {
+    return { columns: TERMINAL.width / TERMINAL.pitch, pitch: TERMINAL.pitch }
   }
   return { columns: Math.floor(DOTS.width / DOTS.pitch), pitch: DOTS.pitch }
 }
@@ -211,6 +218,20 @@ function drawHalfdots(context: CanvasRenderingContext2D, history: readonly numbe
     }
   })
   context.globalAlpha = 1
+}
+
+/** Block columns. The oldest ones go through the lighter shades as they leave. */
+function drawTerminal(context: CanvasRenderingContext2D, history: readonly number[]): void {
+  const { pitch, step, height } = TERMINAL
+  const color = String(context.fillStyle)
+  drawShades(
+    context,
+    history.map((value, index) => {
+      const size = Math.max(step, Math.round((value * height) / step) * step)
+      const level = Math.max(1, shadeLevel(edgeFade(index, history.length)))
+      return { level, color, x: index * pitch, y: height - size, width: pitch, height: size }
+    }),
+  )
 }
 
 /**

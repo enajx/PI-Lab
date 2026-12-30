@@ -5,4 +5,5 @@ test("the visual look brings its own waveform, and Default keeps the chosen styl
   expect(waveformForLook("default", "lines")).toBe("lines")
   expect(waveformForLook("ascii", "lines")).toBe("ascii-art")
   expect(waveformForLook("halfdots", "lines")).toBe("halfdots")
+  expect(waveformForLook("terminal", "lines")).toBe("terminal")
 })

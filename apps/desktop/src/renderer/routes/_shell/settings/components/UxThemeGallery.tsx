@@ -11,66 +11,98 @@ export const UX_THEMES = [
   { id: "birch", label: "Birch", description: "Raised tabs joined to the page" },
 ] as const satisfies readonly { id: UxThemeId; label: string; description: string }[]
 
+/** Cards of one fixed width that wrap, the same in the UX theme and Visual look galleries. */
+export const GALLERY_GRID = "grid grid-cols-[repeat(auto-fill,min(9.5rem,100%))] gap-2"
+
+/** The preview is an app window of 160 by 100. */
+const SIDEBAR = 30
+const EDITOR_END = 106
+/** Panel gap, corner radius, height of the tab row, and the tabs' distance to its edges. */
+const LAYOUTS: Record<UxThemeId, { gap: number; radius: number; bar: number; inset: number }> = {
+  default: { gap: 3, radius: 2, bar: 13, inset: 3 },
+  spruce: { gap: 1, radius: 0, bar: 11, inset: 2 },
+  aspen: { gap: 6, radius: 5, bar: 15, inset: 4 },
+  cypress: { gap: 3, radius: 2, bar: 13, inset: 3 },
+  birch: { gap: 3, radius: 2, bar: 13, inset: 3 },
+}
+
 /** Show the sidebar, editor and panel tabs in the user's current palette. */
 function LayoutPreview({ id }: { id: UxThemeId }) {
   const compact = id === "spruce"
   const rounded = id === "aspen"
-  const gap = compact ? 1 : rounded ? 6 : 3
-  const radius = compact ? 0 : rounded ? 5 : 2
   const vertical = id === "cypress"
+  const raised = id === "birch"
+  const { gap, radius, bar, inset } = LAYOUTS[id]
+  const editor = { x: SIDEBAR + gap, width: EDITOR_END - SIDEBAR - gap * 2 }
+  const panel = { x: EDITOR_END, width: 160 - EDITOR_END - gap }
+  const line = gap + bar
+  const between = compact ? 0.5 : 2
+  const tab = {
+    width: vertical ? 11 : (panel.width - inset * 2 - between * 2) / 3,
+    height: vertical ? 15 : bar - inset * 2 + 1,
+  }
+  const strip = panel.x + panel.width - tab.width - inset * 2
+  /** The line under a raised tab: along the row, up around the tab, and on to the far edge. */
+  const outline = (start: number, end: number, width: number) =>
+    `M${start} ${line}H${start + inset}V${gap + 5}q0-2 2-2h${width - 4}q2 0 2 2V${line}H${end}`
   return (
     <svg
-      viewBox="0 0 180 56"
+      viewBox="0 0 160 100"
       aria-hidden="true"
       role="presentation"
-      className="w-full rounded border border-border bg-muted/40 text-muted-foreground rtl:-scale-x-100"
+      data-testid="ux-theme-preview"
+      className="block w-full rounded border border-border bg-muted/40 text-muted-foreground rtl:-scale-x-100"
     >
-      <rect width="33" height="56" fill="currentColor" opacity=".09" />
+      <rect width={SIDEBAR} height="100" fill="currentColor" opacity=".09" />
       <g fill="currentColor" opacity=".6">
-        <rect x="5" y="5" width="14" height="3" rx="1" />
-        {Array.from({ length: compact ? 7 : rounded ? 4 : 5 }, (_, index) => {
-          const y = 14 + index * (compact ? 5.5 : rounded ? 10 : 8)
-          return <rect key={y} x="5" y={y} width={index % 2 ? 17 : 22} height="2.5" rx="1" />
+        <rect x="5" y="6" width="13" height="3" rx="1" />
+        {Array.from({ length: compact ? 11 : rounded ? 6 : 8 }, (_, index) => {
+          const y = 17 + index * (compact ? 7 : rounded ? 13 : 9.5)
+          return <rect key={y} x="5" y={y} width={index % 2 ? 15 : 20} height="2.5" rx="1" />
         })}
       </g>
       <g fill="var(--background)" stroke="var(--border)">
-        <rect x={33 + gap} y={gap} width={79 - gap * 2} height={56 - gap * 2} rx={radius} />
-        <rect x="112" y={gap} width={68 - gap} height={56 - gap * 2} rx={radius} />
+        {[editor, panel].map(({ x, width }) => (
+          <rect key={x} x={x} y={gap} width={width} height={100 - gap * 2} rx={radius} />
+        ))}
       </g>
-      {id === "birch" ? (
+      {raised ? (
         <path
-          d="M36 12h4V8q0-3 3-3h13q3 0 3 3v4h50M112 14h3V8q0-3 3-3h12q3 0 3 3v6h44"
+          d={`${outline(editor.x, editor.x + editor.width, 22)}${outline(panel.x, panel.x + panel.width, tab.width)}`}
           stroke="currentColor"
           fill="none"
         />
-      ) : null}
+      ) : (
+        <path
+          d={`M${editor.x} ${line}h${editor.width}${vertical ? `M${strip} ${gap}V${100 - gap}` : `M${panel.x} ${line}h${panel.width}`}`}
+          stroke="var(--border)"
+        />
+      )}
       <path
-        d={`M${34 + gap} ${gap + 9}H${111 - gap}`}
-        stroke={id === "birch" ? "none" : "var(--border)"}
-      />
-      <path
-        d={`M${37 + gap} ${gap + 5}h14m4 0h10`}
+        d={`M${editor.x + inset + 4} ${gap + bar / 2 + 1}h14m8 0h14`}
         stroke="currentColor"
         strokeWidth="3"
         opacity=".55"
       />
       <g stroke="currentColor" strokeWidth="2.5" opacity=".28">
-        <path d="M46 23h30m-30 6h48m-48 6h40m-40 6h24" />
-        <path d="M118 29h29m-29 6h19m-19 6h25" />
+        <path d="M44 32h28m-28 8h44m-44 8h36m-36 8h22m-22 14h40m-40 8h30" />
+        <path
+          d={`M${panel.x + 6} 32h${vertical ? 18 : 28}m${vertical ? -18 : -28} 8h16m-16 8h22`}
+        />
       </g>
       {Array.from({ length: 3 }, (_, index) => {
-        const x = vertical ? 154 : 114 + index * 21
-        const y = gap + 2 + (vertical ? index * 13 : 0)
+        const x = vertical ? strip + inset : panel.x + inset + index * (tab.width + between)
+        const y = gap + inset + (vertical ? index * (tab.height + 3) : 0)
         return (
           <rect
             key={`${x}-${y}`}
             x={x}
             y={y}
-            width={compact ? 20 : 17}
-            height={8}
-            rx={rounded ? 4 : radius}
+            width={tab.width}
+            height={tab.height}
+            rx={rounded ? tab.height / 2 : radius}
             fill="currentColor"
-            className={index === 0 ? (id === "birch" ? "opacity-0" : "text-primary") : "opacity-30"}
+            className={index === 0 ? (raised ? "opacity-0" : "text-primary") : "opacity-30"}
           />
         )
       })}
@@ -90,7 +122,7 @@ export function UxThemeGallery() {
       <p className="mb-3 text-muted-foreground text-xs">
         {t("Change spacing and panel tabs while keeping your colors.")}
       </p>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))] gap-2">
+      <div className={GALLERY_GRID}>
         {UX_THEMES.map(({ id, label, description }) => (
           <button
             type="button"

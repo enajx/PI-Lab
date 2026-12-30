@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { asciiCharacter, coverField, SCENES, sceneField } from "./lookPatterns"
+import { asciiCharacter, coverField, SCENES, sceneField, shadeLevel } from "./lookPatterns"
 
 const GRID = Array.from({ length: 21 }, (_, index) => index / 20)
 
@@ -36,4 +36,8 @@ test("each empty-screen scene draws something and stays in range", () => {
 test("ASCII uses a blank for nothing and the heaviest character for full", () => {
   expect(asciiCharacter(0)).toBe(" ")
   expect(asciiCharacter(1)).toBe("@")
+})
+
+test("Terminal uses nothing for empty, three shades between, and a full block for full", () => {
+  expect([0, 0.05, 0.25, 0.5, 0.75, 1].map(shadeLevel)).toEqual([0, 0, 1, 2, 3, 4])
 })

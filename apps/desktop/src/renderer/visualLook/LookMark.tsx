@@ -47,7 +47,8 @@ const DOTS: Record<MarkKind, Dot[]> = {
 }
 
 /**
- * One marker of a look. Size and color come from `className`, as for an icon. The nearby
+ * One marker of a look. Halfdots draws its dots here; `visualLook.css` draws the ASCII
+ * characters and the Terminal blocks. Size and color come from `className`, as for an icon. The nearby
  * text or label carries the meaning, so the marker is hidden from screen readers.
  */
 export function Mark({
