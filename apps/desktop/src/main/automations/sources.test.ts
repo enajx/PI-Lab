@@ -16,6 +16,8 @@ import {
 } from "@pi-lab/local-db"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import type { Source, Trigger } from "../../shared/triggers"
+import { removeZoteroCopy } from "../trpc/science/library/zoteroDatabase"
+import { addZoteroItem, writeZoteroLibrary } from "../trpc/science/library/zoteroTestLibrary"
 import { observe } from "./sources"
 
 let db: PiLabDatabase, project: Project, root: string
@@ -153,6 +155,43 @@ test("polls connected Zotero collection via local API", async () => {
     expect(await read("zotero", "ABC", "")).toMatchObject([{ title: "Paper", doi: "10.test" }])
   } finally {
     server.close()
+  }
+})
+test("sees a paper added to a Zotero collection while Zotero's local API is turned off", async () => {
+  const server = createServer((_req, res) => {
+    res.statusCode = 403
+    res.end("Local API is not enabled")
+  })
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  const library = writeZoteroLibrary(join(root, "Zotero"))
+  try {
+    const address = server.address()
+    if (typeof address !== "object" || !address) throw Error("Missing port")
+    vi.stubEnv("PI_LAB_TEST_MODE", "1")
+    vi.stubEnv("PI_LAB_TEST_ZOTERO_LOCAL_API", `http://127.0.0.1:${address.port}/api`)
+    vi.stubEnv("PI_LAB_TEST_ZOTERO_HOME", root)
+    db.insert(settings)
+      .values({
+        id: SETTINGS_ROW_ID,
+        zotero: { kind: "zotero", mode: "local", libraryType: "user", libraryId: "0" },
+      })
+      .run()
+    expect(await read("zotero", "FIELDS22", "")).toMatchObject([{ title: "Coastal survey" }])
+    addZoteroItem(library, {
+      key: "ADDED222",
+      modified: "2024-06-01 10:00:00",
+      fields: { title: "New dunes" },
+      collections: ["FIELDS22"],
+    })
+    expect(await read("zotero", "FIELDS22", "")).toMatchObject([
+      { title: "New dunes" },
+      { title: "Coastal survey" },
+    ])
+  } finally {
+    server.close()
+    library.close()
+    removeZoteroCopy()
   }
 })
 test.each(["label", "ci"] as const)("reads GitHub %s through gh executable", async (source) => {

@@ -12,6 +12,7 @@ import {
 } from "./zoteroAttachments"
 
 const DATA_DIR = "/data/Zotero"
+const FOLDER = { dataDir: DATA_DIR, linkedFilesDir: null }
 
 describe("parseZoteroAttachments", () => {
   test("parses children into typed attachments", () => {
@@ -86,44 +87,51 @@ describe("resolveAttachmentPath", () => {
 
   test("linked_file uses an absolute data.path", () => {
     expect(
-      resolveAttachmentPath(att({ linkMode: "linked_file", path: "/abs/x.pdf" }), DATA_DIR),
+      resolveAttachmentPath(att({ linkMode: "linked_file", path: "/abs/x.pdf" }), FOLDER),
     ).toBe("/abs/x.pdf")
   })
 
   test("linked_file returns null for a relative / `attachments:` path", () => {
     expect(
-      resolveAttachmentPath(att({ linkMode: "linked_file", path: "rel/x.pdf" }), DATA_DIR),
+      resolveAttachmentPath(att({ linkMode: "linked_file", path: "rel/x.pdf" }), FOLDER),
     ).toBeNull()
     expect(
-      resolveAttachmentPath(att({ linkMode: "linked_file", path: "attachments:x.pdf" }), DATA_DIR),
+      resolveAttachmentPath(att({ linkMode: "linked_file", path: "attachments:x.pdf" }), FOLDER),
     ).toBeNull()
-    expect(resolveAttachmentPath(att({ linkMode: "linked_file" }), DATA_DIR)).toBeNull()
+    expect(resolveAttachmentPath(att({ linkMode: "linked_file" }), FOLDER)).toBeNull()
+  })
+
+  test("a path under Zotero's base folder of linked files needs that folder", () => {
+    const linked = att({ linkMode: "linked_file", path: "attachments:reports/x.pdf" })
+    expect(resolveAttachmentPath(linked, FOLDER)).toBeNull()
+    expect(resolveAttachmentPath(linked, null)).toBeNull()
+    expect(resolveAttachmentPath(linked, { dataDir: DATA_DIR, linkedFilesDir: "/papers" })).toBe(
+      join("/papers", "reports", "x.pdf"),
+    )
   })
 
   test("imported_file / imported_url resolve under {dataDir}/storage/{key}/{filename}", () => {
     expect(
       resolveAttachmentPath(
         att({ linkMode: "imported_file", key: "AK", filename: "p.pdf" }),
-        DATA_DIR,
+        FOLDER,
       ),
     ).toBe(join(DATA_DIR, "storage", "AK", "p.pdf"))
     expect(
       resolveAttachmentPath(
         att({ linkMode: "imported_url", key: "BK", filename: "snap.html" }),
-        DATA_DIR,
+        FOLDER,
       ),
     ).toBe(join(DATA_DIR, "storage", "BK", "snap.html"))
   })
 
   test("imported_file with no filename -> null", () => {
-    expect(
-      resolveAttachmentPath(att({ linkMode: "imported_file", key: "AK" }), DATA_DIR),
-    ).toBeNull()
+    expect(resolveAttachmentPath(att({ linkMode: "imported_file", key: "AK" }), FOLDER)).toBeNull()
   })
 
   test("linked_url / unknown link modes -> null", () => {
-    expect(resolveAttachmentPath(att({ linkMode: "linked_url" }), DATA_DIR)).toBeNull()
-    expect(resolveAttachmentPath(att({ linkMode: "something_else" }), DATA_DIR)).toBeNull()
+    expect(resolveAttachmentPath(att({ linkMode: "linked_url" }), FOLDER)).toBeNull()
+    expect(resolveAttachmentPath(att({ linkMode: "something_else" }), FOLDER)).toBeNull()
   })
 })
 

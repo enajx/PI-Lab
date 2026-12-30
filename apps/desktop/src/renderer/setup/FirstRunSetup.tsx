@@ -505,7 +505,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
               title="Zotero"
               checking={zoteroCheck.isFetching}
               detail={
-                zoteroCheck.data === "running"
+                zoteroCheck.data === "running" || zoteroCheck.data === "ready"
                   ? t("Detected")
                   : zoteroCheck.data === "installed"
                     ? t("Installed")
@@ -513,7 +513,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
               }
               description="Use your local library as a research source."
               state={
-                zoteroCheck.data === "running"
+                zoteroCheck.data === "running" || zoteroCheck.data === "ready"
                   ? "authenticated"
                   : zoteroCheck.data === "installed"
                     ? "unauthenticated"

@@ -10,12 +10,15 @@ import { afterAll } from "vitest"
  * global `core.hooksPath` whose hooks run on every commit, checkout and ref update
  * made a conflicted-repo fixture take 4 s instead of 0.3 s and time tests out.
  * Tests that need their own global config still set GIT_CONFIG_GLOBAL themselves.
+ * The folder is also the home that Zotero's library is looked up from, so no test
+ * reads the developer's own library.
  */
 const dir = mkdtempSync(join(tmpdir(), "pi-lab-test-gitconfig-"))
 const config = join(dir, "gitconfig")
 writeFileSync(config, "[user]\n\tname = PI Lab Test\n\temail = test@pi-lab.local\n")
 process.env.GIT_CONFIG_GLOBAL = config
 process.env.GIT_CONFIG_NOSYSTEM = "1"
+process.env.PI_LAB_TEST_ZOTERO_HOME = dir
 
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true })

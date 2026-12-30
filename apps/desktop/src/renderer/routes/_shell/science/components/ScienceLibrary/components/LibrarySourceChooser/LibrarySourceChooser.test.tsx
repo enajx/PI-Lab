@@ -42,12 +42,18 @@ describe("LibrarySourceChooser", () => {
     })
   })
 
-  test("installed but closed Zotero shows 'Zotero is not open', not 'Not detected'", async () => {
-    renderChooser(vi.fn(), {
-      "science.library.detectLocal": () => ({ reachable: false, installed: true }),
-    })
-    await waitFor(() =>
-      expect(screen.getByTestId("zotero-local-detected").textContent).toBe("Zotero is not open"),
+  test.each([
+    ["Ready to use", { reachable: true, running: false, installed: true }],
+    ["Zotero is open", { reachable: false, running: true, installed: true, help: "Do this." }],
+    ["Zotero is not open", { reachable: false, running: false, installed: true, help: "Do this." }],
+    ["Not detected", { reachable: false, running: false, installed: false, help: "Do this." }],
+  ])("the local card says '%s', and what to do when it cannot be read", async (label, state) => {
+    renderChooser(vi.fn(), { "science.library.detectLocal": () => state })
+    await waitFor(() => expect(screen.getByTestId("zotero-local-detected").textContent).toBe(label))
+    const card = screen.getByTestId("zotero-chooser-local")
+    expect(card.textContent?.includes("Do this.")).toBe(!state.reachable)
+    expect(card.textContent?.includes("Reads the Zotero library on this computer.")).toBe(
+      state.reachable,
     )
   })
 
