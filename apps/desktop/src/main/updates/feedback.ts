@@ -7,6 +7,7 @@ let snapshot: UpdateSnapshot = {
   checking: false,
   message: null,
   isError: false,
+  download: null,
   revision: 0,
 }
 let controller: PublicUpdateController | null = null
@@ -15,7 +16,13 @@ let noticeUntil = 0
 
 /** Current state also reaches renderers that mounted after an update event. */
 export function updateSnapshot(): UpdateSnapshot {
-  return Date.now() < noticeUntil ? snapshot : { ...snapshot, message: null }
+  return snapshot.download || Date.now() < noticeUntil ? snapshot : { ...snapshot, message: null }
+}
+
+function sendSnapshot(): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(UPDATE_CHANGED_CHANNEL, snapshot)
+  }
 }
 
 /** Publish short update feedback to every app window. */
@@ -32,9 +39,14 @@ export function publishUpdateMessage(
     isError: isError === true,
     revision: snapshot.revision + 1,
   }
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send(UPDATE_CHANGED_CHANNEL, snapshot)
-  }
+  sendSnapshot()
+}
+
+/** Move the bar of the download notice. The revision stays, so a dismissed notice stays closed. */
+export function publishDownloadProgress(percent: number): void {
+  if (!snapshot.download) return
+  snapshot = { ...snapshot, download: { percent } }
+  sendSnapshot()
 }
 
 /** Expose the initialized controller to explicit Settings and palette checks. */
@@ -45,9 +57,14 @@ export function connectUpdateFeedback(value: PublicUpdateController): void {
 
 /**
  * Automatic checks stay quiet unless an update is found (downloading) or ready; explicit
- * checks report every outcome.
+ * checks and a started download report every outcome.
  */
 export function publishUpdateStatus(status: UpdateStatus): void {
+  const { download } = snapshot
+  snapshot = {
+    ...snapshot,
+    download: status.kind === "downloading" ? (download ?? { percent: null }) : null,
+  }
   if (status.kind === "ready") {
     manual = false
     publishUpdateMessage(`PI Lab ${status.version} is ready to install on restart.`, false)
@@ -57,14 +74,14 @@ export function publishUpdateStatus(status: UpdateStatus): void {
       `Downloading PI Lab ${status.version} in the background. It installs when you restart PI Lab.`,
       false,
     )
-  } else if (manual) {
+  } else if (manual || download) {
     const message =
       status.kind === "checking"
         ? "Checking for updates…"
         : status.kind === "idle"
           ? "PI Lab is up to date."
           : status.kind === "error"
-            ? `Could not check for updates: ${status.message}`
+            ? `Could not ${download ? "download the update" : "check for updates"}: ${status.message}`
             : status.kind === "restart-required"
               ? "Restart PI Lab to use the selected update channel."
               : `Waiting for a compatible update: ${status.reason}`
@@ -88,6 +105,7 @@ export async function checkForUpdates(): Promise<void> {
   const current = controller.current()
   if (
     current.kind === "ready" ||
+    current.kind === "downloading" ||
     current.kind === "restart-required" ||
     current.kind === "checking"
   ) {

@@ -20,6 +20,7 @@ import {
   ProjectNavigationBadge,
 } from "../../../../../components/ProjectNavigationBadge"
 import { ProjectStageRow } from "../../../../../components/ProjectStage"
+import { keepTabInside, useWindowFocus } from "../../../../../components/windowFocus"
 import { useTranslate } from "../../../../../i18n/language"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useEmojiTagPalette } from "../../../../../preferences/preferences"
@@ -202,7 +203,8 @@ export function EditProjectDialog({
   const [emojiPickerOpen, setEmojiPickerOpen] = useState<boolean>(false)
   const paletteChips = [...palette, ...emojiTags.filter((emoji) => !palette.includes(emoji))]
 
-  const rootRef = useRef<HTMLDivElement | null>(null)
+  const rootRef = useRef<HTMLFormElement | null>(null)
+  useWindowFocus(rootRef, "input")
 
   const queryClient = useQueryClient()
   const projectId = project.id ?? ""
@@ -350,7 +352,13 @@ export function EditProjectDialog({
         if (event.target === event.currentTarget && !pending) onClose()
       }}
     >
-      <div
+      <form
+        onKeyDown={keepTabInside}
+        onSubmit={(event) => {
+          event.preventDefault()
+          // A window opened from this form, such as Zotero, sends its own submit here too.
+          if (event.target === event.currentTarget) save()
+        }}
         ref={rootRef}
         role="dialog"
         aria-modal="true"
@@ -730,7 +738,7 @@ export function EditProjectDialog({
             {t("Cancel")}
           </button>
           <button
-            type="button"
+            type="submit"
             data-testid={mode === "add" ? "add-project-confirm" : "edit-project-save"}
             disabled={
               pending ||
@@ -739,55 +747,79 @@ export function EditProjectDialog({
               Boolean(choice.error) ||
               (mode === "edit" && choice.isLoading)
             }
-            onClick={save}
             className="rounded-md bg-brand px-3 py-1.5 font-medium text-brand-foreground text-sm transition-colors hover:bg-brand/90"
           >
             {t(mode === "add" ? "Add project" : "Save")}
           </button>
         </div>
-      </div>
+      </form>
 
       {paperPicker.dialog}
       {connectOpen ? (
         <ConnectOverleafDialog projectId={projectId} onClose={() => setConnectOpen(false)} />
       ) : null}
       {emojiPickerOpen ? (
-        // biome-ignore lint/a11y/noStaticElementInteractions: this is the picker backdrop; its visible dialog contains the keyboard-accessible choices, and Escape closes it.
-        // biome-ignore lint/a11y/useKeyWithClickEvents: Escape is handled at dialog level and provides the keyboard dismissal path.
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-background/50 p-4"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setEmojiPickerOpen(false)
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={t("Choose an emoji")}
-            data-testid="edit-project-emoji-picker"
-            className="w-full max-w-sm rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl"
-          >
-            <p className="mb-2 font-medium text-sm">{t("Choose an emoji")}</p>
-            <div className="grid grid-cols-8 gap-1">
-              {EMOJI_PICKER_OPTIONS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  data-testid="edit-project-emoji-picker-choice"
-                  data-emoji={emoji}
-                  aria-label={`${t("Add")} ${emoji}`}
-                  disabled={pending}
-                  onClick={() => addEmojiToPalette(emoji)}
-                  className="flex size-9 items-center justify-center rounded-md text-lg transition-colors hover:bg-accent/60 focus-visible:bg-accent/60"
-                >
-                  {emoji}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        <EmojiPicker
+          disabled={pending}
+          onChoose={addEmojiToPalette}
+          onClose={() => setEmojiPickerOpen(false)}
+        />
       ) : null}
     </div>,
     document.body,
+  )
+}
+
+/** The larger set of emojis, over the Edit project window. */
+function EmojiPicker({
+  disabled,
+  onChoose,
+  onClose,
+}: {
+  disabled: boolean
+  onChoose: (emoji: string) => void
+  onClose: () => void
+}) {
+  const t = useTranslate()
+  const panel = useRef<HTMLDivElement>(null)
+  useWindowFocus(panel, "button")
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: this is the picker backdrop; its visible dialog contains the keyboard-accessible choices, and Escape closes it.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape is handled at dialog level and provides the keyboard dismissal path.
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-background/50 p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div
+        ref={panel}
+        tabIndex={-1}
+        onKeyDown={keepTabInside}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("Choose an emoji")}
+        data-testid="edit-project-emoji-picker"
+        className="w-full max-w-sm outline-none rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl"
+      >
+        <p className="mb-2 font-medium text-sm">{t("Choose an emoji")}</p>
+        <div className="grid grid-cols-8 gap-1">
+          {EMOJI_PICKER_OPTIONS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              data-testid="edit-project-emoji-picker-choice"
+              data-emoji={emoji}
+              aria-label={`${t("Add")} ${emoji}`}
+              disabled={disabled}
+              onClick={() => onChoose(emoji)}
+              className="flex size-9 items-center justify-center rounded-md text-lg transition-colors hover:bg-accent/60 focus-visible:bg-accent/60"
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
   )
 }

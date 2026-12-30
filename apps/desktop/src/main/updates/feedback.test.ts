@@ -96,3 +96,38 @@ test("manual checks reuse an in-progress check and report no update or a ready d
   expect(engine.check).toHaveBeenCalledOnce()
   expect(feedback.updateSnapshot().message).toContain("ready to install on restart")
 })
+
+test("a download keeps one notice whose share follows the bytes received", async () => {
+  vi.useFakeTimers()
+  const feedback = await import("./feedback")
+  feedback.publishDownloadProgress(10)
+  expect(feedback.updateSnapshot().download).toBeNull()
+  feedback.publishUpdateStatus({ kind: "downloading", version: "1.2.0" })
+  const { revision } = feedback.updateSnapshot()
+  expect(feedback.updateSnapshot().download).toEqual({ percent: null })
+  vi.advanceTimersByTime(60_000)
+  feedback.publishDownloadProgress(42.4)
+  expect(feedback.updateSnapshot()).toMatchObject({
+    message: expect.stringContaining("Downloading PI Lab 1.2.0"),
+    download: { percent: 42.4 },
+    revision,
+  })
+  feedback.publishUpdateStatus({ kind: "ready", version: "1.2.0" })
+  expect(feedback.updateSnapshot()).toMatchObject({
+    message: "PI Lab 1.2.0 is ready to install on restart.",
+    download: null,
+    revision: revision + 1,
+  })
+  vi.useRealTimers()
+})
+
+test("a download that fails replaces its notice with the error", async () => {
+  const feedback = await import("./feedback")
+  feedback.publishUpdateStatus({ kind: "downloading", version: "1.2.0" })
+  feedback.publishUpdateStatus({ kind: "error", message: "offline" })
+  expect(feedback.updateSnapshot()).toMatchObject({
+    message: "Could not download the update: offline",
+    isError: true,
+    download: null,
+  })
+})

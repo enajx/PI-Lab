@@ -1,15 +1,14 @@
 import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
 import { Input } from "@pi-lab/ui"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useRef, useState } from "react"
+import { ConfirmDialog } from "../../../../../components/ConfirmDialog"
 import { useTranslate } from "../../../../../i18n/language"
 import { useDisplayPath } from "../../../../../trpc/displayPath"
 import { useTRPC, useTRPCClient } from "../../../../../trpc/react"
-import { DialogError, PaperDialog } from "./PaperSyncBar"
+import { DialogError } from "./PaperSyncBar"
 
-const buttonClass = "rounded border border-border px-3 py-1.5 text-sm hover:bg-accent"
-const primaryClass =
-  "rounded bg-primary px-3 py-1.5 text-primary-foreground text-sm hover:bg-primary/90 disabled:opacity-50"
+const buttonClass = "rounded border border-border px-2.5 py-1 text-xs hover:bg-accent"
 
 /** The parent folder of a `/`-separated path (display form or absolute). */
 export function parentOf(path: string): string {
@@ -86,24 +85,35 @@ function DestinationDialog({
   display: (path: string) => string
   t: (english: string) => string
 }) {
+  const field = useRef<HTMLInputElement>(null)
   const [dir, setDir] = useState(initial)
   const [remember, setRemember] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const chosen = dir.trim()
   return (
-    <PaperDialog
+    <ConfirmDialog
       testId="paper-destination-dialog"
       title={t("Where should the paper go?")}
-      onClose={() => void onAnswer(null, false)}
+      body={t("PI Lab makes this folder for the paper. It must be new or empty.")}
+      confirmLabel={t("Continue")}
+      confirmTestId="paper-destination-ok"
+      confirmDisabled={chosen === ""}
+      cancelTestId="paper-destination-cancel"
+      wide
+      pending={false}
+      field={field}
+      onCancel={() => void onAnswer(null, false)}
+      onConfirm={() => {
+        setError(null)
+        onAnswer(chosen, remember).then(undefined, (cause: Error) => setError(cause.message))
+      }}
     >
-      <p className="mt-2 text-muted-foreground text-xs">
-        {t("PI Lab makes this folder for the paper. It must be new or empty.")}
-      </p>
-      <div className="mt-3 flex items-center gap-2">
+      <div className="flex items-center gap-2">
         <Input
+          ref={field}
           data-testid="paper-destination-dir"
           aria-label={t("Paper folder")}
-          className="font-mono text-xs"
+          className="h-7 font-mono text-xs"
           value={dir}
           onChange={(event) => setDir(event.target.value)}
         />
@@ -124,7 +134,7 @@ function DestinationDialog({
           {t("Change…")}
         </button>
       </div>
-      <label className="mt-3 flex items-center gap-2 text-muted-foreground text-xs">
+      <label className="flex items-center gap-2 text-muted-foreground text-xs">
         <input
           type="checkbox"
           data-testid="paper-destination-remember"
@@ -135,28 +145,6 @@ function DestinationDialog({
         {t(", don't ask again")}
       </label>
       <DialogError error={error} />
-      <div className="mt-4 flex justify-end gap-2">
-        <button
-          type="button"
-          data-testid="paper-destination-cancel"
-          className={buttonClass}
-          onClick={() => void onAnswer(null, false)}
-        >
-          {t("Cancel")}
-        </button>
-        <button
-          type="button"
-          data-testid="paper-destination-ok"
-          disabled={chosen === ""}
-          className={primaryClass}
-          onClick={() => {
-            setError(null)
-            onAnswer(chosen, remember).then(undefined, (cause: Error) => setError(cause.message))
-          }}
-        >
-          {t("Continue")}
-        </button>
-      </div>
-    </PaperDialog>
+    </ConfirmDialog>
   )
 }

@@ -14,7 +14,8 @@ import {
   Trash2,
   Upload,
 } from "lucide-react"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
+import { ConfirmDialog } from "../../../components/ConfirmDialog"
 import { usePopupDismiss } from "../../../components/usePopupDismiss"
 import { useTranslate } from "../../../i18n/language"
 import { WindowNotice } from "../../../notifications/WindowNotice"
@@ -348,8 +349,7 @@ export function FileActionMenu({
 
 /**
  * Confirmation before moving a file or folder to the Trash. Names the item and
- * lists open tabs whose unsaved changes would be lost. "Move to Trash" takes
- * focus so Enter confirms, matching the ⌘⌫ keyboard flow; Escape cancels.
+ * lists open tabs whose unsaved changes would be lost.
  * "Don't ask again" is offered only when no unsaved work is at stake; its value
  * is passed to `onConfirm`.
  */
@@ -371,89 +371,46 @@ export function DeleteConfirmDialog({
   const t = useTranslate()
   const [dontAskAgain, setDontAskAgain] = useState(false)
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCancel()
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [onCancel])
-
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the backdrop is a click-to-dismiss surface; Escape and the Cancel button provide keyboard-accessible dismissal.
-    // biome-ignore lint/a11y/useKeyWithClickEvents: backdrop dismissal mirrors Escape, which is already handled by the dialog.
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/70 p-4"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onCancel()
-      }}
+    <ConfirmDialog
+      testId="file-tree-delete-dialog"
+      title={entry.kind === "dir" ? t("Delete folder?") : t("Delete file?")}
+      body={
+        entry.kind === "dir"
+          ? t("{name} and everything in it will be moved to the Trash.")
+          : t("{name} will be moved to the Trash.")
+      }
+      name={entry.relPath}
+      confirmLabel={t("Move to Trash")}
+      confirmTestId="file-tree-delete-confirm"
+      destructive
+      pending={pending}
+      onCancel={onCancel}
+      onConfirm={() => onConfirm(dontAskAgain)}
     >
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="file-tree-delete-title"
-        data-testid="file-tree-delete-dialog"
-        data-rel-path={entry.relPath}
-        className="w-full max-w-sm rounded-xl border border-border bg-card p-4 text-card-foreground shadow-xl"
-      >
-        <h2 id="file-tree-delete-title" className="font-medium text-foreground text-sm">
-          {entry.kind === "dir" ? t("Delete folder?") : t("Delete file?")}
-        </h2>
-        <p className="mt-2 cursor-text select-text break-all font-mono text-foreground text-xs">
-          {entry.relPath}
-        </p>
-        <p className="mt-2 text-muted-foreground text-xs">
-          {entry.kind === "dir"
-            ? t("The folder and everything in it will be moved to the Trash.")
-            : t("It will be moved to the Trash.")}
-        </p>
-        {unsavedPaths.length > 0 ? (
-          <div className="mt-2 text-destructive text-xs">
-            <p>{t("These open tabs have unsaved changes that will be lost:")}</p>
-            <ul className="mt-1 list-disc pl-4">
-              {unsavedPaths.map((path) => (
-                <li key={path} className="cursor-text select-text break-all font-mono">
-                  {path}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        {unsavedPaths.length === 0 ? (
-          <label className="mt-3 flex items-center gap-2 text-muted-foreground text-xs">
-            <input
-              type="checkbox"
-              data-testid="file-tree-delete-dont-ask"
-              checked={dontAskAgain}
-              onChange={(event) => setDontAskAgain(event.target.checked)}
-            />
-            {t("Don't ask again")}
-          </label>
-        ) : null}
-        {error ? (
-          <WindowNotice role="alert" testId="file-tree-trash-error" message={error} />
-        ) : null}
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded border border-border px-3 py-1.5 text-sm hover:bg-accent"
-          >
-            {t("Cancel")}
-          </button>
-          <button
-            type="button"
-            data-testid="file-tree-delete-confirm"
-            // biome-ignore lint/a11y/noAutofocus: the dialog opens from an explicit delete request and confirming is the next expected action.
-            autoFocus
-            disabled={pending}
-            onClick={() => onConfirm(dontAskAgain)}
-            className="rounded bg-destructive px-3 py-1.5 text-destructive-foreground text-sm hover:bg-destructive/90 disabled:opacity-50"
-          >
-            {t("Move to Trash")}
-          </button>
+      {unsavedPaths.length > 0 ? (
+        <div className="text-destructive">
+          <p>{t("These open tabs have unsaved changes that will be lost:")}</p>
+          <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-4">
+            {unsavedPaths.map((path) => (
+              <li key={path} className="cursor-text select-text break-all font-mono">
+                {path}
+              </li>
+            ))}
+          </ul>
         </div>
-      </div>
-    </div>
+      ) : (
+        <label className="flex items-center gap-2 text-muted-foreground">
+          <input
+            type="checkbox"
+            data-testid="file-tree-delete-dont-ask"
+            checked={dontAskAgain}
+            onChange={(event) => setDontAskAgain(event.target.checked)}
+          />
+          {t("Don't ask again")}
+        </label>
+      )}
+      {error ? <WindowNotice role="alert" testId="file-tree-trash-error" message={error} /> : null}
+    </ConfirmDialog>
   )
 }

@@ -5,7 +5,8 @@ import {
 import { Button, Input } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { X } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
+import { keepTabInside, useWindowFocus } from "../../../../../components/windowFocus"
 import { useTranslate } from "../../../../../i18n/language"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
@@ -63,6 +64,8 @@ function QuickAddTodoDialog({ initialProjectId }: { initialProjectId: string }) 
   // The item Add and delegate wrote, so a retry after a failed start does not write it again.
   const [added, setAdded] = useState<{ taskId: string; revision: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const panel = useRef<HTMLElement>(null)
+  useWindowFocus(panel, "input")
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
 
@@ -175,6 +178,12 @@ function QuickAddTodoDialog({ initialProjectId }: { initialProjectId: string }) 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="presentation">
       <section
+        ref={panel}
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          keepTabInside(event)
+          if (event.key === "Escape") closeQuickAddTodo()
+        }}
         role="dialog"
         aria-modal="true"
         aria-label={t("Add TODO")}
@@ -203,7 +212,7 @@ function QuickAddTodoDialog({ initialProjectId }: { initialProjectId: string }) 
               </div>
             </>
           ) : step.kind === "form" ? (
-            <>
+            <form className="contents" onSubmit={(event) => event.preventDefault()}>
               <div className="flex flex-col gap-1 text-xs">
                 <label htmlFor="quick-add-todo-title" className="font-medium">
                   {t("Title")}
@@ -269,6 +278,7 @@ function QuickAddTodoDialog({ initialProjectId }: { initialProjectId: string }) 
               {blocked ? <p className="text-destructive text-xs">{blocked}</p> : null}
               <div className="flex flex-wrap justify-end gap-2">
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
                   disabled={!ready || added !== null}
@@ -280,6 +290,7 @@ function QuickAddTodoDialog({ initialProjectId }: { initialProjectId: string }) 
                   {t("Interview")}
                 </Button>
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
                   disabled={!ready}
@@ -303,6 +314,7 @@ function QuickAddTodoDialog({ initialProjectId }: { initialProjectId: string }) 
                   {t("Add and delegate")}
                 </Button>
                 <Button
+                  type="submit"
                   size="sm"
                   disabled={!ready || added !== null}
                   onClick={() =>
@@ -315,7 +327,7 @@ function QuickAddTodoDialog({ initialProjectId }: { initialProjectId: string }) 
                   {t("Add")}
                 </Button>
               </div>
-            </>
+            </form>
           ) : (
             <>
               <p className="font-medium">{title}</p>

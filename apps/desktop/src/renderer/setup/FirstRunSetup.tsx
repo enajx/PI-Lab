@@ -17,6 +17,7 @@ import {
   useAgentRun,
 } from "../components/AgentRun/AgentRun"
 import { ApprovalChoices } from "../components/ApprovalChoices"
+import { ConfirmDialog } from "../components/ConfirmDialog"
 import {
   ProviderFields,
   type ProviderFieldValues,
@@ -37,7 +38,6 @@ import { useDefaultAgentId } from "../preferences/preferences"
 import { useTheme } from "../providers/ThemeProvider"
 import { useTRPC, useTRPCClient } from "../trpc/react"
 import { LookMark } from "../visualLook/LookMark"
-import { SetupActionDialog } from "./SetupActionDialog"
 
 interface FirstRunSetupProps {
   onClose: (outcome: "finished" | "skipped") => void
@@ -741,36 +741,26 @@ function HarnessCard({
               {t("Details")}
             </Button>
             {errorOpen && (
-              <SetupActionDialog
+              <ConfirmDialog
+                testId={`setup-error-${harness.id}`}
                 title={`${t("Check failed")} · ${harness.label}`}
+                confirmLabel={t("Retry detection")}
                 pending={false}
-                onClose={() => setErrorOpen(false)}
+                onCancel={() => setErrorOpen(false)}
+                onConfirm={() => {
+                  setErrorOpen(false)
+                  onRetry()
+                }}
               >
-                <div className="space-y-3 text-muted-foreground text-xs">
-                  <p>{harness.message}</p>
-                  <p>
-                    {t("Run")}{" "}
-                    <code className="font-mono text-foreground" dir="ltr">
-                      {harness.executable} {STATUS_COMMAND[harness.id]}
-                    </code>{" "}
-                    {t("in a terminal to inspect the CLI result, then try again.")}
-                  </p>
-                  <div className="flex justify-end">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setErrorOpen(false)
-                        onRetry()
-                      }}
-                    >
-                      <RefreshCw className="size-3.5" aria-hidden />
-                      {t("Retry detection")}
-                    </Button>
-                  </div>
-                </div>
-              </SetupActionDialog>
+                <p>{harness.message}</p>
+                <p className="text-muted-foreground">
+                  {t("Run")}{" "}
+                  <code className="font-mono text-foreground" dir="ltr">
+                    {harness.executable} {STATUS_COMMAND[harness.id]}
+                  </code>{" "}
+                  {t("in a terminal to inspect the CLI result, then try again.")}
+                </p>
+              </ConfirmDialog>
             )}
           </>
         ) : null}
@@ -800,15 +790,20 @@ function HarnessCard({
               {t("Install")}
             </Button>
             {installOpen && (
-              <SetupActionDialog
+              <ConfirmDialog
+                testId={`setup-install-${harness.id}`}
                 title={`${t("Install")} · ${harness.label}`}
+                confirmLabel={t("Install")}
+                confirmTestId={`setup-install-run-${harness.id}`}
+                wide
                 pending={false}
-                onClose={() => setInstallOpen(false)}
+                onCancel={() => setInstallOpen(false)}
+                onConfirm={() => {
+                  setInstallOpen(false)
+                  onInstall()
+                }}
               >
-                <div
-                  data-testid={`setup-install-${harness.id}`}
-                  className="space-y-3 text-muted-foreground text-xs"
-                >
+                <div className="space-y-2 text-muted-foreground">
                   {agent.about && <p>{t(agent.about)}</p>}
                   <p>{t("Official install commands (Install runs the first):")}</p>
                   {agent.installCommands.map((command) => (
@@ -820,29 +815,8 @@ function HarnessCard({
                       {command}
                     </code>
                   ))}
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setInstallOpen(false)}
-                    >
-                      {t("Cancel")}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      data-testid={`setup-install-run-${harness.id}`}
-                      onClick={() => {
-                        setInstallOpen(false)
-                        onInstall()
-                      }}
-                    >
-                      {t("Install")}
-                    </Button>
-                  </div>
                 </div>
-              </SetupActionDialog>
+              </ConfirmDialog>
             )}
           </>
         )}

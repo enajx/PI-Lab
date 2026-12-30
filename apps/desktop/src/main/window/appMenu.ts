@@ -32,7 +32,7 @@ async function setUpTerminalCommand(): Promise<void> {
     detail:
       "The PI Lab app is already installed. This adds an optional command that opens files in PI Lab from Terminal, for example: pilab /path/to/file.py",
     buttons: ["Install Terminal Command", "Cancel"],
-    defaultId: 1,
+    defaultId: 0,
     cancelId: 1,
   })
   if (confirmed.response !== 0) return

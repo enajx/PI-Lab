@@ -151,7 +151,7 @@ describe("Open notebook in Analysis", () => {
     fireEvent.click(within(tab).getByTestId("central-tab-close"))
     const prompt = await screen.findByTestId("close-session-prompt")
     expect(prompt.textContent).toContain(
-      "Save the notebook in its tab first; closing stops its server.",
+      "Save analysis.ipynb in its tab first. Closing stops its server.",
     )
     fireEvent.click(within(prompt).getByText("Cancel"))
     expect(screen.queryByTestId("close-session-prompt")).toBeNull()

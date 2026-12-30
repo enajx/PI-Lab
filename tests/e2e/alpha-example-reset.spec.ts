@@ -47,7 +47,6 @@ test.afterEach(async () => {
 
 test("Alpha can add an example, clear its project list, and repeat setup separately", async () => {
   const window = await app.firstWindow()
-  window.on("dialog", (dialog) => void dialog.accept())
 
   await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
   await window.getByRole("button", { name: "Finish setup" }).click()
@@ -69,6 +68,8 @@ test("Alpha can add an example, clear its project list, and repeat setup separat
   await keepRunning.click()
   await expect(keepRunning).toHaveAttribute("aria-checked", "false")
   await window.getByTestId("alpha-clear-projects").click()
+  await expect(window.getByTestId("alpha-reset-dialog")).toContainText("Forget every Alpha project")
+  await window.keyboard.press("Enter")
   await expect(window.getByTestId("dashboard")).toBeVisible({ timeout: 30_000 })
   await expect(window.getByTestId("project-item")).toHaveCount(0)
   expect((await stat(sample)).isDirectory()).toBe(true)
@@ -77,6 +78,8 @@ test("Alpha can add an example, clear its project list, and repeat setup separat
   await window.getByTestId("nav-settings").click()
   await expect(keepRunning).toHaveAttribute("aria-checked", "false")
   await window.getByTestId("alpha-reset-settings").click()
+  await expect(window.getByTestId("alpha-reset-dialog")).toContainText("Reset Alpha preferences")
+  await window.keyboard.press("Enter")
   await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
   await window.getByRole("button", { name: "Finish setup" }).click()
   await expect(

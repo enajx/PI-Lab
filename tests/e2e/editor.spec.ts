@@ -114,7 +114,7 @@ test("normal window close protects a draft when recovery is disabled", async () 
   await expect(window.getByTestId("central-tab-dirty")).toBeVisible()
   // BrowserWindow.close is the same native close path as the macOS traffic light.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
-  await expect(window.getByRole("dialog", { name: "Unsaved changes" })).toBeVisible()
+  await expect(window.getByRole("alertdialog", { name: "Unsaved changes" })).toBeVisible()
   await window.getByRole("button", { name: "Cancel", exact: true }).click()
   await expect(window.getByTestId("editor-buffer")).toContainText(APPENDED)
   await window.getByTestId("editor-buffer").locator(".cm-content").click()

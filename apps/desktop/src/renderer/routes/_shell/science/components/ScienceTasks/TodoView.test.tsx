@@ -314,8 +314,7 @@ test("Escape leaves the pop-up open while the Assign to agent menu or the delete
 
   const remove = within(popup).getByRole("button", { name: "Delete task" })
   fireEvent.click(remove)
-  await screen.findByTestId("delete-task-dialog")
-  fireEvent.keyDown(remove, { key: "Escape" })
+  fireEvent.keyDown(await screen.findByTestId("delete-task-dialog"), { key: "Escape" })
   expect(screen.queryByTestId("delete-task-dialog")).toBeNull()
   expect(screen.getByTestId("todo-popup")).toBeTruthy()
 })

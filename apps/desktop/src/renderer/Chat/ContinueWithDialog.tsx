@@ -6,6 +6,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import type { PastSession, StartSessionResult } from "../../shared/clientApi"
 import { AgentStart, type BuildPlace, type LaunchChoice } from "../components/AgentStart"
+import { keepTabInside } from "../components/windowFocus"
 import { useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
 import { startOnce } from "../trpc/launch"
@@ -38,6 +39,7 @@ export function ContinueWithDialog({
   useLayoutEffect(() => {
     const node = dialog.current
     node?.showModal()
+    node?.querySelector<HTMLElement>("input:checked")?.focus()
     return () => node?.close()
   }, [])
 
@@ -89,6 +91,7 @@ export function ContinueWithDialog({
       aria-labelledby={id}
       aria-describedby={`${id}-description`}
       className="app-no-drag m-auto max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto rounded-lg border border-border bg-background text-foreground shadow-xl backdrop:bg-background/75 backdrop:backdrop-blur-sm"
+      onKeyDown={keepTabInside}
       onCancel={(event) => {
         event.preventDefault()
         if (!launch.isPending) onClose()
@@ -112,119 +115,121 @@ export function ContinueWithDialog({
           <X className="size-4" aria-hidden />
         </button>
       </div>
-      <fieldset className="min-w-0 p-4 pb-3" disabled={launch.isPending}>
-        <div className="mb-3 grid grid-cols-3 gap-2">
-          {choices.map((item) => (
-            <label
-              key={item.id}
-              className={cn(
-                "flex items-center justify-between gap-1 rounded-lg border px-3 py-2 text-sm has-focus-visible:ring-2",
-                item.id === agentId ? "border-primary bg-primary/5" : "border-border",
-                item.available ? "cursor-pointer hover:bg-accent/40" : "text-muted-foreground",
-              )}
-            >
-              <input
-                type="radio"
-                className="sr-only"
-                name={id}
-                aria-label={item.label}
-                checked={item.id === agentId}
-                disabled={!item.available}
-                onChange={() => {
-                  setSelected(item.id)
-                  setModel(undefined)
-                  launch.reset()
-                }}
-              />
-              {item.label}
-              {item.available ? (
-                <CheckCircle2 className="size-4 text-emerald-600" aria-label={t("Detected")} />
-              ) : (
-                <CircleHelp className="size-4" aria-label={t("Not detected")} />
-              )}
-            </label>
-          ))}
-        </div>
-        {agent ? (
-          <>
-            <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-              <label htmlFor={`${id}-text`}>
-                {t("Text for {agent}").replace("{agent}", agent.label)}
-              </label>
-              <span className="text-muted-foreground">
-                {preview.isPending
-                  ? t("Loading…")
-                  : preview.data?.truncated
-                    ? t("First request and recent messages")
-                    : null}
-              </span>
-            </div>
-            <textarea
-              id={`${id}-text`}
-              data-testid="continue-with-text"
-              className="block h-38 w-full resize-y rounded-md border border-border bg-background px-2 py-1.5 text-sm"
-              value={text}
-              disabled={!preview.data && edit === undefined}
-              onChange={(event) => setEdit(event.target.value)}
-              spellCheck={false}
-            />
-            <p className="my-2 text-muted-foreground text-xs">
-              {t(
-                "{agent} and its provider can also read the full original chat, including tool output, even if you edit this text. The private file is removed when the new session ends.",
-              ).replace("{agent}", agent.label)}
-            </p>
-            {excess > 0 && (
-              <p role="alert" className="mb-2 text-destructive text-xs">
-                {t("Shorten the text by {bytes} bytes to fit this model.").replace(
-                  "{bytes}",
-                  String(excess),
+      <form onSubmit={(event) => event.preventDefault()}>
+        <fieldset className="min-w-0 p-4 pb-3" disabled={launch.isPending}>
+          <div className="mb-3 grid grid-cols-3 gap-2">
+            {choices.map((item) => (
+              <label
+                key={item.id}
+                className={cn(
+                  "flex items-center justify-between gap-1 rounded-lg border px-3 py-2 text-sm has-focus-visible:ring-2",
+                  item.id === agentId ? "border-primary bg-primary/5" : "border-border",
+                  item.available ? "cursor-pointer hover:bg-accent/40" : "text-muted-foreground",
                 )}
+              >
+                <input
+                  type="radio"
+                  className="sr-only"
+                  name={id}
+                  aria-label={item.label}
+                  checked={item.id === agentId}
+                  disabled={!item.available}
+                  onChange={() => {
+                    setSelected(item.id)
+                    setModel(undefined)
+                    launch.reset()
+                  }}
+                />
+                {item.label}
+                {item.available ? (
+                  <CheckCircle2 className="size-4 text-emerald-600" aria-label={t("Detected")} />
+                ) : (
+                  <CircleHelp className="size-4" aria-label={t("Not detected")} />
+                )}
+              </label>
+            ))}
+          </div>
+          {agent ? (
+            <>
+              <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                <label htmlFor={`${id}-text`}>
+                  {t("Text for {agent}").replace("{agent}", agent.label)}
+                </label>
+                <span className="text-muted-foreground">
+                  {preview.isPending
+                    ? t("Loading…")
+                    : preview.data?.truncated
+                      ? t("First request and recent messages")
+                      : null}
+                </span>
+              </div>
+              <textarea
+                id={`${id}-text`}
+                data-testid="continue-with-text"
+                className="block h-38 w-full resize-y rounded-md border border-border bg-background px-2 py-1.5 text-sm"
+                value={text}
+                disabled={!preview.data && edit === undefined}
+                onChange={(event) => setEdit(event.target.value)}
+                spellCheck={false}
+              />
+              <p className="my-2 text-muted-foreground text-xs">
+                {t(
+                  "{agent} and its provider can also read the full original chat, including tool output, even if you edit this text. The private file is removed when the new session ends.",
+                ).replace("{agent}", agent.label)}
               </p>
-            )}
-            {error && (
-              <WindowNotice role="alert" testId="chat-continue-error" message={error.message} />
-            )}
-            <AgentStart
-              currentMachineOnly
-              projectId={destinationProjectId ?? source.projectId}
-              agentId={agentId}
-              autonomous={false}
-              dialog
-              gitAvailable={gitAvailable}
-              onModelChange={setModel}
-              onStart={async (workspaceMode, choice) => {
-                await launch.mutateAsync({ workspaceMode, choice })
-              }}
-            >
-              {(start, disabled) => (
-                <div className="mt-3 flex justify-end gap-2 border-border border-t pt-3">
-                  <button
-                    type="button"
-                    className="rounded px-3 py-1.5 text-sm hover:bg-accent"
-                    onClick={onClose}
-                  >
-                    {t("Cancel")}
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded bg-primary px-3 py-1.5 text-primary-foreground text-sm disabled:opacity-50"
-                    disabled={
-                      disabled || !preview.data || !!preview.error || excess > 0 || !text.trim()
-                    }
-                    onClick={start}
-                  >
-                    {t("Start {agent}").replace("{agent}", agent.label)}
-                  </button>
-                </div>
+              {excess > 0 && (
+                <p role="alert" className="mb-2 text-destructive text-xs">
+                  {t("Shorten the text by {bytes} bytes to fit this model.").replace(
+                    "{bytes}",
+                    String(excess),
+                  )}
+                </p>
               )}
-            </AgentStart>
-          </>
-        ) : (
-          <p role="alert" className="text-destructive text-xs">
-            {t("No other supported agent is available.")}
-          </p>
-        )}
-      </fieldset>
+              {error && (
+                <WindowNotice role="alert" testId="chat-continue-error" message={error.message} />
+              )}
+              <AgentStart
+                currentMachineOnly
+                projectId={destinationProjectId ?? source.projectId}
+                agentId={agentId}
+                autonomous={false}
+                dialog
+                gitAvailable={gitAvailable}
+                onModelChange={setModel}
+                onStart={async (workspaceMode, choice) => {
+                  await launch.mutateAsync({ workspaceMode, choice })
+                }}
+              >
+                {(start, disabled) => (
+                  <div className="mt-3 flex justify-end gap-2 border-border border-t pt-3">
+                    <button
+                      type="button"
+                      className="rounded px-3 py-1.5 text-sm hover:bg-accent"
+                      onClick={onClose}
+                    >
+                      {t("Cancel")}
+                    </button>
+                    <button
+                      type="submit"
+                      className="rounded bg-primary px-3 py-1.5 text-primary-foreground text-sm disabled:opacity-50"
+                      disabled={
+                        disabled || !preview.data || !!preview.error || excess > 0 || !text.trim()
+                      }
+                      onClick={start}
+                    >
+                      {t("Start {agent}").replace("{agent}", agent.label)}
+                    </button>
+                  </div>
+                )}
+              </AgentStart>
+            </>
+          ) : (
+            <p role="alert" className="text-destructive text-xs">
+              {t("No other supported agent is available.")}
+            </p>
+          )}
+        </fieldset>
+      </form>
     </dialog>,
     document.body,
   )

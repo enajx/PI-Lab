@@ -1,6 +1,7 @@
-import { Button } from "@pi-lab/ui"
+import { Input } from "@pi-lab/ui"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useId, useRef, useState } from "react"
+import { useId, useRef, useState } from "react"
+import { ConfirmDialog } from "../../../../components/ConfirmDialog"
 import type { FileTreeEditorTabs } from "../../../../Editor/components/FileTree"
 import { useTranslate } from "../../../../i18n/language"
 import { WindowNotice } from "../../../../notifications/WindowNotice"
@@ -30,9 +31,8 @@ export function FileNameForm({
   const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
-  const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
-  const titleId = useId()
+  const fieldId = useId()
   const [name, setName] = useState(source?.split("/").at(-1) ?? "")
   const folder = source?.slice(0, source.lastIndexOf("/") + 1) ?? ""
   const destination = folder + name.trim()
@@ -57,19 +57,6 @@ export function FileNameForm({
       : invalid
         ? t("Enter a file name without a folder.")
         : null
-  useEffect(() => {
-    if (source !== null) return
-    const node = dialog.current
-    if (node?.showModal) node.showModal()
-    else node?.setAttribute("open", "")
-    const field = input.current
-    field?.focus()
-    if (field) {
-      const dot = field.value.lastIndexOf(".")
-      field.setSelectionRange(0, dot > 0 ? dot : field.value.length)
-    }
-    return () => node?.close?.()
-  }, [source])
   const finish = ({ relPath }: { relPath: string }) => {
     void queryClient.invalidateQueries({ queryKey: trpc.files.tree.queryKey() })
     void queryClient.invalidateQueries({ queryKey: trpc.files.search.queryKey() })
@@ -124,49 +111,32 @@ export function FileNameForm({
     )
   }
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={titleId}
-      className="m-auto w-[min(26rem,90vw)] rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl backdrop:bg-background/45"
-      onCancel={(event) => {
-        event.preventDefault()
-        if (!pending) onCancel()
-      }}
+    <ConfirmDialog
+      testId="file-name-dialog"
+      title={t("New file")}
+      confirmLabel={t("Create and open")}
+      confirmDisabled={disabled}
+      pending={pending}
+      field={input}
+      onCancel={onCancel}
+      onConfirm={() => create.mutate({ workspaceId, relPath: destination })}
     >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (!disabled) create.mutate({ workspaceId, relPath: destination })
-        }}
-        className="flex flex-col gap-3"
-      >
-        <h2 id={titleId} className="font-semibold text-sm">
-          {t("New file")}
-        </h2>
-        <label className="flex flex-col gap-1 text-xs">
-          {t("File name")}
-          <input
-            ref={input}
-            value={name}
-            disabled={pending}
-            placeholder="notes.md"
-            className="rounded-md border border-border bg-background px-2 py-2 text-sm"
-            onChange={(event) => {
-              setName(event.target.value)
-              create.reset()
-            }}
-          />
-        </label>
-        {notice}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
-            {t("Cancel")}
-          </Button>
-          <Button type="submit" disabled={disabled}>
-            {t("Create and open")}
-          </Button>
-        </div>
-      </form>
-    </dialog>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={fieldId}>{t("File name")}</label>
+        <Input
+          ref={input}
+          id={fieldId}
+          value={name}
+          disabled={pending}
+          placeholder="notes.md"
+          className="h-7 text-xs"
+          onChange={(event) => {
+            setName(event.target.value)
+            create.reset()
+          }}
+        />
+      </div>
+      {notice}
+    </ConfirmDialog>
   )
 }

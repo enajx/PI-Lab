@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react"
+import { ConfirmDialog } from "../../../../../components/ConfirmDialog"
 import { useTranslate } from "../../../../../i18n/language"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPCClient } from "../../../../../trpc/react"
 import { ProjectDiff } from "../../../components/ProjectDiff"
-import { DialogError, PaperDialog } from "./PaperSyncBar"
+import { DialogError } from "./PaperSyncBar"
 
 /** How often to check whether the merge agent has finished. */
 const MERGE_POLL_MS = 500
@@ -167,16 +168,22 @@ export function AgentMergeReview({
   const busy = pending || applying
 
   return (
-    <PaperDialog
+    <ConfirmDialog
       testId="paper-agent-merge"
       title={t("Agent merge")}
-      onClose={() => {
-        // The agent may still write to the files; only Reject once it has finished.
-        if (state.kind !== "running" && !busy) onReject()
-      }}
+      confirmLabel={t("Accept and sync")}
+      confirmTestId="paper-agent-merge-accept"
+      confirmDisabled={state.kind !== "ready" || unresolved.length > 0 || unchosen > 0}
+      cancelLabel={t("Reject")}
+      cancelTestId="paper-agent-merge-reject"
+      wide
+      // The agent may still write to the files; only reject once it has finished.
+      pending={state.kind === "running" || busy}
+      onCancel={onReject}
+      onConfirm={() => void accept()}
     >
       {state.kind === "running" ? (
-        <p role="status" className="mt-2 text-muted-foreground text-xs">
+        <p role="status" className="text-muted-foreground text-xs">
           {t("The project agent is merging the conflicted files…")}
         </p>
       ) : null}
@@ -184,7 +191,7 @@ export function AgentMergeReview({
         <WindowNotice role="alert" message={state.message} testId="paper-merge-error" />
       ) : null}
       {state.kind === "ready" ? (
-        <div className="mt-2 flex min-h-0 flex-col gap-2 overflow-y-auto">
+        <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
           <p className="text-muted-foreground text-xs">
             {t("Review the merge. Accept commits it and pushes to Overleaf.")}
           </p>
@@ -235,26 +242,6 @@ export function AgentMergeReview({
         </div>
       ) : null}
       <DialogError error={applyError} />
-      <div className="mt-4 flex justify-end gap-2">
-        <button
-          type="button"
-          data-testid="paper-agent-merge-reject"
-          disabled={state.kind === "running" || busy}
-          className="rounded border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
-          onClick={onReject}
-        >
-          {t("Reject")}
-        </button>
-        <button
-          type="button"
-          data-testid="paper-agent-merge-accept"
-          disabled={state.kind !== "ready" || unresolved.length > 0 || unchosen > 0 || busy}
-          className="rounded bg-primary px-3 py-1.5 text-primary-foreground text-sm hover:bg-primary/90 disabled:opacity-50"
-          onClick={() => void accept()}
-        >
-          {t("Accept and sync")}
-        </button>
-      </div>
-    </PaperDialog>
+    </ConfirmDialog>
   )
 }
