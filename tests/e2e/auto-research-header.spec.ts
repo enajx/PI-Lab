@@ -52,19 +52,19 @@ test("project Auto research opens from Skills and launches the existing worktree
       join(dir, "data", "local.db"),
       `UPDATE projects SET agent_config='{"agentId":"test-echo"}'`,
     ])
-    // Auto-research starts the agent with the skill linked in Settings (empty by default).
+    // Auto-research starts the agent with its linked skill (none by default), so the first click asks for it.
     const skillDir = join(dir, "home", ".agents", "skills", "auto-research")
     await mkdir(skillDir, { recursive: true })
     await writeFile(join(skillDir, "SKILL.md"), "# Auto research\nRun the experiments.\n")
-    await page.getByTestId("nav-settings").click()
-    await page.getByTestId("settings-nav-agents").click()
-    await page.getByTestId("settings-auto-research-skill").fill("auto-research")
-    await page.getByTestId("settings-auto-research-skill-save").click()
-    await expect(page.getByTestId("settings-auto-research-skill-save")).toBeDisabled()
-    await page.getByTestId("settings-back").click()
     await page.getByTestId("project-item").click()
     await page.getByTestId("project-view-actions").click()
     const button = page.getByTestId("project-view-auto-research")
+    await button.click()
+    await page.getByTestId("skill-link-input").fill("auto-research")
+    await page.getByTestId("skill-link-save").click()
+    await expect(page.getByTestId("skill-link-dialog")).toHaveCount(0)
+    await expect(page.getByTestId("terminal")).toHaveCount(0)
+    await page.getByTestId("project-view-actions").click()
     await expect(button).toBeEnabled()
     expect(
       await button.evaluate((element) => element.nextElementSibling?.getAttribute("data-testid")),

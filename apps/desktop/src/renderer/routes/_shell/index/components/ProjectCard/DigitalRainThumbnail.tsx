@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react"
-import type { DigitalRainDensity, DigitalRainSpeed } from "../../../../../preferences/preferences"
 
 interface RainStream {
   glyphOffset: number
@@ -9,13 +8,12 @@ interface RainStream {
 }
 
 const FALLBACK_CHARACTERS = "01<>[]{}()#$%*+=-:;/."
-const FRAME_RATE: Record<DigitalRainSpeed, number> = { slow: 10, normal: 15, fast: 20 }
-const STREAM_COUNT: Record<DigitalRainDensity, number> = { sparse: 5, normal: 8, dense: 11 }
-const TRAIL_LENGTH: Record<DigitalRainDensity, number> = { sparse: 5, normal: 7, dense: 9 }
-// In a 128px card header these speeds advance roughly 0.4, 0.7, or 1.2 glyph
-// rows per frame. They make the fall visibly legible without increasing the
-// fixed 10–20 FPS rendering budget.
-const BASE_SPEED: Record<DigitalRainSpeed, number> = { slow: 70, normal: 120, fast: 200 }
+const FRAMES_PER_SECOND = 15
+const STREAM_COUNT = 8
+const TRAIL_LENGTH = 7
+// Pixels a second: about 0.7 glyph rows per frame in a 128px card header, enough to
+// see the fall at this frame rate.
+const FALL_SPEED = 120
 
 /** Tiny deterministic PRNG: no per-frame allocations or Math.random calls. */
 function createRandom(seed: number): () => number {
@@ -37,13 +35,9 @@ function createRandom(seed: number): () => number {
  */
 export function DigitalRainThumbnail({
   characters,
-  density,
-  speed,
   animate,
 }: {
   characters: string | undefined
-  density: DigitalRainDensity
-  speed: DigitalRainSpeed
   /** True only while this project's agent state is working. */
   animate: boolean
 }) {
@@ -75,12 +69,11 @@ export function DigitalRainThumbnail({
       context.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`
       context.textAlign = "center"
       context.textBaseline = "middle"
-      const trailLength = TRAIL_LENGTH[density]
       for (const stream of streams) {
-        for (let position = trailLength - 1; position >= 0; position -= 1) {
+        for (let position = TRAIL_LENGTH - 1; position >= 0; position -= 1) {
           const y = stream.headY - position * lineHeight
           if (y < -lineHeight || y > height + lineHeight) continue
-          const brightness = position === 0 ? 1 : 0.2 + (1 - position / trailLength) * 0.58
+          const brightness = position === 0 ? 1 : 0.2 + (1 - position / TRAIL_LENGTH) * 0.58
           context.fillStyle = `rgb(${Math.round(brightness * 255)} ${Math.round(brightness * 255)} ${Math.round(brightness * 255)})`
           const glyphIndex = stream.glyphOffset + position + Math.floor(stream.headY / lineHeight)
           const character =
@@ -104,15 +97,15 @@ export function DigitalRainThumbnail({
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
       context.setTransform(dpr, 0, 0, dpr, 0, 0)
-      fontSize = Math.max(7, Math.min(12, Math.floor(width / (STREAM_COUNT[density] + 7))))
+      fontSize = Math.max(7, Math.min(12, Math.floor(width / (STREAM_COUNT + 7))))
       lineHeight = Math.round(fontSize * 1.18)
       streams.length = 0
-      for (let index = 0; index < STREAM_COUNT[density]; index += 1) {
+      for (let index = 0; index < STREAM_COUNT; index += 1) {
         streams.push({
           glyphOffset: Math.floor(random() * characterPool.length),
-          headY: random() * (height + TRAIL_LENGTH[density] * lineHeight),
-          speed: BASE_SPEED[speed] * (0.72 + random() * 0.56),
-          x: ((index + 0.5) / STREAM_COUNT[density]) * width,
+          headY: random() * (height + TRAIL_LENGTH * lineHeight),
+          speed: FALL_SPEED * (0.72 + random() * 0.56),
+          x: ((index + 0.5) / STREAM_COUNT) * width,
         })
       }
       draw()
@@ -121,7 +114,7 @@ export function DigitalRainThumbnail({
     const step = (elapsedMs: number) => {
       for (const stream of streams) {
         stream.headY += stream.speed * (elapsedMs / 1000)
-        if (stream.headY > height + TRAIL_LENGTH[density] * lineHeight) {
+        if (stream.headY > height + TRAIL_LENGTH * lineHeight) {
           stream.headY = -random() * height * 0.45
           stream.glyphOffset = Math.floor(random() * characterPool.length)
         }
@@ -150,7 +143,7 @@ export function DigitalRainThumbnail({
             draw()
             schedule()
           })
-        }, 1000 / FRAME_RATE[speed])
+        }, 1000 / FRAMES_PER_SECOND)
       }
       schedule()
     }
@@ -171,15 +164,13 @@ export function DigitalRainThumbnail({
       resizeObserver?.disconnect()
       document.removeEventListener("visibilitychange", updatePlayState)
     }
-  }, [animate, characters, density, speed])
+  }, [animate, characters])
 
   return (
     <canvas
       ref={canvasRef}
       aria-hidden
       data-testid="project-card-digital-rain"
-      data-density={density}
-      data-speed={speed}
       data-animating={animate}
       className="size-full bg-black"
     />

@@ -6,6 +6,7 @@ import {
   clearPendingOpenFile,
   readPendingOpenFile,
 } from "../routes/_shell/projects/-pendingOpenFile"
+import { settingsSectionCommands } from "./settingsCommands"
 import { createAddProjectCommand, createNewFileCommand } from "./usePaletteCommands"
 
 const project: Project = {
@@ -84,4 +85,21 @@ describe("New file palette command", () => {
     expect(readPendingOpenFile("project-added")).toMatchObject({ kind: "new" })
     clearPendingOpenFile("project-added")
   })
+})
+
+test("Settings sections in the palette use the section names and leave out removed settings", () => {
+  const commands = settingsSectionCommands((text) => text, vi.fn())
+  const analysis = commands.find(({ id }) => id === "settings-open-experiments")
+  expect(analysis?.label).toBe("Settings · Analysis")
+  expect(analysis?.terms).toContain("Analysis format")
+  const terms = commands.flatMap((command) => command.terms ?? [])
+  for (const removed of [
+    "Digital Rain thumbnails",
+    "Fetch instructions",
+    "Experiment runs source",
+    "Report skill",
+    "Plan research skill",
+    "Auto-research skill",
+  ])
+    expect(terms).not.toContain(removed)
 })

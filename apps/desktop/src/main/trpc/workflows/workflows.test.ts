@@ -620,6 +620,20 @@ describe("workflows.run — failures surface as an error record", () => {
 })
 
 describe("workflows.run — fetch-experiments task", () => {
+  test("ignores the fetch instructions an older app version still sends", async () => {
+    const { calls, runner } = makeRunner(() => ok("Fetched."))
+    const { harness, projectId } = await openProject(runner)
+    try {
+      const input = { projectId, task: "fetch-experiments" as const, instructions: "Only new runs" }
+      await harness.caller.workflows.run(input)
+      expect((await settle(harness, projectId, "fetch-experiments")).result).toBe("Fetched.")
+      expect(calls[0]?.args.join(" ")).toContain("fetch-experiments skill")
+      expect(calls[0]?.args.join(" ")).not.toContain("Only new runs")
+    } finally {
+      await harness.dispose()
+    }
+  })
+
   test("scaffolds the fetch-experiments SKILL.md and returns the printed summary", async () => {
     const { calls, runner } = makeRunner(() => ok("Fetched 3 runs into results/."))
     const { harness, projectId } = await openProject(runner)
@@ -652,7 +666,9 @@ describe("Plan research skill", () => {
       const project = await harness.caller.projects.open({ path: harness.repoDir })
       await harness.caller.workflows.run({ projectId: project.id, task: "plan-research" })
       const record = await settle(harness, project.id, "plan-research")
-      expect(record.errorMessage).toContain("Plan research is not linked to a skill yet")
+      expect(record.errorMessage).toBe(
+        "Plan research is not linked to a skill yet. Right-click the Plan research button to choose one.",
+      )
       expect(calls).toHaveLength(0)
     } finally {
       await harness.dispose()

@@ -520,8 +520,16 @@ test("two servers: remote projects show as full cards with a machine label, run 
   // Auto-research reads the machine's settings: no skill linked there.
   await remoteCard.getByTestId("project-card-body").click({ button: "right" })
   await page.getByTestId("project-card-menu-auto-research").click()
-  await expect(page.getByTestId("skill-not-linked-dialog")).toBeVisible()
-  await page.keyboard.press("Escape")
+  await expect(page.getByTestId("skill-link-dialog")).toContainText("is not linked to a skill yet")
+  // The popup saves the choice on the machine's server.
+  await page.getByTestId("skill-link-input").fill("auto-research")
+  await page.getByTestId("skill-link-save").click()
+  await expect(page.getByTestId("skill-link-dialog")).toHaveCount(0)
+  const settingsCheck = connectServer(remoteData)
+  expect((await settingsCheck.client.settings.get.query()).editor.autoResearchSkill).toBe(
+    "auto-research",
+  )
+  settingsCheck.close()
   // Tasks follows the machine.
   await remoteCard.getByTestId("project-card-tasks").click()
   await expect(page).toHaveURL(new RegExp(`machineId=${machineId}`))

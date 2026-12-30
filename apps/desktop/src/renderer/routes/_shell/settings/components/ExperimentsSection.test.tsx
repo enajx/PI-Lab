@@ -15,14 +15,11 @@ function renderSection(handlers: FakeHandlers) {
   )
 }
 
-describe("Settings > Remote experiments: where runs are tracked", () => {
+describe("Settings > Analysis", () => {
   afterEach(() => window.localStorage.clear())
 
-  test("offers the EXPERIMENTS.md file as the runs source, with its path relative to the project", () => {
+  test("saves the experiments file, a path relative to the project", () => {
     renderSection({})
-    const source = screen.getByTestId("settings-experiment-runs-source") as HTMLSelectElement
-    expect([...source.options].map((option) => option.textContent)).toEqual(["EXPERIMENTS.md file"])
-    expect(source.value).toBe("experiments-md")
     const path = screen.getByTestId("settings-experiment-runs-file") as HTMLInputElement
     expect(path.value).toBe("EXPERIMENTS.md")
 
@@ -30,6 +27,29 @@ describe("Settings > Remote experiments: where runs are tracked", () => {
 
     expect(window.localStorage.getItem("pi-lab.experiments.runsFile")).toBe("notes/runs.md")
     expect(path.value).toBe("notes/runs.md")
+  })
+
+  test("offers the six analysis formats and saves the choice", async () => {
+    const patches: unknown[] = []
+    renderSection({
+      "settings.get": () => ({ editor: { analysisFormat: "md" } }),
+      "settings.updateEditor": (input) => {
+        patches.push(input)
+        return null
+      },
+    })
+    const analysis = await screen.findByTestId<HTMLSelectElement>("settings-analysis-format")
+    expect(analysis.value).toBe("md")
+    expect([...analysis.options].map((option) => option.textContent)).toEqual([
+      "Markdown",
+      "Quarto",
+      "MyST Markdown",
+      "HTML",
+      "marimo notebook",
+      "Jupyter notebook",
+    ])
+    fireEvent.change(analysis, { target: { value: "ipynb" } })
+    await waitFor(() => expect(patches).toEqual([{ analysisFormat: "ipynb" }]))
   })
 
   test("hides the Analysis folder tree (off by default), the same choice as the toggle in Analysis", () => {

@@ -39,13 +39,13 @@ export async function findSkill(
   return { path, content }
 }
 
-/** The error for an action (e.g. "Plan research") that has no skill linked in Settings. */
+/** The error for an action (e.g. "Plan research") that has no linked skill. */
 export function notLinkedMessage(label: string): string {
-  return `${label} is not linked to a skill yet. Link one in Settings → Agents & worktrees.`
+  return `${label} is not linked to a skill yet. Right-click the ${label} button to choose one.`
 }
 
 /**
- * The prompt for Plan research with the skill linked in Settings (`slug`): PI Lab's bundled
+ * The prompt for Plan research with its linked skill (`slug`): PI Lab's bundled
  * copy first, then project and user skills. Throws when no skill is linked or it is missing.
  */
 export async function planResearchPrompt(
