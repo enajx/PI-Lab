@@ -385,7 +385,11 @@ export function NotesView({
                     onChange={(watching) => patchNote({ watching })}
                   />
                 ) : null}
-                <MarkdownModeToggle mode={note.mode} onChange={(mode) => patchNote({ mode })} />
+                <MarkdownModeToggle
+                  format="markdown"
+                  mode={note.mode}
+                  onChange={(mode) => patchNote({ mode })}
+                />
                 <Button data-testid="notes-save" variant="outline" size="sm" onClick={save}>
                   <Save className="size-3.5" />
                   {note.path === null ? t("Save…") : t("Save")}

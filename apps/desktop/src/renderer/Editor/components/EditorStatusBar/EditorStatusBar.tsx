@@ -57,6 +57,8 @@ interface EditorStatusBarProps {
   choosePythonEnvironment: (kind: "directory" | "interpreter") => Promise<boolean>
   /** Markdown buffers can switch their source/render presentation from the lower status bar. */
   markdownMode?: "render" | "source"
+  /** What the Render and Source switch shows: Markdown text or a web page. */
+  renderFormat: "markdown" | "html"
   onMarkdownModeChange?: (mode: "render" | "source") => void
   /** The LaTeX Editor's footer items (Sync status, output folder, paper folder); the project view leaves it out. */
   paperFolderItem?: ReactNode
@@ -92,6 +94,7 @@ export function EditorStatusBar({
   selectPythonEnvironment,
   choosePythonEnvironment,
   markdownMode,
+  renderFormat,
   onMarkdownModeChange,
   latexBuildStatus,
   paperFolderItem,
@@ -173,7 +176,11 @@ export function EditorStatusBar({
       </div>
       {watchButton}
       {markdownMode && onMarkdownModeChange ? (
-        <MarkdownModeToggle mode={markdownMode} onChange={onMarkdownModeChange} />
+        <MarkdownModeToggle
+          format={renderFormat}
+          mode={markdownMode}
+          onChange={onMarkdownModeChange}
+        />
       ) : null}
       {pdfMessage ? (
         <span data-testid="pdf-status" role="status" className="shrink-0 truncate">

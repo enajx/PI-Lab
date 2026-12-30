@@ -2161,5 +2161,10 @@
   "past sessions": "지난 세션",
   "Git branch": "Git 브랜치",
   "Orchestrator": "오케스트레이터",
-  "PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:": "PI Lab은 저장된 가져오기 지침을 더 이상 사용하지 않습니다. 유지하려면 이 텍스트를 프로젝트의 .claude/skills/fetch-experiments/SKILL.md에 추가하세요:"
+  "PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:": "PI Lab은 저장된 가져오기 지침을 더 이상 사용하지 않습니다. 유지하려면 이 텍스트를 프로젝트의 .claude/skills/fetch-experiments/SKILL.md에 추가하세요:",
+  "Page view": "페이지 보기",
+  "Code": "코드",
+  "Show the rendered web page.": "웹 페이지를 표시합니다.",
+  "Show the page's HTML code for editing.": "편집할 수 있는 페이지의 HTML 코드를 표시합니다.",
+  "The preview shows the saved file, without your unsaved changes.": "미리보기에는 저장된 파일이 표시되며 저장하지 않은 변경 사항은 포함되지 않습니다."
 }

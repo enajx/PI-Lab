@@ -55,6 +55,7 @@ import { ProjectAgentsBox } from "./components/ProjectAgents/ProjectAgentsBox"
 import { ProjectPalette } from "./components/ProjectPalette"
 import { ProjectPlace } from "./components/ProjectPlace"
 import { RightSidebar } from "./components/RightSidebar"
+import { docDraftKey } from "./components/RightSidebar/components/DocPanel"
 import { useMainDocument } from "./components/RightSidebar/components/ResearchPanel"
 
 /**
@@ -289,9 +290,24 @@ export function ProjectWorkspace({
     retainedBuffers,
   })
   const mainDocument = useMainDocument(workspaceId ?? "")
+  // A right side panel tab dropped in the centre leaves the panel once its file is open
+  // there; a file the editor cannot open stays where it was.
+  const [movingToCentre, setMovingToCentre] = useState<string | null>(null)
+  const moved =
+    movingToCentre !== null && centre.editor.tabs.some((tab) => tab.relPath === movingToCentre)
+  const notMoved = centre.editor.rejectedRead !== null || centre.editor.error !== null
+  useEffect(() => {
+    if (moved) setPinnedPanels((current) => current.filter((path) => path !== movingToCentre))
+    if (moved || notMoved) setMovingToCentre(null)
+  }, [moved, notMoved, movingToCentre])
   const controller = {
     ...centre,
     openInCentre: centre.openFile,
+    movePanelTab: (relPath: string) => {
+      // Unsaved edits made in the right side panel stay there, in view.
+      const draft = queryClient.getQueryData(docDraftKey(workspaceId ?? "", relPath))
+      setMovingToCentre(draft ? null : relPath)
+    },
     onFileRenamed: (from: string, to: string) => {
       setPinnedPanels((current) =>
         Array.from(new Set(current.map((path) => (path === from ? to : path)))),

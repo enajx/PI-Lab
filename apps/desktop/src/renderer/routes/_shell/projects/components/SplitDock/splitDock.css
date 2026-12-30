@@ -56,3 +56,8 @@
 .dockview-theme-pi-lab .dv-tab {
   padding: 0;
 }
+
+/* A file dragged over an embedded page reaches the dock instead of the page. */
+[data-dragging-file] .dockview-theme-pi-lab iframe {
+  pointer-events: none;
+}

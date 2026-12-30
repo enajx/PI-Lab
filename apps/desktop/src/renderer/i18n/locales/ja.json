@@ -2161,5 +2161,10 @@
   "past sessions": "過去のセッション",
   "Git branch": "Gitブランチ",
   "Orchestrator": "オーケストレーター",
-  "PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:": "保存済みの取得指示は PI Lab で使われなくなりました。残すには、このテキストをプロジェクトの .claude/skills/fetch-experiments/SKILL.md に追加してください:"
+  "PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:": "保存済みの取得指示は PI Lab で使われなくなりました。残すには、このテキストをプロジェクトの .claude/skills/fetch-experiments/SKILL.md に追加してください:",
+  "Page view": "ページの表示",
+  "Code": "コード",
+  "Show the rendered web page.": "ウェブページを表示します。",
+  "Show the page's HTML code for editing.": "編集できるページの HTML コードを表示します。",
+  "The preview shows the saved file, without your unsaved changes.": "プレビューには保存済みのファイルが表示され、未保存の変更は含まれません。"
 }
