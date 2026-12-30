@@ -155,6 +155,7 @@ export function createTestAnalysisInteractive(): TestAnalysisInteractive {
       leases.delete(ownerId)
       generations.set(ownerId, (generations.get(ownerId) ?? 0) + 1)
     },
+    refusedFiles: () => [],
     dispose(): void {},
   }
 }

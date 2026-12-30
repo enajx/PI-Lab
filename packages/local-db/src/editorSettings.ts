@@ -132,6 +132,8 @@ export interface EditorSettings {
   latexOutputDir: string
   /** Show entries whose name starts with "." in the file tree (default on). */
   showHiddenFiles: boolean
+  /** Let shown HTML pages read hidden files such as `.env` (default off). */
+  pagesReadHiddenFiles: boolean
   /** Ask before moving a file tree entry to the Trash (default on). */
   confirmFileDelete: boolean
   /** Ask before committing unsent paper edits when syncing with Overleaf (default on). */
@@ -290,6 +292,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   latexProvider: "auto",
   latexOutputDir: "build",
   showHiddenFiles: true,
+  pagesReadHiddenFiles: false,
   confirmFileDelete: true,
   confirmOverleafCommit: true,
   papersFolder: "~/Papers",

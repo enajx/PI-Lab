@@ -974,6 +974,7 @@ describe("science.analysis.openInteractive", () => {
         generation: 1,
         repoPath: h.repoDir,
         absPath: join(h.repoDir, "reports/interactive.html"),
+        hiddenFilesAllowed: expect.any(Function),
       },
     ])
   })

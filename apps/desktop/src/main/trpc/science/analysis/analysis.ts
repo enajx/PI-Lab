@@ -1,6 +1,7 @@
 import { mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
 import {
+  getSettingsOrDefaults,
   type PiLabDatabase,
   type Project,
   type ProjectMetadata,
@@ -718,6 +719,7 @@ export const analysisRouter = router({
           generation,
           repoPath,
           absPath,
+          hiddenFilesAllowed: () => getSettingsOrDefaults(ctx.db).editor.pagesReadHiddenFiles,
         })
       }
       if (!(await isMarimoNotebookFile(absPath))) {
@@ -769,6 +771,11 @@ export const analysisRouter = router({
     }),
 
   /** Revoke a report URL and/or stop the owner's live marimo process. Idempotent. */
+  /** Hidden files the shown page asked for and was refused. */
+  refusedFiles: publicProcedure
+    .input(closeInteractiveInput.pick({ ownerId: true }))
+    .query(({ ctx, input }): string[] => ctx.analysisInteractive.refusedFiles(input.ownerId)),
+
   closeInteractive: publicProcedure
     .input(closeInteractiveInput)
     .mutation(async ({ ctx, input }): Promise<void> => {
