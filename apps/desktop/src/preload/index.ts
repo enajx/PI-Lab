@@ -73,6 +73,7 @@ import {
   type UpdateSnapshot,
   type UpdatesBridge,
 } from "../shared/updates"
+import { WINDOW_BASE_SCALE } from "../shared/windowZoom"
 import { createDocumentTrpcBridge } from "./trpcBridge"
 
 /**
@@ -214,7 +215,7 @@ if (process.isMainFrame) {
   contextBridge.exposeInMainWorld("piLab", {
     updates,
     platform: process.platform,
-    getZoomFactor: () => webFrame.getZoomFactor(),
+    getZoomFactor: () => webFrame.getZoomFactor() / WINDOW_BASE_SCALE,
     shutdown,
     closeTab,
     desktopErrors,

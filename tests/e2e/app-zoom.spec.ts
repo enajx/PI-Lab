@@ -7,7 +7,7 @@ import { _electron as electron, expect, test } from "./fixtures/playwright"
 const desktop = join(process.cwd(), "apps/desktop")
 const executablePath = createRequire(join(desktop, "package.json"))("electron") as string
 
-test("app starts one zoom step smaller and shows the new zoom in the footer for five seconds", async () => {
+test("app keeps the compact layout at 100% on launch, reload and Actual Size", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "app-zoom-"))
   const application = await electron.launch({
     executablePath,
@@ -29,26 +29,55 @@ test("app starts one zoom step smaller and shows the new zoom in the footer for 
     await expect(indicator).toHaveCount(0)
     const zoom = (role: string) =>
       application.evaluate(({ Menu, BrowserWindow }, name) => {
-        const win = BrowserWindow.getAllWindows()[0]
+        const win = BrowserWindow.getAllWindows().find(
+          (w) => !w.webContents.getURL().includes("tray.html"),
+        )
         const action = Menu.getApplicationMenu()
           ?.items.flatMap((item) => item.submenu?.items ?? [])
-          .find((item) => item.role?.toLowerCase() === name)
+          .find((item) => item.role?.toLowerCase() === name || item.id === name)
         if (!win || !action) throw new Error("Missing window or zoom menu item")
         const start = win.webContents.getZoomLevel()
         action.click({}, win, win.webContents)
         return {
           start,
           end: win.webContents.getZoomLevel(),
-          percent: Math.round(win.webContents.getZoomFactor() * 100),
         }
       }, role)
+    const checkSize = async () => {
+      await expect(bar).toBeVisible()
+      const size = await bar.evaluate((element) => {
+        const bounds = element.getBoundingClientRect()
+        return {
+          scale: window.piLab?.getZoomFactor?.(),
+          bottom: bounds.bottom - innerHeight,
+          right: bounds.right - innerWidth,
+        }
+      })
+      expect(size.scale).toBeCloseTo(1, 4)
+      expect(Math.abs(size.bottom)).toBeLessThan(2)
+      expect(Math.abs(size.right)).toBeLessThan(2)
+    }
+    await checkSize()
+    await window.reload()
+    await checkSize()
+    const entry = window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]')
+    await entry.evaluate((el) =>
+      el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 60, clientY: 180 })),
+    )
+    const menu = window.getByTestId("sidebar-view-menu")
+    await expect(menu).toBeVisible()
+    const popup = await menu.boundingBox()
+    if (!popup) throw new Error("Missing sidebar position")
+    expect(Math.abs(popup.y - 180)).toBeLessThan(2)
+    await window.keyboard.press("Escape")
     const smaller = await zoom("zoomout")
-    expect(smaller.start).toBeCloseTo(smaller.end - smaller.start)
-    await expect(indicator).toHaveText(`${smaller.percent}%`)
+    expect(smaller.start).toBeCloseTo(-0.5)
+    await expect(indicator).toHaveText("91%")
     const started = Date.now()
-    const larger = await zoom("zoomin")
+    const larger = await zoom("resetzoom")
+    await checkSize()
     expect(larger.end).toBeCloseTo(smaller.start)
-    await expect(indicator).toHaveText(`${larger.percent}%`)
+    await expect(indicator).toHaveText("100%")
     await expect(indicator).toHaveCount(0, { timeout: 6500 })
     expect(Date.now() - started).toBeGreaterThanOrEqual(4900)
   } finally {
