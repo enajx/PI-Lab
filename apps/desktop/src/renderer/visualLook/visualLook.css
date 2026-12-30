@@ -1,7 +1,7 @@
 /*
- * The ASCII and Halfdots looks for small moving parts. Settings > Appearance > Visual look
+ * The ASCII, Halfdots and Terminal looks for small moving parts. Settings > Appearance > Visual look
  * puts `data-visual-look` on the root; without it none of this applies. Each part keeps the
- * color of its Default version. Characters and dots of a bar are cut out of it with a mask.
+ * color of its Default version. Characters, dots and shades of a bar are cut out of it with a mask.
  */
 
 :root {
@@ -11,6 +11,15 @@
   --look-hash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 8'%3E%3Cpath d='M2.3 .8 1.7 7.2M4.5 .8 3.9 7.2M.6 2.9h5M.4 5.2h5' stroke='%23000' stroke-width='.85'/%3E%3C/svg%3E");
   --look-equals: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5 5'%3E%3Cpath d='M.4 1.4h4.2M.4 3.6h4.2' stroke='%23000' stroke-width='.9'/%3E%3C/svg%3E");
   --look-bar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 8'%3E%3Cpath d='M2 .8v5.4' stroke='%23000' stroke-width='1.3'/%3E%3C/svg%3E");
+  /* Terminal: the light, medium and dark shades as 4 by 2 dots, a band and a column that
+     go through all of them, and a "?" made of blocks. */
+  --look-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 2' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1H0zM2 1h1v1H2z'/%3E%3C/svg%3E");
+  --look-medium: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 2' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1H0zM2 0h1v1H2zM1 1h1v1H1zM3 1h1v1H3z'/%3E%3C/svg%3E");
+  --look-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 2' shape-rendering='crispEdges'%3E%3Cpath d='M1 0h3v1H1zM0 1h2v1H0zM3 1h1v1H3z'/%3E%3C/svg%3E");
+  --look-full: linear-gradient(#000 0 0);
+  --look-shade-band: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 8' shape-rendering='crispEdges'%3E%3Cdefs%3E%3Cpattern id='a' width='4' height='2' patternUnits='userSpaceOnUse'%3E%3Cpath d='M0 0h1v1H0zM2 1h1v1H2z'/%3E%3C/pattern%3E%3Cpattern id='b' width='4' height='2' patternUnits='userSpaceOnUse'%3E%3Cpath d='M0 0h1v1H0zM2 0h1v1H2zM1 1h1v1H1zM3 1h1v1H3z'/%3E%3C/pattern%3E%3Cpattern id='c' width='4' height='2' patternUnits='userSpaceOnUse'%3E%3Cpath d='M1 0h3v1H1zM0 1h2v1H0zM3 1h1v1H3z'/%3E%3C/pattern%3E%3C/defs%3E%3Cpath fill='url(%23a)' d='M0 0h8v8H0zM48 0h8v8h-8z'/%3E%3Cpath fill='url(%23b)' d='M8 0h8v8H8zM40 0h8v8h-8z'/%3E%3Cpath fill='url(%23c)' d='M16 0h8v8h-8zM32 0h8v8h-8z'/%3E%3Cpath d='M24 0h8v8h-8z'/%3E%3C/svg%3E");
+  --look-shade-column: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 16' shape-rendering='crispEdges'%3E%3Cdefs%3E%3Cpattern id='a' width='4' height='2' patternUnits='userSpaceOnUse'%3E%3Cpath d='M0 0h1v1H0zM2 1h1v1H2z'/%3E%3C/pattern%3E%3Cpattern id='b' width='4' height='2' patternUnits='userSpaceOnUse'%3E%3Cpath d='M0 0h1v1H0zM2 0h1v1H2zM1 1h1v1H1zM3 1h1v1H3z'/%3E%3C/pattern%3E%3Cpattern id='c' width='4' height='2' patternUnits='userSpaceOnUse'%3E%3Cpath d='M1 0h3v1H1zM0 1h2v1H0zM3 1h1v1H3z'/%3E%3C/pattern%3E%3C/defs%3E%3Cpath d='M0 0h4v4H0z'/%3E%3Cpath fill='url(%23c)' d='M0 4h4v4H0z'/%3E%3Cpath fill='url(%23b)' d='M0 8h4v4H0z'/%3E%3Cpath fill='url(%23a)' d='M0 12h4v4H0z'/%3E%3C/svg%3E");
+  --look-question: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath d='M2 0h8v2H2zM1 2h3v2H1zM8 2h3v2H8zM7 4h3v2H7zM5 6h3v2H5zM5 10h3v2H5z'/%3E%3C/svg%3E");
 }
 
 /* --- Markers (LookMark) ------------------------------------------------------- */
@@ -71,6 +80,39 @@
   animation: look-attention 1.6s ease-in-out infinite;
 }
 
+.look-mark[data-look="terminal"]::before {
+  content: "";
+  width: 100%;
+  height: 100%;
+  background: currentColor;
+}
+
+/* A lit quarter goes around a block. */
+.look-mark[data-look="terminal"][data-mark="busy"]::before {
+  background:
+    linear-gradient(currentColor 0 0) 0 0 / 50% 50% no-repeat,
+    color-mix(in oklch, currentColor 25%, transparent);
+  animation: look-terminal-busy 0.8s step-end infinite;
+}
+
+/* One character cell goes through the shades. */
+.look-mark[data-look="terminal"][data-mark="working"]::before {
+  width: min(8px, 100%);
+  height: min(12px, 100%);
+  mask: var(--look-dark) 0 0 / 4px 2px;
+  animation: look-terminal-shade 0.9s step-end infinite;
+}
+
+.look-mark[data-look="terminal"][data-mark="waiting"]::before {
+  mask: var(--look-question) center / contain no-repeat;
+  animation: look-attention 1.4s step-end infinite;
+}
+
+.look-mark[data-look="terminal"][data-mark="idle"]::before {
+  width: 4px;
+  height: 4px;
+}
+
 @keyframes look-ascii-busy {
   0% {
     content: "|";
@@ -98,6 +140,42 @@
   }
   75% {
     content: "*";
+  }
+}
+
+@keyframes look-terminal-busy {
+  0% {
+    background-position: 0 0;
+  }
+  25% {
+    background-position: 100% 0;
+  }
+  50% {
+    background-position: 100% 100%;
+  }
+  75% {
+    background-position: 0 100%;
+  }
+}
+
+@keyframes look-terminal-shade {
+  0% {
+    mask-image: var(--look-light);
+  }
+  16% {
+    mask-image: var(--look-medium);
+  }
+  33% {
+    mask-image: var(--look-dark);
+  }
+  50% {
+    mask-image: var(--look-full);
+  }
+  66% {
+    mask-image: var(--look-dark);
+  }
+  83% {
+    mask-image: var(--look-medium);
   }
 }
 
@@ -186,6 +264,35 @@
   mask: var(--look-hash) 0 0 / 6px 9px;
 }
 
+/* Full blocks for what is done, the light shade for what is left. */
+:root[data-visual-look="terminal"] :is(.dictation-progress, progress) {
+  --look-left: color-mix(in oklch, var(--muted-foreground) 70%, transparent);
+  height: 8px;
+  background:
+    conic-gradient(from 270deg at 1px 1px, var(--look-left) 25%, transparent 0) 0 0 / 4px 2px,
+    conic-gradient(from 270deg at 1px 1px, var(--look-left) 25%, transparent 0) 2px 1px / 4px 2px;
+}
+
+:root[data-visual-look="terminal"] progress::-webkit-progress-value,
+:root[data-visual-look="terminal"] .dictation-progress-fill {
+  mask: none;
+}
+
+:root[data-visual-look="terminal"] progress:indeterminate {
+  background: var(--accent-brand);
+  mask: var(--look-shade-band) 0 0 / 56px 8px no-repeat;
+  animation-name: look-terminal-band;
+}
+
+@keyframes look-terminal-band {
+  from {
+    mask-position: -56px 0;
+  }
+  to {
+    mask-position: calc(100% + 56px) 0;
+  }
+}
+
 @keyframes look-band {
   from {
     background-position: -100% 0;
@@ -207,6 +314,11 @@
 
 :root[data-visual-look="ascii"] .notice-countdown {
   mask: var(--look-equals) 0 0 / 5px 5px;
+}
+
+:root[data-visual-look="terminal"] .notice-countdown {
+  height: 4px;
+  mask: var(--look-dark) 0 0 / 4px 2px;
 }
 
 @keyframes look-countdown {
@@ -246,6 +358,12 @@
     0 0 / 54px 6px no-repeat;
 }
 
+:root[data-visual-look="terminal"] .pi-lab-workflow-sweep::before {
+  width: 56px;
+  background: var(--color-brand);
+  mask: var(--look-shade-band) 0 0 / 56px 8px no-repeat;
+}
+
 /* --- Bar beside a task with a working agent --------------------------------------- */
 
 :root[data-visual-look] .look-task-bar {
@@ -266,44 +384,25 @@
   animation: look-attention 1.6s ease-in-out infinite;
 }
 
+:root[data-visual-look="terminal"] .look-task-bar {
+  mask: var(--look-dark) 0 0 / 4px 2px;
+}
+
+:root[data-visual-look="terminal"] .look-task-bar[data-state="working"] {
+  mask: var(--look-shade-column) 0 0 / 4px 16px;
+  animation: look-terminal-flow 1.2s steps(8) infinite;
+}
+
+@keyframes look-terminal-flow {
+  to {
+    mask-position: 0 16px;
+  }
+}
+
 @keyframes look-flow {
   to {
     mask-position: 0 8px;
   }
-}
-
-/* --- Tray ------------------------------------------------------------------------- */
-
-:root[data-visual-look="ascii"] .tray-project-dot[data-state] {
-  display: grid;
-  overflow: visible;
-  place-items: center;
-  background: none;
-  box-shadow: none;
-  color: #a2762f;
-  animation: none;
-}
-
-:root[data-visual-look="ascii"] .tray-project-dot[data-state]::before {
-  content: "?";
-  font: 700 12px / 7px var(--look-font);
-}
-
-:root[data-visual-look="ascii"] .tray-project-dot[data-state="working"] {
-  color: #4b8757;
-}
-
-:root[data-visual-look="ascii"] .tray-project-dot[data-state="working"]::before {
-  content: "*";
-  animation: look-ascii-working 0.8s step-end infinite;
-}
-
-:root[data-visual-look="halfdots"] .tray-project-dot[data-state] {
-  width: 9px;
-  height: 9px;
-  border-radius: 0;
-  box-shadow: none;
-  mask: var(--look-dot) 0 0 / 3px 3px;
 }
 
 /* --- Dictation ---------------------------------------------------------------------- */
@@ -343,6 +442,39 @@
   transform: none;
   mask: var(--look-dot) 0 0 / 5px 5px;
   animation-name: look-rise;
+}
+
+/* Three cells that go through the shades in turn. */
+:root[data-visual-look="terminal"] .dictation-dots > span {
+  width: 8px;
+  height: 12px;
+  border-radius: 0;
+  mask: var(--look-dark) 0 0 / 4px 2px;
+  animation-name: look-terminal-shade;
+  animation-timing-function: step-end;
+}
+
+/* Joined columns that grow in steps. */
+:root[data-visual-look="terminal"] .dictation-sweep {
+  gap: 0;
+}
+
+:root[data-visual-look="terminal"] .dictation-sweep > span {
+  width: 5px;
+  border-radius: 0;
+  transform: none;
+  animation-name: look-terminal-grow;
+  animation-timing-function: steps(6);
+}
+
+@keyframes look-terminal-grow {
+  0%,
+  100% {
+    clip-path: inset(87.5% 0 0);
+  }
+  40% {
+    clip-path: inset(0);
+  }
 }
 
 @keyframes look-ascii-loading {
@@ -389,7 +521,6 @@
   .look-mark[data-mark] circle,
   :root[data-visual-look] progress:indeterminate,
   :root[data-visual-look] .look-task-bar[data-state],
-  :root[data-visual-look] .tray-project-dot[data-state="working"]::before,
   :root[data-visual-look] :is(.dictation-dots, .dictation-sweep)::before,
   :root[data-visual-look] :is(.dictation-dots, .dictation-sweep) > span {
     animation: none;
@@ -397,5 +528,9 @@
 
   :root[data-visual-look] progress:indeterminate {
     background-size: 100% 100%;
+  }
+
+  :root[data-visual-look="terminal"] progress:indeterminate {
+    mask: var(--look-medium) 0 0 / 4px 2px;
   }
 }

@@ -6,6 +6,7 @@ import betaIcon from "../../../assets/icons/icon-beta.svg?url"
 import type { BackgroundTrayBridge, BackgroundTraySnapshot } from "../../shared/backgroundTray"
 import "./trayPopover.css"
 import { WindowNotice } from "../notifications/WindowNotice"
+import { LookMark } from "../visualLook/LookMark"
 
 const CHANNEL_ICONS = { alpha: alphaIcon, beta: betaIcon, stable: stableIcon } as const
 
@@ -129,7 +130,13 @@ export function TrayPopover() {
               type="button"
             >
               {project.state !== "idle" ? (
-                <span className="tray-project-dot" data-state={project.state} aria-hidden="true" />
+                <LookMark kind={project.state} className={`tray-project-mark ${project.state}`}>
+                  <span
+                    className="tray-project-dot"
+                    data-state={project.state}
+                    aria-hidden="true"
+                  />
+                </LookMark>
               ) : null}
               <span className="tray-project-name" title={project.name}>
                 {project.name}

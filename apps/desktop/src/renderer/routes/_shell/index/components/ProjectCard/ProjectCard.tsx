@@ -80,7 +80,7 @@ const STATUS_DOT: Record<ProjectState, string> = {
   attention: "bg-amber-500 motion-safe:animate-pulse",
 }
 
-/** The marker and its color in the ASCII and Halfdots looks. */
+/** The marker and its color in every look but Default. */
 const STATUS_MARK: Record<ProjectState, { kind: MarkKind; color: string }> = {
   idle: { kind: "idle", color: "text-muted-foreground" },
   active: { kind: "working", color: "text-emerald-500" },
