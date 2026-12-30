@@ -144,6 +144,7 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
   }
   let threadId = launch.resume
   let goalSnapshot: string | undefined
+  let goalActive = false
   let lastStarted: string | undefined
   let activeTurn: string | undefined
   const active = new EventEmitter()
@@ -152,6 +153,7 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
     const next = JSON.stringify(goal)
     if (next === goalSnapshot) return
     goalSnapshot = next
+    goalActive = goal?.status === "active"
     emit({ type: "goal", goal })
   }
 
@@ -709,9 +711,16 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
     },
     async goal(command) {
       const params = { threadId, origin: "user" }
+      const wasActive = goalActive
+      // Codex would otherwise finish the running turn first.
+      const stop = async () => {
+        if (wasActive && activeTurn)
+          await rpc.request("turn/interrupt", { threadId, turnId: activeTurn })
+      }
       if (command.action === "clear") {
         await rpc.request("thread/goal/clear", params)
         publishGoal(null)
+        await stop()
         return undefined
       }
       const update =
@@ -720,6 +729,7 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
           : { status: command.action === "pause" ? "paused" : "active" }
       const result = await rpc.request("thread/goal/set", { ...params, ...update })
       publishGoal(result.goal as Goal)
+      if (command.action === "pause") await stop()
       return undefined
     },
     close: () => rpc.close(),
