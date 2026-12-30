@@ -266,17 +266,17 @@ test("what waits for the user is amber and animated in every look", async () => 
   for (const dot of dots)
     expect(await drawn(dot, null)).toMatchObject({ color: amber, animation: "pulse" })
 
-  for (const look of ["ascii", "halfdots"]) {
+  for (const look of ["ascii", "terminal", "halfdots"]) {
     await chooseLook(page, look)
     await page.getByTestId("nav-dashboard").click()
     for (const place of [project, card, pending]) {
       const marker = place.getByTestId("look-mark")
       await expect(marker).toHaveAttribute("data-mark", "waiting")
-      if (look === "ascii")
+      if (look !== "halfdots")
         expect(await drawn(marker, "::before")).toEqual({
           color: amber,
           animation: "look-attention",
-          content: '"?"',
+          content: look === "ascii" ? '"?"' : '""',
         })
       else
         expect(await drawn(marker.locator("circle").first(), null)).toMatchObject({

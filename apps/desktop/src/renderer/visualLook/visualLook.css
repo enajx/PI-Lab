@@ -108,11 +108,6 @@
   animation: look-attention 1.4s step-end infinite;
 }
 
-.look-mark[data-look="terminal"][data-mark="paused"]::before {
-  mask:
-    linear-gradient(90deg, #000 40%, transparent 40% 60%, #000 60%) center / 10px 10px no-repeat;
-}
-
 .look-mark[data-look="terminal"][data-mark="idle"]::before {
   width: 4px;
   height: 4px;
