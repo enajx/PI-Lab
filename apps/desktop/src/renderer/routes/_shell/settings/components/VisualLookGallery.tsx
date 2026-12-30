@@ -5,25 +5,28 @@ import { useVisualLook, type VisualLookId } from "../../../../preferences/prefer
 import { LookCover } from "../../../../visualLook/LookCover"
 import { Mark } from "../../../../visualLook/LookMark"
 import { projectGradient, seedPalette } from "../../index/utils/projectGradient"
+import { GALLERY_GRID } from "./UxThemeGallery"
 
 export const VISUAL_LOOKS = [
   { id: "default", label: "Default", description: "Soft gradients and icons" },
   { id: "ascii", label: "ASCII", description: "Drawn with characters" },
   { id: "halfdots", label: "Halfdots", description: "Drawn with dots of different sizes" },
+  { id: "terminal", label: "Terminal", description: "Drawn with shaded blocks" },
 ] as const satisfies readonly { id: VisualLookId; label: string; description: string }[]
 
 const PREVIEW_SEED = 10
 const PREVIEW_PALETTE = seedPalette(PREVIEW_SEED)
 
-/** A card cover and the two busiest markers, as the look draws them. */
+/** A small project card: a cover, a title and the two busiest markers, as the look draws them. */
 function LookPreview({ id }: { id: VisualLookId }) {
   const artwork = projectGradient(PREVIEW_SEED, PREVIEW_PALETTE)
   return (
     <span
       aria-hidden
+      data-testid="visual-look-preview"
       className="flex w-full flex-col overflow-hidden rounded border border-border bg-card"
     >
-      <span className="block h-14 w-full">
+      <span className="block h-[5.25rem] w-full">
         {id === "default" ? (
           <span
             className="block size-full"
@@ -43,7 +46,8 @@ function LookPreview({ id }: { id: VisualLookId }) {
           />
         )}
       </span>
-      <span className="flex items-center gap-2 px-2 py-1.5">
+      <span className="mx-2 mt-2 h-1.5 w-16 rounded-full bg-muted-foreground/40" />
+      <span className="flex items-center gap-2 px-2 py-2">
         {id === "default" ? (
           <>
             <span className="size-2 rounded-full bg-emerald-500" />
@@ -74,7 +78,7 @@ export function VisualLookGallery() {
           "Change how PI Lab draws its own animations and pictures. Your thumbnails, artefacts and Analysis stay the same.",
         )}
       </p>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))] gap-2">
+      <div className={GALLERY_GRID}>
         {VISUAL_LOOKS.map(({ id, label, description }) => (
           <button
             type="button"

@@ -14,7 +14,7 @@ import {
 } from "./fixtures/playwright"
 
 /**
- * The visual look in the real Electron build: choosing ASCII or Halfdots redraws the
+ * The visual look in the real Electron build: choosing ASCII, Halfdots or Terminal redraws the
  * app's own covers, markers and pictures, survives a restart, and Default brings the
  * usual ones back.
  */
@@ -103,6 +103,20 @@ function inked(page: Page, testId: string): Promise<number> {
     })
 }
 
+/** Number of canvas pixels that are neither empty nor fully drawn. */
+function softPixels(page: Page, testId: string): Promise<number> {
+  return page
+    .getByTestId(testId)
+    .first()
+    .evaluate((element) => {
+      const canvas = element as HTMLCanvasElement
+      const context = canvas.getContext("2d")
+      if (!context) throw new Error("No 2D context")
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
+      return data.filter((value, index) => index % 4 === 3 && value > 0 && value < 255).length
+    })
+}
+
 test("a visual look redraws the app's visuals, survives a restart and turns off again", async () => {
   let page = await windowOf("index.html")
   await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
@@ -133,6 +147,13 @@ test("a visual look redraws the app's visuals, survives a restart and turns off 
   await page.getByTestId("nav-dashboard").click()
   await expect(page.getByTestId("project-card-look")).toHaveAttribute("data-look", "halfdots")
   await expect.poll(() => inked(page, "project-card-look")).toBeGreaterThan(0.1)
+
+  await chooseLook(page, "terminal")
+  await page.getByTestId("nav-dashboard").click()
+  await expect(page.getByTestId("project-card-look")).toHaveAttribute("data-look", "terminal")
+  await expect.poll(() => inked(page, "project-card-look")).toBeGreaterThan(0.1)
+  // Shades are whole pixels in an even grid: a seam or a soft edge would be half transparent.
+  expect(await softPixels(page, "project-card-look")).toBe(0)
 
   await chooseLook(page, "default")
   await page.getByTestId("nav-dashboard").click()
@@ -192,6 +213,13 @@ test("a working agent moves the cover and the tray follows the look at once", as
   await page.getByTestId("nav-dashboard").click()
   expect(await markerMotion(null, "circle")).toBe("none")
 
+  await chooseLook(page, "terminal")
+  await expect(tray.locator("html")).toHaveAttribute("data-visual-look", "terminal")
+  await page.getByTestId("nav-dashboard").click()
+  expect(await markerMotion("::before", null)).toBe("none")
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  expect(await markerMotion("::before", null)).not.toBe("none")
+
   await chooseLook(page, "default")
   await expect(tray.locator("html")).not.toHaveAttribute("data-visual-look")
 })
@@ -206,4 +234,125 @@ test("the standalone Quick Editor window has the look too", async () => {
   const quick = await windowOf("quick.html")
   await expect(quick.getByTestId("quick-editor")).toBeVisible({ timeout: 30_000 })
   await expect(quick.locator("html")).toHaveAttribute("data-visual-look", "halfdots")
+})
+
+test("every look draws each small part in its own way", async () => {
+  const page = await windowOf("index.html")
+  await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  /** What each part looks like now. The parts are added only to read their styles. */
+  const styles = () =>
+    page.evaluate(() => {
+      const parts = [
+        '<progress max="1" value="0.5"></progress>',
+        "<progress></progress>",
+        '<div class="dictation-progress"></div>',
+        '<div class="dictation-progress-fill"></div>',
+        '<div class="notice-countdown"></div>',
+        '<div class="pi-lab-workflow-sweep"></div>',
+        '<div class="look-task-bar" data-state="wip"></div>',
+        '<div class="look-task-bar" data-state="working"></div>',
+        '<div class="tray-project-dot" data-state="working"></div>',
+        '<div class="tray-project-dot" data-state="waiting"></div>',
+        '<div class="dictation-dots"><span></span></div>',
+        '<div class="dictation-sweep"><span></span></div>',
+      ]
+      const box = document.createElement("div")
+      document.body.append(box)
+      const read = parts.map((html) => {
+        box.innerHTML = html
+        const part = box.firstElementChild
+        if (!part) throw new Error(`No element in ${html}`)
+        const targets: [Element, string | null][] = [
+          [part, null],
+          [part, "::before"],
+          ...[...part.children].map((child): [Element, null] => [child, null]),
+        ]
+        const text = targets
+          .map(([element, pseudo]) => {
+            const style = getComputedStyle(element, pseudo)
+            return [
+              style.content,
+              style.maskImage,
+              style.backgroundImage,
+              style.backgroundSize,
+              style.borderRadius,
+              style.animationName,
+              style.display,
+            ].join(" ")
+          })
+          .join(" | ")
+        return [html, text] as const
+      })
+      box.remove()
+      return Object.fromEntries(read)
+    })
+  const byLook: Record<string, string>[] = []
+  for (const look of ["default", "ascii", "halfdots", "terminal"]) {
+    await chooseLook(page, look)
+    byLook.push(await styles())
+  }
+  for (const part of Object.keys(byLook[0] ?? {})) {
+    expect(new Set(byLook.map((look) => look[part])).size, part).toBe(4)
+  }
+})
+
+test("the UX theme and Visual look cards keep natural proportions at any window width", async () => {
+  const page = await windowOf("index.html")
+  await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await page.getByTestId("nav-settings").click()
+  await page.getByTestId("settings-nav-appearance").click()
+  const gallery = (cards: string, preview: string) =>
+    page.locator(`button[data-testid^="${cards}"]`).evaluateAll(
+      (buttons, previewId) =>
+        buttons.map((button) => {
+          const card = button.getBoundingClientRect()
+          const picture = button.querySelector(`[data-testid="${previewId}"]`)
+          const text = button.querySelector("[id*=description]")
+          if (!picture || !text) throw new Error("A card has no preview or description")
+          const { width, height } = picture.getBoundingClientRect()
+          const lines = text.getBoundingClientRect().height
+          return {
+            width: card.width,
+            height: card.height,
+            top: card.top,
+            ratio: width / height,
+            lines: Math.round(lines / Number.parseFloat(getComputedStyle(text).lineHeight)),
+          }
+        }),
+      preview,
+    )
+  for (const [width, looksInRow] of [
+    [1280, 4],
+    // The smallest window the app allows.
+    [900, 3],
+  ] as const) {
+    await app.evaluate(({ BrowserWindow }, size) => {
+      BrowserWindow.getAllWindows()
+        .find((window) => window.webContents.getURL().includes("index.html"))
+        ?.setContentSize(size, 800)
+    }, width)
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width)
+    const themes = await gallery("settings-ux-theme-", "ux-theme-preview")
+    const looks = await gallery("settings-visual-look-", "visual-look-preview")
+    expect(themes).toHaveLength(5)
+    expect(looks).toHaveLength(4)
+    for (const { ratio } of themes) expect(ratio).toBeCloseTo(1.6, 1)
+    // A project card is about as high as it is wide.
+    for (const { ratio } of looks) {
+      expect(ratio).toBeGreaterThan(0.8)
+      expect(ratio).toBeLessThan(1.2)
+    }
+    const cards = [...themes, ...looks]
+    expect(new Set(cards.map((card) => Math.round(card.width))).size).toBe(1)
+    for (const { lines } of cards) expect(lines).toBeLessThanOrEqual(2)
+    // Cards in one row have the same height.
+    for (const row of [themes, looks]) {
+      for (const card of row) {
+        const beside = row.filter((other) => other.top === card.top)
+        expect(new Set(beside.map((other) => Math.round(other.height))).size).toBe(1)
+      }
+    }
+    if (looksInRow)
+      expect(looks.filter((card) => card.top === looks[0]?.top)).toHaveLength(looksInRow)
+  }
 })

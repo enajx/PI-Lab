@@ -406,12 +406,13 @@ test("the waveform style setting persists and changes the listening pill's wavef
   }
 })
 
-test("the ASCII and Halfdots looks bring their own waveform and lock the waveform setting", async () => {
+test("each visual look brings its own waveform and locks the waveform setting", async () => {
   const window = await launch(TERMINAL_PROBE, [])
   const wave = window.getByTestId("dictation-wave")
   for (const [look, style] of [
     ["ascii", "ascii-art"],
     ["halfdots", "halfdots"],
+    ["terminal", "terminal"],
     ["default", "dots"],
   ] as const) {
     await openDictationSettings(window)

@@ -205,6 +205,7 @@
   "Drawn with characters": "文字で描画",
   "Halfdots": "ハーフトーン",
   "Drawn with dots of different sizes": "大きさの異なる点で描画",
+  "Drawn with shaded blocks": "濃淡のあるブロックで描画",
   "Set by the visual look in Appearance. Choose Default there to change it.": "「外観」のビジュアルスタイルで決まります。変更するには、そこで「標準」を選んでください。",
   "UX theme": "UX テーマ",
   "Change spacing and panel tabs while keeping your colors.": "配色を変えずに余白とパネルのタブを変更します。",

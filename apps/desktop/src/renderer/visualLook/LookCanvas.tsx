@@ -7,7 +7,7 @@ const FRAMES_PER_SECOND = 12
 export type LookDrawing = (u: number, v: number, time: number) => { density: number; color: string }
 
 /**
- * A drawing in the characters or dots of a look. Like the Digital Rain cover, it paints
+ * A drawing in the characters, dots or blocks of a look. Like the Digital Rain cover, it paints
  * once and keeps no timer unless it is animated. It also stops while the window is hidden
  * or not in use, the drawing is scrolled out of view, or the system asks for reduced motion.
  */
@@ -39,14 +39,21 @@ export function LookCanvas({
     let focused = document.hasFocus()
     let timer: number | null = null
     let last = 0
+    /** Exact size on the screen. A rounded CSS size would be stretched and blur the marks. */
+    let screenSize: ResizeObserverSize | undefined
 
     const draw = (): void => {
-      const width = canvas.clientWidth
-      const height = canvas.clientHeight
-      if (width === 0 || height === 0) return
-      const ratio = Math.min(window.devicePixelRatio || 1, 2)
-      const pixelWidth = Math.round(width * ratio)
-      const pixelHeight = Math.round(height * ratio)
+      const screenRatio = window.devicePixelRatio || 1
+      const ratio = Math.min(screenRatio, 2)
+      const pixelWidth = Math.round(
+        (screenSize ? screenSize.inlineSize / screenRatio : canvas.clientWidth) * ratio,
+      )
+      const pixelHeight = Math.round(
+        (screenSize ? screenSize.blockSize / screenRatio : canvas.clientHeight) * ratio,
+      )
+      if (pixelWidth === 0 || pixelHeight === 0) return
+      const width = pixelWidth / ratio
+      const height = pixelHeight / ratio
       if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
         canvas.width = pixelWidth
         canvas.height = pixelHeight
@@ -89,8 +96,11 @@ export function LookCanvas({
 
     draw()
     update()
-    const resize = new ResizeObserver(draw)
-    resize.observe(canvas)
+    const resize = new ResizeObserver((entries) => {
+      screenSize = entries.at(-1)?.devicePixelContentBoxSize[0]
+      draw()
+    })
+    resize.observe(canvas, { box: "device-pixel-content-box" })
     // A theme or accent change sets the root's class or style.
     const theme = new MutationObserver(() => {
       drawing = createDrawing(canvas)
