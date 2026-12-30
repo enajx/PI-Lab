@@ -99,7 +99,7 @@ export function ZoteroConnectForm({ mode, onSubmit, isPending }: ZoteroConnectFo
               {t("It is stored locally only and never leaves your machine.")}
             </>
           ) : (
-            t("Reads from the running Zotero desktop app — no API key needed.")
+            t("Reads the Zotero library on this computer. Needs no API key and works offline.")
           )}
         </p>
       </div>

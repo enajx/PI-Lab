@@ -24,7 +24,7 @@ interface LibrarySourceChooserProps {
 
 /**
  * First-run source picker for the Library tab. Three co-equal cards — **Zotero local**
- * (the running Zotero desktop API, no key, with a live "detected" probe), **Zotero
+ * (the library on this computer, no key, with a live state label), **Zotero
  * cloud** (the Web API key), and **Folder** (a local directory of PDFs, for people who
  * don't use Zotero). Zotero local connects zero-config in one click; either Zotero card
  * can expand its form for the full picker; the folder card opens the native directory
@@ -38,15 +38,15 @@ export function LibrarySourceChooser({
 }: LibrarySourceChooserProps) {
   const t = useTranslate()
   const trpc = useTRPC()
-  // Live local-reachability hint; short-lived so reopening the tab re-checks, but not
-  // hammered (a closed Zotero costs one ~2.5s probe per stale window, not per render).
+  // Live state of the local library; short-lived so reopening the tab re-checks, but not
+  // hammered (a Zotero that does not answer costs one ~2.5s probe per stale window).
   const detect = useQuery({
     ...trpc.science.library.detectLocal.queryOptions(),
     staleTime: 15_000,
     retry: false,
   })
   const reachable = detect.data?.reachable ?? false
-  const installed = detect.data?.installed ?? false
+  const help = detect.data?.help
 
   // The native folder picker that backs the "Folder" card (parented to the window).
   const pickFolder = useMutation(trpc.system.pickDirectory.mutationOptions())
@@ -86,29 +86,36 @@ export function LibrarySourceChooser({
           data-testid="zotero-chooser-local"
           className="ux-panel flex flex-col gap-3 rounded-lg border border-border bg-card/40 p-4"
         >
-          <div className="flex items-center gap-2">
-            <HardDrive className="size-4 text-muted-foreground" aria-hidden />
-            <span className="font-medium text-foreground text-sm">{t("Zotero local")}</span>
+          {/* In a narrow card the label moves below the title; neither breaks over two lines. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 whitespace-nowrap">
+            <div className="flex items-center gap-2">
+              <HardDrive className="size-4 text-muted-foreground" aria-hidden />
+              <span className="font-medium text-foreground text-sm">{t("Zotero local")}</span>
+            </div>
             <span
               data-testid="zotero-local-detected"
               data-reachable={reachable}
               className={
                 reachable
-                  ? "ml-auto rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary"
-                  : "ml-auto rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground"
+                  ? "rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary"
+                  : "rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground"
               }
             >
               {detect.isLoading
                 ? t("Checking…")
                 : reachable
-                  ? t("Detected ✓")
-                  : installed
-                    ? t("Zotero is not open")
-                    : t("Not detected")}
+                  ? t("Ready to use")
+                  : detect.data?.running
+                    ? t("Zotero is open")
+                    : detect.data?.installed
+                      ? t("Zotero is not open")
+                      : t("Not detected")}
             </span>
           </div>
           <p className="text-muted-foreground text-xs leading-relaxed">
-            {t("The running Zotero desktop app needs no API key and works offline.")}
+            {help
+              ? t(help)
+              : t("Reads the Zotero library on this computer. Needs no API key and works offline.")}
           </p>
           <div className="mt-auto flex items-center gap-2">
             <Button
@@ -117,7 +124,7 @@ export function LibrarySourceChooser({
               data-testid="zotero-use-local"
               data-feature-label={t("Use local Zotero")}
               data-feature-help={t(
-                "Browse the library in the running Zotero desktop app without an API key.",
+                "Browse the Zotero library on this computer without an API key.",
               )}
               disabled={isPending}
               onClick={() =>

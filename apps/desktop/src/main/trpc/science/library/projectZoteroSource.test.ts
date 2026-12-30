@@ -26,7 +26,7 @@ beforeEach(async () => {
       return routes.get(route)?.clone() ?? new Response(null, { status: 404 })
     },
   })
-  vi.stubEnv("HOME", h.dataDir)
+  vi.stubEnv("PI_LAB_TEST_ZOTERO_HOME", h.dataDir)
 })
 
 afterEach(async () => {

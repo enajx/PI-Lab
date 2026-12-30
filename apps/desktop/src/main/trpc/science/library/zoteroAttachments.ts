@@ -1,5 +1,5 @@
-import { homedir } from "node:os"
 import { isAbsolute, join } from "node:path"
+import type { ZoteroFolder } from "../../../setup/zotero"
 
 /**
  * Pure helpers for resolving a Zotero item's child **attachments** to an on-disk file
@@ -13,14 +13,9 @@ import { isAbsolute, join } from "node:path"
 /** Shown when no on-disk file resolves for a Zotero item (web copy, not downloaded, no file attachment). */
 export const NO_LOCAL_FILE_MESSAGE = "No local copy available (not downloaded)."
 
-/** Shown instead of the raw network error when the local Zotero app does not answer. */
+/** Shown when something only the open Zotero app can do gets no answer from it. */
 export const ZOTERO_NOT_OPEN_MESSAGE =
   "Zotero needs to be open for this to work. Open Zotero and try again."
-
-/** Default Zotero data directory (storage lives at `~/Zotero/storage`). A Settings override is a later follow-up. */
-export function defaultZoteroDataDir(): string {
-  return join(homedir(), "Zotero")
-}
 
 /** One parsed Zotero attachment child — only the fields the resolver needs to find a file. */
 export interface ZoteroAttachment {
@@ -99,18 +94,24 @@ export function pickBestAttachment(atts: ZoteroAttachment[]): ZoteroAttachment |
 
 /**
  * Resolve an attachment to an absolute on-disk path, or null when none applies:
- *  - `linked_file` — Zotero's recorded `path`, used only when already absolute.
+ *  - `linked_file`: Zotero's recorded `path` when absolute, or under Zotero's base folder of
+ *    linked files when it starts with `attachments:`.
  *  - `imported_file` / `imported_url` — `{dataDir}/storage/{key}/{filename}`.
  *  - anything else (e.g. `linked_url`) — null.
  * Path-only math (no I/O); the router verifies the file actually exists.
  */
-export function resolveAttachmentPath(att: ZoteroAttachment, dataDir: string): string | null {
+export function resolveAttachmentPath(
+  att: ZoteroAttachment,
+  folder: ZoteroFolder | null,
+): string | null {
   switch (att.linkMode) {
     case "linked_file":
+      if (att.path?.startsWith("attachments:") && folder?.linkedFilesDir)
+        return join(folder.linkedFilesDir, att.path.slice("attachments:".length))
       return att.path && isAbsolute(att.path) ? att.path : null
     case "imported_file":
     case "imported_url":
-      return att.filename ? join(dataDir, "storage", att.key, att.filename) : null
+      return att.filename && folder ? join(folder.dataDir, "storage", att.key, att.filename) : null
     default:
       return null
   }
