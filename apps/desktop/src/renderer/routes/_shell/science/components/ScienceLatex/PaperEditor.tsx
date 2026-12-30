@@ -65,6 +65,9 @@ interface PaperEditorProps {
   onUpdateEditorSettings: (patch: Partial<EditorSettings>) => void
   /** An agent session to focus (and open as a tab when it is not open), or null. */
   focusSession: FocusSessionRequest | null
+  /** Open the agent chooser or a terminal as a tab, asked for outside the editor, or null. */
+  newPane: "agent" | "terminal" | null
+  onNewPaneOpened: () => void
   /** The page top bar's element that holds the Update paper and Sync buttons, or null before it mounts. */
   syncSlot: HTMLElement | null
   /** Shown at the right end of the editor card's toolbar (project picker and diary). */
@@ -155,6 +158,8 @@ export function PaperEditor({
   settings,
   onUpdateEditorSettings,
   focusSession,
+  newPane,
+  onNewPaneOpened,
   syncSlot,
   toolbarEnd,
   createdBuild,
@@ -342,6 +347,13 @@ export function PaperEditor({
       launch: { type: "agent", agentId: focusSession.agentId, workspaceMode: "policy" },
     })
   }, [attachSession, focusSession])
+  const { openAgentChooser, openTerminal } = controller
+  useEffect(() => {
+    if (!newPane) return
+    if (newPane === "agent") openAgentChooser()
+    else openTerminal()
+    onNewPaneOpened()
+  }, [newPane, onNewPaneOpened, openAgentChooser, openTerminal])
   const outlineSection = (
     <CollapsibleSection
       title={t("Outline")}

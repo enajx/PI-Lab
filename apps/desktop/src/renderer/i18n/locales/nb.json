@@ -476,6 +476,7 @@
   "Show files panel": "Vis filpanelet",
   "Show the project file tree beside the editor instead of in the right sidebar": "Vis prosjektets filtre ved siden av redigeringen i stedet for i høyre sidepanel",
   "Add pane": "Legg til rute",
+  "Start an agent, open a terminal or create a file.": "Start en agent, åpne en terminal eller opprett en fil.",
   "Agent CLI": "Agent-CLI",
   "Terminal": "Terminal",
   "Document": "Dokument",

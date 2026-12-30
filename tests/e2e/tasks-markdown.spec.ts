@@ -64,6 +64,7 @@ test("Tasks edits TODO Markdown in the right panel and protects disk changes", a
   await expect(window.getByTestId("task-card")).toHaveCount(1)
 
   const sidebar = window.getByTestId("right-sidebar")
+  await window.getByTestId("science-sessions-expand").click()
   await expect(sidebar.getByRole("tab")).toHaveText(["Summary"])
   await sidebar.getByTestId("right-sidebar-pin").click()
   await sidebar.getByTestId("pin-menu-search").fill("TODO.md")

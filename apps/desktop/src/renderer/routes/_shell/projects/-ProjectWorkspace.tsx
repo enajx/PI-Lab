@@ -355,6 +355,8 @@ export function ProjectWorkspace({
   runPendingLaunch.current = () => {
     if (pendingLaunch?.kind === "auto-research") onAutoResearch()
     if (pendingLaunch?.kind === "new-session") openNewSession()
+    if (pendingLaunch?.kind === "agent") controller.openAgentChooser()
+    if (pendingLaunch?.kind === "terminal") controller.openTerminal()
   }
   const pendingLaunchFired = useRef(false)
   useEffect(() => {
@@ -706,6 +708,9 @@ export function ProjectWorkspace({
                 pinnedPanels={pinnedPanels}
                 onPinFile={pinPanel}
                 onUnpinFile={unpinPanel}
+                onNewPane={(kind) =>
+                  kind === "agent" ? controller.openAgentChooser() : controller.openTerminal()
+                }
                 gitAvailable={gitAvailable}
                 filesPanelOpen={filesPanelOpen}
                 leadingTabs={[]}

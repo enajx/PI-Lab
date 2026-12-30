@@ -22,7 +22,8 @@ import {
  * pin button), in the project's main folder. The pinned panels are the project's own
  * list, shared with the project view. `onCollapse` is the sidebar's collapse button,
  * or null for none (the panel has its collapse button elsewhere). Files the Files tab
- * opens go to `onOpenFile`. `leadingTabs` are tabs shown first (the Sessions tab of
+ * opens go to `onOpenFile`, and an agent or terminal asked for in its + menu to
+ * `onNewPane`. `leadingTabs` are tabs shown first (the Sessions tab of
  * Analysis and Tasks, and the open task in Tasks). `tabVisibility` is the view's choice of shown tabs
  * (Analysis and Tasks), or null to show them all. The parent keys it by project.
  */
@@ -32,6 +33,7 @@ export function ProjectDocumentsCard({
   onActiveIdChange,
   onCollapse,
   onOpenFile,
+  onNewPane,
   leadingTabs,
   tabVisibility,
   settingsMenu,
@@ -43,6 +45,7 @@ export function ProjectDocumentsCard({
   onActiveIdChange: (id: string) => void
   onCollapse: (() => void) | null
   onOpenFile: (relPath: string) => void
+  onNewPane: (kind: "agent" | "terminal") => void
   leadingTabs: RightSidebarLeadingTab[]
   tabVisibility: RightSidebarTabVisibility | null
   /** Optional controls beside the pin button. */
@@ -117,6 +120,7 @@ export function ProjectDocumentsCard({
         onUnpinFile={(relPath) =>
           setPinnedPanels((prev) => prev.filter((path) => path !== relPath))
         }
+        onNewPane={onNewPane}
         gitAvailable={capabilities.data?.git === true}
         filesPanelOpen={false}
         leadingTabs={leadingTabs}

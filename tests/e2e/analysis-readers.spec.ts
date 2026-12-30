@@ -241,7 +241,11 @@ test("a long-format table opens as a table; the chart builder plots it and the c
   await selectFile(window, "options.csv")
   await expect(window.getByTestId("analysis-preview-table")).toBeVisible({ timeout: 30_000 })
   await expect(window.getByTestId("analysis-view-table")).toHaveAttribute("aria-selected", "true")
-  await expect(window.getByTestId("analysis-view-table")).toHaveCSS("border-radius", "0px")
+  // Birch, the default layout, rounds the top corners.
+  await expect(window.getByTestId("analysis-view-table")).toHaveCSS(
+    "border-radius",
+    "7px 7px 0px 0px",
+  )
 
   // Chart: mean probability per question.
   await window.getByTestId("analysis-view-chart").click()
@@ -448,9 +452,10 @@ test("the preview header's terminal and document buttons open them in the Sessio
   })
   await expect(window.getByTestId("analysis-add-menu-options").getByRole("menuitem")).toHaveText([
     "Start agent",
+    "New terminal",
+    "New file",
   ])
-  await window.getByTestId("analysis-add-menu").click()
-  await window.getByTestId("analysis-new-markdown").click()
+  await window.getByTestId("analysis-add-file").click()
   await window.getByLabel("File name", { exact: true }).fill("observations.md")
   await window.getByLabel("File name", { exact: true }).press("Enter")
   await expect(panel.getByText("observations.md").first()).toBeVisible({ timeout: 30_000 })

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient } from "../../../../../test/fakeTrpcClient"
+import { clearPendingLaunch, readPendingLaunch } from "../../../projects/-pendingLaunch"
 import type { TaskRecord, TaskSource } from "./TasksWorkspace"
 
 /**
@@ -226,6 +227,7 @@ test("opens on the current project", async () => {
 
 test("Tasks shows Project Summary without a Sessions tab", async () => {
   renderTasks("p2")
+  fireEvent.click(await screen.findByTestId("science-sessions-expand"))
   await screen.findByTestId("panel-tab-summary")
   expect(screen.queryByTestId("panel-tab-sessions")).toBeNull()
   expect(screen.queryByTestId("terminal")).toBeNull()
@@ -242,6 +244,8 @@ test("the new-session shortcut from Tasks opens the selected project", async () 
 })
 
 test("the right panel collapses to a thin bar card beside the board, and its button opens it again", async () => {
+  // Saved as open by an earlier version.
+  window.localStorage.setItem("pi-lab.researchDiary.open", "true")
   renderTasks("p1")
   const aside = await screen.findByTestId("science-sessions")
   expect(aside.getAttribute("data-collapsed")).toBe("false")
@@ -254,6 +258,54 @@ test("the right panel collapses to a thin bar card beside the board, and its but
   fireEvent.click(within(bar).getByTestId("science-sessions-expand"))
   expect(aside.getAttribute("data-collapsed")).toBe("false")
   expect(screen.queryByTestId("tasks-collapsed-bar")).toBeNull()
+})
+
+test("the right panel starts collapsed, opens at 282px, and keeps what the user chose for the next visit", async () => {
+  const collapsed = async () =>
+    (await screen.findByTestId("science-sessions")).getAttribute("data-collapsed")
+  const first = renderTasks("p1")
+  expect(await collapsed()).toBe("true")
+  fireEvent.click(screen.getByTestId("science-sessions-expand"))
+  // 20% more than Analysis's 235px.
+  expect(screen.getByTestId("science-sessions").style.width).toBe("282px")
+  first.unmount()
+
+  const second = renderTasks("p1")
+  expect(await collapsed()).toBe("false")
+  fireEvent.click(await screen.findByTestId("right-sidebar-collapse"))
+  second.unmount()
+
+  // Opening a task shows the panel for this visit only.
+  const third = renderTasks("p1")
+  expect(await collapsed()).toBe("true")
+  fireEvent.click(await screen.findByText("Build parser"))
+  await waitFor(async () => expect(await collapsed()).toBe("false"))
+  third.unmount()
+  renderTasks("p1")
+  expect(await collapsed()).toBe("true")
+})
+
+test("a width saved before stays", async () => {
+  window.localStorage.setItem("pi-lab.sciencePanel.width.v2", "400")
+  renderTasks("p1")
+  fireEvent.click(await screen.findByTestId("science-sessions-expand"))
+  expect(screen.getByTestId("science-sessions").style.width).toBe("400px")
+})
+
+test.each([
+  ["Start agent", "agent"],
+  ["New terminal", "terminal"],
+])("the panel's + opens %s in the Project view", async (label, kind) => {
+  renderTasks("p1")
+  fireEvent.click(await screen.findByTestId("science-sessions-expand"))
+  fireEvent.click(await screen.findByTestId("right-sidebar-add-menu"))
+  fireEvent.click(screen.getByRole("menuitem", { name: label }))
+  expect(readPendingLaunch("p1")).toEqual({ kind })
+  expect(mocks.navigate).toHaveBeenCalledWith({
+    to: "/projects/$projectId",
+    params: { projectId: "p1" },
+  })
+  clearPendingLaunch("p1")
 })
 
 test("right-clicking a card opens the full editor in the panel even with popup preference", async () => {

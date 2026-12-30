@@ -10,7 +10,8 @@
 }
 
 :is(.ux-toolbar, .ux-panel-bar) > button,
-.ux-toolbar > div > button {
+.ux-toolbar > div > button,
+.ux-add-pane > button {
   max-height: calc(var(--ux-bar, 28px) - 1px);
 }
 
@@ -60,6 +61,11 @@
   .ux-panel-bar [role="tablist"] > * {
     min-width: 0;
     max-width: calc-size(max-content, min(170px, size + 13px));
+  }
+
+  /* A pinned file keeps a readable name; the strip scrolls when the tabs do not fit. */
+  .ux-panel-bar [aria-orientation="horizontal"] > .ux-pinned-tab {
+    min-width: 6rem;
   }
 
   .ux-panel-bar [role="tab"] {
@@ -125,9 +131,10 @@
   }
 }
 
-/* One shape for editor tabs, panel tabs, Library documents and Analysis views. */
+/* One shape for editor tabs, panel tabs, Library documents and Analysis views. It follows the
+   layout's corner radius, a little tighter because the tabs sit inside the panel. */
 [data-ux-tab-style] {
-  --tab-shape: 0px;
+  --tab-shape: max(0px, var(--ux-radius, var(--radius)) - 2px);
 
   .ux-panel-bar :is([role="tablist"] > *, [role="tab"]),
   .ux-editor-tab,
@@ -141,6 +148,19 @@
 /* Keep a single horizontal row even at the minimum saved inspector width. */
 .ux-inspector {
   container: inspector / inline-size;
+}
+
+/* Space around the rounded editor tabs, so their corners show. */
+[data-ux-tab-style="default"],
+[data-ux-tab-style="cypress"] {
+  .dockview-theme-pi-lab {
+    --dv-tab-margin: 2px 1px;
+    --dv-tab-divider-color: transparent;
+  }
+
+  .ux-editor-tab {
+    border: 0;
+  }
 }
 
 /* Joined tabs share a single divider and line up with the editor toolbar. */
@@ -293,7 +313,8 @@
   }
 
   .ux-toolbar > :first-child > button,
-  .ux-panel-bar > button {
+  .ux-panel-bar > button,
+  .ux-panel-bar > .ux-add-pane > button {
     margin-top: var(--tab-lift);
     height: calc(var(--ux-bar) - var(--tab-lift));
     border-radius: var(--tab-shape);
@@ -302,7 +323,7 @@
     background: var(--background);
   }
 
-  :is(.ux-toolbar > :first-child, .ux-panel-bar) > button:hover {
+  :is(.ux-toolbar > :first-child, .ux-panel-bar, .ux-panel-bar > .ux-add-pane) > button:hover {
     background: var(--accent);
   }
 
@@ -339,12 +360,14 @@
   }
 }
 
-.ux-project .project-dock {
+/* The central panel's tabs and controls share one bar, in the Project view and the LaTeX Editor.
+   Without room for the tabs beside the controls (data-tabs-below) they keep a row of their own. */
+.ux-dock {
   .dockview-theme-pi-lab {
     --dv-tabs-and-actions-container-height: var(--ux-bar, 28px);
   }
 
-  .project-tab-area:has(.dv-tab) {
+  > .ux-toolbar:not([data-tabs-below]) ~ div > .ux-tab-area:has(.dv-tab) {
     margin-top: calc(-1 * var(--ux-bar, 28px));
   }
 
@@ -363,7 +386,7 @@
     }
   }
 
-  &:has(.dv-tab) > .ux-toolbar {
+  &:has(.dv-tab) > .ux-toolbar:not([data-tabs-below]) {
     z-index: 25;
     background: transparent;
     pointer-events: none;
@@ -380,7 +403,8 @@
     gap: 0;
     padding-inline: 1px;
 
-    > button {
+    > button,
+    > .ux-add-pane > button {
       width: 20px;
     }
 

@@ -305,7 +305,11 @@ test("Tasks starts on Summary and can pin a project file", async () => {
   await window.getByTestId("tasks-project-select").click()
   await window.getByRole("listbox", { name: "Project filter" }).getByRole("option").nth(1).click()
 
+  // The panel starts collapsed, and opens 20% wider than the one in Analysis.
   const sidebar = window.getByTestId("right-sidebar")
+  await expect(sidebar).toBeHidden()
+  await window.getByTestId("science-sessions-expand").click()
+  await expect(window.getByTestId("science-sessions")).toHaveCSS("width", "282px")
   await expect(sidebar.getByRole("tab")).toHaveText(["Summary"])
   await expect(sidebar.getByTestId("panel-tab-summary")).toHaveAttribute("aria-selected", "true")
   await expect(sidebar.getByTestId("project-status-no-summary")).toBeVisible()
@@ -326,7 +330,9 @@ test("Tasks creates a pinned project file with +", async () => {
   await window.getByRole("listbox", { name: "Project filter" }).getByRole("option").nth(1).click()
 
   const sidebar = window.getByTestId("right-sidebar")
-  await sidebar.getByTestId("right-sidebar-new-file").click()
+  await window.getByTestId("science-sessions-expand").click()
+  await sidebar.getByTestId("right-sidebar-add-menu").click()
+  await sidebar.getByRole("menuitem", { name: "New file" }).click()
   const name = window.getByLabel("File name")
   await name.fill("Notes.md")
   await name.press("Enter")

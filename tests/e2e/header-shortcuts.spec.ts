@@ -61,7 +61,7 @@ test("Project Skills and Routines menus separate launches from navigation", asyn
     }
     await expect(page.getByTestId("agent-status-control")).toBeVisible()
     await expect(page.getByTestId("central-add-menu")).toBeVisible()
-    await expect(page.getByTestId("right-sidebar-new-file")).toBeVisible()
+    await expect(page.getByTestId("right-sidebar-add-menu")).toBeVisible()
 
     const actions = page.getByTestId("project-view-actions")
     await actions.click()

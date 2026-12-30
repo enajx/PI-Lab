@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import type { BuildResult } from "../../../../../../main/trpc/pdf/pdf"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fakeTrpcClient"
+import { latexWorkspaceKey, readProjectWorkspaceState } from "../../../projects/-workspaceState"
 
 /**
  * Component tests for the LaTeX Editor workspace: its agent tabs and their
@@ -137,6 +138,8 @@ function renderEditor(
       <PaperEditor
         createdBuild={createdBuild}
         toolbarEnd={null}
+        newPane={null}
+        onNewPaneOpened={() => undefined}
         projectId={projectId}
         projectName="Project"
         workspaceId="paper-ws"
@@ -190,7 +193,12 @@ describe("PaperEditor agents (mocked server)", () => {
     await waitFor(() => expect(tabLabels()).toEqual(["main.tex", "Claude Code"]))
     expect(started).toEqual([expect.objectContaining({ projectId: "p1", origin: "latex" })])
 
-    // Leave the page (unmount) and come back.
+    // Leave the page (unmount) and come back. The dock saves its layout a moment after the tab shows.
+    await waitFor(() =>
+      expect(
+        JSON.stringify(readProjectWorkspaceState(latexWorkspaceKey("p1"), true)?.layout?.grid),
+      ).toContain('"activeView":"session:pane-1"'),
+    )
     cleanup()
     renderEditor(client, "p1", null, null, null)
     await waitFor(() => expect(tabLabels()).toEqual(["main.tex", "Claude Code"]))

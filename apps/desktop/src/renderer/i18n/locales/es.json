@@ -476,6 +476,7 @@
   "Show files panel": "Mostrar panel de archivos",
   "Show the project file tree beside the editor instead of in the right sidebar": "Muestra el árbol de archivos junto al editor en vez de en la barra derecha",
   "Add pane": "Añadir panel",
+  "Start an agent, open a terminal or create a file.": "Inicia un agente, abre una terminal o crea un archivo.",
   "Agent CLI": "Agente CLI",
   "Terminal": "Terminal",
   "Document": "Documento",
