@@ -68,7 +68,7 @@ test.beforeEach(async () => {
       PI_LAB_TEST_OPEN_PROJECT: repoDir,
     },
   })
-  // Opening a TODO view runs the spec check: a stand-in, never the real agent.
+  // A spec check would run a stand-in, never the real agent.
   await expect((await app.firstWindow()).getByTestId("app-ready")).toBeVisible({
     timeout: 30_000,
   })
@@ -313,7 +313,7 @@ test("A [~] task shows a still bar; a running agent's task, one turned [~] while
 
   // An agent started from a card: its bar is green and pulses, the initials open the session.
   await frame("Parse human Markdown").hover()
-  await frame("Parse human Markdown").getByRole("button", { name: "Agent", exact: true }).click()
+  await frame("Parse human Markdown").getByRole("button", { name: "Assign to agent" }).click()
   await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
   await window.getByLabel("Main checkout").check()
   await window.getByRole("button", { name: "Start" }).click()

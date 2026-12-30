@@ -35,14 +35,25 @@ test("Plan research reports a missing skill and runs a user skill after installa
       join(dataDir, "local.db"),
       `UPDATE projects SET agent_config='{"agentId":"test-routine"}'`,
     ])
-    // Plan research runs only the skill linked in Settings (empty by default).
-    await window.getByTestId("nav-settings").click()
-    await window.getByTestId("settings-nav-agents").click()
-    await window.getByTestId("settings-plan-research-skill").fill("plan-research")
-    await window.getByTestId("settings-plan-research-skill-save").click()
-    await expect(window.getByTestId("settings-plan-research-skill-save")).toBeDisabled()
-    await window.getByTestId("settings-back").click()
+    // Plan research runs only its linked skill (none by default), so the first click asks for it.
     await window.getByTestId("project-item").click()
+    await window.getByTestId("project-view-actions").click()
+    await window.getByTestId("project-view-plan-research").click()
+    const linkDialog = window.getByTestId("skill-link-dialog")
+    await expect(linkDialog).toContainText("Plan research is not linked to a skill yet.")
+    await expect(window.getByTestId("skill-link-input")).toBeFocused()
+    await window.getByTestId("skill-link-input").fill("first-name")
+    await window.keyboard.press("Enter")
+    await expect(linkDialog).toHaveCount(0)
+    await expect(window.getByTestId("workflow-result-dialog")).toHaveCount(0)
+    // The button's right-click menu changes the skill later.
+    await window.getByTestId("project-view-actions").click()
+    await window.getByTestId("project-view-plan-research").click({ button: "right" })
+    await window.getByTestId("skill-link-menu-change").click()
+    await expect(window.getByTestId("skill-link-input")).toHaveValue("first-name")
+    await window.getByTestId("skill-link-input").fill("plan-research")
+    await window.getByTestId("skill-link-save").click()
+    await expect(linkDialog).toHaveCount(0)
     await window.getByTestId("project-view-actions").click()
     await window.getByTestId("project-view-plan-research").click()
     await expect(window.getByTestId("workflow-result-error")).toContainText(

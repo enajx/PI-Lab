@@ -227,12 +227,11 @@ Resolve the conflict markers in these files by combining both sides sensibly, so
 When finished, print a short plain-text summary of how you combined each file as your last output. This printed text is shown to the user in a popup, so keep it self-contained and free of tool chatter.`
 }
 
-/** The base prompt for a task, with any extra fetch instructions appended. */
+/** The prompt for the summary and fetch-experiments tasks. */
 async function promptForTask(
   ctx: AppContext,
   project: Project,
   task: WorkflowTask,
-  instructions: string | undefined,
 ): Promise<string> {
   if (task === "summary") {
     const skill = await findSkill(
@@ -244,8 +243,7 @@ async function promptForTask(
     )
     return `Use the project-status skill at ${skill.path} for this project.\n\n${skill.content}`
   }
-  const extra = instructions?.trim()
-  return extra ? `${FETCH_EXPERIMENTS_PROMPT}\n\n${extra}` : FETCH_EXPERIMENTS_PROMPT
+  return FETCH_EXPERIMENTS_PROMPT
 }
 
 /** The renderer-facing view of one task's cached state (plus the live running flag). */
@@ -275,8 +273,6 @@ export interface RunProjectWorkflowInput {
   task: WorkflowTask
   /** Re-run even when the git state is unchanged (bypass the cache). */
   force?: boolean
-  /** Extra instructions appended to the fetch-experiments prompt (from Settings). */
-  instructions?: string
 }
 
 /** Where and on what a run works: the project repo, or the paper folder for latex-merge. */
@@ -371,7 +367,7 @@ async function executeWorkflow(
         )
       : input.task === "latex-merge"
         ? latexMergePrompt(target.conflictedFiles)
-        : await promptForTask(ctx, project, input.task, input.instructions)
+        : await promptForTask(ctx, project, input.task)
 
   // The project's remembered agent choice, falling back to the catalog default.
   const storage = getAgentSettingsOrDefaults(ctx.db).projectConfigStorage
@@ -741,7 +737,6 @@ export const workflowsRouter = router({
         projectId: z.string().min(1),
         task: taskSchema,
         force: z.boolean().optional(),
-        instructions: z.string().optional(),
       }),
     )
     .mutation(

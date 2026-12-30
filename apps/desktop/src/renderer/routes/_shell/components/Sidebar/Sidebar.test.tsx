@@ -601,6 +601,17 @@ describe("Sidebar", () => {
     expect(screen.getByTestId("project-agent-status").getAttribute("data-status")).toBe("working")
   })
 
+  test("a project whose agent waits for input shows the agent list's waiting marker", async () => {
+    localStorage.setItem("pi-lab.visualLook", "ascii")
+    renderSidebar({
+      "projects.list": () => [{ id: "a", name: "Alpha", repoPath: "/a" }],
+      "sessions.onStatus": () => [{ projectId: "a", state: "waiting", waitingReason: "question" }],
+    })
+    const status = await screen.findByRole("img", { name: "Agent waiting" })
+    expect(status.dataset.status).toBe("waiting")
+    expect(within(status).getByTestId("look-mark").dataset.mark).toBe("waiting")
+  })
+
   test.each([
     "unsaved",
     "conflicted",

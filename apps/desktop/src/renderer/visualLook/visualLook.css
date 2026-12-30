@@ -64,12 +64,8 @@
   animation: look-attention 1.4s step-end infinite;
 }
 
-.look-mark[data-look="ascii"][data-mark="paused"]::before {
-  content: "!";
-}
-
 .look-mark[data-look="ascii"][data-mark="idle"]::before {
-  content: "-";
+  content: "\2022";
 }
 
 .look-mark[data-mark="busy"] circle {

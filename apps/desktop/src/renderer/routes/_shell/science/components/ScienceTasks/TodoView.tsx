@@ -7,11 +7,9 @@ import {
 import { Button, cn, Input } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import {
-  Bot,
   ClipboardCheck,
   CornerDownRight,
   Flag,
-  Hammer,
   PanelRight,
   PictureInPicture2,
   Trash2,
@@ -90,12 +88,6 @@ interface TodoViewProps {
   onAddResource: (task: TaskRecord, target: string, label: string) => Promise<void>
   /** The tasks of the task's TODO file, to show its linked tasks. */
   fileTasks: TaskRecord[]
-  onBuild: (
-    task: TaskRecord,
-    agentId: string,
-    place: BuildPlace,
-    choice: LaunchChoice,
-  ) => Promise<void>
   /** Open the review of the agent's work, or null when there is nothing to review. */
   onReview: ((task: TaskRecord) => void) | null
   /** Start an agent on the task and open its session in Project view. */
@@ -107,8 +99,8 @@ interface TodoViewProps {
   ) => Promise<void>
   /** Start an agent on the task autonomously: spec check first, then opens Project view. */
   onAutonomous: (task: TaskRecord, agentId: string, choice: LaunchChoice) => Promise<void>
-  /** Run the spec check of the task (`force`: also when a verdict is kept). */
-  onCheck: (task: TaskRecord, force: boolean) => void
+  /** Run the spec check of the task, also when a verdict is kept. */
+  onCheck: (task: TaskRecord) => void
   /** Whether a spec check of the task runs now. */
   checking: boolean
   /** Whether an autonomous agent waits for the task's check to pass. */
@@ -154,7 +146,6 @@ export function TodoView({
   pullRequest,
   onAddResource,
   fileTasks,
-  onBuild,
   onAgent,
   onAutonomous,
   onCheck,
@@ -169,17 +160,6 @@ export function TodoView({
   onToggleSubTask,
 }: TodoViewProps) {
   const t = useTranslate()
-  // Opening an item that has no verdict for its text checks it (not done items), once
-  // per text: the list can still show no verdict for a moment after the check ends.
-  const needsCheck = task.status !== "done" && task.check === null && !checking
-  const autoChecked = useRef<string | null>(null)
-  const checkedText = JSON.stringify([task.projectId, task.relPath, task.title, task.details])
-  // biome-ignore lint/correctness/useExhaustiveDependencies: checked once per opened text.
-  useEffect(() => {
-    if (!needsCheck || autoChecked.current === checkedText) return
-    autoChecked.current = checkedText
-    onCheck(task, false)
-  }, [checkedText, needsCheck])
   return (
     <ReportTaskFailure.Provider value={report}>
       <div data-testid="todo-view" className="@container flex min-h-0 flex-1 flex-col">
@@ -188,28 +168,24 @@ export function TodoView({
             {task.projectName}
             {task.heading ? ` › ${task.heading.path.join(" / ")}` : ""}
           </span>
-          {/* Narrow, Build and Delete go to a second line so the icons stay in view. */}
+          {/* Narrow, the task's actions go to a second line so the icons stay in view. */}
           <div className="order-3 flex basis-full flex-wrap items-center gap-1 @2xl:order-2 @2xl:basis-auto">
             {onReview ? (
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 gap-1.5"
+                className="h-7 gap-1.5 px-2"
                 data-feature-help={t(
                   "Review the agent's work on this task: its summary, the files it changed, artefacts and the research question. Approve it or send it back.",
                 )}
                 onClick={() => onReview(task)}
               >
-                <ClipboardCheck className="size-4" />
+                <ClipboardCheck className="size-3.5" />
                 {t("Review")}
               </Button>
             ) : null}
             <AgentMenu
               projectId={task.projectId}
-              label={t("Agent")}
-              selectLabel={t("Agent to start")}
-              icon={<Bot className="size-4" />}
-              help={t("Start an agent on this task in Project view. The task is marked WIP.")}
               trigger="button"
               agents={agents}
               defaultAgentId={defaultAgentId}
@@ -218,33 +194,14 @@ export function TodoView({
               onAutonomous={(agentId, choice) => onAutonomous(task, agentId, choice)}
               onError={report}
             />
-            <AgentMenu
-              projectId={task.projectId}
-              label={t("Build")}
-              selectLabel={t("Build agent")}
-              icon={<Hammer className="size-4" />}
-              help={t(
-                "Start an agent on this task in the main checkout or a new git worktree. The task is marked WIP.",
-              )}
-              trigger="button"
-              agents={agents}
-              defaultAgentId={defaultAgentId}
-              busy={busy}
-              onStart={(agentId, place, choice) => onBuild(task, agentId, place, choice)}
-              onAutonomous={null}
-              onError={report}
-            />
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 gap-1.5 text-destructive"
-              data-feature-help={t("Delete this task from the TODO Markdown")}
+            <IconButton
+              label={t("Delete task")}
+              help={t("Delete this task from the TODO Markdown")}
               disabled={busy}
               onClick={() => void onDelete(task).catch(report)}
             >
-              <Trash2 className="size-4" />
-              {t("Delete")}
-            </Button>
+              <Trash2 className="size-4" aria-hidden />
+            </IconButton>
           </div>
           <div className="order-2 flex items-center @2xl:order-3">
             {onSwitchMode ? (
@@ -253,6 +210,7 @@ export function TodoView({
                 help={t(
                   "Show tasks in a pop-up or in the right panel. Settings > Tasks has the same choice.",
                 )}
+                disabled={false}
                 onClick={onSwitchMode}
               >
                 {mode === "panel" ? (
@@ -265,6 +223,7 @@ export function TodoView({
             <IconButton
               label={t("Close task")}
               help={t("Close this task and go back to the list or board")}
+              disabled={false}
               onClick={onClose}
             >
               <X className="size-4" aria-hidden />
@@ -277,10 +236,12 @@ export function TodoView({
             <DescriptionField task={task} onSave={(details) => onUpdate(task, { details })} />
             {task.status === "done" ? null : (
               <SpecCheckSection
+                // Another text starts anew: closed, with no answers typed.
+                key={JSON.stringify([task.projectId, task.relPath, task.title, task.details])}
                 check={task.check ?? null}
                 checking={checking}
                 pending={pendingAutonomous}
-                onCheck={() => onCheck(task, true)}
+                onCheck={() => onCheck(task)}
                 onAnswer={(answers) => onAnswer(task, answers).catch(report)}
               />
             )}
@@ -390,11 +351,13 @@ const SELECT = "h-8 w-full rounded-md border border-border bg-background px-2 te
 function IconButton({
   label,
   help,
+  disabled,
   onClick,
   children,
 }: {
   label: string
   help: string
+  disabled: boolean
   onClick: () => void
   children: ReactNode
 }) {
@@ -404,8 +367,9 @@ function IconButton({
       aria-label={label}
       title={label}
       data-feature-help={help}
+      disabled={disabled}
       onClick={onClick}
-      className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
     >
       {children}
     </button>

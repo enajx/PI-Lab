@@ -6,7 +6,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, test, vi } from "vitest"
 import { AppProviders } from "../../providers/AppProviders"
 import { createFakeTrpcClient } from "../../test/fakeTrpcClient"
@@ -38,6 +38,70 @@ describe("SettingsView", () => {
     expect(control.classList.contains("app-no-drag")).toBe(true)
     expect(screen.getByTestId("settings-back").textContent).toContain("Back")
     expect(header?.className).toContain("pl-24")
+  })
+
+  test("groups the sections by what they change, and an old Remote experiments link opens Analysis", async () => {
+    const client = createFakeTrpcClient({
+      "caffeine.status": () => ({ mode: "off", scope: "system-only", held: false }),
+      "settings.get": () => ({ editor: {} }),
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const rootRoute = createRootRoute({ component: SettingsView })
+    const router = createRouter({
+      routeTree: rootRoute,
+      history: createMemoryHistory({ initialEntries: ["/?section=experiments"] }),
+    })
+    render(
+      <AppProviders client={client} queryClient={queryClient}>
+        {/* biome-ignore lint/suspicious/noExplicitAny: test router type plumbing. */}
+        <RouterProvider router={router as any} />
+      </AppProviders>,
+    )
+
+    const nav = await screen.findByRole("navigation", { name: "Settings sections" })
+    const groups = within(nav)
+      .getAllByRole("group")
+      .map((group) => [
+        group.getAttribute("aria-label"),
+        within(group)
+          .getAllByRole("button")
+          .map((button) => button.textContent),
+      ])
+    expect(groups).toEqual([
+      [
+        "App",
+        [
+          "General",
+          "Appearance",
+          "Sections",
+          "Notifications",
+          "Shortcuts",
+          "Dictation",
+          "Machines",
+          "Caffeine",
+        ],
+      ],
+      [
+        "Writing & papers",
+        ["Editor", "Quick Editor", "Notes", "LaTeX", "Document tools", "Library"],
+      ],
+      [
+        "Projects",
+        ["Dashboard", "Project view", "Project template", "Tasks", "Review", "Analysis"],
+      ],
+      ["Agents", ["Agents & worktrees", "Terminal", "Triggers"]],
+      ["Advanced", ["Experimental"]],
+    ])
+    expect(within(nav).getByRole("button", { name: "Analysis" }).dataset.active).toBe("true")
+    expect(screen.getByTestId("settings-section-experiments").textContent).toContain("Analysis")
+
+    // The old words still find it.
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "experiments" } })
+    expect(
+      within(nav)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toContain("Analysis")
   })
 
   test("the Dashboard navigation entry opens the project card buttons list", async () => {

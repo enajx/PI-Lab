@@ -4,7 +4,7 @@ import { useVisualLook, type VisualLookId } from "../preferences/preferences"
 import "./visualLook.css"
 
 /** What a small marker says: work without an agent, or the state of an agent or project. */
-export type MarkKind = "busy" | "working" | "waiting" | "paused" | "idle"
+export type MarkKind = "busy" | "working" | "waiting" | "idle"
 
 interface Dot {
   x: number
@@ -34,16 +34,14 @@ const DOTS: Record<MarkKind, Dot[]> = {
   busy: ring,
   working: block,
   waiting: [
-    { x: 6, y: 1.9, r: 1.6, phase: 0 },
-    { x: 6, y: 5.6, r: 1.6, phase: 0 },
-    { x: 6, y: 10.4, r: 1.3, phase: 0 },
-  ],
-  paused: [
-    { x: 6, y: 6, r: 2, phase: 0 },
-    { x: 6, y: 2, r: 1.1, phase: 0 },
-    { x: 6, y: 10, r: 1.1, phase: 0 },
-    { x: 2, y: 6, r: 1.1, phase: 0 },
-    { x: 10, y: 6, r: 1.1, phase: 0 },
+    // A question mark.
+    { x: 2.6, y: 2.8, r: 1.25, phase: 0 },
+    { x: 4.9, y: 1, r: 1.25, phase: 0 },
+    { x: 7.6, y: 1.1, r: 1.25, phase: 0 },
+    { x: 9.2, y: 3.2, r: 1.25, phase: 0 },
+    { x: 7.7, y: 5.3, r: 1.25, phase: 0 },
+    { x: 6, y: 7.2, r: 1.25, phase: 0 },
+    { x: 6, y: 11, r: 1.25, phase: 0 },
   ],
   idle: [{ x: 6, y: 6, r: 1.1, phase: 0 }],
 }

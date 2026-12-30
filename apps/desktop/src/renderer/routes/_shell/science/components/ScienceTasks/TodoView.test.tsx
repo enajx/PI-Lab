@@ -292,7 +292,7 @@ test("the pop-up closes on ✕ and on a click outside, the choice is kept, and i
   expect(screen.queryByTestId("todo-popup")).toBeNull()
 })
 
-test("Escape leaves the pop-up open while the Build menu or the delete dialog is open", async () => {
+test("Escape leaves the pop-up open while the Assign to agent menu or the delete dialog is open", async () => {
   const child = task({
     key: "p1:TODO.md:source:70",
     title: "Plot loss curves",
@@ -307,12 +307,12 @@ test("Escape leaves the pop-up open while the Build menu or the delete dialog is
   await openTask()
   const popup = await screen.findByTestId("todo-popup")
 
-  const build = within(popup).getByRole("button", { name: "Build" })
-  fireEvent.click(build)
-  fireEvent.keyDown(build, { key: "Escape" })
+  const assign = within(popup).getByRole("button", { name: "Assign to agent" })
+  fireEvent.click(assign)
+  fireEvent.keyDown(assign, { key: "Escape" })
   expect(screen.getByTestId("todo-popup")).toBeTruthy()
 
-  const remove = within(popup).getByRole("button", { name: "Delete" })
+  const remove = within(popup).getByRole("button", { name: "Delete task" })
   fireEvent.click(remove)
   await screen.findByTestId("delete-task-dialog")
   fireEvent.keyDown(remove, { key: "Escape" })
@@ -766,7 +766,7 @@ test("moving to another heading uses the move action", async () => {
   )
 })
 
-test("Build starts the chosen agent in a new worktree and marks the task WIP without assigning it", async () => {
+test("Assign to agent starts the chosen agent in a new worktree and marks the task WIP without assigning it", async () => {
   const update = vi.fn(() => ({
     task: task({ id: "abc123", status: "wip" }),
     revision: "sha256:two",
@@ -777,8 +777,8 @@ test("Build starts the chosen agent in a new worktree and marks the task WIP wit
     "sessions.start": start,
   })
   const view = await openTask()
-  fireEvent.click(within(view).getByRole("button", { name: "Build" }))
-  fireEvent.change(screen.getByLabelText("Build agent"), { target: { value: "codex" } })
+  fireEvent.click(within(view).getByRole("button", { name: "Assign to agent" }))
+  fireEvent.change(screen.getByLabelText("Agent to start"), { target: { value: "codex" } })
   fireEvent.click(screen.getByLabelText("New git worktree"))
   await screen.findByTestId("start-branch")
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
@@ -799,7 +799,7 @@ test("Build starts the chosen agent in a new worktree and marks the task WIP wit
   await waitFor(() => expect(mocks.navigate).toHaveBeenCalled())
 })
 
-test("Agent starts the chosen agent on the task, records the task with the session and opens Project view", async () => {
+test("Assign to agent starts the chosen agent on the task, records the task with the session and opens Project view", async () => {
   let current = task({})
   const update = vi.fn(() => {
     current = task({ id: "abc123", status: "wip", revision: "sha256:two" })
@@ -814,7 +814,7 @@ test("Agent starts the chosen agent on the task, records the task with the sessi
   }))
   renderTasks(() => current, { "science.tasks.update": update, "sessions.start": start })
   const view = await openTask()
-  fireEvent.click(within(view).getByRole("button", { name: "Agent" }))
+  fireEvent.click(within(view).getByRole("button", { name: "Assign to agent" }))
   fireEvent.change(screen.getByLabelText("Agent to start"), { target: { value: "codex" } })
   await screen.findByTestId("start-branch")
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
@@ -837,7 +837,7 @@ test("Agent starts the chosen agent on the task, records the task with the sessi
   expect(screen.getByTestId("tasks-board").hidden).toBe(false)
 })
 
-test("Build offers the main checkout and a new git worktree, and the prompt asks for no new branch", async () => {
+test("Assign to agent offers Supervised and Autonomous, the main checkout and a new git worktree, and the prompt asks for no new branch", async () => {
   const update = vi.fn(() => ({
     task: task({ id: "abc123", status: "wip", owner: "claude-code" }),
     revision: "sha256:two",
@@ -845,8 +845,10 @@ test("Build offers the main checkout and a new git worktree, and the prompt asks
   const start = vi.fn(() => ({ sessionId: "s-1", workspaceId: "ws-1", kind: "branch" }))
   renderTasks(task({}), { "science.tasks.update": update, "sessions.start": start })
   const view = await openTask()
-  fireEvent.click(within(view).getByRole("button", { name: "Build" }))
+  fireEvent.click(within(view).getByRole("button", { name: "Assign to agent" }))
   expect(screen.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label"))).toEqual([
+    "Supervised",
+    "Autonomous",
     "Main checkout",
     "New git worktree",
   ])
@@ -861,7 +863,7 @@ test("Build offers the main checkout and a new git worktree, and the prompt asks
   expect(prompt).not.toContain("git switch")
 })
 
-test("when Build fails to start, the task's status is put back, the owner is not touched, and the error shows", async () => {
+test("when the agent fails to start, the task's status is put back, the owner is not touched, and the error shows", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
   let record = task({ status: "planned", owner: "alex" })
   let count = 0
@@ -885,7 +887,7 @@ test("when Build fails to start, the task's status is put back, the owner is not
     "sessions.start": start,
   })
   const view = await openTask()
-  fireEvent.click(within(view).getByRole("button", { name: "Build" }))
+  fireEvent.click(within(view).getByRole("button", { name: "Assign to agent" }))
   fireEvent.click(screen.getByLabelText("New git worktree"))
   await screen.findByTestId("start-branch")
   fireEvent.click(screen.getByRole("button", { name: "Start" }))
@@ -1056,7 +1058,7 @@ const NEEDS_INPUT: Check = {
 }
 const READY: Check = { state: "ready", questions: [], error: null, checkedAt: 2 }
 
-test("opening an unchecked item checks its spec; answers to its questions go into the details, then it is checked again", async () => {
+test("Check spec checks an unchecked item; answers to its questions go into the details, then it is checked again", async () => {
   let listed: Check | null = null
   let details = ""
   const checks: Array<{ details: string; force: boolean }> = []
@@ -1073,12 +1075,19 @@ test("opening an unchecked item checks its spec; answers to its questions go int
     "science.tasks.update": update,
   })
   const view = await openTask()
-  await waitFor(() => expect(checks).toHaveLength(1))
-  expect(checks[0]).toMatchObject({ details: "", force: false })
   const spec = within(view).getByTestId("todo-spec-check")
+  fireEvent.click(within(spec).getByRole("button", { name: "Check spec" }))
+  await waitFor(() => expect(checks).toHaveLength(1))
+  expect(checks[0]).toMatchObject({ details: "", force: true })
+  // One line with the number of questions, closed until the user opens it.
   await waitFor(() =>
-    expect(within(spec).getByTestId("todo-spec-state").textContent).toContain("Needs input"),
+    expect(within(spec).getByTestId("todo-spec-state").textContent).toBe("Needs input"),
   )
+  expect(spec.textContent).toContain("1 question")
+  const questions = spec.querySelector("details") as HTMLDetailsElement
+  expect(questions.open).toBe(false)
+  fireEvent.click(within(spec).getByText("Needs input"))
+  expect(questions.open).toBe(true)
   fireEvent.change(within(spec).getByLabelText("How do we know it is done?"), {
     target: { value: "The plot file exists." },
   })
@@ -1091,7 +1100,7 @@ test("opening an unchecked item checks its spec; answers to its questions go int
     details: "Question: How do we know it is done?\nAnswer: The plot file exists.",
   })
   await waitFor(() =>
-    expect(within(spec).getByTestId("todo-spec-state").textContent).toContain("Ready to hand off"),
+    expect(within(view).getByTestId("todo-spec-state").textContent).toContain("Ready to hand off"),
   )
 })
 
@@ -1117,7 +1126,7 @@ test("Autonomous waits for the answers and opens the session in Project view", a
     },
   })
   const view = await openTask()
-  fireEvent.click(within(view).getByRole("button", { name: "Agent" }))
+  fireEvent.click(within(view).getByRole("button", { name: "Assign to agent" }))
   fireEvent.click(screen.getByLabelText("Autonomous"))
   fireEvent.change(screen.getByLabelText("Model"), { target: { value: "opus-test" } })
   fireEvent.change(screen.getByLabelText("Reasoning effort"), { target: { value: "high" } })
@@ -1136,6 +1145,8 @@ test("Autonomous waits for the answers and opens the session in Project view", a
   await waitFor(() =>
     expect(spec.textContent).toContain("The autonomous agent starts once the check passes."),
   )
+  // The agent waits for the answers, so the questions are open.
+  expect((spec.querySelector("details") as HTMLDetailsElement).open).toBe(true)
   fireEvent.change(await within(spec).findByLabelText("How do we know it is done?"), {
     target: { value: "The plot file exists." },
   })
@@ -1149,25 +1160,35 @@ test("Autonomous waits for the answers and opens the session in Project view", a
   )
   // The waiting start keeps the chosen model and effort.
   expect(starts[1]).toMatchObject({ model: "opus-test", effort: "high" })
-  fireEvent.click(within(view).getByRole("button", { name: "Agent" }))
+  fireEvent.click(within(view).getByRole("button", { name: "Assign to agent" }))
   expect(((await screen.findByLabelText("Model")) as HTMLInputElement).value).toBe("opus-test")
   expect((screen.getByLabelText("Reasoning effort") as HTMLSelectElement).value).toBe("high")
 })
 
-test("an opened item is checked once for its text, also while the list still shows no verdict", async () => {
-  let checks = 0
-  renderTasks(task({ id: "t1", check: null }), {
-    "science.tasks.checkSpec": async () => {
-      checks += 1
-      return { state: "failed", questions: [], error: "not signed in", checkedAt: 1 }
-    },
-  })
-  await openTask()
-  await waitFor(() => expect(checks).toBe(1))
+test("opening an item with no verdict starts no check", async () => {
+  const check = vi.fn()
+  renderTasks(task({ id: "t1", check: null }), { "science.tasks.checkSpec": check })
+  const view = await openTask()
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 300))
   })
-  expect(checks).toBe(1)
+  expect(check).not.toHaveBeenCalled()
+  expect(within(view).queryByTestId("todo-spec-state")).toBeNull()
+  expect(within(view).getByRole("button", { name: "Check spec" })).toBeTruthy()
+})
+
+test("a failed check shows its reason", async () => {
+  renderTasks(
+    task({
+      id: "t1",
+      check: { state: "failed", questions: [], error: "not signed in", checkedAt: 1 },
+    }),
+    {},
+  )
+  const spec = within(await openTask()).getByTestId("todo-spec-check")
+  expect(within(spec).getByTestId("todo-spec-state").textContent).toBe("Spec check failed")
+  expect(within(spec).getByText("not signed in")).toBeTruthy()
+  expect(within(spec).getByRole("button", { name: "Check again" })).toBeTruthy()
 })
 
 test("an assignee conflict over an agent owner preselects Keep GitHub", async () => {

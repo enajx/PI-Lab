@@ -3,11 +3,7 @@ import { useEffect, useId } from "react"
 import { createPortal } from "react-dom"
 import { useInterfaceLanguage, useTranslate } from "../../i18n/language"
 import { WindowNotice } from "../../notifications/WindowNotice"
-import {
-  DEFAULT_EXPERIMENT_RUNS_FILE,
-  useExperimentRunsFile,
-  useExperimentRunsSource,
-} from "../../preferences/preferences"
+import { DEFAULT_EXPERIMENT_RUNS_FILE, useExperimentRunsFile } from "../../preferences/preferences"
 import { useAgentStatus, useProjectActivityState } from "../../routes/_shell/-ProjectActivity"
 import { ProjectZoteroRow } from "../../routes/_shell/components/ProjectZotero"
 import { Markdown } from "../../routes/_shell/projects/components/RightSidebar/components/Markdown"
@@ -154,12 +150,11 @@ export function ProjectStatusContent({
     trpc.sessions.projectAgents.queryOptions({ projectId }, { staleTime: 0 }),
   )
   const liveAgents = useAgentStatus()
-  const [runsSource] = useExperimentRunsSource()
   const [runsFile] = useExperimentRunsFile()
   const runsRelPath = runsFile.trim() || DEFAULT_EXPERIMENT_RUNS_FILE
   const runsQuery = useQuery(
     trpc.science.experiments.status.queryOptions(
-      { projectId, source: { kind: runsSource, relPath: runsRelPath } },
+      { projectId, source: { kind: "experiments-md", relPath: runsRelPath } },
       { staleTime: 0 },
     ),
   )
