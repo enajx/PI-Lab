@@ -1,7 +1,24 @@
 import type { LucideIcon } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { type KeyboardEvent, type MouseEvent, useEffect, useRef } from "react"
 import { createPortal } from "react-dom"
 import { usePopupDismiss } from "../../../components/usePopupDismiss"
+
+/** Open the menu at the pointer, or below the row for the keyboard. Returns the row's handlers. */
+export function menuHandlers(open: (place: PaperMenuPlace) => void) {
+  return {
+    onContextMenu: (event: MouseEvent<HTMLElement>) => {
+      event.preventDefault()
+      event.stopPropagation()
+      open({ trigger: event.currentTarget, x: event.clientX, y: event.clientY })
+    },
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return
+      event.preventDefault()
+      const { left, bottom } = event.currentTarget.getBoundingClientRect()
+      open({ trigger: event.currentTarget, x: left, y: bottom })
+    },
+  }
+}
 
 /** Where the menu opens, and the element that gets the focus back on Escape. */
 export interface PaperMenuPlace {
@@ -10,7 +27,7 @@ export interface PaperMenuPlace {
   trigger: HTMLElement
 }
 
-/** The right-click menu of a paper, in the Library and in a project's Zotero files. */
+/** The right-click menu of a paper or an experiment. */
 export function PaperMenu({
   label,
   place,
@@ -36,7 +53,11 @@ export function PaperMenu({
         top: Math.max(0, Math.min(place.y, window.innerHeight - 20 - items.length * 36)),
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") place.trigger.focus()
+        if (event.key === "Escape") {
+          // Close the menu only, not the window it opened from.
+          event.preventDefault()
+          place.trigger.focus()
+        }
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
         event.preventDefault()
         const buttons = Array.from(event.currentTarget.querySelectorAll("button"))
@@ -62,6 +83,7 @@ export function PaperMenu({
         </button>
       ))}
     </div>,
-    document.body,
+    // The page behind an open window cannot be clicked, so the menu goes in that window.
+    place.trigger.closest("dialog") ?? document.body,
   )
 }

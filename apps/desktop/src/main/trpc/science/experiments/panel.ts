@@ -1,5 +1,5 @@
 import { realpath } from "node:fs/promises"
-import { join, relative, sep } from "node:path"
+import { basename, join, relative, sep } from "node:path"
 import { worktrees } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
@@ -142,6 +142,27 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
   return { root, index, groups, warnings, resultsFolder }
 }
 
+/** The project folder with the experiment's results, when it is in this checkout. */
+async function experimentFolder(
+  root: string,
+  resultsFolder: string,
+  id: string,
+  runs: Iterable<FoundRun>,
+): Promise<string | undefined> {
+  const named = join(resultsFolder, id)
+  if (!relative(resultsFolder, named).startsWith("..")) {
+    if ((await statOrNull(join(root, named)))?.isDirectory()) return named.replaceAll(sep, "/")
+  }
+  for (const found of runs) {
+    const rel = relative(root, found.localDir ?? found.dir)
+    if (!rel.startsWith(resultsFolder + sep)) continue
+    const parts = rel.split(sep)
+    const end = parts.lastIndexOf(basename(id))
+    return (end < 0 ? parts : parts.slice(0, end + 1)).join("/")
+  }
+  return undefined
+}
+
 /** Avoid opening every metric file when only the list is visible. */
 function summary(found: FoundRun): ExperimentRun {
   return {
@@ -175,6 +196,7 @@ export async function readPanel(
   const experiments = [...index.values()].filter((item) => !input.id || input.id === item.id)
   for (const item of experiments) {
     const runs = groups.get(item.id)
+    item.folder = await experimentFolder(root, resultsFolder, item.id, runs?.values() ?? [])
     if (!runs) continue
     for (const found of runs.values()) {
       if (!input.id) {

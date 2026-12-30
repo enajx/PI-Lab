@@ -1,6 +1,6 @@
 import { Badge, cn } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
-import { FlaskConical, X } from "lucide-react"
+import { Origami, X } from "lucide-react"
 import { useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
 import { useShowGlobalSkills, useShowProjectSkills } from "../preferences/preferences"
@@ -141,7 +141,7 @@ export function SkillCard({
       )}
     >
       <span className="flex items-center gap-2">
-        <FlaskConical className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <Origami className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         <span data-testid="skill-name" className="min-w-0 flex-1 truncate font-medium text-sm">
           {skill.name}
         </span>
@@ -270,7 +270,7 @@ export function SkillsMessage({
       data-testid={testId}
       className="flex flex-col items-center gap-2 rounded-lg border border-border border-dashed p-8 text-center"
     >
-      <FlaskConical className="size-7 text-muted-foreground" aria-hidden />
+      <Origami className="size-7 text-muted-foreground" aria-hidden />
       <p className="font-medium text-sm">{title}</p>
       <p className="max-w-sm cursor-text select-text text-muted-foreground text-xs leading-relaxed">
         {detail}
