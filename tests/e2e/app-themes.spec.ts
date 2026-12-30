@@ -367,6 +367,15 @@ test("with an accent, hovering a title bar icon button colors its icon; Theme de
   await expect.poll(() => style(button, "color")).toBe(await rootColor(window, "--foreground"))
 })
 
+/** The corners of a tab in each UX theme. */
+const TAB_RADIUS: Record<string, string> = {
+  default: "6px",
+  spruce: "0px",
+  aspen: "999px",
+  cypress: "4px",
+  birch: "7px 7px 0px 0px",
+}
+
 /** Read the same menu users see so new layouts automatically get checked. */
 async function uxThemeIds(page: Page): Promise<string[]> {
   await page.getByTestId("status-bar-ux-theme").click()
@@ -404,11 +413,11 @@ test("every UX theme aligns its project headers and matches tab shapes", async (
         }
         const rect = (selector: string) => get(selector).getBoundingClientRect().toJSON()
         return {
-          editor: rect(".project-dock .dv-tabs-and-actions-container"),
+          editor: rect(".ux-dock .dv-tabs-and-actions-container"),
           sidebar: rect(".ux-panel-bar"),
           first: rect(".ux-panel-bar [role=tablist] > :first-child"),
           editorRadius: getComputedStyle(get(".ux-editor-tab")).borderRadius,
-          outerRadius: getComputedStyle(get(".project-dock .dv-tab")).borderRadius,
+          outerRadius: getComputedStyle(get(".ux-dock .dv-tab")).borderRadius,
           clippedLabels: Array.from(
             document.querySelectorAll(
               '.ux-panel-bar [role="tab"], .ux-panel-bar [role="tab"] > .truncate',
@@ -423,6 +432,8 @@ test("every UX theme aligns its project headers and matches tab shapes", async (
       })
       expect.soft(layout.editor.height, theme).toBe(height)
       expect.soft(layout.sideRadius, theme).toBe(layout.editorRadius)
+      // The selected tab is as round as the theme's panels. Spruce is square.
+      expect.soft(layout.sideRadius, theme).toBe(TAB_RADIUS[theme])
       expect.soft(layout.outerRadius, theme).toBe(layout.editorRadius)
       expect.soft(layout.clippedLabels, theme).toEqual([])
       expect.soft(layout.sidebar.top, theme).toBe(layout.editor.top)

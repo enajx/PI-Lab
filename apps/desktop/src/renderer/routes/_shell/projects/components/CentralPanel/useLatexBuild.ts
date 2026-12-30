@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import type { BuildOutputEvent, BuildResult } from "../../../../../../main/trpc/pdf/pdf"
 import type { PiLabTrpcClient } from "../../../../../trpc/client"
-import { publishLatexBuild } from "../../../components/StatusBar/latexBuildStore"
 
 /** Most live output kept per build, so a long build cannot grow memory without limit. */
 const MAX_LIVE_LOG = 100_000
@@ -114,7 +113,6 @@ export function useLatexBuild(
     const log = [scope.streamError, state === "building" && liveLog !== "" ? liveLog : finishedLog]
       .filter((part) => part !== null)
       .join("\n")
-    publishLatexBuild(scope.workspaceId, { state, message, log })
     setSnapshot({
       scope,
       status: { message, log },
@@ -155,7 +153,6 @@ export function useLatexBuild(
     return () => {
       scope.live = false
       subscription.unsubscribe()
-      publishLatexBuild(scope.workspaceId, null)
     }
   }, [scope, publish])
 

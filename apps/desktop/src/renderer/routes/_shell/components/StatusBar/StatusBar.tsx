@@ -7,7 +7,6 @@ import { useWaitingAgents } from "../../../../Attention/useAttentionItems"
 import { nextCaffeineMode, useCaffeine } from "../../../../caffeine"
 import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { DictationShortcut } from "../../../../dictation/DictationShortcut"
-import { LatexBuildStatus } from "../../../../Editor/components/LatexBuildStatus/LatexBuildStatus"
 import { useTranslate } from "../../../../i18n/language"
 import { appLabel } from "../../../../issueReport/issueForms"
 import { CONNECTION_DOTS, MachineRow } from "../../../../machines/MachineControls"
@@ -26,7 +25,6 @@ import { useAgentStatus } from "../../-ProjectActivity"
 import { rememberSettingsReturnRoute } from "../../-settingsReturnRoute"
 import { IssueReportControl } from "../../titleBar/components/IssueReportControl"
 import { readSshConfigPathOverride } from "../../utils/sshConfigPathOverride"
-import { useLatestLatexBuild } from "./latexBuildStore"
 import { UxThemeMenu } from "./UxThemeMenu"
 import { useViewProject } from "./viewProjectStore"
 import { ZoomIndicator } from "./ZoomIndicator"
@@ -159,7 +157,6 @@ export function StatusBar({
           )}
         </div>
         <CaffeineItem />
-        <LatexItem />
         <HostsItem />
         <VersionItem />
         <UxThemeMenu />
@@ -275,22 +272,6 @@ function CaffeineItem() {
     >
       {`${t("Caffeine")} ${t(status.mode)}`}
     </Item>
-  )
-}
-
-/** The last LaTeX build of a mounted editor; nothing before one has run. */
-function LatexItem() {
-  const t = useTranslate()
-  const build = useLatestLatexBuild()
-  if (build === null) return null
-  return (
-    <div
-      data-feature-label={t("LaTeX build")}
-      data-feature-help={t("Show the output of the last LaTeX build in an open editor.")}
-      className={cn("min-w-0", build.state === "failed" && "text-destructive")}
-    >
-      <LatexBuildStatus status={build} inWindowBar />
-    </div>
   )
 }
 

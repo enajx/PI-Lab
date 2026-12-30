@@ -130,6 +130,8 @@ exec cat
     await window.getByTestId("central-add-menu").click()
     await expect(window.getByTestId("central-add-menu-options").getByRole("menuitem")).toHaveText([
       "Start agent",
+      "New terminal",
+      "New file",
     ])
     await window.getByTestId("central-add-agent").click()
     const dialog = window.getByTestId("new-agent-dialog")

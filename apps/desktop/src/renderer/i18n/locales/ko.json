@@ -476,6 +476,7 @@
   "Show files panel": "파일 패널 표시",
   "Show the project file tree beside the editor instead of in the right sidebar": "오른쪽 사이드바 대신 편집기 옆에 프로젝트 파일 트리를 표시합니다",
   "Add pane": "창 추가",
+  "Start an agent, open a terminal or create a file.": "에이전트를 시작하거나 터미널을 열거나 파일을 만듭니다.",
   "Agent CLI": "에이전트 CLI",
   "Terminal": "터미널",
   "Document": "문서",

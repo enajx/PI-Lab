@@ -2,7 +2,7 @@ import { DEFAULT_EDITOR_SETTINGS, type EditorSettings } from "@pi-lab/local-db/e
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { Link2 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
 import { headerIconButtonClass } from "../../../../../components/HeaderShortcuts/HeaderShortcuts"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
@@ -133,6 +133,9 @@ export function ScienceLatex({
     { preferred: LATEX_EDITOR_PREFERRED_WIDTH, min: LATEX_EDITOR_MIN_WIDTH },
   )
   const diaryPanel = diaryRow.panel
+  // An agent or terminal asked for in the documents' + menu, until the editor has opened it.
+  const [newPane, setNewPane] = useState<"agent" | "terminal" | null>(null)
+  const clearNewPane = useCallback(() => setNewPane(null), [])
   // Keep the picker in setup until the editor toolbar is ready.
   const editorShown =
     !projectsQuery.isError &&
@@ -248,6 +251,8 @@ export function ScienceLatex({
               settings={settings}
               onUpdateEditorSettings={(patch) => updateEditor.mutate(patch)}
               focusSession={selected.id === initialProjectId ? focusSession : null}
+              newPane={newPane}
+              onNewPaneOpened={clearNewPane}
               syncSlot={syncSlot}
               toolbarEnd={
                 <>
@@ -276,6 +281,7 @@ export function ScienceLatex({
               projectId={selected.id}
               panel={diaryPanel}
               width={diaryRow.width}
+              onNewPane={setNewPane}
               onOpenFile={(relPath) => {
                 setPendingOpenFile(selected.id, relPath)
                 void navigate(projectRoute(machineId, selected.id))
@@ -339,11 +345,13 @@ function LatexDocumentsColumn({
   projectId,
   panel,
   width,
+  onNewPane,
   onOpenFile,
 }: {
   projectId: string
   panel: SciencePanelState
   width: SciencePanelWidth
+  onNewPane: (kind: "agent" | "terminal") => void
   onOpenFile: (relPath: string) => void
 }) {
   // Collapsed: nothing is drawn (an empty hidden column keeps its collapsed state
@@ -373,6 +381,7 @@ function LatexDocumentsColumn({
         onActiveIdChange={panel.setDocumentsTab}
         onCollapse={() => panel.setCollapsed(true)}
         onOpenFile={onOpenFile}
+        onNewPane={onNewPane}
         leadingTabs={[]}
         tabVisibility={null}
         settingsMenu={null}

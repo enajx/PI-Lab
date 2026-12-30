@@ -1,7 +1,10 @@
 import { QueryClient } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
-import { useSciencePanelWidth } from "../../../../../preferences/preferences"
+import {
+  SCIENCE_PANEL_MIN_WIDTH,
+  useSciencePanelWidth,
+} from "../../../../../preferences/preferences"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fakeTrpcClient"
 import {
@@ -92,7 +95,7 @@ function Harness({
   project: { id: string; name: string } | null
 }) {
   const panel = useSciencePanel(view, view === "analysis" ? SESSIONS_TAB_ID : SUMMARY_TAB_ID)
-  const row = useSciencePanelRow(panel, useSciencePanelWidth(), 300, null, {
+  const row = useSciencePanelRow(panel, useSciencePanelWidth(SCIENCE_PANEL_MIN_WIDTH), 300, null, {
     preferred: 320,
     min: 320,
   })
@@ -112,6 +115,7 @@ function Harness({
         openSession={null}
         onSessionOpened={() => undefined}
         taskTab={null}
+        onNewPane={null}
       />
     </>
   )
@@ -242,8 +246,8 @@ describe("ScienceSessionPanel", () => {
     expect(started).toEqual([])
   })
 
-  test("with the panel open by default, Tasks starts with only Summary", async () => {
-    window.localStorage.removeItem("pi-lab.researchDiary.open")
+  test("Tasks shows only Summary", async () => {
+    window.localStorage.setItem("pi-lab.researchDiary.open", "true")
     // A hidden tab from the old defaults stays hidden.
     window.localStorage.setItem("pi-lab.sciencePanel.tabToggles.tasks", '["research"]')
     renderPanel("tasks", { id: "p-1", name: "Project 1" }, handlers())
@@ -295,7 +299,7 @@ describe("ScienceSessionPanel", () => {
   })
 
   test("Tasks can show and remove a file pinned from Project", async () => {
-    window.localStorage.removeItem("pi-lab.researchDiary.open")
+    window.localStorage.setItem("pi-lab.researchDiary.open", "true")
     writeProjectPinnedPanels("p-1", ["notes/plan.md"])
     renderPanel("tasks", { id: "p-1", name: "Project 1" }, handlers())
     const aside = screen.getByTestId("science-sessions")
@@ -342,6 +346,24 @@ describe("ScienceSessionPanel", () => {
     expect(terminal.isConnected).toBe(true)
   })
 
+  test("the + in Analysis opens a terminal in Sessions and a new file as a tab here", async () => {
+    renderPanel("analysis", { id: "p-8", name: "Project 8" }, handlers())
+    await expandPanel()
+    fireEvent.click(screen.getByTestId("panel-tab-files"))
+    fireEvent.click(screen.getByTestId("right-sidebar-add-menu"))
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Start agent",
+      "New terminal",
+      "New file",
+    ])
+    fireEvent.click(screen.getByRole("menuitem", { name: "New terminal" }))
+    expect(await screen.findByTestId("terminal")).toBeTruthy()
+    expect(tabSelected("sessions")).toBe("true")
+    fireEvent.click(screen.getByTestId("right-sidebar-add-menu"))
+    fireEvent.click(screen.getByRole("menuitem", { name: "New file" }))
+    expect(screen.getByLabelText("File name")).toBeTruthy()
+  })
+
   test("Analysis shows only Sessions, Files and Diary by default", async () => {
     window.localStorage.removeItem("pi-lab.researchDiary.open")
     writeProjectPinnedPanels("p-4", ["notes/plan.md"])
@@ -384,6 +406,7 @@ describe("ScienceSessionPanel", () => {
     await screen.findByTestId("panel-tab-research")
     expect(tabIds()).toEqual(["sessions", "files", "research", "diary"])
     second.unmount()
+    window.localStorage.setItem("pi-lab.researchDiary.open", "true")
     renderPanel("tasks", { id: "p-5", name: "Project 5" }, handlers())
     await screen.findByTestId("right-sidebar")
     expect(tabIds()).toEqual(["summary"])
