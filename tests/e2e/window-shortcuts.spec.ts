@@ -111,7 +111,7 @@ test("Settings groups sections and searches across groups without the help box",
   await expect(nav.getByRole("group", { name: "App" }).getByRole("button").first()).toHaveText(
     "General",
   )
-  await expect(nav.getByRole("group", { name: "Research" })).toBeVisible()
+  await expect(nav.getByRole("group", { name: "Writing & papers" })).toBeVisible()
   await expect(nav.getByRole("region", { name: "Feature help" })).toHaveCount(0)
 
   await search.fill("  PDF  ")
