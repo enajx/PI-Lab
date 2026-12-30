@@ -19,11 +19,13 @@ import type {
   Answer,
   Controls,
   Emit,
+  Goal,
   Launch,
   Message,
   PlanLimits,
   Prompt,
 } from "./protocol"
+import { goalMessage } from "./textGoal"
 
 const modes = [
   { id: "default", label: "Default" },
@@ -201,13 +203,15 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
   let closed = false
   let active: string | undefined
   let interrupted = false
+  let goalCheck: { reply?: string; done?: () => void; met: boolean } | undefined
   const close = () => {
     closed = true
+    goalCheck = undefined
     for (const reply of pending.values()) reply({ choice: "deny" })
     stream.end()
     sdk.close()
   }
-  const { models, account } = await handshake(
+  const { models, account, commands } = await handshake(
     "Claude initialization",
     sdk.initializationResult(),
   ).catch((error) => {
@@ -225,6 +229,7 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
       "Claude did not confirm a subscription. Check your Claude Code login and billing settings.",
     )
   }
+  const goals = !!commands?.some((command) => command.name === "goal")
   emit({ type: "conversation", id: sessionId })
   emit({
     type: "controls",
@@ -232,6 +237,7 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
     modes,
     permissions,
     models: models.map((m) => ({ id: m.value, label: m.displayName, description: m.description })),
+    ...(goals && { goals }),
   })
   function update(mode: PermissionMode, model: string | undefined): void {
     current = {
@@ -268,6 +274,38 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
           if (!closed) console.warn("Claude plan limits unavailable")
         },
       )
+  }
+  let goal: Goal | null = null
+  function publishGoal(next: Goal | null): void {
+    goal = next
+    emit({ type: "goal", goal })
+  }
+  /**
+   * The SDK does not report goals. Ask Claude Code with a bare /goal, which uses no model and stays
+   * out of the chat. It answers messages in order, so a late reply comes before the next turn.
+   */
+  function checkGoal(done: (() => void) | undefined, met: boolean): void {
+    goalCheck = { done, met }
+    send({ id: randomUUID(), text: "/goal" }, "later")
+  }
+  /** Take over the goal Claude Code reports. A missing goal was met during a turn, or is gone. */
+  function finishCheck(reply: string, met: boolean): void {
+    if (reply.startsWith("No goal set")) {
+      if (goal && goal.status !== "complete")
+        publishGoal(met ? { ...goal, status: "complete" } : null)
+      return
+    }
+    const objective =
+      /^Goal active: ([\s\S]+?) \([^()]*\)\s*(?:\nLast check:[\s\S]*)?$/.exec(reply)?.[1] ??
+      reply.slice("Goal active:".length).trim()
+    publishGoal({ objective, status: active ? "active" : "paused" })
+  }
+  /** Follow the replies Claude Code itself gives to /goal, including one typed by the user. */
+  function receiveLocal(text: string): void {
+    const objective = /^Goal set: ([\s\S]+)$/.exec(text)?.[1]
+    if (objective) publishGoal({ objective, status: "active" })
+    else if (/^(Goal cleared|No goal set)/.test(text) && goal?.status === "active")
+      publishGoal(null)
   }
   let messageId = ""
   let index = 0
@@ -308,7 +346,16 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
         }
       }
     } else if (msg.type === "assistant") {
-      const { usage } = msg.message
+      const local = msg.message.model === "<synthetic>"
+      if (local) {
+        const text = msg.message.content.map((b) => (b.type === "text" ? b.text : "")).join("")
+        if (goalCheck && /^(Goal active:|No goal set)/.test(text)) {
+          goalCheck.reply = text
+          return
+        }
+        receiveLocal(text)
+      }
+      const usage = local ? undefined : msg.message.usage
       if (usage) {
         contextModel = msg.message.model
         context =
@@ -340,6 +387,11 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
               : (b.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n")
           emit({ type: "tool-result", id: b.tool_use_id, failed: !!b.is_error, text, at })
         }
+    } else if (msg.type === "result" && goalCheck?.reply) {
+      const { reply, met, done } = goalCheck
+      goalCheck = undefined
+      finishCheck(reply, met)
+      done?.()
     } else if (msg.type === "result" && active) {
       const turnId = active
       active = undefined
@@ -349,24 +401,42 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
       const model = contextModel ? msg.modelUsage[contextModel] : undefined
       const onlyModel =
         Object.keys(msg.modelUsage).length === 1 ? Object.values(msg.modelUsage)[0] : undefined
-      emit({
-        type: "usage",
-        input: msg.usage.input_tokens,
-        output: msg.usage.output_tokens,
-        context,
-        limit: (model ?? onlyModel)?.contextWindow,
-      })
-      emit({
-        type: "ended",
-        turnId,
-        reason: interrupted ? "interrupted" : failed ? "failed" : "completed",
-        error:
-          failed && !interrupted
-            ? msg.subtype === "success"
-              ? msg.result
-              : msg.errors.join("\n")
-            : undefined,
-      })
+      // A /goal command answered without a model keeps the usage of the previous turn.
+      if (context !== undefined)
+        emit({
+          type: "usage",
+          input: msg.usage.input_tokens,
+          output: msg.usage.output_tokens,
+          context,
+          limit: (model ?? onlyModel)?.contextWindow,
+        })
+      const reason = interrupted ? "interrupted" : failed ? "failed" : "completed"
+      const error =
+        failed && !interrupted
+          ? msg.subtype === "success"
+            ? msg.result
+            : msg.errors.join("\n")
+          : undefined
+      const end = () => emit({ type: "ended", turnId, reason, error })
+      if (goal?.status !== "active") end()
+      else if (reason !== "completed") {
+        publishGoal({ ...goal, status: "paused" })
+        end()
+      } else {
+        // A turn can also end with the goal unmet, for example to ask the user something.
+        const done = () => {
+          clearTimeout(timer)
+          if (goalCheck) goalCheck.done = undefined
+          end()
+        }
+        const timer = setTimeout(() => {
+          if (closed) return
+          if (goal) publishGoal({ ...goal, status: "paused" })
+          emit({ type: "error", message: "Claude Code did not report the state of its goal." })
+          done()
+        }, 5000)
+        checkGoal(done, true)
+      }
     }
   }
   async function read(): Promise<void> {
@@ -395,9 +465,23 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
       origin: { kind: "human" },
     } satisfies SDKUserMessage)
   }
+  async function interrupt(): Promise<void> {
+    interrupted = true
+    await sdk.interrupt()
+  }
+  // Claude Code keeps an unmet goal with the conversation. The reply updates the saved goal.
+  if (launch.resume && goals) {
+    if (launch.goal)
+      publishGoal(
+        launch.goal.status === "active" ? { ...launch.goal, status: "paused" } : launch.goal,
+      )
+    checkGoal(undefined, false)
+  }
   return {
     async start(message) {
-      if (active) throw new Error("Claude is busy")
+      if (active || goalCheck?.done) throw new Error("Claude is busy")
+      // Any message continues a paused goal.
+      if (goal?.status === "paused") publishGoal({ ...goal, status: "active" })
       interrupted = false
       context = undefined
       contextModel = undefined
@@ -411,8 +495,19 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
     },
     async interrupt(id) {
       if (id !== active) throw new Error("Claude turn has ended")
-      interrupted = true
-      await sdk.interrupt()
+      await interrupt()
+    },
+    async goal(command) {
+      if (!goals) throw new Error("Goal Mode unavailable")
+      if (command.action === "pause") {
+        if (active) await interrupt()
+        return undefined
+      }
+      if (command.action === "clear" && goal?.status === "complete") {
+        publishGoal(null)
+        return undefined
+      }
+      return goalMessage(command, goal)
     },
     async answer(id, answer) {
       const reply = pending.get(id)

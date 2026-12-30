@@ -27,6 +27,7 @@ export class StructuredSession {
   #question: Prompt | null = null
   #closed = false
   #paused = false
+  #held = false
   constructor(
     adapter: Adapter,
     emit: Emit,
@@ -113,7 +114,11 @@ export class StructuredSession {
       }
     }
     this.#emit(event)
-    if (event.type === "ended" || event.type === "resolved") this.#advance()
+    // Without an unfinished goal there is nothing left to hold messages back for.
+    const released =
+      this.#held && event.type === "goal" && (!event.goal || event.goal.status === "complete")
+    if (released) this.#held = false
+    if (released || event.type === "ended" || event.type === "resolved") this.#advance()
   }
 
   /** Restore the entire queue before starting the continuation, even for an instant reply. */
@@ -122,8 +127,10 @@ export class StructuredSession {
     messages: Message[],
     continuation: Message | null,
     uncertain: boolean,
+    held: boolean,
   ): Promise<void> {
     this.#paused = uncertain
+    this.#held = held
     for (const id of receipts) this.#recovered.add(id)
     for (const m of continuation ? [continuation, ...messages] : messages) {
       if (this.#recovered.has(m.id) || this.#sent.has(m.id)) continue
@@ -146,6 +153,7 @@ export class StructuredSession {
       return previous.receipt
     }
     if (delivery === "steer" && !this.#turn) throw new Error("No active turn to steer")
+    this.#held = false
     const receipt = this.#submit(message, delivery)
     this.#sent.set(message.id, { text: message.text, receipt })
     return receipt
@@ -199,6 +207,7 @@ export class StructuredSession {
       !message ||
       this.#closed ||
       this.#paused ||
+      this.#held ||
       this.#turn ||
       this.#starting ||
       this.#prompts.size ||
@@ -213,10 +222,12 @@ export class StructuredSession {
       this.#recordReply(message, at)
       const reply = this.#reply(message)
       // Context belongs to the provider, not the saved user message or recovery queue.
+      // In a /goal message it would become part of the goal, so it waits for the next one.
+      const context = reply.text.startsWith("/goal") ? undefined : this.initialContext
       const turnId = await this.#adapter.start(
-        this.initialContext ? { ...reply, text: `${reply.text}\n\n${this.initialContext}` } : reply,
+        context ? { ...reply, text: `${reply.text}\n\n${context}` } : reply,
       )
-      this.initialContext = undefined
+      if (context) this.initialContext = undefined
       this.#queue.shift()
       this.#publishQueue()
       if (this.#finishedDuringStart !== turnId && !this.#turn)
@@ -275,7 +286,24 @@ export class StructuredSession {
   }
   async goal(command: GoalCommand): Promise<void> {
     if (this.#closed || !this.#adapter.goal) throw new Error("Goal Mode unavailable")
-    await this.#adapter.goal(command)
+    // A waiting message would continue the goal, so it stays in the queue until the user goes on.
+    this.#held = command.action === "pause"
+    const text = await this.#adapter.goal(command).catch((error: unknown) => {
+      this.#held = false
+      throw error
+    })
+    if (!text) {
+      if (command.action === "clear") await this.#dispatch()
+      return
+    }
+    if (this.#paused) throw new Error("Check the previous delivery before sending more messages.")
+    const message = { id: randomUUID(), text }
+    // A waiting message would continue the goal first, so clear and resume go ahead of it.
+    if (command.action === "set") this.#queue.push(message)
+    else this.#queue.splice(this.#starting ? 1 : 0, 0, message)
+    this.#publishQueue()
+    if (command.action === "clear" && this.#turn) await this.#adapter.interrupt(this.#turn)
+    await this.#dispatch()
   }
   async closeForSwitch(): Promise<void> {
     if (!this.state().idle)

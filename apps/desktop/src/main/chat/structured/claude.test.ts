@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { expect, test, vi } from "vitest"
+import { expect, type TestContext, test, vi } from "vitest"
 import { openClaude } from "./claude"
-import type { Event } from "./protocol"
+import type { Event, Goal } from "./protocol"
 
 /** Use the published SDK, with a stand-in for the signed-in binary. */
 const cli = `#!/usr/bin/env node
@@ -210,4 +210,221 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   expect(
     events.filter((event) => event.type === "tool-call" || event.type === "tool-result"),
   ).toEqual([])
+})
+
+/** A stand-in that answers /goal as Claude Code 2.1.358 does. GOAL is the goal of a resumed chat. */
+const goalCli = `#!/usr/bin/env node
+const { appendFileSync } = require('node:fs')
+const send = data => console.log(JSON.stringify(data))
+let goal = process.argv.some(a => a.startsWith('--resume')) ? process.env.GOAL : undefined
+const usage = {input_tokens:0,output_tokens:0}
+const finish = () => send({type:'result',subtype:'success',usage,modelUsage:{current:{contextWindow:100}},result:''})
+const say = (model,text) => send({type:'assistant',uuid:text,message:{id:text,model,usage:model==='current'?{input_tokens:7,output_tokens:1}:usage,content:[{type:'text',text}]}})
+const work = () => {
+  if (/wait/.test(goal)) return
+  say('current','Working')
+  if (!/give up/.test(goal)) goal = undefined
+  finish()
+}
+require('readline').createInterface({input:process.stdin}).on('line',line=>{
+ const msg=JSON.parse(line)
+ if (msg.type==='control_request') {
+   const commands = process.env.NO_GOAL ? [] : [{name:'goal',description:'',argumentHint:''}]
+   send({type:'control_response',response:{subtype:'success',request_id:msg.request_id,response:{models:[],commands,account:{}}}})
+   if (msg.request.subtype==='interrupt') finish()
+   return
+ }
+ if (msg.type!=='user') return
+ const text = msg.message.content
+ appendFileSync('sent', JSON.stringify(text)+'\\n')
+ if (text==='/goal') {
+   if (process.env.EXIT) process.exit(1)
+   if (process.env.SILENT) return
+   if (process.env.SLOW) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,+process.env.SLOW)
+   say('<synthetic>', goal ? 'Goal active: '+goal+' (9 turns)\\nLast check: not yet (still open)' : 'No goal set. Usage: \`/goal <condition>\`')
+   finish()
+ } else if (text==='/goal clear') {
+   setTimeout(() => {
+     say('<synthetic>', goal ? 'Goal cleared: '+goal : 'No goal set')
+     goal = undefined
+     finish()
+   }, process.env.SLOW ? 300 : 0)
+ } else if (text.startsWith('/goal ')) {
+   goal = text.slice(6)
+   say('<synthetic>', 'Goal set: '+goal)
+   work()
+ } else if (goal) work()
+ else { say('current','Hello'); finish() }
+})
+`
+
+/** Open the goal stand-in and record its events and the messages it received. */
+async function goalAgent(
+  onTestFinished: TestContext["onTestFinished"],
+  env: Record<string, string>,
+  resume: string | undefined,
+  goal: Goal | null,
+) {
+  const cwd = mkdtempSync(join(tmpdir(), "claude-goal-"))
+  onTestFinished(() => rmSync(cwd, { recursive: true }))
+  const executable = join(cwd, "claude")
+  writeFileSync(executable, goalCli, { mode: 0o700 })
+  const events: Event[] = []
+  const agent = await openClaude(
+    {
+      cwd,
+      executable,
+      env: { PATH: process.env.PATH, ...env },
+      auth: "shell",
+      controls: {},
+      resume,
+      goal,
+    },
+    (event) => events.push(event),
+  )
+  onTestFinished(() => agent.close())
+  const run = (text: string) => agent.start({ id: randomUUID(), text })
+  const ended = (turnId: string, reason: string) =>
+    vi.waitFor(
+      () =>
+        expect(events).toContainEqual(expect.objectContaining({ type: "ended", turnId, reason })),
+      { timeout: 7000 },
+    )
+  const goals = () => events.flatMap((e) => (e.type === "goal" ? [e.goal?.status ?? null] : []))
+  const sent = () =>
+    readFileSync(join(cwd, "sent"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+  return { agent, events, run, ended, goals, sent }
+}
+
+test("Claude reports a goal as met only when Claude Code no longer has it", async ({
+  onTestFinished,
+}) => {
+  const { agent, events, run, ended, goals, sent } = await goalAgent(
+    onTestFinished,
+    {},
+    undefined,
+    null,
+  )
+  expect(events.find((e) => e.type === "controls")).toMatchObject({ goals: true })
+  expect(await agent.goal?.({ action: "set", objective: "tests pass" })).toBe("/goal tests pass")
+  expect(goals()).toEqual([])
+  await ended(await run("/goal tests pass"), "completed")
+  expect(goals()).toEqual(["active", "complete"])
+  expect(events.filter((e) => e.type === "goal").at(-1)).toMatchObject({
+    goal: { objective: "tests pass" },
+  })
+  // The check stays out of the chat, and its result does not end the next turn.
+  expect(sent()).toEqual(["/goal tests pass", "/goal"])
+  expect(events.some((e) => e.type === "assistant" && /No goal set/.test(e.text))).toBe(false)
+  await ended(await run("Hi"), "completed")
+  expect(events.at(-2)).toMatchObject({ type: "usage", context: 8 })
+  expect(sent()).toHaveLength(3)
+  expect(await agent.goal?.({ action: "clear" })).toBeUndefined()
+  expect(goals()).toEqual(["active", "complete", null])
+
+  await ended(await run("/goal give up"), "completed")
+  expect(goals().slice(3)).toEqual(["active", "paused"])
+  expect(await agent.goal?.({ action: "resume" })).toBe("/goal give up")
+  const usage = events.filter((e) => e.type === "usage").length
+  expect(await agent.goal?.({ action: "clear" })).toBe("/goal clear")
+  await ended(await run("/goal clear"), "completed")
+  expect(goals().at(-1)).toBeNull()
+  expect(events.filter((e) => e.type === "usage")).toHaveLength(usage)
+})
+
+test("Claude pauses a goal by interrupting it, and the next message continues it", async ({
+  onTestFinished,
+}) => {
+  const { agent, run, ended, goals } = await goalAgent(onTestFinished, {}, undefined, null)
+  const first = await run("/goal wait")
+  await vi.waitFor(() => expect(goals()).toEqual(["active"]))
+  await agent.goal?.({ action: "pause" })
+  await ended(first, "interrupted")
+  expect(goals()).toEqual(["active", "paused"])
+  const next = await run("Go on")
+  expect(goals()).toEqual(["active", "paused", "active"])
+  await agent.interrupt(next)
+  await ended(next, "interrupted")
+  expect(goals().at(-1)).toBe("paused")
+})
+
+test("Claude shows the goal of a resumed chat before the first message", async ({
+  onTestFinished,
+}) => {
+  const shown = (chat: Awaited<ReturnType<typeof goalAgent>>, goal: Goal | null) =>
+    vi.waitFor(() =>
+      expect(chat.events.filter((e) => e.type === "goal").at(-1)).toEqual({ type: "goal", goal }),
+    )
+  const live = await goalAgent(onTestFinished, { GOAL: "ship (v2) today" }, randomUUID(), null)
+  await shown(live, { objective: "ship (v2) today", status: "paused" })
+  const met: Goal = { objective: "done", status: "complete" }
+  const finished = await goalAgent(onTestFinished, {}, randomUUID(), met)
+  await vi.waitFor(() => expect(finished.sent()).toEqual(["/goal"]))
+  await finished.ended(await finished.run("Hi"), "completed")
+  await shown(finished, met)
+  const lost = await goalAgent(onTestFinished, {}, randomUUID(), { ...met, status: "active" })
+  await shown(lost, null)
+})
+
+test("A slow reply about the goal neither delays a resumed Claude chat nor ends its first turn", async ({
+  onTestFinished,
+}) => {
+  const started = Date.now()
+  const { events, run, ended, goals } = await goalAgent(
+    onTestFinished,
+    { SLOW: "1500", GOAL: "wait" },
+    randomUUID(),
+    null,
+  )
+  expect(Date.now() - started).toBeLessThan(1400)
+  const turnId = await run("/goal clear")
+  await vi.waitFor(() => expect(goals()).toContain("active"), { timeout: 3000 })
+  expect(events.some((e) => e.type === "ended")).toBe(false)
+  await ended(turnId, "completed")
+  expect(goals().at(-1)).toBeNull()
+  expect(events.some((e) => e.type === "assistant" && /Goal active/.test(e.text))).toBe(false)
+  expect(events.some((e) => e.type === "error")).toBe(false)
+})
+
+test("Claude without the goal command offers no goals", async ({ onTestFinished }) => {
+  const { agent, events } = await goalAgent(onTestFinished, { NO_GOAL: "1" }, randomUUID(), null)
+  expect(events.find((e) => e.type === "controls")).not.toHaveProperty("goals")
+  expect(events.some((e) => e.type === "goal")).toBe(false)
+  await expect(agent.goal?.({ action: "set", objective: "x" })).rejects.toThrow("unavailable")
+})
+
+test("Claude ends the turn with a warning when the goal check gets no reply", async ({
+  onTestFinished,
+}) => {
+  const { events, run, ended, goals } = await goalAgent(
+    onTestFinished,
+    { SILENT: "1" },
+    undefined,
+    null,
+  )
+  await ended(await run("/goal give up"), "completed")
+  expect(goals()).toEqual(["active", "paused"])
+  expect(events).toContainEqual(
+    expect.objectContaining({ type: "error", message: expect.stringContaining("goal") }),
+  )
+}, 10_000)
+
+test("Claude exiting during the goal check closes the chat instead of leaving it opening", async ({
+  onTestFinished,
+}) => {
+  const { events } = await goalAgent(onTestFinished, { EXIT: "1" }, randomUUID(), null)
+  await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: "closed" })))
+})
+
+test("Claude exiting during the check after a goal turn does not end that turn first", async ({
+  onTestFinished,
+}) => {
+  const { events, run } = await goalAgent(onTestFinished, { EXIT: "1" }, undefined, null)
+  await run("/goal give up")
+  await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: "closed" })))
+  // An ended turn would send the next queued message to the closed process.
+  expect(events.some((e) => e.type === "ended")).toBe(false)
 })

@@ -316,3 +316,53 @@ require('node:readline').createInterface({input:process.stdin}).on('line',async 
     events.filter((event) => event.type === "tool-call" || event.type === "tool-result"),
   ).toEqual([])
 })
+
+test("Codex stops working when its goal is paused or cleared, but not when a met goal is cleared", async ({
+  onTestFinished,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), "codex-goal-"))
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
+  const executable = join(cwd, "provider")
+  // Like the real app-server, an active goal starts its own turn and pausing alone lets it run on.
+  writeFileSync(
+    executable,
+    `#!/usr/bin/env node
+const send=msg=>console.log(JSON.stringify(msg))
+const event=(method,params)=>send({method,params:{threadId:"t",...params}})
+let turn=0,goal
+require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+const {id,method,params:p}=JSON.parse(line)
+const reply=result=>send({id,result})
+const start=()=>event("turn/started",{turn:{id:String(++turn)}})
+if(method==="thread/start")reply({thread:{id:"t"},model:"model",modelProvider:"openai"})
+else if(method==="model/list")reply({data:[]})
+else if(method==="thread/goal/clear")reply({})
+else if(method==="thread/goal/set"){goal={...goal,...p};reply({goal});if(p.status==="active")start()}
+else if(method==="turn/start"){goal={...goal,status:"complete"};event("thread/goal/updated",{goal});start();reply({turn:{id:String(turn)}})}
+else if(method==="turn/interrupt"){reply({});event("turn/completed",{turn:{id:p.turnId,status:"interrupted"}})}
+else if(id!==undefined)reply({})
+})`,
+    { mode: 0o700 },
+  )
+  const events: Event[] = []
+  const adapter = await openCodex(
+    { cwd, executable, env: { PATH: process.env.PATH }, controls: {}, auth: "shell" },
+    (e) => events.push(e),
+  )
+  onTestFinished(() => adapter.close())
+  const seen = (event: object) =>
+    expect.poll(() => events).toContainEqual(expect.objectContaining(event))
+  await adapter.goal?.({ action: "set", objective: "demo" })
+  await seen({ type: "started", turnId: "1" })
+  await adapter.goal?.({ action: "pause" })
+  await seen({ type: "ended", turnId: "1", reason: "interrupted" })
+  await adapter.goal?.({ action: "resume" })
+  await seen({ type: "started", turnId: "2" })
+  await adapter.goal?.({ action: "clear" })
+  await seen({ type: "ended", turnId: "2", reason: "interrupted" })
+  await adapter.start({ id: "u", text: "hello" })
+  await seen({ type: "goal", goal: expect.objectContaining({ status: "complete" }) })
+  await adapter.goal?.({ action: "clear" })
+  await seen({ type: "started", turnId: "3" })
+  expect(events.some((e) => e.type === "ended" && e.turnId === "3")).toBe(false)
+})

@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { resolveChatMigrationsDir, runChatMigrations } from "@pi-lab/local-db"
 import Database from "better-sqlite3"
 import { expect, test } from "vitest"
-import type { Launch } from "./protocol"
+import type { Event, Launch } from "./protocol"
 import { openRecoverable } from "./recovery"
 
 test("a server restart resumes the interrupted ACP conversation and sends the saved queue once after a fresh question", async ({
@@ -147,4 +147,63 @@ test("a restart with a saved continuation keeps one copy and exposes a lost ackn
   )
   onTestFinished(() => session.close())
   expect(session.state()).toMatchObject({ paused: true, queued: queue })
+})
+
+test("a goal is saved with the session and shown again after a restart (synthetic ACP)", async ({
+  onTestFinished,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), "goal-restart-"))
+  const db = runChatMigrations(join(cwd, "chats.db"), resolveChatMigrationsDir(), null).sqlite
+  onTestFinished(() => {
+    db.close()
+    rmSync(cwd, { recursive: true, force: true })
+  })
+  const executable = join(cwd, "agent")
+  writeFileSync(
+    executable,
+    `#!/usr/bin/env node
+ const send=data=>console.log(JSON.stringify({jsonrpc:"2.0",...data}))
+ require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+ const {method,id}=JSON.parse(line)
+ if(method==="initialize")send({id,result:{protocolVersion:1,agentCapabilities:{sessionCapabilities:{resume:{}}}}})
+ else if(method==="session/prompt")send({id,result:{stopReason:"end_turn"}})
+ else {
+ send({id,result:{sessionId:"same"}})
+ send({method:"session/update",params:{sessionId:"same",update:{sessionUpdate:"available_commands_update",availableCommands:[{name:"goal"}]}}})
+ }
+ })`,
+    { mode: 0o700 },
+  )
+  const events: Event[] = []
+  const open = () =>
+    openRecoverable(
+      db,
+      "session",
+      "gemini",
+      { cwd, executable, env: { PATH: process.env.PATH }, controls: {}, auth: "shell" },
+      (e) => events.push(e),
+    )
+  const goal = { type: "goal", goal: { objective: "tests pass", status: "paused" } }
+  const first = await open()
+  await expect
+    .poll(() => events)
+    .toContainEqual(expect.objectContaining({ type: "controls", goals: true }))
+  await first.goal({ action: "set", objective: "tests pass" })
+  await expect.poll(() => events).toContainEqual(goal)
+  // This message waits because the user paused the goal, and it must not continue it by itself.
+  await first.goal({ action: "pause" })
+  const saved = db.prepare("SELECT state FROM structured_sessions").pluck().get() as string
+  const queue = [{ id: "waiting", text: "waiting" }]
+  db.prepare("UPDATE structured_sessions SET state=?").run(
+    JSON.stringify({ ...JSON.parse(saved), queue }),
+  )
+  await first.close()
+  events.length = 0
+  const second = await open()
+  onTestFinished(() => second.close())
+  expect(events).toContainEqual(goal)
+  expect(second.state().queued).toEqual(queue)
+  expect(events.some((e) => e.type === "user")).toBe(false)
+  await second.send({ id: "next", text: "next" }, "queue")
+  await expect.poll(() => second.state().idle).toBe(true)
 })

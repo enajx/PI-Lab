@@ -6,6 +6,7 @@ import type {
   Choice,
   Controls,
   Emit,
+  Goal,
   Launch,
   Message,
   Prompt,
@@ -13,6 +14,7 @@ import type {
 } from "./protocol"
 import { openReactionServer } from "./reactionServer"
 import { Rpc } from "./rpc"
+import { goalMessage, goalObjective } from "./textGoal"
 
 type Fields = Record<string, unknown>
 type Pending = { prompt: Prompt; requestId: string | number; schema?: Fields }
@@ -96,6 +98,10 @@ function response({ prompt, schema }: Pending, answer: Answer): Fields {
   return { action: "accept", content }
 }
 
+const commandList = "available_commands_update"
+/** agy ends a finished or cleared goal with a hidden comment, which the chat would show as text. */
+const goalMarker = /\s*<!--\s*GOAL_(\w*)\s*(?:-->|$)/g
+
 /** ACP keeps session/prompt open for the whole turn. agy also accepts concurrent steering prompts. */
 export async function openAcp(
   launch: Launch,
@@ -112,7 +118,11 @@ export async function openAcp(
   const output = new Map<string, string>()
   const reactionCalls = new Set<string>()
   const current: Controls = {}
-  const lists: { modes?: Choice[]; models?: Choice[] } = {}
+  const lists: { modes?: Choice[]; models?: Choice[]; goals?: true } = {}
+  let goal: Goal | null = null
+  let goalResult: string | undefined
+  let clearing = false
+  let opened = false
   const configIds = new Map<string, string>()
   const usage: { input: number; output: number; context?: number; limit?: number } = {
     input: 0,
@@ -143,6 +153,19 @@ export async function openAcp(
     emit({ type: "controls", current: { ...current }, ...lists })
   }
 
+  function publishGoal(next: Goal | null): void {
+    goal = next
+    emit({ type: "goal", goal })
+  }
+
+  /** A goal can also be typed as a message. Any other message continues a paused goal. */
+  function followGoal(text: string): void {
+    const objective = lists.goals ? goalObjective(text) : null
+    if (objective) publishGoal({ objective, status: "active" })
+    else if (goal?.status === "paused" && text.trim() !== "/goal clear")
+      publishGoal({ ...goal, status: "active" })
+  }
+
   function update(data: Fields): void {
     const kind = data.sessionUpdate
     const at = Date.now()
@@ -152,7 +175,8 @@ export async function openAcp(
       if (!text) return
       if (!block || block.type !== type) block = { id: randomUUID(), type, text: "", at }
       block.text += text
-      emit({ ...block })
+      for (const [, result] of block.text.matchAll(goalMarker)) goalResult = result
+      emit({ ...block, text: block.text.replace(goalMarker, "") })
     } else if (kind === "tool_call" || kind === "tool_call_update") {
       block = undefined
       const id = asString(data.toolCallId)
@@ -216,13 +240,22 @@ export async function openAcp(
     ) {
       block = undefined
       emit({ type: "compact", id: data.compactionId, at })
+    } else if (
+      kind === commandList &&
+      records(data.availableCommands).some((command) => command.name === "goal")
+    ) {
+      lists.goals = true
+      if (opened) controls({})
     } else if (kind === "current_mode_update" || kind === "config_option_update") controls(data)
   }
 
   function receive(method: string, params: Fields, requestId: string | number | undefined): void {
     if (requestId === undefined) {
-      if (method === "session/update" && params.sessionId === sessionId)
-        update(asRecord(params.update) ?? {})
+      if (method !== "session/update") return
+      const data = asRecord(params.update) ?? {}
+      // The command list can arrive together with the reply that brings the session id.
+      if (params.sessionId === sessionId || (!opened && data.sessionUpdate === commandList))
+        update(data)
       return
     }
     if (params.sessionId !== sessionId) {
@@ -299,6 +332,14 @@ export async function openAcp(
       emit({ type: "usage", ...usage })
     }
     const reason = result.stopReason
+    if (goal && goal.status !== "complete") {
+      if (goalResult === "CANCELLED" || (clearing && reason === "end_turn")) publishGoal(null)
+      else
+        publishGoal({
+          ...goal,
+          status: reason === "end_turn" && goalResult === "COMPLETE" ? "complete" : "paused",
+        })
+    }
     if (reason === "end_turn" || reason === "cancelled")
       emit({ type: "ended", turnId, reason: reason === "cancelled" ? "interrupted" : "completed" })
     else
@@ -322,6 +363,18 @@ export async function openAcp(
         : await request(`session/set_${field}`, { [`${field}Id`]: value })
       current[field] = value
       controls(result)
+    }
+  }
+
+  function cancel(): void {
+    rpc.notify("session/cancel", { sessionId })
+    for (const [key, entry] of pending) {
+      rpc.respond(
+        entry.requestId,
+        entry.schema ? { action: "cancel" } : { outcome: { outcome: "cancelled" } },
+      )
+      pending.delete(key)
+      emit({ type: "resolved", id: key })
     }
   }
 
@@ -360,7 +413,13 @@ export async function openAcp(
     sessionId = sessionId ?? asString(session.sessionId) ?? undefined
     if (!sessionId) throw Error("Missing ACP session id")
     emit({ type: "conversation", id: sessionId })
+    opened = true
     controls(session)
+    // agy keeps the goal with the conversation, but has no way to report it.
+    if (launch.resume && launch.goal)
+      publishGoal(
+        launch.goal.status === "active" ? { ...launch.goal, status: "paused" } : launch.goal,
+      )
     await configure(launch.controls)
     ready = true
   } finally {
@@ -375,6 +434,9 @@ export async function openAcp(
       if (turn) throw Error("A turn is already running")
       const id = message.id
       turn = id
+      goalResult = undefined
+      clearing = message.text.trim() === "/goal clear"
+      followGoal(message.text)
       emit({ type: "started", turnId: id })
       void prompt(message).then(
         (result) => finish(id, result),
@@ -386,6 +448,7 @@ export async function openAcp(
       requireTurn(id)
       if (!options.steer) throw Error("This ACP agent does not support steering")
       block = undefined
+      followGoal(message.text)
       steering++
       try {
         const result = await prompt(message)
@@ -399,15 +462,7 @@ export async function openAcp(
     },
     async interrupt(id) {
       requireTurn(id)
-      rpc.notify("session/cancel", { sessionId })
-      for (const [key, entry] of pending) {
-        rpc.respond(
-          entry.requestId,
-          entry.schema ? { action: "cancel" } : { outcome: { outcome: "cancelled" } },
-        )
-        pending.delete(key)
-        emit({ type: "resolved", id: key })
-      }
+      cancel()
     },
     async answer(id, answer) {
       const entry = pending.get(id)
@@ -417,6 +472,18 @@ export async function openAcp(
       emit({ type: "resolved", id })
     },
     configure,
+    async goal(command) {
+      if (!lists.goals) throw Error("Goal Mode unavailable")
+      if (command.action === "pause") {
+        if (turn) cancel()
+        return undefined
+      }
+      if (command.action === "clear" && goal?.status === "complete") {
+        publishGoal(null)
+        return undefined
+      }
+      return goalMessage(command, goal)
+    },
     async close() {
       try {
         if (canClose) await request("session/close", {})
