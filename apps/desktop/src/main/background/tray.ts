@@ -156,6 +156,8 @@ export class BackgroundTray {
       alwaysOnTop: true,
       backgroundColor: "#f8f8f6",
       webPreferences: {
+        // The tray shares the app origin but uses a different native zoom.
+        partition: "tray",
         preload: join(__dirname, "../preload/index.js"),
         contextIsolation: true,
         sandbox: true,
