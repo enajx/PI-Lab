@@ -160,7 +160,9 @@ describe("Dashboard", () => {
     )
     if (!(hiddenCard instanceof HTMLElement)) throw new Error("Hidden project card missing")
     expect(hiddenCard.getAttribute("data-hidden")).toBe("true")
-    expect(hiddenCard.className).toContain("opacity-60")
+    // Dimmed by an overlay: a filter or opacity on the card would dim and clip its own menu.
+    expect(hiddenCard.className).toContain("after:bg-background/40")
+    expect(hiddenCard.className).not.toContain("opacity-60")
 
     fireEvent.contextMenu(
       hiddenCard.querySelector('[data-testid="project-card-image"]') as HTMLElement,

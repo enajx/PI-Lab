@@ -1,8 +1,14 @@
-import type { Stats } from "node:fs"
+import { existsSync, type Stats } from "node:fs"
 import { constants, copyFile, lstat, mkdir, realpath, rename, writeFile } from "node:fs/promises"
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
-import { agentSessions, type PiLabDatabase, type Workspace, workspaces } from "@pi-lab/local-db"
+import {
+  agentSessions,
+  type PiLabDatabase,
+  projects,
+  type Workspace,
+  workspaces,
+} from "@pi-lab/local-db"
 import {
   type FileStat,
   listDir,
@@ -222,6 +228,20 @@ export const filesRouter = router({
   revealTarget: publicProcedure
     .input(readInput)
     .query(({ ctx, input }): Promise<string> => revealTarget(ctx, input)),
+
+  /**
+   * Reveal a project's folder. Served by the desktop app, which asks
+   * {@link revealProjectTarget} for the path.
+   */
+  revealProject: publicProcedure
+    .input(z.object({ projectId: z.string().min(1) }))
+    .mutation(async ({ ctx, input }): Promise<void> => {
+      await ctx.revealPath(await revealProjectTarget(ctx, input.projectId))
+    }),
+  /** The project folder {@link revealProject} shows in Finder; NOT_FOUND when it is gone. */
+  revealProjectTarget: publicProcedure
+    .input(z.object({ projectId: z.string().min(1) }))
+    .query(({ ctx, input }): Promise<string> => revealProjectTarget(ctx, input.projectId)),
 
   /**
    * Fingerprint a file (mtime + size) without reading its bytes. The editor
@@ -560,6 +580,19 @@ export async function revealTarget(
       message: "Cannot reveal a path outside the workspace",
     })
   return target
+}
+
+/** The real path of a project's folder, or NOT_FOUND when the project or folder is gone. */
+async function revealProjectTarget(ctx: AppContext, projectId: string): Promise<string> {
+  const project = ctx.db.select().from(projects).where(eq(projects.id, projectId)).get()
+  if (!project) throw new TRPCError({ code: "NOT_FOUND", message: `No project ${projectId}` })
+  if (!existsSync(project.repoPath)) {
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: `The project folder is missing: ${project.repoPath}`,
+    })
+  }
+  return realpath(project.repoPath)
 }
 
 /** An entry's absolute or working-dir-relative path, for Copy Path. */

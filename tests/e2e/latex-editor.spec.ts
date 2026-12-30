@@ -767,6 +767,56 @@ test("LaTeX Editor changes and clears the paper folder from the footer, and Edit
   }
 })
 
+/** A `paper/` folder with a document is used by itself; Clear keeps it from coming back. */
+test("a paper folder inside the project is found by itself", async () => {
+  test.setTimeout(120_000)
+  const root = await mkdtemp(join(tmpdir(), "pi-lab-latex-found-e2e-"))
+  const { project, paper } = await setUp(root)
+  await mkdir(join(project, "paper"))
+  await writeFile(
+    join(project, "paper", "main.tex"),
+    "\\documentclass{article}\n\\begin{document}\nFound.\n\\end{document}\n",
+  )
+  let app: ElectronApplication | null = null
+  try {
+    app = await launch(root, project, paper, {})
+    const page = await app.firstWindow()
+    await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+    const openEdit = async () => {
+      await page
+        .getByTestId("project-card")
+        .getByTestId("project-card-body")
+        .click({ button: "right", position: { x: 24, y: 24 } })
+      await page.getByTestId("project-card-menu-edit").click()
+    }
+    const row = page.getByTestId("edit-project-paper-folder")
+    await openEdit()
+    await expect(row).toHaveText("paper · Detected", { timeout: 15_000 })
+    await row.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: test.info().outputPath("paper-detected-edit-project.png") })
+    await page.getByTestId("edit-project-cancel").click()
+
+    await openLatexEditor(page)
+    await expect(page.getByTestId("paper-editor")).toBeVisible({ timeout: 15_000 })
+    const item = page.getByTestId("editor-status-bar").getByTestId("editor-paper-folder")
+    await expect(item).toHaveText("paper")
+    await item.click()
+    await expect(page.getByRole("menu", { name: "Paper folder" })).toContainText("Detected")
+    await page.screenshot({ path: test.info().outputPath("paper-detected-footer.png") })
+    await page.getByTestId("paper-folder-clear").click()
+    await expect(page.getByTestId("paper-setup-overleaf")).toBeVisible({ timeout: 15_000 })
+    await page.waitForTimeout(1_000)
+    await expect(page.getByTestId("paper-editor")).toHaveCount(0)
+
+    await page.getByTestId("nav-dashboard").click()
+    await openEdit()
+    await expect(row).toHaveText("None")
+  } finally {
+    await app?.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 /**
  * Choosing a folder that is not a paper (here the parent folder holding two
  * paper clones) never saves it: a dialog lists the papers inside it, and the
@@ -819,7 +869,8 @@ test("LaTeX Editor Start draft proposes paper-2/ when paper/ has files", async (
   const existing = join(project, "paper")
   await mkdir(existing, { recursive: true })
   await execFileAsync("git", ["init", project])
-  await writeFile(join(existing, "main.tex"), MAIN)
+  await // No \documentclass, so the folder is not found by itself and the setup shows.
+  await writeFile(join(existing, "notes.tex"), "\\section{Notes}\n")
   let app: ElectronApplication | null = null
   try {
     app = await launch(root, project, existing, {})

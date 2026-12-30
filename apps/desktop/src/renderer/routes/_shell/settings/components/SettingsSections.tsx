@@ -1909,7 +1909,8 @@ const PROJECT_CARD_BUTTON_ROWS: { id: ProjectCardButton; label: string }[] = [
 
 /**
  * Dashboard — which action buttons every Projects Dashboard card shows. A
- * hidden button's action moves to the card's right-click menu. The switches
+ * hidden button's action moves to the card's right-click menu (not
+ * Auto-research, which starts from the button or the project view). The switches
  * never add a button a card would not offer (for example Analysis while the
  * Analysis section is hidden).
  */
@@ -1921,7 +1922,7 @@ export function DashboardSection() {
     <SettingsSection
       testId="settings-section-dashboard"
       title="Project card buttons"
-      description="Choose the buttons shown on every project card in the Projects Dashboard. A hidden button's action stays in the card's right-click menu."
+      description="Choose the buttons shown on every project card in the Projects Dashboard. A hidden button's action stays in the card's right-click menu, except Auto-research."
     >
       {PROJECT_CARD_BUTTON_ROWS.map((row) => (
         <ToggleField
