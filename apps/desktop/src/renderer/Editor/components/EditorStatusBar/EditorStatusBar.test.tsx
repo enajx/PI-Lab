@@ -8,6 +8,7 @@ afterEach(() => setInterfaceLanguage("en"))
 test("updates Markdown view controls when the interface language changes", () => {
   render(
     <EditorStatusBar
+      renderFormat="markdown"
       label="file"
       isPython={false}
       counts={{ errors: 0, warnings: 0, infos: 0 }}
@@ -36,6 +37,7 @@ test("updates Markdown view controls when the interface language changes", () =>
 test("shows LaTeX build status beside Python and toggles an upward log panel", () => {
   render(
     <EditorStatusBar
+      renderFormat="markdown"
       label="file"
       isPython={true}
       counts={{ errors: 0, warnings: 0, infos: 0 }}
@@ -77,6 +79,7 @@ test("shows LaTeX build status beside Python and toggles an upward log panel", (
 test("names the focused tab even when it has no controls", () => {
   render(
     <EditorStatusBar
+      renderFormat="markdown"
       label="cli.ts"
       isPython={false}
       counts={{ errors: 0, warnings: 0, infos: 0 }}

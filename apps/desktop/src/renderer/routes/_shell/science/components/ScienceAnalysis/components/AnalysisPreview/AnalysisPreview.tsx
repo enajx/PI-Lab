@@ -200,6 +200,7 @@ export function AnalysisPreview({
                 projectId={projectId}
                 relPath={shownRender.outputRelPath}
                 kind="report"
+                version={null}
               />
             ) : null}
           </RenderedDocument>
@@ -208,6 +209,7 @@ export function AnalysisPreview({
             projectId={projectId}
             relPath={relPath}
             kind={kind === "marimo" ? "marimo" : "report"}
+            version={null}
           />
         ) : preview.isLoading ? (
           <p className="text-muted-foreground text-sm">{t("Loading preview…")}</p>
@@ -383,10 +385,13 @@ export function InteractivePreview({
   projectId,
   relPath,
   kind,
+  version,
 }: {
   projectId: string
   relPath: string
   kind: "report" | "marimo"
+  /** The page loads again when this changes; null for a page that is loaded once. */
+  version: string | null
 }) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -528,6 +533,7 @@ export function InteractivePreview({
       ) : null}
       {url ? (
         <iframe
+          key={version}
           data-testid={kind === "marimo" ? "analysis-preview-marimo" : "analysis-preview-html"}
           title={kind === "marimo" ? t("Live marimo notebook") : t("Interactive HTML report")}
           src={url}

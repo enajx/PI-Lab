@@ -2,10 +2,14 @@ import { cpp } from "@codemirror/lang-cpp"
 import { python } from "@codemirror/lang-python"
 import { StreamLanguage } from "@codemirror/language"
 import { stex } from "@codemirror/legacy-modes/mode/stex"
+import { html } from "@codemirror/legacy-modes/mode/xml"
 import type { Extension } from "@codemirror/state"
 
 /** LaTeX/BibTeX highlighting, shared by every .tex/.sty/.cls/.bib buffer. */
 const latex = StreamLanguage.define(stex)
+
+/** HTML tags and attributes; scripts and styles inside the page stay plain. */
+const webPage = StreamLanguage.define(html)
 
 /**
  * Pick a CodeMirror language extension from a file's path. Unsupported
@@ -34,6 +38,9 @@ export function languageForPath(relPath: string): Extension | null {
     case "cls":
     case "bib":
       return latex
+    case "html":
+    case "htm":
+      return webPage
     default:
       return null
   }

@@ -32,6 +32,13 @@ interface DocPanelProps {
   emptyHint: ReactNode
   /** Non-Markdown pins are shown as plain text. */
   plainText?: boolean
+  /** An HTML file's rendered page, shown instead of its text in the Render view. */
+  page?: (state: { unsaved: boolean }) => ReactNode
+}
+
+/** Where a file's unsaved edits are kept while its panel is not shown. */
+export function docDraftKey(workspaceId: string, relPath: string): string[] {
+  return ["right-sidebar-doc-draft", workspaceId, relPath]
 }
 
 type OpenFile = Extract<TextSnapshot, { status: "text" }>
@@ -55,6 +62,7 @@ function DocPanelFile({
   emptyTitle,
   emptyHint,
   plainText,
+  page,
 }: DocPanelProps) {
   const t = useTranslate()
   const [language] = useInterfaceLanguage()
@@ -72,7 +80,7 @@ function DocPanelFile({
   const [mode, setMode] = useState<"render" | "source">("render")
 
   // This cache belongs to the current machine. Keep drafts while the user switches panels.
-  const draftKey = ["right-sidebar-doc-draft", workspaceId, relPath]
+  const draftKey = docDraftKey(workspaceId, relPath)
   const { data: draft } = useQuery<Draft | null>({
     queryKey: draftKey,
     queryFn: skipToken,
@@ -150,6 +158,12 @@ function DocPanelFile({
     write.mutate({ ...input, content, expected: current.base.baseline })
   }
 
+  function changeMode(next: "render" | "source"): void {
+    setMode(next)
+    // The page follows the file, so its code must not be an older read of it.
+    if (page && next === "source") void docQuery.refetch()
+  }
+
   async function reload(): Promise<void> {
     const result = await docQuery.refetch()
     if (result.isError) {
@@ -164,53 +178,61 @@ function DocPanelFile({
       data-testid={testId}
       className="markdown-panel-compact flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
-      {base ? (
-        <>
-          <div className="flex shrink-0 items-center justify-between gap-2 border-border border-b px-3 py-1">
-            <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
-              <span className="truncate" title={relPath}>
-                {relPath}
-              </span>
-              {draft ? (
-                <span
-                  className="size-1.5 shrink-0 rounded-full bg-foreground/60"
-                  title={t("Unsaved changes")}
-                />
-              ) : null}
+      {base || page ? (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-border border-b px-3 py-1">
+          <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
+            <span className="truncate" title={relPath}>
+              {relPath}
             </span>
-            <div className="flex shrink-0 items-center gap-1">
-              <MarkdownModeToggle mode={mode} onChange={setMode} />
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6"
-                disabled={!draft || saving}
-                onClick={save}
-              >
-                {t("Save")}
-              </Button>
-            </div>
+            {draft ? (
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-foreground/60"
+                title={t("Unsaved changes")}
+              />
+            ) : null}
+          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            <MarkdownModeToggle
+              format={page ? "html" : "markdown"}
+              mode={mode}
+              onChange={changeMode}
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6"
+              disabled={!draft || saving}
+              onClick={save}
+            >
+              {t("Save")}
+            </Button>
           </div>
-          {draft?.error ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-2 border-border border-b px-3 py-2 text-xs">
-              {!draft.error.dismissed && (
-                <WindowNotice
-                  role="alert"
-                  testId={`${testId}-save-error`}
-                  message={draft.error.message}
-                  onDismiss={dismissError}
-                />
-              )}
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={saving || docQuery.isFetching}
-                onClick={() => void reload()}
-              >
-                {t("Reload from file")}
-              </Button>
-            </div>
-          ) : null}
+        </div>
+      ) : null}
+      {draft?.error ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-border border-b px-3 py-2 text-xs">
+          {!draft.error.dismissed && (
+            <WindowNotice
+              role="alert"
+              testId={`${testId}-save-error`}
+              message={draft.error.message}
+              onDismiss={dismissError}
+            />
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={saving || docQuery.isFetching}
+            onClick={() => void reload()}
+          >
+            {t("Reload from file")}
+          </Button>
+        </div>
+      ) : null}
+      {page && mode === "render" ? (
+        page({ unsaved: Boolean(draft) })
+      ) : base ? (
+        <>
           {text.trim().length === 0 ? (
             <p data-testid={`${testId}-empty`} className="px-3 pt-2 text-muted-foreground text-xs">
               {emptyTitle}
