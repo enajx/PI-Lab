@@ -4,6 +4,7 @@ import { basename } from "node:path"
 import type { ZoteroLocalSource, ZoteroWebSource } from "@pi-lab/local-db"
 import type { HttpFetch } from "../../context"
 import type { AttachFileResult } from "./library"
+import { ZOTERO_NOT_OPEN_MESSAGE } from "./zoteroAttachments"
 
 /**
  * The two write paths behind `science.library.attachFile`. Reads can't write Zotero
@@ -107,11 +108,13 @@ export async function attachViaBridge(
       }
     }
     return { ok: true, attachmentKey: key }
-  } catch (error) {
+  } catch {
     return {
       ok: false,
       reason: "error",
-      message: error instanceof Error ? error.message : "Zotero bridge request failed",
+      message: controller.signal.aborted
+        ? "Zotero did not answer in time. Try again."
+        : ZOTERO_NOT_OPEN_MESSAGE,
     }
   } finally {
     clearTimeout(timer)

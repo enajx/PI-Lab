@@ -4,11 +4,11 @@ import { fileURLToPath } from "node:url"
 import type { ZoteroSource } from "@pi-lab/local-db"
 import { z } from "zod"
 import type { ProjectZotero, ProjectZoteroFile } from "../../../../shared/projectZotero"
+import { zoteroFolder } from "../../../setup/zotero"
 import type { AppContext, HttpFetch } from "../../context"
 import { libraryBase, readSource, zoteroGet, zoteroReadTarget } from "./library"
 import { parseZoteroItems } from "./parse"
 import {
-  defaultZoteroDataDir,
   parseZoteroAttachments,
   resolveAttachmentPath,
   type ZoteroAttachment,
@@ -53,14 +53,14 @@ async function attachmentPath(
 ): Promise<string | null> {
   if (!KEY.test(attachment.key)) return null
   if (attachment.linkMode === "linked_file") {
-    if (source.mode === "web" || attachment.path?.split(/[\\/]/).includes("..")) return null
+    if (source.mode === "web" || attachment.path?.split(/[\\/:]/).includes("..")) return null
   } else if (
     attachment.filename &&
     (/[\\/\0]/.test(attachment.filename) || [".", ".."].includes(attachment.filename))
   )
     return null
 
-  const path = resolveAttachmentPath(attachment, defaultZoteroDataDir())
+  const path = resolveAttachmentPath(attachment, await zoteroFolder())
   if (path && (await existingZoteroFile(path, source))) return path
   if (source.mode === "web") return null
 
@@ -70,8 +70,12 @@ async function attachmentPath(
     headers,
     redirect: "error",
     signal: AbortSignal.timeout(12000),
+  }).catch((error: Error) => {
+    if (error.name === "TimeoutError") throw error
+    return null
   })
-  if (response.status === 404) return null
+  // Without an answer (Zotero closed, or its API turned off) there is no other place to look.
+  if (!response || response.status === 403 || response.status === 404) return null
   if (!response.ok) throw Error(`Zotero API ${response.status} ${response.statusText}`)
   const text = (await response.text()).trim()
   if (!text.startsWith("file:///") || decodeURIComponent(text).split(/[\\/]/).includes(".."))

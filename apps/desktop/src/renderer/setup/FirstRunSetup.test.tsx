@@ -137,6 +137,12 @@ describe("FirstRunSetup", () => {
     expect(screen.queryByText(/Log in/u)).toBeNull()
   })
 
+  test("a closed Zotero with its library on this computer is detected", async () => {
+    renderSetup({ "setup.zotero": () => "ready" })
+    expect(await screen.findAllByText("Detected")).toHaveLength(2)
+    expect(screen.queryByText("Installed")).toBeNull()
+  })
+
   test("shows Checking… instead of Not detected until the environment check finishes", async () => {
     let resolveHarnesses: (value: unknown) => void = () => undefined
     let resolveGithub: (value: unknown) => void = () => undefined
