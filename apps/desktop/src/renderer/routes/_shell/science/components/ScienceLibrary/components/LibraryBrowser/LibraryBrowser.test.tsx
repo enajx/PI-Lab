@@ -1,10 +1,17 @@
 import { QueryClient } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, test, vi } from "vitest"
+import { setCurrentProject } from "../../../../../../../preferences/preferences"
 import { AppProviders } from "../../../../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../../../../test/fakeTrpcClient"
 import type { ViewerTab } from "../../libraryTabs"
 import { LibraryBrowser } from "./LibraryBrowser"
+
+const navigate = vi.hoisted(() => vi.fn())
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => navigate,
+}))
 
 /**
  * Component test for the source-agnostic collections browser:
@@ -531,5 +538,93 @@ describe("LibraryBrowser", () => {
     await waitFor(() => {
       expect(screen.getByTestId("library-truncated").textContent).toContain("open a subfolder")
     })
+  })
+})
+
+describe("Chat with agent (mocked server)", () => {
+  /** Two projects on this machine and one item, whose local file is `path` (null: none). */
+  function chatHandlers(item: object, path: string | null) {
+    const start = vi.fn((_input: unknown) => ({ sessionId: "s1", workspaceId: "w1" }))
+    const handlers: FakeHandlers = {
+      ...browseHandlers,
+      "science.library.listItems": () => ({ ok: true, items: [item] }),
+      "science.library.resolveFile": () =>
+        path
+          ? { ok: true, path, kind: "pdf" }
+          : { ok: false, reason: "no-local-file", message: "No local copy" },
+      "projects.list": () => [
+        { id: "p1", name: "Tides" },
+        { id: "p2", name: "Dunes" },
+      ],
+      "agents.projectChoice": () => ({ agentId: null }),
+      "settings.get": () => ({ agents: { defaultAgentId: "codex" } }),
+      "sessions.start": start,
+    }
+    return { start, handlers }
+  }
+  const survey = { ...paper("K1", "Coastal survey"), authors: ["Avery Moss"], year: 2024 }
+  const library = { kind: "zotero", canWrite: false, rootLabel: "Zotero library" } as const
+
+  /** Right-click the paper and choose the first menu item. */
+  async function chooseChat() {
+    fireEvent.click(await screen.findByTestId("library-all-items"))
+    fireEvent.contextMenu(await screen.findByTestId("library-item"))
+    const [first] = screen.getAllByRole("menuitem")
+    expect(first?.textContent).toBe("Chat with agent")
+    fireEvent.click(first as Element)
+  }
+
+  test("starts the default agent in the current project with the paper's file", async () => {
+    setCurrentProject("p2")
+    const { start, handlers } = chatHandlers(survey, "/papers/survey.pdf")
+    renderBrowser(library, handlers)
+    await chooseChat()
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+    const input = start.mock.calls[0]?.[0] as { prompt: string }
+    expect(input).toMatchObject({ projectId: "p2", agentId: "codex", origin: "project" })
+    expect(input).not.toHaveProperty("sessionMode")
+    expect(input.prompt).toContain("Coastal survey")
+    expect(input.prompt).toContain("Avery Moss")
+    expect(input.prompt).toContain("2024")
+    expect(input.prompt).toContain("/papers/survey.pdf")
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({ params: { projectId: "p2" } }),
+      ),
+    )
+  })
+
+  test("asks for a project when there is no current one, and gives the link of a paper with no file", async () => {
+    setCurrentProject("")
+    const { start, handlers } = chatHandlers({ ...survey, url: "https://example.org/k1" }, null)
+    renderBrowser(library, handlers)
+    await chooseChat()
+    const project = await screen.findByLabelText("Choose a project")
+    expect(start).not.toHaveBeenCalled()
+    fireEvent.change(project, { target: { value: "p1" } })
+    fireEvent.click(screen.getByText("Start agent"))
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+    expect(start.mock.calls[0]?.[0]).toMatchObject({
+      projectId: "p1",
+      prompt: expect.stringContaining("https://example.org/k1"),
+    })
+  })
+
+  test("says why the current project cannot be used when it is not on this machine", async () => {
+    setCurrentProject("elsewhere")
+    const { start, handlers } = chatHandlers(survey, "/papers/survey.pdf")
+    renderBrowser(library, handlers)
+    await chooseChat()
+    expect(await screen.findByText(/The current project is not on this machine/)).toBeTruthy()
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  test("says when a paper has no file and no link", async () => {
+    setCurrentProject("p1")
+    const { start, handlers } = chatHandlers(survey, null)
+    renderBrowser(library, handlers)
+    await chooseChat()
+    expect(await screen.findByText("This item has no local copy and no web address.")).toBeTruthy()
+    expect(start).not.toHaveBeenCalled()
   })
 })

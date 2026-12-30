@@ -543,12 +543,12 @@ describe("Project Zotero (mocked server)", () => {
     "science.library.projectZotero": () => empty,
   }
 
-  test("sets up Zotero, selects across levels and applies changes independently of project details", async () => {
+  test("sets up Zotero and applies changes independently of project details", async () => {
     const root = { key: "A", name: "Methods" }
     const nested = { key: "B", name: "Field work" }
     const linked = { ...empty, collections: [root, nested], files: [{}], missing: 2 }
     const save = vi.fn().mockReturnValueOnce(linked).mockReturnValueOnce(empty)
-    const refresh = vi.fn(() => ({ ...linked, files: [{}, {}, {}], missing: 0 }))
+    const refresh = vi.fn(() => linked)
     let connected = false
     const { onSave, onClose } = renderDetailsWith(
       project({ id: "p", name: "Study" }),
@@ -561,15 +561,9 @@ describe("Project Zotero (mocked server)", () => {
         "science.library.connect": () => {
           connected = true
         },
-        "science.library.listCollections": (input) => ({
+        "science.library.listCollections": () => ({
           ok: true,
-          collections:
-            (input as { parentKey?: string }).parentKey === "A"
-              ? [nested]
-              : [
-                  { ...root, subcollectionCount: 1 },
-                  { key: "C", name: "Results" },
-                ],
+          collections: [root, { ...nested, parentKey: "A" }],
         }),
         "science.library.saveProjectZotero": save,
         "science.library.refreshProjectZotero": refresh,
@@ -581,23 +575,18 @@ describe("Project Zotero (mocked server)", () => {
     fireEvent.click(connect)
     fireEvent.click(await screen.findByTestId("zotero-use-local"))
     expect(screen.queryByTestId("library-source-folder")).toBeNull()
-    fireEvent.change(await screen.findByLabelText("Find a collection by name"), {
-      target: { value: "met" },
-    })
     fireEvent.click(await screen.findByLabelText("Methods"))
-    expect(screen.queryByLabelText("Results")).toBeNull()
-    fireEvent.click(screen.getByText("Subcollections"))
-    fireEvent.click(await screen.findByLabelText("Field work"))
-    expect(screen.getByText(/symbolic links to the original files/)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Methods" }))
+    fireEvent.click(screen.getByLabelText("Field work"))
     fireEvent.click(screen.getByTestId("project-zotero-save"))
     await waitFor(() => expect(save).toHaveBeenCalledWith({ projectId: "p", keys: ["A", "B"] }))
     const row = screen.getByTestId("project-zotero")
-    await waitFor(() => expect(row.textContent).toContain("Local attachments 1"))
-    expect(row.textContent).toContain("Skipped 2")
+    await waitFor(() => expect(row.textContent).toBe("ZoteroManageRefreshMethods, Field work"))
     fireEvent.click(screen.getByTestId("project-zotero-refresh"))
-    await waitFor(() => expect(row.textContent).toContain("Local attachments 3"))
-    expect(refresh).toHaveBeenCalledWith({ projectId: "p" })
-    fireEvent.click(screen.getByTestId("project-zotero-disconnect"))
+    await waitFor(() => expect(refresh).toHaveBeenCalledWith({ projectId: "p" }))
+    await waitFor(() => expect(screen.getByText<HTMLButtonElement>("Manage").disabled).toBe(false))
+    fireEvent.click(screen.getByText("Manage"))
+    fireEvent.click(await screen.findByTestId("project-zotero-disconnect"))
     await screen.findByText("Connect to library")
     expect(save).toHaveBeenLastCalledWith({ projectId: "p", keys: [] })
     expect(onSave).not.toHaveBeenCalled()

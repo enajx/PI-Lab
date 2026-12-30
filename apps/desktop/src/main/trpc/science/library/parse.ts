@@ -39,6 +39,8 @@ export interface LibraryCollection {
   itemCount: number
   /** Number of immediate subcollections (from `meta.numCollections`). */
   subcollectionCount: number
+  /** The collection this one is inside (`data.parentCollection`); omitted at the top level. */
+  parentKey?: string
 }
 
 /**
@@ -51,14 +53,16 @@ export function parseZoteroCollections(payload: unknown): LibraryCollection[] {
   return payload.map((row, index) => {
     const r = (row ?? {}) as {
       key?: string
-      data?: { name?: string }
+      data?: { name?: string; parentCollection?: string | false }
       meta?: { numItems?: number; numCollections?: number }
     }
+    const parentKey = nonEmpty(r.data?.parentCollection)
     return {
       key: nonEmpty(r.key) ?? `collection-${index}`,
       name: nonEmpty(r.data?.name) ?? "(untitled collection)",
       itemCount: typeof r.meta?.numItems === "number" ? r.meta.numItems : 0,
       subcollectionCount: typeof r.meta?.numCollections === "number" ? r.meta.numCollections : 0,
+      ...(parentKey ? { parentKey } : {}),
     }
   })
 }

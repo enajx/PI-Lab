@@ -73,6 +73,9 @@ test("library tab shows the source chooser (three sources) when unconfigured", a
 test("library: type to filter, Escape goes up, Enter opens a PDF in a viewer tab", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  // The Default UX theme has square viewer tabs.
+  await window.evaluate(() => localStorage.setItem("pi-lab.uxTheme", "default"))
+  await window.reload()
 
   // A folder library: papers/methods/alpha.pdf and papers/results/beta.pdf.
   const root = join(dataDir, "papers")
@@ -101,6 +104,12 @@ test("library: type to filter, Escape goes up, Enter opens a PDF in a viewer tab
   // Enter drills in; Enter on the paper opens it in a viewer tab on the right.
   await window.keyboard.press("Enter")
   await expect(window.getByTestId("library-item")).toHaveCount(1)
+
+  // A right-click offers a chat about the paper. Escape only closes the menu.
+  await window.getByTestId("library-item").click({ button: "right" })
+  await expect(window.getByRole("menuitem")).toHaveText(["Chat with agent"])
+  await window.keyboard.press("Escape")
+  await expect(window.getByRole("menu")).toHaveCount(0)
 
   // Escape in the ⌘F finder only closes the finder; the view stays in "methods".
   await window.keyboard.press("Meta+f")
