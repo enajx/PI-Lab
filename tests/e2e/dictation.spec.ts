@@ -134,11 +134,12 @@ async function startApp(
       ...env,
     },
   })
+  // Wait for the window first: earlier, Electron can still replace the context this call runs in.
+  const window = await app.firstWindow()
   // The fake microphone needs no macOS permission; report it as allowed so no system prompt opens.
   await app.evaluate(({ systemPreferences }) => {
     systemPreferences.getMediaAccessStatus = () => "granted"
   })
-  const window = await app.firstWindow()
   window.on("console", (message) => {
     if (message.type() === "error") console.log(`[renderer] ${message.text()}`)
   })
