@@ -1,8 +1,8 @@
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { expect, test } from "vitest"
-import { readSshConfigHosts } from "./sshConfig"
+import { expect, onTestFinished, test } from "vitest"
+import { readSshConfigHosts, sshHostsToAdd } from "./sshConfig"
 
 test("lists the Host names of an ssh config, without patterns, in file order", () => {
   const dir = mkdtempSync(join(tmpdir(), "pi-lab-ssh-config-"))
@@ -70,4 +70,17 @@ test("a trailing # comment on a Host line is not read as host names", () => {
   const dir = mkdtempSync(join(tmpdir(), "pi-lab-ssh-config-"))
   writeFileSync(join(dir, "config"), "Host a b # my boxes\nHost c#d\n")
   expect(readSshConfigHosts(join(dir, "config"))).toEqual(["a", "b", "c#d"])
+})
+
+test("a host that is an added machine under another name is not offered again", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ssh-config-"))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  const config = join(dir, "config")
+  writeFileSync(
+    config,
+    "Host gpu-box gpu-alias\n  HostName 10.0.0.5\nHost container\n  HostName 10.0.0.5\n  Port 2222\nHost other\n  HostName 10.0.0.6\n",
+  )
+  expect(sshHostsToAdd(config, ["researcher@10.0.0.5"])).toEqual(["container", "other"])
+  expect(sshHostsToAdd(config, ["gpu-alias"])).toEqual(["container", "other"])
+  expect(sshHostsToAdd(config, [])).toEqual(["gpu-box", "gpu-alias", "container", "other"])
 })

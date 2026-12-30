@@ -16,7 +16,7 @@ import {
 } from "../machines/machineConnections"
 import { behindPolicySchema, localServerModeSchema } from "../machines/machineStore"
 import type { PortForwards } from "../machines/portForwards"
-import { readSshConfigHosts } from "../machines/sshConfig"
+import { sshHostsToAdd } from "../machines/sshConfig"
 import { downloadEntry, uploadEntries } from "../machines/transfers"
 import type { NotificationBrokers } from "../notifications"
 import type { ServerClient } from "../server/client"
@@ -172,8 +172,13 @@ export function createDesktopRouter(deps: DesktopRouterDependencies) {
           ),
         /** The step (and bytes copied) of the running add, polled by the Add machine form. */
         addProgress: publicProcedure.query(() => addProgress),
-        /** The Host names of the user's ssh config, offered by the Add machine form (none when it is missing). */
-        sshHosts: publicProcedure.query(() => readSshConfigHosts(deps.sshConfigPath)),
+        /** The user's ssh config hosts that are not added yet, for the Add machine form and the host lists. */
+        sshHosts: publicProcedure.query(async () =>
+          sshHostsToAdd(
+            deps.sshConfigPath,
+            (await deps.machines().list()).map((machine) => machine.sshHost),
+          ),
+        ),
         /** Revoke this app's device on the machine when reachable, then forget it. */
         remove: publicProcedure
           .input(z.object({ machineId: z.string().min(1) }))
