@@ -10,7 +10,7 @@ import {
   formatChipsOf,
 } from "@pi-lab/shared/analysis/file-kind"
 import { fuzzyMatch, highlightSegments } from "@pi-lab/shared/search/fuzzy"
-import { badgeVariants, cn, Input } from "@pi-lab/ui"
+import { Button, badgeVariants, cn, Input } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import {
@@ -51,6 +51,7 @@ import {
   useAnalysisFilesWidth,
   useAnalysisFlatList,
   useCurrentProject,
+  useOldFetchInstructions,
   useSciencePanelWidth,
 } from "../../../../../preferences/preferences"
 import { QuickFind, type QuickFindItem } from "../../../../../QuickFind"
@@ -194,6 +195,7 @@ export function ScienceAnalysis({
   const selectedProject = projects.find((project) => project.id === wanted) ?? projects[0]
   const selectedProjectId = selectedProject?.id ?? null
   useReportViewProject(selectedProjectId)
+  const [oldFetchInstructions, setOldFetchInstructions] = useOldFetchInstructions()
   const userPanel = useSciencePanel("analysis", SESSIONS_TAB_ID)
   const [savedFilesWidth, persistFilesWidth] = useAnalysisFilesWidth()
   const [filesWidth, setFilesWidth] = useState(savedFilesWidth)
@@ -706,6 +708,19 @@ export function ScienceAnalysis({
               message={shortcutError}
               testId="analysis-shortcut-error"
               onDismiss={() => setShortcutError(null)}
+            />
+          ) : null}
+          {oldFetchInstructions.trim() ? (
+            <WindowNotice
+              role="status"
+              persistent
+              testId="analysis-old-fetch-instructions"
+              message={`${t("PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:")}\n\n${oldFetchInstructions}`}
+              action={
+                <Button variant="outline" size="sm" onClick={() => setOldFetchInstructions("")}>
+                  {t("Dismiss")}
+                </Button>
+              }
             />
           ) : null}
         </>

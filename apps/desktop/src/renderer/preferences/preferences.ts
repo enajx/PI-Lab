@@ -423,6 +423,10 @@ const SHOW_SKILLS_PANEL_KEY = "pi-lab.projectView.showSkillsPanel"
 export const useShowSkillsPanel = (): [boolean, (next: boolean) => void] =>
   useBooleanPref(SHOW_SKILLS_PANEL_KEY, false)
 
+/** Fetch instructions saved in Settings by an older version. Shown once so they are not lost. */
+export const useOldFetchInstructions = (): [string, (next: string) => void] =>
+  useStringPref("pi-lab.fetchExperiments.instructions", "")
+
 // --- Project view: show the file tree as a left column (off by default) --------
 // The global default for the left Files column. A project that toggled the column
 // itself keeps its own value (`filesPanelOpen` in its workspace state) instead.

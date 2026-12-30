@@ -2129,5 +2129,6 @@
   "past session": "tidligere økt",
   "past sessions": "tidligere økter",
   "Git branch": "Git-grein",
-  "Orchestrator": "Orkestrator"
+  "Orchestrator": "Orkestrator",
+  "PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:": "PI Lab bruker ikke lenger de lagrede henteinstruksjonene dine. For å beholde dem, legg denne teksten til i .claude/skills/fetch-experiments/SKILL.md i prosjektet:"
 }

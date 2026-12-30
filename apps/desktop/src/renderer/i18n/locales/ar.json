@@ -2129,5 +2129,6 @@
   "past session": "جلسة سابقة",
   "past sessions": "جلسات سابقة",
   "Git branch": "فرع Git",
-  "Orchestrator": "المنسّق"
+  "Orchestrator": "المنسّق",
+  "PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:": "لم يعد PI Lab يستخدم تعليمات الجلب المحفوظة. للاحتفاظ بها، أضف هذا النص إلى .claude/skills/fetch-experiments/SKILL.md في المشروع:"
 }

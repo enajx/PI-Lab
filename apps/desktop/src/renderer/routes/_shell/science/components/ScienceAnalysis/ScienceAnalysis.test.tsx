@@ -359,6 +359,18 @@ describe("ScienceAnalysis", () => {
     )
   })
 
+  test("shows saved fetch instructions, which are no longer used, until dismissed", async () => {
+    const key = "pi-lab.fetchExperiments.instructions"
+    window.localStorage.setItem(key, "Only pull the latest run.")
+    renderAnalysis({ "projects.list": () => [] })
+    const notice = await screen.findByTestId("analysis-old-fetch-instructions")
+    expect(notice.textContent).toContain("Only pull the latest run.")
+    expect(notice.textContent).toContain(".claude/skills/fetch-experiments/SKILL.md")
+    fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }))
+    expect(screen.queryByTestId("analysis-old-fetch-instructions")).toBeNull()
+    expect(window.localStorage.getItem(key)).toBe("")
+  })
+
   test("disables fetching when no project is selected", async () => {
     renderAnalysis({ "projects.list": () => [] })
     expect(await screen.findByTestId("analysis-fetch-experiments")).toHaveProperty("disabled", true)

@@ -2129,5 +2129,6 @@
   "past session": "个过往会话",
   "past sessions": "个过往会话",
   "Git branch": "Git 分支",
-  "Orchestrator": "编排智能体"
+  "Orchestrator": "编排智能体",
+  "PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:": "PI Lab 不再使用你保存的获取说明。如需保留，请将此文本添加到项目中的 .claude/skills/fetch-experiments/SKILL.md："
 }
