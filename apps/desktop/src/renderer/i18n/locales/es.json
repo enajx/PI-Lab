@@ -2170,5 +2170,6 @@
   "Install anyway": "Instalar de todos modos",
   "it is on the Cluster page now, for experiments. PI Lab installed nothing on it.": "ya está en la página Clúster, para experimentos. PI Lab no ha instalado nada en ella.",
   "Not available for a PI Lab server on Linux.": "No disponible para un servidor de PI Lab en Linux.",
-  "The PI Lab server cannot be installed there:": "El servidor de PI Lab no se puede instalar allí:"
+  "The PI Lab server cannot be installed there:": "El servidor de PI Lab no se puede instalar allí:",
+  "To use this machine for experiments only, turn on Local server in Settings > Machines and restart PI Lab.": "Para usar esta máquina solo para experimentos, activa «Servidor local» en Configuración > Máquinas y reinicia PI Lab."
 }

@@ -2170,5 +2170,6 @@
   "Install anyway": "التثبيت على أي حال",
   "it is on the Cluster page now, for experiments. PI Lab installed nothing on it.": "أصبحت الآن في صفحة العنقود، للتجارب. لم يثبّت PI Lab أي شيء عليها.",
   "Not available for a PI Lab server on Linux.": "غير متاح لخادم PI Lab على Linux.",
-  "The PI Lab server cannot be installed there:": "لا يمكن تثبيت خادم PI Lab هناك:"
+  "The PI Lab server cannot be installed there:": "لا يمكن تثبيت خادم PI Lab هناك:",
+  "To use this machine for experiments only, turn on Local server in Settings > Machines and restart PI Lab.": "لاستخدام هذا الجهاز للتجارب فقط، فعّل «الخادم المحلي» في الإعدادات > الأجهزة، ثم أعد تشغيل PI Lab."
 }

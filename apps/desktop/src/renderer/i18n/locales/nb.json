@@ -2170,5 +2170,6 @@
   "Install anyway": "Installer likevel",
   "it is on the Cluster page now, for experiments. PI Lab installed nothing on it.": "den er på Klynge-siden nå, for eksperimenter. PI Lab installerte ingenting på den.",
   "Not available for a PI Lab server on Linux.": "Ikke tilgjengelig for en PI Lab-server på Linux.",
-  "The PI Lab server cannot be installed there:": "PI Lab-serveren kan ikke installeres der:"
+  "The PI Lab server cannot be installed there:": "PI Lab-serveren kan ikke installeres der:",
+  "To use this machine for experiments only, turn on Local server in Settings > Machines and restart PI Lab.": "For å bruke denne maskinen bare til eksperimenter må du slå på «Lokal server» i Innstillinger > Maskiner og starte PI Lab på nytt."
 }

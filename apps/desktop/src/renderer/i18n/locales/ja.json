@@ -2170,5 +2170,6 @@
   "Install anyway": "それでもインストール",
   "it is on the Cluster page now, for experiments. PI Lab installed nothing on it.": "実験用としてクラスターページに追加されました。PI Lab は何もインストールしていません。",
   "Not available for a PI Lab server on Linux.": "Linux 上の PI Lab サーバーでは利用できません。",
-  "The PI Lab server cannot be installed there:": "PI Lab サーバーはそこにインストールできません:"
+  "The PI Lab server cannot be installed there:": "PI Lab サーバーはそこにインストールできません:",
+  "To use this machine for experiments only, turn on Local server in Settings > Machines and restart PI Lab.": "このマシンを実験専用にするには、設定 > マシンで「ローカルサーバー」をオンにして、PI Lab を再起動してください。"
 }

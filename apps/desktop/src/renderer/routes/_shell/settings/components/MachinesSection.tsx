@@ -493,14 +493,11 @@ export function AddMachineForm({
   // The suggestions are optional: when they cannot be read the field offers none and says why.
   const known = hosts.data ?? []
   // The answer about a login node is for the host it was asked for.
-  const changeHost = (next: string) => {
-    if (!add.isPending) add.reset()
-    setSshHost(next)
-  }
   // Choosing a Host from ~/.ssh/config fills an empty Name (or the one it filled before) with it.
   const chooseHost = (next: string) => {
     if (known.includes(next) && (name === "" || known.includes(name))) setName(next)
-    changeHost(next)
+    add.reset()
+    setSshHost(next)
   }
   return (
     <div data-testid="settings-add-machine" className="flex flex-col">
@@ -511,6 +508,7 @@ export function AddMachineForm({
         value={sshHost}
         placeholder="lab-server"
         suggestions={known}
+        disabled={add.isPending}
         onChange={chooseHost}
       />
       {hosts.error ? (
@@ -526,6 +524,7 @@ export function AddMachineForm({
         description="How this machine is shown in PI Lab."
         value={name}
         placeholder="Lab server"
+        disabled={add.isPending}
         onChange={setName}
       />
       {add.data?.kind === "login-node" ? (
@@ -583,6 +582,7 @@ function LoginNodeChoice({
 }) {
   const t = useTranslate()
   const client = useDeviceClient()
+  const localOff = localServerOff()
   const experimentsOnly = useMutation({
     mutationFn: () =>
       client.science.cluster.addMachine
@@ -619,12 +619,19 @@ function LoginNodeChoice({
           {`${t("The PI Lab server cannot be installed there:")} ${unsupported}.`}
         </span>
       )}
+      {localOff ? (
+        <span className="text-muted-foreground">
+          {t(
+            "To use this machine for experiments only, turn on Local server in Settings > Machines and restart PI Lab.",
+          )}
+        </span>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           size="sm"
           data-testid="settings-login-node-experiments"
-          disabled={experimentsOnly.isPending}
+          disabled={localOff || experimentsOnly.isPending}
           onClick={() => experimentsOnly.mutate()}
         >
           {t("Use it for experiments only")}
