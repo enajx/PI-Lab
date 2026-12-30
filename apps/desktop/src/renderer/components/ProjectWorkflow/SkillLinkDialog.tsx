@@ -1,5 +1,5 @@
 import type { EditorSettings } from "@pi-lab/local-db/editor-settings"
-import { Button } from "@pi-lab/ui"
+import { Input } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Pencil } from "lucide-react"
 import {
@@ -13,6 +13,7 @@ import {
 import { createPortal } from "react-dom"
 import { useTranslate } from "../../i18n/language"
 import { useTRPC } from "../../trpc/react"
+import { ConfirmDialog } from "../ConfirmDialog"
 import { usePopupDismiss } from "../usePopupDismiss"
 
 /** An action whose button runs a skill the user can choose. */
@@ -160,6 +161,7 @@ function SkillLinkDialog({ action, onClose }: { action: SkillAction; onClose: ()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const settings = useQuery(trpc.settings.get.queryOptions())
+  const field = useRef<HTMLInputElement>(null)
   // The typed name, or null while it shows the saved one.
   const [draft, setDraft] = useState<string | null>(null)
   const update = useMutation(
@@ -170,88 +172,52 @@ function SkillLinkDialog({ action, onClose }: { action: SkillAction; onClose: ()
       },
     }),
   )
-  useEffect(() => {
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") onClose()
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [onClose])
   const saved = settings.data?.editor?.[action.setting] ?? ""
   const typed = (draft ?? saved).trim()
   const invalid = typed !== "" && !SKILL_FOLDER_NAME.test(typed)
   const canSave =
-    settings.data !== undefined &&
-    typed !== saved &&
-    !invalid &&
-    !(action.required && typed === "") &&
-    !update.isPending
+    settings.data !== undefined && typed !== saved && !invalid && !(action.required && typed === "")
   const error = invalid
     ? t("Use only letters, digits, dots, dashes and underscores, and do not start with a dot.")
     : (update.error ?? settings.error)?.message
-  return createPortal(
-    // biome-ignore lint/a11y/noStaticElementInteractions: the backdrop is a click-to-dismiss surface; Escape (bound above) is the keyboard equivalent.
-    // biome-ignore lint/a11y/useKeyWithClickEvents: backdrop dismissal mirrors Escape, which is already handled.
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/70 p-4"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
+  return (
+    <ConfirmDialog
+      testId="skill-link-dialog"
+      title={t(action.title)}
+      body={t(action.description)}
+      confirmLabel={t("Save")}
+      confirmTestId="skill-link-save"
+      confirmDisabled={!canSave}
+      cancelLabel={t("Close")}
+      wide
+      pending={update.isPending}
+      field={field}
+      onCancel={onClose}
+      onConfirm={() => update.mutate({ [action.setting]: typed })}
     >
-      <form
-        role="dialog"
-        aria-modal="true"
+      {settings.data && saved === "" ? (
+        <p>{t("{label} is not linked to a skill yet.").replace("{label}", t(action.label))}</p>
+      ) : null}
+      <Input
+        ref={field}
+        data-testid="skill-link-input"
         aria-label={t(action.title)}
-        data-testid="skill-link-dialog"
-        className="flex w-full max-w-[470px] flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xl"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (canSave) update.mutate({ [action.setting]: typed })
-        }}
-      >
-        <div className="border-border border-b px-3 py-2">
-          <h2 className="font-medium text-foreground text-sm">{t(action.title)}</h2>
-        </div>
-        <div className="flex flex-col gap-2 px-3 py-3">
-          {settings.data && saved === "" ? (
-            <p className="text-foreground text-sm">
-              {t("{label} is not linked to a skill yet.").replace("{label}", t(action.label))}
-            </p>
-          ) : null}
-          <p className="text-muted-foreground text-xs">{t(action.description)}</p>
-          <input
-            // biome-ignore lint/a11y/noAutofocus: the popup opens only to fill in this field.
-            autoFocus
-            type="text"
-            data-testid="skill-link-input"
-            aria-label={t(action.title)}
-            value={draft ?? saved}
-            maxLength={128}
-            placeholder={action.required ? undefined : t("Not linked")}
-            disabled={settings.data === undefined}
-            onChange={(event) => setDraft(event.target.value)}
-            className="w-full rounded-md border border-border bg-background px-2 py-1.5 font-mono text-foreground text-xs outline-none focus-visible:border-ring"
-          />
-          {error ? (
-            <p
-              role="alert"
-              data-testid="skill-link-error"
-              className="cursor-text select-text whitespace-pre-wrap break-words text-destructive text-xs"
-            >
-              {error}
-            </p>
-          ) : null}
-        </div>
-        <div className="flex justify-end gap-2 border-border border-t px-3 py-2">
-          <Button type="button" variant="outline" size="sm" onClick={onClose}>
-            {t("Close")}
-          </Button>
-          <Button type="submit" size="sm" data-testid="skill-link-save" disabled={!canSave}>
-            {t("Save")}
-          </Button>
-        </div>
-      </form>
-    </div>,
-    document.body,
+        value={draft ?? saved}
+        maxLength={128}
+        placeholder={action.required ? undefined : t("Not linked")}
+        disabled={settings.data === undefined}
+        onChange={(event) => setDraft(event.target.value)}
+        className="h-7 font-mono text-xs"
+      />
+      {error ? (
+        <p
+          role="alert"
+          data-testid="skill-link-error"
+          className="cursor-text select-text whitespace-pre-wrap break-words text-destructive"
+        >
+          {error}
+        </p>
+      ) : null}
+    </ConfirmDialog>
   )
 }

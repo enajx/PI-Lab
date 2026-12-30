@@ -73,7 +73,7 @@ export function createUserQuitAction(dependencies: UserQuitDependencies): () => 
 /** The Quit dialog's buttons, in the order {@link quitChoiceFromButton} reads them. */
 export const QUIT_DIALOG_BUTTONS = ["Move to background", "Quit", "Cancel"] as const
 
-/** Index of Cancel in {@link QUIT_DIALOG_BUTTONS} (the dialog's default and Esc choice). */
+/** Index of Cancel in {@link QUIT_DIALOG_BUTTONS} (the Esc choice; Enter quits). */
 export const QUIT_DIALOG_CANCEL = 2
 
 export function quitChoiceFromButton(index: number): QuitChoice {

@@ -36,6 +36,7 @@ import { AgentStart } from "../../../../../components/AgentStart"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
 import { ShellKeyStartNotice } from "../../../../../components/ShellKeyWarning/ShellKeyWarning"
 import { WindowFooterSlot } from "../../../../../components/WindowFooterSlot"
+import { keepTabInside, useWindowFocus } from "../../../../../components/windowFocus"
 import { CodeMirrorBuffer } from "../../../../../Editor/components/CodeMirrorBuffer"
 import { EditorSettingsMenu } from "../../../../../Editor/components/EditorSettingsMenu"
 import { EditorStatusBar } from "../../../../../Editor/components/EditorStatusBar"
@@ -1317,6 +1318,8 @@ function NewAgentDialog({
   onClose: () => void
 }) {
   const t = useTranslate()
+  const panel = useRef<HTMLFormElement>(null)
+  useWindowFocus(panel, "input:checked")
   const firstAvailable = agents.find((agent) => agent.available)?.id ?? ""
   const initial = agents.some((agent) => agent.id === initialAgentId && agent.available)
     ? initialAgentId
@@ -1337,13 +1340,17 @@ function NewAgentDialog({
   }, [missing, onClose])
 
   return (
-    <div
+    <form
+      ref={panel}
+      tabIndex={-1}
+      onKeyDown={keepTabInside}
+      onSubmit={(event) => event.preventDefault()}
       data-testid="new-agent-dialog"
       data-compact
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-agent-title"
-      className="absolute inset-0 z-50 flex items-center justify-center bg-background/75 p-4 backdrop-blur-sm"
+      className="absolute inset-0 z-50 flex items-center justify-center bg-background/75 p-4 outline-none backdrop-blur-sm"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -1398,7 +1405,7 @@ function NewAgentDialog({
                   {t("Cancel")}
                 </button>
                 <button
-                  type="button"
+                  type="submit"
                   disabled={disabled || (!remote && !selectedAvailable) || pending}
                   onClick={start}
                   className="shrink-0 rounded bg-primary px-2.5 py-1.5 text-primary-foreground disabled:opacity-50"
@@ -1410,7 +1417,7 @@ function NewAgentDialog({
           </AgentStart>
         </div>
       </div>
-    </div>
+    </form>
   )
 }
 

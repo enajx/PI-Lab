@@ -44,6 +44,7 @@ import {
 import { blockedTaskKeys } from "../../../../../../shared/blockedTasks"
 import { AgentStart } from "../../../../../components/AgentStart"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
+import { keepTabInside, useWindowFocus } from "../../../../../components/windowFocus"
 import { translateKnownError } from "../../../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
@@ -3002,7 +3003,7 @@ function RunTaskDialog({
   const [prompt, setPrompt] = useState(() => taskPrompt(task, null))
   return (
     <Modal title={t("Run agent from task")} onClose={onClose}>
-      <div className="flex flex-col gap-4">
+      <form className="flex flex-col gap-4" onSubmit={(event) => event.preventDefault()}>
         <Field label={t("Agent")}>
           <select
             aria-label={t("Agent")}
@@ -3040,10 +3041,11 @@ function RunTaskDialog({
         >
           {(start, disabled) => (
             <div className="flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={onClose}>
+              <Button type="button" variant="outline" size="sm" onClick={onClose}>
                 {t("Cancel")}
               </Button>
               <Button
+                type="submit"
                 size="sm"
                 disabled={disabled || busy || !agentId || !prompt.trim()}
                 onClick={start}
@@ -3053,7 +3055,7 @@ function RunTaskDialog({
             </div>
           )}
         </AgentStart>
-      </div>
+      </form>
     </Modal>
   )
 }
@@ -3068,9 +3070,17 @@ function Modal({
   children: ReactNode
 }) {
   const t = useTranslate()
+  const panel = useRef<HTMLElement>(null)
+  useWindowFocus(panel, "select")
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="presentation">
       <section
+        ref={panel}
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          keepTabInside(event)
+          if (event.key === "Escape") onClose()
+        }}
         role="dialog"
         aria-modal="true"
         aria-label={title}

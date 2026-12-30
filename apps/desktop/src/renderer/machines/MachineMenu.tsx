@@ -9,7 +9,8 @@ import {
   MonitorUp,
   MonitorX,
 } from "lucide-react"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
+import { ConfirmDialog } from "../components/ConfirmDialog"
 import { usePopupDismiss } from "../components/usePopupDismiss"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
@@ -295,68 +296,30 @@ function RemoveMachineDialog({
       onClose()
     },
   })
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose()
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [onClose])
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the backdrop is a click-to-dismiss surface; Escape and the Cancel button provide keyboard-accessible dismissal.
-    // biome-ignore lint/a11y/useKeyWithClickEvents: backdrop dismissal mirrors Escape, which is already handled by the dialog.
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/70 p-4"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
+    <ConfirmDialog
+      testId="machine-remove-dialog"
+      title={t("Remove machine?")}
+      body={t(
+        "PI Lab forgets {name} and revokes its token there when it can be reached. The projects and files on the machine stay.",
+      )}
+      name={machine.name}
+      confirmLabel={t("Remove")}
+      confirmTestId="machine-remove-confirm"
+      cancelTestId="machine-remove-cancel"
+      destructive
+      pending={remove.isPending}
+      onCancel={onClose}
+      onConfirm={() => remove.mutate()}
     >
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="machine-remove-title"
-        data-testid="machine-remove-dialog"
-        className="w-full max-w-sm rounded-xl border border-border bg-card p-4 text-card-foreground shadow-xl"
-      >
-        <h2 id="machine-remove-title" className="font-medium text-foreground text-sm">
-          {t("Remove machine?")}
-        </h2>
-        <p className="mt-2 cursor-text select-text break-all text-foreground text-sm">
-          {machine.name}
-        </p>
-        <p className="mt-2 text-muted-foreground text-xs">
-          {t(
-            "PI Lab forgets this machine and revokes its token there when it can be reached. The projects and files on the machine stay.",
-          )}
-        </p>
-        {remove.error ? (
-          <WindowNotice
-            key={remove.submittedAt}
-            role="alert"
-            testId="machine-menu-remove-error"
-            message={remove.error.message}
-          />
-        ) : null}
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            type="button"
-            data-testid="machine-remove-cancel"
-            onClick={onClose}
-            className="rounded-md px-3 py-1.5 text-muted-foreground text-sm transition-colors hover:bg-accent/60 hover:text-foreground"
-          >
-            {t("Cancel")}
-          </button>
-          <button
-            type="button"
-            data-testid="machine-remove-confirm"
-            disabled={remove.isPending}
-            onClick={() => remove.mutate()}
-            className="rounded-md bg-destructive px-3 py-1.5 text-destructive-foreground text-sm transition-colors hover:bg-destructive/90 disabled:opacity-60"
-          >
-            {t("Remove")}
-          </button>
-        </div>
-      </div>
-    </div>
+      {remove.error ? (
+        <WindowNotice
+          key={remove.submittedAt}
+          role="alert"
+          testId="machine-menu-remove-error"
+          message={remove.error.message}
+        />
+      ) : null}
+    </ConfirmDialog>
   )
 }

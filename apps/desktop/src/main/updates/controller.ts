@@ -77,9 +77,14 @@ export class PublicUpdateController {
     await this.checkAgain()
   }
 
-  /** Periodically check again while running, without replacing a ready ZIP. */
+  /** Periodically check again while running, without replacing a ready ZIP or a running download. */
   async checkAgain(): Promise<void> {
-    if (this.status.kind === "ready" || this.status.kind === "restart-required") return
+    if (
+      this.status.kind === "ready" ||
+      this.status.kind === "downloading" ||
+      this.status.kind === "restart-required"
+    )
+      return
     if (this.status.kind !== "waiting-for-compatible-release") this.setStatus({ kind: "checking" })
     try {
       await this.engine.check()

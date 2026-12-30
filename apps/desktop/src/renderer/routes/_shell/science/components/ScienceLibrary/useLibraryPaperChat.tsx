@@ -1,11 +1,10 @@
-import { Button } from "@pi-lab/ui"
 import { useMutation } from "@tanstack/react-query"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useRef, useState } from "react"
 import type { LibraryPaper } from "../../../../../../main/trpc/science/library"
+import { ConfirmDialog } from "../../../../../components/ConfirmDialog"
 import { useTranslate } from "../../../../../i18n/language"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useCurrentProject } from "../../../../../preferences/preferences"
-import { SetupActionDialog } from "../../../../../setup/SetupActionDialog"
 import { useTRPCClient } from "../../../../../trpc/react"
 import { type ChatPaper, usePaperChat } from "../../../components/usePaperChat"
 
@@ -47,6 +46,7 @@ export function useLibraryPaperChat(): {
       setChoosing({ paper, projects })
     },
   })
+  const field = useRef<HTMLSelectElement>(null)
   const close = () => setChoosing(null)
   return {
     start: prepare.mutate,
@@ -63,50 +63,45 @@ export function useLibraryPaperChat(): {
           />
         )}
         {choosing && (
-          <SetupActionDialog title={t("Chat with agent")} pending={false} onClose={close}>
-            <form
-              data-testid="library-chat-project"
-              className="flex flex-col gap-3 text-xs"
-              onSubmit={(event) => {
-                event.preventDefault()
-                close()
-                chat.start(projectId, choosing.paper)
-              }}
-            >
-              {currentProject && (
-                <p>
-                  {t(
+          <ConfirmDialog
+            testId="library-chat-project"
+            title={t("Chat with agent")}
+            body={
+              currentProject
+                ? t(
                     "The current project is not on this machine, so its agent cannot read this paper. Choose a project on this machine.",
-                  )}
-                </p>
-              )}
-              {choosing.projects.length ? (
-                <select
-                  aria-label={t("Choose a project")}
-                  className="h-8 w-full rounded-md border border-border bg-background px-2"
-                  value={projectId}
-                  onChange={(event) => setProjectId(event.target.value)}
-                >
-                  <option value="">{t("Choose a project")}</option>
-                  {choosing.projects.map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <p>{t("No projects yet.")}</p>
-              )}
-              <div className="flex justify-end gap-2">
-                <Button type="button" size="sm" variant="outline" onClick={close}>
-                  {t("Cancel")}
-                </Button>
-                <Button type="submit" size="sm" disabled={!projectId}>
-                  {t("Start agent")}
-                </Button>
-              </div>
-            </form>
-          </SetupActionDialog>
+                  )
+                : undefined
+            }
+            confirmLabel={t("Start agent")}
+            confirmDisabled={!projectId}
+            pending={false}
+            field={field}
+            onCancel={close}
+            onConfirm={() => {
+              close()
+              chat.start(projectId, choosing.paper)
+            }}
+          >
+            {choosing.projects.length ? (
+              <select
+                ref={field}
+                aria-label={t("Choose a project")}
+                className="h-7 w-full rounded-md border border-border bg-background px-2"
+                value={projectId}
+                onChange={(event) => setProjectId(event.target.value)}
+              >
+                <option value="">{t("Choose a project")}</option>
+                {choosing.projects.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p>{t("No projects yet.")}</p>
+            )}
+          </ConfirmDialog>
         )}
       </>
     ),

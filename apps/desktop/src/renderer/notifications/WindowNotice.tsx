@@ -27,7 +27,11 @@ const stack =
 function useOpenDialog(): HTMLDialogElement | null {
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null)
   useLayoutEffect(() => {
-    const refresh = () => setDialog(document.querySelector<HTMLDialogElement>("dialog[open]"))
+    // The last one is on top: windows are added to the page as they open.
+    const refresh = () =>
+      setDialog(
+        Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).at(-1) ?? null,
+      )
     refresh()
     document.addEventListener("toggle", refresh, true)
     // A dialog may have left the document before its close event fires.
@@ -54,7 +58,11 @@ export function WindowNoticeArea({ children }: { children: ReactNode }) {
   )
 }
 
-/** Expire after four seconds unless the caller needs the user to resolve a blocking error. */
+/**
+ * Expire after four seconds unless the caller needs the user to resolve a blocking error, or
+ * the notice follows a running download (`progress`): then its line shows the finished share and it
+ * stays until the download ends or the user dismisses it.
+ */
 export function WindowNotice({
   message,
   role,
@@ -62,6 +70,7 @@ export function WindowNotice({
   dismissLabel,
   action,
   persistent,
+  progress,
   onDismiss,
 }: {
   message: string
@@ -70,6 +79,8 @@ export function WindowNotice({
   dismissLabel?: string
   action?: ReactNode
   persistent?: boolean
+  /** The downloaded share, 0 to 100; null while the size is unknown. */
+  progress?: { percent: number | null }
   onDismiss?: (reason: DismissReason) => void
 }) {
   const t = useTranslate()
@@ -79,6 +90,7 @@ export function WindowNotice({
   const callback = useRef(onDismiss)
   callback.current = onDismiss
   const timer = useRef<number | undefined>(undefined)
+  const timed = !persistent && !progress
 
   // Moving an alert into or out of a dialog remounts its line without restarting its timer.
   const startedAt = useRef<number | null>(null)
@@ -99,14 +111,14 @@ export function WindowNotice({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: message changes restart the timer, dismiss reads the latest callback via a ref
   useLayoutEffect(() => {
-    if (!tabVisible || !visible || persistent) return
+    if (!tabVisible || !visible || !timed) return
     startedAt.current = performance.now()
     timer.current = window.setTimeout(() => dismiss("timeout"), WINDOW_NOTICE_MS)
     return () => {
       startedAt.current = null
       window.clearTimeout(timer.current)
     }
-  }, [message, persistent, tabVisible, visible])
+  }, [message, timed, tabVisible, visible])
 
   if (!tabVisible || !visible) return null
   const notice = (
@@ -120,7 +132,8 @@ export function WindowNotice({
       onClick={(event) => event.stopPropagation()}
       className="pointer-events-auto relative flex max-w-full shrink-0 items-start gap-2 rounded-xl border border-border bg-popover p-2.5 text-popover-foreground text-xs leading-4 shadow-md"
     >
-      {!persistent && (
+      {progress ? <NoticeProgress percent={progress.percent} /> : null}
+      {timed && (
         <span
           key={message}
           aria-hidden
@@ -155,6 +168,27 @@ export function WindowNotice({
   )
   if (area === undefined) return notice
   return area ? createPortal(notice, area) : null
+}
+
+/** The line of a notice that follows a running download. Screen readers can read it but are not told each step. */
+function NoticeProgress({ percent }: { percent: number | null }) {
+  const t = useTranslate()
+  return (
+    <div
+      role="progressbar"
+      aria-live="off"
+      aria-label={t("Download progress")}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent === null ? undefined : Math.round(percent)}
+      className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 overflow-hidden rounded-full bg-notice-accent/25"
+    >
+      <span
+        className={`block h-full rounded-full bg-notice-accent ${percent === null ? "notice-progress-unknown w-1/3" : "transition-[width] duration-500"}`}
+        style={percent === null ? undefined : { width: `${percent}%` }}
+      />
+    </div>
+  )
 }
 
 /** Confirm delivery only after the notice has mounted in a visible window. */

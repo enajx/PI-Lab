@@ -24,6 +24,7 @@ import { ProjectStageRow } from "../../../../../components/ProjectStage"
 import { ProjectStatusControl } from "../../../../../components/ProjectStatus"
 import { useSkillLink } from "../../../../../components/ProjectWorkflow"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
+import { keepTabInside, useWindowFocus } from "../../../../../components/windowFocus"
 import { useInterfaceLanguage, useTranslate } from "../../../../../i18n/language"
 import { MachineLabel } from "../../../../../machines/MachineControls"
 import { projectRoute } from "../../../../../machines/projectRoute"
@@ -959,6 +960,7 @@ function ProjectCardArtworkDialog({
         ? t("Create a collage of recent project files.")
         : t("No supported artefacts found in this project.")
   const rootRef = useRef<HTMLDivElement | null>(null)
+  useWindowFocus(rootRef, "button")
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -978,6 +980,7 @@ function ProjectCardArtworkDialog({
       }}
     >
       <div
+        onKeyDown={keepTabInside}
         ref={rootRef}
         role="dialog"
         aria-modal="true"

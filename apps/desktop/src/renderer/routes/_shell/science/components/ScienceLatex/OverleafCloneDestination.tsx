@@ -2,15 +2,14 @@ import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
 import { Input } from "@pi-lab/ui"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ReactNode, useState } from "react"
+import { ConfirmDialog } from "../../../../../components/ConfirmDialog"
 import { useTranslate } from "../../../../../i18n/language"
 import { useDisplayPath } from "../../../../../trpc/displayPath"
 import { useTRPC, useTRPCClient } from "../../../../../trpc/react"
 import { parentOf } from "./PaperDestination"
-import { DialogError, PaperDialog } from "./PaperSyncBar"
+import { DialogError } from "./PaperSyncBar"
 
-const buttonClass = "rounded border border-border px-3 py-1.5 text-sm hover:bg-accent"
-const primaryClass =
-  "rounded bg-primary px-3 py-1.5 text-primary-foreground text-sm hover:bg-primary/90 disabled:opacity-50"
+const buttonClass = "rounded border border-border px-2.5 py-1 text-xs hover:bg-accent"
 
 /** Where the clone goes: null for `<project>/paper`, else the chosen folder. */
 export interface CloneDestination {
@@ -120,17 +119,29 @@ function CloneDialog({
   const [error, setError] = useState<string | null>(null)
   const chosen = dir.trim()
   return (
-    <PaperDialog
+    <ConfirmDialog
       testId="overleaf-clone-dialog"
       title={t("Where should the Overleaf project be cloned?")}
-      onClose={() => void onAnswer(null, false)}
+      confirmLabel={t("Continue")}
+      confirmTestId="overleaf-clone-ok"
+      confirmDisabled={!inProject && chosen === ""}
+      cancelTestId="overleaf-clone-cancel"
+      wide
+      pending={false}
+      onCancel={() => void onAnswer(null, false)}
+      onConfirm={() => {
+        setError(null)
+        onAnswer({ dir: inProject ? null : chosen }, remember).then(undefined, (cause: Error) =>
+          setError(cause.message),
+        )
+      }}
     >
-      <label className="mt-3 flex items-start gap-2 text-sm">
+      <label className="flex items-start gap-2 text-xs">
         <input
           type="radio"
           name="overleaf-clone-location"
           data-testid="overleaf-clone-project"
-          className="mt-1 shrink-0"
+          className="mt-0.5 shrink-0"
           checked={inProject}
           onChange={() => setInProject(true)}
         />
@@ -142,7 +153,7 @@ function CloneDialog({
           </span>
         </span>
       </label>
-      <label className="mt-2 flex items-center gap-2 text-sm">
+      <label className="flex items-center gap-2 text-xs">
         <input
           type="radio"
           name="overleaf-clone-location"
@@ -154,14 +165,14 @@ function CloneDialog({
       </label>
       {inProject ? null : (
         <>
-          <p className="mt-2 text-muted-foreground text-xs">
+          <p className="text-muted-foreground text-xs">
             {t("PI Lab clones the paper into this folder. It must be new or empty.")}
           </p>
-          <div className="mt-2 flex items-center gap-2">
+          <div className="flex items-center gap-2">
             <Input
               data-testid="overleaf-clone-dir"
               aria-label={t("Paper folder")}
-              className="font-mono text-xs"
+              className="h-7 font-mono text-xs"
               value={dir}
               onChange={(event) => setDir(event.target.value)}
             />
@@ -184,7 +195,7 @@ function CloneDialog({
           </div>
         </>
       )}
-      <label className="mt-3 flex items-center gap-2 text-muted-foreground text-xs">
+      <label className="flex items-center gap-2 text-muted-foreground text-xs">
         <input
           type="checkbox"
           data-testid="overleaf-clone-remember"
@@ -201,30 +212,6 @@ function CloneDialog({
         ) : null}
       </label>
       <DialogError error={error} />
-      <div className="mt-4 flex justify-end gap-2">
-        <button
-          type="button"
-          data-testid="overleaf-clone-cancel"
-          className={buttonClass}
-          onClick={() => void onAnswer(null, false)}
-        >
-          {t("Cancel")}
-        </button>
-        <button
-          type="button"
-          data-testid="overleaf-clone-ok"
-          disabled={!inProject && chosen === ""}
-          className={primaryClass}
-          onClick={() => {
-            setError(null)
-            onAnswer({ dir: inProject ? null : chosen }, remember).then(undefined, (cause: Error) =>
-              setError(cause.message),
-            )
-          }}
-        >
-          {t("Continue")}
-        </button>
-      </div>
-    </PaperDialog>
+    </ConfirmDialog>
   )
 }

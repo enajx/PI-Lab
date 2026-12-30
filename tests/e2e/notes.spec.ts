@@ -158,7 +158,8 @@ test("saves new notes to another folder and into a project, and shows project fi
   await window.keyboard.press("Enter")
   const notice = window.getByRole("alert").filter({ hasText: "already exists" })
   await expect(notice).toBeVisible()
-  await expect(dialog.getByRole("alert")).toHaveCount(0)
+  // The error is a window notice, not a line in the form.
+  await expect(dialog.locator("form").getByRole("alert")).toHaveCount(0)
   await expectLowerRight(notice)
   await notice.getByRole("button", { name: "Dismiss" }).click()
   await expect(notice).toHaveCount(0)
