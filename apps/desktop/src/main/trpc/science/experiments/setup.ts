@@ -17,13 +17,15 @@ import { defaultAgentIdFor, runOneShot } from "../tasks/oneShot"
 
 const projectInput = z.object({ projectId: z.string().min(1) })
 const field = z.string().trim().min(1).max(1024)
-const settings = z.object({
+const paths = z.object({
   runsFile: field.nullable(),
   resultsFolder: field.nullable(),
   structure: field.nullable(),
 })
+const settings = paths.extend({ experimentWrapper: z.boolean().nullable().optional() })
 type Setup = z.infer<typeof settings>
-const proposal = settings.extend({
+type ProjectSetup = Setup & { enhancementSkillPath?: string }
+const proposal = paths.extend({
   resultsFolder: field,
   structure: field,
   details: z.string().trim().min(1).max(4096),
@@ -94,6 +96,9 @@ async function save(ctx: AppContext, project: Project, value: Setup): Promise<Se
   else metadata.experimentRunsFile = value.runsFile
   if (value.resultsFolder === null) delete metadata.resultsFolder
   else metadata.resultsFolder = value.resultsFolder
+  if (value.experimentWrapper === null) delete metadata.experimentWrapper
+  else if (value.experimentWrapper !== undefined)
+    metadata.experimentWrapper = value.experimentWrapper
   ctx.db
     .update(projects)
     .set({ metadata, updatedAt: Date.now() })
@@ -126,15 +131,21 @@ For example, append 1,0.8 then 2,0.6 on separate lines. Change the metric column
 `
 
 export const setupProcedures = {
-  setup: publicProcedure.input(projectInput).query(async ({ ctx, input }): Promise<Setup> => {
-    const project = requireExperimentProject(ctx, input.projectId)
-    const file = await readStructureFile(structureFilePath(ctx.userDataDir))
-    return {
-      runsFile: project.metadata?.experimentRunsFile ?? null,
-      resultsFolder: project.metadata?.resultsFolder ?? null,
-      structure: file.projects[project.repoPath] ?? null,
-    }
-  }),
+  setup: publicProcedure
+    .input(projectInput)
+    .query(async ({ ctx, input }): Promise<ProjectSetup> => {
+      const project = requireExperimentProject(ctx, input.projectId)
+      const file = await readStructureFile(structureFilePath(ctx.userDataDir))
+      return {
+        runsFile: project.metadata?.experimentRunsFile ?? null,
+        resultsFolder: project.metadata?.resultsFolder ?? null,
+        structure: file.projects[project.repoPath] ?? null,
+        experimentWrapper: project.metadata?.experimentWrapper,
+        enhancementSkillPath: ctx.bundledSkillsDir
+          ? join(ctx.bundledSkillsDir, "enhance-experiment-tracking", "SKILL.md")
+          : undefined,
+      }
+    }),
   saveSetup: publicProcedure
     .input(projectInput.merge(settings))
     .mutation(async ({ ctx, input }) => {
@@ -170,20 +181,22 @@ export const setupProcedures = {
     await validate(project.repoPath, result.data)
     return result.data
   }),
-  createTemplate: publicProcedure.input(projectInput).mutation(async ({ ctx, input }) => {
-    const project = requireExperimentProject(ctx, input.projectId)
-    const root = project.repoPath
-    await checkPath(root, starter.runsFile, "file", true)
-    await checkPath(root, metrics, "file", true)
-    await readStructureFile(structureFilePath(ctx.userDataDir))
-    const md = join(root, starter.runsFile)
-    const csv = join(root, metrics)
-    await mkdir(dirname(csv), { recursive: true })
-    await writeFile(md, index, { flag: "wx" })
-    await writeFile(csv, "step,loss\n", { flag: "wx" }).catch(async (error: unknown) => {
-      await unlink(md)
-      throw error
-    })
-    return save(ctx, project, starter)
-  }),
+  createTemplate: publicProcedure
+    .input(projectInput.merge(settings.pick({ experimentWrapper: true })))
+    .mutation(async ({ ctx, input }) => {
+      const project = requireExperimentProject(ctx, input.projectId)
+      const root = project.repoPath
+      await checkPath(root, starter.runsFile, "file", true)
+      await checkPath(root, metrics, "file", true)
+      await readStructureFile(structureFilePath(ctx.userDataDir))
+      const md = join(root, starter.runsFile)
+      const csv = join(root, metrics)
+      await mkdir(dirname(csv), { recursive: true })
+      await writeFile(md, index, { flag: "wx" })
+      await writeFile(csv, "step,loss\n", { flag: "wx" }).catch(async (error: unknown) => {
+        await unlink(md)
+        throw error
+      })
+      return save(ctx, project, { ...starter, experimentWrapper: input.experimentWrapper })
+    }),
 }

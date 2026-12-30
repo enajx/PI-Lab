@@ -51,21 +51,29 @@ export function measures(rows: Row[], stem: string): ExperimentMetric[] {
       k !== x &&
       k !== nameCol &&
       k !== valueCol &&
-      (long || /^(split|phase|dataset|attempt|arm|item|seed|fold|group)$/i.test(k)),
+      (long ||
+        /^(split|phase|dataset|attempt|arm|item|seed|fold|group|output_channel|channel)$/i.test(k)),
   )
   const values = long
     ? [valueCol]
     : keys.filter((k) => k !== x && !fields.includes(k) && !/(^id$|_id$|^status$)/i.test(k))
   const groups = new Map<string, ExperimentMetric>()
+  const latestNaN = new Map<string, number>()
   for (const [i, row] of rows.entries()) {
     const raw = x ? row[x] : i
     const step =
       typeof raw === "string" && !Number.isFinite(Number(raw)) ? Date.parse(raw) : numeric(raw)
     if (!Number.isFinite(step)) continue
-    const labels = fields.filter((k) => row[k] != null).map((k) => String(row[k]).slice(0, 64))
+    const labels = fields
+      .filter((k) => row[k] != null)
+      .map((k) => {
+        const label = String(row[k]).slice(0, 64)
+        return /^(output_)?channel$/i.test(k) ? `${k}=${label}` : label
+      })
     for (const column of values) {
       const value = numeric(row[column])
-      if (!Number.isFinite(value)) continue
+      const invalid = Number.isNaN(row[column]) || /^nan$/i.test(String(row[column]).trim())
+      if (!Number.isFinite(value) && !invalid) continue
       const metric = long ? String(row[nameCol]) : column
       const base = metric === "col1" && values.length === 1 ? stem : metric
       const name = [base.slice(0, 128), ...labels].join(" · ")
@@ -76,15 +84,22 @@ export function measures(rows: Row[], stem: string): ExperimentMetric[] {
         series = { name, steps: [], values: [] }
         groups.set(name, series)
       }
+      if (invalid) {
+        latestNaN.set(name, Math.max(latestNaN.get(name) ?? -Infinity, step))
+        continue
+      }
       series.steps.push(step)
       series.values.push(value)
     }
   }
   return [...groups.values()].map(({ name, steps, values }) => {
     const order = steps.map((_, i) => i).sort((a, b) => (steps[a] ?? 0) - (steps[b] ?? 0))
+    const latest = steps[order.at(-1) ?? 0] ?? -Infinity
+    const hasNaN = latestNaN.has(name) && (latestNaN.get(name) ?? -Infinity) >= latest
     const indices = sample(order.length).map((i) => order[i] ?? 0)
     return {
       name,
+      ...(hasNaN ? { hasNaN: true } : {}),
       steps: indices.map((i) => steps[i] ?? 0),
       values: indices.map((i) => values[i] ?? 0),
     }

@@ -8,6 +8,7 @@ import type {
   NotificationSink,
   NotificationSoundId,
 } from "../main/notifications"
+import { eventPreferences } from "../main/notifications"
 
 /**
  * One notification the server sends. `info` events (what happened) go into
@@ -76,7 +77,7 @@ export class NotificationFeed implements NotificationSink {
 
   notify(request: NotificationRequest): NotificationOutcome {
     const preferences = this.getPreferences()
-    const setting = preferences[request.eventType]
+    const setting = eventPreferences(preferences, request.eventType)
     const outcome: NotificationOutcome =
       this.suppress || preferences.muted ? "muted" : setting.enabled ? "delivered" : "disabled"
     const banner = outcome === "delivered"

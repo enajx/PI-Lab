@@ -5,23 +5,27 @@ import {
   FileCode2,
   GitCompare,
   Laptop,
+  Maximize2,
+  PanelsTopLeft,
   Server,
   Terminal,
 } from "lucide-react"
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import type { ExperimentItem, ExperimentRun } from "../../../shared/experimentPanel"
 import { workDuration } from "../../Chat/promptButtons"
 import { useTranslate } from "../../i18n/language"
 import { WindowNotice } from "../../notifications/WindowNotice"
-import {
-  DEFAULT_EXPERIMENT_RUNS_FILE,
-  DEFAULT_RESULTS_FOLDER,
-  useDefaultResultsFolder,
-  useExperimentRunsFile,
-} from "../../preferences/preferences"
 import { useTRPC } from "../../trpc/react"
 import { ExperimentSetup } from "./ExperimentSetup"
 import { LiveMetric } from "./LiveMetric"
+import { usePanelInput } from "./panelInput"
+
+const OverviewDialog = lazy(() =>
+  import("./TrackingDialog").then((m) => ({ default: m.OverviewDialog })),
+)
+const TrackingDialog = lazy(() =>
+  import("./TrackingDialog").then((m) => ({ default: m.TrackingDialog })),
+)
 
 interface PanelProps {
   projectId: string
@@ -32,17 +36,6 @@ const heading = "font-medium text-foreground text-[13px]"
 const section = "flex flex-col gap-2 border-t border-border py-3"
 const button =
   "flex items-center gap-1.5 rounded-md border border-border px-2 py-1 hover:bg-muted aria-pressed:bg-muted"
-
-/** Use the same file defaults as Project status and Analysis. */
-function usePanelInput(projectId: string) {
-  const [file] = useExperimentRunsFile()
-  const [folder] = useDefaultResultsFolder()
-  return {
-    projectId,
-    relPath: file.trim() || DEFAULT_EXPERIMENT_RUNS_FILE,
-    defaultResultsFolder: folder.trim() || DEFAULT_RESULTS_FOLDER,
-  }
-}
 
 /** The sidebar mounts only the selected tab. */
 function usePanel(projectId: string, id: string | undefined) {
@@ -125,12 +118,32 @@ function ExperimentStatus({ item }: { item: ExperimentItem }) {
 /** Open each experiment in its own right-panel tab. */
 export function ExperimentsList({ projectId, onOpen }: PanelProps) {
   const t = useTranslate()
+  const [overview, setOverview] = useState(false)
   const query = usePanel(projectId, undefined)
   return (
     <div
       data-testid="experiments-list"
       className="min-h-0 flex-1 overflow-y-auto text-xs [overflow-wrap:anywhere]"
     >
+      <button
+        type="button"
+        data-testid="experiment-overview"
+        className="flex w-full items-center gap-2 border-border border-b px-3 py-2 text-xs hover:bg-muted"
+        onClick={() => setOverview(true)}
+      >
+        <PanelsTopLeft aria-hidden className="size-3.5 text-muted-foreground" />
+        {t("All experiments")}
+        <ChevronRight aria-hidden className="ml-auto size-3.5 text-muted-foreground" />
+      </button>
+      {overview && (
+        <Suspense fallback={t("Loading…")}>
+          <OverviewDialog
+            projectId={projectId}
+            onOpen={onOpen}
+            onClose={() => setOverview(false)}
+          />
+        </Suspense>
+      )}
       <ExperimentSetup projectId={projectId} />
       <div className="px-3">
         <Feedback query={query} />
@@ -230,10 +243,17 @@ function Inspect({ projectId, id, run }: { projectId: string; id: string; run: s
 
 /** Keep the latest run and history rows consistent. */
 function RunRow({ run }: { run: ExperimentRun }) {
+  const t = useTranslate()
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span>{run.name}</span>
       <Status status={run.status} />
+      {run.step != null && (
+        <span className="text-muted-foreground tabular-nums">
+          {t("Step")} {run.step}
+          {run.totalSteps != null ? ` / ${run.totalSteps}` : null}
+        </span>
+      )}
       {run.duration != null && (
         <span className="ml-auto tabular-nums">{workDuration(run.duration * 1000)}</span>
       )}
@@ -316,6 +336,7 @@ function GitInfo({ item }: { item: ExperimentItem }) {
 /** Show only the selected experiment, including runs from earlier launches. */
 export function ExperimentDetail({ projectId, id, onOpen }: PanelProps & { id: string }) {
   const t = useTranslate()
+  const [expanded, setExpanded] = useState(false)
   const query = usePanel(projectId, id)
   const item = query.data?.experiments.find((entry) => entry.id === id)
   const latest = item?.runs[0]
@@ -342,6 +363,26 @@ export function ExperimentDetail({ projectId, id, onOpen }: PanelProps & { id: s
               </div>
               <ExperimentStatus item={item} />
             </div>
+            <button
+              type="button"
+              data-testid="experiment-workspace"
+              className={`${button} justify-center py-1.5`}
+              onClick={() => setExpanded(true)}
+            >
+              <Maximize2 className="size-3.5" aria-hidden />
+              {t("Explore experiment")}
+            </button>
+            {expanded && (
+              <Suspense fallback={t("Loading…")}>
+                <TrackingDialog
+                  key={JSON.stringify([projectId, id])}
+                  projectId={projectId}
+                  id={id}
+                  title={item.title || id}
+                  onClose={() => setExpanded(false)}
+                />
+              </Suspense>
+            )}
             <Inspect projectId={projectId} id={id} run={latest?.name ?? ""} />
           </header>
           {item.description && (

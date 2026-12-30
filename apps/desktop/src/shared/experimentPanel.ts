@@ -3,6 +3,7 @@ export interface ExperimentMetric {
   name: string
   steps: number[]
   values: number[]
+  hasNaN?: boolean
 }
 
 /** Timestamps are Unix milliseconds. Duration is in seconds. */
@@ -17,6 +18,10 @@ export interface ExperimentRun {
   phases: string[]
   result: string
   metrics: ExperimentMetric[]
+  config?: Record<string, string>
+  files?: string[]
+  step?: number
+  totalSteps?: number
   branch: string
   commit: string
   command: string

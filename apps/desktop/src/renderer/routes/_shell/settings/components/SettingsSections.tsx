@@ -2058,6 +2058,11 @@ export function ExperimentsSection() {
           )
         }
       />
+      {updateEditor.error && (
+        <p role="alert" className="px-4 text-destructive text-xs">
+          {updateEditor.error.message}
+        </p>
+      )}
       <TextField
         testId="settings-experiment-runs-file"
         label="Experiments file"
@@ -2066,9 +2071,7 @@ export function ExperimentsSection() {
         placeholder="EXPERIMENTS.md"
         onChange={(next) => {
           setRunsFile(next)
-          if (editor.experimentWrapper) {
-            updateEditor.mutate({ experimentRunsFile: next.trim() || DEFAULT_EXPERIMENT_RUNS_FILE })
-          }
+          updateEditor.mutate({ experimentRunsFile: next.trim() || DEFAULT_EXPERIMENT_RUNS_FILE })
         }}
       />
       <TextField
@@ -2079,9 +2082,7 @@ export function ExperimentsSection() {
         placeholder="results"
         onChange={(next) => {
           setResultsFolder(next)
-          if (editor.experimentWrapper) {
-            updateEditor.mutate({ experimentResultsFolder: next.trim() || DEFAULT_RESULTS_FOLDER })
-          }
+          updateEditor.mutate({ experimentResultsFolder: next.trim() || DEFAULT_RESULTS_FOLDER })
         }}
       />
       <div className="flex items-start justify-between gap-4 px-4 py-3">

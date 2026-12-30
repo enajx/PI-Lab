@@ -4,6 +4,7 @@ interface NamedProject {
   id: string
   name: string
   lastActivityAt: number
+  runningExperiments?: number
 }
 
 interface ProjectActivity {
@@ -11,7 +12,7 @@ interface ProjectActivity {
   state: "working" | "waiting" | "exited"
 }
 
-/** List recently opened or active projects, retaining every live agent. */
+/** List recently opened or active projects, retaining every live agent and running experiment. */
 export function trayProjectSnapshot(
   projects: readonly NamedProject[],
   sessions: readonly ProjectActivity[],
@@ -28,8 +29,16 @@ export function trayProjectSnapshot(
       .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
       .flatMap((project) => {
         const state = stateByProject.get(project.id)
-        return state || project.lastActivityAt >= now - 7 * 86400000
-          ? [{ id: project.id, name: project.name, state: state ?? "idle" }]
+        const { runningExperiments } = project
+        return state || runningExperiments || project.lastActivityAt >= now - 7 * 86400000
+          ? [
+              {
+                id: project.id,
+                name: project.name,
+                state: state ?? "idle",
+                ...(runningExperiments ? { runningExperiments } : {}),
+              },
+            ]
           : []
       }),
   }

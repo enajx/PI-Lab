@@ -6,6 +6,7 @@ export const BACKGROUND_TRAY_OPEN_FILE_CHANNEL = "background-tray:open-file"
 export const BACKGROUND_TRAY_RESTART_TO_UPDATE_CHANNEL = "background-tray:restart-to-update"
 
 export interface BackgroundTrayProject {
+  runningExperiments?: number
   id: string
   name: string
   state: "working" | "waiting" | "idle"

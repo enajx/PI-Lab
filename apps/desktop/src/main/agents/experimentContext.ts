@@ -6,9 +6,10 @@ import type { AppContext } from "../trpc/context"
 /** Give interactive agents the project's shared index even in a worktree. */
 export function experimentContext(ctx: AppContext, projectId: string): string | undefined {
   const { editor } = getSettingsOrDefaults(ctx.db)
-  if (!editor.experimentWrapper || !ctx.bundledSkillsDir) return undefined
+  if (!ctx.bundledSkillsDir) return undefined
   const project = ctx.db.select().from(projects).where(eq(projects.id, projectId)).get()
-  if (!project) return undefined
+  if (!project || !(project.metadata?.experimentWrapper ?? editor.experimentWrapper))
+    return undefined
   const folder = join(ctx.bundledSkillsDir, "register-experiment")
   const index = join(
     project.repoPath,

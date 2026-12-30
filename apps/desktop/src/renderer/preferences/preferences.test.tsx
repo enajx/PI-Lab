@@ -9,6 +9,7 @@ import {
   useCurrentProject,
   useDefaultAgentId,
   useHeaderShortcuts,
+  useInitializeExperimentPaths,
   useShownNavEntries,
   useTasksProject,
 } from "./preferences"
@@ -128,4 +129,34 @@ test("the last opened or picked project is the current one; Tasks All projects h
   expect(current.result.current[0]).toBe("d")
   act(() => current.result.current[1]("e"))
   expect(tasks.result.current[0]).toBe("e")
+})
+
+test("legacy experiment paths reach background tracking without replacing configured server paths (fixture IPC)", async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const update = vi.fn(() => ({}))
+  const client = createFakeTrpcClient({ "settings.updateEditor": update })
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <AppProviders client={client} queryClient={queryClient}>
+      {children}
+    </AppProviders>
+  )
+  window.localStorage.setItem("pi-lab.experiments.runsFile", "notes/experiments.md")
+  window.localStorage.setItem("pi-lab.experiments.resultsFolder", "previous")
+  const hook = renderHook(
+    () =>
+      useInitializeExperimentPaths({
+        experimentRunsFile: "EXPERIMENTS.md",
+        experimentResultsFolder: "custom",
+      }),
+    { wrapper },
+  )
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith({ experimentRunsFile: "notes/experiments.md" }),
+  )
+  hook.rerender()
+  expect(update).toHaveBeenCalledTimes(1)
+  hook.unmount()
+  queryClient.clear()
+  window.localStorage.removeItem("pi-lab.experiments.runsFile")
+  window.localStorage.removeItem("pi-lab.experiments.resultsFolder")
 })

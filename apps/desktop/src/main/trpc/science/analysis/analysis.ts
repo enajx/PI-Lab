@@ -28,6 +28,7 @@ import {
 } from "./discover"
 import type { AnalysisInteractiveResult } from "./interactive"
 import { analysisMedia } from "./mediaGrants"
+import { sqlQuery } from "./sqlQuery"
 import {
   effectiveStructureValue,
   readStructureFile,
@@ -374,6 +375,21 @@ export async function guessResultsFolder(repoPath: string): Promise<string | nul
 }
 
 export const analysisRouter = router({
+  /** Execute a single read-only statement on the currently selected database. */
+  sqlQuery: publicProcedure
+    .input(
+      previewInput.extend({
+        sql: z
+          .string()
+          .trim()
+          .min(1)
+          .max(16384)
+          .refine((s) => !s.includes("\0")),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      sqlQuery(requireRepoPath(ctx.db, input.projectId), input.relPath, input.sql),
+    ),
   /**
    * Read the experiments folder structure settings: the default and, for a
    * project, its own entry (keyed by its path). An invalid file is BAD_REQUEST

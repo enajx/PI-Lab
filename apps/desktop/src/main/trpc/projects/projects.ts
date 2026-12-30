@@ -1098,6 +1098,11 @@ export const projectsRouter = router({
     if (stored?.paper !== undefined) kept.paper = stored.paper
     if (stored?.stage !== undefined) kept.stage = stored.stage
     if (stored?.resultsFolder !== undefined) kept.resultsFolder = stored.resultsFolder
+    if (stored?.experimentRunsFile !== undefined)
+      kept.experimentRunsFile = stored.experimentRunsFile
+    if (stored?.experimentWrapper !== undefined) kept.experimentWrapper = stored.experimentWrapper
+    if (stored?.archivedExperiments !== undefined)
+      kept.archivedExperiments = stored.archivedExperiments
     if (stored?.slidesFolder !== undefined) kept.slidesFolder = stored.slidesFolder
     if (stored?.paperAutoDetect !== undefined) kept.paperAutoDetect = stored.paperAutoDetect
     if (stored?.paperOnly !== undefined) kept.paperOnly = stored.paperOnly
