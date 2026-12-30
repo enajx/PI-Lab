@@ -901,6 +901,28 @@ describe("science.library.listCollections", () => {
     expect(reqs.some((r) => r.url.includes("/collections/COLL1/collections"))).toBe(true)
   })
 
+  test("lists every Zotero collection with its parent, across pages", async () => {
+    const all = Array.from({ length: 150 }, (_, i) => ({
+      key: `C${i}`,
+      data: { name: `Collection ${i}`, parentCollection: i === 0 ? false : `C${i - 1}` },
+    }))
+    h = await createHarness([FAKE_AGENT], {
+      httpFetch: stubFetch({
+        "/items?limit=1": () => jsonResponse([]),
+        "/users/0/collections?": (url) => {
+          const start = Number(new URL(url).searchParams.get("start"))
+          return jsonResponse(all.slice(start, start + 100))
+        },
+      }),
+    })
+    await h.caller.science.library.connect({ kind: "zotero", mode: "local" })
+    const result = await h.caller.science.library.listCollections({ all: true })
+    if (!result.ok) throw new Error(result.message)
+    expect(result.collections).toHaveLength(150)
+    expect(result.collections[0]?.parentKey).toBeUndefined()
+    expect(result.collections[149]).toMatchObject({ name: "Collection 149", parentKey: "C148" })
+  })
+
   test("listItems scopes to a collection when collectionKey is set", async () => {
     const reqs: Recorded[] = []
     h = await createHarness([FAKE_AGENT], {

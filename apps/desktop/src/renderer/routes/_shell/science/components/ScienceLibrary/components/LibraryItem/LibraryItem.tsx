@@ -1,5 +1,5 @@
 import { Badge } from "@pi-lab/ui"
-import type { ReactNode } from "react"
+import type { MouseEvent, ReactNode } from "react"
 import type { LibraryPaper } from "../../../../../../../../main/trpc/science/library"
 
 interface LibraryItemProps {
@@ -12,6 +12,8 @@ interface LibraryItemProps {
   selected?: boolean
   /** Open the paper in a viewer tab; called on a click outside the card's links and buttons. */
   onOpen: () => void
+  /** Show the paper's menu. */
+  onContextMenu: (event: MouseEvent<HTMLElement>) => void
 }
 
 /**
@@ -20,7 +22,14 @@ interface LibraryItemProps {
  * carries a URL. An optional `action` slot carries the per-source affordance (Zotero
  * "Attach", folder "Open").
  */
-export function LibraryItem({ paper, testId, action, selected, onOpen }: LibraryItemProps) {
+export function LibraryItem({
+  paper,
+  testId,
+  action,
+  selected,
+  onOpen,
+  onContextMenu,
+}: LibraryItemProps) {
   const authors = paper.authors.join(", ")
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: Enter on the keyboard cursor opens the paper (LibraryBrowser).
@@ -29,6 +38,7 @@ export function LibraryItem({ paper, testId, action, selected, onOpen }: Library
         if (event.target instanceof Element && event.target.closest("a, button")) return
         onOpen()
       }}
+      onContextMenu={onContextMenu}
       data-testid={testId}
       data-paper-id={paper.id}
       data-selected={selected || undefined}
