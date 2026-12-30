@@ -221,6 +221,7 @@ describe("link, get, outline, unlink", () => {
       effectiveOutputDir: "build",
       syncEnabled: true,
       missing: false,
+      detected: false,
     })
     expect(result.rootRelPath).toBe("main.tex")
     const workspaceId = result.workspaceId
@@ -827,13 +828,18 @@ async function cloneWithOrigin(dir: string, origin: string): Promise<void> {
 describe("detect Overleaf clones", () => {
   test("finds nothing in a project with no Overleaf clone", async () => {
     await cloneWithOrigin(join(h.repoDir, "code"), "https://github.com/u/p.git")
-    expect(await h.caller.paper.detect({ projectId })).toEqual({ clones: [], stoppedEarly: false })
+    expect(await h.caller.paper.detect({ projectId })).toEqual({
+      clones: [],
+      folder: null,
+      stoppedEarly: false,
+    })
   })
 
   test("finds the project folder itself when it is an Overleaf clone", async () => {
     await git(h.repoDir, ["remote", "add", "origin", OVERLEAF_ORIGIN])
     expect(await h.caller.paper.detect({ projectId })).toEqual({
       clones: [{ dir: h.repoDir, relPath: "." }],
+      folder: null,
       stoppedEarly: false,
     })
   })
@@ -856,6 +862,7 @@ describe("detect Overleaf clones", () => {
     }
     expect(await h.caller.paper.detect({ projectId })).toEqual({
       clones: [{ dir: join(h.repoDir, "writing", "paper"), relPath: "writing/paper" }],
+      folder: null,
       stoppedEarly: false,
     })
   })
@@ -870,6 +877,7 @@ describe("detect Overleaf clones", () => {
         { dir: join(h.repoDir, "paper"), relPath: "paper" },
         { dir: join(h.repoDir, "paper", "appendix"), relPath: "paper/appendix" },
       ],
+      folder: null,
       stoppedEarly: false,
     })
   })
@@ -882,6 +890,7 @@ describe("detect Overleaf clones", () => {
     try {
       expect(await h.caller.paper.detect({ projectId })).toEqual({
         clones: [{ dir: join(h.repoDir, "paper"), relPath: "paper" }],
+        folder: null,
         stoppedEarly: false,
       })
     } finally {
@@ -897,6 +906,83 @@ describe("detect Overleaf clones", () => {
     const result = await h.caller.paper.detect({ projectId })
     expect(result.stoppedEarly).toBe(true)
     expect(result.clones).toEqual([{ dir: h.repoDir, relPath: "." }])
+  })
+})
+
+describe("detect a paper folder by its name", () => {
+  const PAPER = "\\documentclass{article}\n"
+
+  /** Write `main.tex` with `content` into `relDir` of the project. */
+  async function texIn(relDir: string, content: string): Promise<void> {
+    await mkdir(join(h.repoDir, relDir), { recursive: true })
+    await writeFile(join(h.repoDir, relDir, "main.tex"), content)
+  }
+
+  /** The folder `detect` picks, relative to the project, or null. */
+  async function picked(): Promise<string | null> {
+    return (await h.caller.paper.detect({ projectId })).folder?.relPath ?? null
+  }
+
+  test.each(["paper", "Papers", "manuscript", "LaTeX", "tex"])("finds %s", async (name) => {
+    await texIn(name, PAPER)
+    expect(await picked()).toBe(name)
+  })
+
+  test("needs a .tex file with \\documentclass, and a known folder name", async () => {
+    await texIn("paper", "% \\documentclass{article}\n\\section{Notes}\n")
+    await texIn("writing", PAPER)
+    expect(await picked()).toBeNull()
+  })
+
+  test("prefers the top level, then looks one level down and no deeper", async () => {
+    await texIn("docs/deeper/paper", PAPER)
+    expect(await picked()).toBeNull()
+    await texIn("docs/paper", PAPER)
+    expect(await picked()).toBe("docs/paper")
+    await texIn("latex", PAPER)
+    expect(await picked()).toBe("latex")
+  })
+
+  test("prefers the name paper, and picks nothing when two are equally good", async () => {
+    await texIn("latex", PAPER)
+    await texIn("manuscript", PAPER)
+    expect(await picked()).toBeNull()
+    await texIn("paper", PAPER)
+    expect(await picked()).toBe("paper")
+  })
+
+  test("skips hidden folders, dependencies, build output and worktrees", async () => {
+    for (const parent of [".hidden", ".worktrees", "node_modules", "build", "dist", "out"]) {
+      await texIn(`${parent}/paper`, PAPER)
+    }
+    await texIn("latex", PAPER)
+    await writeFile(join(h.repoDir, "latex", ".git"), "gitdir: /x/.git/worktrees/latex\n")
+    expect(await picked()).toBeNull()
+  })
+
+  test("an Overleaf clone wins, so no folder is picked beside it", async () => {
+    await texIn("paper", PAPER)
+    await cloneWithOrigin(join(h.repoDir, "overleaf"), OVERLEAF_ORIGIN)
+    expect(await picked()).toBeNull()
+  })
+
+  test("linking a detected folder says so until the user chooses a folder", async () => {
+    await texIn("paper", PAPER)
+    const dir = join(h.repoDir, "paper")
+    expect((await h.caller.paper.linkDetected({ projectId, dir })).paper?.detected).toBe(true)
+    const chosen = await h.caller.paper.link({ projectId, dir, rootChoice: null })
+    expect(chosen.paper?.detected).toBe(false)
+  })
+
+  test("a detected folder never replaces the user's choice, and clearing is kept", async () => {
+    await texIn("paper", PAPER)
+    await texIn("mine", PAPER)
+    await h.caller.paper.link({ projectId, dir: join(h.repoDir, "mine"), rootChoice: null })
+    const linkDetected = () =>
+      h.caller.paper.linkDetected({ projectId, dir: join(h.repoDir, "paper") })
+    expect((await linkDetected()).paper?.displayDir).toBe("mine")
+    await h.caller.paper.unlink({ projectId })
+    expect((await linkDetected()).paper).toBeNull()
   })
 })
 

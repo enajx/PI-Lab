@@ -28,6 +28,7 @@ import { ProjectZoteroRow } from "../../../components/ProjectZotero"
 import { ConnectOverleafDialog } from "../../../science/components/ScienceLatex/ConnectOverleaf"
 import {
   type ChosenPaperFolder,
+  detectedPaperFolder,
   paperFolderLabel,
   usePaperFolderPicker,
 } from "../../../science/components/ScienceLatex/PaperFolder"
@@ -107,6 +108,8 @@ function ProjectFields({ disabled, children }: { disabled: boolean; children: Re
  * another one (same checks as the LaTeX Editor) or clear it. Like the other
  * fields, the change is applied only when the dialog is saved, before the
  * other details; if it fails, the error is shown and nothing else is saved.
+ * With no paper folder set, the one PI Lab finds in the project is shown as
+ * detected and linked on Save, unless it is cleared or another one is chosen.
  * A saved paper folder with no Git remote also gets "Connect to Overleaf…",
  * which acts at once (it opens the Connect to Overleaf dialog).
  * When editing, a "Project status" row shows the project stage; clicking a step
@@ -208,6 +211,14 @@ export function EditProjectDialog({
     ...trpc.paper.get.queryOptions({ projectId }),
     enabled: showPaperFolder,
   })
+  const searchPaper =
+    showPaperFolder && paperState.data?.paper === null && paperState.data.autoDetect
+  const detect = useQuery({
+    ...trpc.paper.detect.queryOptions({ projectId }),
+    enabled: searchPaper,
+  })
+  // A disabled query still returns cached data, so it counts only while searching.
+  const found = searchPaper && detect.data ? detectedPaperFolder(detect.data) : null
   const [paperDraft, setPaperDraft] = useState<PaperFolderDraft>({ kind: "keep" })
   const [paperError, setPaperError] = useState<string | null>(null)
   const [connectOpen, setConnectOpen] = useState(false)
@@ -227,13 +238,16 @@ export function EditProjectDialog({
   )
   const linkPaper = useMutation(trpc.paper.link.mutationOptions())
   const unlinkPaper = useMutation(trpc.paper.unlink.mutationOptions())
-  const paperPending = linkPaper.isPending || unlinkPaper.isPending
+  const linkDetected = useMutation(trpc.paper.linkDetected.mutationOptions())
+  const paperPending = linkPaper.isPending || unlinkPaper.isPending || linkDetected.isPending
   const shownPaperDir =
     paperDraft.kind === "set"
       ? paperDraft.displayDir
       : paperDraft.kind === "clear"
         ? null
-        : (paperState.data?.paper?.displayDir ?? null)
+        : (savedPaper?.displayDir ?? found?.relPath ?? null)
+  const shownDetected =
+    paperDraft.kind === "keep" && (savedPaper ? savedPaper.detected : found !== null)
 
   /** Apply the paper folder change, if any; resolves to false when it failed (the error is shown). */
   const applyPaperDraft = (): Promise<boolean> => {
@@ -244,7 +258,11 @@ export function EditProjectDialog({
             dir: paperDraft.dir,
             rootChoice: paperDraft.rootChoice,
           })
-        : unlinkPaper.mutateAsync({ projectId })
+        : paperDraft.kind === "clear"
+          ? unlinkPaper.mutateAsync({ projectId })
+          : found
+            ? linkDetected.mutateAsync({ projectId, dir: found.dir })
+            : Promise.resolve()
     return change.then(
       () => {
         void queryClient.invalidateQueries({ queryKey: trpc.paper.get.queryKey({ projectId }) })
@@ -308,7 +326,7 @@ export function EditProjectDialog({
     }
     if (navigationBadge !== undefined) details.navigationBadge = navigationBadge
     if (mode === "edit") details.analysisFormat = analysisFormat === "" ? null : analysisFormat
-    if (paperDraft.kind === "keep") {
+    if (paperDraft.kind === "keep" && found === null) {
       onSave(details)
       return
     }
@@ -617,6 +635,9 @@ export function EditProjectDialog({
                   className="min-w-0 flex-1 truncate text-sm"
                 >
                   {shownPaperDir === null ? t("None") : paperFolderLabel(shownPaperDir, t)}
+                  {shownDetected ? (
+                    <span className="text-muted-foreground"> · {t("Detected")}</span>
+                  ) : null}
                 </span>
                 {canPickPaperFolder ? (
                   <button
@@ -663,11 +684,11 @@ export function EditProjectDialog({
                   </button>
                 ) : null}
               </div>
-              {paperState.error ? (
+              {paperState.error || detect.error ? (
                 <WindowNotice
                   role="alert"
                   testId="edit-project-paper-error"
-                  message={paperState.error.message}
+                  message={(paperState.error ?? detect.error)?.message ?? ""}
                 />
               ) : null}
             </div>

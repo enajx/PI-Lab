@@ -933,47 +933,56 @@ test("a paper-only project's card offers only the paper and opens in LaTeX Edito
 })
 
 describe("ProjectCard buttons setting", () => {
-  test("by default Auto-research is not a button but stays in the card menu", async () => {
+  test("the card menu starts with Edit project and has no Auto-research entries", async () => {
     renderCard(project({ id: "default-buttons", name: "Default", metadata: null }), {
-      "settings.get": () => ({ editor: { autoResearchSkill: "auto-research" } }),
+      "settings.get": () => ({ editor: { projectCardButtons: [] } }),
     })
-    expect(await screen.findByTestId("project-card-tasks")).toBeTruthy()
-    expect(screen.getByTestId("project-card-analysis")).toBeTruthy()
-    expect(screen.getByTestId("project-card-latex")).toBeTruthy()
-    expect(screen.queryByTestId("project-card-auto-research")).toBeNull()
-
+    await screen.findByTestId("project-card-body")
+    await waitFor(() => expect(screen.queryByTestId("project-card-tasks")).toBeNull())
     fireEvent.contextMenu(screen.getByTestId("project-card-body"))
     const menu = screen.getByTestId("project-card-menu")
-    // Shown buttons are not repeated in the menu.
-    expect(within(menu).queryByTestId("project-card-menu-tasks")).toBeNull()
-    expect(within(menu).queryByTestId("project-card-menu-analysis")).toBeNull()
-    expect(within(menu).queryByTestId("project-card-menu-latex")).toBeNull()
-    const item = within(menu).getByTestId("project-card-menu-auto-research")
-    expect(item.textContent).toContain("Auto-research")
-    fireEvent.click(item)
-
-    const marker = await screen.findByTestId("on-project-route")
-    expect(marker.getAttribute("data-project-id")).toBe("default-buttons")
-    expect(readPendingLaunch("default-buttons")).toEqual({ kind: "auto-research" })
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "Edit project…",
+      "Tasks",
+      "Analysis",
+      "LaTeX Editor",
+      "Set thumbnail…",
+      "Reveal in Finder",
+      "Hide project",
+    ])
   })
 
-  test("the card menu changes the Auto-research skill without opening the project", async () => {
-    const updateEditor = vi.fn((input: unknown) => input)
-    renderCard(project({ id: "skill-card", name: "Skill", metadata: null }), {
-      "settings.get": () => ({ editor: { autoResearchSkill: "auto-research" } }),
-      "settings.updateEditor": updateEditor,
-    })
+  test("the Auto-research button still starts Auto-research", async () => {
+    renderCard(project({ id: "auto-button", name: "Auto", metadata: null }), ALL_CARD_BUTTONS)
+    fireEvent.click(await screen.findByTestId("project-card-auto-research"))
+    const marker = await screen.findByTestId("on-project-route")
+    expect(marker.getAttribute("data-project-id")).toBe("auto-button")
+    expect(readPendingLaunch("auto-button")).toEqual({ kind: "auto-research" })
+  })
+
+  test("Reveal in Finder in the card menu reveals the project folder", async () => {
+    const reveal = vi.fn(() => undefined)
+    renderCard(project({ id: "reveal-card", name: "Reveal" }), { "files.revealProject": reveal })
     fireEvent.contextMenu(await screen.findByTestId("project-card-body"))
-    fireEvent.click(screen.getByRole("menuitem", { name: "Change Auto-research skill…" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Reveal in Finder" }))
+    await waitFor(() => expect(reveal).toHaveBeenCalledWith({ projectId: "reveal-card" }))
     expect(screen.queryByTestId("project-card-menu")).toBeNull()
-    const input = await screen.findByTestId<HTMLInputElement>("skill-link-input")
-    await waitFor(() => expect(input.value).toBe("auto-research"))
-    fireEvent.change(input, { target: { value: "my-research" } })
-    fireEvent.click(screen.getByTestId("skill-link-save"))
-    await waitFor(() =>
-      expect(updateEditor).toHaveBeenCalledWith({ autoResearchSkill: "my-research" }),
+  })
+
+  test("a card of another machine offers no Reveal in Finder", async () => {
+    renderCardIn(
+      project({ id: "far", name: "Far" }),
+      {},
+      (card) => card,
+      { machineId: "m1", name: "Lab server", offline: false },
+      null,
     )
-    expect(screen.queryByTestId("on-project-route")).toBeNull()
+    fireEvent.contextMenu(await screen.findByTestId("project-card-body"))
+    expect(screen.queryByRole("menuitem", { name: "Reveal in Finder" })).toBeNull()
   })
 
   test("a hidden Tasks button appears in the card menu instead and opens Tasks", async () => {
@@ -987,22 +996,10 @@ describe("ProjectCard buttons setting", () => {
 
     fireEvent.contextMenu(screen.getByTestId("project-card-body"))
     const menu = screen.getByTestId("project-card-menu")
-    expect(within(menu).queryByTestId("project-card-menu-auto-research")).toBeNull()
     const item = within(menu).getByTestId("project-card-menu-tasks")
     expect(item.textContent).toContain("Tasks")
     fireEvent.click(item)
     expect((await screen.findByTestId("on-tasks-route")).textContent).toBe("no-tasks")
-  })
-
-  test("the Auto-research menu item is disabled with the Git reason when Git is missing", async () => {
-    renderCard(project({ id: "no-git-menu", name: "Plain", metadata: null, defaultBranch: null }), {
-      "projects.capabilities": () => ({ git: false }),
-    })
-    await screen.findByTestId("project-card-tasks")
-    fireEvent.contextMenu(screen.getByTestId("project-card-body"))
-    const item = await screen.findByTestId("project-card-menu-auto-research")
-    await waitFor(() => expect((item as HTMLButtonElement).disabled).toBe(true))
-    expect(item.getAttribute("title")).toContain("Initialize Git")
   })
 })
 
@@ -1067,46 +1064,21 @@ describe("remote card buttons", () => {
     expect(screen.queryByTestId("project-card-auto-research")).toBeNull()
     fireEvent.contextMenu(screen.getByTestId("project-card-body"))
     const menu = screen.getByTestId("project-card-menu")
-    expect(within(menu).getByTestId("project-card-menu-auto-research")).toBeTruthy()
+    expect(within(menu).queryByTestId("project-card-menu-auto-research")).toBeNull()
   })
 })
 
-test("project hover shows the stored summary and timestamps only this project's unresolved requests", async () => {
-  const since = Date.UTC(2026, 0, 2, 10)
-  const request = {
-    key: "request",
-    projectId: "p1",
-    kind: "agent-waiting",
-    title: "Test Waiting",
-    detail: "permission",
-    since,
-    triage: null,
-  }
-  renderCard(project({ id: "p1", name: "Fixture" }), {
-    "workflows.status": () => ({ ...IDLE_STATUS, summary: { result: "Analysis is ready." } }),
-    "attention.list": () => [
-      request,
-      { ...request, key: "another-request", title: "Second agent" },
-      { ...request, key: "third-request", title: "Third agent" },
-      { ...request, key: "fourth-request", title: "Fourth agent", since: since - 60_000 },
-      { ...request, key: "elsewhere", projectId: "p2", title: "Other project" },
-      { ...request, key: "triaged", triage: { dismissed: true }, title: "Dismissed" },
-      { ...request, key: "finished", detail: "turn-complete", title: "Finished" },
-    ],
-  })
+test("pointing at or focusing a card opens no summary box and reads nothing for it", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const attention = vi.fn(() => [])
+  renderCard(project({ id: "p1", name: "Fixture" }), { "attention.list": attention })
   const card = await screen.findByTestId("project-card")
   fireEvent.pointerEnter(card)
-  const summary = await screen.findByTestId("project-hover-summary")
-  await within(summary).findByText("Analysis is ready.")
-  await within(summary).findByText("Test Waiting")
-  expect(summary.querySelector("time")?.dateTime).toBe(new Date(since).toISOString())
-  const fourthRequest = within(summary).getByText("Fourth agent").closest("li")
-  expect(fourthRequest?.querySelector("time")?.dateTime).toBe(
-    new Date(since - 60_000).toISOString(),
-  )
-  expect(summary.textContent).not.toMatch(/Other project|Dismissed|Finished/)
-  fireEvent.keyDown(window, { key: "Escape" })
+  fireEvent.focus(screen.getByTestId("project-card-open"))
+  await act(() => vi.advanceTimersByTimeAsync(1000))
   expect(screen.queryByRole("tooltip")).toBeNull()
+  expect(attention).not.toHaveBeenCalled()
+  vi.useRealTimers()
 })
 
 test("Artefacts thumbnail is disabled while checking and reports failed reads", async () => {

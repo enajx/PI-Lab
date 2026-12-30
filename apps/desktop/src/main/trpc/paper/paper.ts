@@ -40,10 +40,12 @@ import {
   unresolvedFiles,
 } from "../../git/remote"
 import {
+  findNamedPaperFolder,
   findOverleafClones,
   findPapersInside,
   isOverleafClone,
   isPaperFolder,
+  type NamedPaperFolder,
   type OverleafCloneSearch,
   type PaperCandidate,
 } from "../../paper/detect"
@@ -127,6 +129,14 @@ export interface PaperView {
   syncEnabled: boolean
   /** True when the saved folder no longer exists (moved, renamed or deleted). */
   missing: boolean
+  /** True when PI Lab found the folder by itself. */
+  detected: boolean
+}
+
+/** Result of `paper.detect`. */
+export interface PaperSearch extends OverleafCloneSearch {
+  /** The folder found by its name, looked for only when there is no Overleaf clone. */
+  folder: NamedPaperFolder | null
 }
 
 /**
@@ -304,6 +314,7 @@ async function paperState(db: PiLabDatabase, projectId: string): Promise<PaperSt
       ),
       syncEnabled: paper.syncEnabled !== false,
       missing,
+      detected: paper.detected === true,
     },
     workspaceId: paperWorkspace(db, projectId)?.id ?? null,
     rootRelPath: missing ? null : await mainDocOf(paper, listed.files),
@@ -1166,15 +1177,34 @@ export const paperRouter = router({
 
   /**
    * Overleaf clones in the project: the project folder itself and folders a few
-   * levels inside it, and whether the search stopped early. The LaTeX Editor
-   * links the paper from these when the project has none linked.
+   * levels inside it, and whether the search stopped early. With no clone, also
+   * the paper folder found by its name ({@link findNamedPaperFolder}). The
+   * LaTeX Editor and Edit project use these when the project has no paper linked.
    */
   detect: publicProcedure
     .input(projectIdInput)
-    .query(
-      async ({ ctx, input }): Promise<OverleafCloneSearch> =>
-        findOverleafClones(await realpath(requireProject(ctx.db, input.projectId).repoPath)),
-    ),
+    .query(async ({ ctx, input }): Promise<PaperSearch> => {
+      const projectDir = await realpath(requireProject(ctx.db, input.projectId).repoPath)
+      const search = await findOverleafClones(projectDir)
+      const folder = search.clones.length === 0 ? await findNamedPaperFolder(projectDir) : null
+      return { ...search, folder }
+    }),
+
+  /**
+   * Link a folder that `detect` found, marked as detected. Does nothing when the
+   * project already has a paper folder or the user cleared it.
+   */
+  linkDetected: publicProcedure
+    .input(z.object({ projectId: z.string().min(1), dir: z.string().min(1) }))
+    .mutation(async ({ ctx, input }): Promise<PaperState> => {
+      const { metadata } = requireProject(ctx.db, input.projectId)
+      if (metadata?.paper || metadata?.paperAutoDetect === false) {
+        return paperState(ctx.db, input.projectId)
+      }
+      await linkPaper(ctx.db, input.projectId, input.dir, null)
+      changePaper(ctx.db, input.projectId, (paper) => ({ ...paper, detected: true }))
+      return paperState(ctx.db, input.projectId)
+    }),
 
   /**
    * What linking a folder would mean (project folder, Overleaf clone, remote

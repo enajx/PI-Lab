@@ -3,7 +3,7 @@
 // read/write round-trip inside a workspace's working dir and that a path
 // escaping that dir (`../outside`) is rejected. Plus a pure unit on the jailing
 // helper so the guard's edge cases don't need disk.
-import { mkdir, readFile, stat, symlink, truncate, writeFile } from "node:fs/promises"
+import { mkdir, readFile, realpath, rm, stat, symlink, truncate, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { agentSessions } from "@pi-lab/local-db"
@@ -215,7 +215,6 @@ test("bounded router reads reject oversize/binary contents and still verify save
 })
 
 test("Reveal in Finder passes jailed real files to the adapter and rejects symlink escapes", async () => {
-  const { symlink, realpath } = await import("node:fs/promises")
   const ws = await makeWorkspace()
   await writeFile(join(ws.dir, "local.txt"), "local")
   const reveal = revealPath
@@ -230,6 +229,16 @@ test("Reveal in Finder passes jailed real files to the adapter and rejects symli
     h.caller.files.reveal({ workspaceId: ws.id, relPath: "escape.txt" }),
   ).rejects.toMatchObject({ code: "FORBIDDEN" })
   expect(reveal).toHaveBeenCalledTimes(1)
+})
+
+test("Reveal in Finder on a project passes its folder, and says when it is gone", async () => {
+  await h.caller.files.revealProject({ projectId })
+  expect(revealPath).toHaveBeenCalledWith(await realpath(h.repoDir))
+  await rm(h.repoDir, { recursive: true, force: true })
+  await expect(h.caller.files.revealProject({ projectId })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  })
+  expect(revealPath).toHaveBeenCalledTimes(1)
 })
 
 test("save checks the opened version: a file changed since it was opened is a conflict and stays on disk", async () => {

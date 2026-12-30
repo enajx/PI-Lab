@@ -35,7 +35,7 @@ test("after arriving with a project in the address, the picker still switches pr
     ],
     "settings.get": () => ({}),
     "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null }),
-    "paper.detect": () => ({ clones: [], stoppedEarly: false }),
+    "paper.detect": () => ({ clones: [], stoppedEarly: false, folder: null }),
     "paper.token.status": () => ({ configured: true, source: "saved" }),
   })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -205,11 +205,12 @@ test("opening a project with one Overleaf clone links it and shows the editor, n
     "paper.detect": () => ({
       clones: [{ dir: "/proj/paper", relPath: "paper" }],
       stoppedEarly: false,
+      folder: null,
     }),
-    "paper.link": link,
+    "paper.linkDetected": link,
   })
   expect(await screen.findByTestId("paper-editor")).toBeTruthy()
-  expect(link).toHaveBeenCalledWith({ projectId: "p1", dir: "/proj/paper", rootChoice: null })
+  expect(link).toHaveBeenCalledWith({ projectId: "p1", dir: "/proj/paper" })
   expect(screen.queryByTestId("paper-setup-overleaf")).toBeNull()
 })
 
@@ -246,7 +247,7 @@ test("the footer shows the paper folder; Clear paper folder shows the setup page
   renderPageWith(() => current, {
     "paper.unlink": unlink,
     "paper.detect": detect,
-    "paper.link": link,
+    "paper.linkDetected": link,
   })
   const bar = await screen.findByTestId("editor-status-bar")
   const item = await within(bar).findByTestId("editor-paper-folder")
@@ -290,7 +291,7 @@ test("Start draft keeps the setup shown while the PDF builds, then opens main.te
     return current
   }
   renderPageWith(paperGet, {
-    "paper.detect": () => ({ clones: [], stoppedEarly: false }),
+    "paper.detect": () => ({ clones: [], stoppedEarly: false, folder: null }),
     "paper.createTarget": () => ({ dir: "/proj/paper", displayDir: "paper" }),
     "paper.create": () => {
       current = created
@@ -404,7 +405,7 @@ function renderWithProjectsNew(projects: unknown[], extra: FakeHandlers, newPape
     "projects.list": () => projects,
     "settings.get": () => ({}),
     "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null, autoDetect: false }),
-    "paper.detect": () => ({ clones: [], stoppedEarly: false }),
+    "paper.detect": () => ({ clones: [], stoppedEarly: false, folder: null }),
     "paper.createTarget": () => ({ dir: "/p/paper", displayDir: "paper" }),
     "paper.standaloneTarget": () => ({ dir: "/Users/me/Papers/paper" }),
     "paper.token.status": () => ({ configured: true, source: "saved" }),
