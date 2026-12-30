@@ -7,8 +7,8 @@ import {
 export type { BuildPlace, LaunchChoice }
 
 import { Button, cn } from "@pi-lab/ui"
-import { ChevronDown } from "lucide-react"
-import { type ReactNode, useRef, useState } from "react"
+import { Bot, ChevronDown } from "lucide-react"
+import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../../i18n/language"
@@ -21,35 +21,21 @@ const MENU_WIDTH = 288
 
 interface AgentMenuProps {
   projectId: string
-  /** The button's name. */
-  label: string
-  /** The name of the menu's agent select. */
-  selectLabel: string
-  icon: ReactNode
-  /** What the button does, for the feature help. */
-  help: string
   /** A labelled button (TODO view) or a small icon-only button (a card). */
   trigger: "button" | "icon"
   agents: AgentChoice[]
   defaultAgentId: string
   busy: boolean
   onStart: (agentId: string, place: BuildPlace, choice: LaunchChoice) => Promise<void>
-  /**
-   * Start the agent autonomously (spec check first, then a new git worktree in
-   * Project view), offered next to Supervised; null for a menu without it.
-   */
-  onAutonomous: ((agentId: string, choice: LaunchChoice) => Promise<void>) | null
+  /** Start the agent autonomously: spec check first, then a new git worktree in Project view. */
+  onAutonomous: (agentId: string, choice: LaunchChoice) => Promise<void>
   /** Shows a failed start's message. */
   onError: (cause: unknown) => void
 }
 
-/** The Tasks agent picker opens above the board or task panel, within the window. */
+/** "Assign to agent": its menu opens above the board or task panel, within the window. */
 export function AgentMenu({
   projectId,
-  label,
-  selectLabel,
-  icon,
-  help,
   trigger,
   agents,
   defaultAgentId,
@@ -59,6 +45,8 @@ export function AgentMenu({
   onError,
 }: AgentMenuProps) {
   const t = useTranslate()
+  const label = t("Assign to agent")
+  const help = t("Start an agent on this task in Project view. The task is marked WIP.")
   const [open, setOpen] = useState(false)
   const [chosenAgentId, setAgentId] = useState<string | null>(null)
   const [autonomous, setAutonomous] = useState(false)
@@ -83,17 +71,18 @@ export function AgentMenu({
     <div ref={rootRef} className="relative">
       {trigger === "button" ? (
         <Button
+          variant="outline"
           size="sm"
-          className="h-8 gap-1.5"
+          className="h-7 gap-1.5 px-2"
           aria-label={label}
           data-feature-help={help}
           aria-expanded={open}
           disabled={busy || agents.length === 0}
           onClick={toggle}
         >
-          {icon}
+          <Bot className="size-3.5" />
           {label}
-          <ChevronDown className="size-3.5" />
+          <ChevronDown className="size-3" />
         </Button>
       ) : (
         <button
@@ -108,7 +97,7 @@ export function AgentMenu({
             "flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50",
           )}
         >
-          {icon}
+          <Bot className="size-3.5" />
         </button>
       )}
       {open && menuPlace
@@ -121,7 +110,7 @@ export function AgentMenu({
               <label className="flex flex-col gap-1.5 text-xs">
                 <span className="font-medium">{t("Agent")}</span>
                 <select
-                  aria-label={selectLabel}
+                  aria-label={t("Agent to start")}
                   value={agentId}
                   onChange={(event) => setAgentId(event.target.value)}
                   className={SELECT}
@@ -133,31 +122,29 @@ export function AgentMenu({
                   ))}
                 </select>
               </label>
-              {onAutonomous ? (
-                <fieldset className="flex flex-col gap-1.5 text-xs">
-                  <legend className="mb-1.5 font-medium">{t("How the agent works")}</legend>
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="radio"
-                      name={`todo-${label}-mode`}
-                      aria-label={t("Supervised")}
-                      checked={!autonomous}
-                      onChange={() => setAutonomous(false)}
-                    />
-                    {t("Supervised")}
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="radio"
-                      name={`todo-${label}-mode`}
-                      aria-label={t("Autonomous")}
-                      checked={autonomous}
-                      onChange={() => setAutonomous(true)}
-                    />
-                    {t("Autonomous")}
-                  </label>
-                </fieldset>
-              ) : null}
+              <fieldset className="flex flex-col gap-1.5 text-xs">
+                <legend className="mb-1.5 font-medium">{t("How the agent works")}</legend>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="todo-agent-mode"
+                    aria-label={t("Supervised")}
+                    checked={!autonomous}
+                    onChange={() => setAutonomous(false)}
+                  />
+                  {t("Supervised")}
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="todo-agent-mode"
+                    aria-label={t("Autonomous")}
+                    checked={autonomous}
+                    onChange={() => setAutonomous(true)}
+                  />
+                  {t("Autonomous")}
+                </label>
+              </fieldset>
               {autonomous ? (
                 <p className="text-muted-foreground text-xs">
                   {t(
@@ -172,10 +159,9 @@ export function AgentMenu({
                 dialog={false}
                 gitAvailable
                 onStart={async (place, choice) => {
-                  const started =
-                    autonomous && onAutonomous
-                      ? onAutonomous(agentId, choice)
-                      : onStart(agentId, place, choice)
+                  const started = autonomous
+                    ? onAutonomous(agentId, choice)
+                    : onStart(agentId, place, choice)
                   void started.catch(onError)
                   await started
                   setOpen(false)

@@ -12,6 +12,7 @@ import {
   DashboardSection,
   EditorSection,
   ExperimentalSection,
+  ExperimentsSection,
   GeneralSection,
   NotificationsSection,
   ProjectViewSection,
@@ -53,8 +54,9 @@ vi.mock("../../../../Terminal/Terminal", () => ({
 }))
 
 describe("Settings sections", () => {
-  test("Terminal hides structured chat settings on old servers", async () => {
-    renderSection(<TerminalSection />, {
+  test("Agents hides structured chat settings on old servers", async () => {
+    renderSection(<AgentsSection />, {
+      "agents.list": () => [],
       "server.hello": () => ({ capabilities: ["chat-view"] }),
       "settings.get": () => ({ editor: { chatPromptStyle: "bar" } }),
     })
@@ -64,9 +66,10 @@ describe("Settings sections", () => {
     expect(screen.queryByTestId("settings-chat-mode")).toBeNull()
   })
 
-  test("Terminal lets users turn off agent emoji reactions for new chats", async () => {
+  test("Agents lets users turn off agent emoji reactions for new chats", async () => {
     let editor = { agentChatReactions: true }
-    renderSection(<TerminalSection />, {
+    renderSection(<AgentsSection />, {
+      "agents.list": () => [],
       "server.hello": () => ({ capabilities: ["structured-chat"] }),
       "settings.get": () => ({ editor }),
       "settings.updateEditor": (input) => {
@@ -81,9 +84,10 @@ describe("Settings sections", () => {
     expect(editor.agentChatReactions).toBe(false)
   })
 
-  test("Terminal lets users choose the default session mode", async () => {
+  test("Agents lets users choose the default session mode", async () => {
     let editor = { structuredChat: false }
-    renderSection(<TerminalSection />, {
+    renderSection(<AgentsSection />, {
+      "agents.list": () => [],
       "server.hello": () => ({ capabilities: ["structured-chat"] }),
       "settings.get": () => ({ editor }),
       "settings.updateEditor": (input) => {
@@ -99,8 +103,9 @@ describe("Settings sections", () => {
     fireEvent.change(mode, { target: { value: "terminal" } })
     await waitFor(() => expect(mode.value).toBe("terminal"))
   })
-  test("Terminal explains why structured chat is unavailable when saving is off", async () => {
-    renderSection(<TerminalSection />, {
+  test("Agents explains why structured chat is unavailable when saving is off", async () => {
+    renderSection(<AgentsSection />, {
+      "agents.list": () => [],
       "server.hello": () => ({ capabilities: ["structured-chat"] }),
       "settings.get": () => ({ editor: { saveAgentChats: false } }),
     })
@@ -109,6 +114,16 @@ describe("Settings sections", () => {
     ).toBeTruthy()
     expect(screen.getByRole<HTMLOptionElement>("option", { name: "Chat" }).disabled).toBe(true)
   })
+  test("Terminal keeps only its own settings; the chat settings are under Agents", async () => {
+    renderSection(<TerminalSection />, {
+      "server.hello": () => ({ capabilities: ["structured-chat"] }),
+      "settings.get": () => ({ editor: { chatPromptStyle: "bar" } }),
+    })
+    expect(await screen.findByTestId("settings-local-echo")).toBeTruthy()
+    expect(screen.queryByTestId("settings-chat-prompts")).toBeNull()
+    expect(screen.queryByTestId("settings-chat-mode")).toBeNull()
+  })
+
   test("Dashboard shows the default card buttons and saves a changed list", async () => {
     const saved: unknown[] = []
     renderSection(<DashboardSection />, {
@@ -365,10 +380,11 @@ describe("Settings sections", () => {
     await waitFor(() => expect(patches).toEqual([{ showHiddenFiles: false }]))
   })
 
-  test("Editor offers MyST for the diary and the six analysis formats, and saves the choices", async () => {
+  test("Project view offers MyST for the research journal and saves the choice", async () => {
     const patches: unknown[] = []
-    renderSection(<EditorSection />, {
-      "settings.get": () => ({ editor: { researchDiaryFormat: "md", analysisFormat: "md" } }),
+    renderSection(<ProjectViewSection />, {
+      "projects.list": () => [],
+      "settings.get": () => ({ editor: { researchDiaryFormat: "md" } }),
       "settings.updateEditor": (input) => {
         patches.push(input)
         return null
@@ -377,43 +393,35 @@ describe("Settings sections", () => {
 
     const diary = await screen.findByTestId<HTMLSelectElement>("settings-research-diary-format")
     expect([...diary.options].map((option) => option.value)).toEqual(["md", "qmd", "myst"])
-    const analysis = await screen.findByTestId<HTMLSelectElement>("settings-analysis-format")
-    expect(analysis.value).toBe("md")
-    expect([...analysis.options].map((option) => option.textContent)).toEqual([
-      "Markdown",
-      "Quarto",
-      "MyST Markdown",
-      "HTML",
-      "marimo notebook",
-      "Jupyter notebook",
-    ])
-
     fireEvent.change(diary, { target: { value: "myst" } })
-    fireEvent.change(analysis, { target: { value: "ipynb" } })
-    await waitFor(() =>
-      expect(patches).toEqual([{ researchDiaryFormat: "myst" }, { analysisFormat: "ipynb" }]),
-    )
+    await waitFor(() => expect(patches).toEqual([{ researchDiaryFormat: "myst" }]))
   })
 
-  test("Editor shows the report skill, experiment-report by default, and saves a new name", async () => {
-    const patches: unknown[] = []
-    renderSection(<EditorSection />, {
-      "settings.get": () => ({ editor: { reportSkill: "experiment-report" } }),
-      "settings.updateEditor": (input) => {
-        patches.push(input)
-        return null
-      },
-    })
-
-    const field = await screen.findByTestId<HTMLInputElement>("settings-report-skill")
-    expect(field.value).toBe("experiment-report")
-    const save = screen.getByTestId<HTMLButtonElement>("settings-report-skill-save")
-    expect(save.disabled).toBe(true)
-    fireEvent.change(field, { target: { value: "  " } })
-    expect(save.disabled).toBe(true)
-    fireEvent.change(field, { target: { value: " lab-report " } })
-    fireEvent.click(save)
-    await waitFor(() => expect(patches).toEqual([{ reportSkill: "lab-report" }]))
+  test("skills of buttons are not configured in Settings", async () => {
+    const editor = {
+      reportSkill: "experiment-report",
+      planResearchSkill: "p",
+      saveAgentChats: true,
+    }
+    renderSection(
+      <>
+        <EditorSection />
+        <AgentsSection />
+        <ExperimentsSection />
+      </>,
+      { "agents.list": () => [], "settings.get": () => ({ editor }) },
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("settings-save-agent-chats").hasAttribute("disabled")).toBe(false),
+    )
+    for (const text of [
+      "Report skill",
+      "Plan research skill",
+      "Auto-research skill",
+      "Fetch instructions",
+      "Experiment runs source",
+    ])
+      expect(screen.queryByText(text)).toBeNull()
   })
 
   test("Editor confirms file deletes by default and persists turning it back on", async () => {
@@ -448,19 +456,12 @@ describe("Settings sections", () => {
     ).toBe("default")
   })
 
-  test("Appearance Advanced persists global Digital Rain density and speed", async () => {
+  test("Appearance has no Digital Rain controls", async () => {
     renderSection(<AppearanceSection />)
 
-    const density = await screen.findByTestId<HTMLSelectElement>("settings-digital-rain-density")
-    const speed = screen.getByTestId<HTMLSelectElement>("settings-digital-rain-speed")
-    expect(density.value).toBe("normal")
-    expect(speed.value).toBe("normal")
-
-    fireEvent.change(density, { target: { value: "dense" } })
-    fireEvent.change(speed, { target: { value: "slow" } })
-
-    expect(window.localStorage.getItem("pi-lab.digitalRain.density")).toBe("dense")
-    expect(window.localStorage.getItem("pi-lab.digitalRain.speed")).toBe("slow")
+    expect(await screen.findByTestId("settings-feature-help")).toBeTruthy()
+    expect(screen.queryByText(/Digital Rain (thumbnails|density|speed)/)).toBeNull()
+    expect(screen.queryByText("Advanced")).toBeNull()
   })
 
   test("General does not offer a toggle to disable explicit quit confirmation", async () => {

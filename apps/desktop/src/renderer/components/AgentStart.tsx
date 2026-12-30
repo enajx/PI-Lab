@@ -89,7 +89,7 @@ function MachinePicker(props: StartProps) {
   const known =
     selected === "local" ? !localServerOff() : machines.data?.some((m) => m.machineId === selected)
   const machineField = (
-    <label className="block min-w-0 text-xs">
+    <label className="block min-w-0 text-xs in-data-compact:text-[11px]">
       {t("Machine")}
       <select
         data-testid="start-machine"
@@ -139,11 +139,13 @@ function MachinePicker(props: StartProps) {
         />
       )}
       {host && (
-        <AddMachineForm
-          key={host}
-          initialHost={host}
-          onAdded={(machine) => select(machine.machineId)}
-        />
+        <div className={MACHINE_FORM}>
+          <AddMachineForm
+            key={host}
+            initialHost={host}
+            onAdded={(machine) => select(machine.machineId)}
+          />
+        </div>
       )}
       {machines.error && (
         <WindowNotice role="alert" testId="agent-machines-error" message={machines.error.message} />
@@ -231,13 +233,13 @@ function ProjectCopy(props: StartProps & { source: string; selected: string }) {
       ) : !open ? (
         <button
           type="button"
-          className="rounded bg-amber-100 px-3 py-2 text-amber-900 text-sm"
+          className="rounded bg-amber-100 px-3 py-2 text-amber-900 text-sm in-data-compact:mt-1.5 in-data-compact:px-2 in-data-compact:py-1 in-data-compact:text-xs"
           onClick={() => setOpen(true)}
         >
           {t("Set up project…")}
         </button>
       ) : (
-        <fieldset disabled={setup.isPending} className="grid gap-2 text-xs">
+        <fieldset disabled={setup.isPending} className="grid gap-2 text-xs in-data-compact:mt-1.5">
           <label>
             <input type="radio" checked={!link} onChange={() => setLink(false)} />{" "}
             {t("Clone from repo")}
@@ -319,7 +321,7 @@ function TargetPicker(props: StartProps & { target: Target; source: string; sour
         {check.isFetching ? (
           t("Loading…")
         ) : (
-          <div className="grid gap-2 text-sm">
+          <div className="grid gap-2 text-sm in-data-compact:mt-1.5 in-data-compact:text-xs">
             {status && (
               <>
                 {!status.installed && (
@@ -365,7 +367,12 @@ function TargetPicker(props: StartProps & { target: Target; source: string; sour
   )
 }
 
-const SELECT = "h-8 w-full min-w-0 rounded-md border border-border bg-background px-2 text-sm"
+/** The New session dialog marks itself `data-compact`: its fields are smaller than elsewhere. */
+const SELECT =
+  "h-8 w-full min-w-0 rounded-md border border-border bg-background px-2 text-sm in-data-compact:h-6 in-data-compact:truncate in-data-compact:px-1 in-data-compact:text-xs"
+/** Settings puts each label beside its input. The compact dialog has room only for one above the other. */
+const MACHINE_FORM =
+  "in-data-compact:[&>div>div]:flex-wrap in-data-compact:[&>div>div]:gap-1 in-data-compact:[&>div>div]:px-0 in-data-compact:[&>div>div]:py-1 in-data-compact:[&_input]:w-full in-data-compact:[&_input]:text-xs"
 /** Never carry elevated permissions into another session, including old implicit full access. */
 export function rememberedChoice(choice: Partial<LaunchChoice>): Partial<LaunchChoice> {
   const { permissionMode, sandbox, approvalPolicy, ...rest } = choice
@@ -545,7 +552,7 @@ function PickerFields({
   }
   return (
     <>
-      <div className="grid grid-cols-2 gap-2 text-xs">
+      <div className="grid grid-cols-2 gap-2 text-xs in-data-compact:gap-y-1.5 in-data-compact:text-[11px]">
         {machineField && (
           <div className={sessionMode ? "min-w-0" : "col-span-2"}>{machineField}</div>
         )}
@@ -712,7 +719,7 @@ function LaunchToggle<const T extends string>({
   return (
     <fieldset className={fullWidth ? "col-span-2 min-w-0" : "min-w-0"}>
       <legend>{title}</legend>
-      <div className="grid min-h-8 grid-cols-2 gap-0.5 rounded-md border border-border bg-muted/60 p-0.5">
+      <div className="grid min-h-8 grid-cols-2 gap-0.5 rounded-md border border-border bg-muted/60 p-0.5 in-data-compact:min-h-6 in-data-compact:grid-cols-[repeat(2,minmax(max-content,1fr))]">
         {options.map(({ value, label, disabled }) => (
           <label key={value} className="relative flex min-w-0">
             <input
@@ -725,7 +732,7 @@ function LaunchToggle<const T extends string>({
               disabled={disabled}
               className="peer absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
             />
-            <span className="pointer-events-none flex w-full items-center justify-center rounded px-1 py-1 text-center text-muted-foreground peer-checked:bg-primary peer-checked:font-medium peer-checked:text-primary-foreground peer-checked:shadow-sm peer-[:enabled:hover:not(:checked)]:text-foreground peer-disabled:opacity-40 peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
+            <span className="pointer-events-none flex w-full items-center justify-center rounded px-1 py-1 in-data-compact:py-0 text-center text-muted-foreground peer-checked:bg-primary peer-checked:font-medium peer-checked:text-primary-foreground peer-checked:shadow-sm peer-[:enabled:hover:not(:checked)]:text-foreground peer-disabled:opacity-40 peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
               {label}
             </span>
           </label>

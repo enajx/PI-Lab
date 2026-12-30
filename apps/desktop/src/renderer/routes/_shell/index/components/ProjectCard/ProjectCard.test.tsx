@@ -373,7 +373,9 @@ describe("ProjectCard metadata", () => {
         }),
     })
     const status = await screen.findByTestId("project-card-status")
-    await waitFor(() => expect(within(status).getByTestId("look-mark").dataset.mark).toBe("paused"))
+    await waitFor(() =>
+      expect(within(status).getByTestId("look-mark").dataset.mark).toBe("waiting"),
+    )
     expect(screen.getByTestId("project-card-look").dataset.animating).toBe("false")
     expect(screen.queryByTestId("project-card-gradient")).toBeNull()
 
@@ -398,7 +400,7 @@ describe("ProjectCard metadata", () => {
     await waitFor(() => expect(image.querySelector("img")).toBeTruthy())
     expect(screen.queryByTestId("project-card-look")).toBeNull()
   })
-  test("Digital Rain refreshes from paused to working without remounting", async () => {
+  test("Digital Rain refreshes from waiting to working without remounting", async () => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
     let emit: Observer<LiveAgentStatus[], unknown> | undefined
     const session = {
@@ -430,7 +432,7 @@ describe("ProjectCard metadata", () => {
       "projects.digitalRainCharacters": () => ({ characters: "constrain=1" }),
     })
     await waitFor(() =>
-      expect(screen.getByTestId("project-card-status").textContent).toContain("Paused"),
+      expect(screen.getByTestId("project-card-status").textContent).toContain("Waiting"),
     )
     expect(
       (await screen.findByTestId("project-card-digital-rain")).getAttribute("data-animating"),
@@ -953,6 +955,25 @@ describe("ProjectCard buttons setting", () => {
     const marker = await screen.findByTestId("on-project-route")
     expect(marker.getAttribute("data-project-id")).toBe("default-buttons")
     expect(readPendingLaunch("default-buttons")).toEqual({ kind: "auto-research" })
+  })
+
+  test("the card menu changes the Auto-research skill without opening the project", async () => {
+    const updateEditor = vi.fn((input: unknown) => input)
+    renderCard(project({ id: "skill-card", name: "Skill", metadata: null }), {
+      "settings.get": () => ({ editor: { autoResearchSkill: "auto-research" } }),
+      "settings.updateEditor": updateEditor,
+    })
+    fireEvent.contextMenu(await screen.findByTestId("project-card-body"))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change Auto-research skill…" }))
+    expect(screen.queryByTestId("project-card-menu")).toBeNull()
+    const input = await screen.findByTestId<HTMLInputElement>("skill-link-input")
+    await waitFor(() => expect(input.value).toBe("auto-research"))
+    fireEvent.change(input, { target: { value: "my-research" } })
+    fireEvent.click(screen.getByTestId("skill-link-save"))
+    await waitFor(() =>
+      expect(updateEditor).toHaveBeenCalledWith({ autoResearchSkill: "my-research" }),
+    )
+    expect(screen.queryByTestId("on-project-route")).toBeNull()
   })
 
   test("a hidden Tasks button appears in the card menu instead and opens Tasks", async () => {

@@ -8,7 +8,6 @@ import {
   ANALYSIS_FORMAT_LABELS,
   ANALYSIS_FORMATS,
   type AnalysisFormat,
-  type ChatPromptStyle,
   DEFAULT_EDITOR_SETTINGS,
   type EditorSettings,
   type ProjectCardButton,
@@ -69,16 +68,12 @@ import {
   useAnalysisFlatList,
   useDefaultAgentId,
   useDefaultResultsFolder,
-  useDigitalRainDensity,
-  useDigitalRainSpeed,
   useEditorFontFamily,
   useEditorFontSize,
   useExperimentalPlanProject,
   useExperimentalV2,
   useExperimentRunsFile,
-  useExperimentRunsSource,
   useExperimentTracker,
-  useFetchExperimentsInstructions,
   useLabMemory,
   useLinkTaskAgent,
   useLocalEcho,
@@ -112,7 +107,6 @@ import {
   useShortcutBindings,
 } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
-import { RequiresCapability } from "../../../../trpc/serverCapabilities"
 import { useProjectCardButtons } from "../../../../trpc/useProjectCardButtons"
 import { requestUpdateCheck } from "../../../../updates/UpdateFeedback"
 import { ProjectSetupWizard } from "../../components/ProjectSetupWizard"
@@ -126,13 +120,12 @@ import { LibrarySourceChooser } from "../../science/components/ScienceLibrary/co
 import { AgyHooks } from "./AgyHooks"
 import { AlphaTestingResets } from "./AlphaTestingResets"
 import { AppThemeGallery } from "./AppThemeGallery"
-import { ChatMode, ChatSettings } from "./ChatSettings"
+import { ChatSettings } from "./ChatSettings"
 import { ResetApp } from "./ResetApp"
 import {
   FieldLabel,
   SelectField,
   SettingsSection,
-  TextAreaField,
   TextField,
   ToggleField,
 } from "./SettingsControls"
@@ -472,10 +465,7 @@ function RunSetupAgainField() {
 
 /** Appearance keeps layout, palette and light/dark/system mode independent. */
 export function AppearanceSection() {
-  const t = useTranslate()
   const { mode, setMode } = useTheme()
-  const [digitalRainDensity, setDigitalRainDensity] = useDigitalRainDensity()
-  const [digitalRainSpeed, setDigitalRainSpeed] = useDigitalRainSpeed()
   const [statusBar, setStatusBar] = useShowStatusBar()
   const [featureHelp, setFeatureHelp] = useSidebarFeatureHelp()
 
@@ -513,48 +503,6 @@ export function AppearanceSection() {
         description="Show the “What’s this?” box in the sidebar, which explains the control under the pointer."
         checked={featureHelp}
         onChange={setFeatureHelp}
-      />
-      <div
-        id="appearance-advanced"
-        data-testid="appearance-advanced"
-        className="flex flex-col gap-1 px-4 py-3"
-      >
-        <h3 className="font-medium text-sm">{t("Advanced")}</h3>
-        <p className="text-muted-foreground text-xs">
-          {t("These controls apply globally across PI Lab.")}
-        </p>
-      </div>
-      <div className="border-border border-t px-4 pt-3">
-        <h4 className="font-medium text-sm">{t("Digital Rain thumbnails")}</h4>
-        <p className="mt-1 text-muted-foreground text-xs">
-          {t(
-            "Black-and-white ASCII rain uses freshly sampled project files every time PI Lab launches.",
-          )}
-        </p>
-      </div>
-      <SelectField
-        testId="settings-digital-rain-density"
-        label="Digital Rain density"
-        description="Caps the number of visible streams in every Digital Rain thumbnail."
-        value={digitalRainDensity}
-        options={[
-          { value: "sparse", label: "Sparse" },
-          { value: "normal", label: "Normal" },
-          { value: "dense", label: "Dense" },
-        ]}
-        onChange={(value) => setDigitalRainDensity(value as typeof digitalRainDensity)}
-      />
-      <SelectField
-        testId="settings-digital-rain-speed"
-        label="Digital Rain speed"
-        description="Sets the low-frequency animation rate for every Digital Rain thumbnail."
-        value={digitalRainSpeed}
-        options={[
-          { value: "slow", label: "Slow" },
-          { value: "normal", label: "Normal" },
-          { value: "fast", label: "Fast" },
-        ]}
-        onChange={(value) => setDigitalRainSpeed(value as typeof digitalRainSpeed)}
       />
     </SettingsSection>
   )
@@ -637,133 +585,21 @@ function EditorTypography() {
   )
 }
 
+/** The saved editor settings and a way to change some of them, for sections that keep a few of them. */
+function useEditorSettings() {
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
+  const settingsQuery = useQuery(trpc.settings.get.queryOptions())
+  const updateEditor = useMutation(
+    trpc.settings.updateEditor.mutationOptions({
+      onSuccess: () =>
+        void queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
+    }),
+  )
+  return { editor: settingsQuery.data?.editor ?? DEFAULT_EDITOR_SETTINGS, updateEditor }
+}
+
 /** Editor preferences persisted in the DB, including the in-editor gear controls. */
-/**
- * A skill linked to an action (Plan research, Auto-research), by its folder name in the
- * project or user skills folders. Typed, then saved with Save; saving an empty name unlinks.
- */
-function SkillLinkField({
-  testId,
-  label,
-  description,
-  setting,
-  saved,
-}: {
-  testId: string
-  label: string
-  description: string
-  setting: "planResearchSkill" | "autoResearchSkill"
-  saved: string
-}) {
-  const t = useTranslate()
-  const trpc = useTRPC()
-  const queryClient = useQueryClient()
-  // The typed name, or null while it shows the saved one.
-  const [draft, setDraft] = useState<string | null>(null)
-  const update = useMutation(
-    trpc.settings.updateEditor.mutationOptions({
-      onSuccess: () => {
-        setDraft(null)
-        void queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
-      },
-    }),
-  )
-  const typed = (draft ?? saved).trim()
-  return (
-    <div className="flex flex-col gap-2 px-4 py-3 text-sm">
-      <span>{t(label)}</span>
-      <p className="text-muted-foreground text-xs">{t(description)}</p>
-      <div className="flex items-center gap-2">
-        <input
-          type="text"
-          data-testid={testId}
-          aria-label={t(label)}
-          value={draft ?? saved}
-          placeholder={t("Not linked")}
-          onChange={(event) => setDraft(event.target.value)}
-          className="w-56 rounded-md border border-border bg-background px-2 py-1 font-mono text-foreground text-xs outline-none"
-        />
-        <Button
-          data-testid={`${testId}-save`}
-          variant="outline"
-          size="sm"
-          disabled={typed === saved || update.isPending}
-          onClick={() => update.mutate({ [setting]: typed })}
-        >
-          {t("Save")}
-        </Button>
-      </div>
-      {update.error ? (
-        <WindowNotice
-          key={update.submittedAt}
-          role="alert"
-          testId="settings-skill-link-error"
-          message={update.error.message}
-        />
-      ) : null}
-    </div>
-  )
-}
-
-/**
- * The skill the Analysis view's Report button starts an agent with, by its
- * folder name in the project or user skills folders. Typed, then saved with Save.
- */
-function ReportSkillField({ saved }: { saved: string }) {
-  const t = useTranslate()
-  const trpc = useTRPC()
-  const queryClient = useQueryClient()
-  // The typed name, or null while it shows the saved one.
-  const [draft, setDraft] = useState<string | null>(null)
-  const update = useMutation(
-    trpc.settings.updateEditor.mutationOptions({
-      onSuccess: () => {
-        setDraft(null)
-        void queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
-      },
-    }),
-  )
-  const typed = draft?.trim() ?? ""
-  return (
-    <div className="flex flex-col gap-2 px-4 py-3 text-sm">
-      <span>{t("Report skill")}</span>
-      <p className="text-muted-foreground text-xs">
-        {t(
-          "Skill the Report button in Analysis starts an agent with: its folder name in the project or user skills folders.",
-        )}
-      </p>
-      <div className="flex items-center gap-2">
-        <input
-          type="text"
-          data-testid="settings-report-skill"
-          aria-label={t("Report skill")}
-          value={draft ?? saved}
-          placeholder={DEFAULT_EDITOR_SETTINGS.reportSkill}
-          onChange={(event) => setDraft(event.target.value)}
-          className="w-56 rounded-md border border-border bg-background px-2 py-1 font-mono text-foreground text-xs outline-none"
-        />
-        <Button
-          data-testid="settings-report-skill-save"
-          variant="outline"
-          size="sm"
-          disabled={typed === "" || typed === saved || update.isPending}
-          onClick={() => update.mutate({ reportSkill: typed })}
-        >
-          {t("Save")}
-        </Button>
-      </div>
-      {update.error ? (
-        <WindowNotice
-          key={update.submittedAt}
-          role="alert"
-          testId="settings-report-skill-error"
-          message={update.error.message}
-        />
-      ) : null}
-    </div>
-  )
-}
-
 export function EditorSection() {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -888,32 +724,6 @@ export function EditorSection() {
         ]}
         onChange={(value) => patch({ pythonRunDestination: value as PythonRunDestination })}
       />
-      <SelectField
-        testId="settings-research-diary-format"
-        label="Research journal format"
-        description="File format of each project's research journal (md/research-diary). Switching to or from Quarto renames the journal file when its panel next opens."
-        value={editor.researchDiaryFormat}
-        options={[
-          { value: "md", label: ".md" },
-          { value: "qmd", label: ".qmd (Quarto Markdown)" },
-          { value: "myst", label: ".md (MyST Markdown)" },
-        ]}
-        onChange={(value) =>
-          patch({ researchDiaryFormat: value as EditorSettings["researchDiaryFormat"] })
-        }
-      />
-      <SelectField
-        testId="settings-analysis-format"
-        label="Analysis format"
-        description="Format agents write analysis in. A project can choose its own in Edit project."
-        value={editor.analysisFormat}
-        options={ANALYSIS_FORMATS.map((format) => ({
-          value: format,
-          label: ANALYSIS_FORMAT_LABELS[format],
-        }))}
-        onChange={(value) => patch({ analysisFormat: value as AnalysisFormat })}
-      />
-      <ReportSkillField saved={editor.reportSkill ?? DEFAULT_EDITOR_SETTINGS.reportSkill} />
       <SelectField
         testId="settings-editor-theme"
         label="Editor theme"
@@ -1170,20 +980,6 @@ export function AgentsSection() {
       <RequestErrors
         requests={{ updateGeneral, updateAgents, saveApiKey }}
         testId="settings-agents-error"
-      />
-      <SkillLinkField
-        testId="settings-plan-research-skill"
-        label="Plan research skill"
-        description="Skill the Plan research button runs: its folder name in the project or user skills folders. Empty means not linked."
-        setting="planResearchSkill"
-        saved={settingsQuery.data?.editor?.planResearchSkill ?? ""}
-      />
-      <SkillLinkField
-        testId="settings-auto-research-skill"
-        label="Auto-research skill"
-        description="Skill the Auto-research button starts an agent with: its folder name in the project or user skills folders. Empty means not linked."
-        setting="autoResearchSkill"
-        saved={settingsQuery.data?.editor?.autoResearchSkill ?? ""}
       />
     </SettingsSection>
   )
@@ -1915,6 +1711,7 @@ export function ProjectViewSection() {
   const [showSkillsPanel, setShowSkillsPanel] = useShowSkillsPanel()
   const [defaultTabs, setDefaultTabs] = useProjectTabDefaults()
   const [showFilesPanel, setShowFilesPanel] = useShowFilesPanel()
+  const { editor, updateEditor } = useEditorSettings()
   return (
     <SettingsSection
       testId="settings-section-project-view"
@@ -1961,6 +1758,23 @@ export function ProjectViewSection() {
         checked={showFilesPanel}
         onChange={setShowFilesPanel}
       />
+      <SelectField
+        testId="settings-research-diary-format"
+        label="Research journal format"
+        description="File format of each project's research journal (md/research-diary). Switching to or from Quarto renames the journal file when its panel next opens."
+        value={editor.researchDiaryFormat}
+        options={[
+          { value: "md", label: ".md" },
+          { value: "qmd", label: ".qmd (Quarto Markdown)" },
+          { value: "myst", label: ".md (MyST Markdown)" },
+        ]}
+        onChange={(value) =>
+          updateEditor.mutate({
+            researchDiaryFormat: value as EditorSettings["researchDiaryFormat"],
+          })
+        }
+      />
+      <RequestErrors requests={{ updateEditor }} testId="settings-project-view-error" />
       <div className="flex flex-col gap-3 px-4 py-3">
         <label htmlFor="settings-main-project" className="text-sm">
           {t("Project files")}
@@ -2155,15 +1969,11 @@ export function ProjectHoverSettingsSection() {
 }
 
 /**
- * Remote experiments — configure the "Fetch remote experiments" button. Only the
- * extra instructions text is user-editable; the scaffolded skill name/path stays
- * fixed server-side. The instructions are appended to the agent's prompt at launch.
- * (Named "Remote experiments" to disambiguate from the disabled "Experiments"
- * section row in the Sections settings.)
+ * Analysis: where it finds experiment runs and results, and how it shows them. Its
+ * section id is still "experiments", its first name, so saved links keep working.
  */
 export function ExperimentsSection() {
-  const [instructions, setInstructions] = useFetchExperimentsInstructions()
-  const [runsSource, setRunsSource] = useExperimentRunsSource()
+  const { editor, updateEditor } = useEditorSettings()
   const [runsFile, setRunsFile] = useExperimentRunsFile()
   const [resultsFolder, setResultsFolder] = useDefaultResultsFolder()
   const [flatList, setFlatList] = useAnalysisFlatList()
@@ -2171,27 +1981,9 @@ export function ExperimentsSection() {
   return (
     <SettingsSection
       testId="settings-section-experiments"
-      title="Remote experiments"
-      description="Configure the “Fetch remote experiments” button."
+      title="Analysis"
+      description="Choose the experiments file, results folder, analysis format and chart colors."
     >
-      <TextAreaField
-        testId="settings-fetch-experiments-instructions"
-        label="Fetch instructions"
-        description="Extra instructions appended to the agent prompt when fetching remote experiments. The fetch-experiments skill is scaffolded on first use and editable in the project."
-        value={instructions}
-        placeholder="e.g. Only pull the latest run's metrics into results/."
-        onChange={setInstructions}
-      />
-      <SelectField
-        testId="settings-experiment-runs-source"
-        label="Experiment runs source"
-        description="Where the Project status card reads experiment runs from."
-        value={runsSource}
-        options={[{ value: "experiments-md", label: "EXPERIMENTS.md file" }]}
-        onChange={(next) => {
-          if (next === "experiments-md") setRunsSource(next)
-        }}
-      />
       <TextField
         testId="settings-experiment-runs-file"
         label="Experiments file"
@@ -2217,6 +2009,18 @@ export function ExperimentsSection() {
           <ExperimentsStructureSelect projectId={null} testId="settings-experiments-structure" />
         </div>
       </div>
+      <SelectField
+        testId="settings-analysis-format"
+        label="Analysis format"
+        description="Format agents write analysis in. A project can choose its own in Edit project."
+        value={editor.analysisFormat}
+        options={ANALYSIS_FORMATS.map((format) => ({
+          value: format,
+          label: ANALYSIS_FORMAT_LABELS[format],
+        }))}
+        onChange={(value) => updateEditor.mutate({ analysisFormat: value as AnalysisFormat })}
+      />
+      <RequestErrors requests={{ updateEditor }} testId="settings-analysis-error" />
       <SelectField
         testId="settings-analysis-chart-colors"
         label="Chart colors"
@@ -2502,17 +2306,6 @@ export function ShortcutsSection() {
 export function TerminalSection() {
   const t = useTranslate()
   const [localEcho, setLocalEcho] = useLocalEcho()
-  const trpc = useTRPC()
-  const queryClient = useQueryClient()
-  const settingsQuery = useQuery(trpc.settings.get.queryOptions())
-  const editor = settingsQuery.data?.editor
-  const chatPrompts = editor?.chatPromptStyle ?? "cards"
-  const updateEditor = useMutation(
-    trpc.settings.updateEditor.mutationOptions({
-      onSuccess: () =>
-        void queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() }),
-    }),
-  )
   return (
     <SettingsSection
       testId="settings-section-terminal"
@@ -2540,34 +2333,6 @@ export function TerminalSection() {
           <option value="adaptive">{t("Adaptive")}</option>
           <option value="always">{t("Always")}</option>
           <option value="off">{t("Off")}</option>
-        </select>
-      </div>
-      <RequiresCapability capability="structured-chat">
-        <ChatMode />
-      </RequiresCapability>
-      <RequestErrors requests={{ updateEditor }} testId="settings-chat-prompts-error" />
-      <div className="flex items-center justify-between gap-4 px-4 py-3">
-        <div className="flex min-w-0 flex-col">
-          <label htmlFor="settings-chat-prompts" className="text-foreground text-sm">
-            {t("Prompts in the chat view")}
-          </label>
-          <span className="text-muted-foreground text-xs">
-            {t(
-              "Where an agent's permission requests, questions and plans show when its session is shown as a chat.",
-            )}
-          </span>
-        </div>
-        <select
-          id="settings-chat-prompts"
-          data-testid="settings-chat-prompts"
-          value={chatPrompts}
-          onChange={(event) =>
-            updateEditor.mutate({ chatPromptStyle: event.target.value as ChatPromptStyle })
-          }
-          className="rounded-md border border-border bg-background px-2 py-1 text-foreground text-sm outline-none"
-        >
-          <option value="cards">{t("Cards in the chat")}</option>
-          <option value="bar">{t("Bar above the input box")}</option>
         </select>
       </div>
     </SettingsSection>

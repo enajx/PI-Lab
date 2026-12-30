@@ -881,11 +881,11 @@ describe("sessions.startReport — Analysis Report button", () => {
     expect(prompt).not.toContain("experiment-report")
   })
 
-  test("a missing report skill is an error naming the skill and the setting, and starts no session", async () => {
+  test("a missing report skill is an error naming the skill and where to change it, and starts no session", async () => {
     await writeUserSkill("analysis-format")
 
     await expect(h.caller.sessions.startReport({ projectId })).rejects.toThrow(
-      /The report skill "experiment-report" was not found.*Settings/,
+      /The report skill "experiment-report" was not found.*right-click the Report button/,
     )
     expect(h.db.select().from(agentSessions).all()).toEqual([])
   })

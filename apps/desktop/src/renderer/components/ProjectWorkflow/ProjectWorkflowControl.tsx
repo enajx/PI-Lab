@@ -6,7 +6,7 @@ import { lazy, Suspense, useState } from "react"
 import { useTranslate } from "../../i18n/language"
 import { useTRPC } from "../../trpc/react"
 import type { RouterOutputs } from "../../trpc/types"
-import { useSkillLink } from "./SkillNotLinkedDialog"
+import { useSkillLink } from "./SkillLinkDialog"
 
 type ProjectWorkflowStatusData = RouterOutputs["workflows"]["status"]
 type ProjectWorkflowRecordData = ProjectWorkflowStatusData["summary"]
@@ -166,7 +166,6 @@ export function ProjectWorkflowControl({
   task,
   variant,
   testId,
-  instructions,
   disabled,
   disabledReason,
   label,
@@ -177,8 +176,6 @@ export function ProjectWorkflowControl({
   variant: "compact" | "icon" | "labeled"
   /** Stable data-testid for the control (e.g. `project-card-summary`). */
   testId: string
-  /** Extra prompt instructions for the fetch task (from Settings); ignored otherwise. */
-  instructions?: string
   disabled?: boolean
   disabledReason?: string
   /** Button text in place of the task's own label (e.g. "Generate project summary"). */
@@ -188,8 +185,9 @@ export function ProjectWorkflowControl({
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
-  // Plan research needs a skill linked in Settings; without one it shows a popup instead.
+  // Plan research needs a linked skill; without one it asks for it in a popup instead.
   const skillLink = useSkillLink("plan-research")
+  const choosesSkill = task === "plan-research"
 
   const statusQuery = useQuery(
     trpc.workflows.status.queryOptions(
@@ -234,13 +232,13 @@ export function ProjectWorkflowControl({
 
   const triggerRun = () => {
     if (running || disabled) return
-    run.mutate({ projectId, task, ...(instructions !== undefined ? { instructions } : {}) })
+    run.mutate({ projectId, task })
   }
 
   const onClick = () => {
     if (disabled) return
-    if (task === "plan-research" && !skillLink.linked) {
-      skillLink.showNotLinked()
+    if (choosesSkill && !skillLink.linked) {
+      skillLink.chooseSkill()
       return
     }
     // Every click opens the window so the run is watchable from the first click.
@@ -255,13 +253,7 @@ export function ProjectWorkflowControl({
   // Force a fresh run from inside the window (the Recheck button), bypassing the
   // git-state cache. Returns the mutation promise so the window can re-subscribe
   // to the new run's live stream once it has started.
-  const recheck = () =>
-    run.mutateAsync({
-      projectId,
-      task,
-      force: true,
-      ...(instructions !== undefined ? { instructions } : {}),
-    })
+  const recheck = () => run.mutateAsync({ projectId, task, force: true })
 
   const meta = TASK_META[task]
   const Icon = meta.icon
@@ -285,9 +277,10 @@ export function ProjectWorkflowControl({
 
   return (
     <>
-      {skillLink.dialog}
+      {skillLink.popups}
       <button
         type="button"
+        {...(choosesSkill ? skillLink.buttonProps : {})}
         data-testid={testId}
         data-state={state}
         disabled={disabled}
@@ -296,7 +289,7 @@ export function ProjectWorkflowControl({
         data-feature-label={buttonLabel}
         data-feature-help={
           disabledReason ??
-          `${buttonLabel} ${t("for")} ${projectName} — ${t("Runs as a background task; click while running to watch its live output, or when done to view the result and re-check")}`
+          `${buttonLabel} ${t("for")} ${projectName} — ${t("Runs as a background task; click while running to watch its live output, or when done to view the result and re-check")}${choosesSkill ? `. ${t("Right-click to change its skill.")}` : ""}`
         }
         onClick={onClick}
         className={cn(

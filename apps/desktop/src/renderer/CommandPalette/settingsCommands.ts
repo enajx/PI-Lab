@@ -5,8 +5,6 @@ import { allEditorThemes, shownEditorThemeId } from "../Editor/components/editor
 import { LANGUAGES, useInterfaceLanguage } from "../i18n/language"
 import { NOTIFICATION_SOUND_OPTIONS } from "../notifications/sounds"
 import {
-  useDigitalRainDensity,
-  useDigitalRainSpeed,
   useExperimentalPlanProject,
   useExperimentTracker,
   useLabMemory,
@@ -150,8 +148,6 @@ export function useDirectSettingsCommands(): PaletteCommand[] {
   const [autocomplete, setAutocomplete] = useQuickEditorAutocomplete()
   const [runPython, setRunPython] = useQuickEditorRunPython()
   const [markdown, setMarkdown] = useQuickEditorMarkdownMode()
-  const [density, setDensity] = useDigitalRainDensity()
-  const [speed, setSpeed] = useDigitalRainSpeed()
   const [language, setLanguage] = useInterfaceLanguage()
   const [uxTheme, setUxTheme] = useUxTheme()
   const [visualLook, setVisualLook] = useVisualLook()
@@ -205,30 +201,6 @@ export function useDirectSettingsCommands(): PaletteCommand[] {
       ],
       markdown,
       setMarkdown,
-      null,
-    ),
-    choice(
-      "digital-rain-density",
-      "Digital Rain density",
-      [
-        ["sparse", "Sparse"],
-        ["normal", "Normal"],
-        ["dense", "Dense"],
-      ],
-      density,
-      setDensity,
-      null,
-    ),
-    choice(
-      "digital-rain-speed",
-      "Digital Rain speed",
-      [
-        ["slow", "Slow"],
-        ["normal", "Normal"],
-        ["fast", "Fast"],
-      ],
-      speed,
-      setSpeed,
       null,
     ),
     // Offer only modes different from the saved preference.
@@ -498,7 +470,6 @@ const SECTION_TERMS = {
     "App theme",
     "Custom accent color",
     "Theme accent",
-    "Digital Rain thumbnails",
   ],
   sections: ["Sections", "Sidebar", "Research Heartbeat", "Experiments"],
   notifications: ["Notifications", "Banners", "Sounds", "Recent notifications", "Preview"],
@@ -510,21 +481,6 @@ const SECTION_TERMS = {
     "Rebind",
     ...SHORTCUTS.map(({ label }) => label),
   ],
-  caffeine: ["Caffeine", "Blocker scope", "Sleep"],
-  editor: [
-    "Editor",
-    "Editor font family",
-    "Editor font size",
-    "Reset editor typography",
-    "Custom themes",
-    "Import themes",
-    "Research journal format",
-    "Analysis format",
-    "Report skill",
-    "Custom editor themes",
-  ],
-  "quick-editor": ["Quick Editor", "Default Markdown view"],
-  notes: ["Notes", "Default notes folder", "Vault"],
   dictation: [
     "Dictation",
     "Speech models",
@@ -534,6 +490,19 @@ const SECTION_TERMS = {
     "Allow microphone",
     "Dictation history",
   ],
+  machines: ["Machines", "Add machine", "SSH", "Servers", "Hosts"],
+  caffeine: ["Caffeine", "Blocker scope", "Sleep"],
+  editor: [
+    "Editor",
+    "Editor font family",
+    "Editor font size",
+    "Reset editor typography",
+    "Custom themes",
+    "Import themes",
+    "Custom editor themes",
+  ],
+  "quick-editor": ["Quick Editor", "Default Markdown view"],
+  notes: ["Notes", "Default notes folder", "Vault"],
   latex: [
     "LaTeX",
     "LaTeX compiler",
@@ -544,8 +513,21 @@ const SECTION_TERMS = {
     "Overleaf Git token",
     "Overleaf clone location",
     "Ask before committing on Sync",
+    "Papers folder",
+    "Ask where to put new papers",
   ],
   "document-tools": ["Document tools", "Quarto", "MyST"],
+  library: ["Library", "Connect to library", "Disconnect library", "Zotero"],
+  dashboard: [
+    "Dashboard",
+    "Project card buttons",
+    "Project hover summary",
+    "Tasks",
+    "Analysis",
+    "LaTeX Editor",
+    "Auto-research",
+    "Show project timeline",
+  ],
   "project-view": [
     "Project view",
     "Default right panel tabs",
@@ -556,19 +538,10 @@ const SECTION_TERMS = {
     "Project panels",
     "Project files",
     "Main readme",
+    "Research journal format",
     "Show Files panel",
     'Show "Code diffs" panel',
     'Show "Skills" panel',
-  ],
-  dashboard: [
-    "Dashboard",
-    "Project card buttons",
-    "Project hover summary",
-    "Tasks",
-    "Analysis",
-    "LaTeX Editor",
-    "Auto-research",
-    "Show project timeline",
   ],
   "project-template": [
     "Project template",
@@ -601,9 +574,23 @@ const SECTION_TERMS = {
     "Code changes",
     "Artefacts",
   ],
+  experiments: [
+    "Analysis",
+    "Remote experiments",
+    "Experiments file",
+    "Results folder",
+    "Analysis format",
+    "Experiments folder structure",
+    "Chart colors",
+    "Hide folders",
+  ],
   agents: [
     "Agents & worktrees",
     "Chat storage",
+    "Chat mode",
+    "Default session mode",
+    "Allow agent emoji reactions",
+    "Prompts in the chat view",
     "Save a local copy of agent chats",
     "Let agents search past chats",
     "Projects agents can search",
@@ -614,8 +601,6 @@ const SECTION_TERMS = {
     "Removed chats",
     "Default agent",
     "Default terminal arguments",
-    "Plan research skill",
-    "Auto-research skill",
     "Protect saved keys with Keychain",
     ...BUILTIN_AGENTS.flatMap(({ label }) =>
       ["sign-in", "API key", "model", "effort", "executable path"].map(
@@ -625,34 +610,8 @@ const SECTION_TERMS = {
     "Reasoning effort",
     "Install hooks",
   ],
-  terminal: [
-    "Terminal",
-    "Local echo",
-    "Chat mode",
-    "Default session mode",
-    "Allow agent emoji reactions",
-    "Prompts in the chat view",
-  ],
+  terminal: ["Terminal", "Local echo"],
   triggers: ["Triggers", "Zotero collections", ...Object.values(sourceLabels)],
-  machines: ["Machines", "Add machine", "SSH", "Servers", "Hosts"],
-  library: [
-    "Library",
-    "Connect to library",
-    "Disconnect library",
-    "Zotero",
-    "Papers folder",
-    "Ask where to put new papers",
-  ],
-  experiments: [
-    "Remote experiments",
-    "Fetch instructions",
-    "Experiment runs source",
-    "Experiments file",
-    "Results folder",
-    "Experiments folder structure",
-    "Chart colors",
-    "Hide folders",
-  ],
   experimental: ["Experimental", "Plan this project"],
 } satisfies Record<SettingsSectionId, [string, ...string[]]>
 

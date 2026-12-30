@@ -458,6 +458,8 @@ export const serverHelloSchema = z.strictObject({
   /** Stable id of the server's machine (`machine-id` in its data folder). */
   machineId: z.string(),
   hostname: z.string(),
+  /** The home folder on the server's machine, to show its paths as `~/…`. Older servers send none. */
+  homeDir: z.string(),
   /** Node's `process.platform` and `process.arch` on the server. */
   platform: z.string(),
   arch: z.string(),

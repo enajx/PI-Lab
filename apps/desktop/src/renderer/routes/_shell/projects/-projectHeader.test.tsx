@@ -192,6 +192,42 @@ describe("Project header", () => {
     expect(screen.getByTestId("project-view-shortcuts-add")).toBeTruthy()
   })
 
+  test("shows the computer's short host name and the path from its home folder", async () => {
+    renderWorkspace({
+      "projects.get": () => ({ id: "p1", name: "Photon Drift", repoPath: "/home/ada/code/drift" }),
+      "server.hello": () => ({
+        capabilities: [],
+        hostname: "lab-mini.local",
+        homeDir: "/home/ada",
+      }),
+    })
+    expect((await screen.findByTestId("project-view-machine")).textContent).toBe("machine:lab-mini")
+    expect(screen.getByTestId("project-view-path").textContent).toBe("~/code/drift")
+    expect(screen.getByRole("heading", { name: "Photon Drift" }).title).toBe("/home/ada/code/drift")
+  })
+
+  test("shows the full path outside the home folder, and from a server that names no home", async () => {
+    renderWorkspace({
+      "server.hello": () => ({ capabilities: [], hostname: "10.0.0.5" }),
+    })
+    expect((await screen.findByTestId("project-view-machine")).textContent).toBe("machine:10.0.0.5")
+    expect(screen.getByTestId("project-view-path").textContent).toBe("/tmp/photon-drift")
+  })
+
+  test("shows only the path when the server gives no host name", async () => {
+    renderWorkspace({ "server.hello": () => ({ capabilities: [], homeDir: "/tmp" }) })
+    expect((await screen.findByTestId("project-view-path")).textContent).toBe("~/photon-drift")
+    expect(screen.queryByTestId("project-view-machine")).toBeNull()
+    expect(screen.getAllByTestId("project-view-divider")).toHaveLength(1)
+  })
+
+  test("shows no machine, path or divider until the server names itself", async () => {
+    renderWorkspace({ "server.hello": () => new Promise(() => {}) })
+    await screen.findByRole("heading", { name: "Photon Drift" })
+    expect(screen.getByTestId("project-view-title").textContent).toBe("Photon Drift")
+    expect(screen.queryByTestId("project-view-divider")).toBeNull()
+  })
+
   test("keeps project type editing out of the project header", async () => {
     renderWorkspace()
     await screen.findByRole("heading", { name: "Photon Drift" })

@@ -234,7 +234,7 @@ exec cat
       .locator('[data-testid^="task-card-frame-"]')
       .filter({ hasText: "Plot the loss curves" })
     await frame.hover()
-    await frame.getByRole("button", { name: "Agent", exact: true }).click()
+    await frame.getByRole("button", { name: "Assign to agent" }).click()
     await window.getByLabel("Agent to start").selectOption({ label: "Claude Code" })
     await remembered()
     await window.getByRole("button", { name: "Start", exact: true }).click()

@@ -2591,12 +2591,10 @@ function AgentAvatar({ task, className }: { task: TaskRecord; className: string 
 
 /**
  * Buttons over the bottom right of a card, shown on hover: "Link to running
- * agent" (when an agent of the task's project runs) and Agent, which starts an
- * agent on the task.
+ * agent" (when an agent of the task's project runs) and "Assign to agent".
  */
 function CardAgentControls({ task }: { task: TaskRecord }) {
   const reportTaskActionFailure = useContext(ReportTaskFailure)
-  const t = useTranslate()
   const state = useContext(CardAgentContext)
   if (!state) throw new Error("CardAgentControls needs the card agent state")
   const { fields } = useDisplay()
@@ -2620,10 +2618,6 @@ function CardAgentControls({ task }: { task: TaskRecord }) {
       ) : null}
       <AgentMenu
         projectId={task.projectId}
-        label={t("Agent")}
-        selectLabel={t("Agent to start")}
-        icon={<Bot className="size-3.5" />}
-        help={t("Start an agent on this task in Project view. The task is marked WIP.")}
         trigger="icon"
         agents={state.agents}
         defaultAgentId={state.defaultAgentId}

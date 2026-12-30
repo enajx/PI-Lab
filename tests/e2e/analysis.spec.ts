@@ -940,6 +940,27 @@ test("Analysis owns Fetch experiments and keeps existing Marimo notebooks", asyn
   })
 })
 
+test("Analysis shows fetch instructions saved by an older version until they are dismissed", async () => {
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.evaluate(() =>
+    localStorage.setItem("pi-lab.fetchExperiments.instructions", "Only pull the latest run."),
+  )
+  await window.reload()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  const analysis = window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]')
+  await analysis.click()
+  const notice = window.getByTestId("analysis-old-fetch-instructions")
+  await expect(notice).toContainText("Only pull the latest run.")
+  await expect(notice).toContainText(".claude/skills/fetch-experiments/SKILL.md")
+  await notice.getByRole("button", { name: "Dismiss" }).click()
+  await expect(notice).toHaveCount(0)
+  // The reload stays on Analysis.
+  await window.reload()
+  await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
+  await expect(notice).toHaveCount(0)
+})
+
 /** Drag a resize handle horizontally by `dx` px with the real mouse. */
 async function dragHandle(window: Page, testId: string, dx: number): Promise<void> {
   const box = await window.getByTestId(testId).boundingBox()

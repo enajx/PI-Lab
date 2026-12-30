@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { existsSync } from "node:fs"
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
@@ -40,6 +41,8 @@ interface Started {
   dataDir: string
   repoDir: string
   todo: string
+  /** A line per one-shot run of the stand-in agent; the file exists from the first run on. */
+  oneShotRuns: string
 }
 
 async function launch(todoLines: string[]): Promise<Started> {
@@ -47,6 +50,7 @@ async function launch(todoLines: string[]): Promise<Started> {
   const repoDir = join(dataDir, "repo")
   const standIn = join(dataDir, "stand-in")
   const todo = join(repoDir, "TODO.md")
+  const oneShotRuns = join(dataDir, "one-shot-runs.log")
   await execFileAsync("git", ["init", "-b", "main", repoDir])
   await writeFile(join(repoDir, "notes.md"), "# Notes\n")
   await writeFile(todo, ["# TODO", "", "## Implementation", "", ...todoLines, ""].join("\n"))
@@ -66,7 +70,7 @@ async function launch(todoLines: string[]): Promise<Started> {
     standIn,
     [
       "#!/bin/sh",
-      `for arg in "$@"; do [ "$arg" = "-p" ] && exec '${process.execPath}' '${oneShotStandIn}' "$@"; done`,
+      `for arg in "$@"; do [ "$arg" = "-p" ] && echo run >> '${oneShotRuns}' && exec '${process.execPath}' '${oneShotStandIn}' "$@"; done`,
       `exec '${process.execPath}' '${chatStandIn}' claude "$@"`,
       "",
     ].join("\n"),
@@ -95,7 +99,7 @@ async function launch(todoLines: string[]): Promise<Started> {
   pinned.close()
   await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
   if (shots) await mkdir(shots, { recursive: true })
-  return { app, window, dataDir, repoDir, todo }
+  return { app, window, dataDir, repoDir, todo, oneShotRuns }
 }
 
 async function shot(window: Page, name: string): Promise<void> {
@@ -160,12 +164,12 @@ test("Autonomous: the spec check asks, the answers go into the item, the agent s
     await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
     await expect(window.getByTestId("tasks-heading-board")).toBeVisible({ timeout: 30_000 })
 
-    // Agent > Autonomous on the card: the check needs input, so the TODO view asks.
+    // Assign to agent > Autonomous on the card: the check needs input, so the TODO view asks.
     const frame = window
       .locator('[data-testid^="task-card-frame-"]')
       .filter({ hasText: "Plot the loss curves" })
     await frame.hover()
-    await frame.getByRole("button", { name: "Agent", exact: true }).click()
+    await frame.getByRole("button", { name: "Assign to agent" }).click()
     await window.getByLabel("Autonomous").check()
     await shot(window, "02-agent-menu-autonomous")
     await window.getByRole("button", { name: "Start" }).click()
@@ -217,6 +221,87 @@ test("Autonomous: the spec check asks, the answers go into the item, the agent s
   }
 })
 
+test("Opening an item with no verdict starts no check and no agent, from every place that opens it", async () => {
+  test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
+  test.setTimeout(120_000)
+  const started = await launch([
+    "- [ ] Plot the loss curves #id/plot1 #status/planned",
+    "  - [ ] Choose the colours #id/colour1 #status/planned",
+    "- [ ] Write the caption #id/caption1 #status/planned #blocks/plot1",
+  ])
+  const { app, window, dataDir, todo, oneShotRuns } = started
+  try {
+    const before = await readFile(todo, "utf8")
+    await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
+    await expect(window.getByTestId("tasks-heading-board")).toBeVisible({ timeout: 30_000 })
+    const view = window.getByTestId("todo-view")
+    const title = view.getByLabel("Title", { exact: true })
+
+    // A card, its sub-task, back to the parent, and a linked task.
+    await window
+      .locator('[data-testid="task-card"][data-feature-label="Plot the loss curves"]')
+      .click()
+    await expect(title).toHaveValue("Plot the loss curves")
+    await view.getByRole("button", { name: "Choose the colours" }).click()
+    await expect(title).toHaveValue("Choose the colours")
+    await view.getByTestId("todo-parent").getByRole("button").click()
+    await expect(title).toHaveValue("Plot the loss curves")
+    await view
+      .getByTestId("todo-links-blocked-by")
+      .getByRole("button", { name: "Write the caption" })
+      .click()
+    await expect(title).toHaveValue("Write the caption")
+    await view.getByRole("button", { name: "Close task" }).click()
+
+    // A list row, then the pop-up.
+    await window.getByRole("button", { name: "List view" }).click()
+    await window
+      .getByTestId("task-row")
+      .filter({ hasText: "Plot the loss curves" })
+      .getByRole("button", { name: /^Plot the loss curves/ })
+      .click()
+    await expect(title).toHaveValue("Plot the loss curves")
+    await view.getByRole("button", { name: "Open as pop-up" }).click()
+    await expect(window.getByTestId("todo-popup").getByLabel("Title", { exact: true })).toHaveValue(
+      "Plot the loss curves",
+    )
+
+    // Time for a started run to reach the stand-in: there is none, and no session or change.
+    await window.waitForTimeout(3_000)
+    expect(existsSync(oneShotRuns)).toBe(false)
+    const server = connectServer(dataDir)
+    expect(await server.client.sessions.taskSessions.query()).toEqual([])
+    server.close()
+    expect(await readFile(todo, "utf8")).toBe(before)
+
+    // The user's click on Check spec runs one check. Its questions stay closed until opened.
+    await view.getByRole("button", { name: "Check spec" }).click()
+    const spec = view.getByTestId("todo-spec-check")
+    await expect(spec.getByTestId("todo-spec-state")).toHaveText("Needs input", {
+      timeout: 30_000,
+    })
+    expect(await readFile(oneShotRuns, "utf8")).toBe("run\n")
+    await expect(spec).toContainText("1 question")
+    const answer = spec.getByLabel("How do we know it is done?")
+    await expect(answer).toBeHidden()
+    await spec.getByText("Needs input").click()
+    await expect(answer).toBeVisible()
+    // One row at first; it grows with the text.
+    const height = async () => (await answer.boundingBox())?.height ?? 0
+    const oneRow = await height()
+    expect(oneRow).toBeLessThan(36)
+    await answer.fill("One\nTwo\nThree")
+    expect(await height()).toBeGreaterThan(oneRow + 20)
+    // Open questions do not keep the pop-up open on Escape.
+    await window.getByTestId("todo-popup").focus()
+    await window.keyboard.press("Escape")
+    await expect(window.getByTestId("todo-popup")).toHaveCount(0)
+  } finally {
+    await app.close()
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
 test("The agent that did the work approves its own work when asked", async () => {
   test.skip(process.platform === "win32", "Stand-in agent and daemon cleanup are POSIX")
   test.setTimeout(240_000)
@@ -234,7 +319,7 @@ test("The agent that did the work approves its own work when asked", async () =>
       .locator('[data-testid^="task-card-frame-"]')
       .filter({ hasText: "Plot the loss curves" })
     await frame.hover()
-    await frame.getByRole("button", { name: "Agent", exact: true }).click()
+    await frame.getByRole("button", { name: "Assign to agent" }).click()
     await window.getByLabel("Autonomous").check()
     // Autonomous takes the model and effort chosen in the menu, like Supervised.
     await window.getByLabel("Model", { exact: true }).fill("test-model")

@@ -1084,11 +1084,12 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
             data-testid="attention-pending"
             aria-hidden
             title={pendingLabel}
-            className={cn(
-              "size-2 shrink-0 rounded-full bg-red-500",
-              collapsed && "absolute end-1 top-1",
-            )}
-          />
+            className={cn("flex shrink-0", collapsed && "absolute end-0 top-0")}
+          >
+            <LookMark kind="waiting" className="size-3 text-amber-500">
+              <span className="size-2 rounded-full bg-amber-500 motion-safe:animate-pulse" />
+            </LookMark>
+          </span>
         ) : null}
       </Link>
     )
@@ -1533,10 +1534,10 @@ function UnsavedProjectMarker() {
   )
 }
 
-type ProjectAgentStatus = "empty" | "working" | "paused"
+type ProjectAgentStatus = "empty" | "working" | "waiting"
 
 function projectAgentStatus(state: ProjectState): ProjectAgentStatus {
-  if (state === "attention") return "paused"
+  if (state === "attention") return "waiting"
   if (state === "active") return "working"
   return "empty"
 }
@@ -1549,7 +1550,7 @@ function ProjectAgentStatusRing({ status }: { status: ProjectAgentStatus }) {
       ? t("No active agents")
       : status === "working"
         ? t("Agent working")
-        : t("Agent paused")
+        : t("Agent waiting")
   return (
     <span
       data-testid="project-agent-status"
@@ -1565,7 +1566,7 @@ function ProjectAgentStatusRing({ status }: { status: ProjectAgentStatus }) {
               "size-2 rounded-full border",
               status === "empty" && "border-muted-foreground/50",
               status === "working" && "border-emerald-500 bg-emerald-500",
-              status === "paused" && "border-red-500 bg-red-500",
+              status === "waiting" && "border-amber-500 bg-amber-500 motion-safe:animate-pulse",
             ),
       )}
     >
@@ -1575,7 +1576,7 @@ function ProjectAgentStatusRing({ status }: { status: ProjectAgentStatus }) {
           "size-3",
           status === "empty" && "text-muted-foreground",
           status === "working" && "text-emerald-500",
-          status === "paused" && "text-red-500",
+          status === "waiting" && "text-amber-500",
         )}
       >
         {null}
