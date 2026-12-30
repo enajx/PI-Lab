@@ -25,55 +25,60 @@ export function AgentChoices({
   const byId = new Map(agents.map((agent) => [agent.id, agent]))
   const order = new Set([...icons.keys(), ...byId.keys()])
   return (
-    <div className="grid grid-cols-3 gap-1.5 px-3 py-2">
-      {Array.from(order, (id) => {
-        const agent = byId.get(id)
-        if (!agent) return null
-        return (
-          <label
-            key={id}
-            data-available={agent.available}
-            className={cn(
-              "flex min-w-0 cursor-pointer items-center gap-1 rounded-md border px-1 py-1 [&>img]:size-3.5 focus-within:ring-1",
-              selected === id ? "border-primary bg-primary/5" : "border-border hover:bg-accent/40",
-            )}
-          >
-            <input
-              type="radio"
-              name="agent"
-              aria-label={agent.label}
-              value={id}
-              checked={selected === id}
-              onChange={() => onSelect(id)}
-              onClick={() => {
-                if (!away && !agent.available) onMissing(agent)
-              }}
-              className="sr-only"
-            />
-            <AgentIcon id={id} />
-            <span className="flex-1 truncate text-[11px] tracking-tight" title={agent.label}>
-              {agent.label}
-            </span>
-            {!away &&
-              (agent.available ? (
-                <CheckCircle2
-                  className="size-3 shrink-0 text-emerald-600"
-                  aria-label={t("Detected")}
-                />
-              ) : (
-                <CircleHelp
-                  className="size-3 shrink-0 text-muted-foreground"
-                  aria-label={t("Not detected")}
-                />
-              ))}
-          </label>
-        )
-      })}
-      {agents.length === 0 && (
-        <p className="col-span-3 text-muted-foreground text-xs">
-          {t("No agent harnesses are configured.")}
-        </p>
-      )}
+    // Two columns in a small window, so the names still fit.
+    <div className="@container">
+      <div className="grid grid-cols-2 gap-2 px-3.5 py-3 @min-[22rem]:grid-cols-3">
+        {Array.from(order, (id) => {
+          const agent = byId.get(id)
+          if (!agent) return null
+          return (
+            <label
+              key={id}
+              data-available={agent.available}
+              className={cn(
+                "flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md border px-1.5 py-[0.4rem] [&>img]:size-3.5 focus-within:ring-1",
+                selected === id
+                  ? "border-primary bg-primary/5"
+                  : "border-border hover:bg-accent/40",
+              )}
+            >
+              <input
+                type="radio"
+                name="agent"
+                aria-label={agent.label}
+                value={id}
+                checked={selected === id}
+                onChange={() => onSelect(id)}
+                onClick={() => {
+                  if (!away && !agent.available) onMissing(agent)
+                }}
+                className="sr-only"
+              />
+              <AgentIcon id={id} />
+              <span className="flex-1 truncate text-[11px] tracking-tight" title={agent.label}>
+                {agent.label}
+              </span>
+              {!away &&
+                (agent.available ? (
+                  <CheckCircle2
+                    className="size-3 shrink-0 text-emerald-600"
+                    aria-label={t("Detected")}
+                  />
+                ) : (
+                  <CircleHelp
+                    className="size-3 shrink-0 text-muted-foreground"
+                    aria-label={t("Not detected")}
+                  />
+                ))}
+            </label>
+          )
+        })}
+        {agents.length === 0 && (
+          <p className="col-span-full text-muted-foreground text-xs">
+            {t("No agent harnesses are configured.")}
+          </p>
+        )}
+      </div>
     </div>
   )
 }

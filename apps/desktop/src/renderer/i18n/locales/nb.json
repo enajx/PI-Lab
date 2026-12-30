@@ -2022,6 +2022,7 @@
   "Command": "Kommando",
   "Every (minutes)": "Hvert (minutter)",
   "Settings default": "Standardverdi fra innstillingene",
+  "Could not read this agent's model list. Choose Custom for other models.": "Kunne ikke lese modellisten til denne agenten. Velg Egendefinert for andre modeller.",
   "Reasoning effort": "Resonneringsnivå",
   "Ask for approval": "Be om godkjenning",
   "Approve for me": "Godkjenn for meg",

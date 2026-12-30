@@ -2022,6 +2022,7 @@
   "Command": "命令",
   "Every (minutes)": "间隔（分钟）",
   "Settings default": "设置中的默认值",
+  "Could not read this agent's model list. Choose Custom for other models.": "无法读取此智能体的模型列表。如需其他模型，请选择“自定义”。",
   "Reasoning effort": "推理强度",
   "Ask for approval": "请求批准",
   "Approve for me": "替我批准",

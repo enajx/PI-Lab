@@ -114,7 +114,8 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     await frame.getByRole("button", { name: "Assign to agent" }).click()
     await window.getByLabel("Agent to start").selectOption({ label: "Claude Code" })
     // Model and effort for this launch, from the agent's effort list in Settings.
-    await window.getByLabel("Model", { exact: true }).fill("test-model")
+    await window.getByLabel("Model", { exact: true }).selectOption({ label: "Custom" })
+    await window.getByLabel("Custom", { exact: true }).fill("test-model")
     const effort = window.getByLabel("Reasoning effort")
     await expect(effort.locator("option")).toHaveText([
       "Settings default",

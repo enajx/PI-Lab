@@ -322,7 +322,8 @@ test("The agent that did the work approves its own work when asked", async () =>
     await frame.getByRole("button", { name: "Assign to agent" }).click()
     await window.getByLabel("Autonomous").check()
     // Autonomous takes the model and effort chosen in the menu, like Supervised.
-    await window.getByLabel("Model", { exact: true }).fill("test-model")
+    await window.getByLabel("Model", { exact: true }).selectOption({ label: "Custom" })
+    await window.getByLabel("Custom", { exact: true }).fill("test-model")
     await window.getByLabel("Reasoning effort").selectOption("high")
     await window.getByRole("button", { name: "Start" }).click()
     await expect

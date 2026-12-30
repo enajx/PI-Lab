@@ -224,7 +224,7 @@ describe("Gemini (agy) launches", () => {
     if (!gemini) throw new Error("Missing built-in agent gemini")
     expect(
       buildLaunchArgv(gemini, {
-        model: "gemini-3.8-flash-high",
+        model: "gemini-3.8-flash",
         effort: "high",
         extraDirs: ["/papers/p"],
         args: ["hello"],
@@ -232,7 +232,7 @@ describe("Gemini (agy) launches", () => {
     ).toEqual([
       "agy",
       "--model",
-      "gemini-3.8-flash-high",
+      "gemini-3.8-flash",
       "--effort",
       "high",
       "--settings",
@@ -619,4 +619,15 @@ test("interactive permissions stay effective when saved arguments conflict", () 
       ...terminalArgs,
     ])
   }
+})
+
+test("a model id that names its effort is never sent with a second effort", () => {
+  const agent = getAgent("gemini")
+  if (!agent) throw new Error("Missing Gemini")
+  const named = buildLaunchArgv(agent, { model: "gemini-4-neon-medium", effort: "high" })
+  expect(named).toContain("gemini-4-neon-medium")
+  expect(named).not.toContain("--effort")
+  expect(buildLaunchArgv(agent, { model: "gemini-pro-orchestrator", effort: "high" })).toEqual(
+    expect.arrayContaining(["--effort", "high"]),
+  )
 })
