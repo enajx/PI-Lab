@@ -1,6 +1,6 @@
 import { Button, cn } from "@pi-lab/ui"
-import { CircleCheck, CircleHelp, CircleX, LoaderCircle } from "lucide-react"
-import { useState } from "react"
+import { ChevronRight, CircleCheck, CircleHelp, CircleX, LoaderCircle } from "lucide-react"
+import { type ReactNode, useState } from "react"
 import { useTranslate } from "../../../../../i18n/language"
 import { LookMark } from "../../../../../visualLook/LookMark"
 
@@ -99,7 +99,7 @@ export function SpecQuestions({
   return (
     <form
       data-testid="spec-questions"
-      className="flex flex-col gap-2"
+      className="flex w-full flex-col gap-2"
       onSubmit={(event) => {
         event.preventDefault()
         void onSubmit(
@@ -112,15 +112,21 @@ export function SpecQuestions({
           <span>{question}</span>
           <textarea
             aria-label={question}
-            rows={2}
+            rows={1}
             value={answers[index] ?? ""}
             onChange={(event) => setAnswers({ ...answers, [index]: event.target.value })}
-            className="w-full resize-y rounded-md border border-border bg-background px-2 py-1.5 text-sm outline-none"
+            className="field-sizing-content w-full resize-none rounded-md border border-border bg-background px-2 py-1 text-foreground outline-none"
           />
         </label>
       ))}
       <div>
-        <Button type="submit" size="sm" disabled={busy || !filled}>
+        <Button
+          type="submit"
+          variant="outline"
+          size="sm"
+          className="h-7 px-2"
+          disabled={busy || !filled}
+        >
           {t(submitLabel)}
         </Button>
       </div>
@@ -129,9 +135,10 @@ export function SpecQuestions({
 }
 
 /**
- * The spec check part of the TODO view: the verdict, Check (again), and for an
- * item that needs input its questions to answer. `pending` says that an
- * autonomous agent starts once the check passes.
+ * The spec check part of the TODO view, one quiet line: Check spec, or the
+ * verdict with Check again. An item that needs input shows the number of
+ * questions; the line opens them, and they are open while an autonomous agent
+ * waits for the check to pass (`pending`).
  */
 export function SpecCheckSection({
   check,
@@ -150,46 +157,98 @@ export function SpecCheckSection({
   const shown: TaskCheck | null = checking
     ? { state: "checking", questions: [], error: null, checkedAt: 0 }
     : check
+  const checkButton = (
+    <button
+      type="button"
+      data-feature-help={t(
+        "Check with your default agent whether this item has a goal, a done check, a scope and its inputs, so an autonomous agent can build it.",
+      )}
+      onClick={onCheck}
+      className={cn(
+        "hover:text-foreground hover:underline",
+        shown && "underline decoration-dotted",
+      )}
+    >
+      {shown ? t("Check again") : t("Check spec")}
+    </button>
+  )
+  const verdict = shown ? (
+    <>
+      <span className="mr-1.5 inline-flex align-text-bottom">
+        <SpecCheckMark check={shown} />
+      </span>
+      <span data-testid="todo-spec-state">{t(MARK_LABEL[shown.state])}</span>
+    </>
+  ) : null
   return (
     <section
       data-testid="todo-spec-check"
       aria-label={t("Spec check")}
-      className="mt-6 flex flex-col gap-2 rounded-md border border-border px-3 py-2.5"
+      className="mt-4 flex flex-col gap-1 text-muted-foreground text-xs"
     >
-      <div className="flex items-center gap-2 text-sm">
-        <SpecCheckMark check={shown} />
-        <span data-testid="todo-spec-state" className="flex-1">
-          {shown ? t(MARK_LABEL[shown.state]) : t("Not checked yet")}
-        </span>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-7"
-          disabled={checking || shown?.state === "checking"}
-          data-feature-help={t(
-            "Check with your default agent whether this item has a goal, a done check, a scope and its inputs, so an autonomous agent can build it.",
-          )}
-          onClick={onCheck}
-        >
-          {shown ? t("Check again") : t("Check")}
-        </Button>
-      </div>
-      {pending ? (
-        <p className="text-muted-foreground text-xs">
-          {t("The autonomous agent starts once the check passes.")}
-        </p>
-      ) : null}
-      {shown?.state === "failed" && shown.error ? (
-        <p className="cursor-text select-text text-destructive text-xs">{shown.error}</p>
-      ) : null}
       {shown?.state === "needs-input" ? (
-        <SpecQuestions
-          questions={shown.questions}
-          submitLabel="Add answers and check again"
-          busy={checking}
-          onSubmit={onAnswer}
-        />
-      ) : null}
+        <QuestionsLine verdict={verdict} count={shown.questions.length} pending={pending}>
+          <SpecQuestions
+            questions={shown.questions}
+            submitLabel="Add answers and check again"
+            busy={checking}
+            onSubmit={onAnswer}
+          />
+          {checkButton}
+        </QuestionsLine>
+      ) : (
+        <div>
+          {verdict}
+          {shown?.state === "failed" && shown.error ? (
+            <>
+              {": "}
+              <span className="cursor-text select-text break-words text-destructive">
+                {shown.error}
+              </span>
+            </>
+          ) : null}
+          {shown ? " " : null}
+          {shown?.state === "checking" ? null : checkButton}
+        </div>
+      )}
+      {pending ? <p>{t("The autonomous agent starts once the check passes.")}</p> : null}
     </section>
+  )
+}
+
+/** "Needs input" with the number of questions; a click opens or closes them. */
+function QuestionsLine({
+  verdict,
+  count,
+  pending,
+  children,
+}: {
+  verdict: ReactNode
+  count: number
+  pending: boolean
+  children: ReactNode
+}) {
+  const t = useTranslate()
+  // Null until the user opens or closes it.
+  const [open, setOpen] = useState<boolean | null>(null)
+  return (
+    <details
+      open={open ?? pending}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      className="group/questions"
+    >
+      <summary className="flex w-fit cursor-pointer list-none items-center hover:text-foreground">
+        {verdict}
+        <span className="ml-1">
+          {"· "}
+          {count === 1 ? t("1 question") : t("{count} questions").replace("{count}", String(count))}
+        </span>
+        <ChevronRight
+          className="ml-1 size-3 transition-transform group-open/questions:rotate-90"
+          aria-hidden
+        />
+      </summary>
+      <div className="mt-2 flex flex-col items-start gap-2">{children}</div>
+    </details>
   )
 }

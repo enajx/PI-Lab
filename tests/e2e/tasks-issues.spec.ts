@@ -118,7 +118,7 @@ test.beforeEach(async () => {
       PATH: `${ghDir}:${process.env.PATH}`,
     },
   })
-  // Opening a TODO view runs the spec check: a stand-in, never the real agent.
+  // A spec check would run a stand-in, never the real agent.
   await expect((await app.firstWindow()).getByTestId("app-ready")).toBeVisible({
     timeout: 30_000,
   })

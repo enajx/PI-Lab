@@ -709,7 +709,7 @@ export function ScienceTasks({
     return { built, result }
   }
 
-  /** Build from the TODO view: start an agent on the task and open its session in the project workspace. */
+  /** Assign to agent: start an agent on the task and open its session in the project workspace. */
   const build = async (
     task: TaskRecord,
     agentId: string,
@@ -817,7 +817,7 @@ export function ScienceTasks({
       .catch(report)
 
   /**
-   * Autonomous (Agent menu): the server checks the item's spec, then starts the
+   * Autonomous (Assign to agent menu): the server checks the item's spec, then starts the
    * agent in a new git worktree and opens Project view. When the item needs input,
    * its TODO view opens with the check's questions, and the agent starts once
    * the answers pass the check.
@@ -1007,10 +1007,9 @@ export function ScienceTasks({
         (candidate) =>
           candidate.projectId === shownTask.projectId && candidate.relPath === shownTask.relPath,
       )}
-      onBuild={build}
       onAgent={build}
       onAutonomous={autonomous}
-      onCheck={(task, force) => void checkTask(task, task.details, force)}
+      onCheck={(task) => void checkTask(task, task.details, true)}
       checking={checkingKeys.has(checkKeyOf(shownTask))}
       pendingAutonomous={pendingAutonomous.has(checkKeyOf(shownTask))}
       onAnswer={answer}

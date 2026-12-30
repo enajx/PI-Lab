@@ -96,7 +96,7 @@ test.beforeEach(async () => {
       PATH: `${ghDir}:${process.env.PATH}`,
     },
   })
-  // Opening a TODO view runs the spec check: a stand-in, never the real agent.
+  // A spec check would run a stand-in, never the real agent.
   await expect((await app.firstWindow()).getByTestId("app-ready")).toBeVisible({
     timeout: 30_000,
   })
@@ -295,7 +295,7 @@ test("hovering a task title or padding highlights the whole card", async () => {
   await card.hover({ position: { x: 6, y: 6 } })
   expect(await background(card)).toBe(highlight)
   const frame = window.getByTestId(/^task-card-frame-/).filter({ has: card })
-  await frame.getByRole("button", { name: "Agent", exact: true }).hover()
+  await frame.getByRole("button", { name: "Assign to agent" }).hover()
   expect(await background(card)).toBe(highlight)
 })
 
@@ -537,12 +537,12 @@ for (const mode of ["panel", "popup"] as const) {
 }
 
 for (const mode of ["panel", "popup"] as const) {
-  test(`Build (${mode}) starts the chosen agent in a new worktree and marks the task WIP for that agent`, async () => {
+  test(`Assign to agent (${mode}) starts the chosen agent in a new worktree and marks the task WIP for that agent`, async () => {
     const window = await app.firstWindow()
     await openBenchmarkTodo(window, mode)
-    await window.getByTestId("todo-view").getByRole("button", { name: "Build" }).click()
+    await window.getByTestId("todo-view").getByRole("button", { name: "Assign to agent" }).click()
     // The test-mode stand-in agent, so no real agent CLI starts.
-    await window.getByLabel("Build agent").selectOption({ label: "Test Echo" })
+    await window.getByLabel("Agent to start").selectOption({ label: "Test Echo" })
     await window.getByLabel("New git worktree").check()
     await window.getByRole("button", { name: "Start" }).click()
     await expect
@@ -556,11 +556,11 @@ for (const mode of ["panel", "popup"] as const) {
       window.getByTestId("central-tab-select").filter({ hasText: "Run benchmark" }),
     ).toBeVisible({ timeout: 30_000 })
 
-    // A second Build opens its session too, now that the project workspace has saved tabs.
+    // A second start opens its session too, now that the project workspace has saved tabs.
     await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
     await window.getByTestId("task-card").filter({ hasText: "Parse human Markdown" }).click()
-    await window.getByTestId("todo-view").getByRole("button", { name: "Build" }).click()
-    await window.getByLabel("Build agent").selectOption({ label: "Test Echo" })
+    await window.getByTestId("todo-view").getByRole("button", { name: "Assign to agent" }).click()
+    await window.getByLabel("Agent to start").selectOption({ label: "Test Echo" })
     await window.getByLabel("Main checkout").check()
     await window.getByRole("button", { name: "Start" }).click()
     await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
@@ -570,7 +570,7 @@ for (const mode of ["panel", "popup"] as const) {
   })
 }
 
-test("Agent on a task card opens its session in Project view", async () => {
+test("Assign to agent on a task card opens its session in Project view", async () => {
   test.setTimeout(120_000)
   const window = await app.firstWindow()
   await openTasks(window)
@@ -578,7 +578,7 @@ test("Agent on a task card opens its session in Project view", async () => {
     .locator('[data-testid^="task-card-frame-"]')
     .filter({ hasText: "Parse human Markdown" })
   await frame.hover()
-  await frame.getByRole("button", { name: "Agent", exact: true }).click()
+  await frame.getByRole("button", { name: "Assign to agent" }).click()
   await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
   await window.getByLabel("Main checkout").check()
   await window.getByRole("button", { name: "Start" }).click()
@@ -611,8 +611,8 @@ test("A task whose agent works on a branch with a pull request links to it on it
   test.setTimeout(120_000)
   const window = await app.firstWindow()
   await openBenchmarkTodo(window, "panel")
-  await window.getByTestId("todo-view").getByRole("button", { name: "Build" }).click()
-  await window.getByLabel("Build agent").selectOption({ label: "Test Echo" })
+  await window.getByTestId("todo-view").getByRole("button", { name: "Assign to agent" }).click()
+  await window.getByLabel("Agent to start").selectOption({ label: "Test Echo" })
   await window.getByLabel("New git worktree").check()
   await window.getByRole("button", { name: "Start" }).click()
   await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
@@ -648,7 +648,7 @@ test("A task whose agent works on a branch with a pull request links to it on it
     .locator('[data-testid^="task-card-frame-"]')
     .filter({ hasText: "Parse human Markdown" })
   await other.hover()
-  await other.getByRole("button", { name: "Agent", exact: true }).click()
+  await other.getByRole("button", { name: "Assign to agent" }).click()
   await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
   await window.getByLabel("New git worktree").check()
   await window.getByRole("button", { name: "Start" }).click()
@@ -657,7 +657,7 @@ test("A task whose agent works on a branch with a pull request links to it on it
   await expect(other.getByTestId("task-pull-request")).toHaveText("#54", { timeout: 30_000 })
 })
 
-test("Run agent links its session to the task, and Agent clears the task's review mark", async () => {
+test("Run agent links its session to the task, and Assign to agent clears the task's review mark", async () => {
   test.setTimeout(120_000)
   const window = await app.firstWindow()
   await openTasks(window)
@@ -679,7 +679,7 @@ test("Run agent links its session to the task, and Agent clears the task's revie
       .getByTestId("task-agent-running"),
   ).toBeVisible({ timeout: 30_000 })
 
-  // A task sent back after a review: starting Agent on it again removes its #review/ tag.
+  // A task sent back after a review: assigning it to an agent again removes its #review/ tag.
   const sentBack = (await readFile(todo, "utf8")).replace(
     "#rq/RQ1.1\n",
     "#rq/RQ1.1 #review/changes\n",
@@ -690,7 +690,7 @@ test("Run agent links its session to the task, and Agent clears the task's revie
     .filter({ hasText: "Run benchmark" })
   await expect(frame.getByTestId("task-review-badge")).toHaveText("Sent back", { timeout: 30_000 })
   await frame.hover()
-  await frame.getByRole("button", { name: "Agent", exact: true }).click()
+  await frame.getByRole("button", { name: "Assign to agent" }).click()
   await window.getByLabel("Agent to start").selectOption({ label: "Test Activity" })
   await window.getByLabel("Main checkout").check()
   await window.getByRole("button", { name: "Start" }).click()
@@ -701,7 +701,7 @@ test("Run agent links its session to the task, and Agent clears the task's revie
     )
 })
 
-test("When Build fails to start, the task's status is put back and the error shows", async () => {
+test("When the agent fails to start, the task's status is put back and the error shows", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
@@ -710,8 +710,8 @@ test("When Build fails to start, the task's status is put back and the error sho
   await window.getByTestId("task-card").filter({ hasText: "Parse human Markdown" }).click()
   const view = window.getByTestId("todo-view")
   await expect(view).toBeVisible()
-  await view.getByRole("button", { name: "Build" }).click()
-  await window.getByLabel("Build agent").selectOption({ label: "Test Echo" })
+  await view.getByRole("button", { name: "Assign to agent" }).click()
+  await window.getByLabel("Agent to start").selectOption({ label: "Test Echo" })
   await window.getByLabel("New git worktree").check()
   await expect(window.getByTestId("start-branch")).toBeVisible()
   // Without Git the new worktree cannot be made, so the agent does not start.
@@ -878,14 +878,14 @@ test("Deleting a task with sub-tasks asks first, deletes them too, and can remem
 
   // A task with sub-tasks asks first and says how many go with it; Cancel changes nothing.
   await card("First parent").click()
-  await view.getByRole("button", { name: "Delete" }).click()
+  await view.getByRole("button", { name: "Delete task" }).click()
   await expect(dialog).toContainText("Its 2 sub-tasks will also be deleted.")
   await dialog.getByRole("button", { name: "Cancel" }).click()
   await expect(dialog).toHaveCount(0)
   expect(await readFile(todo, "utf8")).toBe(initial)
 
   // Confirming deletes the task with its sub-tasks; Remember my choice stops the question.
-  await view.getByRole("button", { name: "Delete" }).click()
+  await view.getByRole("button", { name: "Delete task" }).click()
   await dialog.getByLabel("Remember my choice").check()
   await dialog.getByRole("button", { name: "Delete" }).click()
   await expect
@@ -904,7 +904,7 @@ test("Deleting a task with sub-tasks asks first, deletes them too, and can remem
     )
 
   await card("Second parent").click()
-  await view.getByRole("button", { name: "Delete" }).click()
+  await view.getByRole("button", { name: "Delete task" }).click()
   await expect
     .poll(async () => readFile(todo, "utf8"))
     .toBe(

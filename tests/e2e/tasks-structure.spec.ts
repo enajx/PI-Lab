@@ -111,7 +111,7 @@ test.beforeEach(async () => {
       PI_LAB_TEST_ZOTERO_LOCAL_API: `http://127.0.0.1:${port}/api`,
     },
   })
-  // Opening a TODO view runs the spec check: a stand-in, never the real agent.
+  // A spec check would run a stand-in, never the real agent.
   await expect((await app.firstWindow()).getByTestId("app-ready")).toBeVisible({
     timeout: 30_000,
   })

@@ -275,7 +275,7 @@ test("An agent started from Tasks shows the usage limit without Continue with", 
     .locator('[data-testid^="task-card-frame-"]')
     .filter({ hasText: "Compare samples" })
   await frame.hover({ timeout: 12000 })
-  await frame.getByRole("button", { name: "Agent", exact: true }).click()
+  await frame.getByRole("button", { name: "Assign to agent" }).click()
   await page.getByLabel("Agent to start").selectOption({ label: "Claude Code" })
   await page.getByLabel("Main checkout").check()
   await page.getByRole("button", { name: "Start", exact: true }).click()

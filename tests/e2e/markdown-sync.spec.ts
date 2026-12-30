@@ -158,8 +158,7 @@ async function benchmark(page: Page, path: string, total: number): Promise<Sampl
         rows.filter({ hasText: "Status task" }).getByRole("button", { name: "Mark done" }).click(),
     ),
   )
-  // Sample different phases of the 5 s refetch cycle. Run before opening the
-  // TODO panel, whose spec check may itself cause an extra refresh.
+  // Sample different phases of the 5 s refetch cycle.
   await sleep(500 + 1500 * (test.info().repeatEachIndex % 3))
   const before = await readFile(path, "utf8")
   await writeFile(`${path}.new`, before.replace("Outside task", "Changed externally"))
