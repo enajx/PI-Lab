@@ -159,7 +159,7 @@ test("Tasks, Analysis, LaTeX Editor and Skills open on the last opened or picked
   await expect(
     page.getByTestId("science-latex").locator("header").getByTestId("latex-project-select"),
   ).toHaveCount(0)
-  await page.getByTestId("paper-use-folder").click()
+  // The paper folder inside the project is found by itself.
   await expect(page.getByTestId("central-panel").getByTestId("latex-project-select")).toHaveText(
     "charlie",
   )

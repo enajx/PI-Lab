@@ -1050,7 +1050,8 @@ test("Analysis file list and right panel resize from the gaps and keep the size 
     window.getByTestId("analysis-preview-column"),
     sidebar,
   ]) {
-    expect(await cardStyle(card)).toBe("8px 1px")
+    // The corner radius of Birch, the default layout.
+    expect(await cardStyle(card)).toBe("7px 1px")
   }
   // The Sessions tab shows the central panel inside the card, with no border of its own.
   await panel.getByTestId("panel-tab-sessions").click()
@@ -1078,6 +1079,8 @@ test("Analysis file list and right panel resize from the gaps and keep the size 
   await expect(window.getByTestId("science-tasks")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("tasks-project-select").click()
   await window.getByRole("listbox", { name: "Project filter" }).getByRole("option").nth(1).click()
+  // Tasks opens with the right panel collapsed.
+  await window.getByTestId("science-sessions-expand").click()
   await expect.poll(() => widthOf(panel)).toBe(panelBefore + 100)
 })
 

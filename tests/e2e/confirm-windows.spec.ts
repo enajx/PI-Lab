@@ -108,6 +108,8 @@ test("Stop agent? takes focus from the terminal, and Tab, Enter and Escape answe
     await expect(chooser.locator(":focus")).toHaveCount(1)
   }
   await chooser.locator("label", { hasText: "Test Waiting" }).click()
+  // The button waits for the agent's options.
+  await expect(button(chooser, "Start agent")).toBeEnabled()
   await window.keyboard.press("Enter")
   await expect(chooser).toHaveCount(0)
   await expect(window.getByTestId("terminal")).toContainText("Do you want to proceed?")

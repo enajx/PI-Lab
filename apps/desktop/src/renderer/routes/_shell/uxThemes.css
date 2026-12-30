@@ -341,7 +341,7 @@
 
   .ux-panel-bar [role="tablist"] > :is([aria-selected="true"], :has([aria-selected="true"])),
   .ux-editor-tab[data-active="true"] {
-    background: var(--background);
+    background-color: var(--background);
     color: var(--foreground);
     border-color: var(--border);
   }
@@ -351,7 +351,7 @@
   }
 
   .ux-panel-bar [role="tablist"] span > [aria-selected="true"] {
-    background: transparent;
+    background-color: transparent;
     color: inherit;
   }
 

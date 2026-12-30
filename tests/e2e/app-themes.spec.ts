@@ -718,7 +718,6 @@ test("every panel has the same corners in each UX theme", async () => {
     "\\documentclass{article}\\begin{document}Hi\\end{document}",
   )
   await page.locator('[data-testid="science-nav-item"][data-science-tab="latex"]').click()
-  await item("paper-use-folder").click()
   await expect(item("central-panel")).toBeVisible({ timeout: 20_000 })
   for (const theme of await uxThemeIds(page)) {
     await page.evaluate((id) => localStorage.setItem("pi-lab.uxTheme", id), theme)
