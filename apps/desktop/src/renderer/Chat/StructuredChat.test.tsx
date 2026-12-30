@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { expect, test, vi } from "vitest"
 import type { Prompt } from "../../main/chat/structured/protocol"
 import { focusedDictationTarget } from "../dictation/targets"
@@ -146,38 +146,87 @@ test("Structured chat changes modes, queues on Enter, steers and interrupts an a
   await waitFor(() => expect(props.onInterrupt).toHaveBeenCalledTimes(1))
 })
 
-test("Structured chat exposes native Goal Mode only when supported", async () => {
-  const props = fixture()
+test("Structured chat offers Goal as a mode, and the next message sets it", async () => {
+  const props = { ...fixture(), agentId: "codex" }
+  props.controls.current = { ...props.controls.current, mode: "plan" }
   const onGoal = vi.fn(async () => {})
   const { rerender } = render(<StructuredComposer {...props} />)
-  expect(screen.queryByText("Goal Mode")).toBeNull()
+  const mode = () => screen.getByLabelText<HTMLSelectElement>("Mode")
+  const choices = () => [...mode().options].map((o) => o.text)
+  expect(choices()).toEqual(["Default", "Plan"])
   rerender(<StructuredComposer {...props} goal={null} onGoal={onGoal} />)
-  fireEvent.click(screen.getByText("Goal Mode"))
-  fireEvent.change(screen.getByLabelText("Objective"), { target: { value: "Add tests" } })
+  expect(choices()).toEqual(["Default", "Plan", "Goal"])
+  expect(screen.queryByLabelText("Token budget")).toBeNull()
+
+  // Choosing Goal changes only the message box. The agent gets nothing yet.
+  fireEvent.change(mode(), { target: { value: "goal" } })
+  expect(mode().value).toBe("goal")
+  expect(props.onConfigure).not.toHaveBeenCalled()
+  expect(screen.queryByLabelText("Message delivery")).toBeNull()
+  const box = screen.getByTestId<HTMLTextAreaElement>("chat-input")
+  expect(box.placeholder).toBe("Describe the goal. The agent works until it is met.")
+  fireEvent.change(box, { target: { value: "Add tests" } })
   fireEvent.change(screen.getByLabelText("Token budget"), { target: { value: "2000" } })
-  fireEvent.click(screen.getByText("Set goal"))
+  onGoal.mockRejectedValueOnce(Error("Disconnected"))
+  fireEvent.keyDown(box, { key: "Enter" })
+  expect((await screen.findByRole("alert")).textContent).toBe("Disconnected")
+  expect([mode().value, box.value]).toEqual(["goal", "Add tests"])
+  fireEvent.click(screen.getByRole("button", { name: "Set goal" }))
   await waitFor(() =>
-    expect(onGoal).toHaveBeenCalledWith({
+    expect(onGoal).toHaveBeenLastCalledWith({
       action: "set",
       objective: "Add tests",
       tokenBudget: 2000,
     }),
   )
-  for (const [status, label, action] of [
-    ["active", "Pause", "pause"],
-    ["paused", "Resume", "resume"],
-    ["active", "Clear", "clear"],
+  // A goal needs to act, so planning ends first.
+  expect(props.onConfigure).toHaveBeenCalledWith({ mode: "default" })
+  expect(props.onSend).not.toHaveBeenCalled()
+  await waitFor(() => expect(box.value).toBe(""))
+  expect(mode().value).toBe("plan")
+  expect(box.placeholder).toBe("Message the agent")
+})
+
+test("Structured chat shows the goal with the actions its state allows", async () => {
+  const props = fixture()
+  const onGoal = vi.fn(async () => {})
+  const { rerender } = render(<StructuredComposer {...props} onGoal={onGoal} />)
+  fireEvent.change(screen.getByLabelText("Mode"), { target: { value: "goal" } })
+  expect(screen.queryByLabelText("Token budget")).toBeNull()
+  const goalOption = () => screen.getByRole<HTMLOptionElement>("option", { name: "Goal" })
+  for (const [status, actions, taken] of [
+    ["active", ["Pause", "Clear"], true],
+    ["paused", ["Resume", "Clear"], true],
+    ["blocked", ["Resume", "Clear"], true],
+    ["usageLimited", ["Resume", "Clear"], true],
+    ["budgetLimited", ["Clear"], true],
+    ["complete", ["Clear"], false],
   ] as const) {
     rerender(
-      <StructuredComposer
-        {...props}
-        onGoal={onGoal}
-        goal={{ status, objective: "Add tests", tokensUsed: 42, timeUsedSeconds: 8 }}
-      />,
+      <StructuredComposer {...props} onGoal={onGoal} goal={{ status, objective: "Add tests" }} />,
     )
-    fireEvent.click(screen.getByText(label))
-    await waitFor(() => expect(onGoal).toHaveBeenCalledWith({ action }))
+    const row = within(screen.getByTestId("chat-goal"))
+    const names: Record<string, string> = {
+      usageLimited: "usage limit reached",
+      budgetLimited: "token budget used",
+    }
+    expect(row.getByText(names[status] ?? status)).toBeTruthy()
+    expect(row.getAllByRole("button").map((b) => b.textContent)).toEqual(actions)
+    expect(goalOption().disabled).toBe(taken)
+    for (const name of actions) {
+      fireEvent.click(row.getByText(name))
+      await waitFor(() => expect(onGoal).toHaveBeenLastCalledWith({ action: name.toLowerCase() }))
+      await waitFor(() => expect(row.getByText(name).matches(":disabled")).toBe(false))
+    }
   }
+  rerender(
+    <StructuredComposer
+      {...props}
+      onGoal={onGoal}
+      goal={{ status: "active", objective: "Add tests", tokensUsed: 42, timeUsedSeconds: 8 }}
+    />,
+  )
+  expect(screen.getByText("active · 42 tokens · 8s")).toBeTruthy()
 })
 
 test("Structured chat can interrupt while an in-flight steer awaits the provider", async () => {
@@ -191,6 +240,26 @@ test("Structured chat can interrupt while an in-flight steer awaits the provider
   expect(stop.matches(":disabled")).toBe(false)
   fireEvent.click(stop)
   await waitFor(() => expect(props.onInterrupt).toHaveBeenCalledTimes(1))
+})
+
+test("Structured chat can pause a goal while an in-flight steer awaits the provider", async () => {
+  const props = fixture()
+  const onGoal = vi.fn(async () => {})
+  render(
+    <StructuredComposer
+      {...props}
+      onSend={() => new Promise(() => {})}
+      onGoal={onGoal}
+      goal={{ status: "active", objective: "Add tests" }}
+    />,
+  )
+  const box = screen.getByRole("textbox")
+  fireEvent.change(box, { target: { value: "Change" } })
+  fireEvent.keyDown(box, { key: "Enter", metaKey: true })
+  expect(box.matches(":read-only")).toBe(true)
+  expect(screen.getByText("Pause").matches(":disabled")).toBe(false)
+  fireEvent.click(screen.getByText("Pause"))
+  await waitFor(() => expect(onGoal).toHaveBeenCalledWith({ action: "pause" }))
 })
 
 test("dictated text replaces the selected part of the agent draft without submitting", () => {

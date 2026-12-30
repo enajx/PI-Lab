@@ -267,3 +267,95 @@ require("node:readline").createInterface({input:process.stdin}).on("line", async
   }
   expect(reactions).toEqual(["🧑🏽‍💻"])
 })
+
+test("agy sets, pauses, resumes and clears a goal through its goal command", async ({
+  onTestFinished,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), "acp-goal-"))
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
+  const executable = join(cwd, "agent")
+  // The markers and the command list are those of agy 1.6.6.
+  writeFileSync(
+    executable,
+    `#!/usr/bin/env node
+// One write, so the command list always comes with the session reply.
+let batch
+const send=body=>{const line=JSON.stringify({jsonrpc:"2.0",...body})+"\\n";if(batch!==undefined)batch+=line;else process.stdout.write(line)}
+const update=data=>send({method:"session/update",params:{sessionId:"s",update:data}})
+const say=text=>update({sessionUpdate:"agent_message_chunk",content:{type:"text",text}})
+let waiting,clears=0
+require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
+ const {method,params,id}=JSON.parse(line)
+ const reply=result=>send({id,result})
+ if(method==="initialize")reply({protocolVersion:1,agentCapabilities:{sessionCapabilities:{resume:{}}}})
+ else if(method==="session/new"||method==="session/resume"){
+ batch=""
+ reply({sessionId:"s"})
+ update({sessionUpdate:"available_commands_update",availableCommands:[{name:"goal",description:"Goal"}]})
+ process.stdout.write(batch);batch=undefined
+ }else if(method==="session/cancel")send({id:waiting,result:{stopReason:"cancelled"}})
+ else if(method==="session/prompt"){
+ const text=params.prompt[0].text
+ if(text==="/goal clear"&&++clears>1)say("There is no goal.")
+ else if(text==="/goal clear"){say("Goal cleared.\\n\\n<!-- GOAL_");say("CANCELLED -->")}
+ else if(/wait/.test(text)){waiting=id;return}
+ else if(/stuck/.test(text))say("Which one?")
+ else {say("Done.");say("\\n<!-- GOAL_COMPLETE -->")}
+ reply({stopReason:"end_turn"})
+ }else throw Error(method)
+})`,
+    { mode: 0o700 },
+  )
+  const events: Event[] = []
+  const launch = {
+    cwd,
+    executable,
+    env: { PATH: process.env.PATH },
+    controls: {},
+    auth: "shell" as const,
+  }
+  const agent = await openAgy(launch, (e) => events.push(e))
+  onTestFinished(() => agent.close())
+  await expect.poll(() => events.at(-1)).toMatchObject({ type: "controls", goals: true })
+  const goals = () => events.flatMap((e) => (e.type === "goal" ? [e.goal?.status ?? null] : []))
+  const run = async (text: string, reason: string) => {
+    const turnId = await agent.start({ id: `${events.length}`, text })
+    await expect.poll(() => events.at(-1)).toMatchObject({ type: "ended", turnId, reason })
+  }
+  expect(await agent.goal?.({ action: "set", objective: "tests pass" })).toBe("/goal tests pass")
+  await run("/goal tests pass", "completed")
+  expect(goals()).toEqual(["active", "complete"])
+  expect(events.filter((e) => e.type === "assistant").at(-1)).toMatchObject({ text: "Done." })
+  expect(await agent.goal?.({ action: "clear" })).toBeUndefined()
+
+  await run("/goal stuck", "completed")
+  expect(goals().slice(2)).toEqual([null, "active", "paused"])
+  expect(await agent.goal?.({ action: "resume" })).toBe("/goal stuck")
+  const turn = await agent.start({ id: "long", text: "wait" })
+  expect(goals().at(-1)).toBe("active")
+  await agent.goal?.({ action: "pause" })
+  await expect
+    .poll(() => events.at(-1))
+    .toMatchObject({ type: "ended", reason: "interrupted", turnId: turn })
+  expect(goals().at(-1)).toBe("paused")
+  expect(await agent.goal?.({ action: "clear" })).toBe("/goal clear")
+  await run("/goal clear", "completed")
+  expect(goals().at(-1)).toBeNull()
+  expect(events.filter((e) => e.type === "assistant").at(-1)).toMatchObject({
+    text: "Goal cleared.",
+  })
+
+  // agy answers without its marker when it no longer has the goal.
+  await run("/goal stuck", "completed")
+  await run("/goal clear", "completed")
+  expect(goals().at(-1)).toBeNull()
+
+  const resumed: Event[] = []
+  const saved = { objective: "stuck", status: "active" }
+  const again = await openAgy({ ...launch, resume: "s", goal: saved }, (e) => resumed.push(e))
+  onTestFinished(() => again.close())
+  expect(resumed.find((e) => e.type === "goal")).toEqual({
+    type: "goal",
+    goal: { objective: "stuck", status: "paused" },
+  })
+})

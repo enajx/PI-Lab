@@ -60,8 +60,9 @@ export interface PlanLimits {
 export interface Goal {
   objective: string
   status: string
-  tokensUsed: number
-  timeUsedSeconds: number
+  /** Only Codex counts these. */
+  tokensUsed?: number
+  timeUsedSeconds?: number
   tokenBudget?: number | null
 }
 export type GoalCommand =
@@ -91,6 +92,8 @@ export type Event =
       models?: Choice[]
       modes?: Choice[]
       permissions?: Choice[]
+      /** The agent can work towards a goal until it is met. */
+      goals?: true
     }
   | { type: "error"; message: string }
   | { type: "closed"; message: string }
@@ -103,6 +106,8 @@ export interface Launch {
   cwd: string
   env: NodeJS.ProcessEnv
   resume?: string
+  /** The goal saved with a resumed session. */
+  goal?: Goal | null
   expectHistory?: boolean
   controls: Controls
   authArgs?: string[]
@@ -119,6 +124,7 @@ export interface Adapter {
   answer(id: string, answer: Answer): Promise<void>
   configure(controls: Controls): Promise<void>
   childInput?(childId: string, parentId: string): Promise<ChildInput | null>
-  goal?(command: GoalCommand): Promise<void>
+  /** Returns the message to send when the agent takes goals as a chat command. */
+  goal?(command: GoalCommand): Promise<string | undefined>
   close(): Promise<void>
 }

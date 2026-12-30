@@ -245,9 +245,31 @@ export function StructuredComposer({
     }
   }, [commandHeld])
   const stop = useRequest()
+  const goalAction = useRequest()
   const draft = useRef<Message | null>(null)
+  const [goalChosen, setGoalChosen] = useState(false)
+  const [budget, setBudget] = useState("")
+  const planning = controls.current.mode === "plan"
+  const settingGoal = goalChosen && !!onGoal
+  const setGoal = (command: (command: GoalCommand) => Promise<void>) =>
+    run(async () => {
+      // The agent cannot work towards a goal while it may only plan.
+      if (planning) await onConfigure({ mode: "default" })
+      await command({
+        action: "set",
+        objective: text.trim(),
+        ...(budget ? { tokenBudget: Number(budget) } : {}),
+      })
+      setGoalChosen(false)
+      setBudget("")
+      setText("")
+    })
   const send = (delivery: "steer" | "queue") => {
     if (!text.trim() || disabled) return
+    if (settingGoal) {
+      setGoal(onGoal)
+      return
+    }
     run(async () => {
       if (draft.current?.text !== text) draft.current = { id: crypto.randomUUID(), text }
       await onSend(draft.current, delivery)
@@ -266,9 +288,9 @@ export function StructuredComposer({
       onKeyDownCapture={(event) => setCommandHeld(event.metaKey)}
       className="mx-auto flex w-full min-w-0 max-w-xl flex-col gap-1.5 px-4 pt-1 pb-2"
     >
-      {onGoal && (
-        <fieldset disabled={busy}>
-          <GoalPanel goal={goal ?? null} command={(command) => run(() => onGoal(command))} />
+      {onGoal && goal && (
+        <fieldset disabled={goalAction.busy}>
+          <GoalPanel goal={goal} command={(command) => goalAction.run(() => onGoal(command))} />
         </fieldset>
       )}
       {queued.length > 0 && (
@@ -289,13 +311,15 @@ export function StructuredComposer({
         setText={setText}
         disabled={!!disabled}
         busy={busy}
-        delivery={working ? delivery : undefined}
+        delivery={working && !settingGoal ? delivery : undefined}
+        goal={settingGoal}
         onSubmit={send}
       />
       <div className="flex flex-wrap items-center gap-1 text-muted-foreground text-xs empty:hidden">
         {menus.map(([key, label, items, Icon]) => {
           if (!items?.length) return null
-          const value = controls.current[key] ?? ""
+          const withGoal = key === "mode" && onGoal
+          const value = withGoal && goalChosen ? "goal" : (controls.current[key] ?? "")
           return (
             <label
               key={key}
@@ -314,9 +338,14 @@ export function StructuredComposer({
                 disabled={busy}
                 title={t(label)}
                 value={value}
-                onChange={(e) => run(() => onConfigure({ [key]: e.target.value }))}
+                onChange={(e) => {
+                  const next = e.target.value
+                  if (key === "mode") setGoalChosen(next === "goal")
+                  if (next !== "goal" && next !== controls.current[key])
+                    run(() => onConfigure({ [key]: next }))
+                }}
               >
-                {!items.some((i) => i.id === value) && (
+                {value !== "goal" && !items.some((i) => i.id === value) && (
                   <option disabled value={value}>
                     {key === "model" ? modelLabel(value) || t("Auto") : value || t(label)}
                   </option>
@@ -326,11 +355,36 @@ export function StructuredComposer({
                     {key === "model" ? modelLabel(o.label) : t(o.label)}
                   </option>
                 ))}
+                {withGoal && (
+                  <option
+                    value="goal"
+                    title={t("The agent works until the goal is met")}
+                    // Leaving Plan during a turn would let that turn act before its plan is approved.
+                    disabled={(goal && goal.status !== "complete") || (working && planning)}
+                  >
+                    {t("Goal")}
+                  </option>
+                )}
               </select>
               <ChevronDown aria-hidden className="pointer-events-none absolute end-1.5 size-3" />
             </label>
           )
         })}
+        {settingGoal && agentId === "codex" && (
+          <input
+            className="h-7 w-28 rounded-lg border border-border bg-transparent px-2"
+            type="number"
+            min="1"
+            step="1"
+            max={Number.MAX_SAFE_INTEGER}
+            aria-label={t("Token budget")}
+            placeholder={t("Token budget")}
+            title={t("Token budget")}
+            disabled={busy}
+            value={budget}
+            onChange={(e) => setBudget(e.target.value)}
+          />
+        )}
         {working && (
           <div className="ms-auto flex flex-wrap items-center gap-1">
             <button
@@ -342,113 +396,72 @@ export function StructuredComposer({
               <Square aria-hidden className="size-2.5 fill-current" />
               {t("Interrupt")}
             </button>
-            <label className="relative flex items-center rounded-lg hover:bg-muted hover:text-foreground focus-within:text-foreground">
-              <select
-                className="field-sizing-content h-7 cursor-pointer appearance-none rounded-lg bg-transparent ps-2 pe-6 disabled:opacity-50"
-                aria-label={t("Message delivery")}
-                title={`${t("Steer")} (⌘Enter)`}
-                disabled={busy}
-                value={delivery}
-                onChange={(event) =>
-                  setDelivery(event.target.value === "steer" ? "steer" : "queue")
-                }
-              >
-                <option value="queue">{t("Queue")}</option>
-                <option value="steer">{t("Steer")}</option>
-              </select>
-              <ChevronDown aria-hidden className="pointer-events-none absolute end-1.5 size-3" />
-            </label>
+            {!settingGoal && (
+              <label className="relative flex items-center rounded-lg hover:bg-muted hover:text-foreground focus-within:text-foreground">
+                <select
+                  className="field-sizing-content h-7 cursor-pointer appearance-none rounded-lg bg-transparent ps-2 pe-6 disabled:opacity-50"
+                  aria-label={t("Message delivery")}
+                  title={`${t("Steer")} (⌘Enter)`}
+                  disabled={busy}
+                  value={delivery}
+                  onChange={(event) =>
+                    setDelivery(event.target.value === "steer" ? "steer" : "queue")
+                  }
+                >
+                  <option value="queue">{t("Queue")}</option>
+                  <option value="steer">{t("Steer")}</option>
+                </select>
+                <ChevronDown aria-hidden className="pointer-events-none absolute end-1.5 size-3" />
+              </label>
+            )}
           </div>
         )}
       </div>
       {error}
       {stop.error}
+      {goalAction.error}
     </fieldset>
   )
 }
 
-/** Only providers with native goals receive this control. */
-function GoalPanel({
-  goal,
-  command,
-}: {
-  goal: Goal | null
-  command: (command: GoalCommand) => void
-}) {
+const goalStates: Record<string, string> = {
+  usageLimited: "usage limit reached",
+  budgetLimited: "token budget used",
+}
+
+/** The goal and its state, as the agent reports them. */
+function GoalPanel({ goal, command }: { goal: Goal; command: (command: GoalCommand) => void }) {
   const t = useTranslate()
-  const [open, setOpen] = useState(false)
-  if (goal)
-    return (
-      <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/30 p-2 text-xs">
-        <span className="flex-1 break-words">{goal.objective}</span>
-        <span className="text-muted-foreground">
-          {t(goal.status)} · {goal.tokensUsed}
-          {goal.tokenBudget ? `/${goal.tokenBudget}` : ""} {t("tokens")} · {goal.timeUsedSeconds}s
-        </span>
-        {goal.status === "active" && (
-          <button type="button" className={button} onClick={() => command({ action: "pause" })}>
-            {t("Pause")}
-          </button>
-        )}
-        {goal.status === "paused" && (
-          <button type="button" className={button} onClick={() => command({ action: "resume" })}>
-            {t("Resume")}
-          </button>
-        )}
-        <button type="button" className={button} onClick={() => command({ action: "clear" })}>
-          {t("Clear")}
-        </button>
-      </div>
-    )
+  const { tokensUsed, tokenBudget, timeUsedSeconds } = goal
+  const details = [
+    t(goalStates[goal.status] ?? goal.status),
+    tokensUsed !== undefined &&
+      `${tokensUsed}${tokenBudget ? `/${tokenBudget}` : ""} ${t("tokens")}`,
+    timeUsedSeconds !== undefined && `${timeUsedSeconds}s`,
+  ].filter(Boolean)
   return (
-    <div>
-      <button
-        type="button"
-        aria-expanded={open}
-        className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-muted-foreground text-xs hover:bg-muted hover:text-foreground"
-        onClick={() => setOpen(!open)}
-      >
-        <Target aria-hidden className="size-3.5" />
-        {t("Goal Mode")}
-      </button>
-      {open && (
-        <form
-          className="mt-2 flex flex-wrap gap-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            const data = new FormData(e.currentTarget)
-            const objective = String(data.get("objective")).trim()
-            const budget = data.get("budget")
-            if (objective)
-              command({
-                action: "set",
-                objective,
-                ...(budget ? { tokenBudget: Number(budget) } : {}),
-              })
-          }}
-        >
-          <input
-            className={`${input} flex-1`}
-            required
-            name="objective"
-            aria-label={t("Objective")}
-            placeholder={t("Objective")}
-          />
-          <input
-            className={`${input} w-32`}
-            name="budget"
-            type="number"
-            min="1"
-            step="1"
-            max={Number.MAX_SAFE_INTEGER}
-            aria-label={t("Token budget")}
-            placeholder={t("Token budget")}
-          />
-          <button type="submit" className={button}>
-            {t("Set goal")}
-          </button>
-        </form>
+    <div
+      data-testid="chat-goal"
+      className="flex flex-wrap items-center gap-2 rounded-md bg-muted/30 p-2 text-xs"
+    >
+      <Target aria-label={t("Goal")} className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="max-h-24 min-w-0 flex-1 overflow-auto whitespace-pre-wrap wrap-anywhere">
+        {goal.objective}
+      </span>
+      <span className="text-muted-foreground">{details.join(" · ")}</span>
+      {goal.status === "active" && (
+        <button type="button" className={button} onClick={() => command({ action: "pause" })}>
+          {t("Pause")}
+        </button>
       )}
+      {["paused", "blocked", "usageLimited"].includes(goal.status) && (
+        <button type="button" className={button} onClick={() => command({ action: "resume" })}>
+          {t("Resume")}
+        </button>
+      )}
+      <button type="button" className={button} onClick={() => command({ action: "clear" })}>
+        {t("Clear")}
+      </button>
     </div>
   )
 }
