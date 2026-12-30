@@ -955,6 +955,25 @@ describe("ProjectCard buttons setting", () => {
     expect(readPendingLaunch("default-buttons")).toEqual({ kind: "auto-research" })
   })
 
+  test("the card menu changes the Auto-research skill without opening the project", async () => {
+    const updateEditor = vi.fn((input: unknown) => input)
+    renderCard(project({ id: "skill-card", name: "Skill", metadata: null }), {
+      "settings.get": () => ({ editor: { autoResearchSkill: "auto-research" } }),
+      "settings.updateEditor": updateEditor,
+    })
+    fireEvent.contextMenu(await screen.findByTestId("project-card-body"))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change Auto-research skill…" }))
+    expect(screen.queryByTestId("project-card-menu")).toBeNull()
+    const input = await screen.findByTestId<HTMLInputElement>("skill-link-input")
+    await waitFor(() => expect(input.value).toBe("auto-research"))
+    fireEvent.change(input, { target: { value: "my-research" } })
+    fireEvent.click(screen.getByTestId("skill-link-save"))
+    await waitFor(() =>
+      expect(updateEditor).toHaveBeenCalledWith({ autoResearchSkill: "my-research" }),
+    )
+    expect(screen.queryByTestId("on-project-route")).toBeNull()
+  })
+
   test("a hidden Tasks button appears in the card menu instead and opens Tasks", async () => {
     renderCard(project({ id: "no-tasks", name: "No tasks", metadata: null }), {
       "settings.get": () => ({

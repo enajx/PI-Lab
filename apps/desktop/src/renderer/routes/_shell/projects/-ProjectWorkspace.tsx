@@ -322,11 +322,11 @@ export function ProjectWorkspace({
   const startAutoResearch = useMutation(
     withLaunchId(trpc.sessions.startAutoResearch.mutationOptions()),
   )
-  // Auto-research needs a skill linked in Settings; without one it shows a popup instead.
+  // Auto-research needs a linked skill; without one it asks for it in a popup instead.
   const autoResearchLink = useSkillLink("auto-research")
   const onAutoResearch = () => {
     if (!autoResearchLink.linked) {
-      autoResearchLink.showNotLinked()
+      autoResearchLink.chooseSkill()
       return
     }
     startAutoResearch.mutate(
@@ -457,7 +457,7 @@ export function ProjectWorkspace({
   return (
     <div data-testid="project-view" className="ux-project flex h-full flex-col gap-3 p-4">
       <RefreshProjectZotero projectId={projectId} />
-      {autoResearchLink.dialog}
+      {autoResearchLink.popups}
       {touchProject.isError ? (
         <WindowNotice
           role="alert"
@@ -503,14 +503,15 @@ export function ProjectWorkspace({
                 node: (
                   <button
                     type="button"
+                    {...autoResearchLink.buttonProps}
                     data-testid="project-view-auto-research"
                     aria-busy={startAutoResearch.isPending}
                     aria-label={t("Auto research")}
                     title={!gitAvailable ? gitDisabledReason : t("Auto research")}
                     data-feature-label={t("Auto research")}
-                    data-feature-help={t(
+                    data-feature-help={`${t(
                       "Open an isolated worktree agent session and seed a placeholder AUTORESEARCH.md",
-                    )}
+                    )}. ${t("Right-click to change its skill.")}`}
                     disabled={!gitAvailable || !workspaceId || startAutoResearch.isPending}
                     onClick={onAutoResearch}
                     className={headerIconButtonClass}

@@ -237,36 +237,6 @@ export const useLatexEditorOutlineOpen = (): [boolean, (next: boolean) => void] 
 export const useLatexEditorFilesOpen = (): [boolean, (next: boolean) => void] =>
   useBooleanPref("pi-lab.latexEditor.filesOpen", true)
 
-// --- Dashboard Digital Rain: global, renderer-only animation tuning --------
-// These settings deliberately don't belong to a project: every card uses the
-// same bounded rendering budget, while its character source remains project-owned.
-export type DigitalRainDensity = "sparse" | "normal" | "dense"
-export type DigitalRainSpeed = "slow" | "normal" | "fast"
-
-const DIGITAL_RAIN_DENSITY_KEY = "pi-lab.digitalRain.density"
-const DIGITAL_RAIN_SPEED_KEY = "pi-lab.digitalRain.speed"
-const DIGITAL_RAIN_DENSITIES = new Set<DigitalRainDensity>(["sparse", "normal", "dense"])
-const DIGITAL_RAIN_SPEEDS = new Set<DigitalRainSpeed>(["slow", "normal", "fast"])
-
-export const useDigitalRainDensity = (): [
-  DigitalRainDensity,
-  (next: DigitalRainDensity) => void,
-] => {
-  const [stored, setStored] = useStringPref(DIGITAL_RAIN_DENSITY_KEY, "normal")
-  const density = DIGITAL_RAIN_DENSITIES.has(stored as DigitalRainDensity)
-    ? (stored as DigitalRainDensity)
-    : "normal"
-  return [density, setStored]
-}
-
-export const useDigitalRainSpeed = (): [DigitalRainSpeed, (next: DigitalRainSpeed) => void] => {
-  const [stored, setStored] = useStringPref(DIGITAL_RAIN_SPEED_KEY, "normal")
-  const speed = DIGITAL_RAIN_SPEEDS.has(stored as DigitalRainSpeed)
-    ? (stored as DigitalRainSpeed)
-    : "normal"
-  return [speed, setStored]
-}
-
 const UX_THEMES = ["default", "spruce", "aspen", "cypress", "birch"] as const
 export type UxThemeId = (typeof UX_THEMES)[number]
 
@@ -452,16 +422,6 @@ export const useShowGlobalSkills = (): [boolean, (next: boolean) => void] =>
 const SHOW_SKILLS_PANEL_KEY = "pi-lab.projectView.showSkillsPanel"
 export const useShowSkillsPanel = (): [boolean, (next: boolean) => void] =>
   useBooleanPref(SHOW_SKILLS_PANEL_KEY, false)
-
-// --- Fetch remote experiments: extra instructions appended to the agent prompt
-// Passed from the renderer into `workflows.run` (the fetch-experiments task); the
-// scaffolded skill NAME/path stays fixed server-side (only this free text is
-// user-editable).
-const FETCH_EXPERIMENTS_INSTRUCTIONS_KEY = "pi-lab.fetchExperiments.instructions"
-export const readFetchExperimentsInstructions = (): string =>
-  readString(FETCH_EXPERIMENTS_INSTRUCTIONS_KEY, "")
-export const useFetchExperimentsInstructions = (): [string, (next: string) => void] =>
-  useStringPref(FETCH_EXPERIMENTS_INSTRUCTIONS_KEY, "")
 
 // --- Project view: show the file tree as a left column (off by default) --------
 // The global default for the left Files column. A project that toggled the column
@@ -778,20 +738,8 @@ export const useHeaderShortcuts = (
   )
   return [value, set]
 }
-/** Where experiment runs are tracked. One kind for now: an EXPERIMENTS.md-style table file. */
-export type ExperimentRunsSource = "experiments-md"
 /** The default experiments file, relative to each project. */
 export const DEFAULT_EXPERIMENT_RUNS_FILE = "EXPERIMENTS.md"
-/** The experiment-runs source for the Project status card (app-wide). */
-export const useExperimentRunsSource = (): [
-  ExperimentRunsSource,
-  (next: ExperimentRunsSource) => void,
-] => {
-  const [stored, setStored] = useStringPref("pi-lab.experiments.runsSource", "experiments-md")
-  // EXPERIMENTS.md is the only kind so far; a stored value from a later build reads as it.
-  const value: ExperimentRunsSource = stored === "experiments-md" ? stored : "experiments-md"
-  return [value, setStored]
-}
 /** The experiments file path, relative to each project (app-wide; default EXPERIMENTS.md). */
 export const useExperimentRunsFile = (): [string, (next: string) => void] =>
   useStringPref("pi-lab.experiments.runsFile", DEFAULT_EXPERIMENT_RUNS_FILE)

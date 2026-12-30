@@ -558,7 +558,7 @@ async function projectAgentId(ctx: AppContext, project: Project): Promise<string
 }
 
 /**
- * "Auto-research" trigger for a project. Needs the skill linked in Settings
+ * "Auto-research" trigger for a project. Needs its linked skill
  * (`autoResearchSkill`): with none it throws a "not linked" error and starts nothing.
  * Opens an isolated git-worktree agent session for the project — separate from its main
  * checkout — using the project's remembered agent (or the catalog default), with a prompt
@@ -727,7 +727,7 @@ export interface StartReportResult extends StartSessionResult {
 /**
  * The Analysis view's Report button: start the project's agent (remembered
  * choice, else the default) as an Analysis agent, with a prompt that triggers
- * the report skill named in Settings (`reportSkill`, default
+ * the report skill in the settings (`reportSkill`, default
  * `experiment-report`), found in the project and user skill folders. The
  * prompt names the project's analysis format (see {@link effectiveAnalysisFormat})
  * and the bundled `analysis-format` skill. Throws NOT_FOUND, starting nothing,
@@ -748,7 +748,7 @@ export async function startReport(
     const failures = catalog.roots.flatMap((root) => (root.detail ? [root.detail] : []))
     throw new TRPCError({
       code: "NOT_FOUND",
-      message: `The report skill "${editor.reportSkill}" was not found in this project or your user skill folders. Add it there, or name another skill in Settings > Editor > Report skill.${failures.length ? `\n${failures.join("\n")}` : ""}`,
+      message: `The report skill "${editor.reportSkill}" was not found in this project or your user skill folders. Add it there, or right-click the Report button in Analysis to choose another skill.${failures.length ? `\n${failures.join("\n")}` : ""}`,
     })
   }
   const formatSkill = await findSkill(

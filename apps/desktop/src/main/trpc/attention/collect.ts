@@ -31,7 +31,7 @@ export type UntriagedItem = Omit<AttentionItem, "triage">
 
 /** What the collectors read besides the database. */
 export interface CollectOptions {
-  /** The experiments file of every project (Settings > Remote experiments), project-relative. */
+  /** The experiments file of every project (Settings > Analysis), project-relative. */
   experimentsRelPath: string
   now: number
 }

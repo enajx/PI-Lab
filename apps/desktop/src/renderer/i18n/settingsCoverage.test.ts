@@ -13,7 +13,6 @@ const CONTROL_TAGS = new Set([
   "ToggleField",
   "SelectField",
   "TextField",
-  "TextAreaField",
   "FieldLabel",
 ])
 /** Props that carry English copy as a key, on a control component or in an option object. */
