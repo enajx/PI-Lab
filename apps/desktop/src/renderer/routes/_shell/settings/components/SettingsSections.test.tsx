@@ -1605,6 +1605,14 @@ describe("Settings sections", () => {
     expect(screen.queryByTestId("settings-project-type")).toBeNull()
   })
 
+  test("Slides is off by default and can be enabled in Sections", () => {
+    renderSection(<SectionsSection />)
+    const toggle = screen.getByTestId("settings-show-slides-section")
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+    fireEvent.click(toggle)
+    expect(window.localStorage.getItem("pi-lab.sections.showSlides")).toBe("true")
+  })
+
   test("Sections enables live entries and disables unfinished entries", () => {
     renderSection(<SectionsSection />)
 

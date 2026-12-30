@@ -1,0 +1,38 @@
+<script>
+// Right and Down both mean "next": the next step, or the next slide in deck order (at the bottom of a
+// column, the top of the next one). Left goes to the previous step or slide; Up goes back to the start
+// of the slide. Nothing moves between columns by itself. The overview keeps its grid keys.
+document.addEventListener('keydown', e => {
+  if (!window.Reveal || Reveal.isOverview() || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (/input|textarea|select/i.test(e.target.tagName)) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); Reveal.prev(); }
+  else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); Reveal.next(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); toStart(); }
+}, true);
+// Up arrow: back to the start of the current slide, skipping its steps; already at the start,
+// back to the start of the previous slide (in deck order)
+function toStart() {
+  const { h, v, f } = Reveal.getIndices();
+  if (typeof f === 'number' && f >= 0) return Reveal.slide(h, v, -1);
+  const all = Reveal.getSlides(), i = all.indexOf(Reveal.getCurrentSlide());
+  if (i <= 0) return;
+  const p = Reveal.getIndices(all[i - 1]);
+  Reveal.slide(p.h, p.v, -1);
+}
+// the on-screen arrows do the same (right and down: next; left: previous; up: start of the slide)
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.reveal .controls button');
+  if (!b || !window.Reveal || Reveal.isOverview()) return;
+  e.preventDefault(); e.stopPropagation();
+  if (b.classList.contains('navigate-left')) Reveal.prev();
+  else if (b.classList.contains('navigate-up')) toStart();
+  else Reveal.next();
+}, true);
+// the vim-style keys J, K, L are switched off: navigation is by the arrow keys only
+// (H hides/unhides the slide: see hide-slides.html)
+(function off() {
+  if (!window.Reveal || !Reveal.isReady()) return setTimeout(off, 50);
+  Reveal.configure({ keyboard: { 74: null, 75: null, 76: null } });
+  Reveal.removeKeyBinding(82); // Quarto binds R to scroll view.
+})();
+</script>

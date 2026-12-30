@@ -717,6 +717,7 @@ export const projectMetadataSchema = z.object({
   paperAutoDetect: z.boolean().optional(),
   stage: z.enum(["planning", "experiments", "paperWriting", "submitted"]).optional(),
   resultsFolder: z.string().optional(),
+  slidesFolder: z.string().optional(),
   analysisFormat: z.enum(["md", "qmd", "myst", "html", "marimo", "ipynb"]).optional(),
   tableSettings: z.record(z.string(), tableSettingsSchema).optional(),
 })

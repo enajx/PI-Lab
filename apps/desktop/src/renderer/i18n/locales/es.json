@@ -2182,5 +2182,22 @@
   "Let HTML pages read hidden files?": "¿Permitir que las páginas HTML lean archivos ocultos?",
   "Warning: a page can send what it reads to the internet, including passwords and API keys in files such as .env. Keep this off unless you trust every page you open.": "Advertencia: una página puede enviar a internet lo que lee, incluidas contraseñas y claves de API de archivos como .env. Déjalo desactivado salvo que confíes en todas las páginas que abres.",
   "Any page you open in PI Lab could read passwords and API keys in files such as .env and send them to the internet.": "Cualquier página que abras en PI Lab podría leer contraseñas y claves de API de archivos como .env y enviarlas a internet.",
-  "Allow": "Permitir"
+  "Allow": "Permitir",
+  "Slides": "Diapositivas",
+  "Go to Slides": "Ir a Diapositivas",
+  "Turn on Slides section": "Activar la sección Diapositivas",
+  "Turn off Slides section": "Desactivar la sección Diapositivas",
+  "Create and edit Quarto slides and open PDFs in local projects.": "Crea y edita diapositivas de Quarto y abre archivos PDF en proyectos locales.",
+  "Slides project": "Proyecto de diapositivas",
+  "Slides folder": "Carpeta de diapositivas",
+  "Search slides": "Buscar diapositivas",
+  "New deck": "Nueva presentación",
+  "Deck name": "Nombre de la presentación",
+  "Select a deck or PDF, or create a new deck.": "Selecciona una presentación o un PDF, o crea una presentación nueva.",
+  "Slides preview": "Vista previa de las diapositivas",
+  "Rendering slides…": "Renderizando diapositivas…",
+  "Press E to show or hide the editor.": "Pulsa E para mostrar u ocultar el editor.",
+  "Create": "Crear",
+  "Change…": "Cambiar…",
+  "Apply or discard your changes before leaving this deck.": "Aplica o descarta los cambios antes de salir de esta presentación."
 }

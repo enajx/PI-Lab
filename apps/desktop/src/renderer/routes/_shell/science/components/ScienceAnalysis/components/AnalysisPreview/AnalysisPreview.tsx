@@ -4,7 +4,7 @@ import { splitFrontMatter } from "@pi-lab/shared/markdown/front-matter"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { Bot, FileText, TerminalSquare } from "lucide-react"
-import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import type { DataFilePreview } from "../../../../../../../../main/trpc/science/analysis"
 import { AddPaneMenu } from "../../../../../../../components/AddPaneMenu"
 import {
@@ -19,16 +19,10 @@ import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC, useTRPCClient } from "../../../../../../../trpc/react"
 import { useServerCapability } from "../../../../../../../trpc/serverCapabilities"
 import { Markdown } from "../../../../../projects/components/RightSidebar/components/Markdown"
+import { ProjectPdf } from "../../../ProjectPdf"
 import { ArrayGrid } from "../ArrayGrid"
 import { MetricChart } from "../MetricChart"
 import { TableChart } from "../TableChart"
-
-/** The app's bundled PDF.js viewer (the one PDF tabs use), loaded on first use. */
-const PdfViewer = lazy(() =>
-  import("../../../../../../../Editor/components/PdfViewer/PdfViewer").then((module) => ({
-    default: module.PdfViewer,
-  })),
-)
 
 /** Per file: whether Load was pressed and the chosen dataset, for this app session (`sessionStorage`). */
 const PREVIEW_CHOICES = {
@@ -182,7 +176,7 @@ export function AnalysisPreview({
         className={`min-h-0 flex-1 ${interactive || shownRender || pdf || media ? "flex flex-col overflow-hidden" : "overflow-auto p-4"}`}
       >
         {pdf ? (
-          <AnalysisPdf projectId={projectId} relPath={relPath} onMessage={setPdfStatus} />
+          <ProjectPdf projectId={projectId} relPath={relPath} onMessage={setPdfStatus} />
         ) : media ? (
           <MediaPreview
             key={relPath}
@@ -344,40 +338,6 @@ function MediaPreview({
         />
       )}
     </div>
-  )
-}
-
-/** A project PDF in the bundled PDF.js viewer, read through `science.analysis.pdf`. */
-function AnalysisPdf({
-  projectId,
-  relPath,
-  onMessage,
-}: {
-  projectId: string
-  relPath: string
-  /** The viewer's status, e.g. "Loading PDF…" or "Page 2 / 5". */
-  onMessage: (message: string) => void
-}) {
-  const t = useTranslate()
-  const client = useTRPCClient()
-  return (
-    <Suspense
-      fallback={<p className="p-4 text-muted-foreground text-xs">{t("Loading PDF viewer…")}</p>}
-    >
-      <PdfViewer
-        source={{
-          stat: () => client.science.analysis.pdfStat.query({ projectId, relPath }),
-          read: () => client.science.analysis.pdf.query({ projectId, relPath }),
-          reverseSync: null,
-        }}
-        sourceKey={projectId}
-        relPath={relPath}
-        location={null}
-        onSource={() => undefined}
-        build={null}
-        onMessage={onMessage}
-      />
-    </Suspense>
   )
 }
 

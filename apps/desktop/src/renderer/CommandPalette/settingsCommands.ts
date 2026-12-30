@@ -181,6 +181,9 @@ export function useDirectSettingsCommands(): PaletteCommand[] {
     toggle("experiment-tracker", "Experiment tracker", tracker, setTracker),
     toggle("restore-project-tabs", "Restore project tabs", restore, setRestore),
     toggle("show-skills", "Skills panel", skills, setSkills),
+    toggle("show-slides-section", "Slides section", shown.has("slides"), (value) =>
+      setShown("slides", value),
+    ),
     toggle("show-cluster-section", "Cluster section", cluster, setCluster),
     toggle("show-analysis-section", "Analysis section", analysis, setAnalysis),
     toggle("status-bar", "Status bar (footer)", statusBar, setStatusBar),
@@ -471,7 +474,7 @@ const SECTION_TERMS = {
     "Custom accent color",
     "Theme accent",
   ],
-  sections: ["Sections", "Sidebar", "Research Heartbeat", "Experiments"],
+  sections: ["Sections", "Sidebar", "Slides", "Research Heartbeat", "Experiments"],
   notifications: ["Notifications", "Banners", "Sounds", "Recent notifications", "Preview"],
   shortcuts: [
     "Shortcuts",

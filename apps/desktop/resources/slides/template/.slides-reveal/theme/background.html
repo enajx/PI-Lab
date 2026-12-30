@@ -1,0 +1,109 @@
+<!-- Animated slide background (Paper Design shaders, grayscale).
+     Saved presets: 'mesh', 'grain-wave', 'neuro'. Pick the default with BG_EFFECT, its colour with BG_THEME.
+     Press A to turn the animation on or off, Shift+A to cycle the presets, Shift+Option+A to cycle colour themes (all remembered per browser). -->
+<div id="bg-layer"></div>
+<style>
+  #bg-layer { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; background: #fff; }
+  #bg-layer > div { position: absolute; inset: 0; }
+  .reveal-viewport, .reveal { background: transparent !important; }
+  .reveal { z-index: 1; }
+</style>
+<script type="module">
+import {
+  ShaderMount, getShaderColorFromString as c, getShaderNoiseTexture,
+  meshGradientFragmentShader, grainGradientFragmentShader, neuroNoiseFragmentShader,
+} from 'https://cdn.jsdelivr.net/npm/@paper-design/shaders@0.0.82/dist/index.js';
+
+const BG_EFFECT = 'neuro';
+const BG_THEME = 'blue';         // grey, blue, slate or sand
+
+const sizing = { u_fit: 2, u_scale: 1, u_rotation: 0, u_originX: 0.5, u_originY: 0.5,
+                 u_offsetX: 0, u_offsetY: 0, u_worldWidth: 0, u_worldHeight: 0 };
+const noise = getShaderNoiseTexture();
+const noiseReady = noise.complete ? Promise.resolve()
+  : new Promise(r => { noise.addEventListener('load', r, { once: true }); noise.addEventListener('error', r, { once: true }); });
+
+// Colour themes: every grey below is white mixed with the theme's ink by the same amount,
+// so 'grey' (ink black) reproduces the saved presets exactly.
+const themes = { grey: '#000000', blue: '#00468c', slate: '#2c3e50', sand: '#5a4632' };
+let ink = [0, 0, 0], paper = [255, 255, 255];
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const g = level => {                       // level: grey value as '#d4d4d4'
+  const t = 1 - hex(level)[0] / 255;
+  return c('#' + ink.map((v, i) => Math.round(paper[i] * (1 - t) + v * t).toString(16).padStart(2, '0')).join(''));
+};
+
+// [shader, uniforms, speed], built for the current theme
+const presets = {
+  'mesh':       () => [meshGradientFragmentShader, { u_colors: ['#ffffff', '#ffffff', '#d4d4d4', '#a8a8a8'].map(g), u_colorsCount: 4, u_distortion: 0.8, u_swirl: 0.35, u_grainMixer: 0, u_grainOverlay: 0 }, 0.25],
+  'grain-wave': () => [grainGradientFragmentShader, { u_colorBack: g('#f6f6f6'), u_colors: ['#ececec', '#e0e0e0', '#d4d4d4'].map(g), u_colorsCount: 3, u_softness: 0.35, u_intensity: 0.25, u_noise: 0.3, u_shape: 1, u_noiseTexture: noise, u_offsetY: 0.2 }, 0.4],
+  'neuro':      () => [neuroNoiseFragmentShader, { u_colorFront: g('#c8c8c8'), u_colorMid: g('#e4e4e4'), u_colorBack: g('#f6f6f6'), u_brightness: 0.05, u_contrast: 0.3 }, 0.3],
+};
+
+const layer = document.getElementById('bg-layer');
+const names = Object.keys(presets);
+let mount = null;
+let on = true, effect = BG_EFFECT, theme = BG_THEME;
+const themeNames = Object.keys(themes);
+// an exported single-HTML file carries the background chosen when it was exported (window.BG_FIXED)
+const fixed = window.BG_FIXED;
+if (fixed) {
+  on = fixed.on !== false;
+  if (presets[fixed.effect]) effect = fixed.effect;
+  if (themes[fixed.theme]) theme = fixed.theme;
+} else try {
+  on = localStorage.getItem('bg-anim') !== 'off';
+  const saved = localStorage.getItem('bg-effect');
+  if (saved && presets[saved]) effect = saved;
+  const th = localStorage.getItem('bg-theme');
+  if (th && themes[th]) theme = th;
+} catch (e) {}
+
+// Update shader colors in place without restarting the animation.
+function updateColors() {
+  paper = hex(layer.dataset.paper || '#ffffff');
+  ink = hex(layer.dataset.ink || themes[theme]);
+  if (mount) mount.setUniforms(presets[effect]()[1]);
+}
+layer.addEventListener('colorschanged', updateColors);
+async function start() {
+  await noiseReady;
+  stop();
+  if (!on) return;
+  updateColors();
+  const [shader, uniforms, speed] = presets[effect]();
+  const el = document.createElement('div');
+  layer.appendChild(el);
+  try { mount = new ShaderMount(el, shader, { ...sizing, ...uniforms }, { preserveDrawingBuffer: true }, speed, 0); }
+  catch (e) { console.error(e); }
+}
+function stop() {
+  if (mount) { try { mount.dispose(); } catch (e) {} mount = null; }
+  layer.innerHTML = '';
+}
+function save() {
+  if (fixed) return;
+  try { localStorage.setItem('bg-anim', on ? 'on' : 'off'); localStorage.setItem('bg-effect', effect); localStorage.setItem('bg-theme', theme); } catch (e) {}
+}
+// A: animation on/off. Shift+A: next effect. Shift+Option+A: next colour theme.
+document.addEventListener('keydown', e => {
+  // only the A key itself: never a modifier on its own, never key repeat
+  if (e.repeat || ['Shift', 'Alt', 'Meta', 'Control'].includes(e.key)) return;
+  const isA = e.key === 'a' || e.key === 'A' || (e.altKey && e.code === 'KeyA');   // Option+Shift+A types Å
+  if (!isA || e.metaKey || e.ctrlKey || (e.altKey && !e.shiftKey)) return;
+  if (/input|textarea|select/i.test(e.target.tagName)) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.shiftKey && e.altKey) { theme = themeNames[(themeNames.indexOf(theme) + 1) % themeNames.length]; on = true; }
+  else if (e.shiftKey) { effect = names[(names.indexOf(effect) + 1) % names.length]; on = true; }
+  else on = !on;
+  save(); start();
+}, true);
+// for the export panel: the current choice, and a still image of the current frame
+window.BG_STATE = () => ({ on, effect, theme });
+window.BG_SNAPSHOT = () => {
+  const c = on && layer.querySelector('canvas');
+  try { return c ? c.toDataURL('image/jpeg', 0.9) : null; } catch (e) { return null; }
+};
+// no animated background in the PDF print view (?print-pdf): plain white pages
+if (!/print-pdf/i.test(location.search)) start();
+</script>

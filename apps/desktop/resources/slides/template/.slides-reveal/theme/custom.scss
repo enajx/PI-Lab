@@ -1,0 +1,204 @@
+/*-- scss:defaults --*/
+@import url('https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500&display=swap');
+
+$link-color: rgb(0, 70, 140);          // the one accent colour (links, title rule, highlights)
+$presentation-heading-font: 'EB Garamond', Georgia, serif;
+$presentation-heading-color: #14171c;
+$body-color: #23272e;               // soft near-black for body text
+$presentation-heading-font-weight: 600;
+$presentation-heading-text-transform: none;
+
+/*-- scss:rules --*/
+
+$body-size: 1.1em !default;   // body text size on every slide (lists, paragraphs, quote lists)
+
+// Content slides: title stays top-left; everything below it is centred
+// horizontally and vertically in the space under the title.
+.reveal .slides > section,
+.reveal .slides > section.stack > section {
+  height: 100%;
+}
+
+// Applied to every rendered slide (not just the current one), so the overview
+// shows each slide exactly as it looks when presented. reveal.js hides slides
+// it is not showing with an inline display:none, which we leave alone.
+.reveal .slides section.slide:not(#title-slide):not(.stack):not([style*="display: none"]) {
+  top: 0 !important;   // a section's first slide is tagged .center by Quarto
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+
+  // a section's first slide (# heading) is titled like any other slide
+  > h1 { font-size: $presentation-h2-font-size; }
+  > * { flex-shrink: 0; }   // content never squeezes; overflow is caught by fit-text.html
+  // free space under the content block is 1.5x the space above it, so short content
+  // sits a little closer to the title: the title grows by 1 share, the ::after spacer by 1.5
+  > h1, > h2 { align-self: stretch; flex: 1 0 auto; margin-bottom: 0; }
+  &::after { content: ""; flex: 1.5 0 0; }
+
+  // ---- one text style for every slide ----
+  p      { margin: 0 0 0.9em; }
+  ul, ol { margin: 0 0 1.2em; }
+  li     { margin-bottom: 0.45em; }
+  li:last-child { margin-bottom: 0; }
+  // nested lists (e.g. examples under a bullet) are indented under their parent item
+  li > ul, li > ol { margin: 0.35em 0 0 1.4em; }
+  // a list introduced by a line of text is indented under it
+  p + ul, p + ol { margin-left: 2.5em; }
+  // (.diagram marks HTML diagrams, which size themselves)
+  // one body text size on every slide ($body-size); --fit only shrinks it on a slide that would overflow
+  > :not(h1):not(h2):not(.diagram):not(.sized) { font-size: calc(var(--fit, 1) * #{$body-size}); }
+  // .sized: a wrapper edit mode (E) puts around a bare block to give it a width; its content
+  // gets the size the block would have had on its own
+  > .sized > :not(.diagram) { font-size: calc(var(--fit, 1) * #{$body-size}); }
+
+  // text sits in a block 80% of the slide wide, centred, left-aligned inside;
+  // a caption line directly under a figure stays centred
+  > ul, > ol, > p, > div:not(.quarto-figure):not(.columns) { width: 80%; text-align: left; }
+  // a list right under a line of text, both directly on the slide: the indent narrows the list
+  // instead of being split by the centring (same indent as inside a block)
+  > p + ul, > p + ol { width: calc(80% - 2.5em); }
+  > .quarto-figure + p, > .quarto-figure + .sized { text-align: center; }
+  > div:not(.sized) > :last-child { margin-bottom: 0; }
+  // a freely placed image (edit mode: {.absolute top= left= width=}) takes no room in the layout
+  > p:has(> img.absolute:only-child) { display: contents; }
+  // consecutive text blocks (e.g. two definitions) are separated like paragraphs
+  > .block + .block { margin-top: 1.2em; }
+  > .quarto-figure { align-self: stretch; margin-bottom: 0.8em; }
+  > .columns { width: 90%; display: flex; justify-content: center; align-items: center; gap: 2em; }
+  > .columns > .column > ul { max-width: none; }
+}
+
+
+// overview: reveal.js hides every section's ::after there, but ours is the bottom spacer of the
+// slide layout (1.5 shares of the free space); without it the title takes all the space and pushes
+// the content down
+.reveal.overview .slides section.slide:not(#title-slide):not(.stack)::after { display: block !important; }
+
+// overview: show every slide complete, with all step-by-step items visible
+.reveal.overview .slides .fragment {
+  opacity: 1 !important;
+  visibility: inherit !important;
+  transform: none !important;
+}
+
+// title slide: centred, with a clear hierarchy
+//   title (serif, dark) / thin blue rule / italic subtitle / authors / date
+.reveal .slides section#title-slide:not([style*="display: none"]) {
+  top: 0 !important;
+  display: flex !important;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+
+  .title {
+    font-size: 2.35em; line-height: 1.12; letter-spacing: -0.005em;
+    text-wrap: balance; max-width: 82%; margin: 0;
+  }
+  .title::after {                       // thin accent rule under the title
+    content: ""; display: block; width: 88px; height: 3px;
+    margin: 0.55em auto 0.5em; background: $link-color; border-radius: 2px;
+  }
+  .subtitle {
+    font-family: 'EB Garamond', Georgia, serif; font-style: italic; font-weight: 400;
+    font-size: 1.15em; color: #4a4f57; margin: 0 0 2.2em;
+  }
+  .quarto-title-authors { margin-bottom: 0.7em; }
+  .quarto-title-author-name { font-size: 0.78em; color: #2c3038; letter-spacing: 0.01em; }
+  .date {
+    font-size: 0.68em; color: #7a7f87; letter-spacing: 0.04em;
+  }
+}
+
+.reveal .nowrap { white-space: nowrap; }
+
+// placeholder for a slide whose content is still to come
+.reveal .placeholder { color: #9aa0a8; font-style: italic; }
+
+.reveal .caption-line { text-align: center !important; color: #4a4f57; }
+
+// request / response code cards
+.reveal .code-pair {
+  width: 90%; display: flex; gap: 1.6em; align-items: stretch; font-size: 0.78em;
+  .code-card  { flex: 1 1 0; display: flex; flex-direction: column; }
+  .code-card:first-child { flex: 1.35 1 0; }
+  .code-label { display: block; font-size: 0.7em; font-weight: 700; letter-spacing: 0.1em;
+                text-transform: uppercase; color: #4a4f57; margin: 0 0 0.5em 0.2em; }
+  div.sourceCode { flex: 1; margin: 0; border: none; border-radius: 10px; background: #14171c;
+                   box-shadow: 0 2px 6px rgba(20, 23, 28, 0.18); }
+  pre.sourceCode { margin: 0; padding: 1em 1.2em; background: transparent; box-shadow: none;
+                   max-height: none; overflow: visible; }
+  pre code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 21px;
+             line-height: 1.6; color: #e6e8eb; background: transparent; white-space: pre;
+             max-height: none; padding: 0; }
+  p:has(> .code-label) { margin: 0 0 0.4em !important; }
+  .code-card > :not(p) { flex: 1; display: flex; flex-direction: column; }
+  .code-card > :not(p) > div.sourceCode, .code-card > div.sourceCode { flex: 1; }
+  .code-copy-button { display: none; }
+}
+
+// one introductory line above a diagram
+.reveal .lead-line { width: 92%; text-align: left; margin-bottom: 1.1em !important; }
+
+// result line under a code card
+.reveal .code-pair .code-result {
+  margin-top: 0.6em; padding: 0.45em 0.9em; border-radius: 8px; font-size: 0.95em;
+  background: rgba($link-color, 0.07); color: #23272e; border-left: 4px solid $link-color;
+  b { color: $link-color; font-variant-numeric: tabular-nums; margin-left: 0.3em; }
+  p { margin: 0 !important; }
+}
+.reveal .code-pair .code-result-alert {
+  background: rgba(176, 58, 46, 0.08); border-left-color: #b03a2e;
+  b { color: #b03a2e; }
+}
+
+// calls stacked top to bottom, each result to the right of its code
+.reveal .code-pair.code-steps {
+  flex-direction: column; gap: 1.1em; width: 86%;
+  .code-card { display: grid; grid-template-columns: minmax(0, 1fr) 12em; column-gap: 1.2em; align-items: center; width: 100%; }
+  pre code { font-size: 19px; }
+  .code-card:first-child { flex: none; }
+  .code-card > p:has(> .code-label) { grid-column: 1 / -1; }
+  .code-card > :not(p):not(.code-result) { grid-column: 1; }
+  .code-result { grid-column: 2; margin-top: 0; align-self: center; white-space: nowrap; }
+}
+
+// small source footnote in the lower-right corner, outside the centred content;
+// mark the text with [1]{.footnote-mark}
+.reveal .slides section.slide > .model-footnote {
+  position: absolute; right: 0; bottom: 40px;
+  margin: 0 !important;
+  text-align: right !important; font-size: 0.42em; line-height: 1.4; color: #606a75;
+  &:not([style*="width"]) { width: 68% !important; }
+  &.absolute { right: auto; bottom: auto; }   // placed in edit mode (E)
+}
+
+.reveal .footnote-mark { font-size: 0.5em; vertical-align: super; color: #606a75; }
+
+
+// a list of quoted definitions, each led by its linked source (::: {.quotes .diagram})
+.reveal .slides section.slide > .quotes {
+  width: 80%; text-align: left; font-size: calc(var(--fit, 1) * #{$body-size});
+  li { margin-bottom: 0.75em; line-height: 1.35; }
+  strong, strong a { color: #14171c; font-weight: 700; }
+}
+
+// inline SVG diagrams (e.g. generated with step-by-step fragment groups) fill their box
+.reveal .slides section.slide > .diagram > svg,
+.reveal .slides section.slide > .sized > .diagram > svg { width: 100%; height: auto; max-height: 650px; }
+
+// images side by side, same height, each with a Markdown caption paragraph underneath
+// (::::: {.fig-pair} > ::: {.pair-fig} with the image, a blank line, then the caption)
+.reveal .fig-pair { display: flex; gap: 1.2em; align-items: flex-start; justify-content: center; }
+.reveal .fig-pair .pair-fig { margin: 0; display: flex; flex-direction: column; align-items: center; }
+.reveal .fig-pair .pair-fig > p { margin: 0 !important; }
+.reveal .fig-pair .pair-fig img { display: block; height: 400px; width: auto; max-width: none; margin: 0; }
+.reveal .fig-pair .pair-fig > p:last-child { width: 0; min-width: 100%; text-align: center; font-size: 0.5em; line-height: 1.35; color: #606a75; margin-top: 0.5em !important; }
+.reveal .fig-single .pair-fig img { height: 500px; }
+
+// PDF print view (?print-pdf): every slide fills its page, so the title slide is centred
+// and content keeps the same vertical placement as on screen
+html.print-pdf .reveal .slides .pdf-page > section { height: 100% !important; min-height: 100%; }
+
+// .smaller-list on a block (set in slides.qmd): its lists a bit smaller than body text
+.reveal .slides section.slide > .smaller-list ul { font-size: 0.88em; }

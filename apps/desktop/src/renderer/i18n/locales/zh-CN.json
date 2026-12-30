@@ -2182,5 +2182,22 @@
   "Let HTML pages read hidden files?": "允许 HTML 页面读取隐藏文件吗？",
   "Warning: a page can send what it reads to the internet, including passwords and API keys in files such as .env. Keep this off unless you trust every page you open.": "警告：页面可以将读取的内容发送到互联网，包括 .env 等文件中的密码和 API 密钥。除非您信任打开的每个页面，否则请保持关闭。",
   "Any page you open in PI Lab could read passwords and API keys in files such as .env and send them to the internet.": "您在 PI Lab 中打开的任何页面都可能读取 .env 等文件中的密码和 API 密钥，并将其发送到互联网。",
-  "Allow": "允许"
+  "Allow": "允许",
+  "Slides": "幻灯片",
+  "Go to Slides": "前往幻灯片",
+  "Turn on Slides section": "启用幻灯片栏目",
+  "Turn off Slides section": "停用幻灯片栏目",
+  "Create and edit Quarto slides and open PDFs in local projects.": "在本地项目中创建和编辑 Quarto 幻灯片并打开 PDF。",
+  "Slides project": "幻灯片项目",
+  "Slides folder": "幻灯片文件夹",
+  "Search slides": "搜索幻灯片",
+  "New deck": "新建演示文稿",
+  "Deck name": "演示文稿名称",
+  "Select a deck or PDF, or create a new deck.": "选择演示文稿或 PDF，或新建演示文稿。",
+  "Slides preview": "幻灯片预览",
+  "Rendering slides…": "正在渲染幻灯片…",
+  "Press E to show or hide the editor.": "按 E 键显示或隐藏编辑器。",
+  "Create": "创建",
+  "Change…": "更改…",
+  "Apply or discard your changes before leaving this deck.": "离开此演示文稿前，请应用或放弃更改。"
 }

@@ -62,6 +62,7 @@ const updateUrl =
 /** @type {string[]} */
 const APP_FILES = [
   "out/**",
+  "!out/slides/**",
   "package.json",
   "!**/*.{ts,tsx,map,md}",
   "!**/{test,tests,__tests__,example,examples,docs,doc}/**",
@@ -184,6 +185,7 @@ const config = {
     "**/node_modules/@pi-lab/pty-termios/**",
   ],
   extraResources: [
+    { from: "out/slides", to: "slides", filter: ["**/*", "template/.slides-reveal/**/*"] },
     { from: "assets/dmg/background.tiff", to: "dmg-background.tiff" },
     { from: "resources", to: ".", filter: ["skills/**/*"] },
     { from: "out/pi-lab-routine", to: "skills/pi-lab-routine" },

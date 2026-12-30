@@ -2182,5 +2182,22 @@
   "Let HTML pages read hidden files?": "هل تسمح لصفحات HTML بقراءة الملفات المخفية؟",
   "Warning: a page can send what it reads to the internet, including passwords and API keys in files such as .env. Keep this off unless you trust every page you open.": "تحذير: يمكن للصفحة إرسال ما تقرؤه إلى الإنترنت، بما في ذلك كلمات المرور ومفاتيح API في ملفات مثل .env. أبقِ هذا متوقفًا ما لم تثق بكل صفحة تفتحها.",
   "Any page you open in PI Lab could read passwords and API keys in files such as .env and send them to the internet.": "يمكن لأي صفحة تفتحها في PI Lab قراءة كلمات المرور ومفاتيح API في ملفات مثل .env وإرسالها إلى الإنترنت.",
-  "Allow": "السماح"
+  "Allow": "السماح",
+  "Slides": "الشرائح",
+  "Go to Slides": "الانتقال إلى الشرائح",
+  "Turn on Slides section": "تفعيل قسم الشرائح",
+  "Turn off Slides section": "تعطيل قسم الشرائح",
+  "Create and edit Quarto slides and open PDFs in local projects.": "أنشئ شرائح Quarto وحرّرها وافتح ملفات PDF في المشاريع المحلية.",
+  "Slides project": "مشروع الشرائح",
+  "Slides folder": "مجلد الشرائح",
+  "Search slides": "البحث في الشرائح",
+  "New deck": "عرض تقديمي جديد",
+  "Deck name": "اسم العرض التقديمي",
+  "Select a deck or PDF, or create a new deck.": "اختر عرضًا تقديميًا أو ملف PDF، أو أنشئ عرضًا تقديميًا جديدًا.",
+  "Slides preview": "معاينة الشرائح",
+  "Rendering slides…": "جارٍ عرض الشرائح…",
+  "Press E to show or hide the editor.": "اضغط على E لإظهار المحرّر أو إخفائه.",
+  "Create": "إنشاء",
+  "Change…": "تغيير…",
+  "Apply or discard your changes before leaving this deck.": "طبّق تغييراتك أو تجاهلها قبل مغادرة هذا العرض التقديمي."
 }

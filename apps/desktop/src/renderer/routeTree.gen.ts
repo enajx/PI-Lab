@@ -19,6 +19,7 @@ import { Route as ShellAutomationsRouteImport } from './routes/_shell/automation
 import { Route as ShellAttentionRouteImport } from './routes/_shell/attention'
 import { Route as ShellAgentGraphRouteImport } from './routes/_shell/agent-graph'
 import { Route as ShellScienceTasksRouteImport } from './routes/_shell/science/tasks'
+import { Route as ShellScienceSlidesRouteImport } from './routes/_shell/science/slides'
 import { Route as ShellScienceSkillsRouteImport } from './routes/_shell/science/skills'
 import { Route as ShellScienceLibraryRouteImport } from './routes/_shell/science/library'
 import { Route as ShellScienceLatexRouteImport } from './routes/_shell/science/latex'
@@ -75,6 +76,11 @@ const ShellAgentGraphRoute = ShellAgentGraphRouteImport.update({
 const ShellScienceTasksRoute = ShellScienceTasksRouteImport.update({
   id: '/science/tasks',
   path: '/science/tasks',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellScienceSlidesRoute = ShellScienceSlidesRouteImport.update({
+  id: '/science/slides',
+  path: '/science/slides',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellScienceSkillsRoute = ShellScienceSkillsRouteImport.update({
@@ -135,6 +141,7 @@ export interface FileRoutesByFullPath {
   '/science/latex': typeof ShellScienceLatexRoute
   '/science/library': typeof ShellScienceLibraryRoute
   '/science/skills': typeof ShellScienceSkillsRoute
+  '/science/slides': typeof ShellScienceSlidesRoute
   '/science/tasks': typeof ShellScienceTasksRoute
   '/m/$machineId/projects/$projectId': typeof ShellMMachineIdProjectsProjectIdRoute
 }
@@ -154,6 +161,7 @@ export interface FileRoutesByTo {
   '/science/latex': typeof ShellScienceLatexRoute
   '/science/library': typeof ShellScienceLibraryRoute
   '/science/skills': typeof ShellScienceSkillsRoute
+  '/science/slides': typeof ShellScienceSlidesRoute
   '/science/tasks': typeof ShellScienceTasksRoute
   '/m/$machineId/projects/$projectId': typeof ShellMMachineIdProjectsProjectIdRoute
 }
@@ -175,6 +183,7 @@ export interface FileRoutesById {
   '/_shell/science/latex': typeof ShellScienceLatexRoute
   '/_shell/science/library': typeof ShellScienceLibraryRoute
   '/_shell/science/skills': typeof ShellScienceSkillsRoute
+  '/_shell/science/slides': typeof ShellScienceSlidesRoute
   '/_shell/science/tasks': typeof ShellScienceTasksRoute
   '/_shell/m/$machineId/projects/$projectId': typeof ShellMMachineIdProjectsProjectIdRoute
 }
@@ -196,6 +205,7 @@ export interface FileRouteTypes {
     | '/science/latex'
     | '/science/library'
     | '/science/skills'
+    | '/science/slides'
     | '/science/tasks'
     | '/m/$machineId/projects/$projectId'
   fileRoutesByTo: FileRoutesByTo
@@ -215,6 +225,7 @@ export interface FileRouteTypes {
     | '/science/latex'
     | '/science/library'
     | '/science/skills'
+    | '/science/slides'
     | '/science/tasks'
     | '/m/$machineId/projects/$projectId'
   id:
@@ -235,6 +246,7 @@ export interface FileRouteTypes {
     | '/_shell/science/latex'
     | '/_shell/science/library'
     | '/_shell/science/skills'
+    | '/_shell/science/slides'
     | '/_shell/science/tasks'
     | '/_shell/m/$machineId/projects/$projectId'
   fileRoutesById: FileRoutesById
@@ -315,6 +327,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellScienceTasksRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/_shell/science/slides': {
+      id: '/_shell/science/slides'
+      path: '/science/slides'
+      fullPath: '/science/slides'
+      preLoaderRoute: typeof ShellScienceSlidesRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/_shell/science/skills': {
       id: '/_shell/science/skills'
       path: '/science/skills'
@@ -390,6 +409,7 @@ interface ShellRouteChildren {
   ShellScienceLatexRoute: typeof ShellScienceLatexRoute
   ShellScienceLibraryRoute: typeof ShellScienceLibraryRoute
   ShellScienceSkillsRoute: typeof ShellScienceSkillsRoute
+  ShellScienceSlidesRoute: typeof ShellScienceSlidesRoute
   ShellScienceTasksRoute: typeof ShellScienceTasksRoute
   ShellMMachineIdProjectsProjectIdRoute: typeof ShellMMachineIdProjectsProjectIdRoute
 }
@@ -410,6 +430,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellScienceLatexRoute: ShellScienceLatexRoute,
   ShellScienceLibraryRoute: ShellScienceLibraryRoute,
   ShellScienceSkillsRoute: ShellScienceSkillsRoute,
+  ShellScienceSlidesRoute: ShellScienceSlidesRoute,
   ShellScienceTasksRoute: ShellScienceTasksRoute,
   ShellMMachineIdProjectsProjectIdRoute: ShellMMachineIdProjectsProjectIdRoute,
 }

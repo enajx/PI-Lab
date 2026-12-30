@@ -1,0 +1,54 @@
+<script>
+// Any slide whose content overflows gets its body text scaled down (in 4% steps,
+// to at most 70%) until it fits. Titles are not scaled. Uses the --fit variable
+// read in custom.scss. Blocks placed freely (.absolute, edit mode) are not measured.
+(function () {
+  // edit mode (.slides-reveal/theme/edit-layout.html) sets FIT_TEXT.paused while a block is dragged
+  window.FIT_TEXT = { paused: false };
+  function fit(section) {
+    if (window.FIT_TEXT.paused) return;
+    if (!section || section.id === 'title-slide' || section.classList.contains('stack')) return;
+    // The overview lays slides out differently and measures as overflowing; keep the
+    // values from the presentation view there and refit when it closes.
+    if (Reveal.isOverview() || getComputedStyle(section).display === 'none') return;
+    let f = 1;
+    section.style.setProperty('--fit', f);
+    // bottom of the lowest content element, in unscaled slide pixels. Measured from
+    // screen rectangles divided by the current scale, so it also holds in the overview,
+    // where slides are scaled and offsetTop is not relative to the slide.
+    const overflows = () => {
+      const r = section.getBoundingClientRect();
+      const scale = r.height / section.offsetHeight || 1;
+      let bottom = 0;
+      for (const c of section.children) {
+        if (c.tagName === 'ASIDE' || c.classList.contains('model-footnote') || c.classList.contains('absolute') || getComputedStyle(c).display === 'none') continue;
+        bottom = Math.max(bottom, (c.getBoundingClientRect().bottom - r.top) / scale);
+      }
+      // in the PDF print view sections are only as tall as their content, so use the slide height
+      const h = document.documentElement.classList.contains('print-pdf') ? Reveal.getConfig().height : section.clientHeight;
+      return bottom > h - 24;   // keep a small bottom margin
+    };
+    while (overflows() && f > 0.7) {
+      f = Math.round((f - 0.04) * 100) / 100;
+      section.style.setProperty('--fit', f);
+    }
+  }
+  // In the PDF print view, fit once after the fonts load and then freeze: printing
+  // re-lays the page out at paper size, and measuring then would shrink every slide.
+  const printing = /print-pdf/i.test(location.search);
+  let frozen = false;
+  function fitVisible() {
+    if (frozen) return;
+    document.querySelectorAll('.reveal .slides section.slide').forEach(fit);
+  }
+  if (printing && document.fonts) document.fonts.ready.then(() => setTimeout(() => { fitVisible(); frozen = true; }, 300));
+  function wire() {
+    Reveal.on('ready', fitVisible);
+    Reveal.on('slidechanged', e => fit(e.currentSlide));
+    Reveal.on('overviewhidden', fitVisible);
+    Reveal.on('resize', fitVisible);
+    if (document.fonts) document.fonts.ready.then(fitVisible);
+  }
+  if (window.Reveal) wire(); else window.addEventListener('load', wire);
+})();
+</script>
