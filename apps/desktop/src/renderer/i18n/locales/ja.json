@@ -1573,6 +1573,7 @@
   "Update machines automatically": "マシンを自動的に更新",
   "Update": "更新",
   "Machine": "マシン",
+  "machine:{name}": "マシン:{name}",
   "The machine the new project is created on.": "新しいプロジェクトを作成するマシン。",
   "Folder on that machine": "そのマシン上のフォルダー",
   "Parent folder on that machine": "そのマシン上の親フォルダー",

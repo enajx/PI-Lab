@@ -1573,6 +1573,7 @@
   "Update machines automatically": "Oppdater maskiner automatisk",
   "Update": "Oppdater",
   "Machine": "Maskin",
+  "machine:{name}": "maskin:{name}",
   "The machine the new project is created on.": "Maskinen det nye prosjektet opprettes på.",
   "Folder on that machine": "Mappe på den maskinen",
   "Parent folder on that machine": "Overordnet mappe på den maskinen",

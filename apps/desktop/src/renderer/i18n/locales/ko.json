@@ -1573,6 +1573,7 @@
   "Update machines automatically": "머신을 자동으로 업데이트",
   "Update": "업데이트",
   "Machine": "머신",
+  "machine:{name}": "머신:{name}",
   "The machine the new project is created on.": "새 프로젝트를 만들 머신입니다.",
   "Folder on that machine": "그 머신의 폴더",
   "Parent folder on that machine": "그 머신의 상위 폴더",

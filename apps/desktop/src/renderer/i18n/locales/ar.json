@@ -1573,6 +1573,7 @@
   "Update machines automatically": "تحديث الأجهزة تلقائيًا",
   "Update": "تحديث",
   "Machine": "الجهاز",
+  "machine:{name}": "الجهاز:{name}",
   "The machine the new project is created on.": "الجهاز الذي يُنشأ عليه المشروع الجديد.",
   "Folder on that machine": "مجلد على ذلك الجهاز",
   "Parent folder on that machine": "المجلد الأصل على ذلك الجهاز",
