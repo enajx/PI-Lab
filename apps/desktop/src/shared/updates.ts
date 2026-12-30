@@ -7,6 +7,8 @@ export interface UpdateSnapshot {
   checking: boolean
   message: string | null
   isError: boolean
+  /** The running download; `percent` (0 to 100) is null while its size is unknown. */
+  download: { percent: number | null } | null
   revision: number
 }
 

@@ -643,6 +643,10 @@ describe("Project Zotero (mocked server)", () => {
     const connect = await screen.findByText<HTMLButtonElement>("Connect to library")
     await waitFor(() => expect(connect.disabled).toBe(false))
     fireEvent.click(connect)
+    // The form for an API key is inside this window: sending it must not save the project.
+    fireEvent.click(await screen.findByTestId("zotero-use-web"))
+    fireEvent.submit(await screen.findByTestId("zotero-connect"))
+    expect(onSave).not.toHaveBeenCalled()
     fireEvent.click(await screen.findByTestId("zotero-use-local"))
     expect(screen.queryByTestId("library-source-folder")).toBeNull()
     fireEvent.click(await screen.findByLabelText("Methods"))

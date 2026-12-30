@@ -679,7 +679,7 @@ test("idle explicit Quit always asks, Background preserves a draft, and draft ca
     await expect(editor).toContainText("keep_this_draft = True")
     await window.getByTestId("nav-dashboard").click()
     await request(QUIT)
-    const recovery = window.getByRole("dialog", { name: "Unsaved changes" })
+    const recovery = window.getByRole("alertdialog", { name: "Unsaved changes" })
     await expect(recovery).toBeVisible()
     await request(QUIT)
     expect(await count()).toBe(3)
@@ -751,7 +751,7 @@ test("Stop Server and Agents asks about unsaved drafts first: Cancel stops nothi
     await expect(window.getByTestId("central-tab-dirty").last()).toBeVisible()
 
     await clickStopServer(app)
-    const prompt = window.getByRole("dialog", { name: "Unsaved changes" })
+    const prompt = window.getByRole("alertdialog", { name: "Unsaved changes" })
     await expect(prompt).toBeVisible()
     await prompt.getByRole("button", { name: "Cancel", exact: true }).click()
     await expect(prompt).toHaveCount(0)

@@ -1,6 +1,8 @@
 import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
+import { Input } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
+import { ConfirmDialog } from "../../../../../../../components/ConfirmDialog"
 import { validateEntryName } from "../../../../../../../Editor/components/FileTree/FileTree"
 import {
   DeleteConfirmDialog,
@@ -203,6 +205,7 @@ function RenameDialog({
   onSubmit: (name: string) => void
 }) {
   const t = useTranslate()
+  const field = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(entry.name)
   const [error, setError] = useState<string | null>(null)
   const submit = () => {
@@ -216,60 +219,37 @@ function RenameDialog({
     else onSubmit(trimmed)
   }
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/70 p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("Rename")}
-        data-testid="analysis-rename-dialog"
-        className="w-full max-w-sm rounded-xl border border-border bg-card p-4 text-card-foreground shadow-xl"
-      >
-        <h2 className="font-medium text-foreground text-sm">{t("Rename")}</h2>
-        <p className="mt-1 cursor-text select-text break-all font-mono text-muted-foreground text-xs">
-          {entry.relPath}
+    <ConfirmDialog
+      testId="analysis-rename-dialog"
+      title={t("Rename")}
+      body="{name}"
+      name={entry.relPath}
+      confirmLabel={t("Rename")}
+      confirmTestId="analysis-rename-confirm"
+      pending={pending}
+      field={field}
+      onCancel={onCancel}
+      onConfirm={submit}
+    >
+      <Input
+        ref={field}
+        data-testid="analysis-rename-input"
+        aria-label={t("File name")}
+        value={name}
+        onChange={(event) => {
+          setName(event.target.value)
+          setError(null)
+        }}
+        className="h-7 font-mono text-xs"
+      />
+      {error ? (
+        <p role="alert" className="cursor-text select-text text-destructive">
+          {error}
         </p>
-        <input
-          data-testid="analysis-rename-input"
-          // biome-ignore lint/a11y/noAutofocus: the dialog opens from an explicit Rename and typing the name is the next action.
-          autoFocus
-          value={name}
-          onChange={(event) => {
-            setName(event.target.value)
-            setError(null)
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") submit()
-            if (event.key === "Escape") onCancel()
-          }}
-          className="mt-3 w-full rounded-md border border-border bg-background px-2 py-1 font-mono text-sm"
-        />
-        {error ? (
-          <p role="alert" className="mt-2 cursor-text select-text text-destructive text-xs">
-            {error}
-          </p>
-        ) : null}
-        {serverError ? (
-          <WindowNotice role="alert" testId="analysis-rename-error" message={serverError} />
-        ) : null}
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded border border-border px-3 py-1.5 text-sm hover:bg-accent"
-          >
-            {t("Cancel")}
-          </button>
-          <button
-            type="button"
-            data-testid="analysis-rename-confirm"
-            disabled={pending}
-            onClick={submit}
-            className="rounded bg-primary px-3 py-1.5 text-primary-foreground text-sm hover:bg-primary/90 disabled:opacity-50"
-          >
-            {t("Rename")}
-          </button>
-        </div>
-      </div>
-    </div>
+      ) : null}
+      {serverError ? (
+        <WindowNotice role="alert" testId="analysis-rename-error" message={serverError} />
+      ) : null}
+    </ConfirmDialog>
   )
 }

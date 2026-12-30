@@ -1,5 +1,6 @@
 import { X } from "lucide-react"
 import { type ReactNode, useId, useLayoutEffect, useRef } from "react"
+import { keepTabInside } from "../components/windowFocus"
 import { useTranslate } from "../i18n/language"
 
 /** Show instructions or a thread preview without stretching the wizard's agent grid. */
@@ -29,6 +30,7 @@ export function SetupActionDialog({
       aria-modal="true"
       aria-labelledby={id}
       className="app-no-drag m-auto w-[min(28rem,90vw)] rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl backdrop:bg-background/50"
+      onKeyDown={keepTabInside}
       onCancel={(event) => {
         event.preventDefault()
         if (!pending) onClose()

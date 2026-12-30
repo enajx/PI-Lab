@@ -1,9 +1,8 @@
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { createPortal } from "react-dom"
+import { useLayoutEffect, useRef, useState } from "react"
 import type { ContinueSavedResult, PastSession } from "../../shared/clientApi"
-import { usePopupDismiss } from "../components/usePopupDismiss"
+import { ConfirmDialog } from "../components/ConfirmDialog"
 import { useInterfaceLanguage, useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
 import { startOnce } from "../trpc/launch"
@@ -322,7 +321,7 @@ export function SavedChatView({
   )
 }
 
-/** Put the prompt above every split pane. Focus Cancel so Enter cannot delete a chat. */
+/** Ask before deleting a saved chat, or before continuing one in its own or a new session. */
 export function ConfirmAction({
   mode,
   title,
@@ -339,62 +338,40 @@ export function ConfirmAction({
   confirmTestId?: string
 }) {
   const t = useTranslate()
-  const panel = useRef<HTMLElement>(null)
-  const cancel = useRef<HTMLButtonElement>(null)
-  usePopupDismiss(!pending, [panel], onCancel)
-  useEffect(() => {
-    const previous = document.activeElement
-    cancel.current?.focus()
-    return () => {
-      if (previous instanceof HTMLElement) previous.focus()
-    }
-  }, [])
-  const heading =
-    mode === "delete"
-      ? t("Delete saved chat?")
-      : mode === "resume"
-        ? t("Resume this session?")
-        : t("Start a new session?")
-  const body =
-    mode === "delete"
-      ? t("This deletes only PI Lab’s copy. The agent may still have its own.")
-      : mode === "resume"
-        ? t(
-            "PI Lab cannot reliably detect sessions running outside PI Lab. Close this session there before continuing here.",
-          )
-        : t(
-            "The agent’s transcript is gone. A new session will use the saved text as context. It will be a different session.",
-          )
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-background/60 pt-[15vh]">
-      <section
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="past-chat-dialog-title"
-        data-testid="past-chat-dialog"
-        className="w-[min(34rem,calc(100vw-2rem))] rounded-xl border border-border bg-popover p-5 shadow-xl"
-      >
-        <h2 id="past-chat-dialog-title" className="font-semibold">
-          {heading}
-        </h2>
-        <p className="mt-2 truncate text-muted-foreground text-sm">{title}</p>
-        <p className="mt-2 text-sm">{body}</p>
-        <div className="mt-4 flex justify-end gap-2">
-          <Button ref={cancel} variant="ghost" disabled={pending} onClick={onCancel}>
-            {t("Cancel")}
-          </Button>
-          <Button
-            variant={mode === "delete" ? "destructive" : "default"}
-            data-testid={confirmTestId ?? "past-chat-confirm"}
-            disabled={pending}
-            onClick={onConfirm}
-          >
-            {mode === "delete" ? t("Delete") : mode === "new" ? t("New session") : t("Continue")}
-          </Button>
-        </div>
-      </section>
-    </div>,
-    document.body,
+  const text: Record<Confirmation, [heading: string, body: string, confirm: string]> = {
+    delete: [
+      t("Delete saved chat?"),
+      t("This deletes only PI Lab’s copy of {name}. The agent may still have its own."),
+      t("Delete"),
+    ],
+    resume: [
+      t("Resume this session?"),
+      t(
+        "PI Lab cannot reliably detect sessions running outside PI Lab. Close {name} there before continuing here.",
+      ),
+      t("Continue"),
+    ],
+    new: [
+      t("Start a new session?"),
+      t(
+        "The agent’s transcript of {name} is gone. A different session will start with the saved text as context.",
+      ),
+      t("New session"),
+    ],
+  }
+  const [heading, body, label] = text[mode]
+  return (
+    <ConfirmDialog
+      testId="past-chat-dialog"
+      title={heading}
+      body={body}
+      name={title}
+      confirmLabel={label}
+      confirmTestId={confirmTestId ?? "past-chat-confirm"}
+      destructive={mode === "delete"}
+      pending={pending}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    />
   )
 }

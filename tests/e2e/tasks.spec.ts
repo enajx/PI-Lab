@@ -673,8 +673,11 @@ test("Run agent links its session to the task, and Assign to agent clears the ta
   await window.getByRole("button", { name: "List view" }).click()
   await window.getByRole("button", { name: "Run agent for Parse human Markdown" }).click()
   // The test-mode agent that keeps printing, so no real agent CLI starts.
-  await window.getByLabel("Agent", { exact: true }).selectOption({ label: "Test Activity" })
-  await window.getByRole("button", { name: "Run agent", exact: true }).click()
+  const agent = window.getByLabel("Agent", { exact: true })
+  await expect(agent).toBeFocused()
+  await agent.selectOption({ label: "Test Activity" })
+  await expect(window.getByRole("button", { name: "Run agent", exact: true })).toBeEnabled()
+  await window.keyboard.press("Enter")
   await expect(window.getByTestId("science-tasks")).toBeHidden({ timeout: 30_000 })
   await window.locator('[data-testid="science-nav-item"][data-science-tab="tasks"]').click()
   await window.getByRole("button", { name: "Kanban view" }).click()
@@ -885,7 +888,7 @@ test("Deleting a task with sub-tasks asks first, deletes them too, and can remem
   // A task with sub-tasks asks first and says how many go with it; Cancel changes nothing.
   await card("First parent").click()
   await view.getByRole("button", { name: "Delete task" }).click()
-  await expect(dialog).toContainText("Its 2 sub-tasks will also be deleted.")
+  await expect(dialog).toContainText("First parent and its 2 sub-tasks will be deleted.")
   await dialog.getByRole("button", { name: "Cancel" }).click()
   await expect(dialog).toHaveCount(0)
   expect(await readFile(todo, "utf8")).toBe(initial)

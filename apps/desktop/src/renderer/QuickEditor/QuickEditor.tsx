@@ -3,6 +3,7 @@ import type { FileStat } from "@pi-lab/workspace-fs"
 import { Settings2 } from "lucide-react"
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import type { QuickEditTarget } from "../../shared/quickEdit"
+import { ConfirmDialog } from "../components/ConfirmDialog"
 import { CodeMirrorBuffer } from "../Editor/components/CodeMirrorBuffer"
 import { useWatchScroll, WATCH_INTERVAL_MS, WatchButton } from "../Editor/WatchButton"
 import { useTranslate } from "../i18n/language"
@@ -974,95 +975,54 @@ export function QuickEditor({
         />
       ) : null}
       {saveLocationRequested ? (
-        <div
-          role="dialog"
-          aria-label="Save Untitled"
-          aria-modal="true"
-          className="absolute inset-0 z-20 flex items-center justify-center bg-black/60"
-        >
-          <div className="rounded border bg-background p-5 shadow-lg">
-            <p className="mb-4 text-sm">Where would you like to save this file?</p>
-            <div className="flex gap-3 text-sm">
-              <button type="button" onClick={() => void chooseUntitledLocation("project")}>
-                Save in project
-              </button>
-              <button type="button" onClick={() => void chooseUntitledLocation("anywhere")}>
-                Save to any path
-              </button>
-              <button type="button" onClick={() => finishUntitledSave(null)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          testId="quick-save-location"
+          title="Save Untitled"
+          body="Where would you like to save this file?"
+          confirmLabel="Save to any path"
+          others={[
+            { label: "Save in project", onChoose: () => void chooseUntitledLocation("project") },
+          ]}
+          pending={false}
+          onCancel={() => finishUntitledSave(null)}
+          onConfirm={() => void chooseUntitledLocation("anywhere")}
+        />
       ) : null}
       {fileCloseRequested ? (
-        <div
-          role="dialog"
-          aria-label="Close editor file"
-          aria-modal="true"
-          className="absolute inset-0 z-10 flex items-center justify-center bg-black/60"
-        >
-          <div className="rounded border bg-background p-5 shadow-lg">
-            <p className="mb-4 text-sm">Save changes before closing this file?</p>
-            <div className="flex gap-3 text-sm">
-              <button type="button" disabled={busy} onClick={() => void closeFile("save")}>
-                Save
-              </button>
-              <button type="button" disabled={busy} onClick={() => void closeFile("discard")}>
-                Discard
-              </button>
-              <button type="button" disabled={busy} onClick={() => setFileCloseRequested(false)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          testId="quick-close-file"
+          title="Unsaved changes"
+          body="Save changes before closing this file?"
+          confirmLabel="Save"
+          others={[{ label: "Discard", onChoose: () => void closeFile("discard") }]}
+          pending={busy}
+          onCancel={() => setFileCloseRequested(false)}
+          onConfirm={() => void closeFile("save")}
+        />
       ) : null}
       {untitledReplaceRequested ? (
-        <div
-          role="dialog"
-          aria-label="Open file over Untitled"
-          aria-modal="true"
-          className="absolute inset-0 z-10 flex items-center justify-center bg-black/60"
-        >
-          <div className="rounded border bg-background p-5 shadow-lg">
-            <p className="mb-4 text-sm">Save Untitled before opening another file?</p>
-            <div className="flex gap-3 text-sm">
-              <button type="button" disabled={busy} onClick={() => void replaceUntitled("save")}>
-                Save
-              </button>
-              <button type="button" disabled={busy} onClick={() => void replaceUntitled("discard")}>
-                Discard
-              </button>
-              <button type="button" disabled={busy} onClick={() => void replaceUntitled("cancel")}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          testId="quick-replace-untitled"
+          title="Unsaved changes"
+          body="Save Untitled before opening another file?"
+          confirmLabel="Save"
+          others={[{ label: "Discard", onChoose: () => void replaceUntitled("discard") }]}
+          pending={busy}
+          onCancel={() => void replaceUntitled("cancel")}
+          onConfirm={() => void replaceUntitled("save")}
+        />
       ) : null}
       {shutdownRequest ? (
-        <div
-          role="dialog"
-          aria-label="Unsaved quick edit"
-          className="absolute inset-0 flex items-center justify-center bg-black/60"
-        >
-          <div className="rounded border bg-background p-5">
-            <p className="mb-4">Save changes before closing?</p>
-            <div className="flex gap-3">
-              <button type="button" onClick={() => void resolveShutdown("save")}>
-                Save
-              </button>
-              <button type="button" onClick={() => void resolveShutdown("discard")}>
-                Discard
-              </button>
-              <button type="button" onClick={() => void resolveShutdown("cancel")}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          testId="quick-shutdown"
+          title="Unsaved changes"
+          body="Save changes before closing?"
+          confirmLabel="Save"
+          others={[{ label: "Discard", onChoose: () => void resolveShutdown("discard") }]}
+          pending={false}
+          onCancel={() => void resolveShutdown("cancel")}
+          onConfirm={() => void resolveShutdown("save")}
+        />
       ) : null}
     </div>
   )

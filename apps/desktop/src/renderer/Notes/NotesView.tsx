@@ -3,6 +3,7 @@ import { Button } from "@pi-lab/ui"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { FilePlus2, FolderOpen, LayoutList, NotebookPen, Save } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
+import { ConfirmDialog } from "../components/ConfirmDialog"
 import { CodeMirrorBuffer } from "../Editor/components/CodeMirrorBuffer"
 import { MarkdownModeToggle } from "../Editor/components/MarkdownModeToggle"
 import { useWatchScroll, WATCH_INTERVAL_MS, WatchButton } from "../Editor/WatchButton"
@@ -78,6 +79,8 @@ export function NotesView({
   const patchNote = (patch: Partial<NoteState>) => setNote({ ...readDraft(machineKey), ...patch })
   const dirty = note.draft !== note.saved || (note.path === null && note.title !== "")
   const [saveOpen, setSaveOpen] = useState(false)
+  /** What to do once the user agrees to discard the unsaved changes. */
+  const [askDiscard, setAskDiscard] = useState<(() => void) | null>(null)
   const [vaultOpen, setVaultOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<{ mtimeMs: number; size: number } | null>(null)
@@ -151,22 +154,27 @@ export function NotesView({
     }
   }, [client, machineKey, note.path, note.baseline, note.watching, conflict, view, setNote, t])
 
-  const confirmDiscard = () => !dirty || window.confirm(t("Discard the unsaved changes?"))
-
-  const startNewNote = () => {
-    if (!confirmDiscard()) return
-    setNote(newNote())
-    setError(null)
-    setConflict(null)
-    setView("editor")
+  /** Run `leave` (it replaces the note), asking first when that loses unsaved changes. */
+  const leaveNote = (leave: () => void) => {
+    if (dirty) setAskDiscard(() => leave)
+    else leave()
   }
 
-  const openNote = async (path: string, reload?: boolean) => {
-    if (!reload && path === note.path) {
+  const startNewNote = () =>
+    leaveNote(() => {
+      setNote(newNote())
+      setError(null)
+      setConflict(null)
       setView("editor")
-      return
-    }
-    if (!reload && !confirmDiscard()) return
+    })
+
+  const openNote = (path: string) => {
+    if (path === note.path) setView("editor")
+    else leaveNote(() => void loadNote(path, false))
+  }
+
+  /** Read a note's file; `reload` reads the open note again. */
+  const loadNote = async (path: string, reload: boolean) => {
     const before = readDraft(machineKey)
     setError(null)
     const snapshot = await client.notes.read.query({ path }).catch((cause: Error) => {
@@ -319,7 +327,7 @@ export function NotesView({
                     data-testid="notes-reload"
                     variant="outline"
                     size="sm"
-                    onClick={() => note.path && void openNote(note.path, true)}
+                    onClick={() => note.path && void loadNote(note.path, true)}
                   >
                     {t("Reload from disk")}
                   </Button>
@@ -340,7 +348,7 @@ export function NotesView({
               root={root}
               rootFailed={folderError !== null}
               displayPath={displayPath}
-              onOpen={(path) => void openNote(path)}
+              onOpen={openNote}
             />
           ) : (
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -418,9 +426,24 @@ export function NotesView({
           onRoot={setPanelRoot}
           activePath={note.path}
           displayPath={displayPath}
-          onOpen={(path) => void openNote(path)}
+          onOpen={openNote}
         />
       </div>
+      {askDiscard ? (
+        <ConfirmDialog
+          testId="discard-note-dialog"
+          title={t("Unsaved changes")}
+          body={t("Discard the unsaved changes?")}
+          confirmLabel={t("Discard")}
+          destructive
+          pending={false}
+          onCancel={() => setAskDiscard(null)}
+          onConfirm={() => {
+            setAskDiscard(null)
+            askDiscard()
+          }}
+        />
+      ) : null}
       {saveOpen ? (
         <SaveNoteDialog
           title={note.title}

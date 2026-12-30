@@ -1,5 +1,5 @@
-import { Button } from "@pi-lab/ui"
 import { useCallback, useRef, useState } from "react"
+import { ConfirmDialog } from "../../../../../components/ConfirmDialog"
 import { useTranslate } from "../../../../../i18n/language"
 
 /** An agent, terminal or notebook tab (or the Run tab) that a close request would stop. */
@@ -39,15 +39,15 @@ export function useCloseSessionPrompt() {
 }
 
 const PROMPT_TEXT = {
-  agent: { title: "Stop agent?", body: "Closing this tab stops the agent.", close: "Stop agent" },
+  agent: { title: "Stop agent?", body: "Closing this tab stops {name}.", close: "Stop agent" },
   terminal: {
     title: "Close terminal?",
-    body: "Closing this tab stops the terminal and anything running in it.",
+    body: "Closing this tab stops {name} and anything running in it.",
     close: "Close terminal",
   },
   notebook: {
     title: "Close notebook?",
-    body: "Save the notebook in its tab first; closing stops its server.",
+    body: "Save {name} in its tab first. Closing stops its server.",
     close: "Close",
   },
 } as const
@@ -63,33 +63,17 @@ export function CloseSessionPrompt({
   const t = useTranslate()
   const text = PROMPT_TEXT[prompt.kind]
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-background/60 pt-[15vh]">
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="close-session-title"
-        data-testid="close-session-prompt"
-        className="w-[min(34rem,calc(100vw-2rem))] rounded-xl border border-border bg-popover p-5 shadow-xl"
-      >
-        <h2 id="close-session-title" className="font-semibold">
-          {t(text.title)}
-        </h2>
-        <p className="mt-2 text-sm">
-          {t(text.body)} <code>{prompt.label}</code>
-        </p>
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => onChoose("cancel")}>
-            {t("Cancel")}
-          </Button>
-          <Button
-            variant="destructive"
-            data-testid="close-session-confirm"
-            onClick={() => onChoose("close")}
-          >
-            {t(text.close)}
-          </Button>
-        </div>
-      </section>
-    </div>
+    <ConfirmDialog
+      testId="close-session-prompt"
+      title={t(text.title)}
+      body={t(text.body)}
+      name={prompt.label}
+      confirmLabel={t(text.close)}
+      confirmTestId="close-session-confirm"
+      destructive
+      pending={false}
+      onCancel={() => onChoose("cancel")}
+      onConfirm={() => onChoose("close")}
+    />
   )
 }

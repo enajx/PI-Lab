@@ -1,15 +1,14 @@
-import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import {
   createContext,
-  type FormEvent,
   type ReactNode,
   useCallback,
   useContext,
   useEffect,
-  useId,
+  useRef,
   useState,
 } from "react"
+import { ConfirmDialog } from "../../../components/ConfirmDialog"
 import { translateKnownError } from "../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../i18n/language"
 import { WindowNotice } from "../../../notifications/WindowNotice"
@@ -49,7 +48,10 @@ export function NewFileControllerProvider({ children }: { children: ReactNode })
   const [request, setRequest] = useState<NewFileRequest | null>(null)
   const [projectId, setProjectId] = useState("")
   const [relPath, setRelPath] = useState("")
-  const titleId = useId()
+  const field = useRef<HTMLElement | null>(null)
+  const setField = (node: HTMLElement | null): void => {
+    field.current = node
+  }
   const ensureMain = useMutation(trpc.workspaces.ensureMain.mutationOptions())
   const createFile = useMutation(trpc.files.createFile.mutationOptions())
   const open = request !== null
@@ -57,7 +59,6 @@ export function NewFileControllerProvider({ children }: { children: ReactNode })
   const error = projectsQuery.error ?? ensureMain.error ?? createFile.error
 
   const close = (): void => {
-    if (pending) return
     request?.onCancel?.()
     setRequest(null)
   }
@@ -82,22 +83,8 @@ export function NewFileControllerProvider({ children }: { children: ReactNode })
     setProjectId(request.initialProjectId ?? "")
   }, [open, request])
 
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape" && !pending) {
-        request?.onCancel?.()
-        setRequest(null)
-      }
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [open, pending, request])
-
-  const submit = (event: FormEvent<HTMLFormElement>): void => {
-    event.preventDefault()
+  const submit = (): void => {
     const path = relPath.trim()
-    if (!projectId || !path || pending) return
     ensureMain.mutate(
       { projectId },
       {
@@ -120,99 +107,71 @@ export function NewFileControllerProvider({ children }: { children: ReactNode })
     <NewFileControllerContext.Provider value={{ openNewFile: setRequest, chooseNewFile }}>
       {children}
       {open ? (
-        <div
-          data-testid="new-file-backdrop"
-          className="fixed inset-0 z-[60] flex items-start justify-center bg-background/45 pt-[12vh] backdrop-blur-[1px]"
+        <ConfirmDialog
+          testId="new-file-dialog"
+          title={t("New file")}
+          body={t("Choose a project and create a relative path inside it.")}
+          confirmLabel={pending ? t("Creating…") : t("Create and open")}
+          confirmDisabled={!projectsQuery.data?.length || !projectId || !relPath.trim()}
+          pending={pending}
+          field={field}
+          onCancel={close}
+          onConfirm={submit}
         >
-          <form
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={titleId}
-            data-testid="new-file-dialog"
-            className="flex w-[min(28rem,calc(100vw-2rem))] flex-col gap-4 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-xl"
-            onSubmit={submit}
-          >
-            <div>
-              <h2 id={titleId} className="font-semibold text-sm">
-                {t("New file")}
-              </h2>
-              <p className="mt-1 text-muted-foreground text-xs">
-                {t("Choose a project and create a relative path inside it.")}
-              </p>
-            </div>
+          {projectsQuery.isError ? null : projectsQuery.isPending ? (
+            <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-muted-foreground text-xs">
+              {t("Loading projects…")}
+            </p>
+          ) : projectsQuery.data?.length === 0 ? (
+            <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-muted-foreground text-xs">
+              {t("Add a project before creating a file.")}
+            </p>
+          ) : (
+            <>
+              <label className="flex flex-col gap-1 font-medium">
+                {t("Project")}
+                <select
+                  ref={request.initialProjectId ? undefined : setField}
+                  value={projectId}
+                  onChange={(event) => setProjectId(event.target.value)}
+                  disabled={pending}
+                  className="rounded-md border border-border bg-background px-2 py-1 font-normal text-xs outline-none focus:border-ring"
+                >
+                  <option value="">{t("Choose a project…")}</option>
+                  {(projectsQuery.data ?? []).map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name}
+                      {project.archivedAt ? ` (${t("hidden")})` : ""} —{" "}
+                      {toDisplayPath(project.repoPath)}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-            {projectsQuery.isError ? null : projectsQuery.isPending ? (
-              <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-muted-foreground text-xs">
-                {t("Loading projects…")}
-              </p>
-            ) : projectsQuery.data?.length === 0 ? (
-              <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-muted-foreground text-xs">
-                {t("Add a project before creating a file.")}
-              </p>
-            ) : (
-              <>
-                <label className="flex flex-col gap-1.5 font-medium text-xs">
-                  {t("Project")}
-                  <select
-                    value={projectId}
-                    onChange={(event) => setProjectId(event.target.value)}
-                    disabled={pending}
-                    className="rounded-md border border-border bg-background px-2 py-2 font-normal text-sm outline-none focus:border-ring"
-                  >
-                    <option value="">{t("Choose a project…")}</option>
-                    {(projectsQuery.data ?? []).map((project) => (
-                      <option key={project.id} value={project.id}>
-                        {project.name}
-                        {project.archivedAt ? ` (${t("hidden")})` : ""} —{" "}
-                        {toDisplayPath(project.repoPath)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+              <label className="flex flex-col gap-1 font-medium">
+                {t("File name")}
+                <input
+                  ref={request.initialProjectId ? setField : undefined}
+                  type="text"
+                  value={relPath}
+                  onChange={(event) => setRelPath(event.target.value)}
+                  disabled={pending}
+                  placeholder="notes/idea.md"
+                  className="rounded-md border border-border bg-background px-2 py-1 font-normal text-xs outline-none focus:border-ring"
+                />
+              </label>
+            </>
+          )}
 
-                <label className="flex flex-col gap-1.5 font-medium text-xs">
-                  {t("File name")}
-                  <input
-                    type="text"
-                    value={relPath}
-                    onChange={(event) => setRelPath(event.target.value)}
-                    disabled={pending}
-                    placeholder="notes/idea.md"
-                    className="rounded-md border border-border bg-background px-2 py-2 font-normal text-sm outline-none focus:border-ring"
-                  />
-                </label>
-              </>
-            )}
-
-            {error && !pending ? (
-              <WindowNotice
-                role="alert"
-                testId="new-file-error"
-                message={translateKnownError(language, error.message)}
-                key={Math.max(ensureMain.submittedAt, createFile.submittedAt)}
-              />
-            ) : null}
-
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="ghost" disabled={pending} onClick={close}>
-                {t("Cancel")}
-              </Button>
-              <Button
-                type="submit"
-                disabled={
-                  pending ||
-                  projectsQuery.isPending ||
-                  projectsQuery.isError ||
-                  projectsQuery.data?.length === 0 ||
-                  !projectId ||
-                  relPath.trim().length === 0
-                }
-              >
-                {pending ? t("Creating…") : t("Create and open")}
-              </Button>
-            </div>
-          </form>
-        </div>
+          {error && !pending ? (
+            <WindowNotice
+              role="alert"
+              testId="new-file-error"
+              message={translateKnownError(language, error.message)}
+              key={Math.max(ensureMain.submittedAt, createFile.submittedAt)}
+            />
+          ) : null}
+        </ConfirmDialog>
       ) : null}
     </NewFileControllerContext.Provider>
   )

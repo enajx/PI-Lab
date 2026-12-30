@@ -198,6 +198,8 @@ function ImportControls({ machine, className, agent }: ImportProps) {
                 type="button"
                 size="sm"
                 data-testid="chat-import-confirm"
+                // In the import window, importing is the next expected action.
+                autoFocus={agent !== undefined}
                 disabled={busy || apps.length === 0}
                 onClick={() => copy.mutate({ token: preview.token, apps, includeHeadless })}
               >

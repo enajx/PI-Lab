@@ -159,7 +159,7 @@ test("New file reports a duplicate outside the dialog and allows another attempt
   for (let attempt = 0; attempt < 2; attempt++) {
     await create.click()
     await expect(notice).toBeVisible()
-    await expect(dialog).not.toContainText("already exists")
+    await expect(dialog.locator("form")).not.toContainText("already exists")
     await expectLowerRight(notice)
     await notice.getByRole("button", { name: "Dismiss" }).click()
     await expect(notice).toHaveCount(0)

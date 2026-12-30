@@ -1,5 +1,5 @@
-import { Button } from "@pi-lab/ui"
 import { useCallback, useRef, useState } from "react"
+import { ConfirmDialog } from "../../../../../components/ConfirmDialog"
 import { useTranslate } from "../../../../../i18n/language"
 import type { CentralPanelController } from "./useCentralPanel"
 
@@ -94,32 +94,16 @@ export function CloseFilePrompt({
 }) {
   const t = useTranslate()
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-background/60 pt-[15vh]">
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="close-file-title"
-        data-testid="close-file-prompt"
-        className="w-[min(34rem,calc(100vw-2rem))] rounded-xl border border-border bg-popover p-5 shadow-xl"
-      >
-        <h2 id="close-file-title" className="font-semibold">
-          {t("Unsaved changes")}
-        </h2>
-        <p className="mt-2 text-sm">
-          {t("Save changes before closing this file?")} <code>{prompt.relPath}</code>
-        </p>
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="ghost" disabled={prompt.busy} onClick={() => onChoose("cancel")}>
-            {t("Cancel")}
-          </Button>
-          <Button variant="ghost" disabled={prompt.busy} onClick={() => onChoose("discard")}>
-            {t("Discard")}
-          </Button>
-          <Button disabled={prompt.busy} onClick={() => onChoose("save")}>
-            {prompt.busy ? t("Saving…") : t("Save")}
-          </Button>
-        </div>
-      </section>
-    </div>
+    <ConfirmDialog
+      testId="close-file-prompt"
+      title={t("Unsaved changes")}
+      body={t("Save changes to {name} before closing?")}
+      name={prompt.relPath}
+      confirmLabel={prompt.busy ? t("Saving…") : t("Save")}
+      others={[{ label: t("Discard"), onChoose: () => onChoose("discard") }]}
+      pending={prompt.busy}
+      onCancel={() => onChoose("cancel")}
+      onConfirm={() => onChoose("save")}
+    />
   )
 }

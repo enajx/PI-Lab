@@ -2,6 +2,7 @@ import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { APP_ICON_DEFAULT_SELECTION } from "../../../../../shared/appIcon"
+import { ConfirmDialog } from "../../../../components/ConfirmDialog"
 import {
   drainFileOperations,
   SHUTDOWN_DRAIN_MS,
@@ -23,6 +24,7 @@ export function AlphaTestingResets() {
   const queryClient = useQueryClient()
   const [isAlpha, setIsAlpha] = useState(false)
   const [busy, setBusy] = useState<"projects" | "settings" | null>(null)
+  const [asking, setAsking] = useState<"projects" | "settings" | null>(null)
   const [error, setError] = useState<string | null>(null)
   const startAtLogin = useQuery(trpc.system.startAtLogin.queryOptions())
   const menuBarIcon = useQuery(trpc.system.menuBarIcon.queryOptions())
@@ -49,12 +51,6 @@ export function AlphaTestingResets() {
   if (!isAlpha) return null
 
   const onClearProjects = async () => {
-    if (
-      !window.confirm(
-        "Forget every Alpha project, including archived projects? Project folders will stay on disk. Close active sessions first.",
-      )
-    )
-      return
     setBusy("projects")
     setError(null)
     try {
@@ -85,12 +81,6 @@ export function AlphaTestingResets() {
   }
 
   const onResetSettings = async () => {
-    if (
-      !window.confirm(
-        "Reset Alpha preferences and repeat first-run setup? Projects, project files, connected data, and saved credentials will stay.",
-      )
-    )
-      return
     setBusy("settings")
     setError(null)
     try {
@@ -125,7 +115,7 @@ export function AlphaTestingResets() {
           variant="outline"
           disabled={busy !== null}
           data-testid="alpha-clear-projects"
-          onClick={() => void onClearProjects()}
+          onClick={() => setAsking("projects")}
         >
           {t("Clear project list")}
         </Button>
@@ -135,11 +125,30 @@ export function AlphaTestingResets() {
           variant="outline"
           disabled={busy !== null}
           data-testid="alpha-reset-settings"
-          onClick={() => void onResetSettings()}
+          onClick={() => setAsking("settings")}
         >
           {t("Reset settings")}
         </Button>
       </div>
+      {asking ? (
+        <ConfirmDialog
+          testId="alpha-reset-dialog"
+          title={asking === "projects" ? t("Clear project list") : t("Reset settings")}
+          body={
+            asking === "projects"
+              ? "Forget every Alpha project, including archived projects? Project folders will stay on disk. Close active sessions first."
+              : "Reset Alpha preferences and repeat first-run setup? Projects, project files, connected data, and saved credentials will stay."
+          }
+          confirmLabel={asking === "projects" ? t("Clear project list") : t("Reset settings")}
+          destructive
+          pending={false}
+          onCancel={() => setAsking(null)}
+          onConfirm={() => {
+            setAsking(null)
+            void (asking === "projects" ? onClearProjects() : onResetSettings())
+          }}
+        />
+      ) : null}
       {error ? <WindowNotice role="alert" message={error} testId="alpha-reset-error" /> : null}
     </div>
   )

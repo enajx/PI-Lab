@@ -250,7 +250,7 @@ export function createDesktopRouter(deps: DesktopRouterDependencies) {
               const options = {
                 type: "question" as const,
                 buttons: [nativeText("Replace"), nativeText("Skip")],
-                defaultId: 1,
+                defaultId: 0,
                 cancelId: 1,
                 message: nativeText("This file already exists on the other machine. Replace it?"),
                 detail: relPath,
