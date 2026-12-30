@@ -14,7 +14,7 @@ export function SegmentedToggle<const T extends string>({
 }) {
   const name = useId()
   return (
-    <div className="grid min-h-8 grid-cols-2 gap-0.5 rounded-md border border-border bg-muted/60 p-0.5 in-data-compact:min-h-6 in-data-compact:grid-cols-[repeat(2,minmax(max-content,1fr))]">
+    <div className="grid min-h-8 grid-cols-2 gap-0.5 rounded-md border border-border bg-muted/60 p-0.5 in-data-compact:min-h-7 in-data-compact:grid-cols-[repeat(2,minmax(max-content,1fr))]">
       {options.map(({ value, label, disabled }) => (
         <label key={value} className="relative flex min-w-0">
           <input

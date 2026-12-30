@@ -1338,8 +1338,8 @@ function NewAgentDialog({
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <div className="max-h-full overflow-y-auto w-full max-w-[23.1rem] rounded-lg border border-border bg-background shadow-xl">
-        <div className="flex items-start justify-between border-border border-b px-3 py-1.5">
+      <div className="max-h-full overflow-y-auto w-full max-w-[27.7rem] rounded-lg border border-border bg-background shadow-xl">
+        <div className="flex items-start justify-between border-border border-b px-3.5 py-[0.55rem]">
           <h2 id="new-agent-title" className="font-semibold text-xs">
             {t("New session")}
           </h2>
@@ -1355,7 +1355,7 @@ function NewAgentDialog({
           onMissing={setMissing}
         />
         {missing && <MissingAgentHelp agent={missing} onClose={() => setMissing(null)} />}
-        <div className="px-3 pb-2">
+        <div className="px-3.5 pb-2.5">
           <AgentStart
             onStarted={remember ? (mode) => onRemember(selected, mode) : undefined}
             onMachineChange={setAway}
@@ -1367,7 +1367,7 @@ function NewAgentDialog({
             onStart={(place, choice) => onStart(selected, place, choice)}
           >
             {(start, disabled, remote) => (
-              <div className="mt-2 flex items-center gap-1 border-border border-t pt-2 text-xs">
+              <div className="mt-3 flex items-center gap-1.5 border-border border-t pt-2.5 text-xs">
                 <label
                   className="me-auto flex min-w-0 cursor-pointer items-center gap-1 text-[11px] text-muted-foreground"
                   title={t("Save the default agent and session mode in Settings")}
@@ -1383,7 +1383,7 @@ function NewAgentDialog({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="shrink-0 rounded px-2 py-1 hover:bg-accent"
+                  className="shrink-0 rounded px-2.5 py-1.5 hover:bg-accent"
                 >
                   {t("Cancel")}
                 </button>
@@ -1391,7 +1391,7 @@ function NewAgentDialog({
                   type="button"
                   disabled={disabled || (!remote && !selectedAvailable) || pending}
                   onClick={start}
-                  className="shrink-0 rounded bg-primary px-2 py-1 text-primary-foreground disabled:opacity-50"
+                  className="shrink-0 rounded bg-primary px-2.5 py-1.5 text-primary-foreground disabled:opacity-50"
                 >
                   {t("Start agent")}
                 </button>

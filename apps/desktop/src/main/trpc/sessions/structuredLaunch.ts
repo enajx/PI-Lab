@@ -1,5 +1,5 @@
 import { getSettingsOrDefaults } from "@pi-lab/local-db"
-import { isPiAgent, type LaunchOptions, type TerminalAgent } from "@pi-lab/shared"
+import { isPiAgent, type LaunchOptions, modelSetsEffort, type TerminalAgent } from "@pi-lab/shared"
 import type { Controls, Launch } from "../../chat/structured/protocol"
 import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import type { AppContext } from "../context"
@@ -21,7 +21,8 @@ export async function structuredLaunch(
   // The shell choice can refresh the cached login environment during setup.
   const shell = await ctx.getAgentLaunchEnvironment()
   const model = controls.model ?? defaults?.model
-  const mode = controls.mode ?? (isPiAgent(agent.id) ? defaults?.effort : undefined)
+  const usesEffort = isPiAgent(agent.id) && !(model && modelSetsEffort(agent.id, model))
+  const mode = controls.mode ?? (usesEffort ? defaults?.effort : undefined)
   const env = applyAuthEnvironment({ ...shell, ...agent.env }, auth)
   const index = await projectZoteroIndex(ctx, projectId)
   if (index) env.PI_LAB_ZOTERO_INDEX = index

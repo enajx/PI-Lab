@@ -19,6 +19,14 @@ import { structuredModes } from "../sessions/structuredLaunch"
 
 type ModelOption = { id: string; label: string }
 
+/** Names Claude Code always accepts for its current models, for when it cannot list them. */
+const CLAUDE_ALIASES: ModelOption[] = [
+  { id: "opus", label: "Opus" },
+  { id: "sonnet", label: "Sonnet" },
+  { id: "haiku", label: "Haiku" },
+  { id: "fable", label: "Fable" },
+]
+
 /** Ask the SDK for the CLI's model menu without sending a prompt or saving a session. */
 async function claudeModels(
   executable: string,
@@ -112,7 +120,7 @@ async function cliModels(
   })
 }
 
-/** Settings and Git defaults belong to this project's machine. Discovery failures still allow typing. */
+/** Settings and Git defaults belong to this project's machine. The picker shows discovery failures. */
 export async function startOptions(ctx: AppContext, project: Project, agentId: string) {
   const agent = getAgent(agentId, ctx.agentCatalog)
   if (!agent) throw new TRPCError({ code: "NOT_FOUND", message: `No agent ${agentId}` })
@@ -120,19 +128,26 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
   const defaults = settings.launchDefaults[agent.id]
   const providerId = defaults?.provider
   const dir = project.repoPath
-  const modelList =
+  const fromProvider =
     providerId &&
     (defaults.authMethod === "other-provider" ||
       (agent.id === "opencode" && defaults.authMethod === "api-key"))
-      ? providersRouter
-          .createCaller(ctx)
-          .models({ agentId, providerId, providerUrl: defaults.providerUrl })
-          .then((models) => models.map((id) => ({ id, label: id })))
-      : cliModels(ctx, agent, dir).then((models) => currentModels(agentId, models))
-  const models = modelList.catch((error: unknown) => {
-    console.warn(`Could not list models for ${agent.label}: ${String(error)}`)
-    return []
-  })
+  const modelList = fromProvider
+    ? providersRouter
+        .createCaller(ctx)
+        .models({ agentId, providerId, providerUrl: defaults.providerUrl })
+        .then((models) => models.map((id) => ({ id, label: id })))
+    : cliModels(ctx, agent, dir).then((models) => currentModels(agentId, models))
+  const models = modelList
+    .then((choices) => {
+      if (!choices.length) throw new Error("The list is empty")
+      return { choices, error: null }
+    })
+    .catch((error: unknown) => {
+      console.warn(`Could not list models for ${agent.label}: ${String(error)}`)
+      const choices = agent.id === "claude-code" && !fromProvider ? CLAUDE_ALIASES : []
+      return { choices, error: String(error) }
+    })
   const gitAvailable = await isGitRepo(dir)
   const appSettings = getSettingsOrDefaults(ctx.db)
   const kind = decideSessionKind(
@@ -141,7 +156,7 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
   )
   const workspaceMode: "main" | "worktree" =
     gitAvailable && kind === "worktree" ? "worktree" : "main"
-  const choices = await models
+  const { choices, error: modelsError } = await models
   // The shared OpenAI-compatible extension cannot infer a model's reasoning support.
   const effortSupported = !isPiAgent(agentId) || defaults?.authMethod !== "other-provider"
   return {
@@ -162,6 +177,7 @@ export async function startOptions(ctx: AppContext, project: Project, agentId: s
     branches: gitAvailable ? await localBranches(dir) : [],
     currentBranch: gitAvailable ? await currentBranch(dir) : null,
     models: choices.map(({ id }) => id),
+    modelsError,
     modelLabels: Object.fromEntries(choices.map(({ id, label }) => [id, label])),
   }
 }

@@ -140,7 +140,7 @@ esac
   })
   const list = async (agentId: string) =>
     h.caller.agents.startOptions({ projectId: project.id, agentId })
-  expect(await list("opencode")).toMatchObject({ models: ["fixture/example"] })
+  expect(await list("opencode")).toMatchObject({ models: ["fixture/example"], modelsError: null })
   expect(await list("codex")).toMatchObject({
     models: ["shown"],
     modelLabels: { shown: "Shown Model" },
@@ -149,6 +149,32 @@ esac
     models: ["fixture-neon-high"],
     modelLabels: { "fixture-neon-high": "Fixture Neon (High)" },
   })
+})
+
+test("picker says when a model list fails, and lists Claude Code's own aliases", async () => {
+  await h.dispose()
+  h = await createHarness([
+    { ...FAKE_AGENT, id: "claude-code" },
+    { ...FAKE_AGENT, id: "codex" },
+    { ...FAKE_AGENT, id: "opencode" },
+  ])
+  const project = await h.caller.projects.open({ path: h.repoDir })
+  const script = join(h.dataDir, "no-list")
+  await writeFile(script, '#!/bin/sh\n[ "$1" = models ] && exit 0\nexit 1\n', { mode: 0o755 })
+  await h.caller.settings.updateAgents({
+    executableOverrides: { "claude-code": script, codex: script, opencode: script },
+  })
+  const list = async (agentId: string) =>
+    h.caller.agents.startOptions({ projectId: project.id, agentId })
+  expect(await list("claude-code")).toMatchObject({
+    models: ["opus", "sonnet", "haiku", "fable"],
+    modelLabels: { opus: "Opus" },
+    modelsError: expect.any(String),
+    suggestedChatModel: null,
+  })
+  expect(await list("codex")).toMatchObject({ models: [], modelsError: expect.any(String) })
+  // A CLI that lists nothing is not a working list either.
+  expect(await list("opencode")).toMatchObject({ models: [], modelsError: expect.any(String) })
 })
 
 test("picker offers Pi and Oh My Pi chat and provider-qualified CLI models from stand-ins", async () => {
