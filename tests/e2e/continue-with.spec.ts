@@ -210,6 +210,11 @@ test("A Claude usage limit shows a notice without agent switching and overload d
   const id = await startAgent(page, "Claude Code")
   await turn(profile, page, id, "Check your results")
   await expect.poll(() => saved(profile)).toContain("Check your results")
+  // The end of the turn clears the limit, so wait until the agent takes input again.
+  await waitForAgentReady(
+    page.locator(`[data-session-id="${id}"][data-testid="terminal"]`),
+    "Claude Code",
+  )
   const root = join(profile.dir, "agent-hooks")
   const [dir] = await readdir(root)
   if (!dir) throw Error("Missing hook folder")
@@ -285,6 +290,8 @@ test("An agent started from Tasks shows the usage limit without Continue with", 
   if (!id) throw Error("Missing session")
   await turn(profile, page, id, "Check the control data")
   await expect.poll(() => saved(profile)).toContain("Check the control data")
+  // The end of the turn clears the limit, so wait until the agent takes input again.
+  await waitForAgentReady(card.getByTestId("terminal"), "Claude Code")
   const root = join(profile.dir, "agent-hooks")
   const [dir] = await readdir(root)
   if (!dir) throw Error("Missing hook folder")

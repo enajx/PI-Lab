@@ -179,6 +179,15 @@ async function seedLegacyThumbnail(dataUrl: string): Promise<void> {
   await expect(window.getByTestId("project-card")).toBeVisible()
   const sqlite = new Database(join(dataDir, "local.db"))
   try {
+    // The card saves a new project's default colors once, which clears a thumbnail set before that.
+    await expect
+      .poll(() =>
+        sqlite
+          .prepare("SELECT gradient IS NOT NULL OR thumbnail IS NOT NULL FROM projects")
+          .pluck()
+          .get(),
+      )
+      .toBe(1)
     const result = sqlite
       .prepare("UPDATE projects SET thumbnail = ?, gradient = NULL, digital_rain = 0")
       .run(dataUrl)
