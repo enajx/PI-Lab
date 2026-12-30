@@ -1,10 +1,11 @@
 import { isRedirect } from "@tanstack/react-router"
-import { beforeEach, describe, expect, test } from "vitest"
+import { beforeEach, describe, expect, test, vi } from "vitest"
 import { Route as AnalysisRoute } from "./analysis"
 import { Route as ClusterRoute } from "./cluster"
+import { Route as SlidesRoute } from "./slides"
 
 /**
- * Guards for the optional-section routes (Cluster / Analysis). Their `beforeLoad`
+ * Guards for the optional-section routes (Cluster / Analysis / Slides). Their `beforeLoad`
  * reads the section preference and throws a `redirect({ to: "/" })` when the
  * section is hidden, so a bookmarked/direct navigation can't reach a surface the
  * user turned off in Settings → Sections. Exercised through the real Route
@@ -20,6 +21,23 @@ beforeEach(() => {
 })
 
 describe("optional-section route guards", () => {
+  test("Slides redirects direct links until enabled in Sections", async () => {
+    const guard = SlidesRoute.options.beforeLoad as BeforeLoad
+    await expect(Promise.resolve().then(guard)).rejects.toMatchObject({ options: { to: "/" } })
+    window.localStorage.setItem("pi-lab.sections.showSlides", "true")
+    expect(guard).not.toThrow()
+  })
+
+  test("Slides requires the local server even when enabled", async ({ onTestFinished }) => {
+    window.localStorage.setItem("pi-lab.sections.showSlides", "true")
+    vi.stubGlobal("piLab", { localServerOff: true })
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    const guard = SlidesRoute.options.beforeLoad as BeforeLoad
+    await expect(Promise.resolve().then(guard)).rejects.toMatchObject({ options: { to: "/" } })
+  })
+
   test("Cluster route redirects home when its section is hidden", () => {
     window.localStorage.setItem("pi-lab.sections.showCluster", "false")
     let thrown: unknown

@@ -4,6 +4,7 @@ import { clusterRouter } from "./cluster/cluster"
 import { experimentsRouter } from "./experiments/experiments"
 import { libraryRouter } from "./library"
 import { skillsRouter } from "./skills/skills"
+import { slidesRouter } from "./slides"
 import { tasksRouter } from "./tasks"
 
 /**
@@ -18,6 +19,7 @@ export const scienceRouter = router({
   cluster: clusterRouter,
   skills: skillsRouter,
   analysis: analysisRouter,
+  slides: slidesRouter,
   library: libraryRouter,
   tasks: tasksRouter,
   experiments: experimentsRouter,

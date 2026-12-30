@@ -1087,7 +1087,7 @@ export const projectsRouter = router({
    */
   setMetadata: publicProcedure.input(setMetadataInput).mutation(({ ctx, input }): Project => {
     // The linked paper folder, the paper auto-detect choice, the paper-only
-    // mark, the stage, the results folder, the analysis format and the table
+    // mark, the stage, the results and slides folders, the analysis format and the table
     // settings are not part of the card dialog; keep them.
     const stored = ctx.db
       .select({ metadata: projects.metadata })
@@ -1098,6 +1098,7 @@ export const projectsRouter = router({
     if (stored?.paper !== undefined) kept.paper = stored.paper
     if (stored?.stage !== undefined) kept.stage = stored.stage
     if (stored?.resultsFolder !== undefined) kept.resultsFolder = stored.resultsFolder
+    if (stored?.slidesFolder !== undefined) kept.slidesFolder = stored.slidesFolder
     if (stored?.paperAutoDetect !== undefined) kept.paperAutoDetect = stored.paperAutoDetect
     if (stored?.paperOnly !== undefined) kept.paperOnly = stored.paperOnly
     if (stored?.analysisFormat !== undefined) kept.analysisFormat = stored.analysisFormat

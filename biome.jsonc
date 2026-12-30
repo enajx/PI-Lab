@@ -19,6 +19,7 @@
       "*.json",
       "*.jsonc",
       "!**/drizzle",
+      "!apps/desktop/resources/slides/template",
       "!**/routeTree.gen.ts",
       "!**/*.svg"
     ]

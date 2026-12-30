@@ -2182,5 +2182,22 @@
   "Let HTML pages read hidden files?": "La HTML-sider lese skjulte filer?",
   "Warning: a page can send what it reads to the internet, including passwords and API keys in files such as .env. Keep this off unless you trust every page you open.": "Advarsel: en side kan sende det den leser til internett, også passord og API-nøkler i filer som .env. La dette være av med mindre du stoler på alle sider du åpner.",
   "Any page you open in PI Lab could read passwords and API keys in files such as .env and send them to the internet.": "Alle sider du åpner i PI Lab kan lese passord og API-nøkler i filer som .env og sende dem til internett.",
-  "Allow": "Tillat"
+  "Allow": "Tillat",
+  "Slides": "Lysbilder",
+  "Go to Slides": "Gå til Lysbilder",
+  "Turn on Slides section": "Slå på Lysbilder",
+  "Turn off Slides section": "Slå av Lysbilder",
+  "Create and edit Quarto slides and open PDFs in local projects.": "Opprett og rediger Quarto-lysbilder og åpne PDF-filer i lokale prosjekter.",
+  "Slides project": "Prosjekt for lysbilder",
+  "Slides folder": "Mappe for lysbilder",
+  "Search slides": "Søk i lysbilder",
+  "New deck": "Ny presentasjon",
+  "Deck name": "Presentasjonsnavn",
+  "Select a deck or PDF, or create a new deck.": "Velg en presentasjon eller PDF-fil, eller opprett en ny presentasjon.",
+  "Slides preview": "Forhåndsvisning av lysbilder",
+  "Rendering slides…": "Gjengir lysbilder…",
+  "Press E to show or hide the editor.": "Trykk på E for å vise eller skjule redigeringspanelet.",
+  "Create": "Opprett",
+  "Change…": "Endre…",
+  "Apply or discard your changes before leaving this deck.": "Bruk eller forkast endringene før du forlater presentasjonen."
 }

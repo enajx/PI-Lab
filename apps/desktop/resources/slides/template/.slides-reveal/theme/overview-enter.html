@@ -1,0 +1,11 @@
+<script>
+// In the overview (O / Esc), Enter or Space opens the selected slide.
+document.addEventListener('keydown', function (e) {
+  if (e.target.closest?.('#edit-layer') || !window.Reveal || !Reveal.isOverview()) return;
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    Reveal.toggleOverview(false);
+  }
+}, true);
+</script>

@@ -1896,6 +1896,13 @@ export function SectionsSection() {
         />
       )}
       <ToggleField
+        testId="settings-show-slides-section"
+        label="Slides"
+        description="Create and edit Quarto slides and open PDFs in local projects."
+        checked={shownNavEntries.has("slides")}
+        onChange={(next) => setShownNavEntry("slides", next)}
+      />
+      <ToggleField
         testId="settings-show-cluster-section"
         label="Cluster"
         description="Show the Cluster section for monitoring compute machines."

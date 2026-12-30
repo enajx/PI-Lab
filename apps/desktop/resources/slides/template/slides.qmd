@@ -1,0 +1,119 @@
+---
+title: "Presentation title"
+subtitle: "Subtitle"
+author:
+  - First Author
+  - Second Author
+date: today
+date-format: "Do MMMM YYYY"
+filters: [.slides-reveal/theme/edit-map.lua, .slides-reveal/theme/tikz.lua]  # map source blocks before rendering drawings
+format:
+  revealjs:
+    theme: [simple, .slides-reveal/theme/custom.scss]
+    slide-number: true
+    width: 1600
+    height: 900
+    navigation-mode: vertical
+    highlight-style: github-dark
+    code-line-numbers: false
+    include-after-body: [.slides-reveal/theme/overview-enter.html, .slides-reveal/theme/overview-pan.html, .slides-reveal/theme/export.html, .slides-reveal/theme/fit-text.html, .slides-reveal/theme/background.html, .slides-reveal/theme/hide-slides.html, .slides-reveal/theme/edit-layout.html, .slides-reveal/theme/arrow-keys.html]
+---
+
+# Section title
+
+::: {.block}
+A section starts with `#`. Slides below it in the same section start with `##` (press ↓).
+:::
+
+## Bullets
+
+- one point
+- another point, shown with **bold**, *italic* and [underline]{.underline}
+
+## Step by step
+
+::: {.incremental}
+- appears on the first click
+- appears on the second click
+:::
+
+## A line, then a list
+
+::: {.block}
+We propose a system that uses:
+
+- first part
+- second part
+:::
+
+## Two definitions
+
+::: {.block}
+**Term A** is defined here.[1]{.footnote-mark}
+:::
+
+::: {.block .fragment fragment-index=1}
+**Term B** appears on the next click.
+:::
+
+::: {.model-footnote .diagram}
+[1]{.footnote-mark} [Author (Year)](https://example.org), source of the definition.
+:::
+
+## Quoted definitions
+
+::: {.quotes .diagram}
+- **[Author A (2016)](https://example.org):** "first definition, oldest source first"
+- **[Author B (2019)](https://example.org):** "second definition"
+:::
+
+## Citations in a footnote
+
+- a method with its own source[1]{.footnote-mark}
+- a general point
+
+::: {.model-footnote .diagram}
+General survey: Author C (2015)\
+[1]{.footnote-mark} Method: Author D (2018); Author E (2021)
+:::
+
+## Figure
+
+<!-- ![](figures/my-figure.svg){.nostretch fig-align="center" width="60%"} -->
+
+Put images in `figures/`; `.nostretch` keeps the width you set.
+
+## Text and figure side by side
+
+:::: {.columns}
+::: {.column width="55%"}
+- text on the left
+:::
+::: {.column width="40%"}
+<!-- ![](figures/my-figure.svg){.nostretch} -->
+figure on the right
+:::
+::::
+
+## Code
+
+::: {.code-pair .diagram}
+::: {.code-card}
+[Request]{.code-label}
+
+```json
+{ "question": "Which option?", "options": ["a", "b"] }
+```
+:::
+::: {.code-card}
+[Response]{.code-label}
+
+```json
+{ "choice": "a", "p": 0.71 }
+```
+:::
+:::
+
+::: notes
+Speaker notes: press `S` during the talk.
+:::

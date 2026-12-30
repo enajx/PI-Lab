@@ -1,0 +1,148 @@
+<!-- P: export panel (print).
+     PDF: opens the print view and the browser's print dialog (choose "Save as PDF"); always the current deck,
+       either with no background or with a still of the current background frame on every page.
+     Single HTML works offline (on by default): math converted to SVG and the background library embedded,
+       so the file needs no network; off: both load from CDNs when the file is opened.
+     Single HTML: built from the current slides.qmd at the moment of the click by .slides-reveal/scripts/deck-server.py
+       (started by `slides preview` on the preview port + 1), with the current background choice
+       (animation, preset, colour, on/off) baked in. No built copy is stored, so it is never out of date. -->
+<div id="export-panel" hidden>
+  <div class="ep-title">Export</div>
+  <button type="button" data-export="pdf-snap">PDF, with a still of the current background</button>
+  <button type="button" data-export="pdf">PDF, no background</button>
+  <button type="button" data-export="html">Single HTML (current background)</button>
+  <label class="ep-check"><input type="checkbox" data-export="with-hidden"> Include hidden slides</label>
+  <label class="ep-check"><input type="checkbox" data-export="offline" checked> Single HTML works offline</label>
+  <div class="ep-note"></div>
+</div>
+<style>
+  #export-panel { position: fixed; z-index: 50; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    background: #fff; border: 1.5px solid #aebdcc; border-radius: 14px; padding: 22px 26px 18px;
+    box-shadow: 0 10px 40px rgba(20, 23, 28, 0.18); font: 16px/1.4 Lato, sans-serif; color: #23272e;
+    display: flex; flex-direction: column; gap: 10px; min-width: 260px; }
+  #export-panel[hidden] { display: none; }
+  #export-panel .ep-title { font: 600 22px/1.2 'EB Garamond', Georgia, serif; color: #14171c; margin-bottom: 4px; }
+  #export-panel button:disabled { opacity: .4; cursor: default; }
+  #export-panel button, #export-panel a { display: block; text-align: center; padding: 9px 14px; border-radius: 8px;
+    border: 1.5px solid #00468c; color: #00468c; background: #fff; font: 600 15px/1.2 Lato, sans-serif;
+    text-decoration: none; cursor: pointer; }
+  #export-panel button:hover, #export-panel a:hover { background: #eaf1f8; }
+  #export-panel .ep-check { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+  #export-panel .ep-check input { accent-color: #00468c; width: 16px; height: 16px; margin: 0; }
+  #export-panel .ep-note { font-size: 13px; color: #606a75; max-width: 300px; }
+  @media print { #export-panel { display: none !important; } }
+</style>
+<script>
+(function () {
+  const panel = document.getElementById('export-panel');
+  const note = panel.querySelector('.ep-note');
+  const htmlBtn = panel.querySelector('[data-export="html"]');
+  // Include hidden slides: off by default; applies to both PDF and single HTML
+  const withHidden = panel.querySelector('[data-export="with-hidden"]');
+  // Single HTML works offline: on by default; math as SVG and the background library embedded
+  const offline = panel.querySelector('[data-export="offline"]');
+  const hiddenNote = () => withHidden.checked ? 'Hidden slides (H) are included in both.' : 'Hidden slides (H) are left out of both.';
+  const readyNote = () => hiddenNote() + ' Single HTML is built from the current slides when clicked (a few seconds), with the background chosen now.';
+  withHidden.addEventListener('change', () => { note.textContent = note.textContent.replace(/^Hidden slides \(H\) are [^.]*\./, hiddenNote()); });
+  // build helper started by .slides-reveal/scripts/preview.sh on the next port (only when served by `slides preview`)
+  const BUILD = location.port ? 'http://127.0.0.1:' + (+location.port + 1) : null;
+  const printing = /print-pdf/i.test(location.search);
+  // print view with ?bg=snap: the still taken in the presenting tab becomes each page's background
+  if (printing && /bg=snap/i.test(location.search)) {
+    let img = null; try { img = localStorage.getItem('bg-print-snapshot'); } catch (e) {}
+    if (img) {
+      const st = document.createElement('style');
+      st.textContent = `.reveal .slides .pdf-page { background: url("${img}") center / cover no-repeat !important; }`;
+      document.head.appendChild(st);
+    }
+  }
+  // print view opened from the panel: print once everything is laid out
+  if (printing && /autoprint/i.test(location.search)) {
+    // the print dialog's "Save as PDF" proposes the page title as the file name
+    const go = () => (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => setTimeout(() => { document.title = 'slides'; window.print(); }, 1200));
+    if (window.Reveal && Reveal.isReady()) go(); else window.addEventListener('load', () => Reveal.on('ready', go));
+  }
+
+  async function open() {
+    panel.hidden = false;
+    htmlBtn.disabled = true;
+    note.textContent = hiddenNote();
+    try {
+      if (!BUILD || !(await fetch(BUILD + '/ping', { cache: 'no-store' })).ok) throw 0;
+      htmlBtn.disabled = false;
+      note.textContent = readyNote();
+    } catch (e) {
+      note.textContent = hiddenNote() + ' Single HTML needs the deck opened from `slides preview`; or run `slides export`.';
+    }
+  }
+  const close = () => { panel.hidden = true; };
+
+  function printView(withSnapshot) {
+    if (withSnapshot) {
+      const img = window.BG_SNAPSHOT && window.BG_SNAPSHOT();
+      try { img ? localStorage.setItem('bg-print-snapshot', img) : localStorage.removeItem('bg-print-snapshot'); } catch (e) {}
+    }
+    const u = new URL(location.href); u.hash = '';
+    u.search = '?print-pdf&autoprint' + (withSnapshot ? '&bg=snap' : '') + (withHidden.checked ? '&hidden=keep' : '');
+    window.open(u.toString(), '_blank'); close();
+  }
+  panel.querySelector('[data-export="pdf"]').addEventListener('click', () => printView(false));
+  panel.querySelector('[data-export="pdf-snap"]').addEventListener('click', () => printView(true));
+
+  // single HTML: built now from the current slides, with the current background choice baked in
+  htmlBtn.addEventListener('click', async () => {
+    const state = window.BG_STATE ? window.BG_STATE() : null;
+    htmlBtn.disabled = true;
+    note.textContent = 'Building the single HTML from the current slides…';
+    let html;
+    try {
+      const r = await fetch(BUILD + '/single-html' + (offline.checked ? '' : '?online=1'), { cache: 'no-store' });
+      if (!r.ok) throw new Error(await r.text());
+      html = await r.text();
+    } catch (e) {
+      htmlBtn.disabled = false;
+      note.textContent = 'Building the single HTML failed: ' + (e.message || 'no build helper') + ' Run `slides export` to see the full error.';
+      return;
+    }
+    htmlBtn.disabled = false;
+    note.textContent = readyNote();
+    let hiddenIds = [];
+    try { hiddenIds = JSON.parse(localStorage.getItem('hidden-slides') || '[]'); } catch (e) {}
+    if (withHidden.checked) hiddenIds = [];
+    const head = (state ? 'window.BG_FIXED = ' + JSON.stringify(state) + ';' : '') + 'window.HIDDEN_FIXED = ' + JSON.stringify(hiddenIds) + ';';
+    html = html.replace(/<head[^>]*>/i, m => m + '<script>' + head + '</' + 'script>');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    a.download = 'slides.html'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    close();
+  });
+
+  // Reveal exposes registration but no way to remove a built-in help entry.
+  function registerExport() {
+    Reveal.registerKeyboardShortcut('P', 'Open export panel');
+    new MutationObserver(() => {
+      const key = document.querySelector('.overlay-help td');
+      if (!key) return;
+      for (const cell of key.closest('table').querySelectorAll('td:first-child')) {
+        if (cell.nextElementSibling?.textContent !== 'Previous slide') continue;
+        const keys = cell.textContent.split(',').map(s => s.trim());
+        if (keys.includes('P')) cell.textContent = keys.filter(k => k !== 'P').join(', ');
+      }
+    }).observe(Reveal.getRevealElement(), { childList: true });
+  }
+  if (!printing) {
+    if (window.Reveal?.isReady?.()) registerExport();
+    else if (window.Reveal) Reveal.on('ready', registerExport);
+    else addEventListener('load', () => Reveal.isReady() ? registerExport() : Reveal.on('ready', registerExport));
+  }
+
+  document.addEventListener('keydown', e => {
+    if (printing || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if (/input|textarea|select/i.test(e.target.tagName)) return;
+    // P (print) opens the panel; capture phase, so reveal.js's own P (previous slide) never fires
+    if (e.key === 'p' || e.key === 'P') { e.preventDefault(); e.stopImmediatePropagation(); panel.hidden ? open() : close(); }
+    else if (e.key === 'Escape' && !panel.hidden) { e.preventDefault(); e.stopImmediatePropagation(); close(); }
+  }, true);
+})();
+</script>
