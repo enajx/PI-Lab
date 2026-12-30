@@ -1,4 +1,5 @@
 import type { BrowserWindowConstructorOptions } from "electron"
+import { WINDOW_BASE_SCALE } from "../../shared/windowZoom"
 
 export function buildMainWindowOptions(
   iconPath: string | null,
@@ -27,8 +28,7 @@ export function buildMainWindowOptions(
       : {}),
     webPreferences: {
       preload: preloadPath,
-      // Electron’s Zoom Out menu action subtracts half a level from 100%.
-      zoomFactor: 1.2 ** -0.5,
+      zoomFactor: WINDOW_BASE_SCALE,
       contextIsolation: true,
       nodeIntegration: false,
       nodeIntegrationInSubFrames: false,

@@ -1,6 +1,7 @@
 import { homedir } from "node:os"
 import { delimiter, join } from "node:path"
-import { app, dialog, Menu, type MenuItemConstructorOptions } from "electron"
+import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions } from "electron"
+import { WINDOW_BASE_SCALE } from "../../shared/windowZoom"
 import { nativeText } from "../i18n/nativeLanguage"
 import { channelFromAppName } from "../identity/channel"
 import { installCommand } from "../quickEdit/installCommand"
@@ -170,7 +171,14 @@ export function installAppMenu(): void {
         item("forceReload", "Force Reload"),
         item("toggleDevTools", "Toggle Developer Tools"),
         { type: "separator" },
-        item("resetZoom", "Actual Size"),
+        {
+          id: "resetzoom",
+          label: nativeText("Actual Size"),
+          accelerator: "CmdOrCtrl+0",
+          click: (_, window) => {
+            if (window instanceof BrowserWindow) window.webContents.setZoomFactor(WINDOW_BASE_SCALE)
+          },
+        },
         item("zoomIn", "Zoom In"),
         item("zoomOut", "Zoom Out"),
         { type: "separator" },
