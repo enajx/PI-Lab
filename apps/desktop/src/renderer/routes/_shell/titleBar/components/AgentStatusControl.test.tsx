@@ -102,7 +102,7 @@ describe("AgentStatusControl", () => {
     )
   })
 
-  test("only new waiting sessions turn on the dot after acknowledgment", async () => {
+  test("a session that starts to wait shows in the list and never as a dot on the icon", async () => {
     let emit: Observer<LiveAgentStatus[], unknown> | undefined
     const waiting: LiveAgentStatus = {
       sessionId: "s1",
@@ -131,31 +131,13 @@ describe("AgentStatusControl", () => {
       </AppProviders>,
     )
     const control = screen.getByRole("button", { name: "Agents status" })
-    fireEvent.click(control)
-    await screen.findByText("Waiting")
-    fireEvent.click(control)
-    expect(control.getAttribute("data-attention")).toBe("false")
     act(() => emit?.next([waiting, { ...waiting, sessionId: "s2" }]))
-    expect(control.getAttribute("data-attention")).toBe("true")
+    // Only the icon: Action needed is what calls for attention.
+    expect([...control.children].map((child) => child.tagName)).toEqual(["svg"])
     fireEvent.click(control)
     // Same project and agent, identified the same way as in the graph and Threads.
-    expect(screen.getByRole("button", { name: /Fixture.*s1.*codex/i })).toBeTruthy()
-    expect(screen.getByRole("button", { name: /Fixture.*s2.*codex/i })).toBeTruthy()
-    expect(control.getAttribute("data-attention")).toBe("false")
-    fireEvent.click(control)
-    act(() => emit?.next([waiting, { ...waiting, sessionId: "s2" }]))
-    expect(control.getAttribute("data-attention")).toBe("false")
-    act(() => emit?.next([{ ...waiting, state: "working" }]))
-    act(() => emit?.next([waiting]))
-    expect(control.getAttribute("data-attention")).toBe("true")
-    act(() => emit?.next([]))
-    expect(control.getAttribute("data-attention")).toBe("false")
-    act(() => emit?.next([{ ...waiting, waitingReason: "initial-prompt" }]))
-    expect(control.getAttribute("data-attention")).toBe("false")
-    act(() => emit?.next([{ ...waiting, waitingReason: "question" }]))
-    expect(control.getAttribute("data-attention")).toBe("true")
-    act(() => emit?.next([{ ...waiting, waitingReason: "turn-complete" }]))
-    expect(control.getAttribute("data-attention")).toBe("false")
+    expect(await screen.findByRole("button", { name: /Fixture.*s1.*codex.*Waiting/i })).toBeTruthy()
+    expect(screen.getByRole("button", { name: /Fixture.*s2.*codex.*Waiting/i })).toBeTruthy()
   })
 
   test("shows configured alternatives to subscriptions and keeps setup under the wrench", async () => {

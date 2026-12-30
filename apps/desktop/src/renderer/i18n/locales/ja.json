@@ -357,7 +357,6 @@
   "Unsaved edits": "未保存の変更",
   "No active agents": "稼働中のエージェントなし",
   "Agent working": "エージェントが作業中",
-  "Agent paused": "エージェントが一時停止中",
   "Open the editor to edit a file.": "エディターを開いてファイルを編集します。",
   "Create and monitor scheduled automations across your projects.": "プロジェクトの定期自動化を作成、監視します。",
   "Tasks": "タスク",

@@ -373,7 +373,9 @@ describe("ProjectCard metadata", () => {
         }),
     })
     const status = await screen.findByTestId("project-card-status")
-    await waitFor(() => expect(within(status).getByTestId("look-mark").dataset.mark).toBe("paused"))
+    await waitFor(() =>
+      expect(within(status).getByTestId("look-mark").dataset.mark).toBe("waiting"),
+    )
     expect(screen.getByTestId("project-card-look").dataset.animating).toBe("false")
     expect(screen.queryByTestId("project-card-gradient")).toBeNull()
 
@@ -398,7 +400,7 @@ describe("ProjectCard metadata", () => {
     await waitFor(() => expect(image.querySelector("img")).toBeTruthy())
     expect(screen.queryByTestId("project-card-look")).toBeNull()
   })
-  test("Digital Rain refreshes from paused to working without remounting", async () => {
+  test("Digital Rain refreshes from waiting to working without remounting", async () => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null)
     let emit: Observer<LiveAgentStatus[], unknown> | undefined
     const session = {
@@ -430,7 +432,7 @@ describe("ProjectCard metadata", () => {
       "projects.digitalRainCharacters": () => ({ characters: "constrain=1" }),
     })
     await waitFor(() =>
-      expect(screen.getByTestId("project-card-status").textContent).toContain("Paused"),
+      expect(screen.getByTestId("project-card-status").textContent).toContain("Waiting"),
     )
     expect(
       (await screen.findByTestId("project-card-digital-rain")).getAttribute("data-animating"),

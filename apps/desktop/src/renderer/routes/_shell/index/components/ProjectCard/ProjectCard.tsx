@@ -62,7 +62,7 @@ import { readImageFileAsDataUrl } from "./utils/readImageFileAsDataUrl"
  *     server-side). A project with none yet gets a default gradient seeded from
  *     its id on first render and persists it, so it stays fixed thereafter.
  *   - an **info area** — the project name on its own full-width line, and below
- *     it a status badge from shared live agent activity. The status is idle, working, or paused. An `active`
+ *     it a status badge from shared live agent activity. The status is idle, working, or waiting. An `active`
  *     project's gradient also drifts as a live activity cue.
  *
  * Clicking the card opens the project's route; right-clicking anywhere on it
@@ -72,20 +72,20 @@ import { readImageFileAsDataUrl } from "./utils/readImageFileAsDataUrl"
 const STATUS_LABEL: Record<ProjectState, string> = {
   idle: "No active agents",
   active: "Working",
-  attention: "Paused",
+  attention: "Waiting",
 }
 
 const STATUS_DOT: Record<ProjectState, string> = {
   idle: "border border-muted-foreground/50",
   active: "bg-emerald-500",
-  attention: "bg-red-500",
+  attention: "bg-amber-500 motion-safe:animate-pulse",
 }
 
 /** The marker and its color in the ASCII and Halfdots looks. */
 const STATUS_MARK: Record<ProjectState, { kind: MarkKind; color: string }> = {
   idle: { kind: "idle", color: "text-muted-foreground" },
   active: { kind: "working", color: "text-emerald-500" },
-  attention: { kind: "paused", color: "text-red-500" },
+  attention: { kind: "waiting", color: "text-amber-500" },
 }
 
 /** Thumbnail height at the base card height; it scales with the card's height. */
