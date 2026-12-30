@@ -435,7 +435,7 @@ test("every UX theme aligns its project headers and matches tab shapes", async (
 })
 
 /** Compare the same project and panels after every trip through Appearance. */
-test("UX themes change layout independently of colors and restore the default", async () => {
+test("UX themes change layout independently of colors and restore the original", async () => {
   const window = await app.firstWindow()
   const item = (id: string) => window.getByTestId(id)
   const group = window.getByRole("group", { name: "UX theme" })
@@ -460,6 +460,8 @@ test("UX themes change layout independently of colors and restore the default", 
     })
   }
   await expect(item("app-ready")).toBeVisible({ timeout: 30000 })
+  await window.evaluate(() => localStorage.setItem("pi-lab.uxTheme", "default"))
+  await window.reload()
   await item("project-item").click()
   await pickAppearance(window, "nord", "ember")
   const colors = await appearance(window)
@@ -608,6 +610,8 @@ test("footer customizes each UX theme independently and restores its original si
   const item = (id: string) => page.getByTestId(id)
   await expect(item("app-ready")).toBeVisible({ timeout: 30_000 })
   const menu = item("status-bar-ux-theme")
+  await page.evaluate(() => localStorage.setItem("pi-lab.uxTheme", "default"))
+  await page.reload()
   await expect(menu).toHaveText("Default")
   await menu.press("Enter")
   const select = page.getByRole("combobox", { name: "UX theme" })
@@ -653,12 +657,16 @@ test("footer customizes each UX theme independently and restores its original si
   await expect(menu).toBeHidden()
 })
 
-test("a removed UX theme falls back to Default and the remaining ones are listed", async () => {
+test("Birch is the UX theme until another one is chosen, also after a removed one", async () => {
   const page = await app.firstWindow()
   await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
-  await page.evaluate(() => localStorage.setItem("pi-lab.uxTheme", "cedar"))
+  await expect(page.getByTestId("status-bar-ux-theme")).toHaveText("Birch")
+  await page.evaluate(() => localStorage.setItem("pi-lab.uxTheme", "default"))
   await page.reload()
   await expect(page.getByTestId("status-bar-ux-theme")).toHaveText("Default")
+  await page.evaluate(() => localStorage.setItem("pi-lab.uxTheme", "cedar"))
+  await page.reload()
+  await expect(page.getByTestId("status-bar-ux-theme")).toHaveText("Birch")
   expect(await uxThemeIds(page)).toEqual(["default", "spruce", "aspen", "cypress", "birch"])
 })
 
