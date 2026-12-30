@@ -289,6 +289,7 @@ describe("FirstRunSetup", () => {
     })
 
     expect(await screen.findAllByText("Click to set as default")).toHaveLength(2)
+    expect(screen.queryByText(/Detected CLI subscriptions/)).toBeNull()
     expect(screen.queryByText("Default agent")).toBeNull()
     fireEvent.click(screen.getAllByText("Detected")[1] as HTMLElement)
     fireEvent.click(await screen.findByText("Default agent"))
@@ -353,17 +354,19 @@ describe("FirstRunSetup", () => {
     expect(loginPatches).not.toContainEqual({ enabled: true })
   })
 
-  test("has three cards: quick choices, agents with the session mode, and local integrations", async () => {
+  test("has three cards: quick choices with the session mode, agents, and local integrations", async () => {
     renderSetup({ "system.startAtLogin": () => ({ enabled: false }) })
     const language = await screen.findByLabelText<HTMLSelectElement>("Language")
     const cards = screen.getByTestId("first-run-setup-scroll").querySelectorAll("section")
     expect(cards).toHaveLength(3)
     const [choices, agents, integrations] = cards
     expect(choices?.contains(screen.getByRole("group", { name: "Theme" }))).toBe(true)
-    expect(choices?.contains(screen.getByRole("switch", { name: "Completion sound" }))).toBe(true)
+    expect(choices?.contains(screen.getByRole("group", { name: "Default session mode" }))).toBe(
+      true,
+    )
+    expect(screen.queryByText("Completion sound")).toBeNull()
     expect(choices?.contains(language)).toBe(true)
     expect(choices?.contains(screen.getByRole("switch", { name: "Start at login" }))).toBe(true)
-    expect(agents?.contains(screen.getByRole("group", { name: "Default session mode" }))).toBe(true)
     expect(agents?.contains(screen.getByTestId("setup-add-agent"))).toBe(true)
     expect(integrations?.textContent).toContain("GitHub")
     expect(integrations?.textContent).toContain("Zotero")
@@ -392,52 +395,26 @@ describe("FirstRunSetup", () => {
     expect(chat.checked).toBe(true)
     expect(complete).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
-    await waitFor(() =>
-      expect(complete).toHaveBeenCalledWith({ sound: "silent", structuredChat: true }),
-    )
+    await waitFor(() => expect(complete).toHaveBeenCalledWith({ structuredChat: true }))
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   })
 
-  test("sound is off at first and finishes with a sound when turned on", async () => {
-    const completed: unknown[] = []
-    const setup = renderSetup({
-      "setup.complete": (input) => {
-        completed.push(input)
-        return { completed: true }
-      },
-    })
-    const sound = await screen.findByRole("switch", { name: "Completion sound" })
-    expect(sound.getAttribute("aria-checked")).toBe("false")
-    fireEvent.click(sound)
-    expect(sound.getAttribute("aria-checked")).toBe("true")
-    fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
-    await waitFor(() => expect(completed).toEqual([{ sound: "success" }]))
-    await waitFor(() => expect(setup.onClose).toHaveBeenCalledOnce())
-  })
-
-  test("running setup again keeps the sounds chosen in Settings unless the switch changes", async () => {
-    const completed: unknown[] = []
-    renderSetup({
+  test("Finish leaves the session mode and the sounds in Settings as they are", async () => {
+    const complete = vi.fn((_input: unknown) => ({ completed: true }))
+    const { onClose } = renderSetup({
       "settings.get": () => ({
-        agents: { setupCompleted: true },
-        notifications: {
-          agentTurnCompletion: { sound: "silent" },
-          terminalCompletion: { sound: "pulse" },
-          workflowCompletion: { sound: "alert" },
-        },
+        agents: { setupCompleted: false },
+        editor: { structuredChat: true, saveAgentChats: true },
       }),
-      "setup.complete": (input) => {
-        completed.push(input)
-        return { completed: true }
-      },
+      "setup.complete": complete,
     })
-    const sound = await screen.findByRole("switch", { name: "Completion sound" })
-    await waitFor(() => expect(sound.getAttribute("aria-checked")).toBe("true"))
+    const mode = within(await screen.findByRole("group", { name: "Default session mode" }))
+    await waitFor(() =>
+      expect(mode.getByRole<HTMLInputElement>("radio", { name: "Chat" }).checked).toBe(true),
+    )
     fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
-    await waitFor(() => expect(completed).toEqual([{}]))
-    fireEvent.click(sound)
-    fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
-    await waitFor(() => expect(completed).toEqual([{}, { sound: "silent" }]))
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(complete).toHaveBeenCalledWith({})
   })
 })
 
@@ -686,7 +663,7 @@ describe("Sign in and Install in the setup wizard", () => {
     await waitFor(() => expect(screen.queryByTestId("agent-run-dialog")).toBeNull())
   })
 
-  test("a missing agent explains what it is, shows the official command and offers Install, then Sign in", async () => {
+  test("a missing agent says which account it needs, shows the official command and offers Install, then Sign in", async () => {
     const runs: unknown[] = []
     renderSetup({
       ...harnesses({ claude: "authenticated", codex: "missing" }),
@@ -706,7 +683,9 @@ describe("Sign in and Install in the setup wizard", () => {
     expect(screen.queryByTestId("setup-install-codex")).toBeNull()
     fireEvent.click(install)
     const help = await screen.findByTestId("setup-install-codex")
-    expect(help.textContent).toContain("Codex is OpenAI's coding agent for the terminal.")
+    expect(help.textContent).toContain(
+      "Needs a ChatGPT account (Free works) or a separately billed OpenAI API key.",
+    )
     expect(help.textContent).toContain("curl -fsSL https://chatgpt.com/codex/install.sh | sh")
     fireEvent.click(screen.getByTestId("setup-install-run-codex"))
     await screen.findByTestId("agent-run-dialog")

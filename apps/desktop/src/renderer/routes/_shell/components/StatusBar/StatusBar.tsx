@@ -9,11 +9,12 @@ import { usePopupDismiss } from "../../../../components/usePopupDismiss"
 import { DictationShortcut } from "../../../../dictation/DictationShortcut"
 import { useTranslate } from "../../../../i18n/language"
 import { appLabel } from "../../../../issueReport/issueForms"
-import { CONNECTION_DOTS, MachineRow } from "../../../../machines/MachineControls"
+import { localServerOff } from "../../../../machines/localServer"
+import { CONNECTION_DOTS } from "../../../../machines/MachineControls"
 import {
   MachineScope,
   type MachineSummary,
-  showMachineUi,
+  useDeviceMachineSettings,
   useMachineState,
   useMachines,
 } from "../../../../machines/machines"
@@ -25,7 +26,7 @@ import { useServerOnLinux } from "../../../../trpc/serverCapabilities"
 import { useAgentStatus } from "../../-ProjectActivity"
 import { rememberSettingsReturnRoute } from "../../-settingsReturnRoute"
 import { IssueReportControl } from "../../titleBar/components/IssueReportControl"
-import { readSshConfigPathOverride } from "../../utils/sshConfigPathOverride"
+import { MachineStatusPanel } from "../../titleBar/components/MachineStatusControl"
 import { UxThemeMenu } from "./UxThemeMenu"
 import { useViewProject } from "./viewProjectStore"
 import { ZoomIndicator } from "./ZoomIndicator"
@@ -327,94 +328,45 @@ function MachineDot({ machine }: { machine: MachineSummary }) {
 }
 
 /**
- * `N hosts` from `~/.ssh/config`, and once machines are added, a dot per
- * machine with its connection state; a click lists the machines and the hosts
- * (no Connect action yet).
+ * `N hosts`: the machines this computer knows run a PI Lab server, with a dot for
+ * the connection of each remote one. This Mac counts while its server is on. A click
+ * lists them, and the SSH config's other hosts to install the server on.
  */
 function HostsItem() {
   const t = useTranslate()
-  const trpc = useTRPC()
-  const machines = useMachines(false) ?? []
+  const machines = useMachines(false)
+  const settings = useDeviceMachineSettings()
   const [open, setOpen] = useState(false)
   const hostRef = useRef<HTMLDivElement | null>(null)
-  const hosts = useQuery(
-    trpc.science.cluster.sshHosts.queryOptions({ path: readSshConfigPathOverride() }),
-  )
   usePopupDismiss(open, [hostRef], () => setOpen(false))
-  if (hosts.isError) {
-    return (
-      <WindowNotice
-        role="alert"
-        testId="status-ssh-error"
-        message={`${t("Could not read the SSH config:")} ${hosts.error.message}`}
-      />
-    )
-  }
-  const list = hosts.data ?? []
+  if (machines === null || settings === null) return null
+  const count = machines.length + (localServerOff() ? 0 : 1)
   return (
     <div ref={hostRef} className={cn("relative flex shrink-0 items-center", YIELDS_TO_USAGE)}>
       <button
         type="button"
         data-testid="status-bar-hosts"
         aria-expanded={open}
-        title={t("SSH hosts")}
-        data-feature-label={t("SSH hosts")}
-        data-feature-help={t("The hosts in ~/.ssh/config. Click to list them.")}
+        title={t("Machines")}
+        data-feature-label={t("Machines")}
+        data-feature-help={t("The computers with a PI Lab server. Click to list them.")}
         onClick={() => setOpen((current) => !current)}
         className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground"
       >
         <Server className="size-3 shrink-0" aria-hidden />
-        {`${list.length} ${list.length === 1 ? t("host") : t("hosts")}`}
-        {showMachineUi(machines) ? (
-          <span className="ms-1 inline-flex items-center gap-1">
-            {`· ${machines.length} ${machines.length === 1 ? t("machine") : t("machines")}`}
-            {machines.map((machine) => (
-              <MachineDot key={machine.machineId} machine={machine} />
-            ))}
-          </span>
-        ) : null}
+        {`${count} ${count === 1 ? t("host") : t("hosts")}`}
+        {machines.map((machine) => (
+          <MachineDot key={machine.machineId} machine={machine} />
+        ))}
       </button>
       {open ? (
-        <div
-          role="dialog"
-          aria-label={t("SSH hosts")}
-          data-testid="status-bar-hosts-popover"
-          className="absolute right-0 bottom-6 z-50 w-72 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-xl"
-        >
-          {showMachineUi(machines) ? (
-            <>
-              <h2 className="font-semibold text-sm">{t("Machines")}</h2>
-              <ul className="mt-2 mb-3 space-y-1.5">
-                {machines.map((machine) => (
-                  <MachineRow
-                    key={machine.machineId}
-                    machine={machine}
-                    testId="status-bar-machine"
-                  />
-                ))}
-              </ul>
-            </>
-          ) : null}
-          <h2 className="font-semibold text-sm">{t("SSH hosts")}</h2>
-          {list.length === 0 ? (
-            <p className="mt-2 text-muted-foreground text-xs">{t("No hosts in ~/.ssh/config.")}</p>
-          ) : (
-            <ul className="mt-2 max-h-60 space-y-1.5 overflow-y-auto">
-              {list.map((host) => (
-                <li
-                  key={host.alias}
-                  data-testid="status-bar-host"
-                  className="flex items-baseline justify-between gap-2 text-xs"
-                >
-                  <span className="truncate font-medium">{host.alias}</span>
-                  <span className="truncate text-muted-foreground">
-                    {`${host.user ? `${host.user}@` : ""}${host.hostname ?? ""}${host.port ? `:${host.port}` : ""}`}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <MachineStatusPanel
+          testId="status-bar-hosts-popover"
+          className="fixed end-3 bottom-6"
+          canAdd={settings.multiMachine}
+          listHosts
+          close={() => setOpen(false)}
+        />
       ) : null}
     </div>
   )

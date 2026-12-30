@@ -143,26 +143,21 @@ describe("setup router", () => {
 
   test("setup completion changes the new session mode only when selected", async () => {
     expect(getSettingsOrDefaults(harness.db).editor.structuredChat).toBe(false)
-    await harness.caller.setup.complete({ sound: "silent", structuredChat: true })
+    await harness.caller.setup.complete({ structuredChat: true })
     expect(getSettingsOrDefaults(harness.db).editor.structuredChat).toBe(true)
     await harness.caller.setup.skip()
-    await harness.caller.setup.complete({ sound: "silent" })
+    await harness.caller.setup.complete({})
     expect(getSettingsOrDefaults(harness.db).editor.structuredChat).toBe(true)
-    await harness.caller.setup.complete({ sound: "silent", structuredChat: false })
+    await harness.caller.setup.complete({ structuredChat: false })
     expect(getSettingsOrDefaults(harness.db).editor.structuredChat).toBe(false)
   })
 
-  test("complete persists the Silent default atomically and skip records only completion", async () => {
-    await harness.caller.setup.complete({ sound: "silent" })
-    expect(getAgentSettingsOrDefaults(harness.db).setupCompleted).toBe(true)
-    const notifications = getSettingsOrDefaults(harness.db).notifications
-    expect(notifications.agentTurnCompletion.sound).toBe("silent")
-    expect(notifications.terminalCompletion.sound).toBe("silent")
-    expect(notifications.workflowCompletion.sound).toBe("silent")
+  test("complete and skip record completion and keep the sounds chosen in Settings", async () => {
     await harness.caller.settings.updateNotifications({ terminalCompletion: { sound: "pulse" } })
-    // Without a sound choice, Finish leaves the sounds chosen in Settings.
+    const before = getSettingsOrDefaults(harness.db).notifications
     await harness.caller.setup.complete({})
-    expect(getSettingsOrDefaults(harness.db).notifications.terminalCompletion.sound).toBe("pulse")
+    expect(getAgentSettingsOrDefaults(harness.db).setupCompleted).toBe(true)
+    expect(getSettingsOrDefaults(harness.db).notifications).toEqual(before)
 
     await harness.caller.settings.updateAgents({ setupCompleted: false })
     await harness.caller.settings.updateNotifications({

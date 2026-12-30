@@ -235,15 +235,13 @@ function AgentRunDialog({
             <X className="size-4" aria-hidden />
           </Button>
         </header>
-        <p className="px-3 pt-2 text-muted-foreground text-xs">
-          {run.kind === "sign-in" && run.agentId === "pi"
-            ? t("Run /login, then exit Pi to check your login.")
-            : run.kind === "sign-in"
-              ? t(
-                  "This is the agent's own login. If it asks for a code from the browser, paste it here. The CLI keeps your login; PI Lab never reads or stores it.",
-                )
-              : t("This runs the official install command. When it ends, PI Lab checks again.")}
-        </p>
+        {run.kind === "sign-in" ? (
+          <p className="px-3 pt-2 text-muted-foreground text-xs">
+            {run.agentId === "pi"
+              ? t("Run /login, then exit Pi to check your login.")
+              : t("Paste a code from the browser here. PI Lab never reads or stores your login.")}
+          </p>
+        ) : null}
         <div className="min-h-0 flex-1 p-3">
           {run.sessionId ? (
             <div className="h-full overflow-hidden rounded-md border border-border">
