@@ -34,7 +34,7 @@ test("Project removal lets a running agent continue or stops it before removing 
     expect(await isAlive()).toBe(true)
 
     await remove()
-    await dialog.getByRole("button", { name: "Hide project and keep agents running" }).click()
+    await dialog.getByRole("button", { name: "Hide project" }).click()
     await expect(project).toHaveCount(0)
     expect(await isAlive()).toBe(true)
 
@@ -42,7 +42,7 @@ test("Project removal lets a running agent continue or stops it before removing 
     await connection.client.projects.setArchived.mutate({ id: hidden.id, archived: false })
     await page.reload()
     await remove()
-    await dialog.getByRole("button", { name: "Stop agents and remove project" }).click()
+    await dialog.getByRole("button", { name: "Stop and remove" }).click()
     await expect(project).toHaveCount(0)
     expect(await isAlive()).toBe(false)
     expect(await connection.client.projects.list.query()).toEqual([])

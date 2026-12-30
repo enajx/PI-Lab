@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronDown, FolderOpen, X } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
+import { ConfirmDialog } from "../../../../../components/ConfirmDialog"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import { useTranslate } from "../../../../../i18n/language"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
-import { PaperDialog } from "./PaperSyncBar"
 
 /** Whether Sync is on for a project folder that is not an Overleaf clone (see `paper.link`). */
 export type RootChoice = "sync" | "no-sync"
@@ -148,20 +148,25 @@ function NotPaperDialog({
   onChoice: (choice: PaperCandidate | "other" | "cancel") => void
 }) {
   const t = useTranslate()
-  const buttonClass = "rounded border border-border px-3 py-1.5 text-sm hover:bg-accent"
   return (
-    <PaperDialog
+    <ConfirmDialog
       testId="paper-not-paper-dialog"
       title={t("Not a paper folder")}
-      onClose={() => onChoice("cancel")}
-    >
-      <p className="mt-2 text-muted-foreground text-xs">
-        {prompt.inside.length > 0
+      body={
+        prompt.inside.length > 0
           ? t("This folder is not a paper folder. Papers found inside it:")
-          : t("This folder has no LaTeX files. Choose the paper's own folder.")}
-      </p>
+          : t("This folder has no LaTeX files. Choose the paper's own folder.")
+      }
+      confirmLabel={t("Choose another folder")}
+      confirmTestId="paper-not-paper-other"
+      cancelTestId="paper-not-paper-cancel"
+      wide
+      pending={false}
+      onCancel={() => onChoice("cancel")}
+      onConfirm={() => onChoice("other")}
+    >
       {prompt.inside.length > 0 ? (
-        <ul className="mt-2 flex max-h-60 flex-col gap-1 overflow-y-auto">
+        <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto">
           {prompt.inside.map((paper) => (
             <li key={paper.dir}>
               <button
@@ -186,31 +191,13 @@ function NotPaperDialog({
         </ul>
       ) : null}
       {prompt.stoppedEarly ? (
-        <p className="mt-2 text-muted-foreground text-xs">
+        <p className="text-muted-foreground">
           {t(
             "This folder has many folders, so the search stopped early. Some papers may be missing.",
           )}
         </p>
       ) : null}
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
-          data-testid="paper-not-paper-other"
-          className={buttonClass}
-          onClick={() => onChoice("other")}
-        >
-          {t("Choose another folder")}
-        </button>
-        <button
-          type="button"
-          data-testid="paper-not-paper-cancel"
-          className={buttonClass}
-          onClick={() => onChoice("cancel")}
-        >
-          {t("Cancel")}
-        </button>
-      </div>
-    </PaperDialog>
+    </ConfirmDialog>
   )
 }
 
@@ -230,49 +217,39 @@ function RootFolderDialog({
   onChoice: (choice: RootDialogChoice) => void
 }) {
   const t = useTranslate()
-  const buttonClass = "rounded border border-border px-3 py-1.5 text-sm hover:bg-accent"
   return (
-    <PaperDialog
+    <ConfirmDialog
       testId="paper-root-dialog"
       title={t("Use the project folder as the paper folder?")}
-      onClose={() => onChoice("cancel")}
-    >
-      <p className="mt-2 cursor-text select-text text-muted-foreground text-xs">
-        {remoteUrl
-          ? `${t("This folder is not an Overleaf clone. Sync would commit and push the whole project to:")} ${remoteUrl}`
-          : t(
-              "This folder is not an Overleaf clone, and it has no Git remote, so Sync cannot run.",
-            )}
-      </p>
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
-          data-testid="paper-root-no-sync"
-          className={buttonClass}
-          onClick={() => onChoice("no-sync")}
-        >
-          {t("Use it, edit and build only (no Sync)")}
-        </button>
-        {remoteUrl ? (
-          <button
-            type="button"
-            data-testid="paper-root-sync"
-            className={buttonClass}
-            onClick={() => onChoice("sync")}
-          >
-            {t("Use it with Sync")}
-          </button>
-        ) : null}
-        <button
-          type="button"
-          data-testid="paper-root-other"
-          className={buttonClass}
-          onClick={() => onChoice("other")}
-        >
-          {t("Choose another folder")}
-        </button>
-      </div>
-    </PaperDialog>
+      body={
+        remoteUrl
+          ? `${t("This folder is not an Overleaf clone. Sync would commit and push the whole project to:")} {name}`
+          : t("This folder is not an Overleaf clone, and it has no Git remote, so Sync cannot run.")
+      }
+      name={remoteUrl ?? undefined}
+      others={[
+        {
+          label: t("Choose another folder"),
+          testId: "paper-root-other",
+          onChoose: () => onChoice("other"),
+        },
+        ...(remoteUrl
+          ? [
+              {
+                label: t("Use it with Sync"),
+                testId: "paper-root-sync",
+                onChoose: () => onChoice("sync"),
+              },
+            ]
+          : []),
+      ]}
+      confirmLabel={t("Use it, edit and build only (no Sync)")}
+      confirmTestId="paper-root-no-sync"
+      wide
+      pending={false}
+      onCancel={() => onChoice("cancel")}
+      onConfirm={() => onChoice("no-sync")}
+    />
   )
 }
 

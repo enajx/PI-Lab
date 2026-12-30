@@ -7,7 +7,12 @@ import type { ShutdownGuard } from "../window/shutdownGuard"
 import type { DataCompatibility } from "./compatibility"
 import { PublicUpdateController, type UpdateStatus } from "./controller"
 import { ElectronUpdateEngine } from "./electronEngine"
-import { connectUpdateFeedback, publishUpdateMessage, publishUpdateStatus } from "./feedback"
+import {
+  connectUpdateFeedback,
+  publishDownloadProgress,
+  publishUpdateMessage,
+  publishUpdateStatus,
+} from "./feedback"
 import { recordInstalledVersion } from "./installedVersion"
 import { startServerUpdates } from "./serverUpdates"
 
@@ -24,8 +29,10 @@ export async function startPublicUpdates(
 ): Promise<void> {
   autoUpdater.logger = console
   const createController = (compatibility: DataCompatibility): PublicUpdateController => {
+    const engine = new ElectronUpdateEngine(autoUpdater)
+    engine.onProgress(publishDownloadProgress)
     const controller: PublicUpdateController = new PublicUpdateController(
-      new ElectronUpdateEngine(autoUpdater),
+      engine,
       compatibility,
       (status) => {
         if (status.kind === "error") shutdownGuard.cancelUpdateInstall()

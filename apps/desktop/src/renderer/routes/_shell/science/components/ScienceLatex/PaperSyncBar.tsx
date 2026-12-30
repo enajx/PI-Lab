@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ChevronDown, RefreshCw } from "lucide-react"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { ConfirmDialog } from "../../../../../components/ConfirmDialog"
 import { elapsedSince } from "../../../../../components/elapsed"
 import { headerIconButtonClass } from "../../../../../components/HeaderShortcuts/HeaderShortcuts"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
@@ -424,41 +425,6 @@ function MainDocOutputItem({
   )
 }
 
-/** A centred modal over a dimmed backdrop; Escape calls `onClose`. */
-export function PaperDialog({
-  testId,
-  title,
-  onClose,
-  children,
-}: {
-  testId: string
-  title: string
-  onClose: () => void
-  children: ReactNode
-}) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose()
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [onClose])
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/70 p-4">
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-label={title}
-        data-testid={testId}
-        className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-xl border border-border bg-card p-4 text-card-foreground text-sm shadow-xl"
-      >
-        <h2 className="font-medium text-foreground text-sm">{title}</h2>
-        {children}
-      </div>
-    </div>
-  )
-}
-
 /** Report a paper dialog error above the backdrop. */
 export function DialogError({ error }: { error: string | null }) {
   if (!error) return null
@@ -468,7 +434,7 @@ export function DialogError({ error }: { error: string | null }) {
 /** A list of paper-relative file paths. */
 function FileList({ files }: { files: string[] }) {
   return (
-    <ul className="mt-2 max-h-40 list-disc overflow-y-auto pl-4">
+    <ul className="max-h-40 list-disc overflow-y-auto pl-4">
       {files.map((file) => (
         <li key={file} className="cursor-text select-text break-all font-mono text-xs">
           {file}
@@ -477,10 +443,6 @@ function FileList({ files }: { files: string[] }) {
     </ul>
   )
 }
-
-const buttonClass = "rounded border border-border px-3 py-1.5 text-sm hover:bg-accent"
-const primaryClass =
-  "rounded bg-primary px-3 py-1.5 text-primary-foreground text-sm hover:bg-primary/90 disabled:opacity-50"
 
 /** Ask before committing edits not yet sent, with "Don't ask again". */
 function CommitDialog({
@@ -497,16 +459,20 @@ function CommitDialog({
   const t = useTranslate()
   const [dontAskAgain, setDontAskAgain] = useState(false)
   return (
-    <PaperDialog
+    <ConfirmDialog
       testId="paper-commit-dialog"
       title={t("Commit edits before syncing?")}
-      onClose={onCancel}
+      body={t(
+        "These files have edits not yet sent to Overleaf. They will be committed and pushed.",
+      )}
+      confirmLabel={t("Commit and sync")}
+      confirmTestId="paper-commit-confirm"
+      pending={pending}
+      onCancel={onCancel}
+      onConfirm={() => onConfirm(dontAskAgain)}
     >
-      <p className="mt-2 text-muted-foreground text-xs">
-        {t("These files have edits not yet sent to Overleaf. They will be committed and pushed.")}
-      </p>
       <FileList files={files} />
-      <label className="mt-3 flex items-center gap-2 text-muted-foreground text-xs">
+      <label className="flex items-center gap-2 text-muted-foreground">
         <input
           type="checkbox"
           data-testid="paper-commit-dont-ask"
@@ -515,27 +481,16 @@ function CommitDialog({
         />
         {t("Don't ask again")}
       </label>
-      <div className="mt-4 flex justify-end gap-2">
-        <button type="button" className={buttonClass} onClick={onCancel}>
-          {t("Cancel")}
-        </button>
-        <button
-          type="button"
-          data-testid="paper-commit-confirm"
-          disabled={pending}
-          className={primaryClass}
-          onClick={() => onConfirm(dontAskAgain)}
-        >
-          {t("Commit and sync")}
-        </button>
-      </div>
-    </PaperDialog>
+    </ConfirmDialog>
   )
 }
 
 type ConflictChoice = "mine" | "overleaf" | "agent" | "editor" | "cancel"
 
-/** Show the files in conflict with Overleaf and the ways to resolve them. */
+/**
+ * Show the files in conflict with Overleaf and the ways to resolve them. Enter asks the agent to
+ * merge: it drops neither version, and the user reviews the result before it is sent.
+ */
 function ConflictDialog({
   files,
   pending,
@@ -546,46 +501,30 @@ function ConflictDialog({
   onChoice: (choice: ConflictChoice) => void
 }) {
   const t = useTranslate()
-  const choices: Array<{ choice: ConflictChoice; label: string }> = [
-    { choice: "mine", label: t("Keep my version") },
-    { choice: "overleaf", label: t("Keep Overleaf version") },
-    { choice: "agent", label: t("Ask agent to merge") },
-    { choice: "editor", label: t("Open in editor") },
-  ]
+  const other = (choice: ConflictChoice, label: string) => ({
+    label,
+    testId: `paper-conflict-${choice}`,
+    onChoose: () => onChoice(choice),
+  })
   return (
-    <PaperDialog
+    <ConfirmDialog
       testId="paper-conflict-dialog"
       title={t("Conflict with changes made on Overleaf")}
-      onClose={() => onChoice("cancel")}
+      body={t("These files were changed both here and on Overleaf:")}
+      cancelTestId="paper-conflict-cancel"
+      others={[
+        other("mine", t("Keep my version")),
+        other("overleaf", t("Keep Overleaf version")),
+        other("editor", t("Open in editor")),
+      ]}
+      confirmLabel={t("Ask agent to merge")}
+      confirmTestId="paper-conflict-agent"
+      wide
+      pending={pending}
+      onCancel={() => onChoice("cancel")}
+      onConfirm={() => onChoice("agent")}
     >
-      <p className="mt-2 text-muted-foreground text-xs">
-        {t("These files were changed both here and on Overleaf:")}
-      </p>
       <FileList files={files} />
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
-        {choices.map(({ choice, label }) => (
-          <button
-            key={choice}
-            type="button"
-            data-testid={`paper-conflict-${choice}`}
-            disabled={pending}
-            className={buttonClass}
-            onClick={() => onChoice(choice)}
-          >
-            {label}
-          </button>
-        ))}
-        <button
-          type="button"
-          data-testid="paper-conflict-cancel"
-          title={t("Leave the conflict to solve it manually")}
-          data-feature-label={t("Cancel")}
-          className={buttonClass}
-          onClick={() => onChoice("cancel")}
-        >
-          {t("Cancel")}
-        </button>
-      </div>
-    </PaperDialog>
+    </ConfirmDialog>
   )
 }

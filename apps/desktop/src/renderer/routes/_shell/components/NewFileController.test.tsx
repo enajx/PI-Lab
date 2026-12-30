@@ -163,7 +163,7 @@ describe("NewFileControllerProvider", () => {
     expect(onCreated).not.toHaveBeenCalled()
     expect(screen.getByRole("dialog", { name: "New file" })).toBeTruthy()
 
-    fireEvent.keyDown(window, { key: "Escape" })
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "New file" }), { key: "Escape" })
     expect(screen.queryByRole("dialog", { name: "New file" })).toBeNull()
     expect(onCreated).not.toHaveBeenCalled()
   })

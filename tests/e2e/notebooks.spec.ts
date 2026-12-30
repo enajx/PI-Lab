@@ -243,7 +243,7 @@ test("Open notebook runs a Jupyter server in a tab, and closing the tab stops it
   await tab.getByTestId("central-tab-close").click()
   const prompt = window.getByTestId("close-session-prompt")
   await expect(prompt).toContainText(
-    "Save the notebook in its tab first; closing stops its server.",
+    "Save analysis.ipynb in its tab first. Closing stops its server.",
   )
   await prompt.getByRole("button", { name: "Cancel" }).click()
   await expect(tab).toHaveCount(1)

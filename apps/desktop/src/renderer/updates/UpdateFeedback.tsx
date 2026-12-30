@@ -39,6 +39,7 @@ export function UpdateFeedback() {
       key={snapshot?.revision ?? "error"}
       message={message}
       isError={Boolean(error || snapshot?.isError)}
+      download={(!error && snapshot?.download) || null}
     />
   ) : null
 }

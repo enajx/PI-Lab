@@ -22,6 +22,11 @@ export class ElectronUpdateEngine implements UpdateEngine {
     this.updater.on("update-available", (info) => listener(info.version))
   }
 
+  /** The downloaded share, 0 to 100. Not called when the feed does not tell the size. */
+  onProgress(listener: (percent: number) => void): void {
+    this.updater.on("download-progress", (progress) => listener(progress.percent))
+  }
+
   onDownloaded(listener: (candidate: { version: string; compatibility: unknown }) => void): void {
     this.updater.on("update-downloaded", (event) => {
       const metadata = event as typeof event & { piLabCompatibility?: unknown }

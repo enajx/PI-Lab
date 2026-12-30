@@ -8,8 +8,23 @@
   }
 }
 
+.notice-progress-unknown {
+  animation: notice-progress-unknown 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes notice-progress-unknown {
+  to {
+    margin-inline-start: 66.7%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .notice-countdown {
     animation-timing-function: steps(10);
+  }
+
+  .notice-progress-unknown {
+    animation-duration: 4s;
+    animation-timing-function: steps(4);
   }
 }

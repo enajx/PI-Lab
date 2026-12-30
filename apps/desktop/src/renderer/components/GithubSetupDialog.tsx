@@ -1,10 +1,11 @@
 import { Button, Input } from "@pi-lab/ui"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useId, useLayoutEffect, useRef, useState } from "react"
+import { useId, useRef, useState } from "react"
 import { GITHUB_NEEDS_GIT, GITHUB_NEEDS_REMOTE } from "../../shared/githubSetup"
 import { useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
 import { useTRPC } from "../trpc/react"
+import { ConfirmDialog } from "./ConfirmDialog"
 
 /** Set up the checkout without leaving the feature that needs GitHub. */
 export function GithubSetupDialog({
@@ -22,15 +23,9 @@ export function GithubSetupDialog({
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const id = useId()
-  const dialog = useRef<HTMLDialogElement>(null)
+  const field = useRef<HTMLInputElement>(null)
   const [initializesGit, setInitializesGit] = useState(reason === GITHUB_NEEDS_GIT)
   const [url, setUrl] = useState("")
-  useLayoutEffect(() => {
-    const node = dialog.current
-    node?.showModal()
-    return () => node?.close()
-  }, [])
-
   const initialize = useMutation(
     trpc.projects.initializeGit.mutationOptions({
       onSuccess: () => {
@@ -55,68 +50,46 @@ export function GithubSetupDialog({
   const error = initialize.error ?? connect.error
 
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={id}
-      className="app-no-drag m-auto w-[calc(100vw-2rem)] max-w-md rounded-lg border border-border bg-background p-4 text-foreground shadow-xl backdrop:bg-background/75"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") event.stopPropagation()
-      }}
-      onCancel={(event) => {
-        event.preventDefault()
-        if (!pending) onClose()
+    <ConfirmDialog
+      testId="github-setup-dialog"
+      title={t("Connect a GitHub repository")}
+      body={t(initializesGit ? GITHUB_NEEDS_GIT : GITHUB_NEEDS_REMOTE)}
+      confirmLabel={initializesGit ? t("Initialize Git") : t("Connect repository")}
+      confirmDisabled={!initializesGit && !url.trim()}
+      pending={pending}
+      field={field}
+      onCancel={onClose}
+      onConfirm={() => {
+        if (initializesGit) initialize.mutate({ id: projectId })
+        else connect.mutate({ id: projectId, url })
       }}
     >
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (initializesGit) initialize.mutate({ id: projectId })
-          else connect.mutate({ id: projectId, url })
-        }}
-      >
-        <h2 id={id} className="font-semibold text-sm">
-          {t("Connect a GitHub repository")}
-        </h2>
-        <p className="text-muted-foreground text-sm">
-          {t(initializesGit ? GITHUB_NEEDS_GIT : GITHUB_NEEDS_REMOTE)}
-        </p>
-        {initializesGit ? null : (
-          <div className="flex flex-col gap-2">
-            <label htmlFor={`${id}-url`} className="text-sm">
-              {t("GitHub repository URL")}
-            </label>
-            <Input
-              id={`${id}-url`}
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder="git@github.com:owner/repo.git"
-              disabled={pending}
-              required
-            />
-            <a
-              href="https://github.com/new"
-              target="_blank"
-              rel="noreferrer"
-              className="self-start text-sm underline"
-            >
-              {t("Create a repository on GitHub")}
-            </a>
-          </div>
-        )}
-        {error ? (
-          <WindowNotice role="alert" testId="github-setup-error" message={t(error.message)} />
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" type="button" size="sm" disabled={pending} onClick={onClose}>
-            {t("Cancel")}
-          </Button>
-          <Button type="submit" size="sm" disabled={pending || (!initializesGit && !url.trim())}>
-            {initializesGit ? t("Initialize Git") : t("Connect repository")}
-          </Button>
-        </div>
-      </form>
-    </dialog>
+      {initializesGit ? null : (
+        <>
+          <label htmlFor={`${id}-url`}>{t("GitHub repository URL")}</label>
+          <Input
+            ref={field}
+            id={`${id}-url`}
+            className="h-7 text-xs"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            placeholder="git@github.com:owner/repo.git"
+            disabled={pending}
+          />
+          <a
+            href="https://github.com/new"
+            target="_blank"
+            rel="noreferrer"
+            className="self-start underline"
+          >
+            {t("Create a repository on GitHub")}
+          </a>
+        </>
+      )}
+      {error ? (
+        <WindowNotice role="alert" testId="github-setup-error" message={t(error.message)} />
+      ) : null}
+    </ConfirmDialog>
   )
 }
 

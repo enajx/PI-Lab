@@ -1,9 +1,10 @@
 import { Input } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useRef, useState } from "react"
+import { ConfirmDialog } from "../../../../../components/ConfirmDialog"
 import { useTranslate } from "../../../../../i18n/language"
 import { useTRPC } from "../../../../../trpc/react"
-import { DialogError, PaperDialog } from "./PaperSyncBar"
+import { DialogError } from "./PaperSyncBar"
 
 /** Overleaf's project list, where a Blank project is created. */
 const OVERLEAF_PROJECTS_URL = "https://www.overleaf.com/project"
@@ -30,6 +31,7 @@ export function ConnectOverleafDialog({
   const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
+  const field = useRef<HTMLInputElement>(null)
   const [url, setUrl] = useState("")
   const [token, setToken] = useState("")
   const [error, setError] = useState<string | null>(null)
@@ -66,12 +68,20 @@ export function ConnectOverleafDialog({
     !busy && url.trim() !== "" && (needsToken ? token.trim() !== "" : tokenStatus.isSuccess)
 
   return (
-    <PaperDialog
+    <ConfirmDialog
       testId="paper-connect-dialog"
       title={t("Connect to Overleaf")}
-      onClose={busy ? () => undefined : onClose}
+      confirmLabel={busy ? t("Connecting…") : tokenStatus.isPending ? t("Checking…") : t("Connect")}
+      confirmTestId="paper-connect-submit"
+      confirmDisabled={!canSubmit}
+      cancelTestId="paper-connect-cancel"
+      wide
+      pending={busy}
+      field={field}
+      onCancel={onClose}
+      onConfirm={submit}
     >
-      <ol className="mt-2 list-decimal space-y-1 ps-5 text-muted-foreground text-xs">
+      <ol className="list-decimal space-y-1 ps-5 text-muted-foreground">
         <li>
           {t("On Overleaf, create a Blank project.")}{" "}
           {/* A new-window link is handed to the user's browser by the main process. */}
@@ -82,8 +92,10 @@ export function ConnectOverleafDialog({
         <li>{t("In that project, open Integrations > Git and copy the Git URL.")}</li>
         <li>{t("Paste it here. Your files replace Overleaf's default ones.")}</li>
       </ol>
-      <div className="mt-3 flex flex-col gap-2">
+      <div className="flex flex-col gap-2">
         <Input
+          ref={field}
+          className="h-7 text-xs"
           data-testid="paper-connect-url"
           aria-label={t("Overleaf Git URL")}
           placeholder="https://git@git.overleaf.com/…"
@@ -93,6 +105,7 @@ export function ConnectOverleafDialog({
         {needsToken ? (
           <>
             <Input
+              className="h-7 text-xs"
               data-testid="paper-connect-token"
               type="password"
               aria-label={t("Overleaf Git token")}
@@ -107,26 +120,6 @@ export function ConnectOverleafDialog({
         ) : null}
       </div>
       <DialogError error={error ?? tokenStatus.error?.message ?? null} />
-      <div className="mt-4 flex justify-end gap-2">
-        <button
-          type="button"
-          data-testid="paper-connect-cancel"
-          disabled={busy}
-          onClick={onClose}
-          className="rounded border border-border px-3 py-1.5 text-xs hover:bg-accent disabled:opacity-50"
-        >
-          {t("Cancel")}
-        </button>
-        <button
-          type="button"
-          data-testid="paper-connect-submit"
-          disabled={!canSubmit}
-          onClick={submit}
-          className="rounded bg-primary px-3 py-1.5 text-primary-foreground text-xs hover:bg-primary/90 disabled:opacity-50"
-        >
-          {busy ? t("Connecting…") : tokenStatus.isPending ? t("Checking…") : t("Connect")}
-        </button>
-      </div>
-    </PaperDialog>
+    </ConfirmDialog>
   )
 }

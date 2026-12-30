@@ -1,5 +1,4 @@
 import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
-import { Button } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { AppIconBridge } from "../../../../shared/appIcon"
@@ -9,6 +8,7 @@ import type { DesktopErrorBridge } from "../../../../shared/desktopError"
 import type { QuickEditBridge } from "../../../../shared/quickEdit"
 import type { ShutdownBridge, ShutdownRequest } from "../../../../shared/shutdown"
 import type { UpdatesBridge } from "../../../../shared/updates"
+import { ConfirmDialog } from "../../../components/ConfirmDialog"
 import {
   drainFileOperations,
   SHUTDOWN_DRAIN_MS,
@@ -318,77 +318,48 @@ export function WorkspaceRecoveryController() {
         />
       ) : null}
       {request ? (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-background/60 pt-[15vh]">
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="unsaved-changes-title"
-            className="w-[min(34rem,calc(100vw-2rem))] rounded-xl border border-border bg-popover p-5 shadow-xl"
-          >
-            <h2 id="unsaved-changes-title" className="font-semibold">
-              {t("Unsaved changes")}
-            </h2>
-            <p className="mt-2 text-sm">
-              {t("These edits are not protected by draft recovery. Save or discard them before")}{" "}
-              {request.intent === "quit" ? t("quitting") : t("closing the window")}.
-            </p>
-            <ul className="my-3 max-h-40 overflow-auto text-sm">
-              {affected.map((item) => (
-                <li key={`${item.projectId}:${item.buffer.relPath}`}>{item.buffer.relPath}</li>
-              ))}
-              {readDirtyQuickBuffers().map((buffer) => (
-                <li key={buffer.target.id}>{buffer.target.path}</li>
-              ))}
-              {readUntitledDraft() ? <li>Untitled</li> : null}
-            </ul>
-            {error ? (
-              <WindowNotice
-                role="alert"
-                testId="workspace-recovery-error"
-                message={error}
-                onDismiss={() => setError(null)}
-              />
-            ) : null}
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" disabled={busy} onClick={() => respond(false)}>
-                {t("Cancel")}
-              </Button>
-              <Button variant="ghost" disabled={busy} onClick={() => void discard()}>
-                {t("Discard affected")}
-              </Button>
-              <Button disabled={busy} onClick={() => void save()}>
-                {busy ? t("Saving…") : t("Save affected")}
-              </Button>
-            </div>
-          </section>
-        </div>
+        <ConfirmDialog
+          testId="unsaved-changes-dialog"
+          title={t("Unsaved changes")}
+          body={`${t("These edits are not protected by draft recovery. Save or discard them before")} ${
+            request.intent === "quit" ? t("quitting") : t("closing the window")
+          }.`}
+          confirmLabel={busy ? t("Saving…") : t("Save affected")}
+          others={[{ label: t("Discard affected"), onChoose: () => void discard() }]}
+          pending={busy}
+          onCancel={() => respond(false)}
+          onConfirm={() => void save()}
+        >
+          <ul className="max-h-40 overflow-auto [overflow-wrap:anywhere]">
+            {affected.map((item) => (
+              <li key={`${item.projectId}:${item.buffer.relPath}`}>{item.buffer.relPath}</li>
+            ))}
+            {readDirtyQuickBuffers().map((buffer) => (
+              <li key={buffer.target.id}>{buffer.target.path}</li>
+            ))}
+            {readUntitledDraft() ? <li>Untitled</li> : null}
+          </ul>
+          {error ? (
+            <WindowNotice
+              role="alert"
+              testId="workspace-recovery-error"
+              message={error}
+              onDismiss={() => setError(null)}
+            />
+          ) : null}
+        </ConfirmDialog>
       ) : null}
       {untitledLocationRequested ? (
-        <div className="fixed inset-0 z-[60] flex items-start justify-center bg-background/60 pt-[20vh]">
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-label="Save Untitled"
-            className="w-[min(30rem,calc(100vw-2rem))] rounded-xl border border-border bg-popover p-5 shadow-xl"
-          >
-            <p className="mb-4 text-sm">Where would you like to save Untitled?</p>
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => setUntitledLocationRequested(false)}
-              >
-                Cancel
-              </Button>
-              <Button variant="ghost" disabled={busy} onClick={() => void saveUntitled("project")}>
-                Save in project
-              </Button>
-              <Button disabled={busy} onClick={() => void saveUntitled("anywhere")}>
-                Save to any path
-              </Button>
-            </div>
-          </section>
-        </div>
+        <ConfirmDialog
+          testId="save-untitled-dialog"
+          title="Save Untitled"
+          body="Where would you like to save Untitled?"
+          confirmLabel="Save to any path"
+          others={[{ label: "Save in project", onChoose: () => void saveUntitled("project") }]}
+          pending={busy}
+          onCancel={() => setUntitledLocationRequested(false)}
+          onConfirm={() => void saveUntitled("anywhere")}
+        />
       ) : null}
     </>
   )

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { lazy, Suspense, useEffect, useState } from "react"
 import { createPortal } from "react-dom"
+import { ConfirmDialog } from "../../../components/ConfirmDialog"
 import { ProjectMarkdownChoice } from "../../../components/ProjectMarkdownChoice"
 import { translateKnownError } from "../../../i18n/errors"
 import { useInterfaceLanguage, useTranslate } from "../../../i18n/language"
@@ -139,6 +140,19 @@ export function ProjectSetupWizard({
     await finish(project)
   }
 
+  if (step === "offer")
+    return (
+      <ConfirmDialog
+        testId="project-setup-wizard"
+        title={t("Plan this project?")}
+        body={t("Set up the project definition, task file, and agent instructions now.")}
+        confirmLabel={t("Plan this project")}
+        cancelLabel={t("Maybe later")}
+        pending={false}
+        onCancel={() => void finish(project)}
+        onConfirm={() => setStep("form")}
+      />
+    )
   return createPortal(
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4"
@@ -150,30 +164,6 @@ export function ProjectSetupWizard({
         aria-label={t("Plan this project")}
         className="flex max-h-[90vh] w-[min(56rem,100%)] flex-col gap-4 overflow-y-auto rounded-lg border border-border bg-background p-5 shadow-xl"
       >
-        {step === "offer" ? (
-          <>
-            <h2 className="font-semibold text-lg">{t("Plan this project?")}</h2>
-            <p className="text-muted-foreground text-sm">
-              {t("Set up the project definition, task file, and agent instructions now.")}
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => void finish(project)}
-                className="rounded border border-border px-3 py-1.5 text-sm"
-              >
-                {t("Maybe later")}
-              </button>
-              <button
-                type="button"
-                onClick={() => setStep("form")}
-                className="rounded bg-primary px-3 py-1.5 text-primary-foreground text-sm"
-              >
-                {t("Plan this project")}
-              </button>
-            </div>
-          </>
-        ) : null}
         {step === "form" ? (
           <>
             <h2 className="font-semibold text-lg">{t("Project setup")}</h2>

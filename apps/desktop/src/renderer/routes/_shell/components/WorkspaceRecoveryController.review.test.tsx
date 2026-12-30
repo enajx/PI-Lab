@@ -73,7 +73,7 @@ describe("normal close with existing editor writes and mocked shutdown IPC", () 
       </AppProviders>,
     )
     await act(async () => receive({ requestId: "quick-file", intent: "close" }))
-    await screen.findByRole("dialog", { name: "Unsaved changes" })
+    await screen.findByRole("alertdialog", { name: "Unsaved changes" })
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save affected" })))
     await waitFor(() =>
       expect(respond).toHaveBeenCalledWith({ requestId: "quick-file", allow: true }),
@@ -112,7 +112,7 @@ describe("normal close with existing editor writes and mocked shutdown IPC", () 
       </AppProviders>,
     )
     await act(async () => receive({ requestId: "hidden-untitled", intent: "quit" }))
-    await screen.findByRole("dialog", { name: "Unsaved changes" })
+    await screen.findByRole("alertdialog", { name: "Unsaved changes" })
     expect(respond).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     expect(respond).toHaveBeenCalledWith({ requestId: "hidden-untitled", allow: false })
@@ -149,7 +149,7 @@ describe("normal close with existing editor writes and mocked shutdown IPC", () 
       </AppProviders>,
     )
     await act(async () => receive({ requestId: "untitled-save", intent: "quit" }))
-    await screen.findByRole("dialog", { name: "Unsaved changes" })
+    await screen.findByRole("alertdialog", { name: "Unsaved changes" })
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save affected" })))
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save to any path" })))
     expect(respond).not.toHaveBeenCalled()
@@ -188,12 +188,12 @@ describe("normal close with existing editor writes and mocked shutdown IPC", () 
       </AppProviders>,
     )
     await act(async () => receive({ requestId: "project-choice", intent: "close" }))
-    await screen.findByRole("dialog", { name: "Unsaved changes" })
+    await screen.findByRole("alertdialog", { name: "Unsaved changes" })
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save affected" })))
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save in project" })))
     expect(chooseNewFile).toHaveBeenCalledWith("")
-    expect(screen.queryByRole("dialog", { name: "Save Untitled" })).toBeNull()
-    expect(screen.getByRole("dialog", { name: "Unsaved changes" })).toBeTruthy()
+    expect(screen.queryByRole("alertdialog", { name: "Save Untitled" })).toBeNull()
+    expect(screen.getByRole("alertdialog", { name: "Unsaved changes" })).toBeTruthy()
     expect(readUntitledDraft()).toBe("project draft")
     expect(respond).not.toHaveBeenCalled()
     queryClient.clear()
@@ -230,7 +230,7 @@ describe("normal close with existing editor writes and mocked shutdown IPC", () 
       </AppProviders>,
     )
     await act(async () => receive({ requestId: "project-save", intent: "close" }))
-    await screen.findByRole("dialog", { name: "Unsaved changes" })
+    await screen.findByRole("alertdialog", { name: "Unsaved changes" })
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save affected" })))
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save in project" })))
     await waitFor(() =>
@@ -357,7 +357,7 @@ describe("normal close with existing editor writes and mocked shutdown IPC", () 
     await act(async () => {
       receive({ requestId: "discarding", intent: "quit" })
     })
-    await screen.findByRole("dialog", { name: "Unsaved changes" })
+    await screen.findByRole("alertdialog", { name: "Unsaved changes" })
     let release!: () => void
     const diskWrite = new Promise<void>((resolve) => {
       release = resolve

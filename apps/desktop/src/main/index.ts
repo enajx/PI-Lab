@@ -503,7 +503,7 @@ const shutdownGuard = installShutdownGuard({
       type: "warning",
       title: "Work is still running",
       ...logoutWorkDialog(work),
-      defaultId: 1,
+      defaultId: 0,
       cancelId: 1,
       noLink: true,
     })
@@ -556,7 +556,7 @@ const requestUserQuit = createUserQuitAction({
       buttons: [...QUIT_DIALOG_BUTTONS],
       checkboxLabel: "Remember option",
       checkboxChecked: false,
-      defaultId: QUIT_DIALOG_CANCEL,
+      defaultId: QUIT_DIALOG_BUTTONS.indexOf("Quit"),
       cancelId: QUIT_DIALOG_CANCEL,
       noLink: true,
     })
@@ -597,7 +597,7 @@ const requestStopServer = createStopServerAction({
       type: "warning",
       title: "Work is still running",
       ...stopWorkDialog(work),
-      defaultId: 1,
+      defaultId: 0,
       cancelId: 1,
       noLink: true,
     })
@@ -630,7 +630,7 @@ const requestQuitAndStopServer = createStopServerAction({
       type: "warning",
       title: "Work is still running",
       ...stopWorkDialog(work),
-      defaultId: 1,
+      defaultId: 0,
       cancelId: 1,
       noLink: true,
     })
@@ -719,7 +719,7 @@ ipcMain.handle(RESET_APP_CHANNEL, async (event): Promise<string | null> => {
       ...resetBackups(data, profile),
     ].join("\n"),
     buttons: [nativeText("Reset and restart"), nativeText("Cancel")],
-    defaultId: 1,
+    defaultId: 0,
     cancelId: 1,
     noLink: true,
   })
