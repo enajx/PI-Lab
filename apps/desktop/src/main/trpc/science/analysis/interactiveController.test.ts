@@ -26,6 +26,7 @@ async function openFixture() {
     generation,
     absPath: join(repo, "out", "report.html"),
     repoPath: repo,
+    hiddenFilesAllowed: () => false,
   })
   const base = (result as { url: string }).url.replace(/report\.html$/, "")
   return { controller, base }
@@ -70,10 +71,17 @@ describe("AnalysisInteractiveController.handleReportRequest (no Electron)", () =
       await writeFile(join(repo, path), "content")
     await symlink(join(repo, ".env"), join(repo, "settings.txt"))
     const controller = new AnalysisInteractiveController()
+    let allowed = false
     const open = async (name: string) => {
       const generation = await controller.begin("owner", "lease")
       const absPath = join(repo, name)
-      return controller.openReport({ ownerId: "owner", generation, absPath, repoPath: repo })
+      return controller.openReport({
+        ownerId: "owner",
+        generation,
+        absPath,
+        repoPath: repo,
+        hiddenFilesAllowed: () => allowed,
+      })
     }
     await writeFile(join(repo, "page.html"), "<html>hi</html>")
     const { url } = await open("page.html")
@@ -83,6 +91,15 @@ describe("AnalysisInteractiveController.handleReportRequest (no Electron)", () =
     expect(await status("assets/app.js")).toBe(200)
     for (const path of [".env", "%2Eenv", ".git/config", "assets/.cache/key.txt", "settings.txt"])
       expect(await status(path), path).toBe(404)
+    expect(controller.refusedFiles("owner").sort()).toEqual([
+      ".env",
+      ".git/config",
+      "assets/.cache/key.txt",
+    ])
+    // The setting applies to a page that is already open.
+    allowed = true
+    expect(await status(".env")).toBe(200)
+    allowed = false
 
     // A hidden page the user opens is shown itself.
     const hidden = await open(".p.html")

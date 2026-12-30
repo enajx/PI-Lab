@@ -404,6 +404,7 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  * - `chat-fork`: fork the current saved context into a new session with the same agent.
  * - `chat-search`: search saved messages and commands in this server's projects.
  * - `thread-connections`: find the task and workspace PR linked to a thread's session.
+ * - `page-hidden-files`: shown HTML pages cannot read hidden files; `refusedFiles` lists tries.
  */
 export const SERVER_CAPABILITIES = [
   "devices",
@@ -429,6 +430,7 @@ export const SERVER_CAPABILITIES = [
   "zotero-collection-tree",
   "structured-chat",
   "thread-connections",
+  "page-hidden-files",
 ] as const
 
 /**

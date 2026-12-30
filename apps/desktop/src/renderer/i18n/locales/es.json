@@ -2166,5 +2166,11 @@
   "Code": "Código",
   "Show the rendered web page.": "Muestra la página web.",
   "Show the page's HTML code for editing.": "Muestra el código HTML de la página para editarlo.",
-  "The preview shows the saved file, without your unsaved changes.": "La vista previa muestra el archivo guardado, sin tus cambios no guardados."
+  "The preview shows the saved file, without your unsaved changes.": "La vista previa muestra el archivo guardado, sin tus cambios no guardados.",
+  "PI Lab stopped this page from reading hidden files: {files}": "PI Lab impidió que esta página leyera archivos ocultos: {files}",
+  "Let HTML pages read hidden files": "Permitir que las páginas HTML lean archivos ocultos",
+  "Let HTML pages read hidden files?": "¿Permitir que las páginas HTML lean archivos ocultos?",
+  "Warning: a page can send what it reads to the internet, including passwords and API keys in files such as .env. Keep this off unless you trust every page you open.": "Advertencia: una página puede enviar a internet lo que lee, incluidas contraseñas y claves de API de archivos como .env. Déjalo desactivado salvo que confíes en todas las páginas que abres.",
+  "Any page you open in PI Lab could read passwords and API keys in files such as .env and send them to the internet.": "Cualquier página que abras en PI Lab podría leer contraseñas y claves de API de archivos como .env y enviarlas a internet.",
+  "Allow": "Permitir"
 }

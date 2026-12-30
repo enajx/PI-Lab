@@ -55,6 +55,9 @@ interface ReportGrant {
   root: string
   /** The opened page's real path. */
   page: string
+  hiddenFilesAllowed: () => boolean
+  /** Hidden files the page was refused. */
+  refused: Set<string>
 }
 
 /** Whether a file, or a folder it is in below `root`, is hidden (`.env`, `.git/config`). */
@@ -103,10 +106,21 @@ export class AnalysisInteractiveController implements AnalysisInteractivePort {
     const root = await realpath(dirname(reportPath))
     this.#assertCurrent(input.ownerId, input.generation)
     const token = randomUUID()
-    this.#reportGrants.set(token, { ownerId: input.ownerId, root, page: reportPath })
+    this.#reportGrants.set(token, {
+      ownerId: input.ownerId,
+      root,
+      page: reportPath,
+      hiddenFilesAllowed: input.hiddenFilesAllowed,
+      refused: new Set(),
+    })
     this.#reportTokenByOwner.set(input.ownerId, token)
     const entry = encodeURIComponent(basename(reportPath))
     return { type: "html", url: `${REPORT_SCHEME}://${token}/${entry}` }
+  }
+
+  refusedFiles(ownerId: string): string[] {
+    const grant = this.#reportGrants.get(this.#reportTokenByOwner.get(ownerId) ?? "")
+    return grant ? [...grant.refused] : []
   }
 
   async startMarimo(input: StartMarimoInput): Promise<AnalysisInteractiveResult> {
@@ -255,7 +269,8 @@ export class AnalysisInteractiveController implements AnalysisInteractivePort {
   /**
    * Serve one `pi-lab-report://<token>/<path>` request from the granted report
    * directory: the whole file, or one byte range of it. Hidden files, such as `.env`,
-   * are refused as if missing, because a page can send what it reads to the network.
+   * are refused as if missing, because a page can send what it reads to the network,
+   * unless the user allows them in Settings.
    */
   async handleReportRequest(request: Request): Promise<Response> {
     const url = new URL(request.url)
@@ -274,7 +289,13 @@ export class AnalysisInteractiveController implements AnalysisInteractivePort {
     let size: number
     try {
       canonical = await resolveReportAsset(grant.root, requested)
-      if (canonical !== grant.page && isHiddenBelow(grant.root, canonical)) {
+      if (
+        canonical !== grant.page &&
+        isHiddenBelow(grant.root, canonical) &&
+        !grant.hiddenFilesAllowed()
+      ) {
+        // A page can ask for any number of names; the notice needs only a few.
+        if (grant.refused.size < 20) grant.refused.add(relative(grant.root, canonical))
         return new Response("Report asset not found", { status: 404 })
       }
       const info = await stat(canonical)
