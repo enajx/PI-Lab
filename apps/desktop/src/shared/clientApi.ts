@@ -465,6 +465,12 @@ export const serverHelloSchema = z.strictObject({
   /** Node's `process.platform` and `process.arch` on the server. */
   platform: z.string(),
   arch: z.string(),
+  /**
+   * The command that makes a Linux server start at boot and stay after logout,
+   * while the machine does not allow that yet; null when nothing is missing.
+   * Older servers send none.
+   */
+  startAtBootCommand: z.string().nullable(),
 })
 
 /** One device that may connect to the server; `local` is this machine's app. */

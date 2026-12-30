@@ -2161,5 +2161,13 @@
   "past sessions": "sesiones anteriores",
   "Git branch": "Rama de Git",
   "Orchestrator": "Orquestador",
-  "PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:": "PI Lab ya no usa tus instrucciones de obtención guardadas. Para conservarlas, añade este texto a .claude/skills/fetch-experiments/SKILL.md en el proyecto:"
+  "PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:": "PI Lab ya no usa tus instrucciones de obtención guardadas. Para conservarlas, añade este texto a .claude/skills/fetch-experiments/SKILL.md en el proyecto:",
+  "Downloading server": "Descargando el servidor",
+  "The PI Lab server on this machine stops when you log out there, and does not start after a restart. To change that, run this command on the machine once, then reconnect:": "El servidor de PI Lab de esta máquina se detiene cuando cierras la sesión en ella y no se inicia tras un reinicio. Para cambiarlo, ejecuta este comando una vez en la máquina y vuelve a conectar:",
+  "this looks like the login node of a cluster": "parece el nodo de acceso de un clúster",
+  "Clusters typically do not allow programs that keep running on a login node, so it should not host projects. Use it for experiments instead: PI Lab and the project stay on this computer, and your agents run the experiments there over SSH. While this computer is shut down, you cannot control the session from your phone.": "Los clústeres no suelen permitir programas que sigan ejecutándose en un nodo de acceso, así que no debería alojar proyectos. Úsalo para experimentos: PI Lab y el proyecto se quedan en este ordenador, y tus agentes ejecutan allí los experimentos por SSH. Mientras este ordenador esté apagado, no puedes controlar la sesión desde el teléfono.",
+  "Use it for experiments only": "Usarla solo para experimentos",
+  "Install anyway": "Instalar de todos modos",
+  "it is on the Cluster page now, for experiments. PI Lab installed nothing on it.": "ya está en la página Clúster, para experimentos. PI Lab no ha instalado nada en ella.",
+  "Not available for a PI Lab server on Linux.": "No disponible para un servidor de PI Lab en Linux."
 }

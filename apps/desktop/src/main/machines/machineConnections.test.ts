@@ -51,6 +51,7 @@ function connections(): MachineConnections {
     deviceName: "PI Lab on test",
     localMachineId: async () => "local-machine",
     bundle: () => null,
+    release: null,
     log: () => undefined,
   })
 }

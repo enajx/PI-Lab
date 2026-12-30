@@ -1,8 +1,12 @@
 import { spawn } from "node:child_process"
-import { createReadStream, statSync } from "node:fs"
+import { createReadStream, createWriteStream, statSync } from "node:fs"
+import { mkdtemp, rm } from "node:fs/promises"
 import { connect } from "node:net"
-import { basename } from "node:path"
-import type { ServerBundleFiles } from "./serverBundle"
+import { tmpdir } from "node:os"
+import { basename, join } from "node:path"
+import { Readable } from "node:stream"
+import { pipeline } from "node:stream/promises"
+import type { ServerBundleFiles, ServerRelease } from "./serverBundle"
 
 /**
  * Commands this app runs on a remote machine over ssh: probe what PI Lab
@@ -199,20 +203,32 @@ export async function runRemote(
 
 /** What runs on a remote machine, from {@link probeRemote}. */
 export interface RemoteProbe {
-  /** `uname -s`. */
+  /** `uname -s` and `uname -m`. */
   system: string
+  arch: string
+  /** Linux: the glibc version, or null when the machine has another C library. */
+  glibc: string | null
+  /** Linux: systemd runs the machine. */
+  systemd: boolean
+  /** The Slurm commands are there, so this is probably the login node of a cluster. */
+  slurm: boolean
   /** The live server on the data folder: one installed by install.sh, another one (the desktop app's), or none. */
   server: "bundle" | "app" | "none"
   /** The desktop app is installed at {@link RemoteAccess.appPath}. */
   appInstalled: boolean
 }
 
-/** Read the system, the live server on the data folder (server.json and its process) and the desktop app. */
+/** Read the system, whether it is a Slurm cluster, the live server on the data folder (server.json and its process) and the desktop app. */
 export async function probeRemote(access: RemoteAccess, host: string): Promise<RemoteProbe> {
   const script = [
     `data=${shellQuote(access.dataDir)}`,
     `prefix=${shellQuote(access.serverPrefix)}`,
     'echo "system=$(uname -s)"',
+    'echo "arch=$(uname -m)"',
+    `echo "glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | sed -n 's/^glibc //p')"`,
+    "if [ -d /run/systemd/system ]; then echo systemd=yes; else echo systemd=no; fi",
+    // Clusters often put Slurm on the PATH of login shells only.
+    `if [ "$(uname -s)" = Linux ] && { command -v sbatch || "\${SHELL:-/bin/sh}" -lc 'command -v sbatch' </dev/null; } >/dev/null 2>&1; then echo slurm=yes; else echo slurm=no; fi`,
     'pid=""',
     `if [ -f "$data/server.json" ]; then pid=$(sed -n 's/.*"pid":\\([0-9]*\\).*/\\1/p' "$data/server.json"); fi`,
     "server=none",
@@ -237,10 +253,49 @@ export async function probeRemote(access: RemoteAccess, host: string): Promise<R
   )
   const server = values.get("server")
   const system = values.get("system")
-  if (system === undefined || (server !== "bundle" && server !== "app" && server !== "none")) {
+  const arch = values.get("arch")
+  if (
+    system === undefined ||
+    arch === undefined ||
+    (server !== "bundle" && server !== "app" && server !== "none")
+  ) {
     throw new Error(`could not read what runs on ${host}: ${stdout.trim()}`)
   }
-  return { system, server, appInstalled: values.get("app") === "yes" }
+  return {
+    system,
+    arch,
+    glibc: values.get("glibc") || null,
+    systemd: values.get("systemd") === "yes",
+    slurm: values.get("slurm") === "yes",
+    server,
+    appInstalled: values.get("app") === "yes",
+  }
+}
+
+/** The oldest glibc the Linux server runs on: Ubuntu 22.04, Debian 12, RHEL 9 (also in install.sh). */
+const MIN_GLIBC = [2, 34] as const
+
+/** Why the PI Lab server cannot run on the probed machine, or null when it can. */
+export function unsupportedReason(probe: RemoteProbe): string | null {
+  if (probe.system === "Darwin") return null
+  if (probe.system !== "Linux") {
+    return `it runs ${probe.system}; the PI Lab server runs on macOS and Linux`
+  }
+  if (probe.arch !== "x86_64") {
+    return `its processor is ${probe.arch}; the PI Lab server for Linux needs x86-64`
+  }
+  const [major = 0, minor = 0] = (probe.glibc ?? "").split(".").map(Number)
+  const old = major < MIN_GLIBC[0] || (major === MIN_GLIBC[0] && minor < MIN_GLIBC[1])
+  if (old) {
+    const found = probe.glibc === null ? "it has no glibc" : `it has glibc ${probe.glibc}`
+    return `${found}; the PI Lab server needs glibc ${MIN_GLIBC.join(".")} or newer (Ubuntu 22.04, Debian 12, RHEL 9)`
+  }
+  return probe.systemd ? null : "it does not run systemd, which starts the PI Lab server"
+}
+
+/** The server bundle a probed machine needs, as `<platform>-<arch>` in Node's names. */
+export function probeTarget(probe: RemoteProbe): string {
+  return `${probe.system.toLowerCase()}-${probe.arch === "x86_64" ? "x64" : probe.arch}`
 }
 
 /** The remote command that runs `enroll` of the server installed by install.sh. */
@@ -249,24 +304,23 @@ export function bundleEnrollCommand(access: RemoteAccess): string {
 }
 
 /**
- * Where "Add machine" or "Update" is: connecting (probe), copying the server
- * bundle (bytes handed to ssh of the bundle's three files), installing
+ * Where "Add machine" or "Update" is: connecting (probe), downloading the
+ * server bundle from the release (bytes only when this Mac downloads it),
+ * copying it (bytes handed to ssh of the bundle's three files), installing
  * (install.sh starts the server), enrolling (enroll and the first connection).
  */
 export interface InstallProgress {
-  step: "connecting" | "copying" | "installing" | "enrolling"
-  /** Bytes of the bundle sent so far; 0 outside the copy. */
+  step: "connecting" | "downloading" | "copying" | "installing" | "enrolling"
+  /** Bytes of the bundle downloaded or sent so far; 0 in the other steps. */
   sentBytes: number
-  /** Size of the bundle's files; 0 outside the copy. */
+  /** Size of the bundle's files; 0 in the other steps and when it is not known. */
   totalBytes: number
 }
 
 /**
- * Copy this app's server bundle to `host` over the ssh connection and run its
- * install.sh there (`--from-file`, the access prefix and data folder). Agents
- * keep running: install.sh restarts only the server. Rejects with the
- * installer's message when it fails (it rolls back itself). Reports the
- * copying (with bytes) and installing steps to `onProgress`.
+ * Copy a server bundle to `host` over the ssh connection and run its
+ * install.sh there ({@link runInstaller}). Reports the copying (with bytes)
+ * and installing steps to `onProgress`.
  */
 export async function installServerBundle(
   access: RemoteAccess,
@@ -274,8 +328,7 @@ export async function installServerBundle(
   bundle: ServerBundleFiles,
   onProgress: (progress: InstallProgress) => void,
 ): Promise<void> {
-  const dir = (await runRemote(access, host, "mktemp -d", null, SSH_TIMEOUT_MS)).trim()
-  if (!dir.startsWith("/")) throw new Error(`mktemp on ${host} gave ${dir}`)
+  const dir = await remoteTempDir(access, host)
   const remote = (file: string) => `${dir}/${basename(file)}`
   const files = [bundle.tarball, bundle.sha256File, bundle.installer]
   const totalBytes = files.map((file) => statSync(file).size).reduce((sum, size) => sum + size, 0)
@@ -294,6 +347,30 @@ export async function installServerBundle(
       INSTALL_TIMEOUT_MS,
     )
   }
+  await runInstaller(access, host, dir, basename(bundle.tarball), bundle.version, onProgress)
+}
+
+/** A new temp folder on `host`. */
+async function remoteTempDir(access: RemoteAccess, host: string): Promise<string> {
+  const dir = (await runRemote(access, host, "mktemp -d", null, SSH_TIMEOUT_MS)).trim()
+  if (!dir.startsWith("/")) throw new Error(`mktemp on ${host} gave ${dir}`)
+  return dir
+}
+
+/**
+ * Run `dir`/install.sh on `host` for the bundle `tarball` in the same folder
+ * (`--from-file`, the access prefix and data folder), then remove `dir`. Agents
+ * keep running: install.sh restarts only the server. Rejects with the
+ * installer's message when it fails (it rolls back itself).
+ */
+async function runInstaller(
+  access: RemoteAccess,
+  host: string,
+  dir: string,
+  tarball: string,
+  version: string,
+  onProgress: (progress: InstallProgress) => void,
+): Promise<void> {
   onProgress({ step: "installing", sentBytes: 0, totalBytes: 0 })
   const env = Object.entries(access.installEnv)
     .map(([key, value]) => `${key}=${shellQuote(value)}`)
@@ -301,9 +378,9 @@ export async function installServerBundle(
   const install = [
     ...(env ? [env] : []),
     "/bin/sh",
-    shellQuote(remote(bundle.installer)),
+    shellQuote(`${dir}/install.sh`),
     "--from-file",
-    shellQuote(remote(bundle.tarball)),
+    shellQuote(`${dir}/${tarball}`),
     "--prefix",
     shellQuote(access.serverPrefix),
     "--data-dir",
@@ -319,7 +396,109 @@ export async function installServerBundle(
   ).catch((error: Error) => {
     throw new Error(`installing the PI Lab server on ${host} failed: ${error.message}`)
   })
-  if (!result.includes(`"version":"${bundle.version}"`)) {
-    throw new Error(`the installer on ${host} did not report version ${bundle.version}`)
+  if (!result.includes(`"version":"${version}"`)) {
+    throw new Error(`the installer on ${host} did not report version ${version}`)
   }
+}
+
+/** A download without new data for this long is stopped. */
+const DOWNLOAD_STALL_MS = 60_000
+
+/** Download `url` to `file` on this Mac; `onBytes` gets the bytes so far and the size (0: not known). */
+async function downloadHere(
+  url: string,
+  file: string,
+  onBytes: (received: number, total: number) => void,
+): Promise<void> {
+  const stalled = new AbortController()
+  const stop = () => stalled.abort(new Error(`no data for ${DOWNLOAD_STALL_MS / 1000} s`))
+  let timer = setTimeout(stop, DOWNLOAD_STALL_MS)
+  const run = async (): Promise<void> => {
+    const response = await fetch(url, { signal: stalled.signal })
+    if (!response.ok || response.body === null) throw new Error(`HTTP ${response.status}`)
+    const total = Number(response.headers.get("content-length") ?? 0)
+    let received = 0
+    const body = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0])
+    body.on("data", (chunk: Buffer) => {
+      clearTimeout(timer)
+      timer = setTimeout(stop, DOWNLOAD_STALL_MS)
+      received += chunk.length
+      onBytes(received, total)
+    })
+    await pipeline(body, createWriteStream(file))
+  }
+  await run()
+    .catch((error: Error) => {
+      // fetch says only "fetch failed"; the reason is in its cause.
+      const reason = error.cause instanceof Error ? error.cause.message : error.message
+      throw new Error(`download of ${url} failed: ${reason}`)
+    })
+    .finally(() => clearTimeout(timer))
+}
+
+/**
+ * Install the server for `target` from the GitHub release on `host`: the
+ * machine downloads it itself; when it cannot, this Mac downloads it and
+ * copies it over ssh. install.sh always comes from this app, and checks the
+ * bundle against its SHA-256.
+ */
+export async function installReleasedServer(
+  access: RemoteAccess,
+  host: string,
+  release: ServerRelease,
+  target: string,
+  onProgress: (progress: InstallProgress) => void,
+  log: (message: string) => void,
+): Promise<void> {
+  const tarball = `pi-lab-server-${release.version}-${target}.tar.gz`
+  const names = [tarball, `${tarball}.sha256`]
+  onProgress({ step: "downloading", sentBytes: 0, totalBytes: 0 })
+  const dir = await remoteTempDir(access, host)
+  // curl's own progress on stderr keeps runRemote's time limit from ending a slow download.
+  const fetches = names.map(
+    (name) =>
+      `curl -fL --connect-timeout 20 --speed-limit 1000 --speed-time ${DOWNLOAD_STALL_MS / 1000} -o ${shellQuote(`${dir}/${name}`)} ${shellQuote(`${release.url}/${name}`)}`,
+  )
+  const failure = await runRemote(
+    access,
+    host,
+    `${fetches.join(" && ")} || { rm -rf ${shellQuote(dir)}; exit 1; }`,
+    null,
+    INSTALL_TIMEOUT_MS,
+  ).then(
+    () => null,
+    (error: Error) => error.message.split(/[\r\n]/).at(-1) ?? error.message,
+  )
+  if (failure === null) {
+    await runRemote(
+      access,
+      host,
+      `cat > ${shellQuote(`${dir}/install.sh`)}`,
+      { file: release.installer, onSent: () => undefined },
+      SSH_TIMEOUT_MS,
+    )
+    await runInstaller(access, host, dir, tarball, release.version, onProgress)
+    return
+  }
+  log(`[pi-lab] ${host} could not download the PI Lab server: ${failure}`)
+  const here = await mkdtemp(join(tmpdir(), "pi-lab-server-download-"))
+  const downloadAndCopy = async (): Promise<void> => {
+    for (const name of names) {
+      await downloadHere(`${release.url}/${name}`, join(here, name), (sentBytes, totalBytes) => {
+        if (name === tarball) onProgress({ step: "downloading", sentBytes, totalBytes })
+      }).catch((error: Error) => {
+        throw new Error(
+          `${host} could not download the PI Lab server (${failure}), and neither could this Mac: ${error.message}`,
+        )
+      })
+    }
+    const files: ServerBundleFiles = {
+      tarball: join(here, tarball),
+      sha256File: join(here, `${tarball}.sha256`),
+      installer: release.installer,
+      version: release.version,
+    }
+    await installServerBundle(access, host, files, onProgress)
+  }
+  await downloadAndCopy().finally(() => rm(here, { recursive: true, force: true }))
 }

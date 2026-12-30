@@ -1,6 +1,7 @@
 import { cn } from "@pi-lab/ui"
 import { Coffee } from "lucide-react"
 import { useTranslate } from "../i18n/language"
+import { useServerOnLinux } from "../trpc/serverCapabilities"
 import { type CaffeineMode, useCaffeine } from "./useCaffeine"
 
 const MODE_LABELS: Record<CaffeineMode, string> = {
@@ -15,8 +16,12 @@ export function nextCaffeineMode(mode: CaffeineMode): CaffeineMode {
   return "off"
 }
 
-/** Shared title-bar control rendered by every app route header. */
+/** Shared title-bar control rendered by every app route header; hidden for a Linux server. */
 export function CaffeineControl({ className }: { className?: string }) {
+  return useServerOnLinux() ? null : <CaffeineButton className={className} />
+}
+
+function CaffeineButton({ className }: { className: string | undefined }) {
   const t = useTranslate()
   const { status, setMode, isChanging } = useCaffeine()
   const nextMode = nextCaffeineMode(status.mode)

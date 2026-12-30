@@ -21,6 +21,7 @@ import { projectRoute } from "../../../../machines/projectRoute"
 import { WindowNotice } from "../../../../notifications/WindowNotice"
 import { formatBinding, getBinding } from "../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../trpc/react"
+import { useServerOnLinux } from "../../../../trpc/serverCapabilities"
 import { useAgentStatus } from "../../-ProjectActivity"
 import { rememberSettingsReturnRoute } from "../../-settingsReturnRoute"
 import { IssueReportControl } from "../../titleBar/components/IssueReportControl"
@@ -260,6 +261,7 @@ function ProjectItems({ projectId, machineId }: { projectId: string; machineId: 
 function CaffeineItem() {
   const t = useTranslate()
   const { status, setMode, isChanging } = useCaffeine()
+  if (useServerOnLinux()) return null
   return (
     <Item
       testId="status-bar-caffeine"

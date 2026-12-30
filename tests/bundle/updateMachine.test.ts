@@ -71,6 +71,7 @@ it("updates a machine that is behind the bundle this app carries", async () => {
       deviceName: "PI Lab on the test Mac",
       localMachineId: async () => "not-this-machine",
       bundle: () => files(bundle),
+      release: null,
       log: () => undefined,
     })
   const helloVersion = async (live: MachineConnections, machineId: string): Promise<string> => {
@@ -84,7 +85,10 @@ it("updates a machine that is behind the bundle this app carries", async () => {
   // The machine gets v1 from an app that carries v1.
   const first = connections(v1)
   expect(first.behindPolicy()).toBe<BehindPolicy>("auto")
-  const added = await first.add({ sshHost: sshd.host, name: "Test Mac" }, () => undefined)
+  const added = await first.add(
+    { sshHost: sshd.host, name: "Test Mac", installOnLoginNode: false },
+    () => undefined,
+  )
   expect(added.state, added.error ?? "").toBe("connected")
   expect(added).toMatchObject({ version: v1.version, updateAvailable: false })
   await first.close()

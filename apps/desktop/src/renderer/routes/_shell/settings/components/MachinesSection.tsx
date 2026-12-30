@@ -1,5 +1,6 @@
 import { Button, cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { TRPCClientError } from "@trpc/client"
 import { Loader2 } from "lucide-react"
 import { useState } from "react"
 import type { InstallProgress } from "../../../../../main/machines/machineConnections"
@@ -16,6 +17,7 @@ import {
   MachineScope,
   type MachineSummary,
   showMachineUi,
+  useDeviceClient,
   useDeviceMachineSettings,
   useMachineState,
   useMachines,
@@ -292,9 +294,28 @@ function MachineRow({
   return (
     <div data-testid="settings-machine-block" data-machine-id={machine.machineId}>
       <MachineHeader machine={machine} onRemoved={onRemoved} />
+      {machine.startAtBootCommand ? <BootWarning command={machine.startAtBootCommand} /> : null}
       <MachineScope machineId={machine.machineId}>
         <MachineAutoUpdate />
       </MachineScope>
+    </div>
+  )
+}
+
+/** A Linux machine that ends the server at logout, with the command that changes it. */
+function BootWarning({ command }: { command: string }) {
+  const t = useTranslate()
+  return (
+    <div
+      data-testid="settings-machine-boot-warning"
+      className="flex flex-col gap-1 px-4 pb-3 text-muted-foreground text-xs"
+    >
+      <span>
+        {t(
+          "The PI Lab server on this machine stops when you log out there, and does not start after a restart. To change that, run this command on the machine once, then reconnect:",
+        )}
+      </span>
+      <code className="select-text break-all font-mono text-foreground">{command}</code>
     </div>
   )
 }
@@ -400,22 +421,23 @@ function MachineHeader({
 
 const STEP_LABELS: Record<InstallProgress["step"], string> = {
   connecting: "Connecting…",
+  downloading: "Downloading server",
   copying: "Copying server",
   installing: "Installing server…",
   enrolling: "Starting and enrolling…",
 }
 
-/** Megabytes with one decimal, for the copy of the server bundle. */
+/** Megabytes with one decimal, for the download or copy of the server bundle. */
 function megabytes(bytes: number): string {
   return (bytes / 1_000_000).toFixed(1)
 }
 
-/** A spinner and the step of an add or update, with the megabytes copied during the copy. */
+/** A spinner and the step of an add or update, with the megabytes downloaded or copied so far. */
 function InstallProgressText({ progress }: { progress: InstallProgress }) {
   const t = useTranslate()
   const label =
-    progress.step === "copying"
-      ? `${t(STEP_LABELS.copying)} ${megabytes(progress.sentBytes)} / ${megabytes(progress.totalBytes)} MB`
+    progress.totalBytes > 0
+      ? `${t(STEP_LABELS[progress.step])} ${megabytes(progress.sentBytes)} / ${megabytes(progress.totalBytes)} MB`
       : t(STEP_LABELS[progress.step])
   return (
     <span
@@ -449,11 +471,13 @@ export function AddMachineForm({
     queryFn: () => desktopIpc().desktop.machines.sshHosts.query(),
   })
   const add = useMutation({
-    mutationFn: () => desktopIpc().desktop.machines.add.mutate({ sshHost, name }),
+    mutationFn: (installOnLoginNode: boolean) =>
+      desktopIpc().desktop.machines.add.mutate({ sshHost, name, installOnLoginNode }),
     // A new add starts without the last step of the previous one.
     onMutate: () => queryClient.setQueryData(ADD_PROGRESS_KEY, null),
-    onSuccess: (machine) => {
-      onAdded?.(machine)
+    onSuccess: (result) => {
+      if (result.kind === "login-node") return
+      onAdded?.(result.machine)
       void queryClient.invalidateQueries({ queryKey: DEVICE_SETTINGS_QUERY_KEY })
       setSshHost("")
       setName("")
@@ -468,10 +492,15 @@ export function AddMachineForm({
   })
   // The suggestions are optional: when they cannot be read the field offers none and says why.
   const known = hosts.data ?? []
+  // The answer about a login node is for the host it was asked for.
+  const changeHost = (next: string) => {
+    if (!add.isPending) add.reset()
+    setSshHost(next)
+  }
   // Choosing a Host from ~/.ssh/config fills an empty Name (or the one it filled before) with it.
   const chooseHost = (next: string) => {
     if (known.includes(next) && (name === "" || known.includes(name))) setName(next)
-    setSshHost(next)
+    changeHost(next)
   }
   return (
     <div data-testid="settings-add-machine" className="flex flex-col">
@@ -499,6 +528,14 @@ export function AddMachineForm({
         placeholder="Lab server"
         onChange={setName}
       />
+      {add.data?.kind === "login-node" ? (
+        <LoginNodeChoice
+          key={add.submittedAt}
+          host={sshHost.trim()}
+          name={name.trim()}
+          onInstall={() => add.mutate(true)}
+        />
+      ) : null}
       <div className="flex items-center justify-end gap-3 px-4 py-3">
         {add.isPending ? (
           <InstallProgressText
@@ -518,11 +555,90 @@ export function AddMachineForm({
           size="sm"
           data-testid="settings-add-machine-submit"
           disabled={add.isPending || sshHost.trim() === "" || name.trim() === ""}
-          onClick={() => add.mutate()}
+          onClick={() => add.mutate(false)}
         >
           {add.isPending ? t("Adding…") : t("Add machine")}
         </Button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Add machine found Slurm, so nothing was installed: use the login node for
+ * experiments only (it goes to the Cluster page), or install the server anyway.
+ */
+function LoginNodeChoice({
+  host,
+  name,
+  onInstall,
+}: {
+  host: string
+  name: string
+  onInstall: () => void
+}) {
+  const t = useTranslate()
+  const client = useDeviceClient()
+  const experimentsOnly = useMutation({
+    mutationFn: () =>
+      client.science.cluster.addMachine
+        .mutate({ host, label: name })
+        .then(() => undefined)
+        .catch((error: unknown) => {
+          // Already on the Cluster page, for example imported from ~/.ssh/config.
+          if (error instanceof TRPCClientError && error.data?.code === "CONFLICT") return
+          throw error
+        }),
+  })
+  if (experimentsOnly.isSuccess) {
+    return (
+      <p
+        data-testid="settings-login-node-added"
+        className="px-4 py-3 text-muted-foreground text-sm"
+      >
+        {`${host}: ${t("it is on the Cluster page now, for experiments. PI Lab installed nothing on it.")}`}
+      </p>
+    )
+  }
+  return (
+    <div data-testid="settings-login-node" className="flex flex-col gap-2 px-4 py-3 text-sm">
+      <span className="font-medium text-foreground">
+        {`${host}: ${t("this looks like the login node of a cluster")}`}
+      </span>
+      <span className="text-muted-foreground">
+        {t(
+          "Clusters typically do not allow programs that keep running on a login node, so it should not host projects. Use it for experiments instead: PI Lab and the project stay on this computer, and your agents run the experiments there over SSH. While this computer is shut down, you cannot control the session from your phone.",
+        )}
+      </span>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          data-testid="settings-login-node-experiments"
+          disabled={experimentsOnly.isPending}
+          onClick={() => experimentsOnly.mutate()}
+        >
+          {t("Use it for experiments only")}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-testid="settings-login-node-install"
+          disabled={experimentsOnly.isPending}
+          onClick={onInstall}
+        >
+          {t("Install anyway")}
+        </Button>
+      </div>
+      {experimentsOnly.error ? (
+        <WindowNotice
+          key={experimentsOnly.submittedAt}
+          role="alert"
+          testId="settings-login-node-error"
+          message={experimentsOnly.error.message}
+        />
+      ) : null}
     </div>
   )
 }

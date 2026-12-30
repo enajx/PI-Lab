@@ -20,6 +20,7 @@ function machine(machineId: string): MachineSummary {
     state: "connected",
     error: null,
     version: null,
+    startAtBootCommand: null,
     updateAvailable: false,
     updating: false,
     updateError: null,

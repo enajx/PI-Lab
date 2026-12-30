@@ -16,8 +16,8 @@ it("orders versions as semver does", () => {
   ])
 })
 
-function release(version: string, prerelease: boolean, withBundle: boolean) {
-  const name = `pi-lab-server-${version}-darwin-arm64.tar.gz`
+function release(version: string, prerelease: boolean, withBundle: boolean, target: string) {
+  const name = `pi-lab-server-${version}-${target}.tar.gz`
   return {
     tag_name: `v${version}`,
     draft: false,
@@ -33,16 +33,28 @@ function release(version: string, prerelease: boolean, withBundle: boolean) {
 
 it("picks the newest release of the channel with a server bundle, skipping failed versions", () => {
   const releases = [
-    release("0.4.0-beta", true, true),
-    release("0.3.1", false, false),
-    release("0.3.0", false, true),
-    release("0.2.0", false, true),
+    release("0.4.0-beta", true, true, "darwin-arm64"),
+    release("0.3.1", false, false, "darwin-arm64"),
+    release("0.3.0", false, true, "darwin-arm64"),
+    release("0.2.0", false, true, "darwin-arm64"),
   ]
-  expect(pickServerUpdate(releases, "stable", "0.2.0", "arm64", [])?.version).toBe("0.3.0")
-  expect(pickServerUpdate(releases, "beta", "0.2.0", "arm64", [])?.version).toBe("0.4.0-beta")
-  expect(pickServerUpdate(releases, "beta", "0.2.0", "arm64", ["0.4.0-beta"])?.version).toBe(
+  expect(pickServerUpdate(releases, "stable", "0.2.0", "darwin-arm64", [])?.version).toBe("0.3.0")
+  expect(pickServerUpdate(releases, "beta", "0.2.0", "darwin-arm64", [])?.version).toBe(
+    "0.4.0-beta",
+  )
+  expect(pickServerUpdate(releases, "beta", "0.2.0", "darwin-arm64", ["0.4.0-beta"])?.version).toBe(
     "0.3.0",
   )
-  expect(pickServerUpdate(releases, "stable", "0.3.0", "arm64", [])).toBeNull()
-  expect(pickServerUpdate(releases, "stable", "0.2.0", "x64", [])).toBeNull()
+  expect(pickServerUpdate(releases, "stable", "0.3.0", "darwin-arm64", [])).toBeNull()
+  expect(pickServerUpdate(releases, "stable", "0.2.0", "darwin-x64", [])).toBeNull()
+})
+
+it("offers a Linux server only the releases with a Linux bundle", () => {
+  const releases = [
+    release("0.4.0", false, true, "darwin-arm64"),
+    release("0.3.0", false, true, "linux-x64"),
+  ]
+  expect(pickServerUpdate(releases, "stable", "0.2.0", "linux-x64", [])?.tarballName).toBe(
+    "pi-lab-server-0.3.0-linux-x64.tar.gz",
+  )
 })
