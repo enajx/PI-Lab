@@ -369,9 +369,8 @@ test("with an accent, hovering a title bar icon button colors its icon; Theme de
 
 /** The corners of a tab in each UX theme. */
 const TAB_RADIUS: Record<string, string> = {
-  default: "6px",
+  default: "8px",
   spruce: "0px",
-  aspen: "999px",
   cypress: "4px",
   birch: "7px 7px 0px 0px",
 }
@@ -392,6 +391,8 @@ async function uxThemeIds(page: Page): Promise<string[]> {
 test("every UX theme aligns its project headers and matches tab shapes", async () => {
   const page = await app.firstWindow()
   const item = (id: string) => page.getByTestId(id)
+  // Give all five labels room. Narrow panel ellipses are covered in project-sidebar-tabs.
+  await page.addStyleTag({ content: '[data-testid="right-sidebar"] { flex: none; width: 460px; }' })
   await expect(item("app-ready")).toBeVisible({ timeout: 30_000 })
   await item("project-item").click()
   await item("panel-tab-files").click()
@@ -515,9 +516,6 @@ test("UX themes change layout independently of colors and restore the original",
     if (id === "spruce") {
       expect(layout.gap).toBeLessThan(original.gap)
     }
-    if (id === "aspen") {
-      expect(parseFloat(layout.radius)).toBeGreaterThan(parseFloat(original.radius))
-    }
     if (id === "cypress") {
       expect(layout.tab.left).toBeGreaterThanOrEqual(layout.panel.right)
       await item("panel-tab-files").press("Alt+ArrowDown")
@@ -623,7 +621,7 @@ test("footer customizes each UX theme independently and restores its original si
   const menu = item("status-bar-ux-theme")
   await page.evaluate(() => localStorage.setItem("pi-lab.uxTheme", "default"))
   await page.reload()
-  await expect(menu).toHaveText("Default")
+  await expect(menu).toHaveText("Maple")
   await menu.press("Enter")
   const select = page.getByRole("combobox", { name: "UX theme" })
   const slider = page.getByRole("slider", { name: "Project row height" })
@@ -674,11 +672,15 @@ test("Birch is the UX theme until another one is chosen, also after a removed on
   await expect(page.getByTestId("status-bar-ux-theme")).toHaveText("Birch")
   await page.evaluate(() => localStorage.setItem("pi-lab.uxTheme", "default"))
   await page.reload()
-  await expect(page.getByTestId("status-bar-ux-theme")).toHaveText("Default")
+  await expect(page.getByTestId("status-bar-ux-theme")).toHaveText("Maple")
+  await page.evaluate(() => localStorage.setItem("pi-lab.uxTheme", "aspen"))
+  await page.reload()
+  await expect(page.getByTestId("status-bar-ux-theme")).toHaveText("Maple")
+  await expect(page.getByTestId("nav-dashboard")).toHaveCSS("border-radius", "10px")
   await page.evaluate(() => localStorage.setItem("pi-lab.uxTheme", "cedar"))
   await page.reload()
   await expect(page.getByTestId("status-bar-ux-theme")).toHaveText("Birch")
-  expect(await uxThemeIds(page)).toEqual(["default", "spruce", "aspen", "cypress", "birch"])
+  expect(await uxThemeIds(page)).toEqual(["default", "spruce", "cypress", "birch"])
 })
 
 test("every panel has the same corners in each UX theme", async () => {
@@ -744,7 +746,7 @@ test("the button that closes a panel tab stays clear of the tab's name", async (
       (value) => localStorage.setItem("pi-lab.projectView.rightSidebarWidth", String(value)),
       width,
     )
-    for (const theme of ["default", "spruce", "aspen", "birch"]) {
+    for (const theme of ["default", "spruce", "birch"]) {
       await page.evaluate((id) => localStorage.setItem("pi-lab.uxTheme", id), theme)
       await page.reload()
       await item("project-item").click()

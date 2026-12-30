@@ -25,11 +25,6 @@
   --ux-card-gap: 10px;
 }
 
-[data-ux-theme="aspen"] {
-  --ux-inset: 20px;
-  --ux-card-gap: 28px;
-}
-
 [data-ux-theme="cypress"] {
   --ux-inset: 10px;
   --ux-card-gap: 14px;
@@ -187,38 +182,6 @@
 
   .ux-panel-bar [role="tab"] {
     height: 100%;
-  }
-}
-
-/* Leave space all around the rounded tabs, including the selected editor tab. */
-[data-ux-tab-style="aspen"] {
-  --tab-shape: 999px;
-  --tab-inset: min(4px, calc((var(--ux-bar) - 20px) / 2));
-
-  .ux-panel-bar [role="tab"] {
-    min-height: calc(var(--ux-bar) - 2 * var(--tab-inset));
-  }
-
-  @container inspector (width >= 370px) {
-    .ux-panel-bar [role="tablist"] {
-      gap: 5px;
-    }
-
-    .ux-panel-bar [role="tab"] {
-      padding-inline: 6px;
-      font-size: 13px;
-    }
-  }
-
-  .dockview-theme-pi-lab {
-    --dv-tab-margin: var(--tab-inset) 4px;
-    --dv-tab-divider-color: transparent;
-  }
-
-  .ux-editor-tab {
-    border: 0;
-    padding-inline: 12px;
-    font-size: 13px;
   }
 }
 
@@ -425,5 +388,13 @@
       padding-inline: 1px;
       font-size: 11px;
     }
+  }
+}
+
+/* Keep Maple's standard spacing when only its corners change. */
+[data-ux-tab-style="default"]:not([data-ux-sized]) {
+  --ux-radius: 10px;
+  :is(.ux-panel, .ux-project-card, .ux-nav-row, .ux-project-row) {
+    border-radius: var(--ux-radius);
   }
 }

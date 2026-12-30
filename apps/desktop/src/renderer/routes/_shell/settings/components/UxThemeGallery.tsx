@@ -4,9 +4,8 @@ import { useTranslate } from "../../../../i18n/language"
 import { type UxThemeId, useUxTheme } from "../../../../preferences/preferences"
 
 export const UX_THEMES = [
-  { id: "default", label: "Default", description: "Standard top tabs" },
+  { id: "default", label: "Maple", description: "Standard top tabs" },
   { id: "spruce", label: "Spruce", description: "Compact, joined tabs" },
-  { id: "aspen", label: "Aspen", description: "Spaced, rounded tabs" },
   { id: "cypress", label: "Cypress", description: "Vertical side tabs" },
   { id: "birch", label: "Birch", description: "Raised tabs joined to the page" },
 ] as const satisfies readonly { id: UxThemeId; label: string; description: string }[]
@@ -21,7 +20,6 @@ const EDITOR_END = 106
 const LAYOUTS: Record<UxThemeId, { gap: number; radius: number; bar: number; inset: number }> = {
   default: { gap: 3, radius: 2, bar: 13, inset: 3 },
   spruce: { gap: 1, radius: 0, bar: 11, inset: 2 },
-  aspen: { gap: 6, radius: 5, bar: 15, inset: 4 },
   cypress: { gap: 3, radius: 2, bar: 13, inset: 3 },
   birch: { gap: 3, radius: 2, bar: 13, inset: 3 },
 }
@@ -29,7 +27,6 @@ const LAYOUTS: Record<UxThemeId, { gap: number; radius: number; bar: number; ins
 /** Show the sidebar, editor and panel tabs in the user's current palette. */
 function LayoutPreview({ id }: { id: UxThemeId }) {
   const compact = id === "spruce"
-  const rounded = id === "aspen"
   const vertical = id === "cypress"
   const raised = id === "birch"
   const { gap, radius, bar, inset } = LAYOUTS[id]
@@ -56,8 +53,8 @@ function LayoutPreview({ id }: { id: UxThemeId }) {
       <rect width={SIDEBAR} height="100" fill="currentColor" opacity=".09" />
       <g fill="currentColor" opacity=".6">
         <rect x="5" y="6" width="13" height="3" rx="1" />
-        {Array.from({ length: compact ? 11 : rounded ? 6 : 8 }, (_, index) => {
-          const y = 17 + index * (compact ? 7 : rounded ? 13 : 9.5)
+        {Array.from({ length: compact ? 11 : 8 }, (_, index) => {
+          const y = 17 + index * (compact ? 7 : 9.5)
           return <rect key={y} x="5" y={y} width={index % 2 ? 15 : 20} height="2.5" rx="1" />
         })}
       </g>
@@ -100,7 +97,7 @@ function LayoutPreview({ id }: { id: UxThemeId }) {
             y={y}
             width={tab.width}
             height={tab.height}
-            rx={rounded ? tab.height / 2 : radius}
+            rx={radius}
             fill="currentColor"
             className={index === 0 ? (raised ? "opacity-0" : "text-primary") : "opacity-30"}
           />
