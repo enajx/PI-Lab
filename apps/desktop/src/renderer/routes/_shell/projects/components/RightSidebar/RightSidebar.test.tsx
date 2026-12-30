@@ -141,6 +141,31 @@ beforeEach(() => {
 })
 
 describe("RightSidebar", () => {
+  test("Experiments reuses a detail tab and unmounts it while inactive (mocked server)", async () => {
+    renderSidebar(
+      vi.fn(),
+      {
+        "science.experiments.panel": () => ({
+          experiments: [{ id: "trial", status: "queued", runs: [], parents: [] }],
+          warnings: [],
+          resultsFolder: "results",
+        }),
+      },
+      { projectPanels: true },
+    )
+    fireEvent.click(screen.getByTestId("panel-tab-experiments"))
+    fireEvent.click(await screen.findByTestId("experiment-row-trial"))
+    expect(screen.getByTestId("experiment-detail")).toBeTruthy()
+    expect(screen.queryByTestId("experiments-list")).toBeNull()
+    fireEvent.click(screen.getByTestId("panel-tab-experiments"))
+    expect(screen.queryByTestId("experiment-detail")).toBeNull()
+    fireEvent.click(await screen.findByTestId("experiment-row-trial"))
+    expect(screen.getAllByTestId("panel-tab-experiment:trial")).toHaveLength(1)
+    fireEvent.click(screen.getByTestId("panel-tab-close-experiment:trial"))
+    expect(screen.queryByTestId("panel-tab-experiment:trial")).toBeNull()
+    expect(screen.getByTestId("experiments-list")).toBeTruthy()
+  })
+
   test("Artefacts opens reports and reveals binary media in Finder (mocked server)", async () => {
     const reveal = vi.fn()
     const { onOpenFile } = renderSidebar(
@@ -269,6 +294,7 @@ describe("RightSidebar", () => {
       "todos",
       "files",
       "research",
+      "experiments",
       "artefacts",
       "diary",
     ])
@@ -313,6 +339,7 @@ describe("RightSidebar", () => {
       "research",
       "files",
       "todos",
+      "experiments",
       "artefacts",
       "diary",
     ])

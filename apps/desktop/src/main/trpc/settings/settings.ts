@@ -51,6 +51,14 @@ import { publicProcedure, router } from "../trpc"
  */
 
 /** Validation for an editor-settings patch — all fields optional, merged onto current. */
+const experimentPath = z
+  .string()
+  .trim()
+  .min(1)
+  .max(1024)
+  .regex(/^(?![A-Za-z]:|[/\\])[^\r\n]+$/)
+  .refine((path) => !path.split(/[/\\]/).includes(".."), "Use a path inside the project.")
+
 const importedThemeColor = z.string().regex(/^#[0-9a-f]{3,4}(?:[0-9a-f]{3,4})?$/iu)
 const importedTheme = z.object({
   id: z.string().startsWith("custom:").max(160),
@@ -186,6 +194,9 @@ const editorPatch = z.object({
   overleafCloneFolder: z.string().trim().max(1024).optional(),
   researchDiaryFormat: z.enum(["md", "qmd", "myst"]).optional(),
   analysisFormat: z.enum(ANALYSIS_FORMATS).optional(),
+  experimentWrapper: z.boolean().optional(),
+  experimentRunsFile: experimentPath.optional(),
+  experimentResultsFolder: experimentPath.optional(),
   /** A skill folder name: letters, digits, dots, dashes and underscores, not starting with a dot. */
   reportSkill: z
     .string()

@@ -1,5 +1,7 @@
 import { getSettingsOrDefaults } from "@pi-lab/local-db"
 import { isPiAgent, type LaunchOptions, modelSetsEffort, type TerminalAgent } from "@pi-lab/shared"
+import { experimentContext } from "../../agents/experimentContext"
+import { zoteroContext } from "../../agents/zoteroContext"
 import type { Controls, Launch } from "../../chat/structured/protocol"
 import { applyAuthEnvironment } from "../../setup/apiKeyEnvironment"
 import type { AppContext } from "../context"
@@ -24,10 +26,15 @@ export async function structuredLaunch(
   const usesEffort = isPiAgent(agent.id) && !(model && modelSetsEffort(agent.id, model))
   const mode = controls.mode ?? (usesEffort ? defaults?.effort : undefined)
   const env = applyAuthEnvironment({ ...shell, ...agent.env }, auth)
+  delete env.PI_LAB_SESSION_START
   const index = await projectZoteroIndex(ctx, projectId)
   if (index) env.PI_LAB_ZOTERO_INDEX = index
   else delete env.PI_LAB_ZOTERO_INDEX
   return {
+    projectContext:
+      [index && zoteroContext(index), experimentContext(ctx, projectId)]
+        .filter(Boolean)
+        .join("\n") || undefined,
     executable: command,
     agentChatReactions: getSettingsOrDefaults(ctx.db).editor.agentChatReactions,
     cwd,

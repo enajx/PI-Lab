@@ -1815,6 +1815,8 @@
   "Skill the Report button in Analysis starts an agent with: its folder name in the project or user skills folders.": "분석의 보고서 버튼이 에이전트를 시작할 때 쓰는 스킬입니다. 프로젝트 또는 사용자 스킬 폴더에 있는 폴더 이름을 입력합니다.",
   "Research journal format": "연구 저널 형식",
   "File format of each project's research journal (md/research-diary). Switching to or from Quarto renames the journal file when its panel next opens.": "각 프로젝트 연구 저널의 파일 형식(md/research-diary)입니다. Quarto로 전환하거나 Quarto에서 전환하면 다음에 패널을 열 때 파일 이름이 변경됩니다.",
+  "Use the experiment wrapper": "실험 래퍼 사용",
+  "Basic tracking reads existing results without code changes. Turn this on to ask agents in new Terminal and Chat sessions to use the wrapper. It saves the command and output in the results folder.": "기본 추적은 코드 변경 없이 기존 결과를 읽습니다. 이 옵션을 켜면 새 터미널 및 채팅 세션의 에이전트에 래퍼 사용을 요청합니다. 래퍼는 명령과 출력을 결과 폴더에 저장합니다.",
   "Analysis format": "분석 형식",
   "Format agents write analysis in. A project can choose its own in Edit project.": "에이전트가 분석을 작성하는 형식입니다. 프로젝트는 프로젝트 편집에서 자체 형식을 고를 수 있습니다.",
   "App memory": "앱 메모리",

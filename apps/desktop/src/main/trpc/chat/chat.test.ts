@@ -916,6 +916,15 @@ test("experiment chats respect grouped results, repeated sessions and the config
   await expect(
     api.changeExperimentChat({ chatId: one.chatId, experiment: "sample", replacement: null }),
   ).rejects.toMatchObject({ code: "NOT_FOUND" })
+  await h.caller.science.experiments.saveSetup({
+    projectId,
+    runsFile: relPath,
+    resultsFolder: null,
+    structure: null,
+  })
+  expect(await api.experimentChats({ projectId, relPath: "EXPERIMENTS.md", experiments })).toEqual(
+    rows,
+  )
 })
 
 test("experiment chats prefer a recorded session over a guess and corrections cannot cross projects", async () => {

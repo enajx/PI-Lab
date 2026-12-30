@@ -30,15 +30,36 @@ export async function runOneShot(
     cwd: string
     metadata: Record<string, string>
     timeoutMs: number
+    /** Limit discovery to agents with a read-only mode, regardless of launch defaults. */
+    readOnly?: boolean
   },
 ): Promise<string> {
   const agent = getAgent(input.agentId, ctx.agentCatalog)
   if (!agent) throw new Error(`No agent ${input.agentId}`)
   const agentSettings = getAgentSettingsOrDefaults(ctx.db)
+  const options = agentSettings.launchDefaults[agent.id]
+  if (input.readOnly && (agent.oneShotArgs || !["claude-code", "codex"].includes(agent.id))) {
+    throw new Error(
+      "For read-only discovery, select Claude Code or Codex as the project agent, or set the paths manually.",
+    )
+  }
   const [catalogCommand, ...args] = buildNonInteractiveLaunchArgv(
-    agent,
+    input.readOnly && agent.id === "claude-code"
+      ? {
+          ...agent,
+          defaultArgs: [
+            "--safe-mode",
+            "--tools",
+            "Read,Glob,Grep",
+            "--allowedTools",
+            "Read,Glob,Grep",
+          ],
+        }
+      : agent,
     input.prompt,
-    agentSettings.launchDefaults[agent.id],
+    input.readOnly
+      ? { ...options, permissionMode: agent.id === "codex" ? "read-only" : "dontAsk" }
+      : options,
   )
   const candidate = agentSettings.executableOverrides[agent.id]?.trim() || catalogCommand
   const command = candidate ? await ctx.resolveAgentExecutable(candidate) : null

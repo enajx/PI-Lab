@@ -6,7 +6,8 @@ import { getSettingsOrDefaults, projects } from "@pi-lab/local-db"
 import type { DaemonApi, SessionInfo, SpawnParams } from "@pi-lab/pty-daemon"
 import { eq } from "drizzle-orm"
 import type { ActivityRegistry } from "../main/activity"
-import { zoteroTerminalArgs } from "../main/agents/zoteroContext"
+import { experimentContext } from "../main/agents/experimentContext"
+import { zoteroContext, zoteroTerminalArgs } from "../main/agents/zoteroContext"
 import { agyChatSearchArgs } from "../main/chat/agyChatSearch"
 import { agyHomeDir } from "../main/chat/agyHooks"
 import { HOOK_DIR_VARIABLE } from "../main/chat/hookLaunch"
@@ -44,6 +45,17 @@ export async function spawnWithChatSearch(
   } else {
     delete env.PI_LAB_ZOTERO_INDEX
     unsetEnv.push("PI_LAB_ZOTERO_INDEX")
+  }
+  const tracking = experimentContext(ctx, projectId)
+  if (tracking && (agentId === "codex" || agentId === "claude-code")) {
+    const additionalContext =
+      agentId === "codex" && index ? [zoteroContext(index), tracking].join("\n") : tracking
+    env.PI_LAB_SESSION_START = JSON.stringify({
+      hookSpecificOutput: { hookEventName: "SessionStart", additionalContext },
+    })
+  } else {
+    delete env.PI_LAB_SESSION_START
+    unsetEnv.push("PI_LAB_SESSION_START")
   }
   const plain = { ...launch, args, env, unsetEnv: [...unsetEnv, TOKEN] }
   if (

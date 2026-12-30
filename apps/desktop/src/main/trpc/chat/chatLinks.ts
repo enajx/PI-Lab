@@ -7,6 +7,7 @@ import { findExperimentChats } from "../../chat/experimentRuns"
 import { storedChat, storedChats } from "../../chat/savedChats"
 import type { AppContext } from "../context"
 import { experimentSessions, readExperimentFile } from "../science/experiments/experiments"
+import { requireExperimentProject } from "../science/experiments/setup"
 import { publicProcedure } from "../trpc"
 import { lookup, store, summary } from "./pastSessions"
 
@@ -64,8 +65,9 @@ async function experimentChats(
   input: z.infer<typeof experimentList>,
 ): Promise<z.infer<typeof experimentLink>[]> {
   const { projectId, relPath } = input
-  const path = projectPath(ctx, projectId)
-  const file = await readExperimentFile(path, relPath)
+  const project = requireExperimentProject(ctx, projectId)
+  const path = project.repoPath
+  const file = await readExperimentFile(path, project.metadata?.experimentRunsFile ?? relPath)
   const sessions = experimentSessions(file ?? "")
   const db = store(ctx)
   const experiments = new Set(input.experiments)

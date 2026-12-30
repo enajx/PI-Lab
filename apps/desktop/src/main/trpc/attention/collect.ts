@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises"
 import {
   agentSessions,
   automationRuns,
@@ -17,8 +16,7 @@ import {
 } from "../../../shared/attention"
 import { blockedTaskKeys } from "../../../shared/blockedTasks"
 import { projectLastActivity } from "../../background/projectActivity"
-import { resolveInsideDir } from "../files/files"
-import { countExperimentStatuses } from "../science/experiments/experiments"
+import { countExperimentStatuses, readExperimentFile } from "../science/experiments/experiments"
 import { issueSyncInfo } from "../science/tasks/issues"
 import type { ScienceTask } from "../science/tasks/model"
 import { cachedCheck } from "../science/tasks/specCheck"
@@ -31,7 +29,7 @@ export type UntriagedItem = Omit<AttentionItem, "triage">
 
 /** What the collectors read besides the database. */
 export interface CollectOptions {
-  /** The experiments file of every project (Settings > Analysis), project-relative. */
+  /** The default experiments file (Settings > Analysis), project-relative. */
   experimentsRelPath: string
   now: number
 }
@@ -184,15 +182,11 @@ function workflowItems(db: PiLabDatabase, names: Map<string, string>): Untriaged
 }
 
 /** Projects whose experiments file lists failed runs. A missing file gives nothing. */
-async function experimentItems(rows: Project[], relPath: string): Promise<UntriagedItem[]> {
+async function experimentItems(rows: Project[], defaultPath: string): Promise<UntriagedItem[]> {
   const items: UntriagedItem[] = []
   for (const project of rows) {
-    const content = await readFile(resolveInsideDir(project.repoPath, relPath), "utf8").catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") return null
-        throw error
-      },
-    )
+    const relPath = project.metadata?.experimentRunsFile ?? defaultPath
+    const content = await readExperimentFile(project.repoPath, relPath)
     if (content === null) continue
     const { failed } = countExperimentStatuses(content)
     if (failed === 0) continue

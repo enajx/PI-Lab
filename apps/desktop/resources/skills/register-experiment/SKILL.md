@@ -1,18 +1,34 @@
 ---
 name: register-experiment
-description: Record a newly started local process, SSH process or Slurm job for PI Lab experiment routines.
+description: Track experiment commands when the PI Lab wrapper is enabled, or register an existing process or Slurm job for experiment routines.
 ---
 
-From the project's main checkout, invoke the pilab executable beside this skill with Node.
-Use the actual machine, numeric process or job ID, and results folder. Register once per run.
+## When PI Lab requests the wrapper
+
+Run from the project root. Use the project's experiments file (default `EXPERIMENTS.md`) and results layout. Reuse the existing experiment ID for a repeat and choose a fresh run folder. Keep the experiment's description, parents and earlier results. If there is no index, start a Markdown table with id, title, server, status and command.
+
+Use Node and the `pilab` file beside this skill. Give a project-relative path. The wrapper creates the run folder. Point the program at that folder using its existing options. Leave the training code alone.
 
 ```sh
-node /path/to/this/skill/pilab experiment local pid:1234 results/trial
+node /path/to/this/skill/pilab track results/trial/run1 -- python -u train.py --output results/trial/run1
+```
+
+The wrapper saves the command, Git details, process status and heartbeat in `pi-lab-run.json`, both output streams in `pi-lab.log`, and numeric lines like `step=1 loss=0.4` in `pi-lab-metrics.csv`. Keep secrets out of arguments and logs.
+
+Update the index at submission, start and completion as you observe them. Use QUEUED, RUNNING, COMPLETED, FAILED or ABORTED. Include the machine, job ID or session, commit and results path where possible. For concurrent runs, keep RUNNING while any run is active. Re-read the file before editing. Never infer success from submission.
+
+For SSH or Slurm, wrap the training command on the run machine, inside the job. Use the wrapper there if Node and the script are available. For scratch jobs record the original commit before copying. If wrapping is unavailable or the program needs to create its own folder, tell the user and use basic tracking. Never launch a second copy of a job that already started.
+
+## Register an existing job for routines
+
+Run once in the local main checkout with the actual process or job ID and results folder.
+
+```sh
+node /path/to/this/skill/pilab experiment local pid:1234 results/trial/run1
 node /path/to/this/skill/pilab experiment cluster slurm:4567 /scratch/results/trial
 ```
 
-For a process, write its exit code in the results folder on the machine where it runs.
-Use a fresh folder. Without this file a vanished PID counts as finished. For example
+For a wrapped process register the wrapper PID. For a plain process write its exit code in a fresh results folder on the run machine. Without this file a vanished PID counts as finished.
 
 ```sh
 mkdir -p results/trial
@@ -20,5 +36,4 @@ mkdir -p results/trial
 node /path/to/this/skill/pilab experiment local pid:$! results/trial
 ```
 
-On a remote machine, give an absolute results path and an SSH alias allowed in the routine.
-PI Lab reads Slurm status from sacct. Keep the registration files in .pi-lab/runs local.
+Use an allowed SSH alias and absolute results path for remote registrations. PI Lab reads Slurm status from sacct. Keep `.pi-lab/runs` local.

@@ -82,9 +82,12 @@ test("research diary shows today's heading, edits in place, and saves the file o
 
   // The pin menu makes the journal visible.
   const sidebar = window.getByTestId("right-sidebar")
-  await expect(sidebar.getByRole("tab")).toHaveText(["Summary", "Files", "TODOs", "Artefacts"], {
-    timeout: 30_000,
-  })
+  await expect(sidebar.getByRole("tab")).toHaveText(
+    ["Summary", "Files", "TODOs", "Experiments", "Artefacts"],
+    {
+      timeout: 30_000,
+    },
+  )
   const panel = window.getByTestId("research-diary-panel")
   await expect(panel).toHaveCount(0)
 

@@ -6,7 +6,7 @@ import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../../../trpc/react"
 
 /** The presets in the order offered, with their labels (ids match the main process). */
-const PRESETS: ReadonlyArray<{ id: StructurePreset; label: string }> = [
+export const PRESETS: ReadonlyArray<{ id: StructurePreset; label: string }> = [
   { id: "auto", label: "Auto-detect" },
   { id: "folders", label: "Folders" },
   { id: "one-folder-per-experiment", label: "One folder per experiment" },

@@ -1815,6 +1815,8 @@
   "Skill the Report button in Analysis starts an agent with: its folder name in the project or user skills folders.": "分析中的报告按钮用来启动代理的技能：其在项目或用户技能文件夹中的文件夹名称。",
   "Research journal format": "研究日志格式",
   "File format of each project's research journal (md/research-diary). Switching to or from Quarto renames the journal file when its panel next opens.": "每个项目研究日志的文件格式 (md/research-diary)。切换到或退出 Quarto 后，下次打开面板时会重命名日志文件。",
+  "Use the experiment wrapper": "使用实验包装器",
+  "Basic tracking reads existing results without code changes. Turn this on to ask agents in new Terminal and Chat sessions to use the wrapper. It saves the command and output in the results folder.": "基本跟踪会读取现有结果，无需修改代码。开启后，系统会要求新终端和聊天会话中的智能体使用包装器。包装器会将命令和输出保存到结果文件夹。",
   "Analysis format": "分析格式",
   "Format agents write analysis in. A project can choose its own in Edit project.": "代理撰写分析所用的格式。项目可以在编辑项目中选择自己的格式。",
   "App memory": "应用内存",

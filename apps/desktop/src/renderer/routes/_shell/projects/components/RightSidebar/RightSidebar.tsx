@@ -12,6 +12,10 @@ import {
 } from "react"
 import { ThreadsPanel } from "../../../../../Chat/ThreadsPanel"
 import { AddPaneMenu } from "../../../../../components/AddPaneMenu"
+import {
+  ExperimentDetail,
+  ExperimentsList,
+} from "../../../../../components/Experiments/Experiments"
 import { HtmlPreview, isHtmlPath } from "../../../../../components/HtmlPreview"
 import { ResearchDiaryPanel } from "../../../../../components/ResearchDiary/ResearchDiaryPanel"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
@@ -50,6 +54,7 @@ interface PanelRenderContext {
   onPinFile: (relPath: string) => void
   /** Show a web page in its own tab here, or in the central panel if it is open there. */
   onOpenPage: (relPath: string) => void
+  onOpenExperiment: (id: string) => void
   onSetMainFile: (relPath: string) => void
   /** Open a data file in the Analysis view (from the Files tree's right-click menu). */
   onOpenInAnalysis: (relPath: string) => void
@@ -118,6 +123,16 @@ const PROJECT_TABS: readonly PanelTab[] = [
     render: ({ projectId }) => <RoutinesPanel projectId={projectId} />,
   },
 ]
+export const EXPERIMENT_PREFIX = "experiment:"
+const EXPERIMENTS_TAB: PanelTab = {
+  id: "experiments",
+  label: "Experiments",
+  description: "View experiment runs and live metrics.",
+  render: ({ projectId, onOpenExperiment }) => (
+    <ExperimentsList projectId={projectId} onOpen={onOpenExperiment} />
+  ),
+}
+
 const ZOTERO_TAB: PanelTab = {
   id: "zotero",
   label: "Zotero",
@@ -306,6 +321,7 @@ function movedTabOrder(
  */
 function buildPanelTabs(options: {
   projectPanels: boolean
+  experimentsAvailable: boolean
   zoteroAvailable: boolean
   hasMainDocument: boolean
   summaryAvailable: boolean
@@ -318,6 +334,7 @@ function buildPanelTabs(options: {
   return orderTabs(
     [
       ...(options.projectPanels ? PROJECT_TABS : options.summaryAvailable ? [SUMMARY_TAB] : []),
+      ...(options.experimentsAvailable ? [EXPERIMENTS_TAB] : []),
       ...(options.projectPanels && options.zoteroAvailable ? [ZOTERO_TAB] : []),
       ...BASE_TABS.filter((tab) => tab.id !== "research" || options.hasMainDocument),
       ...(options.showFilesPanel ? [] : [FILES_TAB]),
@@ -376,6 +393,7 @@ export function useRightSidebarPanels(
   const [order] = useRightSidebarTabOrder()
   return buildPanelTabs({
     projectPanels: true,
+    experimentsAvailable: true,
     zoteroAvailable: useServerCapability("project-zotero-viewer"),
     hasMainDocument: Boolean(useMainDocument(workspaceId).data),
     summaryAvailable: true,
@@ -416,10 +434,12 @@ export function RightSidebar({
   tabVisibility,
   projectPanels,
   showSummary,
+  showExperiments,
 }: {
   projectPanels?: boolean
   /** Offer the Project Summary tab independently of the other Project panels. */
   showSummary?: boolean
+  showExperiments?: boolean
   projectId: string
   workspaceId: string
   onOpenFile: (relPath: string) => void
@@ -500,6 +520,7 @@ export function RightSidebar({
   const summaryAvailable = projectPanels === true || showSummary === true
   const tabs = buildPanelTabs({
     projectPanels: projectPanels === true,
+    experimentsAvailable: projectPanels === true || showExperiments === true,
     zoteroAvailable: useServerCapability("project-zotero-viewer"),
     hasMainDocument: Boolean(mainDocument.data),
     summaryAvailable,
@@ -520,7 +541,6 @@ export function RightSidebar({
   const shownTabs = tabs.filter((tab) => isShown(tab.id))
   // A closable leading tab is always shown; the others follow the view's choice.
   const leadingShown = (tab: RightSidebarLeadingTab) => tab.onClose !== null || isShown(tab.id)
-  const shownLeading = leadingTabs.filter(leadingShown)
   const tabIds = shownTabs.map((tab) => tab.id)
   const moveTab = (moved: string, target: string, after: boolean) =>
     setTabOrder(movedTabOrder(tabOrder, tabIds, moved, target, after))
@@ -612,6 +632,37 @@ export function RightSidebar({
     if (!controlled) setUncontrolledActiveId(id)
     onActiveIdChange?.(id)
   }
+  // Project restores its selected tab on reopen. Analysis selections span projects,
+  // so only restore a run when the saved selection belongs to this project.
+  const [experimentIds, setExperimentIds] = useState<string[]>(() =>
+    projectPanels && activeId.startsWith(EXPERIMENT_PREFIX)
+      ? [activeId.slice(EXPERIMENT_PREFIX.length)]
+      : [],
+  )
+  const openExperiment = (id: string) => {
+    setExperimentIds((ids) => (ids.includes(id) ? ids : [...ids, id]))
+    selectTab(EXPERIMENT_PREFIX + id)
+  }
+  const experimentTabs = experimentIds.map((id): RightSidebarLeadingTab => {
+    const key = EXPERIMENT_PREFIX + id
+    return {
+      id: key,
+      label: id,
+      description: t(EXPERIMENTS_TAB.description),
+      content:
+        activeId === key ? (
+          <ExperimentDetail projectId={projectId} id={id} onOpen={openExperiment} />
+        ) : null,
+      onClose: () => {
+        setExperimentIds((ids) => ids.filter((other) => other !== id))
+        if (activeId === key) {
+          if (!isShown(EXPERIMENTS_TAB.id)) tabVisibility?.setShown(EXPERIMENTS_TAB.id, true)
+          selectTab(EXPERIMENTS_TAB.id)
+        }
+      },
+    }
+  })
+  const shownLeading = [...leadingTabs.filter(leadingShown), ...experimentTabs]
   // If the selected tab disappears, prefer Summary when available, then Files elsewhere.
   // While a leading tab is selected no built-in tab is.
   // The first leading tab is also selected when only leading tabs are shown.
@@ -777,6 +828,7 @@ export function RightSidebar({
                 key={tab.id}
                 className={cn(
                   "group/tab relative flex min-w-20 flex-1 items-center justify-center rounded-md",
+                  tab.id.startsWith(EXPERIMENT_PREFIX) && "ux-pinned-tab",
                   selected && "bg-selected text-selected-foreground",
                 )}
               >
@@ -955,7 +1007,7 @@ export function RightSidebar({
             key={setMain.submittedAt}
           />
         ) : null}
-        {leadingTabs.map((tab) => {
+        {[...leadingTabs, ...experimentTabs].map((tab) => {
           const selected = tab.id === activeLeading?.id
           return (
             <div
@@ -976,6 +1028,7 @@ export function RightSidebar({
           activeRelPath,
           onPinFile: pinFile,
           onOpenPage: openPage,
+          onOpenExperiment: openExperiment,
           onSetMainFile: (relPath) => setMain.mutate({ id: projectId, kind: "main", relPath }),
           onOpenInAnalysis: (relPath) =>
             void navigate({ to: "/science/analysis", search: { projectId, file: relPath } }),

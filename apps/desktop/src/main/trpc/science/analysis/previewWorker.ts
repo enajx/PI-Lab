@@ -1,6 +1,7 @@
 import { join } from "node:path"
 import { Worker } from "node:worker_threads"
 import { TRPCError } from "@trpc/server"
+import { type FoundRun, type RunSample, readRun } from "../experiments/records"
 import {
   type ChartOptions,
   chartDataFile,
@@ -52,6 +53,7 @@ export interface AnalysisCsvRequest {
 
 /** A message to the worker: a preview, a chart, a table page or a CSV export. */
 export type PreviewWorkerJob =
+  | { op: "experimentRun"; request: FoundRun }
   | { op: "preview"; request: AnalysisPreviewRequest }
   | { op: "chart"; request: AnalysisChartRequest }
   | { op: "table"; request: AnalysisTableRequest }
@@ -59,12 +61,14 @@ export type PreviewWorkerJob =
 
 /** What a job gives back. */
 export type PreviewWorkerResult =
+  | RunSample
   | DataFilePreview
   | PlotPreview
   | TablePage
   | { csv: string; rows: number }
 
 export interface AnalysisPreviewPort {
+  experimentRun(request: FoundRun): Promise<RunSample>
   preview(request: AnalysisPreviewRequest): Promise<DataFilePreview>
   chart(request: AnalysisChartRequest): Promise<PlotPreview>
   table(request: AnalysisTableRequest): Promise<TablePage>
@@ -74,6 +78,7 @@ export interface AnalysisPreviewPort {
 
 /** Run one job in the calling thread. */
 export function runPreviewJob(job: PreviewWorkerJob): Promise<PreviewWorkerResult> {
+  if (job.op === "experimentRun") return readRun(job.request)
   const { absPath, relPath } = job.request
   if (job.op === "chart") return chartDataFile(absPath, relPath, job.request)
   if (job.op === "table") return tableDataFile(absPath, relPath, job.request)
@@ -83,6 +88,7 @@ export function runPreviewJob(job: PreviewWorkerJob): Promise<PreviewWorkerResul
 
 /** Previews in the calling thread (router tests). */
 export const inProcessAnalysisPreview: AnalysisPreviewPort = {
+  experimentRun: readRun,
   preview: (request) => previewDataFile(request.absPath, request.relPath, request),
   chart: (request) => chartDataFile(request.absPath, request.relPath, request),
   table: (request) => tableDataFile(request.absPath, request.relPath, request),
@@ -119,6 +125,10 @@ export class WorkerAnalysisPreview implements AnalysisPreviewPort {
 
   constructor(private readonly mainDir: string) {}
 
+  experimentRun(request: FoundRun): Promise<RunSample> {
+    return this.run({ op: "experimentRun", request }) as Promise<RunSample>
+  }
+
   preview(request: AnalysisPreviewRequest): Promise<DataFilePreview> {
     return this.run({ op: "preview", request }) as Promise<DataFilePreview>
   }
@@ -142,7 +152,7 @@ export class WorkerAnalysisPreview implements AnalysisPreviewPort {
       const timer = setTimeout(() => {
         this.stopWorker(
           worker,
-          `reading ${job.request.relPath} took over ${PREVIEW_TIMEOUT_MS / 1000} s`,
+          `reading ${job.op === "experimentRun" ? job.request.run : job.request.relPath} took over ${PREVIEW_TIMEOUT_MS / 1000} s`,
         )
       }, PREVIEW_TIMEOUT_MS)
       const done = () => clearTimeout(timer)
