@@ -101,7 +101,7 @@ async function seenEnv(): Promise<string> {
   return text
 }
 
-test("setup wizard: warning names the variables, 'Use my shell's settings' and 'Don't show again' work", async () => {
+test("setup wizard: the warning button names the variables, points to API key, and 'Don't show again' works", async () => {
   test.setTimeout(120_000)
   const zdot = await loginShellWith([
     "export ANTHROPIC_API_KEY=fake-shell-anthropic",
@@ -111,35 +111,31 @@ test("setup wizard: warning names the variables, 'Use my shell's settings' and '
   const window = await app.firstWindow()
   await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
 
+  await window.getByTestId("setup-shell-key-warning-claude-code-show").click({ timeout: 30_000 })
   const claude = window.getByTestId("setup-shell-key-warning-claude-code")
-  await expect(claude).toBeVisible({ timeout: 30_000 })
   await expect(claude).toContainText("ANTHROPIC_API_KEY")
+  await expect(claude).toContainText("sign-in to API key")
   await expect(claude).not.toContainText("fake-shell-anthropic")
-  await expect(window.getByTestId("setup-shell-key-warning-gemini")).toHaveCount(0)
-
-  await window.getByTestId("setup-shell-key-warning-claude-code-use").click()
+  await window.keyboard.press("Escape")
   await expect(claude).toHaveCount(0)
-  await expect(window.getByTestId("setup-auth-claude-code-shell-key")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  )
+  await expect(window.getByTestId("setup-shell-key-warning-gemini-show")).toHaveCount(0)
 
-  const codex = window.getByTestId("setup-shell-key-warning-codex")
-  await expect(codex).toContainText("OPENAI_API_KEY")
-  // The sign-in buttons on the card hide and show the warning too.
-  await window.getByTestId("setup-auth-codex-shell-key").click()
+  // Another sign-in choice on the card hides the warning, and Subscription shows it again.
+  const codex = window.getByTestId("setup-shell-key-warning-codex-show")
+  await window.getByTestId("setup-auth-codex-other-provider").click()
   await expect(codex).toHaveCount(0)
   await window.getByTestId("setup-auth-codex-subscription").click()
-  await expect(codex).toContainText("OPENAI_API_KEY")
+  await codex.click()
   await window.getByTestId("setup-shell-key-warning-codex-dismiss").click()
   await expect(codex).toHaveCount(0)
+  await expect(window.getByTestId("setup-shell-key-warning-codex")).toHaveCount(0)
   await expect(window.getByTestId("setup-auth-codex-subscription")).toHaveAttribute(
     "aria-pressed",
     "true",
   )
 })
 
-test("Settings and agent start: warning in both, the agent starts without the key, then with it after 'Use my shell's settings'", async () => {
+test('Settings and agent start: warning in both, the agent starts without the key, then with it when "Use my shell\'s settings" was saved earlier', async () => {
   test.setTimeout(180_000)
   const zdot = await loginShellWith([
     "export ANTHROPIC_API_KEY=fake-shell-anthropic",
@@ -159,7 +155,7 @@ test("Settings and agent start: warning in both, the agent starts without the ke
   await expect(claudeSettings).toContainText("ANTHROPIC_API_KEY", { timeout: 30_000 })
   await expect(claudeSettings).not.toContainText("fake-shell-anthropic")
   // Changing the sign-in choice with the dropdown hides the warning, and choosing Subscription shows it again.
-  await window.getByTestId("settings-agent-auth-claude-code").selectOption("shell-key")
+  await window.getByTestId("settings-agent-auth-claude-code").selectOption("api-key")
   await expect(claudeSettings).toHaveCount(0)
   await window.getByTestId("settings-agent-auth-claude-code").selectOption("subscription")
   await expect(claudeSettings).toContainText("ANTHROPIC_API_KEY")
@@ -178,9 +174,11 @@ test("Settings and agent start: warning in both, the agent starts without the ke
   expect(subscriptionEnv).not.toContain("ANTHROPIC_API_KEY")
   expect(subscriptionEnv).toContain("PI_LAB_TEST_MODE=1")
 
-  // "Use my shell's settings" switches the agent; the next one starts with the key.
-  await window.getByTestId("central-shell-key-notice-use").click()
-  await expect(notice).toHaveCount(0)
+  // An agent with the older "Use my shell's settings" choice saved still starts with the key.
+  await expect(notice).toContainText("sign-in to API key")
+  await client.settings.updateAgents.mutate({
+    launchDefaults: { "claude-code": { authMethod: "shell-key" } },
+  })
   await window.getByTestId("central-new-agent").click()
   await window.getByTestId("new-agent-dialog").getByRole("button", { name: "Start agent" }).click()
   expect(await seenEnv()).toContain("ANTHROPIC_API_KEY=fake-shell-anthropic")

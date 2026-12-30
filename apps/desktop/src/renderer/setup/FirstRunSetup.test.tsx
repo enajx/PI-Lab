@@ -198,7 +198,7 @@ describe("FirstRunSetup", () => {
     expect(screen.getByText("Not detected")).toBeTruthy()
   })
 
-  test("renders local integrations as cards and makes a failed Codex check retryable", async () => {
+  test("renders local integrations in one row and makes a failed Codex check retryable", async () => {
     const harnesses = vi.fn(() => ({
       apiConfigured: ENVIRONMENT.apiConfigured,
       harnesses: ENVIRONMENT.harnesses.map((harness) =>
@@ -214,8 +214,9 @@ describe("FirstRunSetup", () => {
     renderSetup({ "setup.harnesses": harnesses })
 
     expect(await screen.findByText("Codex returned an unknown status")).toBeTruthy()
-    expect(screen.getByText("Clone, push, and create pull requests.")).toBeTruthy()
-    expect(screen.getByText("Use your local library as a research source.")).toBeTruthy()
+    expect(screen.getByTitle("Clone, push, and create pull requests.")).toBeTruthy()
+    expect(screen.getByTitle("Use your local library as a research source.")).toBeTruthy()
+    fireEvent.click(screen.getByTestId("setup-error-show-codex"))
     expect(screen.getByText("codex login status")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Retry detection" }))
     await waitFor(() => expect(harnesses).toHaveBeenCalledTimes(2))
@@ -281,20 +282,34 @@ describe("FirstRunSetup", () => {
       }),
     })
 
-    expect(await screen.findByText("No default selected.")).toBeTruthy()
+    expect(await screen.findAllByText("Click to set as default")).toHaveLength(2)
+    expect(screen.queryByText("Default agent")).toBeNull()
     fireEvent.click(screen.getAllByText("Detected")[1] as HTMLElement)
-    expect(await screen.findByText("Default agent")).toBeTruthy()
-    fireEvent.click(screen.getByText("Default agent"))
-    expect(await screen.findByText("No default selected.")).toBeTruthy()
-    expect(screen.queryByText("Do not set a default")).toBeNull()
+    fireEvent.click(await screen.findByText("Default agent"))
+    await waitFor(() => expect(screen.queryByText("Default agent")).toBeNull())
   })
 
-  test("keeps setup Appearance to Light/Dark and the Silent notification default", async () => {
-    renderSetup({})
-    const theme = await screen.findByLabelText<HTMLSelectElement>("Theme mode")
-    expect(Array.from(theme.options).map((option) => option.value)).toEqual(["light", "dark"])
-    expect(screen.getByLabelText("Completion sound")).toHaveProperty("value", "silent")
-    expect(screen.queryByTestId("app-theme-gallery")).toBeNull()
+  test("Theme shows the look in use when the saved choice is System, and a click saves Light or Dark", async () => {
+    window.localStorage.setItem("pi-lab.theme", "system")
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    try {
+      renderSetup({})
+      const theme = within(await screen.findByRole("group", { name: "Theme" }))
+      const light = theme.getByRole<HTMLInputElement>("radio", { name: "Light" })
+      const dark = theme.getByRole<HTMLInputElement>("radio", { name: "Dark" })
+      expect(theme.getAllByRole("radio")).toHaveLength(2)
+      expect(dark.checked).toBe(true)
+      expect(window.localStorage.getItem("pi-lab.theme")).toBe("system")
+      fireEvent.click(light)
+      expect(light.checked).toBe(true)
+      expect(window.localStorage.getItem("pi-lab.theme")).toBe("light")
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   test("offers Start at login on by default and turns it on when setup finishes", async () => {
@@ -332,24 +347,21 @@ describe("FirstRunSetup", () => {
     expect(loginPatches).not.toContainEqual({ enabled: true })
   })
 
-  test("has no dictation section and shows Start at login in the last card", async () => {
-    renderSetup({ "system.startAtLogin": () => ({ enabled: false }) })
-    const toggle = await screen.findByTestId("setup-start-at-login")
-    expect(screen.queryByTestId("first-run-dictation")).toBeNull()
-    const cards = screen.getByTestId("first-run-setup-scroll").querySelectorAll("section")
-    expect(cards[cards.length - 2]?.contains(toggle)).toBe(true)
-  })
-
-  test("shows Start at login and Language as two cards side by side at the bottom", async () => {
+  test("has three cards: quick choices, agents with the session mode, and local integrations", async () => {
     renderSetup({ "system.startAtLogin": () => ({ enabled: false }) })
     const language = await screen.findByLabelText<HTMLSelectElement>("Language")
-    const loginCard = screen.getByTestId("first-run-start-at-login-card")
-    const languageCard = screen.getByTestId("first-run-language-card")
-    expect(loginCard.tagName).toBe("SECTION")
-    expect(languageCard.tagName).toBe("SECTION")
-    expect(loginCard.contains(screen.getByTestId("setup-start-at-login"))).toBe(true)
-    expect(languageCard.contains(language)).toBe(true)
-    expect(loginCard.parentElement).toBe(languageCard.parentElement)
+    const cards = screen.getByTestId("first-run-setup-scroll").querySelectorAll("section")
+    expect(cards).toHaveLength(3)
+    const [choices, agents, integrations] = cards
+    expect(choices?.contains(screen.getByRole("group", { name: "Theme" }))).toBe(true)
+    expect(choices?.contains(screen.getByRole("switch", { name: "Completion sound" }))).toBe(true)
+    expect(choices?.contains(language)).toBe(true)
+    expect(choices?.contains(screen.getByRole("switch", { name: "Start at login" }))).toBe(true)
+    expect(agents?.contains(screen.getByRole("group", { name: "Default session mode" }))).toBe(true)
+    expect(agents?.contains(screen.getByTestId("setup-add-agent"))).toBe(true)
+    expect(integrations?.textContent).toContain("GitHub")
+    expect(integrations?.textContent).toContain("Zotero")
+    expect(screen.queryByText(/Local-only/)).toBeNull()
     expect(
       Array.from(language.options)
         .map((option) => option.text)
@@ -357,7 +369,7 @@ describe("FirstRunSetup", () => {
     ).toEqual(["English", "Español", "Norsk"])
   })
 
-  test("saves the selected default agent view only on Finish", async () => {
+  test("saves the default session mode only on Finish", async () => {
     const complete = vi.fn(() => ({ completed: true }))
     const { onClose } = renderSetup({
       "settings.get": () => ({
@@ -366,22 +378,21 @@ describe("FirstRunSetup", () => {
       }),
       "setup.complete": complete,
     })
-    const view = await screen.findByLabelText<HTMLSelectElement>("Default agent view")
-    await waitFor(() => expect(view.disabled).toBe(false))
-    expect(view.value).toBe("terminal")
-    fireEvent.change(view, { target: { value: "chat" } })
+    const mode = within(await screen.findByRole("group", { name: "Default session mode" }))
+    const chat = mode.getByRole<HTMLInputElement>("radio", { name: "Chat" })
+    await waitFor(() => expect(chat.disabled).toBe(false))
+    expect(mode.getByRole<HTMLInputElement>("radio", { name: "Terminal" }).checked).toBe(true)
+    fireEvent.click(chat)
+    expect(chat.checked).toBe(true)
     expect(complete).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
     await waitFor(() =>
-      expect(complete).toHaveBeenCalledWith({
-        sound: "silent",
-        structuredChat: true,
-      }),
+      expect(complete).toHaveBeenCalledWith({ sound: "silent", structuredChat: true }),
     )
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   })
 
-  test("finishes with the selected sound only after persistence succeeds", async () => {
+  test("sound is off at first and finishes with a sound when turned on", async () => {
     const completed: unknown[] = []
     const setup = renderSetup({
       "setup.complete": (input) => {
@@ -389,11 +400,38 @@ describe("FirstRunSetup", () => {
         return { completed: true }
       },
     })
-    await screen.findByRole("heading", { name: "Set up PI Lab" })
-    fireEvent.change(screen.getByLabelText("Completion sound"), { target: { value: "success" } })
+    const sound = await screen.findByRole("switch", { name: "Completion sound" })
+    expect(sound.getAttribute("aria-checked")).toBe("false")
+    fireEvent.click(sound)
+    expect(sound.getAttribute("aria-checked")).toBe("true")
     fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
     await waitFor(() => expect(completed).toEqual([{ sound: "success" }]))
     await waitFor(() => expect(setup.onClose).toHaveBeenCalledOnce())
+  })
+
+  test("running setup again keeps the sounds chosen in Settings unless the switch changes", async () => {
+    const completed: unknown[] = []
+    renderSetup({
+      "settings.get": () => ({
+        agents: { setupCompleted: true },
+        notifications: {
+          agentTurnCompletion: { sound: "silent" },
+          terminalCompletion: { sound: "pulse" },
+          workflowCompletion: { sound: "alert" },
+        },
+      }),
+      "setup.complete": (input) => {
+        completed.push(input)
+        return { completed: true }
+      },
+    })
+    const sound = await screen.findByRole("switch", { name: "Completion sound" })
+    await waitFor(() => expect(sound.getAttribute("aria-checked")).toBe("true"))
+    fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
+    await waitFor(() => expect(completed).toEqual([{}]))
+    fireEvent.click(sound)
+    fireEvent.click(screen.getByRole("button", { name: "Finish setup" }))
+    await waitFor(() => expect(completed).toEqual([{}, { sound: "silent" }]))
   })
 })
 
@@ -624,6 +662,7 @@ describe("Sign in and Install in the setup wizard", () => {
       "terminal.kill": () => ({ ok: true }),
     })
     const card = await screen.findByTestId("setup-sign-in-claude-code")
+    expect(screen.queryByText(/PI Lab never reads or stores it/)).toBeNull()
     expect(screen.getAllByText("Sign in needed").length).toBeGreaterThan(0)
     expect(screen.queryByTestId("setup-sign-in-codex")).toBeNull()
     fireEvent.click(card)
@@ -797,4 +836,45 @@ test.each([
   expect(Array.from(provider.options, (option) => option.value)).toContain("openrouter")
   expect(screen.queryByTestId(`setup-sign-in-${id}`)).toBeNull()
   expect(screen.queryByText("Sign in needed")).toBeNull()
+})
+
+test("Shell settings is not offered, but a saved choice shows until another one is picked", async () => {
+  let launchDefaults: Record<string, object> = { "claude-code": { authMethod: "shell-key" } }
+  renderSetup({
+    "settings.get": () => ({ agents: { setupCompleted: false, launchDefaults } }),
+    "settings.updateAgents": (input) => {
+      launchDefaults = (input as { launchDefaults: Record<string, object> }).launchDefaults
+      return input
+    },
+  })
+  const saved = await screen.findByTestId("setup-auth-claude-code-shell-key")
+  expect(saved.getAttribute("aria-pressed")).toBe("true")
+  expect(screen.queryByTestId("setup-auth-codex-shell-key")).toBeNull()
+  fireEvent.click(screen.getByTestId("setup-auth-claude-code-subscription"))
+  await waitFor(() => expect(screen.queryByTestId("setup-auth-claude-code-shell-key")).toBeNull())
+})
+
+test("a key in the login shell shows as a button on the card, and its window points to API key", async () => {
+  let warnings = [{ agentId: "claude-code", variables: ["ANTHROPIC_API_KEY"] }]
+  const update = vi.fn((input: unknown) => {
+    warnings = []
+    return input
+  })
+  renderSetup({ "setup.shellKeyWarnings": () => warnings, "settings.updateAgents": update })
+  const open = await screen.findByTestId("setup-shell-key-warning-claude-code-show")
+  expect(screen.queryByTestId("setup-shell-key-warning-claude-code")).toBeNull()
+  fireEvent.click(open)
+  const warning = await screen.findByTestId("setup-shell-key-warning-claude-code")
+  expect(warning.textContent).toContain("ANTHROPIC_API_KEY")
+  expect(warning.textContent).toContain("set this agent's sign-in to API key")
+  expect(screen.queryByRole("button", { name: "Use my shell's settings" })).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Don't show again" }))
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith({
+      launchDefaults: { "claude-code": { shellKeyWarningDismissed: true } },
+    }),
+  )
+  await waitFor(() =>
+    expect(screen.queryByTestId("setup-shell-key-warning-claude-code-show")).toBeNull(),
+  )
 })

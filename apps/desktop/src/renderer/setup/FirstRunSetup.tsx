@@ -1,4 +1,3 @@
-import type { NotificationSound } from "@pi-lab/local-db"
 import { getAgent, isPiAgent } from "@pi-lab/shared/agents/catalog"
 import type { AgentAuthMethod } from "@pi-lab/shared/agents/command"
 import {
@@ -22,7 +21,9 @@ import {
   ProviderFields,
   type ProviderFieldValues,
 } from "../components/ProviderFields/ProviderFields"
-import { ShellKeyWarning } from "../components/ShellKeyWarning/ShellKeyWarning"
+import { SegmentedToggle } from "../components/SegmentedToggle"
+import { ShellKeyWarningButton } from "../components/ShellKeyWarning/ShellKeyWarning"
+import { Switch } from "../components/Switch"
 import {
   type InterfaceLanguage,
   LANGUAGES,
@@ -31,10 +32,9 @@ import {
 } from "../i18n/language"
 import { localServerOff } from "../machines/localServer"
 import { RequestErrors } from "../notifications/RequestErrors"
-import { NOTIFICATION_SOUND_OPTIONS, playNotificationSound } from "../notifications/sounds"
 import { WindowNotice } from "../notifications/WindowNotice"
 import { useDefaultAgentId } from "../preferences/preferences"
-import { type ThemeMode, useTheme } from "../providers/ThemeProvider"
+import { useTheme } from "../providers/ThemeProvider"
 import { useTRPC, useTRPCClient } from "../trpc/react"
 import { LookMark } from "../visualLook/LookMark"
 import { SetupActionDialog } from "./SetupActionDialog"
@@ -60,7 +60,7 @@ const STATUS_COMMAND: Readonly<Record<HarnessId, string>> = {
   omp: "models --no-extensions --json",
 }
 
-/** OpenCode's sign-in choices: a provider and key saved in PI Lab, its own login, or the shell. */
+/** OpenCode's sign-in choices. "Shell settings" shows only when it was saved earlier. */
 const OPENCODE_AUTH_LABELS: Readonly<Record<"subscription" | "api-key" | "shell-key", string>> = {
   subscription: "OpenCode login",
   "api-key": "Provider",
@@ -133,22 +133,21 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
   const [structuredChatChoice, setStructuredChatChoice] = useState<boolean>()
   const editorSettings = settings.data?.editor
   const structuredChat = structuredChatChoice ?? editorSettings?.structuredChat ?? false
-  const [completionSound, setCompletionSound] = useState<NotificationSound>("silent")
-  const [previewError, setPreviewError] = useState("")
-  const [soundPreview, setSoundPreview] = useState("")
-  const loadedCompletionSound = useRef(false)
-  const { mode, setMode } = useTheme()
+  const [soundChoice, setSoundChoice] = useState<boolean>()
+  // Before the first setup the sound starts off; later it shows what Settings has.
+  const savedSounds = settings.data?.agents.setupCompleted ? settings.data.notifications : undefined
+  const savedSoundOn =
+    savedSounds !== undefined &&
+    [
+      savedSounds.agentTurnCompletion,
+      savedSounds.terminalCompletion,
+      savedSounds.workflowCompletion,
+    ].some(({ sound }) => sound !== "silent")
+  const soundOn = soundChoice ?? savedSoundOn
+  const { resolvedMode, setMode } = useTheme()
   const [language, setLanguage] = useInterfaceLanguage()
   const t = useTranslate()
   const agentRun = useAgentRun()
-
-  useEffect(() => {
-    if (!settings.data || loadedCompletionSound.current) return
-    loadedCompletionSound.current = true
-    if (settings.data.agents.setupCompleted) {
-      setCompletionSound(settings.data.notifications.agentTurnCompletion.sound)
-    }
-  }, [settings.data])
 
   useEffect(() => {
     if (selectionTouched) return
@@ -244,7 +243,10 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
           await setStartAtLogin.mutateAsync({ enabled: startAtLoginChoice })
         }
         await complete.mutateAsync({
-          sound: completionSound,
+          // Running setup again keeps the sounds chosen in Settings unless the switch changed.
+          ...(savedSounds && soundOn === savedSoundOn
+            ? {}
+            : { sound: soundOn ? "success" : "silent" }),
           ...(structuredChatChoice === undefined ? {} : { structuredChat: structuredChatChoice }),
         })
         await queryClient.invalidateQueries({ queryKey: trpc.settings.get.queryKey() })
@@ -263,23 +265,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
     )
   }
 
-  const previewSound = () => {
-    setPreviewError("")
-    setSoundPreview(t("Playing preview…"))
-    void playNotificationSound(completionSound, { suppressed: false }).then((result) => {
-      if (result.status === "failed") {
-        setSoundPreview("")
-        setPreviewError(`${t("Could not play preview:")} ${result.error.message}`)
-        return
-      }
-      setSoundPreview(
-        result.status === "silent" ? t("Silent selected.") : t("Played completion preview."),
-      )
-    })
-  }
-
-  const selectClass = "w-full rounded-md border border-border bg-background px-2 py-1.5 text-xs"
-
   return (
     <div
       data-testid="first-run-setup"
@@ -296,9 +281,6 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
         <h1 id="first-run-setup-title" className="font-semibold text-sm">
           {t("Set up PI Lab")}
         </h1>
-        <span className="ms-3 text-muted-foreground text-xs">
-          {t("Local-only · no PI Lab account")}
-        </span>
         <Button
           type="button"
           variant="ghost"
@@ -313,63 +295,64 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
 
       <div data-testid="first-run-setup-scroll" className="min-h-0 flex-1 overflow-y-auto">
         <div ref={columnRef} className="mx-auto flex w-full max-w-3xl flex-col gap-2.5 px-4 py-3">
-          <section className="rounded-lg border border-border bg-card p-3">
-            <h2 className="font-medium text-sm">{t("Appearance and notifications")}</h2>
-            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <label className="flex flex-col gap-1 text-xs">
-                <span>{t("Theme")}</span>
-                <select
-                  aria-label={t("Theme mode")}
-                  value={mode === "system" ? "dark" : mode}
-                  onChange={(event) => setMode(event.target.value as ThemeMode)}
-                  className={selectClass}
-                >
-                  <option value="light">{t("Light")}</option>
-                  <option value="dark">{t("Dark")}</option>
-                </select>
-              </label>
-              <div className="flex flex-col gap-1 text-xs sm:col-span-2">
-                <span>{t("Completion sound")}</span>
-                <div className="flex items-center gap-2">
-                  <select
-                    aria-label={t("Completion sound")}
-                    value={completionSound}
-                    onChange={(event) =>
-                      setCompletionSound(event.target.value as NotificationSound)
-                    }
-                    className={cn(selectClass, "min-w-0 flex-1")}
-                  >
-                    {NOTIFICATION_SOUND_OPTIONS.map((sound) => (
-                      <option key={sound.id} value={sound.id}>
-                        {t(sound.label)}
-                      </option>
-                    ))}
-                  </select>
-                  <Button type="button" variant="outline" size="sm" onClick={previewSound}>
-                    {t("Preview sound")}
-                  </Button>
-                </div>
-                <span aria-live="polite" className="min-h-4 text-[11px] text-muted-foreground">
-                  {soundPreview}
-                </span>
-                {previewError && (
-                  <WindowNotice role="alert" testId="setup-preview-error" message={previewError} />
-                )}
+          <section className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
+            <fieldset aria-label={t("Theme")} className="flex items-center gap-2">
+              <span>{t("Theme")}</span>
+              <div className="min-w-28">
+                <SegmentedToggle
+                  testIdPrefix="setup-theme"
+                  selected={resolvedMode}
+                  options={[
+                    { value: "light", label: t("Light") },
+                    { value: "dark", label: t("Dark") },
+                  ]}
+                  onSelect={setMode}
+                />
               </div>
-              <label className="flex flex-col gap-1 text-xs">
-                <span>{t("Default agent view")}</span>
-                <select
-                  disabled={!editorSettings || complete.isPending}
-                  value={structuredChat ? "chat" : "terminal"}
-                  onChange={(event) => setStructuredChatChoice(event.target.value === "chat")}
-                  className={selectClass}
-                >
-                  <option value="terminal">{t("Terminal")}</option>
-                  <option value="chat" disabled={editorSettings?.saveAgentChats === false}>
-                    {t("Chat")}
+            </fieldset>
+            <div className="flex items-center gap-2">
+              <span>{t("Completion sound")}</span>
+              <Switch
+                testId="setup-completion-sound"
+                label={t("Completion sound")}
+                help={undefined}
+                checked={soundOn}
+                disabled={complete.isPending}
+                onChange={setSoundChoice}
+              />
+            </div>
+            <label className="flex items-center gap-2">
+              <span>{t("Language")}</span>
+              <select
+                aria-label={t("Language")}
+                value={language}
+                onChange={(event) => setLanguage(event.target.value as InterfaceLanguage)}
+                className="rounded-md border border-border bg-background px-1.5 py-1 text-xs"
+              >
+                {LANGUAGES.map((item) => (
+                  <option key={item.code} value={item.code}>
+                    {item.label}
                   </option>
-                </select>
-              </label>
+                ))}
+              </select>
+            </label>
+            <div
+              className="flex items-center gap-2"
+              title={
+                startAtLogin.data?.available === false
+                  ? t("Start at login is available in packaged desktop builds.")
+                  : t("Launch PI Lab in the background when you sign in.")
+              }
+            >
+              <span>{t("Start at login")}</span>
+              <Switch
+                testId="setup-start-at-login"
+                label={t("Start at login")}
+                help={undefined}
+                checked={loginAvailable && startAtLoginChoice}
+                disabled={!loginAvailable || setStartAtLogin.isPending}
+                onChange={setStartAtLoginChoice}
+              />
             </div>
           </section>
 
@@ -410,7 +393,7 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                 {t("Recheck")}
               </Button>
             </div>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid items-start gap-2 sm:grid-cols-2">
               {(harnessCheck.data?.harnesses ?? PLACEHOLDER_HARNESSES).map((harness) => (
                 <HarnessCard
                   key={harness.id}
@@ -456,6 +439,8 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                   onInstall={() => agentRun.start(harness.id, harness.label, "install")}
                 />
               ))}
+            </div>
+            <div className="mt-2 grid items-start gap-2 sm:grid-cols-2">
               <button
                 type="button"
                 data-testid="setup-add-agent"
@@ -471,99 +456,71 @@ export function FirstRunSetup({ onClose }: FirstRunSetupProps) {
                   <span className="text-[11px]">{t("Coming soon: more agents.")}</span>
                 ) : null}
               </button>
-            </div>
-            {selectedAgent === null && !checkingHarnesses ? (
-              <p className="mt-2 text-muted-foreground text-xs">{t("No default selected.")}</p>
-            ) : null}
-          </section>
-
-          <section className="rounded-lg border border-border bg-card p-3">
-            <h2 className="font-medium text-sm">{t("Local integrations")}</h2>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              <IntegrationCard
-                title="GitHub"
-                checking={githubCheck.isFetching}
-                detail={githubCheck.data?.account ?? compactState(githubCheck.data?.state)}
-                description="Clone, push, and create pull requests."
-                state={githubCheck.data?.state ?? "error"}
-              />
-              <IntegrationCard
-                title="Zotero"
-                checking={zoteroCheck.isFetching}
-                detail={
-                  zoteroCheck.data === "running"
-                    ? t("Detected")
-                    : zoteroCheck.data === "installed"
-                      ? t("Installed")
-                      : t("Not found")
+              <fieldset
+                aria-label={t("Default session mode")}
+                title={
+                  editorSettings?.saveAgentChats === false
+                    ? t("Turn on chat saving in Agents & worktrees to use structured chat.")
+                    : undefined
                 }
-                description="Use your local library as a research source."
-                state={
-                  zoteroCheck.data === "running"
-                    ? "authenticated"
-                    : zoteroCheck.data === "installed"
-                      ? "unauthenticated"
-                      : "missing"
-                }
-              />
-            </div>
-          </section>
-
-          <div className="grid gap-2.5 sm:grid-cols-2">
-            <section
-              data-testid="first-run-start-at-login-card"
-              className="flex flex-col gap-1 rounded-lg border border-border bg-card p-3 text-xs"
-            >
-              <h2 className="font-medium text-sm">{t("Start at login")}</h2>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-label={t("Start at login")}
-                  aria-checked={loginAvailable && startAtLoginChoice}
-                  data-testid="setup-start-at-login"
-                  disabled={!loginAvailable || setStartAtLogin.isPending}
-                  onClick={() => setStartAtLoginChoice((current) => !current)}
-                  className={cn(
-                    "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full disabled:opacity-50",
-                    loginAvailable && startAtLoginChoice ? "bg-primary" : "bg-muted",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "inline-block size-4 transform rounded-full bg-background shadow transition-transform",
-                      loginAvailable && startAtLoginChoice ? "translate-x-4" : "translate-x-0.5",
-                    )}
+                className="flex min-h-9.5 items-center justify-end gap-2 text-xs"
+              >
+                <span>{t("Default session mode")}</span>
+                <div className="min-w-36">
+                  <SegmentedToggle
+                    testIdPrefix="setup-session-mode"
+                    selected={structuredChat ? "chat" : "terminal"}
+                    options={[
+                      {
+                        value: "terminal",
+                        label: t("Terminal"),
+                        disabled: !editorSettings || complete.isPending,
+                      },
+                      {
+                        value: "chat",
+                        label: t("Chat"),
+                        disabled:
+                          !editorSettings ||
+                          complete.isPending ||
+                          editorSettings.saveAgentChats === false,
+                      },
+                    ]}
+                    onSelect={(value) => setStructuredChatChoice(value === "chat")}
                   />
-                </button>
-                <span className="text-[11px] text-muted-foreground">
-                  {startAtLogin.data?.available === false
-                    ? t("Start at login is available in packaged desktop builds.")
-                    : t("Launch PI Lab in the background when you sign in.")}
-                </span>
-              </div>
-            </section>
-            <section
-              data-testid="first-run-language-card"
-              className="rounded-lg border border-border bg-card p-3"
-            >
-              <label className="flex flex-col gap-1 text-xs">
-                <h2 className="font-medium text-sm">{t("Language")}</h2>
-                <select
-                  aria-label={t("Language")}
-                  value={language}
-                  onChange={(event) => setLanguage(event.target.value as InterfaceLanguage)}
-                  className={selectClass}
-                >
-                  {LANGUAGES.map((item) => (
-                    <option key={item.code} value={item.code}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </section>
-          </div>
+                </div>
+              </fieldset>
+            </div>
+          </section>
+
+          <section className="flex flex-wrap items-center gap-x-8 gap-y-2 rounded-lg border border-border bg-card px-3 py-2">
+            <h2 className="font-medium text-sm">{t("Local integrations")}</h2>
+            <Integration
+              title="GitHub"
+              checking={githubCheck.isFetching}
+              detail={githubCheck.data?.account ?? t(compactState(githubCheck.data?.state))}
+              description="Clone, push, and create pull requests."
+              state={githubCheck.data?.state ?? "error"}
+            />
+            <Integration
+              title="Zotero"
+              checking={zoteroCheck.isFetching}
+              detail={
+                zoteroCheck.data === "running"
+                  ? t("Detected")
+                  : zoteroCheck.data === "installed"
+                    ? t("Installed")
+                    : t("Not found")
+              }
+              description="Use your local library as a research source."
+              state={
+                zoteroCheck.data === "running"
+                  ? "authenticated"
+                  : zoteroCheck.data === "installed"
+                    ? "unauthenticated"
+                    : "missing"
+              }
+            />
+          </section>
 
           {defaultAgentError && (
             <WindowNotice
@@ -679,6 +636,7 @@ function HarnessCard({
   onInstall: () => void
 }) {
   const [installOpen, setInstallOpen] = useState(false)
+  const [errorOpen, setErrorOpen] = useState(false)
   const agent = getAgent(harness.id)
   const signedIn = !checking && harness.state === "authenticated"
   const opencode = harness.id === "opencode"
@@ -686,9 +644,13 @@ function HarnessCard({
   const otherProvider = OTHER_PROVIDER_AGENT_IDS.includes(harness.id)
   const methods: readonly AuthMethod[] = pi
     ? ["subscription", "other-provider"]
-    : otherProvider
-      ? ["subscription", "api-key", "shell-key", "other-provider"]
-      : ["subscription", "api-key", "shell-key"]
+    : [
+        "subscription",
+        "api-key",
+        // No longer offered: a choice saved earlier shows until another one is picked.
+        ...(authMethod === "shell-key" ? ["shell-key" as const] : []),
+        ...(otherProvider ? ["other-provider" as const] : []),
+      ]
   const piProvider = pi && authMethod === "other-provider"
   const usesProvider =
     providerReady && (opencode ? authMethod === "api-key" : authMethod === "other-provider")
@@ -711,6 +673,7 @@ function HarnessCard({
     !usesShellKey &&
     !piProvider &&
     harness.state === "unauthenticated"
+  const failed = !checking && harness.state === "error"
   const t = useTranslate()
   /** Show the selected provider status even if the CLI has a separate login. */
   const statusLabel = (): string => {
@@ -726,6 +689,7 @@ function HarnessCard({
   }
   return (
     <div
+      data-testid={`setup-agent-${harness.id}`}
       className={cn(
         // The whole card highlights when its select area is hovered; the area itself
         // opts out of the default button hover, which would draw a hard-edged block.
@@ -733,24 +697,25 @@ function HarnessCard({
         selected ? "border-primary bg-primary/5" : "border-border",
       )}
     >
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+      <div className="flex items-start gap-3">
         <button
           type="button"
           data-card-select
           data-no-hover
-          className="flex min-h-9 min-w-36 flex-1 flex-col text-start"
+          className="flex h-10 min-w-0 flex-1 flex-col text-start"
           onClick={detected ? onSelect : undefined}
           disabled={!detected}
         >
-          <span className="flex items-center gap-2 font-medium text-sm">
-            {harness.label}
+          <span className="flex w-full min-w-0 items-center gap-2 font-medium text-sm">
+            <span className="shrink-0">{harness.label}</span>
             {checking ? null : <StateIcon state={status} />}
             {checking ? (
               <CheckingLabel />
             ) : (
               <span
+                title={statusLabel()}
                 className={cn(
-                  "font-normal text-xs",
+                  "min-w-0 truncate font-normal text-xs",
                   detected ? "text-emerald-600" : "text-muted-foreground",
                 )}
               >
@@ -764,6 +729,62 @@ function HarnessCard({
             </span>
           ) : null}
         </button>
+        {failed ? (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid={`setup-error-show-${harness.id}`}
+              onClick={() => setErrorOpen(true)}
+            >
+              {t("Details")}
+            </Button>
+            {errorOpen && (
+              <SetupActionDialog
+                title={`${t("Check failed")} · ${harness.label}`}
+                pending={false}
+                onClose={() => setErrorOpen(false)}
+              >
+                <div className="space-y-3 text-muted-foreground text-xs">
+                  <p>{harness.message}</p>
+                  <p>
+                    {t("Run")}{" "}
+                    <code className="font-mono text-foreground" dir="ltr">
+                      {harness.executable} {STATUS_COMMAND[harness.id]}
+                    </code>{" "}
+                    {t("in a terminal to inspect the CLI result, then try again.")}
+                  </p>
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setErrorOpen(false)
+                        onRetry()
+                      }}
+                    >
+                      <RefreshCw className="size-3.5" aria-hidden />
+                      {t("Retry detection")}
+                    </Button>
+                  </div>
+                </div>
+              </SetupActionDialog>
+            )}
+          </>
+        ) : null}
+        {needsSignIn ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid={`setup-sign-in-${harness.id}`}
+            onClick={onSignIn}
+          >
+            {t("Sign in")}
+          </Button>
+        ) : null}
         {harness.state === "authenticated" && !localServerOff() && !isPiAgent(harness.id) && (
           <ChatImport machine={t("This Mac")} agent={{ id: harness.id, label: harness.label }} />
         )}
@@ -825,9 +846,11 @@ function HarnessCard({
             )}
           </>
         )}
+      </div>
+      <div className="flex h-6 items-center gap-2">
         <fieldset
           aria-label={`${harness.label} ${t("sign-in method")}`}
-          className="m-0 flex min-w-0 shrink-0 overflow-hidden p-0 rounded-md border border-border text-[11px]"
+          className="m-0 flex min-w-0 overflow-hidden rounded-md border border-border p-0 text-[11px]"
         >
           {methods.map((method) => (
             <button
@@ -838,7 +861,7 @@ function HarnessCard({
               disabled={saving}
               onClick={() => onChooseAuth(method)}
               className={cn(
-                "px-2 py-0.5",
+                "min-w-0 truncate px-2 py-0.5",
                 authMethod === method
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:bg-muted",
@@ -848,29 +871,12 @@ function HarnessCard({
             </button>
           ))}
         </fieldset>
+        <ShellKeyWarningButton
+          testId={`setup-shell-key-warning-${harness.id}`}
+          agentId={harness.id}
+          agentLabel={harness.label}
+        />
       </div>
-      <ShellKeyWarning
-        className="mt-2"
-        testId={`setup-shell-key-warning-${harness.id}`}
-        agentId={harness.id}
-        agentLabel={harness.label}
-      />
-      {needsSignIn ? (
-        <div className="mt-2 flex items-center gap-2 rounded-md bg-muted/60 p-2 text-[11px] text-muted-foreground">
-          <p className="min-w-0 flex-1">
-            {t("Sign in with the CLI's own login. PI Lab never reads or stores it.")}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid={`setup-sign-in-${harness.id}`}
-            onClick={onSignIn}
-          >
-            {t("Sign in")}
-          </Button>
-        </div>
-      ) : null}
       {providerChoice && authMethod === (opencode ? "api-key" : "other-provider") ? (
         <ProviderFields
           agentId={harness.id}
@@ -888,21 +894,6 @@ function HarnessCard({
         >
           {t("API key saved · replace")}
         </button>
-      ) : null}
-      {!checking && harness.state === "error" ? (
-        <div className="mt-2 flex items-center gap-2 rounded-md bg-muted/60 p-2 text-xs">
-          <p className="min-w-0 flex-1 text-muted-foreground">
-            {t("Run")}{" "}
-            <code className="font-mono text-foreground" dir="ltr">
-              {harness.executable} {STATUS_COMMAND[harness.id]}
-            </code>{" "}
-            {t("in a terminal to inspect the CLI result, then try again.")}
-          </p>
-          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-            <RefreshCw className="size-3.5" aria-hidden />
-            {t("Retry detection")}
-          </Button>
-        </div>
       ) : null}
       {apiOpen ? (
         <div className="mt-2 flex gap-2">
@@ -929,7 +920,8 @@ function HarnessCard({
   )
 }
 
-function IntegrationCard({
+/** One integration and its state, on the integrations row. */
+function Integration({
   title,
   detail,
   description,
@@ -944,26 +936,23 @@ function IntegrationCard({
 }) {
   const t = useTranslate()
   return (
-    <div className="rounded-lg border border-border px-3 py-2">
-      <div className="flex items-center gap-2">
-        <span className="font-medium text-sm">{title}</span>
-        {checking ? null : <StateIcon state={state} />}
-        {checking ? (
-          <span className="ms-auto">
-            <CheckingLabel />
-          </span>
-        ) : (
+    <div className="flex items-center gap-2" title={t(description)}>
+      <span className="font-medium text-sm">{title}</span>
+      {checking ? (
+        <CheckingLabel />
+      ) : (
+        <>
+          <StateIcon state={state} />
           <span
             className={cn(
-              "ms-auto text-xs",
+              "text-xs",
               state === "authenticated" ? "text-emerald-600" : "text-muted-foreground",
             )}
           >
             {detail}
           </span>
-        )}
-      </div>
-      <p className="mt-0.5 text-muted-foreground text-xs">{t(description)}</p>
+        </>
+      )}
     </div>
   )
 }
