@@ -316,7 +316,7 @@ test("every UX theme starts with a 28px toolbar and allows 24px through 48px", a
   const page = await app.firstWindow()
   await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   // Heights saved while the default was 32px do not carry over.
-  await page.evaluate(() => localStorage.setItem("pi-lab.uxTheme.default.bar", "32"))
+  await page.evaluate(() => localStorage.setItem("pi-lab.uxTheme.birch.bar", "32"))
   await page.reload()
   await openProject(page)
   // The name's tooltip has the full path.
@@ -333,7 +333,7 @@ test("every UX theme starts with a 28px toolbar and allows 24px through 48px", a
   const options = await theme.evaluate((select: HTMLSelectElement) =>
     Array.from(select.options, (option) => option.value),
   )
-  expect(options).toContain("default")
+  expect(options).toContain("birch")
   for (const id of options) {
     await theme.selectOption(id)
     await expect(slider, id).toHaveValue("28")
