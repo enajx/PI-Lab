@@ -159,6 +159,10 @@ describe("setup router", () => {
     expect(notifications.agentTurnCompletion.sound).toBe("silent")
     expect(notifications.terminalCompletion.sound).toBe("silent")
     expect(notifications.workflowCompletion.sound).toBe("silent")
+    await harness.caller.settings.updateNotifications({ terminalCompletion: { sound: "pulse" } })
+    // Without a sound choice, Finish leaves the sounds chosen in Settings.
+    await harness.caller.setup.complete({})
+    expect(getSettingsOrDefaults(harness.db).notifications.terminalCompletion.sound).toBe("pulse")
 
     await harness.caller.settings.updateAgents({ setupCompleted: false })
     await harness.caller.settings.updateNotifications({

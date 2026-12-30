@@ -140,7 +140,8 @@ function checkZotero(ctx: AppContext): Promise<LocalZoteroState> {
 }
 
 const completeInput = z.object({
-  sound: z.enum(["chime", "pulse", "success", "alert", "silent"]),
+  /** The sound of finished turns, commands and Workflows; left out, the saved sounds stay. */
+  sound: z.enum(["chime", "pulse", "success", "alert", "silent"]).optional(),
   structuredChat: z.boolean().optional(),
 })
 
@@ -175,12 +176,16 @@ function persistSetupCompletion(
 ): void {
   const currentSettings = getSettingsOrDefaults(db)
   const currentAgents = getAgentSettingsOrDefaults(db)
-  const notifications = {
-    ...currentSettings.notifications,
-    agentTurnCompletion: { ...currentSettings.notifications.agentTurnCompletion, sound },
-    terminalCompletion: { ...currentSettings.notifications.terminalCompletion, sound },
-    workflowCompletion: { ...currentSettings.notifications.workflowCompletion, sound },
-  }
+  const saved = currentSettings.notifications
+  const notifications =
+    sound === undefined
+      ? saved
+      : {
+          ...saved,
+          agentTurnCompletion: { ...saved.agentTurnCompletion, sound },
+          terminalCompletion: { ...saved.terminalCompletion, sound },
+          workflowCompletion: { ...saved.workflowCompletion, sound },
+        }
   if (structuredChat && !currentSettings.editor.saveAgentChats) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",

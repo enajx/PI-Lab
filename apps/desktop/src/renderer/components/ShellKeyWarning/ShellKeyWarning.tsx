@@ -1,6 +1,9 @@
 import { Button, cn } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { TriangleAlert } from "lucide-react"
+import { useState } from "react"
 import { useTranslate } from "../../i18n/language"
+import { SetupActionDialog } from "../../setup/SetupActionDialog"
 import { useTRPC } from "../../trpc/react"
 
 interface BannerProps {
@@ -10,14 +13,14 @@ interface BannerProps {
   agentLabel: string
   /** Variable names only, never values. */
   variables: readonly string[]
-  /** Called after either button succeeded. */
+  /** Called after the warning is turned off for this agent. */
   onDone?: () => void
 }
 
 /**
  * Warning that the login shell sets key or routing variables an agent on
- * Subscription does not receive. Two actions: switch the agent to "API key from
- * my shell", or never show this warning again for the agent.
+ * Subscription does not receive. It points to the API key choice, and one button
+ * turns the warning off for the agent.
  */
 function ShellKeyBanner({
   testId,
@@ -55,20 +58,10 @@ function ShellKeyBanner({
         <code className="font-mono" dir="ltr">
           {variables.join(", ")}
         </code>
-        . {t("Subscription does not pass them to the agent.")}
+        . {t("Subscription does not pass them to the agent.")}{" "}
+        {t("To use a key, set this agent's sign-in to API key and save the key there.")}
       </p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <Button
-          type="button"
-          size="sm"
-          data-testid={`${testId}-use`}
-          disabled={update.isPending}
-          onClick={() =>
-            update.mutate({ launchDefaults: { [agentId]: { authMethod: "shell-key" } } })
-          }
-        >
-          {t("Use my shell's settings")}
-        </Button>
+      <div className="mt-2">
         <Button
           type="button"
           variant="outline"
@@ -86,33 +79,54 @@ function ShellKeyBanner({
   )
 }
 
-/** The warning for one agent, shown while the login shell has variables Subscription removes. */
-export function ShellKeyWarning({
-  testId,
-  className,
-  agentId,
-  agentLabel,
-}: {
+interface WarningProps {
   testId: string
   className: string
   agentId: string
   agentLabel: string
-}) {
+}
+
+/** The variables Subscription removes for this agent, or undefined when there is nothing to warn about. */
+function useShellKeyVariables(agentId: string): readonly string[] | undefined {
   const trpc = useTRPC()
   const warnings = useQuery(
     // The server reads the login shell again on each call, so opening Settings or the wizard shows the current state.
     trpc.setup.shellKeyWarnings.queryOptions(undefined, { staleTime: 0, refetchOnMount: "always" }),
   )
-  const entry = warnings.data?.find((warning) => warning.agentId === agentId)
-  if (!entry) return null
+  return warnings.data?.find((warning) => warning.agentId === agentId)?.variables
+}
+
+/** The warning for one agent, shown while the login shell has variables Subscription removes. */
+export function ShellKeyWarning(props: WarningProps) {
+  const variables = useShellKeyVariables(props.agentId)
+  return variables ? <ShellKeyBanner {...props} variables={variables} /> : null
+}
+
+/** The same warning behind a small button, for the setup wizard's fixed-size agent cards. */
+export function ShellKeyWarningButton(props: Omit<WarningProps, "className">) {
+  const t = useTranslate()
+  const [open, setOpen] = useState(false)
+  const variables = useShellKeyVariables(props.agentId)
+  if (!variables) return null
+  const label = `${props.agentLabel}: ${t("login shell variables are not used")}`
   return (
-    <ShellKeyBanner
-      testId={testId}
-      className={className}
-      agentId={agentId}
-      agentLabel={agentLabel}
-      variables={entry.variables}
-    />
+    <>
+      <button
+        type="button"
+        data-testid={`${props.testId}-show`}
+        aria-label={label}
+        title={label}
+        onClick={() => setOpen(true)}
+        className="rounded p-0.5 text-amber-700 hover:bg-amber-500/10 dark:text-amber-400"
+      >
+        <TriangleAlert className="size-4" aria-hidden />
+      </button>
+      {open ? (
+        <SetupActionDialog title={props.agentLabel} pending={false} onClose={() => setOpen(false)}>
+          <ShellKeyBanner {...props} className="" variables={variables} />
+        </SetupActionDialog>
+      ) : null}
+    </>
   )
 }
 
