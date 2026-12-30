@@ -2169,5 +2169,6 @@
   "Use it for experiments only": "Bruk den bare til eksperimenter",
   "Install anyway": "Installer likevel",
   "it is on the Cluster page now, for experiments. PI Lab installed nothing on it.": "den er på Klynge-siden nå, for eksperimenter. PI Lab installerte ingenting på den.",
-  "Not available for a PI Lab server on Linux.": "Ikke tilgjengelig for en PI Lab-server på Linux."
+  "Not available for a PI Lab server on Linux.": "Ikke tilgjengelig for en PI Lab-server på Linux.",
+  "The PI Lab server cannot be installed there:": "PI Lab-serveren kan ikke installeres der:"
 }

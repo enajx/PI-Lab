@@ -208,8 +208,8 @@ export interface RemoteProbe {
   arch: string
   /** Linux: the glibc version, or null when the machine has another C library. */
   glibc: string | null
-  /** Linux: systemd runs the machine. */
-  systemd: boolean
+  /** Linux: systemd runs the machine, and its user services work for this user. */
+  systemd: "works" | "no-user-services" | "none"
   /** The Slurm commands are there, so this is probably the login node of a cluster. */
   slurm: boolean
   /** The live server on the data folder: one installed by install.sh, another one (the desktop app's), or none. */
@@ -226,7 +226,11 @@ export async function probeRemote(access: RemoteAccess, host: string): Promise<R
     'echo "system=$(uname -s)"',
     'echo "arch=$(uname -m)"',
     `echo "glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | sed -n 's/^glibc //p')"`,
-    "if [ -d /run/systemd/system ]; then echo systemd=yes; else echo systemd=no; fi",
+    // As in install.sh: an ssh command has to name the user's service manager.
+    'runtime="$XDG_RUNTIME_DIR"; [ -n "$runtime" ] || runtime="/run/user/$(id -u)"',
+    "if [ ! -d /run/systemd/system ]; then echo systemd=none",
+    'elif XDG_RUNTIME_DIR="$runtime" systemctl --user show-environment >/dev/null 2>&1; then echo systemd=works',
+    "else echo systemd=no-user-services; fi",
     // Clusters often put Slurm on the PATH of login shells only.
     `if [ "$(uname -s)" = Linux ] && { command -v sbatch || "\${SHELL:-/bin/sh}" -lc 'command -v sbatch' </dev/null; } >/dev/null 2>&1; then echo slurm=yes; else echo slurm=no; fi`,
     'pid=""',
@@ -254,6 +258,7 @@ export async function probeRemote(access: RemoteAccess, host: string): Promise<R
   const server = values.get("server")
   const system = values.get("system")
   const arch = values.get("arch")
+  const systemd = values.get("systemd")
   if (
     system === undefined ||
     arch === undefined ||
@@ -265,7 +270,7 @@ export async function probeRemote(access: RemoteAccess, host: string): Promise<R
     system,
     arch,
     glibc: values.get("glibc") || null,
-    systemd: values.get("systemd") === "yes",
+    systemd: systemd === "works" || systemd === "no-user-services" ? systemd : "none",
     slurm: values.get("slurm") === "yes",
     server,
     appInstalled: values.get("app") === "yes",
@@ -290,7 +295,11 @@ export function unsupportedReason(probe: RemoteProbe): string | null {
     const found = probe.glibc === null ? "it has no glibc" : `it has glibc ${probe.glibc}`
     return `${found}; the PI Lab server needs glibc ${MIN_GLIBC.join(".")} or newer (Ubuntu 22.04, Debian 12, RHEL 9)`
   }
-  return probe.systemd ? null : "it does not run systemd, which starts the PI Lab server"
+  if (probe.systemd === "none") return "it does not run systemd, which starts the PI Lab server"
+  if (probe.systemd === "no-user-services") {
+    return "systemd's user services, which start the PI Lab server, do not work for your user there"
+  }
+  return null
 }
 
 /** The server bundle a probed machine needs, as `<platform>-<arch>` in Node's names. */

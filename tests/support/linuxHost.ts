@@ -128,3 +128,9 @@ export async function reversePort(
   })
   return { port: allocated, close: () => tunnel.kill() }
 }
+
+/** The command that puts lingering back to `before` (`yes` or `no`); null: it was not read, so nothing changed. */
+export function restoreLinger(before: string | null): string {
+  if (before === null) return ""
+  return `loginctl --no-ask-password ${before === "yes" ? "enable" : "disable"}-linger`
+}

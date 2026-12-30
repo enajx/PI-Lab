@@ -74,9 +74,9 @@ const GPU: MachineSummary = {
 }
 
 /** Fill in and submit the Add machine form for a cluster's login node (mocked IPC and server). */
-async function addLoginNode(addToCluster: (input: unknown) => unknown) {
+async function addLoginNode(addToCluster: (input: unknown) => unknown, unsupported: string | null) {
   addMachine.mockReset()
-  addMachine.mockResolvedValueOnce({ kind: "login-node" })
+  addMachine.mockResolvedValueOnce({ kind: "login-node", unsupported })
   const onAdded = vi.fn()
   const client = createFakeTrpcClient({ "science.cluster.addMachine": addToCluster })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -100,7 +100,7 @@ async function addLoginNode(addToCluster: (input: unknown) => unknown) {
 
 test("a cluster's login node can be used for experiments only: it goes to the Cluster page", async () => {
   const addToCluster = vi.fn((_input: unknown) => ({}))
-  const { onAdded } = await addLoginNode(addToCluster)
+  const { onAdded } = await addLoginNode(addToCluster, null)
   fireEvent.click(screen.getByTestId("settings-login-node-experiments"))
   const done = await screen.findByTestId("settings-login-node-added")
   expect(done.textContent).toContain("hpc")
@@ -117,7 +117,7 @@ test("a login node that is on the Cluster page already is fine; other errors sho
   const addToCluster = vi.fn<(input: unknown) => unknown>()
   addToCluster.mockRejectedValueOnce(new Error("The database is locked"))
   addToCluster.mockRejectedValueOnce(conflict)
-  await addLoginNode(addToCluster)
+  await addLoginNode(addToCluster, null)
   fireEvent.click(screen.getByTestId("settings-login-node-experiments"))
   expect((await screen.findByTestId("settings-login-node-error")).textContent).toContain(
     "The database is locked",
@@ -127,7 +127,7 @@ test("a login node that is on the Cluster page already is fine; other errors sho
 })
 
 test("Install anyway installs the server on a login node", async () => {
-  const { onAdded } = await addLoginNode(() => ({}))
+  const { onAdded } = await addLoginNode(() => ({}), null)
   addMachine.mockResolvedValueOnce({ kind: "added", machine: GPU })
   fireEvent.click(screen.getByTestId("settings-login-node-install"))
   await waitFor(() => expect(onAdded).toHaveBeenCalledWith(GPU))
@@ -170,4 +170,11 @@ test("a Linux machine that will not start the server at boot shows the command t
   expect(warning.textContent).toContain("stops when you log out")
   expect(warning.querySelector("code")?.textContent).toBe(command)
   queryClient.clear()
+})
+
+test("a login node the server cannot run on offers experiments only, with the reason", async () => {
+  await addLoginNode(() => ({}), "it has glibc 2.28")
+  expect(screen.getByTestId("settings-login-node").textContent).toContain("it has glibc 2.28")
+  expect(screen.queryByTestId("settings-login-node-install")).toBeNull()
+  expect(screen.getByTestId("settings-login-node-experiments")).toBeTruthy()
 })

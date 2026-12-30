@@ -28,7 +28,7 @@ const UBUNTU = {
   system: "Linux",
   arch: "x86_64",
   glibc: "2.35",
-  systemd: "yes",
+  systemd: "works",
   slurm: "no",
   server: "none",
   app: "no",
@@ -135,7 +135,8 @@ test.each([
   ["an ARM processor", { arch: "aarch64" }, /aarch64.*x86-64/],
   ["an old glibc", { glibc: "2.31" }, /glibc 2\.31.*2\.34/],
   ["no glibc (Alpine)", { glibc: "" }, /glibc 2\.34/],
-  ["no systemd", { systemd: "no" }, /systemd/],
+  ["no systemd", { systemd: "none" }, /does not run systemd/],
+  ["no systemd user services", { systemd: "no-user-services" }, /user services.*do not work/],
   ["another system", { system: "FreeBSD" }, /FreeBSD.*macOS and Linux/],
 ])("refuses a machine with %s before copying anything", async (_name, change, message) => {
   const machines = connections({ ...UBUNTU, ...change })
@@ -175,4 +176,14 @@ test("a cluster login node is refused first, and installed when the user says so
   await expect(add(machines, false, () => undefined)).rejects.toBeInstanceOf(ClusterLoginNodeError)
   expect(onlyProbed()).toBe(true)
   expect((await add(machines, true, () => undefined)).machineId).toBe("linux-1")
+})
+
+test("an unsupported login node is still offered for experiments, with the reason", async () => {
+  const machines = connections({ ...UBUNTU, glibc: "2.28", slurm: "yes" })
+  await expect(add(machines, false, () => undefined)).rejects.toMatchObject({
+    name: "ClusterLoginNodeError",
+    unsupported: expect.stringContaining("glibc 2.28"),
+  })
+  await expect(add(machines, true, () => undefined)).rejects.toThrow(/cannot run on gpu.*2\.28/)
+  expect(onlyProbed()).toBe(true)
 })

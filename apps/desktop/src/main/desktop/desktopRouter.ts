@@ -55,7 +55,10 @@ export function desktopContext(notifications: NotificationBrokers): AppContext {
 }
 
 /** What Add machine answers: the added machine, or that the host is a cluster's login node. */
-export type AddMachineResult = { kind: "added"; machine: MachineSummary } | { kind: "login-node" }
+export type AddMachineResult =
+  | { kind: "added"; machine: MachineSummary }
+  /** `unsupported`: why the server cannot be installed there at all, or null. */
+  | { kind: "login-node"; unsupported: string | null }
 
 const workspaceEntry = z.object({ workspaceId: z.string().min(1), relPath: z.string().min(1) })
 
@@ -157,7 +160,9 @@ export function createDesktopRouter(deps: DesktopRouterDependencies) {
                 .then(
                   (machine): AddMachineResult => ({ kind: "added", machine }),
                   (error: unknown): AddMachineResult => {
-                    if (error instanceof ClusterLoginNodeError) return { kind: "login-node" }
+                    if (error instanceof ClusterLoginNodeError) {
+                      return { kind: "login-node", unsupported: error.unsupported }
+                    }
                     throw error
                   },
                 )

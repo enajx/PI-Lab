@@ -173,7 +173,11 @@ export interface MachineConnectionsOptions {
 
 /** Add machine found a cluster's login node: the user decides whether to install the server there anyway. */
 export class ClusterLoginNodeError extends Error {
-  constructor(host: string) {
+  /** `unsupported`: why the server cannot run there at all, or null when it can be installed anyway. */
+  constructor(
+    host: string,
+    readonly unsupported: string | null,
+  ) {
     super(
       `${host} has Slurm, so it is probably the login node of a cluster. Clusters typically do not allow programs that keep running there.`,
     )
@@ -437,6 +441,10 @@ export class MachineConnections {
     await openLocalNetworkAccess(access, input.sshHost, SSH_CONFIG_TIMEOUT_MS)
     const probe = await probeRemote(access, input.sshHost)
     const unsupported = unsupportedReason(probe)
+    // Experiments over SSH need no server, so a login node is offered for them also when it is unsupported.
+    if (probe.slurm && probe.server === "none" && !input.installOnLoginNode) {
+      throw new ClusterLoginNodeError(input.sshHost, unsupported)
+    }
     if (unsupported !== null) {
       throw new Error(`PI Lab cannot run on ${input.sshHost}: ${unsupported}`)
     }
@@ -454,7 +462,6 @@ export class MachineConnections {
           `No PI Lab server runs on ${input.sshHost}, and this app has no server for ${target} to install there`,
         )
       }
-      if (probe.slurm && !input.installOnLoginNode) throw new ClusterLoginNodeError(input.sshHost)
       await this.#installServer(input.sshHost, target, onProgress)
       enrollCommand = bundleEnrollCommand(access)
     }

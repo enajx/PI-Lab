@@ -2169,5 +2169,6 @@
   "Use it for experiments only": "실험용으로만 사용",
   "Install anyway": "그래도 설치",
   "it is on the Cluster page now, for experiments. PI Lab installed nothing on it.": "이제 실험용으로 클러스터 페이지에 있습니다. PI Lab은 아무것도 설치하지 않았습니다.",
-  "Not available for a PI Lab server on Linux.": "Linux의 PI Lab 서버에서는 사용할 수 없습니다."
+  "Not available for a PI Lab server on Linux.": "Linux의 PI Lab 서버에서는 사용할 수 없습니다.",
+  "The PI Lab server cannot be installed there:": "PI Lab 서버를 그곳에 설치할 수 없습니다:"
 }

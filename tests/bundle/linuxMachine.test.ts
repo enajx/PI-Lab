@@ -11,6 +11,7 @@ import {
   LINUX_HOST,
   remote,
   remoteOk,
+  restoreLinger,
   reversePort,
 } from "../support/linuxHost"
 import {
@@ -68,7 +69,7 @@ describe.skipIf(LINUX_HOST === null)("a Linux machine added from the app", () =>
        systemctl --user disable --now ${service}.service
        rm -rf ~/.config/systemd/user/${service}.service ~/.config/systemd/user/${service}.service.d; systemctl --user daemon-reload
        pkill -KILL -f ^${dir}/; rm -rf ${dir}
-       ${lingerBefore === "no" ? "loginctl --no-ask-password disable-linger" : ""}`,
+       ${restoreLinger(lingerBefore)}`,
       null,
     )
     await rm(root, { recursive: true, force: true })

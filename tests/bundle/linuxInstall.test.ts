@@ -3,7 +3,13 @@ import { writeFileSync } from "node:fs"
 import { rm } from "node:fs/promises"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { connectRemoteServer, LINUX_HOST, remote, remoteOk } from "../support/linuxHost"
+import {
+  connectRemoteServer,
+  LINUX_HOST,
+  remote,
+  remoteOk,
+  restoreLinger,
+} from "../support/linuxHost"
 import {
   type BuiltBundle,
   buildBundle,
@@ -25,6 +31,8 @@ describe.skipIf(LINUX_HOST === null)("install.sh on Linux", () => {
   const service = `pi-lab-test-${id}`
   const dir = `/tmp/plt-${id}`
   const data = `${dir}/d`
+  /** A folder in memory, so on another disk than the home folder. */
+  const otherDisk = `/dev/shm/plt-${id}`
   let root: string
   let v1: BuiltBundle
   let v2: BuiltBundle
@@ -55,8 +63,9 @@ describe.skipIf(LINUX_HOST === null)("install.sh on Linux", () => {
       `export XDG_RUNTIME_DIR=/run/user/$(id -u)
        systemctl --user disable --now ${service}.service
        rm -rf ~/.config/systemd/user/${service}.service ~/.config/systemd/user/${service}.service.d; systemctl --user daemon-reload
-       pkill -KILL -f ^${dir}/; rm -rf ${dir}
-       ${lingerBefore === "no" ? "loginctl --no-ask-password disable-linger" : ""}`,
+       pkill -KILL -f ^${dir}/; rm -rf ${dir} ${otherDisk}
+       cd /dev/shm/.Trash-$(id -u) && rm -rf files/results-${id} info/results-${id}.trashinfo && rmdir files info . 2>/dev/null; rmdir /dev/shm/.Trash-$(id -u) ~/.local/share/Trash 2>/dev/null
+       ${restoreLinger(lingerBefore)}`,
       null,
     )
     await rm(root, { recursive: true, force: true })
@@ -133,12 +142,53 @@ describe.skipIf(LINUX_HOST === null)("install.sh on Linux", () => {
     await remoteOk(host, `kill -0 ${shell}`)
   })
 
+  it("goes back to the previous version when systemd refuses to start the new one", async () => {
+    const refusal = `~/.config/systemd/user/${service}.service.d/refuse.conf`
+    await remoteOk(
+      host,
+      `printf '[Service]\\nExecStartPre=/bin/sh -c "! readlink ${dir}/p/current | grep -q ${broken.version}"\\n' > ${refusal}`,
+    )
+    const result = await install(broken)
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain(`versions/${v2.version} runs again`)
+    expect(await helloVersion()).toBe(v2.version)
+    await remoteOk(host, `kill -0 ${shell}`)
+    // The next test installs this version again.
+    await remoteOk(host, `rm ${refusal} ${dir}/p/failed-versions`)
+  })
+
   it("goes back to the previous version when the new one does not start", async () => {
     const result = await install(broken)
     expect(result.code).toBe(1)
     expect(result.stderr).toContain(`versions/${v2.version} runs again`)
     expect(await helloVersion()).toBe(v2.version)
     await remoteOk(host, `kill -0 ${shell}`)
+  })
+
+  // The project is opened through a link, as with a data disk linked into the home folder.
+  it("moves a folder on another disk to that disk's Trash while a program writes in it", async () => {
+    await remoteOk(
+      host,
+      `mkdir -m 700 ${otherDisk} && cd ${otherDisk} && git init -q . && mkdir results-${id} && cd results-${id} &&
+       (for i in $(seq 100); do echo $i > $i.ckpt; sleep 0.05; done; touch done) >/dev/null 2>&1 &
+       ln -s ${otherDisk} ${dir}/linked; sleep 1`,
+    )
+    const server = await connectRemoteServer(host, data, join(root, "client"))
+    const { id: projectId } = await server.client.projects.open.mutate({ path: `${dir}/linked` })
+    const { id: workspaceId } = await server.client.workspaces.ensureMain.mutate({ projectId })
+    await server.client.files.trash.mutate({ workspaceId, relPath: `results-${id}` })
+    server.close()
+    await remoteOk(host, `test ! -e ${otherDisk}/results-${id}`)
+    const trashed = `/dev/shm/.Trash-$(id -u)/files/results-${id}`
+    await expect
+      .poll(async () => (await remote(host, `test -e ${trashed}/done`, null)).code, {
+        timeout: 20_000,
+      })
+      .toBe(0)
+    expect(await remoteOk(host, `ls ${trashed} | grep -c ckpt`)).toBe("100")
+    expect(
+      await remoteOk(host, `cat /dev/shm/.Trash-$(id -u)/info/results-${id}.trashinfo`),
+    ).toContain(`Path=plt-${id}/results-${id}`)
   })
 
   it("refuses a macOS bundle", async () => {

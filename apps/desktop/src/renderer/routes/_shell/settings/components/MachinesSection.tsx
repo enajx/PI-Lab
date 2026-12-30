@@ -533,6 +533,7 @@ export function AddMachineForm({
           key={add.submittedAt}
           host={sshHost.trim()}
           name={name.trim()}
+          unsupported={add.data.unsupported}
           onInstall={() => add.mutate(true)}
         />
       ) : null}
@@ -571,10 +572,13 @@ export function AddMachineForm({
 function LoginNodeChoice({
   host,
   name,
+  unsupported,
   onInstall,
 }: {
   host: string
   name: string
+  /** Why the server cannot run there, so installing is not offered; null when it can. */
+  unsupported: string | null
   onInstall: () => void
 }) {
   const t = useTranslate()
@@ -610,6 +614,11 @@ function LoginNodeChoice({
           "Clusters typically do not allow programs that keep running on a login node, so it should not host projects. Use it for experiments instead: PI Lab and the project stay on this computer, and your agents run the experiments there over SSH. While this computer is shut down, you cannot control the session from your phone.",
         )}
       </span>
+      {unsupported === null ? null : (
+        <span className="text-muted-foreground">
+          {`${t("The PI Lab server cannot be installed there:")} ${unsupported}.`}
+        </span>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
@@ -620,16 +629,18 @@ function LoginNodeChoice({
         >
           {t("Use it for experiments only")}
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          data-testid="settings-login-node-install"
-          disabled={experimentsOnly.isPending}
-          onClick={onInstall}
-        >
-          {t("Install anyway")}
-        </Button>
+        {unsupported === null ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-testid="settings-login-node-install"
+            disabled={experimentsOnly.isPending}
+            onClick={onInstall}
+          >
+            {t("Install anyway")}
+          </Button>
+        ) : null}
       </div>
       {experimentsOnly.error ? (
         <WindowNotice

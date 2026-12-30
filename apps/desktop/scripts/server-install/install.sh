@@ -315,11 +315,12 @@ unit_word() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/[\\"]/\\&/g' -e 's/%
 #                       default ends every process the service started.
 #   OOMPolicy=continue  an agent's process that runs out of memory must not stop the server.
 #   TasksMax=infinity   the user's limits count, not a smaller one for this service.
+# Like start_server: says why and returns 1 when it fails.
 start_systemd() {
   test_mode=""
   [ -z "${PI_LAB_TEST_MODE:-}" ] || test_mode="Environment=PI_LAB_TEST_MODE=$PI_LAB_TEST_MODE"
-  mkdir -p "$(dirname "$unit")"
-  cat >"$unit" <<EOF
+  mkdir -p "$(dirname "$unit")" || return 1
+  cat >"$unit" <<EOF || return 1
 [Unit]
 Description=PI Lab server
 
@@ -341,20 +342,23 @@ TasksMax=infinity
 [Install]
 WantedBy=default.target
 EOF
-  systemctl --user daemon-reload || die "systemd could not read $unit"
-  systemctl --user enable "$label.service" 2>/dev/null || die "systemd could not enable $label"
-  systemctl --user restart "$label.service" || die "systemd could not start $label"
+  systemctl --user daemon-reload || { say "systemd could not read $unit"; return 1; }
+  systemctl --user enable "$label.service" 2>/dev/null || { say "systemd could not enable $label"; return 1; }
+  systemctl --user restart "$label.service" || { say "systemd could not start $label"; return 1; }
 }
 
+# Start the server of `current`. Returns 1 when the service manager refuses, so
+# the caller can roll back: the old server is stopped by then.
 start_server() {
   rm -f "$data_dir/server-error.json"
   launcher="$prefix/current/bin/pi-lab-server"
   if [ "$use_launchd" = 1 ] && [ "$platform" = linux ]; then
-    start_systemd
     started_pid=""
+    start_systemd || return 1
   elif [ "$use_launchd" = 1 ]; then
-    mkdir -p "$(dirname "$plist")"
-    cat >"$plist" <<EOF
+    started_pid=""
+    mkdir -p "$(dirname "$plist")" || return 1
+    cat >"$plist" <<EOF || return 1
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -382,8 +386,7 @@ start_server() {
 </plist>
 EOF
     launchctl bootout "gui/$uid/$label" 2>/dev/null || true
-    launchctl bootstrap "gui/$uid" "$plist" || die "launchctl bootstrap of $plist failed"
-    started_pid=""
+    launchctl bootstrap "gui/$uid" "$plist" || { say "launchctl bootstrap of $plist failed"; return 1; }
   else
     PI_LAB_DATA_DIR="$data_dir" PI_LAB_SERVER_LABEL="" \
       nohup "$launcher" serve >>"$data_dir/server.log" 2>&1 </dev/null &
@@ -435,8 +438,7 @@ fi
 # copy the new server makes now may be restored on a rollback.
 copy="$data_dir/local.db.pre-$new_build"
 if [ -f "$copy" ]; then mv -f "$copy" "$data_dir/local.db.stale-pre-$new_build"; fi
-start_server
-if ! wait_for_server "$new_build"; then
+if ! { start_server && wait_for_server "$new_build"; }; then
   echo "$new_version" >>"$prefix/failed-versions"
   if [ -z "$previous_target" ] || [ "$previous_target" = "versions/$new_version" ] ||
     [ ! -d "$prefix/$previous_target" ]; then
@@ -458,8 +460,7 @@ if ! wait_for_server "$new_build"; then
   rm -f "$prefix/previous"
   remove_version "$prefix/versions/$new_version"
   previous_build=$(json_field build "$prefix/$previous_target/bundle.json")
-  start_server
-  wait_for_server "$previous_build" || die "the previous version did not start either"
+  { start_server && wait_for_server "$previous_build"; } || die "the previous version did not start either"
   die "version $new_version did not start; $previous_target runs again"
 fi
 

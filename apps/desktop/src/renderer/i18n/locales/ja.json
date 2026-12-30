@@ -2169,5 +2169,6 @@
   "Use it for experiments only": "実験専用に使う",
   "Install anyway": "それでもインストール",
   "it is on the Cluster page now, for experiments. PI Lab installed nothing on it.": "実験用としてクラスターページに追加されました。PI Lab は何もインストールしていません。",
-  "Not available for a PI Lab server on Linux.": "Linux 上の PI Lab サーバーでは利用できません。"
+  "Not available for a PI Lab server on Linux.": "Linux 上の PI Lab サーバーでは利用できません。",
+  "The PI Lab server cannot be installed there:": "PI Lab サーバーはそこにインストールできません:"
 }

@@ -1,17 +1,17 @@
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
-import { cp, mkdir, rename, rm, writeFile } from "node:fs/promises"
-import { homedir } from "node:os"
-import { basename, join } from "node:path"
+import { lstat, mkdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
+import { homedir, userInfo } from "node:os"
+import { basename, dirname, join, relative } from "node:path"
 
 const TRASH = "/usr/bin/trash"
 
-/** Move a file or folder to the Trash of the server's machine: the macOS Trash, or the Linux Trash folder. */
+/** Move a file or folder to the Trash of the server's machine: the macOS Trash, or a Linux Trash folder. */
 export function trashPath(path: string): Promise<void> {
   if (process.platform === "darwin") return moveToMacTrash(path)
   if (process.platform === "linux") {
     const data = process.env.XDG_DATA_HOME || join(homedir(), ".local", "share")
-    return moveToTrashFolder(path, join(data, "Trash"), new Date())
+    return moveToLinuxTrash(path, join(data, "Trash"))
   }
   return Promise.reject(
     new Error(`Moving to the Trash is not supported on this system (${process.platform}).`),
@@ -49,15 +49,53 @@ const hasCode = (error: unknown, code: string): boolean =>
   error instanceof Error && "code" in error && error.code === code
 
 /**
- * Move the absolute `path` to `trash`, a Trash folder of the freedesktop.org
- * specification that Linux file managers use: the entry goes to `files/`, and
- * `info/<name>.trashinfo` keeps its old path and `deletedAt`, so a file
- * manager can put it back. A path on another disk is copied, then removed.
- * On failure the entry stays where it was and the Trash keeps nothing of it.
+ * Move `path` to a Trash folder on its own disk (freedesktop.org Trash
+ * specification): `homeTrash` on the home folder's disk, else
+ * `.Trash-<user id>` at the top of the disk. Always one rename, never a copy
+ * and a delete, so a program that writes in the folder loses nothing. Rejects
+ * when that disk has no Trash folder this user can use.
+ */
+async function moveToLinuxTrash(path: string, homeTrash: string): Promise<void> {
+  await mkdir(homeTrash, { recursive: true, mode: 0o700 })
+  // The real folder: a project can be a link to a folder on another disk.
+  const parent = await realpath(dirname(path))
+  const { dev } = await stat(parent)
+  if (dev === (await stat(homeTrash)).dev) {
+    return moveToTrashFolder(path, homeTrash, path, new Date())
+  }
+  let top = parent
+  while (top !== "/" && (await stat(dirname(top))).dev === dev) top = dirname(top)
+  const trash = await diskTrash(top, userInfo().uid).catch((error: Error) => {
+    throw new Error(`Could not move ${path} to the Trash, so it was not deleted: ${error.message}`)
+  })
+  return moveToTrashFolder(path, trash, relative(top, join(parent, basename(path))), new Date())
+}
+
+/** The user's own Trash folder at the top of a disk, created when missing. */
+export async function diskTrash(top: string, uid: number): Promise<string> {
+  const trash = join(top, `.Trash-${uid}`)
+  await mkdir(trash, { mode: 0o700 }).catch((error: Error) => {
+    if (!hasCode(error, "EEXIST")) {
+      throw new Error(`its disk has no Trash folder, and one cannot be made (${error.message})`)
+    }
+  })
+  // The top of a disk can be writable by everyone: use only a real folder of this user.
+  const found = await lstat(trash)
+  if (!found.isDirectory() || found.uid !== uid) {
+    throw new Error(`${trash} is not a folder of this user`)
+  }
+  return trash
+}
+
+/**
+ * Move `path` into `trash`, a Trash folder on the same disk: the entry goes to
+ * `files/`, and `info/<name>.trashinfo` keeps `savedPath` (where a file manager
+ * puts it back) and `deletedAt`. On failure the entry stays where it was.
  */
 export async function moveToTrashFolder(
   path: string,
   trash: string,
+  savedPath: string,
   deletedAt: Date,
 ): Promise<void> {
   const files = join(trash, "files")
@@ -68,7 +106,7 @@ export async function moveToTrashFolder(
   const two = (value: number): string => String(value).padStart(2, "0")
   const day = `${deletedAt.getFullYear()}-${two(deletedAt.getMonth() + 1)}-${two(deletedAt.getDate())}`
   const time = `${two(deletedAt.getHours())}:${two(deletedAt.getMinutes())}:${two(deletedAt.getSeconds())}`
-  const encoded = path.split("/").map(encodeURIComponent).join("/")
+  const encoded = savedPath.split("/").map(encodeURIComponent).join("/")
   const text = `[Trash Info]\nPath=${encoded}\nDeletionDate=${day}T${time}\n`
 
   // Creating the info file (never replacing one) takes the name in the Trash.
@@ -89,20 +127,8 @@ export async function moveToTrashFolder(
     )
   }
 
-  const move = rename(path, target).catch(async (error: unknown) => {
-    if (!hasCode(error, "EXDEV")) throw error
-    const options = { recursive: true, verbatimSymlinks: true, preserveTimestamps: true }
-    await cp(path, target, options).catch(async (copyError: unknown) => {
-      await rm(target, { recursive: true, force: true })
-      throw copyError
-    })
-    // From here the Trash has a full copy, so it stays also when removing the original fails.
-    await rm(path, { recursive: true }).catch((removeError: Error) => {
-      throw new Error(`${path} was copied to the Trash but not removed: ${removeError.message}`)
-    })
-  })
-  await move.catch(async (error: Error) => {
-    if (!existsSync(target)) await rm(infoFile, { force: true })
+  await rename(path, target).catch(async (error: Error) => {
+    await rm(infoFile, { force: true })
     throw new Error(`Could not move ${path} to the Trash: ${error.message}`)
   })
 }

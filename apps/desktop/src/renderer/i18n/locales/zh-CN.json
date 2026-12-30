@@ -2169,5 +2169,6 @@
   "Use it for experiments only": "仅用于实验",
   "Install anyway": "仍然安装",
   "it is on the Cluster page now, for experiments. PI Lab installed nothing on it.": "现已在集群页面中,供实验使用。PI Lab 未在其上安装任何内容。",
-  "Not available for a PI Lab server on Linux.": "Linux 上的 PI Lab 服务器不支持此功能。"
+  "Not available for a PI Lab server on Linux.": "Linux 上的 PI Lab 服务器不支持此功能。",
+  "The PI Lab server cannot be installed there:": "无法在那里安装 PI Lab 服务器:"
 }
