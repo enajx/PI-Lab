@@ -5,7 +5,7 @@ import { useState } from "react"
 import type { SetupAgentId } from "../components/AgentRun/AgentRun"
 import { useTranslate } from "../i18n/language"
 import { WindowNotice } from "../notifications/WindowNotice"
-import { SetupActionDialog } from "../setup/SetupActionDialog"
+import { SETUP_ACTION, SetupActionDialog } from "../setup/SetupActionDialog"
 import { useTRPC } from "../trpc/react"
 import { RequiresCapability } from "../trpc/serverCapabilities"
 import { LookMark } from "../visualLook/LookMark"
@@ -58,8 +58,9 @@ function ImportControls({ machine, className, agent }: ImportProps) {
   const scanButton = (
     <Button
       type="button"
-      variant="outline"
+      variant={agent ? "secondary" : "outline"}
       size="sm"
+      className={agent && SETUP_ACTION}
       data-testid={agent ? `setup-import-${agent.id}` : "chat-import-scan"}
       disabled={busy}
       onClick={refresh}

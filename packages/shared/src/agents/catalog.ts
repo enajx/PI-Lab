@@ -53,7 +53,7 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
       "brew install --cask claude-code",
     ],
     about:
-      "Claude Code is Anthropic's coding agent for the terminal. PI Lab needs the CLI even if you have the Claude app. Use a paid Claude plan with Claude Code access or a separately billed Anthropic API key.",
+      "Needs a paid Claude plan with Claude Code access or a separately billed Anthropic API key.",
   },
   {
     id: "codex",
@@ -66,8 +66,7 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
       "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
       "npm install -g @openai/codex",
     ],
-    about:
-      "Codex is OpenAI's coding agent for the terminal. PI Lab needs the CLI even if you have the ChatGPT or Codex app. Sign in with ChatGPT (including Free) or use a separately billed OpenAI API key.",
+    about: "Needs a ChatGPT account (Free works) or a separately billed OpenAI API key.",
   },
   {
     // Google Antigravity CLI.
@@ -82,8 +81,7 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
       "curl -fsSL https://antigravity.google/cli/install.sh | bash",
       "brew install --cask antigravity-cli",
     ],
-    about:
-      "agy is the command-line agent of Google Antigravity. PI Lab needs the CLI even if you have the Antigravity app. Use an eligible Google account (a free tier is available) or a Gemini API key.",
+    about: "Needs an eligible Google account (a free tier is available) or a Gemini API key.",
   },
   {
     // OpenCode, for models from other providers (OpenRouter, DeepSeek, ...).
@@ -100,8 +98,7 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
     promptArg: "--prompt",
     // OpenCode 2's routes on opencode.ai/docs.
     installCommands: ["npm install -g @opencode/cli", "brew install anomalyco/tap/opencode-v2"],
-    about:
-      "OpenCode is an open-source coding agent for the terminal. PI Lab needs the CLI even if you have the desktop app. Connect a provider with your own API key or use a local model without a subscription.",
+    about: "Needs your own provider API key or a local model.",
   },
   {
     id: "pi",
@@ -113,8 +110,7 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
       "curl -fsSL https://pi.dev/install.sh | sh",
       "npm install -g --ignore-scripts @earendil-works/pi-coding-agent",
     ],
-    about:
-      "Pi is a terminal coding agent with a choice of model providers. PI Lab needs the Pi CLI to start chats and run tasks.",
+    about: "Needs an account with a model provider.",
   },
   {
     id: "omp",
@@ -123,8 +119,7 @@ export const BUILTIN_AGENTS: readonly TerminalAgent[] = [
     detect: "omp",
     promptArg: "--",
     installCommands: ["curl -fsSL https://omp.sh/install | sh"],
-    about:
-      "Oh My Pi is a coding agent based on Pi. PI Lab needs the omp CLI to start chats and run tasks.",
+    about: "Needs an account with a model provider.",
   },
 ] as const
 

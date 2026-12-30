@@ -1218,7 +1218,9 @@ describe("Settings sections", () => {
     expect(screen.getByText("Sign in needed")).toBeTruthy()
     expect(screen.queryByTestId("settings-agent-sign-in-codex")).toBeNull()
     const help = screen.getByTestId("settings-agent-install-gemini")
-    expect(help.textContent).toContain("agy is the command-line agent of Google Antigravity.")
+    expect(help.textContent).toContain(
+      "Needs an eligible Google account (a free tier is available)",
+    )
     expect(help.textContent).toContain(
       "curl -fsSL https://antigravity.google/cli/install.sh | bash",
     )

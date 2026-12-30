@@ -151,8 +151,6 @@ async function checkZotero(ctx: AppContext): Promise<LocalZoteroState> {
 }
 
 const completeInput = z.object({
-  /** The sound of finished turns, commands and Workflows; left out, the saved sounds stay. */
-  sound: z.enum(["chime", "pulse", "success", "alert", "silent"]).optional(),
   structuredChat: z.boolean().optional(),
 })
 
@@ -183,20 +181,10 @@ export function saveApiCredential(
 
 function persistSetupCompletion(
   db: PiLabDatabase,
-  { sound, structuredChat }: z.infer<typeof completeInput>,
+  { structuredChat }: z.infer<typeof completeInput>,
 ): void {
   const currentSettings = getSettingsOrDefaults(db)
   const currentAgents = getAgentSettingsOrDefaults(db)
-  const saved = currentSettings.notifications
-  const notifications =
-    sound === undefined
-      ? saved
-      : {
-          ...saved,
-          agentTurnCompletion: { ...saved.agentTurnCompletion, sound },
-          terminalCompletion: { ...saved.terminalCompletion, sound },
-          workflowCompletion: { ...saved.workflowCompletion, sound },
-        }
   if (structuredChat && !currentSettings.editor.saveAgentChats) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
@@ -210,10 +198,10 @@ function persistSetupCompletion(
   db.transaction((transaction) => {
     transaction
       .insert(settings)
-      .values({ id: SETTINGS_ROW_ID, notifications, ...editorPatch, updatedAt })
+      .values({ id: SETTINGS_ROW_ID, ...editorPatch, updatedAt })
       .onConflictDoUpdate({
         target: settings.id,
-        set: { notifications, ...editorPatch, updatedAt },
+        set: { ...editorPatch, updatedAt },
       })
       .run()
     transaction

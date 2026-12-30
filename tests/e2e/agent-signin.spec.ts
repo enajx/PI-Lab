@@ -109,7 +109,7 @@ test("Sign in and Install: wizard and Settings run commands, title bar shows ava
     await expect(window.getByTestId("setup-import-claude-code")).toHaveText("Import threads")
     await expect(window.getByTestId("setup-import-codex")).toHaveCount(0)
     await window.getByTestId("setup-install-show-codex").click()
-    await expect(help).toContainText("Codex is OpenAI's coding agent for the terminal.")
+    await expect(help).toContainText("Needs a ChatGPT account (Free works)")
     await expect(help).toContainText("curl -fsSL https://chatgpt.com/codex/install.sh | sh")
     await window.getByTestId("setup-install-run-codex").click()
     await expect(dialog(window)).toContainText("Installed.", { timeout: 30_000 })

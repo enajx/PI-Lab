@@ -46,7 +46,7 @@ test.afterEach(async () => {
   if (dataDir) await rm(dataDir, { recursive: true, force: true })
 })
 
-test("first launch finishes with Silent, stays complete after restart, and can reopen manually", async () => {
+test("first launch finishes, stays complete after restart, and can reopen manually", async () => {
   if (!app) throw new Error("Electron app did not launch")
   let window = await app.firstWindow()
 
@@ -58,7 +58,6 @@ test("first launch finishes with Silent, stays complete after restart, and can r
     expect(titleLeft).toBeGreaterThanOrEqual(96)
   }
   await expect(window.getByTestId("dashboard")).toHaveCount(0)
-  await expect(window.getByRole("switch", { name: "Completion sound" })).not.toBeChecked()
   await window.getByRole("button", { name: "Finish setup" }).click()
   await expect(window.getByTestId("dashboard")).toBeVisible({ timeout: 30_000 })
 
@@ -87,9 +86,7 @@ test("first-run setup window fits the wizard content and is restored after Finis
   const finish = window.getByTestId("first-run-setup-finish")
   await expect(finish).toBeInViewport({ ratio: 1 })
   // The window follows the content: narrow, and little blank space under the buttons.
-  await expect
-    .poll(async () => window.evaluate(() => innerWidth), { timeout: 10_000 })
-    .toBeLessThanOrEqual(800)
+  await expect.poll(async () => window.evaluate(() => innerWidth), { timeout: 10_000 }).toBe(614)
   const gap = await finish.evaluate(
     (element) => innerHeight - element.getBoundingClientRect().bottom,
   )
@@ -295,8 +292,22 @@ test("agent cards share one compact size, and the wizard fits in both looks and 
       ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]?.setContentSize(w, h),
       [width, height] as const,
     )
+  /** Text and controls that do not fit in their place, or reach past the wizard's edge. */
+  const cutOff = () =>
+    window.getByTestId("first-run-setup").evaluate((wizard) =>
+      Array.from(wizard.querySelectorAll<HTMLElement>("*"))
+        .filter((node) => {
+          const clips = getComputedStyle(node).overflowX !== "visible"
+          return (
+            (clips && node.scrollWidth > node.clientWidth) ||
+            node.getBoundingClientRect().right > innerWidth
+          )
+        })
+        .map((node) => node.textContent),
+    )
   for (const [width, height] of [
     [1280, 800],
+    [614, 800],
     [560, 800],
   ] as const) {
     await resize(width, height)
@@ -305,6 +316,7 @@ test("agent cards share one compact size, and the wizard fits in both looks and 
     )
     expect(new Set(heights).size, `card heights at ${width}: ${heights.join(", ")}`).toBe(1)
     expect(heights[0]).toBeLessThanOrEqual(90)
+    expect(await cutOff(), `cut off at ${width}`).toEqual([])
     for (const look of ["light", "dark"]) {
       await window.getByTestId(`setup-theme-${look}`).check()
       await expect(window.locator("html")).toHaveClass(look === "dark" ? /dark/ : /^(?!.*dark)/)
@@ -314,15 +326,34 @@ test("agent cards share one compact size, and the wizard fits in both looks and 
       })
     }
   }
-  // The first and last cards are single rows, and the session mode is on the last row of the agents.
-  await resize(1280, 800)
+  // Every language fits at the window's own width, with Claude Code as the default and without one.
+  await resize(614, 800)
+  const language = window.locator("select").first()
+  for (const code of ["es", "nb", "zh-CN", "ko", "ja", "ar", "en"]) {
+    await language.selectOption(code)
+    await expect(window.locator("html")).toHaveAttribute("lang", code)
+    expect.soft(await cutOff(), code).toEqual([])
+    await window
+      .locator('[data-testid="setup-agent-claude-code"] [data-card-select]')
+      .click({ position: { x: code === "ar" ? 200 : 20, y: 32 } })
+    expect.soft(await cutOff(), `${code}, other default choice`).toEqual([])
+  }
+  // The choices take two rows, with the session mode beside the theme. The integrations take one.
   const sections = window.getByTestId("first-run-setup-scroll").locator("section")
   await expect(sections).toHaveCount(3)
-  for (const index of [0, 2]) {
-    expect((await sections.nth(index).boundingBox())?.height).toBeLessThanOrEqual(60)
+  expect((await sections.nth(0).boundingBox())?.height).toBeLessThanOrEqual(100)
+  expect((await sections.nth(2).boundingBox())?.height).toBeLessThanOrEqual(60)
+  const theme = await sections.nth(0).getByRole("group", { name: "Theme" }).boundingBox()
+  const mode = await sections
+    .nth(0)
+    .getByRole("group", { name: "Default session mode" })
+    .boundingBox()
+  expect(mode?.x).toBeGreaterThan((theme?.x ?? 0) + (theme?.width ?? 0))
+  expect(Math.abs((mode?.y ?? 0) - (theme?.y ?? 0))).toBeLessThanOrEqual(4)
+  // Import threads, Sign in and Install are small gray buttons.
+  for (const id of ["import-claude-code", "sign-in-gemini", "install-show-pi"]) {
+    const button = window.getByTestId(`setup-${id}`)
+    await expect(button).toHaveCSS("height", "24px")
+    await expect(button).toHaveCSS("font-size", "11px")
   }
-  const add = await window.getByTestId("setup-add-agent").boundingBox()
-  const mode = await window.getByRole("group", { name: "Default session mode" }).boundingBox()
-  expect(mode?.x).toBeGreaterThan((add?.x ?? 0) + (add?.width ?? 0))
-  expect(Math.abs((mode?.y ?? 0) - (add?.y ?? 0))).toBeLessThanOrEqual(4)
 })
