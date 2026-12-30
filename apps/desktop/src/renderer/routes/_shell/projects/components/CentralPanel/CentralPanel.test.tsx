@@ -722,6 +722,25 @@ describe("CentralPanel — panel", () => {
     expect(screen.queryByTestId("new-agent-dialog")).toBeNull()
   })
 
+  test("the add menu starts a terminal and names a new file", async () => {
+    renderPanel()
+    fireEvent.click(screen.getByTestId("central-add-menu"))
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Start agent",
+      "New terminal",
+      "New file",
+    ])
+    fireEvent.click(screen.getByRole("menuitem", { name: "New terminal" }))
+    expect(screen.queryByTestId("central-add-menu-options")).toBeNull()
+    expect(await screen.findByTestId("terminal")).toBeTruthy()
+
+    fireEvent.click(screen.getByTestId("central-add-menu"))
+    fireEvent.click(screen.getByRole("menuitem", { name: "New file" }))
+    fireEvent.change(screen.getByLabelText("File name"), { target: { value: "article.md" } })
+    fireEvent.click(screen.getByRole("button", { name: "Create and open" }))
+    expect((await screen.findByTestId("buffer-path")).textContent).toBe("article.md")
+  })
+
   test("surfaces an agent spawn failure in the central panel", async () => {
     renderPanel(
       baseHandlers("main.py", {

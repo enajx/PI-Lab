@@ -37,7 +37,7 @@ export interface DockItem {
 }
 
 export interface SplitDockProps {
-  /** Project controls flanking the top row of tabs. */
+  /** The panel's controls, on the same row as the top tabs while they fit. */
   toolbar?: RefObject<HTMLDivElement | null>
   /** Desired tabs, in order. The dock adds and removes tabs to match. */
   items: DockItem[]
@@ -112,10 +112,24 @@ function DockContent({ api }: IDockviewPanelProps) {
   )
 }
 
+/** Scroll a tab strip so that `tab` shows. */
+function showTab(tab: Element | null): void {
+  tab?.scrollIntoView?.({ block: "nearest", inline: "nearest" })
+}
+
 function DockTab({ api }: IDockviewPanelHeaderProps) {
   const item = useDockContext().items.get(api.id)
   const visible = usePanelVisible(api)
-  return item ? item.tab({ visible, activate: () => api.setActive() }) : null
+  const holder = useRef<HTMLDivElement>(null)
+  // Dockview scrolls to a new tab before its name is drawn, so scroll again once it is.
+  useEffect(() => {
+    if (visible) showTab(holder.current?.firstElementChild ?? null)
+  }, [visible])
+  return (
+    <div ref={holder} className="contents">
+      {item ? item.tab({ visible, activate: () => api.setActive() }) : null}
+    </div>
+  )
 }
 
 /**
@@ -130,6 +144,9 @@ function DockEmpty() {
     </div>
   )
 }
+
+/** The least room (px) a split keeps for its tabs beside the panel's controls. */
+const MIN_TABS_WIDTH = 80
 
 const theme: DockviewTheme = { name: "pi-lab", className: "dockview-theme-pi-lab" }
 const components = { content: DockContent }
@@ -171,34 +188,51 @@ export function SplitDock({
   // narrow split. Reserve only the part of each tab row covered by a control.
   useLayoutEffect(() => {
     const bar = toolbar?.current
-    const area = bar?.parentElement?.querySelector<HTMLElement>(".project-tab-area")
+    const area = bar?.parentElement?.querySelector<HTMLElement>(".ux-tab-area")
     const start = bar?.firstElementChild
     const end = bar?.lastElementChild
     if (!api || !bar || !start || !end || !area) return
     const fitTabs = (): void => {
       // With Files open, move the actions above its tree when they would
-      // otherwise leave less than 80 px for the tabs on the same row.
-      const compact = area.clientWidth < bar.clientWidth && area.clientWidth < end.clientWidth + 80
+      // otherwise leave too little room for the tabs on the same row.
+      const compact =
+        area.clientWidth < bar.clientWidth && area.clientWidth < end.clientWidth + MIN_TABS_WIDTH
       bar.toggleAttribute("data-actions-first", compact)
       const rtl = getComputedStyle(bar).direction === "rtl"
       const leading = (compact ? end : start).getBoundingClientRect()
       const trailing = compact ? null : end.getBoundingClientRect()
       const left = rtl ? trailing : leading
       const right = rtl ? leading : trailing
-      for (const group of api.groups) {
+      const areaTop = area.getBoundingClientRect().top
+      const rows = api.groups.flatMap((group) => {
         const row = group.element.querySelector<HTMLElement>(".dv-tabs-and-actions-container")
-        if (!row) continue
+        if (!row) return []
         const bounds = row.getBoundingClientRect()
-        const shared = bounds.top < leading.bottom && bounds.bottom > leading.top
-        row.style.paddingLeft =
-          shared && left ? `${Math.min(left.width, Math.max(0, left.right - bounds.left))}px` : ""
-        row.style.paddingRight =
-          shared && right
-            ? `${Math.min(right.width, Math.max(0, bounds.right - right.left))}px`
-            : ""
+        // Only the splits at the top of the panel share the toolbar's row.
+        const shared = bounds.top < areaTop + 1
+        const covered = (width: number, overlap: number): number =>
+          shared ? Math.min(width, Math.max(0, overlap)) : 0
+        return {
+          row,
+          width: bounds.width,
+          left: left ? covered(left.width, left.right - bounds.left) : 0,
+          right: right ? covered(right.width, bounds.right - right.left) : 0,
+        }
+      })
+      // A split left without room for its tabs puts the tabs on a row of their own.
+      const stacked = rows.some(
+        ({ width, left, right }) => left + right > 0 && width - left - right < MIN_TABS_WIDTH,
+      )
+      bar.toggleAttribute("data-tabs-below", stacked)
+      for (const { row, left, right } of rows) {
+        row.style.paddingLeft = !stacked && left > 0 ? `${left}px` : ""
+        row.style.paddingRight = !stacked && right > 0 ? `${right}px` : ""
       }
     }
-    const observer = new ResizeObserver(fitTabs)
+    const observer = new ResizeObserver(() => {
+      fitTabs()
+      for (const group of api.groups) showTab(group.element.querySelector(".dv-active-tab"))
+    })
     observer.observe(start)
     observer.observe(end)
     observer.observe(bar)

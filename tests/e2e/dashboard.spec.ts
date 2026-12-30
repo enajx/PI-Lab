@@ -698,13 +698,16 @@ test("project view tabs share a row with Files and actions, aligned with the sid
   expect.soft(row.bottom).toBe(sidebar.bottom)
   expect.soft(sidebar.height).toBe(28)
   expect.soft(sidebar.height - focused.height).toBeGreaterThanOrEqual(8)
-  for (const id of ["central-files-toggle", "central-new-agent", "central-add-menu"]) {
+  for (const id of ["central-new-agent", "central-add-menu"]) {
     const button = await rect(window.getByTestId(id))
     expect
       .soft(Math.abs(button.top + button.height / 2 - row.top - row.height / 2))
       .toBeLessThanOrEqual(1)
   }
+  // Birch, the default layout, draws the Files button like a tab on the row's lower edge.
   const files = await rect(window.getByTestId("central-files-toggle"))
+  expect.soft(files.top).toBeGreaterThanOrEqual(row.top)
+  expect.soft(Math.abs(files.bottom - row.bottom)).toBeLessThanOrEqual(1)
   expect
     .soft((await rect(window.getByTestId("central-tab").first())).left)
     .toBeGreaterThanOrEqual(files.right)

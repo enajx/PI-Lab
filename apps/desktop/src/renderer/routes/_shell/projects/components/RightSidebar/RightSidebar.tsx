@@ -1,7 +1,7 @@
 import { cn } from "@pi-lab/ui"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { PanelRightClose, Pin, Plus, X } from "lucide-react"
+import { PanelRightClose, Pin, X } from "lucide-react"
 import {
   type DragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -11,6 +11,7 @@ import {
   useState,
 } from "react"
 import { ThreadsPanel } from "../../../../../Chat/ThreadsPanel"
+import { AddPaneMenu } from "../../../../../components/AddPaneMenu"
 import { ResearchDiaryPanel } from "../../../../../components/ResearchDiary/ResearchDiaryPanel"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import type { FileTreeEditorTabs } from "../../../../../Editor/components/FileTree"
@@ -378,6 +379,7 @@ export function RightSidebar({
   pinnedPanels = [],
   onPinFile,
   onUnpinFile,
+  onNewPane,
   gitAvailable,
   editorTabs,
   settingsMenu,
@@ -409,6 +411,8 @@ export function RightSidebar({
   onPinFile?: (relPath: string) => void
   /** Remove a pinned panel. */
   onUnpinFile?: (relPath: string) => void
+  /** Open the agent chooser or a terminal where the view shows sessions. */
+  onNewPane: (kind: "agent" | "terminal") => void
   /** Whether this project's folder has Git features available. */
   gitAvailable?: boolean
   /** Open editor tabs, closed or moved when the Files tree deletes or renames their files. */
@@ -829,7 +833,7 @@ export function RightSidebar({
                 {...dragProps(tab.id)}
                 className={cn(
                   "group/tab relative flex min-w-0 flex-1 items-center justify-center rounded-md",
-                  projectPanels && "min-w-24",
+                  projectPanels && "ux-pinned-tab min-w-24",
                   selected && "bg-selected text-selected-foreground",
                   dropClass(tab.id),
                 )}
@@ -857,16 +861,12 @@ export function RightSidebar({
           />
         )}
         {onPinFile && (
-          <button
-            type="button"
-            data-testid="right-sidebar-new-file"
-            title={t("New file")}
-            aria-label={t("New file")}
-            onClick={() => setFileRequest({ source: null })}
-            className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <Plus className="size-3.5" aria-hidden />
-          </button>
+          <AddPaneMenu
+            panel="right-sidebar"
+            onAgent={() => onNewPane("agent")}
+            onTerminal={() => onNewPane("terminal")}
+            onFile={() => setFileRequest({ source: null })}
+          />
         )}
         {fileRequest?.source === null ? fileNameForm : null}
         <button

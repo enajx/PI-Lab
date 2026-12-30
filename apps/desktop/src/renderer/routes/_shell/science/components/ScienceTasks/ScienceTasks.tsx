@@ -21,6 +21,8 @@ import { projectRoute } from "../../../../../machines/projectRoute"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   readDefaultAgentId,
+  TASKS_PANEL_DEFAULT_WIDTH,
+  useResearchDiaryOpen,
   useSciencePanelWidth,
   useTasksProject,
 } from "../../../../../preferences/preferences"
@@ -285,7 +287,7 @@ export function ScienceTasks({
   const { report, notice } = useTaskFailure("tasks-action-error")
   const row = useSciencePanelRow(
     useSciencePanel("tasks", SUMMARY_TAB_ID),
-    useSciencePanelWidth(),
+    useSciencePanelWidth(TASKS_PANEL_DEFAULT_WIDTH),
     PANEL_DRAWN_MIN_WIDTH,
     null,
     {
@@ -294,6 +296,16 @@ export function ScienceTasks({
     },
   )
   const panel = row.panel
+  // Collapsing or expanding the panel is kept for the next visit. Opening a task shows the
+  // panel without that.
+  const [, setPanelStartsOpen] = useResearchDiaryOpen()
+  const userPanel = {
+    ...panel,
+    setCollapsed: (next: boolean) => {
+      setPanelStartsOpen(!next)
+      panel.setCollapsed(next)
+    },
+  }
 
   const viewMode: TaskViewMode = forcePanel ? "panel" : savedViewMode
   const tasks = (listing.data?.tasks ?? []) as TaskRecord[]
@@ -1205,10 +1217,10 @@ export function ScienceTasks({
         </div>
         {selectedSource || creating || (openTask && viewMode === "panel") ? (
           <>
-            <SciencePanelCollapsedBar testId="tasks-collapsed-bar" panel={panel} />
+            <SciencePanelCollapsedBar testId="tasks-collapsed-bar" panel={userPanel} />
             <ScienceSessionPanel
               view="tasks"
-              panel={panel}
+              panel={userPanel}
               width={row.width}
               project={
                 selectedSource
@@ -1220,6 +1232,11 @@ export function ScienceTasks({
               onOpenFile={(relPath) => {
                 if (!selectedSource) return
                 setPendingOpenFile(selectedSource.projectId, relPath)
+                void navigate(projectRoute(machineId, selectedSource.projectId))
+              }}
+              onNewPane={(kind) => {
+                if (!selectedSource) return
+                setPendingLaunch(selectedSource.projectId, { kind })
                 void navigate(projectRoute(machineId, selectedSource.projectId))
               }}
               taskTab={

@@ -31,10 +31,10 @@ import { AgentSessionView } from "../../../../../Chat/AgentSessionView"
 import { ContinueWithDialog } from "../../../../../Chat/ContinueWithDialog"
 import { PastSessions, SavedChatView } from "../../../../../Chat/PastSessions"
 import { ShowInTasksButton } from "../../../../../Chat/ShowInTasksButton"
+import { AddPaneMenu } from "../../../../../components/AddPaneMenu"
 import { AgentStart } from "../../../../../components/AgentStart"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
 import { ShellKeyStartNotice } from "../../../../../components/ShellKeyWarning/ShellKeyWarning"
-import { StartAgentMenu } from "../../../../../components/StartAgentMenu"
 import { WindowFooterSlot } from "../../../../../components/WindowFooterSlot"
 import { CodeMirrorBuffer } from "../../../../../Editor/components/CodeMirrorBuffer"
 import { EditorSettingsMenu } from "../../../../../Editor/components/EditorSettingsMenu"
@@ -977,7 +977,8 @@ export function CentralPanel({
     controller.openFile(relPath)
   }
 
-  const projectToolbar = controller.handoffOrigin === "project" && !leftColumn && !frameless
+  // The tabs and the toolbar's controls share one bar. Analysis's Sessions card has no toolbar.
+  const sharedBar = !hideToolbar
   const toolbarRef = useRef<HTMLDivElement>(null)
   const panel = (
     <section
@@ -985,7 +986,7 @@ export function CentralPanel({
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
         !frameless && "ux-panel rounded-lg border border-panel-border",
-        projectToolbar && "project-dock",
+        sharedBar && "ux-dock",
       )}
       onBlurCapture={editor.onBlurCapture}
     >
@@ -997,12 +998,16 @@ export function CentralPanel({
           hideToolbar && "hidden",
         )}
       >
-        {/* Files-panel toggle, upper left. The LaTeX Editor's open column has it in its own top bar. */}
-        {leftColumnCard ? null : (
-          <div className="flex shrink-0 items-center border-border border-r px-1">
-            {filesToggle}
-          </div>
-        )}
+        {/* Files-panel toggle, upper left. The LaTeX Editor's open column has it in its own top
+            bar; this stays, empty, because the tabs start after it. */}
+        <div
+          className={cn(
+            "flex shrink-0 items-center",
+            !leftColumnCard && "border-border border-r px-1",
+          )}
+        >
+          {leftColumnCard ? null : filesToggle}
+        </div>
 
         <div className="flex min-w-0 flex-1 items-center px-2 @max-[320px]:invisible @max-[320px]:px-0">
           {toolbarTitle}
@@ -1010,7 +1015,12 @@ export function CentralPanel({
 
         {/* Pane creation, file run, and editor settings — intentionally grouped. */}
         <div className="flex shrink-0 items-center gap-0.5 px-1 @max-[260px]:gap-0 @max-[260px]:px-0 @max-[260px]:[&>button]:w-5">
-          <StartAgentMenu panel="central" onStart={controller.openAgentChooser} />
+          <AddPaneMenu
+            panel="central"
+            onAgent={controller.openAgentChooser}
+            onTerminal={controller.openTerminal}
+            onFile={controller.openNewMarkdown}
+          />
           <button
             type="button"
             data-testid="central-new-agent"
@@ -1173,11 +1183,11 @@ export function CentralPanel({
         <div
           className={cn(
             "relative flex min-h-0 min-w-0 flex-1 flex-col",
-            projectToolbar && "project-tab-area",
+            sharedBar && "ux-tab-area",
           )}
         >
           <SplitDock
-            toolbar={projectToolbar ? toolbarRef : undefined}
+            toolbar={sharedBar ? toolbarRef : undefined}
             handle={dock}
             initialLayout={controller.initialLayout}
             onLayoutChange={controller.setLayout}

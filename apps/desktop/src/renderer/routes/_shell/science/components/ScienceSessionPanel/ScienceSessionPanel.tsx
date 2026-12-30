@@ -170,10 +170,9 @@ function panelTabKey(view: SessionPanelView): string {
 
 /**
  * The right panel state of Analysis or Tasks (see {@link SciencePanelState}). In
- * Analysis it starts collapsed. In Tasks it starts open while `useResearchDiaryOpen`
- * is on (the default), else collapsed; the
- * top bar diary button turns that value off when it hides the panel and on when it
- * opens it. The panel opens on `defaultTab` the first time (Sessions in Analysis, the
+ * Analysis it starts collapsed. In Tasks it starts as the user last left it
+ * (`useResearchDiaryOpen`), collapsed the first time; the top bar diary button
+ * also saves that choice. The panel opens on `defaultTab` the first time (Sessions in Analysis, the
  * Project Summary in Tasks), then on the view's last tab, kept for the app session (sessionStorage).
  * The tabs shown are the view's default ({@link tabShownByDefault}) with the changes
  * made in the pin menu, saved per view. Asking for a hidden tab (the diary button, a
@@ -447,6 +446,8 @@ interface ScienceSessionPanelProps {
    */
   taskTab: RightSidebarLeadingTab | null
   onOpenFile?: (relPath: string) => void
+  /** Open an agent or a terminal elsewhere (Tasks), or null to open it in the Sessions tab. */
+  onNewPane: ((kind: "agent" | "terminal") => void) | null
 }
 
 /**
@@ -473,6 +474,7 @@ export function ScienceSessionPanel({
   onSessionOpened,
   taskTab,
   onOpenFile,
+  onNewPane,
 }: ScienceSessionPanelProps) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -490,12 +492,12 @@ export function ScienceSessionPanel({
   const expand = useCallback(() => setCollapsed(false), [setCollapsed])
   const showSessionTab = view === "analysis"
   const sessionsShown = !collapsed && panel.documentsTab === SESSIONS_TAB_ID
-  // A file the Files tab opens, until the Sessions tab has opened it.
-  const [fileRequest, setFileRequest] = useState<ScienceSessionRequest | null>(null)
-  const request = openSession ?? fileRequest
+  // What the Files tab or the + menu opens, until the Sessions tab has opened it.
+  const [ownRequest, setOwnRequest] = useState<ScienceSessionRequest | null>(null)
+  const request = openSession ?? ownRequest
   const requestOpened = useCallback(() => {
     if (openSession) onSessionOpened()
-    else setFileRequest(null)
+    else setOwnRequest(null)
   }, [onSessionOpened, openSession])
 
   // Collapsed, nothing is drawn but the tree stays mounted (hidden), so the sessions
@@ -543,8 +545,16 @@ export function ScienceSessionPanel({
             onOpenFile ??
             ((relPath) => {
               if (showSessionTab && analysisFilePins(project.id, panel).open(relPath)) return
-              setFileRequest({ projectId: project.id, fileRelPath: relPath })
+              setOwnRequest({ projectId: project.id, fileRelPath: relPath })
             })
+          }
+          onNewPane={
+            onNewPane ??
+            ((kind) =>
+              setOwnRequest({
+                projectId: project.id,
+                create: kind === "agent" ? "agentChooser" : "terminal",
+              }))
           }
           tabVisibility={panel.tabVisibility}
           // In Analysis the header's settings are the session editor settings, and the

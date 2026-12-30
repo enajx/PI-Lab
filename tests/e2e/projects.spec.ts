@@ -87,7 +87,7 @@ test("open a project, launch an agent, and see its changes", async () => {
   await expect(window.getByTestId("central-launcher")).toBeVisible({ timeout: 30_000 })
 
   // The standalone add control sits immediately before the direct robot
-  // launcher and opens only the agent chooser.
+  // launcher and offers an agent, a terminal and a file.
   await expect(
     window.locator('[data-testid="central-add-menu"], [data-testid="central-new-agent"]'),
   ).toHaveCount(2)
@@ -117,6 +117,8 @@ test("open a project, launch an agent, and see its changes", async () => {
   })
   await expect(window.getByTestId("central-add-menu-options").getByRole("menuitem")).toHaveText([
     "Start agent",
+    "New terminal",
+    "New file",
   ])
   await expect(window.getByTestId("central-new-terminal")).toBeVisible()
   await expect(window.getByTestId("central-new-markdown")).toBeVisible()

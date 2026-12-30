@@ -48,6 +48,7 @@ import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   ANALYSIS_FILES_MAX_WIDTH,
   ANALYSIS_FILES_MIN_WIDTH,
+  SCIENCE_PANEL_MIN_WIDTH,
   useAnalysisFilesWidth,
   useAnalysisFlatList,
   useCurrentProject,
@@ -203,7 +204,7 @@ export function ScienceAnalysis({
   // The file list, preview and right panel fit the row's width (no horizontal scroll).
   const row = useSciencePanelRow(
     userPanel,
-    useSciencePanelWidth(),
+    useSciencePanelWidth(SCIENCE_PANEL_MIN_WIDTH),
     PANEL_DRAWN_MIN_WIDTH,
     projects.length === 0 ? null : { wanted: filesWidth, min: ANALYSIS_FILES_DRAWN_MIN_WIDTH },
     { preferred: ANALYSIS_PREVIEW_PREFERRED_WIDTH, min: ANALYSIS_PREVIEW_MIN_WIDTH },
@@ -1091,6 +1092,7 @@ export function ScienceAnalysis({
           openSession={sessionRequest}
           onSessionOpened={clearSessionRequest}
           taskTab={null}
+          onNewPane={null}
         />
       </div>
 

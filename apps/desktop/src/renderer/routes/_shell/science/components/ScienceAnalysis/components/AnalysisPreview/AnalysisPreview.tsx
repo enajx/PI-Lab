@@ -5,13 +5,13 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { Bot, FileText, TerminalSquare } from "lucide-react"
 import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react"
 import type { DataFilePreview } from "../../../../../../../../main/trpc/science/analysis"
+import { AddPaneMenu } from "../../../../../../../components/AddPaneMenu"
 import {
   type DocumentRenderResult,
   documentToolForFile,
   RenderControl,
   RenderedDocument,
 } from "../../../../../../../components/DocumentRender/DocumentRender"
-import { StartAgentMenu } from "../../../../../../../components/StartAgentMenu"
 import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/language"
 import { useMachinePageUrl } from "../../../../../../../machines/useMachinePageUrl"
 import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
@@ -922,7 +922,12 @@ function NewPaneButtons({ onNewPane }: { onNewPane: (create: NewPaneKind) => voi
     "flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
   return (
     <div className="-my-1 flex shrink-0 items-center gap-0.5">
-      <StartAgentMenu panel="analysis" onStart={() => onNewPane("agentChooser")} />
+      <AddPaneMenu
+        panel="analysis"
+        onAgent={() => onNewPane("agentChooser")}
+        onTerminal={() => onNewPane("terminal")}
+        onFile={() => onNewPane("markdown")}
+      />
       <button
         type="button"
         data-testid="analysis-new-agent"

@@ -476,6 +476,7 @@
   "Show files panel": "إظهار لوحة الملفات",
   "Show the project file tree beside the editor instead of in the right sidebar": "اعرض شجرة ملفات المشروع بجوار المحرر بدل الشريط الجانبي الأيمن",
   "Add pane": "إضافة جزء",
+  "Start an agent, open a terminal or create a file.": "ابدأ وكيلًا أو افتح طرفية أو أنشئ ملفًا.",
   "Agent CLI": "وكيل CLI",
   "Terminal": "الطرفية",
   "Document": "مستند",

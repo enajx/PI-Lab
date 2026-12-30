@@ -71,6 +71,7 @@ function renderSidebar(
   const view = render(
     <AppProviders client={client} queryClient={queryClient}>
       <RightSidebar
+        onNewPane={() => undefined}
         projectPanels={props.projectPanels}
         projectId={props.projectId ?? "p1"}
         workspaceId="ws-1"
@@ -106,6 +107,7 @@ function CollapsibleHarness({ onOpenFile = vi.fn() }: { onOpenFile?: () => void 
     </button>
   ) : (
     <RightSidebar
+      onNewPane={() => undefined}
       projectId="p1"
       workspaceId="ws-1"
       onOpenFile={onOpenFile}
@@ -454,6 +456,7 @@ describe("RightSidebar", () => {
     const sidebar = (projectId: string) => (
       <AppProviders client={client} queryClient={queryClient}>
         <RightSidebar
+          onNewPane={() => undefined}
           projectId={projectId}
           workspaceId={`ws-${projectId}`}
           onOpenFile={() => {}}
@@ -506,6 +509,7 @@ describe("RightSidebar", () => {
       const [activeId, setActiveId] = useState("sessions")
       return (
         <RightSidebar
+          onNewPane={() => undefined}
           projectId="p1"
           workspaceId="ws-1"
           onOpenFile={vi.fn()}
@@ -566,6 +570,7 @@ describe("RightSidebar", () => {
     render(
       <AppProviders client={client} queryClient={queryClient}>
         <RightSidebar
+          onNewPane={() => undefined}
           projectId="p1"
           workspaceId="ws-1"
           onOpenFile={vi.fn()}
@@ -663,6 +668,7 @@ function PinnedHarness({
   }, [projectId, pinned, activeId])
   return (
     <RightSidebar
+      onNewPane={() => undefined}
       projectId={projectId}
       workspaceId="ws-1"
       onOpenFile={vi.fn()}
@@ -856,7 +862,8 @@ describe("RightSidebar pinned files", () => {
 test("creating a named file selects its new tab and includes it in the pin menu", async () => {
   const create = vi.fn(() => ({ relPath: "plan.md" }))
   renderPinned("p-create", { "files.createFile": create }, true)
-  fireEvent.click(screen.getByTestId("right-sidebar-new-file"))
+  fireEvent.click(screen.getByTestId("right-sidebar-add-menu"))
+  fireEvent.click(screen.getByRole("menuitem", { name: "New file" }))
   fireEvent.change(screen.getByLabelText("File name"), { target: { value: "plan.md" } })
   fireEvent.click(screen.getByRole("button", { name: "Create and open" }))
   expect(
@@ -882,6 +889,7 @@ test("a right tab refuses to rename an unsaved right panel draft", async () => {
   render(
     <AppProviders client={client} queryClient={queryClient}>
       <RightSidebar
+        onNewPane={() => undefined}
         projectId="p-draft"
         workspaceId="ws-1"
         pinnedPanels={["notes.md"]}

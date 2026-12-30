@@ -19,6 +19,7 @@ import {
   type ElectronApplication,
   _electron as electron,
   expect,
+  type Locator,
   type Page,
   test,
 } from "./fixtures/playwright"
@@ -545,6 +546,105 @@ test("LaTeX Editor opens the guessed main .tex and its existing PDF side by side
     await expect(page.getByTestId("nav-dashboard")).toBeVisible({ timeout: 30_000 })
     await openLatexEditor(page)
     await expect(page.getByTestId("paper-output-folder")).toHaveText("notes.tex · build/")
+  } finally {
+    if (app) await close(app)
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+/** Whether a click in the middle of the element reaches it, and nothing drawn over it. */
+function clickable(locator: Locator): Promise<boolean> {
+  return locator.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    return hit !== null && element.contains(hit)
+  })
+}
+
+test("LaTeX Editor keeps the open tabs, pane buttons and paper picker in one bar, also with many tabs and in a narrow window", async () => {
+  test.setTimeout(180_000)
+  const root = await mkdtemp(join(tmpdir(), "pi-lab-latex-bar-e2e-"))
+  const { project, paper } = await setUp(root)
+  await writeFile(join(paper, "main.pdf"), onePagePdf("Paper PDF"))
+  const chapters = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"].map(
+    (name) => `${name}-chapter.tex`,
+  )
+  for (const name of chapters) await writeFile(join(paper, name), `% ${name}\n`)
+  let app: ElectronApplication | null = null
+  try {
+    app = await launch(root, project, paper, {})
+    const page = await app.firstWindow()
+    const resize = (width: number, height: number) =>
+      app?.evaluate(
+        ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]?.setSize(w, h),
+        [width, height],
+      )
+    await resize(1400, 900)
+    await openAndLink(page, "test-echo")
+    const panel = page.getByTestId("central-panel")
+    const tabs = panel.getByTestId("central-tab")
+    const sourceTab = tabs.filter({ hasText: "main.tex" })
+    const pdfTab = tabs.filter({ hasText: "main.pdf" })
+    await expect(pdfTab).toHaveCount(1)
+    const rowOf = async (locator: Locator) => {
+      const box = await locator.boundingBox()
+      if (!box) throw new Error("Not laid out")
+      return Math.round(box.y + box.height / 2)
+    }
+    const controls = ["central-add-menu", "central-new-terminal", "editor-settings"]
+    const picker = panel.getByTestId("latex-project-select")
+    const expand = panel.getByTestId("latex-diary-expand")
+    /** Every control and the shown tab of each split can be clicked; `rows` bars hold them. */
+    const expectBar = async (rows: 1 | 2) => {
+      await expect
+        .poll(async () => Math.abs((await rowOf(sourceTab)) - (await rowOf(picker))) < 5)
+        .toBe(rows === 1)
+      for (const target of [
+        ...controls.map((id) => panel.getByTestId(id)),
+        picker,
+        expand,
+        ...(await panel.locator('[data-testid="central-tab"][data-active="true"]').all()),
+      ])
+        await expect.poll(() => clickable(target)).toBe(true)
+    }
+    await expectBar(1)
+    expect(await clickable(panel.getByTestId("central-files-toggle"))).toBe(true)
+
+    // The paper picker still opens its list.
+    await picker.click()
+    await expect(page.getByRole("listbox", { name: "LaTeX Editor project" })).toBeInViewport({
+      ratio: 1,
+    })
+    await page.keyboard.press("Escape")
+
+    // The + menu offers an agent, a terminal and a file, and they open here.
+    await panel.getByTestId("central-add-menu").click()
+    const menu = panel.getByTestId("central-add-menu-options")
+    await expect(menu.getByRole("menuitem")).toHaveText(["Start agent", "New terminal", "New file"])
+    await expect(menu).toBeInViewport({ ratio: 1 })
+    await menu.getByRole("menuitem", { name: "New terminal" }).click()
+    await expect(panel.getByTestId("terminal")).toHaveAttribute("data-session-id", /.+/)
+
+    // With the Files column open the bar has only the tabs and the actions.
+    await panel.getByTestId("central-files-toggle").click()
+    const files = page.getByTestId("central-files-panel")
+    for (const name of chapters)
+      await files.getByTestId("file-tree-file").filter({ hasText: name }).click()
+    await expect(tabs).toHaveCount(chapters.length + 3)
+    await expectBar(1)
+
+    // Too narrow for the tabs beside the actions: the tabs move below them, none is covered.
+    await resize(900, 700)
+    await expectBar(2)
+    await resize(1400, 900)
+    await expectBar(1)
+
+    // The documents' + opens a terminal here too, beside the open tabs.
+    await expand.click()
+    const documents = page.getByTestId("latex-diary")
+    await documents.getByTestId("right-sidebar-add-menu").click()
+    await documents.getByRole("menuitem", { name: "New terminal" }).click()
+    await expect(tabs).toHaveCount(chapters.length + 4)
   } finally {
     if (app) await close(app)
     await rm(root, { recursive: true, force: true })
@@ -1325,8 +1425,9 @@ test("LaTeX Editor shows the editor and diary as separate cards, and keeps the d
         return `${css.borderTopLeftRadius} ${css.borderLeftWidth}`
       })
     expect(await style(diary)).toBe("0px 0px")
-    expect(await style(diary.getByTestId("right-sidebar"))).toBe("8px 1px")
-    expect(await style(latex.getByTestId("central-panel"))).toBe("8px 1px")
+    // The corner radius of Birch, the default layout.
+    expect(await style(diary.getByTestId("right-sidebar"))).toBe("7px 1px")
+    expect(await style(latex.getByTestId("central-panel"))).toBe("7px 1px")
     expect(
       await latex
         .locator("header")

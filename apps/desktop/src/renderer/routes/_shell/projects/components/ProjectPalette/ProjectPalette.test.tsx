@@ -54,6 +54,7 @@ function Harness({
     <div>
       {collapsed ? null : (
         <RightSidebar
+          onNewPane={() => undefined}
           projectId="p1"
           workspaceId="ws-1"
           onOpenFile={controller.openFile}

@@ -476,6 +476,7 @@
   "Show files panel": "显示文件面板",
   "Show the project file tree beside the editor instead of in the right sidebar": "在编辑器旁而非右侧边栏显示项目文件树",
   "Add pane": "添加窗格",
+  "Start an agent, open a terminal or create a file.": "启动代理、打开终端或创建文件。",
   "Agent CLI": "代理 CLI",
   "Terminal": "终端",
   "Document": "文档",

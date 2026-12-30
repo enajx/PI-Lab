@@ -206,7 +206,7 @@ test("narrow panels ellipsize tab titles before the inset action divider", async
   await expect(divider).toBeVisible()
   const line = await divider.boundingBox()
   const tabs = await list.boundingBox()
-  const plus = await sidebar.getByTestId("right-sidebar-new-file").boundingBox()
+  const plus = await sidebar.getByTestId("right-sidebar-add-menu").boundingBox()
   if (!line || !tabs || !plus) throw new Error("Missing tab bar controls")
   expect(line.x).toBeGreaterThanOrEqual(tabs.x + tabs.width)
   expect(line.x + line.width).toBeLessThanOrEqual(plus.x)
@@ -258,7 +258,18 @@ test("creates a named right tab, rejects collisions, renames and follows that ta
   await initRepo(project)
   const page = await launch(project)
   await openProject(page, "named-tabs")
-  await page.getByTestId("right-sidebar-new-file").click({ timeout: 4000 })
+  // The + offers the same three as the central panel; an agent or a terminal opens there.
+  await page.getByTestId("right-sidebar-add-menu").click()
+  const menu = page.getByTestId("right-sidebar-add-menu-options")
+  await expect(menu.getByRole("menuitem")).toHaveText(["Start agent", "New terminal", "New file"])
+  await expect(menu).toBeInViewport({ ratio: 1 })
+  await menu.getByRole("menuitem", { name: "New terminal" }).click()
+  await expect(page.getByTestId("central-panel").getByTestId("terminal")).toHaveAttribute(
+    "data-session-id",
+    /.+/,
+  )
+  await page.getByTestId("right-sidebar-add-menu").click()
+  await menu.getByRole("menuitem", { name: "New file" }).click()
   const name = page.getByLabel("File name", { exact: true })
   await name.fill("RESEARCH.md")
   await name.press("Enter")
@@ -309,7 +320,7 @@ test("creates a named right tab, rejects collisions, renames and follows that ta
     "aria-selected",
     "true",
   )
-  await expect(page.getByTestId("central-tab")).toContainText("finished.md")
+  await expect(page.getByTestId("central-tab").filter({ hasText: "finished.md" })).toBeVisible()
   await expect(readFile(join(project, "finished.md"), "utf8")).resolves.toBe("")
 })
 

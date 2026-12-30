@@ -54,7 +54,7 @@ describe("Project header", () => {
     expect(screen.queryByTestId("project-view-tasks")).toBeNull()
     expect(screen.queryByTestId("project-header-paper")).toBeNull()
     expect(screen.getByTestId("central-add-menu")).toBeTruthy()
-    expect(screen.getByTestId("right-sidebar-new-file")).toBeTruthy()
+    expect(screen.getByTestId("right-sidebar-add-menu")).toBeTruthy()
   })
 
   test("header keeps project actions, agents, and Caffeine and prevents duplicate launches", async () => {

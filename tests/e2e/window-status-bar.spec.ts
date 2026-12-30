@@ -276,7 +276,7 @@ test("the status bar is on by default, toggles from the palette and Settings, an
   await expect(bar).toBeVisible()
 })
 
-test("the window footer opens the LaTeX build log", async () => {
+test("a LaTeX build shows in the editor's status bar only", async () => {
   const page = await app.firstWindow()
   await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await page.getByTestId("nav-settings").click()
@@ -303,12 +303,13 @@ Report fixture.
   await page.keyboard.press("ControlOrMeta+End")
   await page.keyboard.insertText("\n% Updated report fixture.\n")
   await page.keyboard.press("ControlOrMeta+s")
-  const build = page.getByTestId("status-bar-latex")
+  const build = page.getByTestId("editor-status-bar").getByTestId("latex-build-status")
   await expect(build).toContainText(/LaTeX build (complete|failed)/, { timeout: 30_000 })
-  await build.click()
-  await expect(page.getByTestId("status-bar-latex-log")).toContainText(/Latexmk|PDFLaTeX/i)
+  await expect(page.getByTestId("window-status-bar")).not.toContainText("LaTeX")
+  await build.getByRole("button").click()
+  await expect(page.getByTestId("latex-build-log")).toContainText(/Latexmk|PDFLaTeX/i)
   await page.keyboard.press("Escape")
-  await expect(page.getByTestId("status-bar-latex-log")).toHaveCount(0)
+  await expect(page.getByTestId("latex-build-log")).toHaveCount(0)
 })
 
 test("every UX theme starts with a 28px toolbar and allows 24px through 48px", async () => {

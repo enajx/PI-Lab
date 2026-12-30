@@ -476,6 +476,7 @@
   "Show files panel": "ファイルパネルを表示",
   "Show the project file tree beside the editor instead of in the right sidebar": "右サイドバーではなくエディターの横にプロジェクトのファイルツリーを表示します",
   "Add pane": "ペインを追加",
+  "Start an agent, open a terminal or create a file.": "エージェントを起動するか、ターミナルを開くか、ファイルを作成します。",
   "Agent CLI": "エージェント CLI",
   "Terminal": "ターミナル",
   "Document": "ドキュメント",
