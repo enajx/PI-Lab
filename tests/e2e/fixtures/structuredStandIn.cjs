@@ -47,7 +47,7 @@ if (process.stdin.isTTY) {
     }
     if (method === "session/new" || method === "session/resume") {
       reactionServer = params.mcpServers.find((s) => s.name === "pi_lab_reactions")
-      return reply(id, {
+      reply(id, {
         sessionId,
         models: {
           availableModels: [{ modelId: "gemini-4.1-pro" }, { modelId: "gemini-4.3-pro" }],
@@ -61,6 +61,22 @@ if (process.stdin.isTTY) {
           ],
         },
       })
+      return send({
+        method: "session/update",
+        params: {
+          sessionId,
+          update: {
+            sessionUpdate: "available_commands_update",
+            availableCommands: [{ name: "goal", description: "Work until a goal is met" }],
+          },
+        },
+      })
+    }
+    if (method === "session/cancel") {
+      unwatchFile(gate)
+      reply(pending, { stopReason: "cancelled" })
+      pending = undefined
+      return
     }
     if (method === "session/set_mode") {
       mode = params.modeId
@@ -69,6 +85,21 @@ if (process.stdin.isTTY) {
     if (method === "session/set_model") return reply(id, {})
     if (method === "session/prompt") {
       assert.equal(params.sessionId, sessionId)
+      if (params.prompt[0].text.startsWith("/goal ")) {
+        // agy runs a goal as one long turn, and marks a met goal in its last reply.
+        assert.equal(mode, "default")
+        assert.equal(pending, undefined)
+        appendFileSync(log, `${params.prompt[0].text}\n`)
+        pending = id
+        watchFile(gate, { interval: 30 }, (stat) => {
+          if (!stat.size) return
+          unwatchFile(gate)
+          chunk("All tests pass.\n\n<!-- GOAL_COMPLETE -->")
+          reply(pending, { stopReason: "end_turn" })
+          pending = undefined
+        })
+        return
+      }
       assert.equal(mode, "plan")
       const text = params.prompt[0].text.startsWith("PI Lab restarted during")
         ? "Resume"

@@ -14,6 +14,8 @@ interface ChatDraftProps {
   disabled: boolean
   busy: boolean
   delivery?: "queue" | "steer"
+  /** The message becomes the agent's goal. */
+  goal?: boolean
   onSubmit: (delivery: "queue" | "steer") => void
 }
 
@@ -38,6 +40,7 @@ function DraftField({
   disabled,
   busy,
   delivery,
+  goal,
   onSubmit,
   files,
 }: ChatDraftProps & { files: ProjectZoteroFile[] }) {
@@ -64,7 +67,16 @@ function DraftField({
     close()
   }
   const picker = useZoteroPicker(files, mention, insert, close)
-  const label = delivery === "steer" ? t("Steer") : delivery ? t("Queue") : t("Send")
+  const label = goal
+    ? t("Set goal")
+    : delivery === "steer"
+      ? t("Steer")
+      : delivery
+        ? t("Queue")
+        : t("Send")
+  const placeholder = goal
+    ? t("Describe the goal. The agent works until it is met.")
+    : t("Message the agent")
   return (
     <div className="relative flex min-w-0 items-end gap-2 rounded-3xl border border-border bg-muted/60 py-1.5 ps-4 pe-1.5 transition-colors focus-within:border-foreground/30">
       {picker.menu}
@@ -76,8 +88,8 @@ function DraftField({
         disabled={disabled}
         readOnly={busy}
         rows={1}
-        aria-label={t("Message the agent")}
-        placeholder={t("Message the agent")}
+        aria-label={placeholder}
+        placeholder={placeholder}
         title={t("Message (Enter sends, Shift+Enter adds a line)")}
         className="field-sizing-content max-h-[min(25vh,12rem)] min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1 text-foreground text-sm leading-5 outline-none placeholder:text-muted-foreground"
         value={text}
@@ -130,7 +142,7 @@ function DraftField({
         onClick={() => onSubmit(delivery ?? "queue")}
         disabled={disabled || busy || !text.trim()}
       >
-        {delivery && <span className="ps-1">{label}</span>}
+        {(delivery || goal) && <span className="ps-1">{label}</span>}
         <ArrowUp aria-hidden className="size-4" />
       </button>
     </div>

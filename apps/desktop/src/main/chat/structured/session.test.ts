@@ -181,3 +181,37 @@ test("a structured plain text reply only asks for input at the end of its turn",
   session.receive({ type: "ended", turnId: "b", reason: "completed" })
   expect(session.state().asksQuestion).toBe(false)
 })
+
+test("goal commands sent as messages keep their place in the queue", async () => {
+  const sent: string[] = []
+  const adapter: Adapter = {
+    start: async (m) => {
+      sent.push(m.text)
+      return m.id
+    },
+    async steer() {},
+    interrupt: async (id) => {
+      sent.push("interrupt")
+      session.receive({ type: "ended", turnId: id, reason: "interrupted" })
+    },
+    async answer() {},
+    async configure() {},
+    async close() {},
+    goal: async (command) => {
+      if (command.action === "pause") return undefined
+      return command.action === "set" ? `/goal ${command.objective}` : `/goal ${command.action}`
+    },
+  }
+  const session = new StructuredSession(adapter, () => {}, "Context")
+  await session.goal({ action: "set", objective: "tests pass" })
+  await session.send({ id: "1", text: "waiting" }, "queue")
+  await session.goal({ action: "set", objective: "docs are ready" })
+  expect(session.state().queued.map((m) => m.text)).toEqual(["waiting", "/goal docs are ready"])
+  await session.goal({ action: "clear" })
+  await expect.poll(() => sent).toEqual(["/goal tests pass", "interrupt", "/goal clear"])
+  const turnId = session.state().turnId
+  if (!turnId) throw Error("Missing turn")
+  session.receive({ type: "ended", turnId, reason: "completed" })
+  // Launch context would become part of the goal, so the next normal message carries it.
+  await expect.poll(() => sent.at(-1)).toBe("waiting\n\nContext")
+})

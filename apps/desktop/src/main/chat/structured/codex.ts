@@ -644,7 +644,7 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
     } while (cursor)
     if (current.permission === "default")
       permissions.unshift({ id: "default", label: "CLI settings" })
-    emit({ type: "controls", current, modes, permissions, models })
+    emit({ type: "controls", current, modes, permissions, models, goals: true })
     if (launch.resume) {
       const result = await rpc.request("thread/goal/get", { threadId })
       publishGoal(result.goal as Goal | null)
@@ -712,7 +712,7 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
       if (command.action === "clear") {
         await rpc.request("thread/goal/clear", params)
         publishGoal(null)
-        return
+        return undefined
       }
       const update =
         command.action === "set"
@@ -720,6 +720,7 @@ export async function openCodex(launch: Launch, emit: Emit): Promise<Adapter> {
           : { status: command.action === "pause" ? "paused" : "active" }
       const result = await rpc.request("thread/goal/set", { ...params, ...update })
       publishGoal(result.goal as Goal)
+      return undefined
     },
     close: () => rpc.close(),
   }

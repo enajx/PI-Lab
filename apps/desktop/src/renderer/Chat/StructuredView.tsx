@@ -281,7 +281,10 @@ export function StructuredView({
           onInterrupt={() => send({ type: "interrupt" })}
           goal={view.goal}
           onGoal={
-            view.agentId === "codex" ? (command) => send({ type: "goal", command }) : undefined
+            // Older servers do not list goals, which only Codex had.
+            view.controls.goals || view.agentId === "codex"
+              ? (command) => send({ type: "goal", command })
+              : undefined
           }
         />
       )}

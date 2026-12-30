@@ -23,19 +23,21 @@ const packagedBinary = process.env.PI_LAB_PACKAGED_BINARY
 const script = join(here, "fixtures", "structuredStandIn.cjs")
 
 /** Hidden Electron, the real server and chat database, and a local ACP stand-in over pipes. */
-for (const scenario of ["stream", "restart", "reactions", "steer", "models", "plots"])
+for (const scenario of ["stream", "restart", "reactions", "steer", "models", "plots", "goal"])
   test(
-    scenario === "plots"
-      ? "Chat plot menu copies, saves and reveals the displayed file"
-      : scenario === "models"
-        ? "Chat picks a recent model, remembers changes and opens the agent picker"
-        : scenario === "steer"
-          ? "Structured chat steers with Cmd+Enter or the delivery selector while keeping queued messages"
-          : scenario === "reactions"
-            ? "Chat sends emoji reactions immediately and displays the agent reaction"
-            : scenario === "restart"
-              ? "Structured chat recovers an unanswered request and queue after server crash"
-              : "Structured chat streams and queues through agy ACP without a PTY",
+    scenario === "goal"
+      ? "Chat sets a goal from the Mode menu, pauses and resumes it, and shows when it is met"
+      : scenario === "plots"
+        ? "Chat plot menu copies, saves and reveals the displayed file"
+        : scenario === "models"
+          ? "Chat picks a recent model, remembers changes and opens the agent picker"
+          : scenario === "steer"
+            ? "Structured chat steers with Cmd+Enter or the delivery selector while keeping queued messages"
+            : scenario === "reactions"
+              ? "Chat sends emoji reactions immediately and displays the agent reaction"
+              : scenario === "restart"
+                ? "Structured chat recovers an unanswered request and queue after server crash"
+                : "Structured chat streams and queues through agy ACP without a PTY",
     async () => {
       const restart = scenario === "restart"
       test.skip(process.platform === "win32", "The stand-in uses a POSIX executable")
@@ -205,6 +207,35 @@ for (const scenario of ["stream", "restart", "reactions", "steer", "models", "pl
           await expect
             .poll(() => readFile(saved, "base64").catch(() => ""))
             .toBe(bytes.toString("base64"))
+          return
+        }
+        if (scenario === "goal") {
+          await selector.selectOption("goal")
+          await expect(input).toHaveAttribute(
+            "placeholder",
+            "Describe the goal. The agent works until it is met.",
+          )
+          await input.fill("Tests pass")
+          await chat.getByRole("button", { name: "Set goal" }).click()
+          const row = chat.getByTestId("chat-goal")
+          await expect(row).toContainText("Tests pass")
+          await expect(row).toContainText("active")
+          await expect(input).toHaveValue("")
+          await expect(selector).toHaveValue("default")
+          await expect(selector.locator('option[value="goal"]')).toHaveJSProperty("disabled", true)
+          await expect.poll(() => readFile(log, "utf8")).toBe("/goal Tests pass\n")
+          await row.getByRole("button", { name: "Pause" }).click()
+          await expect(row).toContainText("paused")
+          await expect(chat.getByTestId("chat-state")).toHaveText("Ready")
+          await row.getByRole("button", { name: "Resume" }).click()
+          await expect(row).toContainText("active")
+          await writeFile(gate, "done")
+          await expect(row).toContainText("complete")
+          await expect(chat.getByTestId("chat-assistant")).toHaveText("All tests pass.")
+          await row.getByRole("button", { name: "Clear" }).click()
+          await expect(row).toHaveCount(0)
+          await expect(selector.locator('option[value="goal"]')).toHaveJSProperty("disabled", false)
+          expect(await readFile(log, "utf8")).toBe("/goal Tests pass\n/goal Tests pass\n")
           return
         }
         if (scenario === "steer") {

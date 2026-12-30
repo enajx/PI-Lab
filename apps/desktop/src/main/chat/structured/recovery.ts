@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { isPiAgent } from "@pi-lab/shared"
 import type Database from "better-sqlite3"
 import { openStructured } from "./open"
-import type { Controls, Emit, Event, Launch, Message, Prompt } from "./protocol"
+import type { Controls, Emit, Event, Goal, Launch, Message, Prompt } from "./protocol"
 import type { StructuredSession } from "./session"
 
 interface Saved {
@@ -13,6 +13,7 @@ interface Saved {
   queue: Message[]
   prompts: Prompt[]
   interrupted: Prompt[]
+  goal?: Goal | null
 }
 interface Row {
   agent_id: string
@@ -64,6 +65,9 @@ export async function openRecoverable(
         break
       case "controls":
         state.controls = event.current
+        break
+      case "goal":
+        state.goal = event.goal
         break
       case "queue":
         if (state.dispatching && !event.messages.some((m) => m.id === state.dispatching)) {
@@ -118,7 +122,7 @@ export async function openRecoverable(
   )
   const session = await openStructured(
     agentId,
-    { ...launch, controls: state.controls, resume, expectHistory },
+    { ...launch, controls: state.controls, resume, goal: state.goal, expectHistory },
     write,
   )
   const continuation =
