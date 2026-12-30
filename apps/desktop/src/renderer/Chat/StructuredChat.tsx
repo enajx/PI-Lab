@@ -1,4 +1,5 @@
-import { ChevronDown, ListChecks, ShieldCheck, Square, Target } from "lucide-react"
+import { findModel, groupModels, modelAtEffort } from "@pi-lab/shared/agents/modelEffort"
+import { ChevronDown, Gauge, ListChecks, ShieldCheck, Square, Target } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import type {
   Answer,
@@ -277,11 +278,25 @@ export function StructuredComposer({
       setText("")
     })
   }
+  const models = groupModels(controls.models ?? [])
+  const group = findModel(models, controls.current.model ?? "")
+  const effort = group?.efforts.find(({ id }) => id === controls.current.model)?.level
   const menus = [
-    ["model", "Model", controls.models, null],
+    ["model", "Model", models, null],
+    ["effort", "Reasoning effort", group?.efforts.map((e) => ({ ...e, label: e.level })), Gauge],
     ["mode", "Mode", controls.modes, ListChecks],
     ["permission", "Permissions", controls.permissions, ShieldCheck],
   ] as const
+  const current = {
+    ...controls.current,
+    model: group?.id ?? controls.current.model,
+    effort: controls.current.model,
+  }
+  const configure = (key: keyof typeof current, value: string) => {
+    if (key === "effort") return onConfigure({ model: value })
+    const chosen = key === "model" && findModel(models, value)
+    return onConfigure({ [key]: chosen ? modelAtEffort(chosen, effort ?? null) : value })
+  }
   return (
     <fieldset
       disabled={disabled}
@@ -319,7 +334,7 @@ export function StructuredComposer({
         {menus.map(([key, label, items, Icon]) => {
           if (!items?.length) return null
           const withGoal = key === "mode" && onGoal
-          const value = withGoal && goalChosen ? "goal" : (controls.current[key] ?? "")
+          const value = withGoal && goalChosen ? "goal" : (current[key] ?? "")
           return (
             <label
               key={key}
@@ -341,8 +356,7 @@ export function StructuredComposer({
                 onChange={(e) => {
                   const next = e.target.value
                   if (key === "mode") setGoalChosen(next === "goal")
-                  if (next !== "goal" && next !== controls.current[key])
-                    run(() => onConfigure({ [key]: next }))
+                  if (next !== "goal" && next !== current[key]) run(() => configure(key, next))
                 }}
               >
                 {value !== "goal" && !items.some((i) => i.id === value) && (
@@ -351,8 +365,16 @@ export function StructuredComposer({
                   </option>
                 )}
                 {items.map((o) => (
-                  <option key={o.id} value={o.id} title={o.description}>
-                    {key === "model" ? modelLabel(o.label) : t(o.label)}
+                  <option
+                    key={o.id}
+                    value={o.id}
+                    title={"description" in o ? o.description : undefined}
+                  >
+                    {key === "model"
+                      ? modelLabel(o.label)
+                      : key === "effort"
+                        ? o.label
+                        : t(o.label)}
                   </option>
                 ))}
                 {withGoal && (

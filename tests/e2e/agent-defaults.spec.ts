@@ -97,7 +97,7 @@ exec /bin/cat
     await window.getByTestId("settings-back").click()
     await window.getByTestId("project-item").click()
     await window.getByTestId("central-new-agent").click()
-    await expect(window.getByTestId("start-custom-model")).toHaveValue("fixture-model")
+    await expect(window.getByTestId("start-model")).toHaveValue("fixture-model")
     await expect(window.getByTestId("start-effort")).toHaveValue("high")
     await expect(
       window.getByTestId("start-model").getByRole("option", { name: "Listed Model" }),

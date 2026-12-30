@@ -2021,6 +2021,7 @@
   "Command": "コマンド",
   "Every (minutes)": "間隔 (分)",
   "Settings default": "設定のデフォルト値",
+  "Could not read this agent's model list. Choose Custom for other models.": "このエージェントのモデル一覧を読み込めませんでした。ほかのモデルを使うには「カスタム」を選んでください。",
   "Reasoning effort": "推論量",
   "Ask for approval": "承認を求める",
   "Approve for me": "代わりに承認",

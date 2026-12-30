@@ -249,7 +249,7 @@ function baseHandlers(treeName = "main.py", overrides: FakeHandlers = {}): FakeH
     "settings.get": () => ({ agents: { defaultAgentId: "claude-code" } }),
     "agents.startOptions": () => ({
       models: [],
-      branches: ["main"],
+      branches: ["main", "topic"],
       currentBranch: "main",
       gitAvailable: true,
       workspaceMode: "main",
@@ -595,7 +595,7 @@ describe("CentralPanel — panel", () => {
     fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "plan" } })
     fireEvent.click(screen.getByLabelText("Codex"))
     const branch = await screen.findByTestId("start-branch")
-    fireEvent.change(branch, { target: { value: "main" } })
+    fireEvent.change(branch, { target: { value: "topic" } })
     expect(screen.queryByLabelText("Sandbox")).toBeNull()
     expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("approve-for-me")
     fireEvent.change(screen.getByTestId("start-permission"), { target: { value: "read-only" } })
@@ -605,7 +605,7 @@ describe("CentralPanel — panel", () => {
     expect(launchedAgents).toEqual(["claude-code", "codex"])
 
     fireEvent.click(screen.getByTestId("central-new-agent"))
-    expect(((await screen.findByTestId("start-branch")) as HTMLSelectElement).value).toBe("main")
+    expect(((await screen.findByTestId("start-branch")) as HTMLSelectElement).value).toBe("topic")
     expect(screen.getByTestId<HTMLSelectElement>("start-permission").value).toBe("auto")
     fireEvent.click(screen.getByRole("button", { name: "Start agent" }))
     await waitFor(() => expect(launchedAgents).toEqual(["claude-code", "codex", "claude-code"]))

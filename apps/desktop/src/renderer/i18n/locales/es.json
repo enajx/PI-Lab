@@ -2021,6 +2021,7 @@
   "Command": "Comando",
   "Every (minutes)": "Cada (minutos)",
   "Settings default": "Valor predeterminado de Configuración",
+  "Could not read this agent's model list. Choose Custom for other models.": "No se pudo leer la lista de modelos de este agente. Elige Personalizado para usar otros modelos.",
   "Reasoning effort": "Esfuerzo de razonamiento",
   "Ask for approval": "Pedir aprobación",
   "Approve for me": "Aprobar por mí",

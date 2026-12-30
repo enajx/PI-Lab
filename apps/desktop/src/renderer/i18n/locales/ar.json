@@ -2021,6 +2021,7 @@
   "Command": "الأمر",
   "Every (minutes)": "كل (دقائق)",
   "Settings default": "القيمة الافتراضية في الإعدادات",
+  "Could not read this agent's model list. Choose Custom for other models.": "تعذرت قراءة قائمة نماذج هذا الوكيل. اختر «مخصص» لاستخدام نماذج أخرى.",
   "Reasoning effort": "مستوى الاستدلال",
   "Ask for approval": "طلب الموافقة",
   "Approve for me": "الموافقة نيابة عني",
