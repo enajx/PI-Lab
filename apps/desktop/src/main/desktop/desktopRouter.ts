@@ -279,6 +279,11 @@ export function createDesktopRouter(deps: DesktopRouterDependencies) {
       reveal: publicProcedure.input(workspaceEntry).mutation(async ({ input }): Promise<void> => {
         shell.showItemInFolder(await (await deps.server()).files.revealTarget.query(input))
       }),
+      revealProject: publicProcedure
+        .input(z.object({ projectId: z.string().min(1) }))
+        .mutation(async ({ input }): Promise<void> => {
+          shell.showItemInFolder(await (await deps.server()).files.revealProjectTarget.query(input))
+        }),
       copyPath: publicProcedure
         .input(workspaceEntry.extend({ form: z.enum(["absolute", "relative"]) }))
         .mutation(async ({ input }): Promise<void> => {

@@ -8,7 +8,7 @@ import {
   ChartArea,
   Eye,
   EyeOff,
-  FlaskConical,
+  FolderSearch,
   ImagePlus,
   LayoutGrid,
   ListTodo,
@@ -20,7 +20,6 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { ArtefactTile } from "../../../../../../main/trpc/projects/artefactThumbnail"
 import { useCardGridHeightScale } from "../../../../../components/CardGrid"
-import { useProjectHover } from "../../../../../components/ProjectHoverSummary"
 import { ProjectStageRow } from "../../../../../components/ProjectStage"
 import { ProjectStatusControl } from "../../../../../components/ProjectStatus"
 import { useSkillLink } from "../../../../../components/ProjectWorkflow"
@@ -65,7 +64,8 @@ import { readImageFileAsDataUrl } from "./utils/readImageFileAsDataUrl"
  *     project's gradient also drifts as a live activity cue.
  *
  * Clicking the card opens the project's route; right-clicking anywhere on it
- * opens the project menu at the pointer.
+ * opens the project menu at the pointer. A hidden project's card is dimmed by an
+ * overlay: a filter or opacity on the card would dim and clip its own menu.
  */
 
 const STATUS_LABEL: Record<ProjectState, string> = {
@@ -192,6 +192,10 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
     }),
   )
 
+  const revealProject = useMutation(
+    trpc.files.revealProject.mutationOptions({ onError: reportMutationError }),
+  )
+
   // A paper added in the LaTeX Editor with no project: its card offers only the paper.
   const paperOnly = project.metadata?.paperOnly === true
   // The Tasks, Analysis and LaTeX views follow the project's machine.
@@ -239,13 +243,6 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
     { id: "tasks" as const, label: t("Tasks"), icon: ListTodo, onSelect: openTasks },
     { id: "analysis" as const, label: t("Analysis"), icon: ChartArea, onSelect: openAnalysis },
     { id: "latex" as const, label: t("LaTeX Editor"), icon: ScrollText, onSelect: openLatex },
-    {
-      id: "auto-research" as const,
-      label: t("Auto-research"),
-      icon: Telescope,
-      onSelect: onAutoResearch,
-      disabledReason: gitAvailable ? null : gitDisabledReason,
-    },
   ].filter((action) => offered[action.id] && !shownButtons.has(action.id))
 
   const applyThumbnailFile = async (file: File | undefined) => {
@@ -307,12 +304,6 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
   // until the machine is back.
   const persistDefault = setGradient.mutate
   const machineOffline = machine?.offline === true
-  const hover = useProjectHover({
-    projectId: project.id,
-    projectName: project.name,
-    projectPath: null,
-    offline: machineOffline,
-  })
   useEffect(() => {
     if (!defaultGradient || machineOffline) return
     persistDefault({ id: project.id, gradient: defaultGradient })
@@ -384,6 +375,12 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
     updateDetails.mutate({ id: project.id, details })
   }
 
+  const revealFolder = () => {
+    setMenu(null)
+    setActionError(null)
+    revealProject.mutate({ projectId: project.id })
+  }
+
   const setProjectHidden = () => {
     setMenu(null)
     setArchived.mutate({ id: project.id, archived: !project.archivedAt })
@@ -407,12 +404,11 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
       className={cn(
         "ux-project-card group flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card text-start",
         isDragOver && "border-brand ring-2 ring-brand/40",
-        project.archivedAt && "opacity-60 saturate-50",
+        project.archivedAt &&
+          "relative after:pointer-events-none after:absolute after:inset-0 after:bg-background/40 after:backdrop-saturate-50",
       )}
-      {...hover.pointer}
       onContextMenu={(event) => {
         if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return
-        hover.pointer.onContextMenu()
         event.preventDefault()
         setMenu({ x: event.clientX, y: event.clientY })
       }}
@@ -584,7 +580,6 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
       >
         <button
           type="button"
-          {...hover.focus}
           data-testid="project-card-open"
           data-feature-label={project.name}
           data-feature-help={t(
@@ -723,9 +718,9 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
         menu={menu}
         onClose={() => setMenu(null)}
         actions={menuActions}
-        onChangeAutoResearchSkill={offered["auto-research"] ? autoResearchLink.chooseSkill : null}
         onSetThumbnail={machineOffline ? null : openArtworkChooser}
         onEditProject={openEditDialog}
+        onReveal={machine === null ? revealFolder : null}
         hidden={Boolean(project.archivedAt)}
         onSetHidden={setProjectHidden}
       />
@@ -752,7 +747,6 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
           onSave={saveDetails}
         />
       ) : null}
-      {hover.tooltip}
     </div>
   )
 }
@@ -826,27 +820,25 @@ interface ProjectCardMenuAction {
   label: string
   icon: typeof ListTodo
   onSelect: () => void
-  /** Why the action cannot run now (shown as its tooltip), or null when it can. */
-  disabledReason?: string | null
 }
 
 function ProjectCardMenu({
   menu,
   onClose,
   actions,
-  onChangeAutoResearchSkill,
   onSetThumbnail,
   onEditProject,
+  onReveal,
   hidden,
   onSetHidden,
 }: {
   menu: { x: number; y: number } | null
   onClose: () => void
   actions: ProjectCardMenuAction[]
-  /** Null on a card that offers no Auto-research. */
-  onChangeAutoResearchSkill: (() => void) | null
   onSetThumbnail: (() => void) | null
   onEditProject: () => void
+  /** Null for a project on another machine: its folder is not on this computer. */
+  onReveal: (() => void) | null
   hidden: boolean
   onSetHidden: () => void
 }) {
@@ -864,39 +856,32 @@ function ProjectCardMenu({
       className="fixed z-50 w-64 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
       style={{ left: menu.x, top: menu.y }}
     >
-      {actions.map(({ id, label, icon: Icon, onSelect, disabledReason }) => (
+      <button
+        type="button"
+        role="menuitem"
+        data-testid="project-card-menu-edit"
+        onClick={onEditProject}
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors hover:bg-accent/60"
+      >
+        <Pencil className="size-4 shrink-0" aria-hidden />
+        <span className="min-w-0 truncate">{t("Edit project…")}</span>
+      </button>
+      {actions.map(({ id, label, icon: Icon, onSelect }) => (
         <button
           key={id}
           type="button"
           role="menuitem"
           data-testid={`project-card-menu-${id}`}
-          disabled={Boolean(disabledReason)}
-          title={disabledReason ?? undefined}
           onClick={() => {
             onClose()
             onSelect()
           }}
-          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors hover:bg-accent/60 disabled:cursor-not-allowed disabled:opacity-60"
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors hover:bg-accent/60"
         >
           <Icon className="size-4 shrink-0" aria-hidden />
           <span className="min-w-0 truncate">{label}</span>
         </button>
       ))}
-      {onChangeAutoResearchSkill ? (
-        <button
-          type="button"
-          role="menuitem"
-          data-testid="project-card-menu-auto-research-skill"
-          onClick={() => {
-            onClose()
-            onChangeAutoResearchSkill()
-          }}
-          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors hover:bg-accent/60"
-        >
-          <FlaskConical className="size-4 shrink-0" aria-hidden />
-          <span className="min-w-0 truncate">{t("Change Auto-research skill…")}</span>
-        </button>
-      ) : null}
       <button
         type="button"
         role="menuitem"
@@ -909,16 +894,18 @@ function ProjectCardMenu({
         <ImagePlus className="size-4 shrink-0" aria-hidden />
         <span className="min-w-0 truncate">{t("Set thumbnail…")}</span>
       </button>
-      <button
-        type="button"
-        role="menuitem"
-        data-testid="project-card-menu-edit"
-        onClick={onEditProject}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors hover:bg-accent/60"
-      >
-        <Pencil className="size-4 shrink-0" aria-hidden />
-        <span className="min-w-0 truncate">{t("Edit project…")}</span>
-      </button>
+      {onReveal ? (
+        <button
+          type="button"
+          role="menuitem"
+          data-testid="project-card-menu-reveal"
+          onClick={onReveal}
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors hover:bg-accent/60"
+        >
+          <FolderSearch className="size-4 shrink-0" aria-hidden />
+          <span className="min-w-0 truncate">{t("Reveal in Finder")}</span>
+        </button>
+      ) : null}
       <button
         type="button"
         role="menuitem"

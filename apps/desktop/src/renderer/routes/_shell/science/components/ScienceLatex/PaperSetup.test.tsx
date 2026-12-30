@@ -23,7 +23,7 @@ function renderSetup(handlers: FakeHandlers) {
 function renderSetupWith(handlers: FakeHandlers, autoDetect: boolean) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const client = createFakeTrpcClient({
-    "paper.detect": () => ({ clones: [], stoppedEarly: false }),
+    "paper.detect": () => ({ clones: [], stoppedEarly: false, folder: null }),
     "paper.createTarget": () => ({ dir: "/p/paper", displayDir: "paper" }),
     // "Inside the project" is remembered, so Add Overleaf project clones without the
     // destination question (that question is covered by the LaTeX Editor e2e test).
@@ -206,12 +206,18 @@ describe("PaperSetup (mocked server)", () => {
       "paper.detect": () => ({
         clones: [{ dir: "/proj/paper", relPath: "paper" }],
         stoppedEarly: false,
+        folder: null,
       }),
       "paper.link": link,
       "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null }),
     })
     await waitFor(() =>
-      expect(link).toHaveBeenCalledWith({ projectId: "p1", dir: "/proj/paper", rootChoice: null }),
+      expect(link).toHaveBeenCalledWith({
+        projectId: "p1",
+        dir: "/proj/paper",
+        rootChoice: null,
+        detected: true,
+      }),
     )
     expect(link).toHaveBeenCalledTimes(1)
     expect(screen.queryByTestId("paper-setup-overleaf")).toBeNull()
@@ -245,6 +251,49 @@ describe("PaperSetup (mocked server)", () => {
     expect(link).not.toHaveBeenCalled()
   })
 
+  test("a paper folder found by its name is linked by itself", async () => {
+    const link = vi.fn(() => undefined)
+    renderSetup({
+      "paper.token.status": () => ({ configured: true, source: "saved" }),
+      "paper.detect": () => ({
+        clones: [],
+        stoppedEarly: false,
+        folder: { dir: "/proj/paper", relPath: "paper" },
+      }),
+      "paper.link": link,
+      "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null }),
+    })
+    await waitFor(() =>
+      expect(link).toHaveBeenCalledWith({
+        projectId: "p1",
+        dir: "/proj/paper",
+        rootChoice: null,
+        detected: true,
+      }),
+    )
+  })
+
+  test("links the one clone on an older server, whose search answer has no folder", async () => {
+    const link = vi.fn(() => undefined)
+    renderSetup({
+      "paper.token.status": () => ({ configured: true, source: "saved" }),
+      "paper.detect": () => ({
+        clones: [{ dir: "/proj/paper", relPath: "paper" }],
+        stoppedEarly: false,
+      }),
+      "paper.link": link,
+      "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null }),
+    })
+    await waitFor(() =>
+      expect(link).toHaveBeenCalledWith({
+        projectId: "p1",
+        dir: "/proj/paper",
+        rootChoice: null,
+        detected: true,
+      }),
+    )
+  })
+
   test("with several Overleaf clones, asks which one to link", async () => {
     const link = vi.fn(() => undefined)
     renderSetup({
@@ -255,6 +304,7 @@ describe("PaperSetup (mocked server)", () => {
           { dir: "/proj/paper", relPath: "paper" },
         ],
         stoppedEarly: false,
+        folder: null,
       }),
       "paper.link": link,
       "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null }),
@@ -283,7 +333,7 @@ describe("PaperSetup (mocked server)", () => {
   test("says when the search for Overleaf folders stopped early", async () => {
     renderSetup({
       "paper.token.status": () => ({ configured: true, source: "saved" }),
-      "paper.detect": () => ({ clones: [], stoppedEarly: true }),
+      "paper.detect": () => ({ clones: [], stoppedEarly: true, folder: null }),
       "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null }),
     })
     expect((await screen.findByTestId("paper-detect-stopped")).textContent).toBe(

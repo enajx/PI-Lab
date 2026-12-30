@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronDown, FolderOpen, X } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
@@ -46,6 +46,23 @@ interface NotPaperPrompt {
 /** The label for a paper folder's `displayDir`: "Project folder" for ".", else the path itself. */
 export function paperFolderLabel(displayDir: string, t: (english: string) => string): string {
   return displayDir === "." ? t("Project folder") : displayDir
+}
+
+/** The part of a `paper.detect` result that says which folder to use by itself. */
+interface PaperSearchResult {
+  clones: { dir: string; relPath: string }[]
+  /** Absent in an older server's answer. */
+  folder?: { dir: string; relPath: string } | null
+}
+
+/**
+ * The folder to use as the paper folder without asking: the only Overleaf clone,
+ * else the folder found by its name; null when there is none.
+ */
+export function detectedPaperFolder(
+  search: PaperSearchResult,
+): { dir: string; relPath: string } | null {
+  return (search.clones.length === 1 ? search.clones[0] : search.folder) ?? null
 }
 
 /**
@@ -282,6 +299,7 @@ export function PaperFolderStatusItem({
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const detected = useQuery(trpc.paper.get.queryOptions({ projectId })).data?.paper?.detected
   const onError = (cause: { message: string }): void => setError(cause.message)
   const changed = (): void => {
     void queryClient.invalidateQueries({ queryKey: trpc.paper.get.queryKey({ projectId }) })
@@ -328,6 +346,7 @@ export function PaperFolderStatusItem({
         >
           <div className="px-2 py-1 font-medium text-[10px] text-muted-foreground uppercase tracking-wide">
             {t("Paper folder")}
+            {detected ? ` · ${t("Detected")}` : null}
           </div>
           <button
             type="button"

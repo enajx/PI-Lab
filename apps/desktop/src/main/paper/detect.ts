@@ -1,7 +1,8 @@
 import type { Dirent } from "node:fs"
-import { readdir } from "node:fs/promises"
+import { readdir, readFile } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
 import { runGit } from "../git"
+import { isRootTex } from "./files"
 import { isOwnRepo } from "./outputs"
 import { isOverleafUrl } from "./overleaf"
 
@@ -187,4 +188,80 @@ export async function findPapersInside(dir: string): Promise<PaperCandidateSearc
     },
   )
   return { papers: found, stoppedEarly }
+}
+
+/** Folder names (any letter case) that can be a paper folder found by its name. */
+const PAPER_FOLDER_NAMES = new Set(["paper", "papers", "manuscript", "latex", "tex"])
+
+/** A folder found by its name; see {@link findNamedPaperFolder}. */
+export interface NamedPaperFolder {
+  /** Absolute path of the folder. */
+  dir: string
+  /** Path relative to the project folder, with "/" separators. */
+  relPath: string
+}
+
+/** True when `dir` (with `entries`) is a linked Git worktree. */
+async function isLinkedWorktree(dir: string, entries: Dirent[]): Promise<boolean> {
+  if (!entries.some((entry) => entry.name === ".git" && entry.isFile())) return false
+  return /^gitdir:.*[\\/]worktrees[\\/]/.test(await readFile(join(dir, ".git"), "utf8"))
+}
+
+/** The folders in `entries` of `dir` that the name search looks at. */
+function searchedFolders(dir: string, entries: Dirent[]): { dir: string; name: string }[] {
+  return entries
+    .filter(
+      (entry) =>
+        entry.isDirectory() && !entry.name.startsWith(".") && !SKIPPED_NAMES.has(entry.name),
+    )
+    .map((entry) => ({ dir: join(dir, entry.name), name: entry.name.toLowerCase() }))
+}
+
+/** True when `dir` has a .tex file at its top level that starts a document. */
+async function holdsDocument(dir: string): Promise<boolean> {
+  const entries = (await readFolder(dir)) ?? []
+  if (await isLinkedWorktree(dir, entries)) return false
+  for (const entry of entries) {
+    if (entry.isFile() && /\.tex$/i.test(entry.name) && (await isRootTex(join(dir, entry.name)))) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * The one paper folder of `projectDir` (a real path) found by its name: a folder
+ * named in {@link PAPER_FOLDER_NAMES} with a .tex file that has
+ * `\documentclass`. Folders at the top of the project are looked at first, then
+ * those one level down. On the first level with a match, the folder named
+ * "paper" wins, else the only match; null when two are equally good or there is
+ * none. Hidden folders, symbolic links, dependencies, build output and linked
+ * worktrees are skipped.
+ */
+export async function findNamedPaperFolder(projectDir: string): Promise<NamedPaperFolder | null> {
+  const top = searchedFolders(projectDir, (await readFolder(projectDir)) ?? [])
+  const below = async () => {
+    const found: { dir: string; name: string }[] = []
+    for (const folder of top) {
+      const entries = (await readFolder(folder.dir)) ?? []
+      if (await isLinkedWorktree(folder.dir, entries)) continue
+      found.push(...searchedFolders(folder.dir, entries))
+    }
+    return found
+  }
+  for (const level of [async () => top, below]) {
+    const matches: { dir: string; name: string }[] = []
+    for (const folder of await level()) {
+      if (PAPER_FOLDER_NAMES.has(folder.name) && (await holdsDocument(folder.dir))) {
+        matches.push(folder)
+      }
+    }
+    if (matches.length === 0) continue
+    const named = matches.filter((folder) => folder.name === "paper")
+    const best = named.length > 0 ? named : matches
+    const only = best.length === 1 ? best[0] : undefined
+    if (!only) return null
+    return { dir: only.dir, relPath: relative(projectDir, only.dir).split(sep).join("/") }
+  }
+  return null
 }

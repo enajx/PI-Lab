@@ -13,6 +13,7 @@ export const DESKTOP_PATHS = [
   "dictation.requestMicrophone",
   "dictation.openMicrophoneSettings",
   "files.reveal",
+  "files.revealProject",
   "files.copyPath",
   "documents.openInBrowser",
   "notebooks.openInBrowser",

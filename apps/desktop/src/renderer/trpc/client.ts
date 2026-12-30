@@ -106,6 +106,7 @@ export function createPiLabTrpcClient() {
  */
 const THIS_MAC_FILE_PATHS = [
   "files.reveal",
+  "files.revealProject",
   "files.copyPath",
   "documents.openInBrowser",
   "notebooks.openInBrowser",
