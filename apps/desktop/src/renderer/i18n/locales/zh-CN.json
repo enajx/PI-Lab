@@ -2166,5 +2166,11 @@
   "Code": "代码",
   "Show the rendered web page.": "显示网页。",
   "Show the page's HTML code for editing.": "显示页面的 HTML 代码以便编辑。",
-  "The preview shows the saved file, without your unsaved changes.": "预览显示已保存的文件，不包含未保存的更改。"
+  "The preview shows the saved file, without your unsaved changes.": "预览显示已保存的文件，不包含未保存的更改。",
+  "PI Lab stopped this page from reading hidden files: {files}": "PI Lab 已阻止此页面读取隐藏文件：{files}",
+  "Let HTML pages read hidden files": "允许 HTML 页面读取隐藏文件",
+  "Let HTML pages read hidden files?": "允许 HTML 页面读取隐藏文件吗？",
+  "Warning: a page can send what it reads to the internet, including passwords and API keys in files such as .env. Keep this off unless you trust every page you open.": "警告：页面可以将读取的内容发送到互联网，包括 .env 等文件中的密码和 API 密钥。除非您信任打开的每个页面，否则请保持关闭。",
+  "Any page you open in PI Lab could read passwords and API keys in files such as .env and send them to the internet.": "您在 PI Lab 中打开的任何页面都可能读取 .env 等文件中的密码和 API 密钥，并将其发送到互联网。",
+  "Allow": "允许"
 }

@@ -16,6 +16,8 @@ export interface OpenReportInput {
   generation: number
   repoPath: string
   absPath: string
+  /** Whether pages may read hidden files; asked on every request for one. */
+  hiddenFilesAllowed: () => boolean
 }
 
 export interface StartMarimoInput {
@@ -41,6 +43,8 @@ export interface AnalysisInteractivePort {
   openReport(input: OpenReportInput): Promise<AnalysisInteractiveResult>
   startMarimo(input: StartMarimoInput): Promise<AnalysisInteractiveResult>
   close(ownerId: string, leaseId: string): Promise<void>
+  /** Hidden files the owner's open page asked for and was refused, by path from its folder. */
+  refusedFiles(ownerId: string): string[]
   dispose(): void
 }
 

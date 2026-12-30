@@ -125,6 +125,7 @@ const editorPatch = z.object({
   latexProvider: z.enum(["auto", "bundled", "system"]).optional(),
   latexOutputDir: z.string().max(512).optional(),
   showHiddenFiles: z.boolean().optional(),
+  pagesReadHiddenFiles: z.boolean().optional(),
   confirmFileDelete: z.boolean().optional(),
   confirmOverleafCommit: z.boolean().optional(),
   papersFolder: z.string().trim().min(1).max(1024).optional(),
