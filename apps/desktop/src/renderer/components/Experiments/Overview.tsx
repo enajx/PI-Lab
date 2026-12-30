@@ -9,7 +9,7 @@ import { ExperimentDetail } from "./Experiments"
 import { usePanelInput } from "./panelInput"
 
 type Row = RouterOutputs["science"]["experiments"]["overview"]["rows"][number]
-interface Props {
+interface PanelActions {
   projectId: string
   onOpen: (id: string) => void
   onClose: () => void
@@ -21,6 +21,11 @@ const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base"
 
 /** Sort on recorded values. Keep ties stable between refreshes. */
 function compare(a: Row, b: Row, sort: string): number {
+  if (sort === "running") {
+    const rank = (row: Row) =>
+      row.status === "RUNNING" ? 0 : ["PENDING", "QUEUED"].includes(row.status) ? 1 : 2
+    return rank(a) - rank(b) || compare(a, b, "latest")
+  }
   if (sort === "latest" && a.latest !== b.latest) return (b.latest ?? 0) - (a.latest ?? 0)
   if (sort === "runs" && a.runs !== b.runs) return b.runs - a.runs
   if (sort === "project" && a.project !== b.project) return byName.compare(a.project, b.project)
@@ -32,16 +37,18 @@ function compare(a: Row, b: Row, sort: string): number {
 }
 
 /** A temporary view of other projects leaves the original workspace and selection in place. */
-export function Overview({ projectId, onOpen, onClose }: Props) {
+export function Overview(props: PanelActions | { standalone: true }) {
   const t = useTranslate()
   const api = useTRPC().science.experiments
   const client = useQueryClient()
-  const { relPath, defaultResultsFolder } = usePanelInput(projectId)
+  const { relPath, defaultResultsFolder } = usePanelInput(
+    "standalone" in props ? "" : props.projectId,
+  )
   const [selected, setSelected] = useState<Pick<Row, "projectId" | "project" | "id"> | null>(null)
   const [search, setSearch] = useState("")
   const [project, setProject] = useState("")
   const [status, setStatus] = useState("")
-  const [sort, setSort] = useState("latest")
+  const [sort, setSort] = useState("standalone" in props ? "running" : "latest")
   const [archived, setArchived] = useState(false)
   const overview = useQuery(
     api.overview.queryOptions(
@@ -97,9 +104,9 @@ export function Overview({ projectId, onOpen, onClose }: Props) {
   const warnings = overview.data?.warnings ?? []
   const error = archive.error ?? overview.error
   function open(row: Row) {
-    if (row.projectId === projectId && !archived) {
-      onClose()
-      onOpen(row.id)
+    if ("projectId" in props && row.projectId === props.projectId && !archived) {
+      props.onClose()
+      props.onOpen(row.id)
     } else setSelected(row)
   }
   return (
@@ -166,6 +173,7 @@ export function Overview({ projectId, onOpen, onClose }: Props) {
           value={sort}
           onChange={(e) => setSort(e.target.value)}
         >
+          <option value="running">{t("Running first")}</option>
           <option value="latest">{t("Latest data")}</option>
           <option value="title">{t("Title")}</option>
           <option value="project">{t("Project")}</option>

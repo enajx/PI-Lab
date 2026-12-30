@@ -286,11 +286,6 @@ export const useShowProjectHoverAttention = (): [boolean, (next: boolean) => voi
   useBooleanPref(SHOW_PROJECT_HOVER_ATTENTION_KEY, true)
 
 // --- Optional app sections: show/hide from Settings ---------------------------
-// Cluster and Analysis are live surfaces, shown by default: their pref gates the sidebar nav row
-// and guards the route. Experiments and Research Heartbeat have no surface yet, so
-// Settings renders them as disabled, not-yet-available rows — their toggles are
-// no-ops today (they never write), and the pref simply stays at its default until
-// those sections ship (see the "Sections" settings section).
 const SHOW_LAB_SECTION_KEY = "pi-lab.sections.showLab"
 export const readShowLabSection = (): boolean => readBoolean(SHOW_LAB_SECTION_KEY, false)
 export const useShowLabSection = (): [boolean, (next: boolean) => void] =>
@@ -311,6 +306,9 @@ export const readShowClusterSection = (): boolean => readBoolean(SHOW_CLUSTER_SE
 export const useShowClusterSection = (): [boolean, (next: boolean) => void] =>
   useBooleanPref(SHOW_CLUSTER_SECTION_KEY, true)
 
+const SHOW_EXPERIMENTS_SECTION_KEY = "pi-lab.sections.showExperiments"
+export const readShowExperimentsSection = (): boolean =>
+  readBoolean(SHOW_EXPERIMENTS_SECTION_KEY, true)
 const SHOW_ANALYSIS_SECTION_KEY = "pi-lab.sections.showAnalysis"
 export const readShowAnalysisSection = (): boolean => readBoolean(SHOW_ANALYSIS_SECTION_KEY, true)
 export const useShowAnalysisSection = (): [boolean, (next: boolean) => void] =>
@@ -334,6 +332,7 @@ const NAV_ENTRY_SHOW_PREFS: Record<string, { key: string; fallback: boolean }> =
   latex: { key: "pi-lab.sections.showLatex", fallback: true },
   library: { key: "pi-lab.sections.showLibrary", fallback: true },
   lab: { key: SHOW_LAB_SECTION_KEY, fallback: false },
+  experiments: { key: SHOW_EXPERIMENTS_SECTION_KEY, fallback: true },
   analysis: { key: SHOW_ANALYSIS_SECTION_KEY, fallback: true },
   slides: { key: SHOW_SLIDES_SECTION_KEY, fallback: false },
   cluster: { key: SHOW_CLUSTER_SECTION_KEY, fallback: true },
@@ -406,7 +405,6 @@ export const useShowHiddenProjects = (
   return [showHidden, setShowHidden]
 }
 
-const SHOW_EXPERIMENTS_SECTION_KEY = "pi-lab.sections.showExperiments"
 export const useShowExperimentsSection = (): [boolean, (next: boolean) => void] =>
   useBooleanPref(SHOW_EXPERIMENTS_SECTION_KEY, true)
 
