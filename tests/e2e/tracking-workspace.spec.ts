@@ -286,3 +286,19 @@ test("Tracking overview finds, archives and restores experiments across projects
   await expect(view.getByRole("button", { name: "control", exact: true })).toBeVisible()
   expect(await readFile(index, "utf8")).toBe(markdown)
 })
+
+test("Experiments opens from the main sidebar with running experiments first", async () => {
+  await seedRuns()
+  await writeFile(
+    join(project, "results/baseline/run3/run.json"),
+    JSON.stringify({ status: "COMPLETED", startedAt: Date.now() }),
+  )
+  const page = await openList()
+  const entry = page.locator('[data-testid="science-nav-item"][data-science-tab="experiments"]')
+  await expect(entry).toBeVisible({ timeout: 3000 })
+  await entry.click()
+  const view = page.getByTestId("tracking-overview")
+  await expect(view.locator("tbody tr").first()).toContainText("trial")
+  await view.getByRole("button", { name: "trial", exact: true }).click()
+  await expect(page.getByTestId("experiment-detail")).toContainText("run1")
+})

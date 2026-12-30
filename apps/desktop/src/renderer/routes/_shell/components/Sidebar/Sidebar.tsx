@@ -111,6 +111,7 @@ const DEFAULT_NAV_ORDER = [
   "tasks",
   "notes",
   "library",
+  "experiments",
   "analysis",
   "latex",
   "skills",
@@ -1023,6 +1024,9 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
       ? navOrder
       : [...navOrder.slice(0, tasksIndex + 1), "latex", ...navOrder.slice(tasksIndex + 1)]
   const savedOrder = [...(orderWithLatex.length ? orderWithLatex : DEFAULT_NAV_ORDER)]
+  const analysisIndex = savedOrder.indexOf("analysis")
+  if (!savedOrder.includes("experiments") && analysisIndex >= 0)
+    savedOrder.splice(analysisIndex, 0, "experiments")
   // Insert Slides before Cluster for orders saved before Slides was available.
   const clusterIndex = savedOrder.indexOf("cluster")
   if (!savedOrder.includes("slides") && clusterIndex >= 0)

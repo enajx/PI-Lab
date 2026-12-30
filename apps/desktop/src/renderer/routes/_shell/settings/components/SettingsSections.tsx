@@ -1873,7 +1873,7 @@ export function SectionsSection() {
   const [showAnalysis, setShowAnalysis] = useShowAnalysisSection()
   const [showEditor, setShowEditor] = useShowEditorSection()
   const [shownNavEntries, setShownNavEntry] = useShownNavEntries()
-  const [showExperiments] = useShowExperimentsSection()
+  const [showExperiments, setShowExperiments] = useShowExperimentsSection()
   const [showResearchHeartbeat] = useShowResearchHeartbeatSection()
   return (
     <SettingsSection
@@ -1935,10 +1935,9 @@ export function SectionsSection() {
       <ToggleField
         testId="settings-show-experiments-section"
         label="Experiments"
-        description="Available in a future release — this section isn't built yet."
+        description="Track experiments across projects in the sidebar."
         checked={showExperiments}
-        onChange={() => undefined}
-        disabled
+        onChange={setShowExperiments}
       />
       <ToggleField
         testId="settings-show-research-heartbeat-section"

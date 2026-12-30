@@ -1,5 +1,6 @@
 import type { LinkProps } from "@tanstack/react-router"
 import {
+  Activity,
   ChartArea,
   FlaskConical,
   Library,
@@ -65,6 +66,14 @@ export const scienceNavItems: ScienceNavItem[] = [
     icon: Library,
     ready: true,
     to: "/science/library",
+  },
+  {
+    id: "experiments",
+    label: "Experiments",
+    description: "Track running experiments and compare results across projects.",
+    icon: Activity,
+    ready: true,
+    to: "/science/experiments",
   },
   {
     id: "analysis",
