@@ -2171,5 +2171,16 @@
   "it is on the Cluster page now, for experiments. PI Lab installed nothing on it.": "実験用としてクラスターページに追加されました。PI Lab は何もインストールしていません。",
   "Not available for a PI Lab server on Linux.": "Linux 上の PI Lab サーバーでは利用できません。",
   "The PI Lab server cannot be installed there:": "PI Lab サーバーはそこにインストールできません:",
-  "To use this machine for experiments only, turn on Local server in Settings > Machines and restart PI Lab.": "このマシンを実験専用にするには、設定 > マシンで「ローカルサーバー」をオンにして、PI Lab を再起動してください。"
+  "To use this machine for experiments only, turn on Local server in Settings > Machines and restart PI Lab.": "このマシンを実験専用にするには、設定 > マシンで「ローカルサーバー」をオンにして、PI Lab を再起動してください。",
+  "Page view": "ページの表示",
+  "Code": "コード",
+  "Show the rendered web page.": "ウェブページを表示します。",
+  "Show the page's HTML code for editing.": "編集できるページの HTML コードを表示します。",
+  "The preview shows the saved file, without your unsaved changes.": "プレビューには保存済みのファイルが表示され、未保存の変更は含まれません。",
+  "PI Lab stopped this page from reading hidden files: {files}": "PI Lab はこのページによる隠しファイルの読み取りを止めました: {files}",
+  "Let HTML pages read hidden files": "HTML ページに隠しファイルの読み取りを許可",
+  "Let HTML pages read hidden files?": "HTML ページに隠しファイルの読み取りを許可しますか？",
+  "Warning: a page can send what it reads to the internet, including passwords and API keys in files such as .env. Keep this off unless you trust every page you open.": "警告: ページは読み取った内容をインターネットに送信できます。.env などのファイルにあるパスワードや API キーも含まれます。開くページすべてを信頼できる場合以外はオフにしてください。",
+  "Any page you open in PI Lab could read passwords and API keys in files such as .env and send them to the internet.": "PI Lab で開くすべてのページが、.env などのファイルにあるパスワードや API キーを読み取り、インターネットに送信できるようになります。",
+  "Allow": "許可"
 }

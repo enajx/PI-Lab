@@ -1065,6 +1065,7 @@ export function ScienceAnalysis({
                     activeId={tabs.active ? fileItemId(tabs.active) : null}
                     onActivate={(id) => tabs.activate(id.slice("file:".length))}
                     onOpenDroppedFile={tabs.openNewTab}
+                    onPanelTabDropped={null}
                     placementFor={tabs.placementFor}
                     empty={<NoSelectionState />}
                     initialLayout={tabs.initialLayout}

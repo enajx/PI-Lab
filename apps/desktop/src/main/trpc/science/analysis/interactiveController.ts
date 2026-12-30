@@ -2,7 +2,7 @@ import { type ChildProcess, spawn, spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { createReadStream } from "node:fs"
 import { realpath, stat } from "node:fs/promises"
-import { basename, dirname, extname } from "node:path"
+import { basename, dirname, extname, relative, sep } from "node:path"
 import { Readable } from "node:stream"
 import { firstFreePortInRange } from "@pi-lab/port-scanner"
 import { isTestMode } from "../../../runtime/env"
@@ -53,6 +53,18 @@ const REPORT_TYPES: Readonly<Record<string, string>> = {
 interface ReportGrant {
   ownerId: string
   root: string
+  /** The opened page's real path. */
+  page: string
+  hiddenFilesAllowed: () => boolean
+  /** Hidden files the page was refused. */
+  refused: Set<string>
+}
+
+/** Whether a file, or a folder it is in below `root`, is hidden (`.env`, `.git/config`). */
+function isHiddenBelow(root: string, path: string): boolean {
+  return relative(root, path)
+    .split(sep)
+    .some((part) => part.startsWith("."))
 }
 
 interface ManagedMarimo {
@@ -94,10 +106,21 @@ export class AnalysisInteractiveController implements AnalysisInteractivePort {
     const root = await realpath(dirname(reportPath))
     this.#assertCurrent(input.ownerId, input.generation)
     const token = randomUUID()
-    this.#reportGrants.set(token, { ownerId: input.ownerId, root })
+    this.#reportGrants.set(token, {
+      ownerId: input.ownerId,
+      root,
+      page: reportPath,
+      hiddenFilesAllowed: input.hiddenFilesAllowed,
+      refused: new Set(),
+    })
     this.#reportTokenByOwner.set(input.ownerId, token)
     const entry = encodeURIComponent(basename(reportPath))
     return { type: "html", url: `${REPORT_SCHEME}://${token}/${entry}` }
+  }
+
+  refusedFiles(ownerId: string): string[] {
+    const grant = this.#reportGrants.get(this.#reportTokenByOwner.get(ownerId) ?? "")
+    return grant ? [...grant.refused] : []
   }
 
   async startMarimo(input: StartMarimoInput): Promise<AnalysisInteractiveResult> {
@@ -245,7 +268,9 @@ export class AnalysisInteractiveController implements AnalysisInteractivePort {
 
   /**
    * Serve one `pi-lab-report://<token>/<path>` request from the granted report
-   * directory: the whole file, or one byte range of it.
+   * directory: the whole file, or one byte range of it. Hidden files, such as `.env`,
+   * are refused as if missing, because a page can send what it reads to the network,
+   * unless the user allows them in Settings.
    */
   async handleReportRequest(request: Request): Promise<Response> {
     const url = new URL(request.url)
@@ -264,6 +289,15 @@ export class AnalysisInteractiveController implements AnalysisInteractivePort {
     let size: number
     try {
       canonical = await resolveReportAsset(grant.root, requested)
+      if (
+        canonical !== grant.page &&
+        isHiddenBelow(grant.root, canonical) &&
+        !grant.hiddenFilesAllowed()
+      ) {
+        // A page can ask for any number of names; the notice needs only a few.
+        if (grant.refused.size < 20) grant.refused.add(relative(grant.root, canonical))
+        return new Response("Report asset not found", { status: 404 })
+      }
       const info = await stat(canonical)
       if (!info.isFile()) return new Response("Report asset not found", { status: 404 })
       size = info.size
@@ -287,6 +321,8 @@ export class AnalysisInteractiveController implements AnalysisInteractivePort {
     const headers: Record<string, string> = {
       "content-type": REPORT_TYPES[extname(canonical).toLowerCase()] ?? "application/octet-stream",
       "accept-ranges": "bytes",
+      // A page that loads again must get its current styles and images, not kept copies.
+      "cache-control": "no-store",
       "content-length": String(size === 0 ? 0 : end - start + 1),
     }
     if (range === null) return new Response(body, { status: 200, headers })

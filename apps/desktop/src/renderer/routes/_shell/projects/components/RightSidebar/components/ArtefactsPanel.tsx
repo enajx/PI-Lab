@@ -1,5 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { List, Maximize2 } from "lucide-react"
+import { isHtmlPath } from "../../../../../../components/HtmlPreview"
+import { FILE_DRAG_TYPE } from "../../../../../../Editor/fileDrag"
 import { useTranslate } from "../../../../../../i18n/language"
 import { useMachineScope } from "../../../../../../machines/machines"
 import { WindowNotice } from "../../../../../../notifications/WindowNotice"
@@ -8,13 +10,15 @@ import { desktopIpc } from "../../../../../../trpc/client"
 import { useTRPC } from "../../../../../../trpc/react"
 import { type Artefact, ArtefactThumbnail } from "./ArtefactThumbnail"
 
-/** Open reports in the current editor. Reveal or download other files from their own workspace. */
+/** Open pages beside this list and other reports in the current editor. Reveal or download other files from their own workspace. */
 export function ArtefactsPanel({
   workspaceId,
   onOpenFile,
+  onOpenPage,
 }: {
   workspaceId: string
   onOpenFile: (path: string) => void
+  onOpenPage: (path: string) => void
 }) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -85,7 +89,8 @@ export function ArtefactsPanel({
           )}
           {entries.map((entry) => {
             const { workspaceId: source, relPath, worktree } = entry
-            const inEditor = source === workspaceId && /\.(pdf|svg)$/i.test(relPath)
+            const page = source === workspaceId && isHtmlPath(relPath)
+            const inEditor = page || (source === workspaceId && /\.(pdf|svg)$/i.test(relPath))
             const label = worktree ? `${worktree} · ${relPath}` : relPath
             const slash = relPath.lastIndexOf("/")
             const context = [worktree, relPath.substring(0, slash)].filter(Boolean).join(" · ")
@@ -100,8 +105,15 @@ export function ArtefactsPanel({
                 }
                 aria-label={label}
                 className={`flex w-full gap-2 rounded p-1 text-left hover:bg-accent ${large ? "flex-col pb-3" : "items-center"}`}
+                // Drag a file into the central panel to open it in a split.
+                draggable={inEditor}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(FILE_DRAG_TYPE, relPath)
+                  event.dataTransfer.effectAllowed = "copyMove"
+                }}
                 onClick={() => {
-                  if (inEditor) onOpenFile(relPath)
+                  if (page) onOpenPage(relPath)
+                  else if (inEditor) onOpenFile(relPath)
                   else if (machineId) download.mutate({ machineId, workspaceId: source, relPath })
                   else reveal.mutate({ workspaceId: source, relPath })
                 }}

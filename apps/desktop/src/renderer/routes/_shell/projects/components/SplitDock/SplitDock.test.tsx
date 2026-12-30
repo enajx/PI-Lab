@@ -33,6 +33,7 @@ function renderDock(
     onRestoreFailed: (message: string) => restoreFailures.push(message),
     onActivate: () => {},
     onOpenDroppedFile: () => {},
+    onPanelTabDropped: null,
     placementFor: () => undefined,
     empty: <p>empty</p>,
     initialLayout,

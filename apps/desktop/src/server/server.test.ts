@@ -133,6 +133,7 @@ test("a client with the local token gets the hello and project data over loopbac
     "zotero-collection-tree",
     "structured-chat",
     "thread-connections",
+    "page-hidden-files",
   ])
   expect(await client.projects.list.query()).toEqual([])
   close()

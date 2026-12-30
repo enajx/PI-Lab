@@ -68,6 +68,11 @@
     min-width: 6rem;
   }
 
+  /* Beside pinned files the other tabs stay wide enough to recognise and click. */
+  .ux-panel-bar [aria-orientation="horizontal"]:has(> .ux-pinned-tab) > :not(.ux-pinned-tab) {
+    min-width: 2.75rem;
+  }
+
   .ux-panel-bar [role="tab"] {
     min-height: min(26px, calc(var(--ux-bar) - 2px));
     padding-inline: 3px;

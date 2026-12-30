@@ -90,7 +90,7 @@ export async function projectArtefacts(db: PiLabDatabase, current: Workspace) {
         if (
           entry.kind !== "file" ||
           (!imageTypes.has(extname(entry.name).toLowerCase()) &&
-            !/\.(pdf|mp4|mov|webm)$/i.test(entry.name))
+            !/\.(pdf|html?|mp4|mov|webm)$/i.test(entry.name))
         )
           return "continue"
         const info = await lstat(entry.path)

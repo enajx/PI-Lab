@@ -2171,5 +2171,16 @@
   "it is on the Cluster page now, for experiments. PI Lab installed nothing on it.": "den er på Klynge-siden nå, for eksperimenter. PI Lab installerte ingenting på den.",
   "Not available for a PI Lab server on Linux.": "Ikke tilgjengelig for en PI Lab-server på Linux.",
   "The PI Lab server cannot be installed there:": "PI Lab-serveren kan ikke installeres der:",
-  "To use this machine for experiments only, turn on Local server in Settings > Machines and restart PI Lab.": "For å bruke denne maskinen bare til eksperimenter må du slå på «Lokal server» i Innstillinger > Maskiner og starte PI Lab på nytt."
+  "To use this machine for experiments only, turn on Local server in Settings > Machines and restart PI Lab.": "For å bruke denne maskinen bare til eksperimenter må du slå på «Lokal server» i Innstillinger > Maskiner og starte PI Lab på nytt.",
+  "Page view": "Sidevisning",
+  "Code": "Kode",
+  "Show the rendered web page.": "Vis nettsiden.",
+  "Show the page's HTML code for editing.": "Vis HTML-koden til siden for redigering.",
+  "The preview shows the saved file, without your unsaved changes.": "Forhåndsvisningen viser den lagrede filen, uten endringene du ikke har lagret.",
+  "PI Lab stopped this page from reading hidden files: {files}": "PI Lab stoppet denne siden fra å lese skjulte filer: {files}",
+  "Let HTML pages read hidden files": "La HTML-sider lese skjulte filer",
+  "Let HTML pages read hidden files?": "La HTML-sider lese skjulte filer?",
+  "Warning: a page can send what it reads to the internet, including passwords and API keys in files such as .env. Keep this off unless you trust every page you open.": "Advarsel: en side kan sende det den leser til internett, også passord og API-nøkler i filer som .env. La dette være av med mindre du stoler på alle sider du åpner.",
+  "Any page you open in PI Lab could read passwords and API keys in files such as .env and send them to the internet.": "Alle sider du åpner i PI Lab kan lese passord og API-nøkler i filer som .env og sende dem til internett.",
+  "Allow": "Tillat"
 }

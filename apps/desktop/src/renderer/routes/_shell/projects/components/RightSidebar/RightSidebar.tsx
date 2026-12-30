@@ -12,9 +12,11 @@ import {
 } from "react"
 import { ThreadsPanel } from "../../../../../Chat/ThreadsPanel"
 import { AddPaneMenu } from "../../../../../components/AddPaneMenu"
+import { HtmlPreview, isHtmlPath } from "../../../../../components/HtmlPreview"
 import { ResearchDiaryPanel } from "../../../../../components/ResearchDiary/ResearchDiaryPanel"
 import { usePopupDismiss } from "../../../../../components/usePopupDismiss"
 import type { FileTreeEditorTabs } from "../../../../../Editor/components/FileTree"
+import { FILE_DRAG_TYPE, PANEL_TAB_DRAG_TYPE } from "../../../../../Editor/fileDrag"
 import { useTranslate } from "../../../../../i18n/language"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
@@ -46,6 +48,8 @@ interface PanelRenderContext {
   activeRelPath: string | null
   /** Pin a file as a right-sidebar panel (from the Files tree's right-click menu). */
   onPinFile: (relPath: string) => void
+  /** Show a web page in its own tab here, or in the central panel if it is open there. */
+  onOpenPage: (relPath: string) => void
   onSetMainFile: (relPath: string) => void
   /** Open a data file in the Analysis view (from the Files tree's right-click menu). */
   onOpenInAnalysis: (relPath: string) => void
@@ -103,8 +107,8 @@ const PROJECT_TABS: readonly PanelTab[] = [
     id: "artefacts",
     label: "Artefacts",
     description: "Open recent figures and reports.",
-    render: ({ workspaceId, onOpenFile }) => (
-      <ArtefactsPanel workspaceId={workspaceId} onOpenFile={onOpenFile} />
+    render: ({ workspaceId, onOpenFile, onOpenPage }) => (
+      <ArtefactsPanel workspaceId={workspaceId} onOpenFile={onOpenFile} onOpenPage={onOpenPage} />
     ),
   },
   {
@@ -186,18 +190,42 @@ function pinnedTab(relPath: string): PanelTab {
     id: `${PINNED_PREFIX}${relPath}`,
     label: name,
     description: `Pinned file panel showing ${relPath}.`,
-    render: ({ workspaceId }) => <PinnedDocPanel workspaceId={workspaceId} relPath={relPath} />,
+    render: ({ projectId, workspaceId }) => (
+      <PinnedDocPanel projectId={projectId} workspaceId={workspaceId} relPath={relPath} />
+    ),
   }
 }
 
-function PinnedDocPanel({ workspaceId, relPath }: { workspaceId: string; relPath: string }) {
+function PinnedDocPanel({
+  projectId,
+  workspaceId,
+  relPath,
+}: {
+  projectId: string
+  workspaceId: string
+  relPath: string
+}) {
   const t = useTranslate()
+  const html = isHtmlPath(relPath)
   return (
     <DocPanel
       workspaceId={workspaceId}
       relPath={relPath}
       testId={`panel-pinned:${relPath}`}
-      plainText={!/\.(?:md|markdown|mdx)$/i.test(relPath)}
+      plainText={!html && !/\.(?:md|markdown|mdx)$/i.test(relPath)}
+      page={
+        html
+          ? ({ unsaved }) => (
+              <HtmlPreview
+                projectId={projectId}
+                workspaceId={workspaceId}
+                relPath={relPath}
+                shown
+                unsaved={unsaved}
+              />
+            )
+          : undefined
+      }
       emptyTitle={`${basename(relPath)} ${t("is empty")}`}
       emptyHint={
         <>
@@ -510,7 +538,14 @@ export function RightSidebar({
     draggable: true,
     onDragStart: (event: DragEvent<HTMLElement>) => {
       setDraggingId(id)
-      if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"
+      if (!event.dataTransfer) return
+      event.dataTransfer.effectAllowed = "move"
+      // A file's tab can also be dropped in the central panel, like a file of the tree.
+      const relPath = pinnedRelPath(id)
+      if (relPath === null) return
+      event.dataTransfer.setData(FILE_DRAG_TYPE, relPath)
+      event.dataTransfer.setData(PANEL_TAB_DRAG_TYPE, relPath)
+      event.dataTransfer.effectAllowed = "copyMove"
     },
     onDragOver: (event: DragEvent<HTMLElement>) => {
       if (draggingId === null) return
@@ -531,6 +566,8 @@ export function RightSidebar({
     },
     onDragEnd: resetDrag,
   })
+  // A tab that moved to the central panel is gone before its drag ends.
+  if (draggingId !== null && !tabIds.includes(draggingId)) resetDrag()
   const dropClass = (id: string) => {
     if (draggingId === null || draggingId === id || dropTarget?.id !== id) return ""
     if (vertical) {
@@ -594,6 +631,15 @@ export function RightSidebar({
   const pinFile = (relPath: string) => {
     onPinFile?.(relPath)
     tabVisibility?.setShown(`${PINNED_PREFIX}${relPath}`, true)
+  }
+
+  const openPage = (relPath: string) => {
+    if (editorTabs?.openInCentre && editorTabs.tabs.some((tab) => tab.relPath === relPath)) {
+      editorTabs.openInCentre(relPath)
+      return
+    }
+    pinFile(relPath)
+    selectTab(`${PINNED_PREFIX}${relPath}`)
   }
 
   // The pin menu lists every available tab. Hiding the selected tab selects the first other
@@ -929,6 +975,7 @@ export function RightSidebar({
           onOpenFile,
           activeRelPath,
           onPinFile: pinFile,
+          onOpenPage: openPage,
           onSetMainFile: (relPath) => setMain.mutate({ id: projectId, kind: "main", relPath }),
           onOpenInAnalysis: (relPath) =>
             void navigate({ to: "/science/analysis", search: { projectId, file: relPath } }),

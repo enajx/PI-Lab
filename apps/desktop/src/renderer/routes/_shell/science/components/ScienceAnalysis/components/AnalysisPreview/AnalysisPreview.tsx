@@ -2,6 +2,7 @@ import { DATA_FILE_KIND_LABELS, type DataFileKind } from "@pi-lab/shared/analysi
 import type { NotebookCell, NotebookOutput } from "@pi-lab/shared/analysis/ipynb"
 import { splitFrontMatter } from "@pi-lab/shared/markdown/front-matter"
 import { useMutation, useQuery } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
 import { Bot, FileText, TerminalSquare } from "lucide-react"
 import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react"
 import type { DataFilePreview } from "../../../../../../../../main/trpc/science/analysis"
@@ -16,6 +17,7 @@ import { useInterfaceLanguage, useTranslate } from "../../../../../../../i18n/la
 import { useMachinePageUrl } from "../../../../../../../machines/useMachinePageUrl"
 import { WindowNotice } from "../../../../../../../notifications/WindowNotice"
 import { useTRPC, useTRPCClient } from "../../../../../../../trpc/react"
+import { useServerCapability } from "../../../../../../../trpc/serverCapabilities"
 import { Markdown } from "../../../../../projects/components/RightSidebar/components/Markdown"
 import { ArrayGrid } from "../ArrayGrid"
 import { MetricChart } from "../MetricChart"
@@ -200,6 +202,7 @@ export function AnalysisPreview({
                 projectId={projectId}
                 relPath={shownRender.outputRelPath}
                 kind="report"
+                version={null}
               />
             ) : null}
           </RenderedDocument>
@@ -208,6 +211,7 @@ export function AnalysisPreview({
             projectId={projectId}
             relPath={relPath}
             kind={kind === "marimo" ? "marimo" : "report"}
+            version={null}
           />
         ) : preview.isLoading ? (
           <p className="text-muted-foreground text-sm">{t("Loading preview…")}</p>
@@ -383,10 +387,13 @@ export function InteractivePreview({
   projectId,
   relPath,
   kind,
+  version,
 }: {
   projectId: string
   relPath: string
   kind: "report" | "marimo"
+  /** The page loads again when this changes; null for a page that is loaded once. */
+  version: string | null
 }) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -518,6 +525,7 @@ export function InteractivePreview({
           </button>
         </div>
       ) : null}
+      {url && kind === "report" ? <RefusedFilesNotice ownerId={ownerId.current} /> : null}
       {page.error ? (
         <WindowNotice
           role="alert"
@@ -528,6 +536,7 @@ export function InteractivePreview({
       ) : null}
       {url ? (
         <iframe
+          key={version}
           data-testid={kind === "marimo" ? "analysis-preview-marimo" : "analysis-preview-html"}
           title={kind === "marimo" ? t("Live marimo notebook") : t("Interactive HTML report")}
           src={url}
@@ -537,6 +546,43 @@ export function InteractivePreview({
         />
       ) : null}
     </div>
+  )
+}
+
+/** Tells the user when the shown page tried to read a hidden file, such as `.env`. */
+function RefusedFilesNotice({ ownerId }: { ownerId: string }) {
+  const t = useTranslate()
+  const trpc = useTRPC()
+  const navigate = useNavigate()
+  const refused = useQuery(
+    trpc.science.analysis.refusedFiles.queryOptions(
+      { ownerId },
+      {
+        enabled: useServerCapability("page-hidden-files"),
+        staleTime: 0,
+        refetchInterval: 2_000,
+      },
+    ),
+  )
+  if (!refused.data?.length) return null
+  return (
+    <WindowNotice
+      role="alert"
+      testId="page-hidden-files-refused"
+      message={t("PI Lab stopped this page from reading hidden files: {files}").replace(
+        "{files}",
+        () => refused.data.join(", "),
+      )}
+      action={
+        <button
+          type="button"
+          className="rounded-md border border-border px-2 py-1"
+          onClick={() => void navigate({ to: "/settings", search: { section: "editor" } })}
+        >
+          {t("Open Settings")}
+        </button>
+      }
+    />
   )
 }
 

@@ -2171,5 +2171,16 @@
   "it is on the Cluster page now, for experiments. PI Lab installed nothing on it.": "ya está en la página Clúster, para experimentos. PI Lab no ha instalado nada en ella.",
   "Not available for a PI Lab server on Linux.": "No disponible para un servidor de PI Lab en Linux.",
   "The PI Lab server cannot be installed there:": "El servidor de PI Lab no se puede instalar allí:",
-  "To use this machine for experiments only, turn on Local server in Settings > Machines and restart PI Lab.": "Para usar esta máquina solo para experimentos, activa «Servidor local» en Configuración > Máquinas y reinicia PI Lab."
+  "To use this machine for experiments only, turn on Local server in Settings > Machines and restart PI Lab.": "Para usar esta máquina solo para experimentos, activa «Servidor local» en Configuración > Máquinas y reinicia PI Lab.",
+  "Page view": "Vista de la página",
+  "Code": "Código",
+  "Show the rendered web page.": "Muestra la página web.",
+  "Show the page's HTML code for editing.": "Muestra el código HTML de la página para editarlo.",
+  "The preview shows the saved file, without your unsaved changes.": "La vista previa muestra el archivo guardado, sin tus cambios no guardados.",
+  "PI Lab stopped this page from reading hidden files: {files}": "PI Lab impidió que esta página leyera archivos ocultos: {files}",
+  "Let HTML pages read hidden files": "Permitir que las páginas HTML lean archivos ocultos",
+  "Let HTML pages read hidden files?": "¿Permitir que las páginas HTML lean archivos ocultos?",
+  "Warning: a page can send what it reads to the internet, including passwords and API keys in files such as .env. Keep this off unless you trust every page you open.": "Advertencia: una página puede enviar a internet lo que lee, incluidas contraseñas y claves de API de archivos como .env. Déjalo desactivado salvo que confíes en todas las páginas que abres.",
+  "Any page you open in PI Lab could read passwords and API keys in files such as .env and send them to the internet.": "Cualquier página que abras en PI Lab podría leer contraseñas y claves de API de archivos como .env y enviarlas a internet.",
+  "Allow": "Permitir"
 }

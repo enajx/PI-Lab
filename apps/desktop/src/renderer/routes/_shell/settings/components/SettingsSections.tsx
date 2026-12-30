@@ -30,6 +30,7 @@ import {
   useAgentRun,
 } from "../../../../components/AgentRun/AgentRun"
 import { ApprovalChoices } from "../../../../components/ApprovalChoices"
+import { ConfirmDialog } from "../../../../components/ConfirmDialog"
 import { ProjectMarkdownChoice } from "../../../../components/ProjectMarkdownChoice"
 import {
   ProviderFields,
@@ -619,6 +620,7 @@ export function EditorSection() {
   const importThemes = useMutation(trpc.system.importEditorThemes.mutationOptions())
   const [themeErrors, setThemeErrors] = useState<string[]>([])
   const [persistenceError, setPersistenceError] = useState("")
+  const [confirmHiddenFiles, setConfirmHiddenFiles] = useState(false)
   const patch = (next: Partial<EditorSettings>) => {
     setPersistenceError("")
     update.mutate(next, {
@@ -696,6 +698,32 @@ export function EditorSection() {
         checked={editor.showHiddenFiles}
         onChange={(value) => patch({ showHiddenFiles: value })}
       />
+      <ToggleField
+        testId="settings-editor-pages-read-hidden-files"
+        label="Let HTML pages read hidden files"
+        description="Warning: a page can send what it reads to the internet, including passwords and API keys in files such as .env. Keep this off unless you trust every page you open."
+        checked={editor.pagesReadHiddenFiles}
+        onChange={(value) =>
+          value ? setConfirmHiddenFiles(true) : patch({ pagesReadHiddenFiles: false })
+        }
+      />
+      {confirmHiddenFiles ? (
+        <ConfirmDialog
+          testId="confirm-pages-read-hidden-files"
+          title={t("Let HTML pages read hidden files?")}
+          body={t(
+            "Any page you open in PI Lab could read passwords and API keys in files such as .env and send them to the internet.",
+          )}
+          confirmLabel={t("Allow")}
+          destructive
+          pending={false}
+          onCancel={() => setConfirmHiddenFiles(false)}
+          onConfirm={() => {
+            patch({ pagesReadHiddenFiles: true })
+            setConfirmHiddenFiles(false)
+          }}
+        />
+      ) : null}
       <ToggleField
         testId="settings-editor-confirm-file-delete"
         label="Confirm before deleting files"

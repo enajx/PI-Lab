@@ -1,1 +1,1 @@
-export { DocPanel } from "./DocPanel"
+export { DocPanel, docDraftKey } from "./DocPanel"

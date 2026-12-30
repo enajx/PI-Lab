@@ -2171,5 +2171,16 @@
   "it is on the Cluster page now, for experiments. PI Lab installed nothing on it.": "이제 실험용으로 클러스터 페이지에 있습니다. PI Lab은 아무것도 설치하지 않았습니다.",
   "Not available for a PI Lab server on Linux.": "Linux의 PI Lab 서버에서는 사용할 수 없습니다.",
   "The PI Lab server cannot be installed there:": "PI Lab 서버를 그곳에 설치할 수 없습니다:",
-  "To use this machine for experiments only, turn on Local server in Settings > Machines and restart PI Lab.": "이 머신을 실험용으로만 사용하려면 설정 > 머신에서 로컬 서버를 켜고 PI Lab을 다시 시작하세요."
+  "To use this machine for experiments only, turn on Local server in Settings > Machines and restart PI Lab.": "이 머신을 실험용으로만 사용하려면 설정 > 머신에서 로컬 서버를 켜고 PI Lab을 다시 시작하세요.",
+  "Page view": "페이지 보기",
+  "Code": "코드",
+  "Show the rendered web page.": "웹 페이지를 표시합니다.",
+  "Show the page's HTML code for editing.": "편집할 수 있는 페이지의 HTML 코드를 표시합니다.",
+  "The preview shows the saved file, without your unsaved changes.": "미리보기에는 저장된 파일이 표시되며 저장하지 않은 변경 사항은 포함되지 않습니다.",
+  "PI Lab stopped this page from reading hidden files: {files}": "PI Lab이 이 페이지의 숨김 파일 읽기를 막았습니다: {files}",
+  "Let HTML pages read hidden files": "HTML 페이지가 숨김 파일을 읽도록 허용",
+  "Let HTML pages read hidden files?": "HTML 페이지가 숨김 파일을 읽도록 허용할까요?",
+  "Warning: a page can send what it reads to the internet, including passwords and API keys in files such as .env. Keep this off unless you trust every page you open.": "경고: 페이지는 읽은 내용을 인터넷으로 보낼 수 있으며, .env 같은 파일의 비밀번호와 API 키도 포함됩니다. 여는 모든 페이지를 신뢰하지 않는다면 꺼 두세요.",
+  "Any page you open in PI Lab could read passwords and API keys in files such as .env and send them to the internet.": "PI Lab에서 여는 모든 페이지가 .env 같은 파일의 비밀번호와 API 키를 읽어 인터넷으로 보낼 수 있습니다.",
+  "Allow": "허용"
 }
