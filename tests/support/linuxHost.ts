@@ -80,9 +80,9 @@ export async function connectRemoteServer(host: string, dataDir: string, localDi
       "-L",
       `127.0.0.1:${port}:127.0.0.1:${discovery.port}`,
       host,
-      "echo ready; exec sleep 600",
+      "echo ready; exec cat >/dev/null",
     ],
-    { stdio: ["ignore", "pipe", "inherit"] },
+    { stdio: ["pipe", "pipe", "inherit"] },
   )
   await new Promise<void>((resolve, reject) => {
     tunnel.stdout?.once("data", () => resolve())
