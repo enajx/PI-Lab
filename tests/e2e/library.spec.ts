@@ -73,9 +73,6 @@ test("library tab shows the source chooser (three sources) when unconfigured", a
 test("library: type to filter, Escape goes up, Enter opens a PDF in a viewer tab", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
-  // The Default UX theme has square viewer tabs.
-  await window.evaluate(() => localStorage.setItem("pi-lab.uxTheme", "default"))
-  await window.reload()
 
   // A folder library: papers/methods/alpha.pdf and papers/results/beta.pdf.
   const root = join(dataDir, "papers")
@@ -121,7 +118,7 @@ test("library: type to filter, Escape goes up, Enter opens a PDF in a viewer tab
   await expect(window.getByTestId("library-list-pane")).not.toHaveAttribute("data-split", "true")
   await window.keyboard.press("Enter")
   const viewer = window.getByTestId("library-viewer")
-  await expect(viewer.getByTestId("library-viewer-tab")).toHaveCSS("border-top-left-radius", "0px")
+  await expect(viewer.getByTestId("library-viewer-tab")).toHaveCSS("border-top-left-radius", "7px")
   await expect(viewer.locator(".textLayer").first()).toContainText("Alpha paper text", {
     timeout: 30_000,
   })

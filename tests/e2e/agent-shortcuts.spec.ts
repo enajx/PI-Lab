@@ -281,6 +281,8 @@ test("⌘T in Tasks asks for a project, then opens the new session in Project vi
 
   await window.getByTestId("tasks-project-select").click()
   await window.getByRole("listbox", { name: "Project filter" }).getByRole("option").nth(1).click()
+  // Tasks opens with the right panel collapsed.
+  await window.getByTestId("science-sessions-expand").click()
   await expect(window.getByTestId("right-sidebar")).toBeVisible()
   await expect(window.getByTestId("panel-tab-sessions")).toHaveCount(0)
   await blurFocus(window)
