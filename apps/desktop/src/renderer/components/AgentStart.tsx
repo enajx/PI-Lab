@@ -9,7 +9,7 @@ import { modelLabel } from "../../shared/chatModels"
 import { useTranslate } from "../i18n/language"
 import { localServerOff } from "../machines/localServer"
 import { machineRuntime } from "../machines/machineRuntime"
-import { MACHINES_QUERY_KEY, useMachineScope } from "../machines/machines"
+import { hostsWithoutServer, MACHINES_QUERY_KEY, useMachineScope } from "../machines/machines"
 import { projectRoute } from "../machines/projectRoute"
 import { WindowNotice } from "../notifications/WindowNotice"
 import { setPendingTaskSession } from "../routes/_shell/projects/-pendingTaskSession"
@@ -81,9 +81,7 @@ function MachinePicker(props: StartProps) {
     queryFn: () => desktopIpc().desktop.machines.sshHosts.query(),
     retry: false,
   })
-  const otherHosts = machines.data
-    ? (hosts.data ?? []).filter((host) => !machines.data.some((m) => m.sshHost === host))
-    : []
+  const otherHosts = machines.data ? hostsWithoutServer(hosts.data ?? [], machines.data) : []
   const host = selected.startsWith("ssh:") ? selected.slice(4) : null
   const same = selected === source
   const changed = props.onMachineChange

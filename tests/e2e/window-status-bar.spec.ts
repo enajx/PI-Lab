@@ -226,18 +226,25 @@ test("the status bar is on by default, toggles from the palette and Settings, an
   await expectHelp("status-bar-caffeine", "Caffeine")
   await expectHelp("status-bar-version", "Channel and version")
   await expectHelp("status-bar-palette-hint", "Command palette")
-  await expectHelp("status-bar-hosts", "SSH hosts")
+  await expectHelp("status-bar-hosts", "Machines")
 
-  // N hosts lists the ssh config's concrete hosts.
+  // N hosts counts the machines with a PI Lab server: only this Mac, not the ssh config's hosts.
   const hosts = bar.getByTestId("status-bar-hosts")
-  await expect(hosts).toHaveText("2 hosts")
+  await expect(hosts).toHaveText("1 host")
   await hosts.click()
   const popover = page.getByTestId("status-bar-hosts-popover")
-  await expect(popover.getByTestId("status-bar-host")).toHaveText([
-    /gpu-box.*researcher@10\.0\.0\.5/,
-    /laptop.*laptop\.local/,
-  ])
+  await expect(popover.getByTestId("machine-status-local")).toContainText("This Mac")
+  await expect(popover.getByTestId("machine-status-remote")).toHaveCount(0)
+  // The ssh config's hosts have no server yet. A click opens Add machine for that host.
+  await expect(popover.getByTestId("status-bar-host")).toHaveText([/^gpu-box/, /^laptop/])
   await page.screenshot({ path: test.info().outputPath("status-bar.png") })
+  await popover.getByRole("button", { name: "gpu-box" }).click()
+  await expect(popover.getByTestId("settings-add-machine-host")).toHaveValue("gpu-box")
+  await expect(popover.getByTestId("settings-add-machine-name")).toHaveValue("gpu-box")
+  // The form stays inside the smallest window.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(900, 600))
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(900)
+  await expect(popover).toBeInViewport({ ratio: 1 })
   await page.keyboard.press("Escape")
   await expect(popover).toHaveCount(0)
 
