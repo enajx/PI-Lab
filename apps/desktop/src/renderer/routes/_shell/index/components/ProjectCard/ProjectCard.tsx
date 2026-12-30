@@ -8,6 +8,7 @@ import {
   ChartArea,
   Eye,
   EyeOff,
+  FlaskConical,
   ImagePlus,
   LayoutGrid,
   ListTodo,
@@ -29,8 +30,6 @@ import { MachineLabel } from "../../../../../machines/MachineControls"
 import { projectRoute } from "../../../../../machines/projectRoute"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
-  useDigitalRainDensity,
-  useDigitalRainSpeed,
   useShowAnalysisSection,
   useShowProjectCardTimeline,
   useVisualLook,
@@ -62,7 +61,7 @@ import { readImageFileAsDataUrl } from "./utils/readImageFileAsDataUrl"
  *     server-side). A project with none yet gets a default gradient seeded from
  *     its id on first render and persists it, so it stays fixed thereafter.
  *   - an **info area** — the project name on its own full-width line, and below
- *     it a status badge from shared live agent activity. The status is idle, working, or paused. An `active`
+ *     it a status badge from shared live agent activity. The status is idle, working, or waiting. An `active`
  *     project's gradient also drifts as a live activity cue.
  *
  * Clicking the card opens the project's route; right-clicking anywhere on it
@@ -72,20 +71,20 @@ import { readImageFileAsDataUrl } from "./utils/readImageFileAsDataUrl"
 const STATUS_LABEL: Record<ProjectState, string> = {
   idle: "No active agents",
   active: "Working",
-  attention: "Paused",
+  attention: "Waiting",
 }
 
 const STATUS_DOT: Record<ProjectState, string> = {
   idle: "border border-muted-foreground/50",
   active: "bg-emerald-500",
-  attention: "bg-red-500",
+  attention: "bg-amber-500 motion-safe:animate-pulse",
 }
 
 /** The marker and its color in the ASCII and Halfdots looks. */
 const STATUS_MARK: Record<ProjectState, { kind: MarkKind; color: string }> = {
   idle: { kind: "idle", color: "text-muted-foreground" },
   active: { kind: "working", color: "text-emerald-500" },
-  attention: { kind: "paused", color: "text-red-500" },
+  attention: { kind: "waiting", color: "text-amber-500" },
 }
 
 /** Thumbnail height at the base card height; it scales with the card's height. */
@@ -135,8 +134,6 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
   const [editing, setEditing] = useState(false)
   const [showAnalysis] = useShowAnalysisSection()
   const [showCardTimeline] = useShowProjectCardTimeline()
-  const [digitalRainDensity] = useDigitalRainDensity()
-  const [digitalRainSpeed] = useDigitalRainSpeed()
   const [look] = useVisualLook()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -212,12 +209,12 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
   // attaches the returned session to its central panel (a failed launch surfaces
   // there). Navigating first means opening the project never waits on — nor gets
   // wedged by — the launch RPC.
-  // Auto-research needs a skill linked in Settings; without one it shows a popup instead.
+  // Auto-research needs a linked skill; without one it asks for it in a popup instead.
   const autoResearchLink = useSkillLink("auto-research")
   const onAutoResearch = () => {
     if (!gitAvailable) return
     if (!autoResearchLink.linked) {
-      autoResearchLink.showNotLinked()
+      autoResearchLink.chooseSkill()
       return
     }
     setPendingLaunch(project.id, { kind: "auto-research" })
@@ -420,7 +417,7 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
         setMenu({ x: event.clientX, y: event.clientY })
       }}
     >
-      {autoResearchLink.dialog}
+      {autoResearchLink.popups}
       {/* Hidden picker for the "Set thumbnail" menu item; accepts images incl. `.gif`. */}
       <input
         ref={fileInputRef}
@@ -466,8 +463,6 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
             {digitalRainCharactersQuery.isFetched && (
               <DigitalRainThumbnail
                 characters={digitalRainCharactersQuery.data?.characters}
-                density={digitalRainDensity}
-                speed={digitalRainSpeed}
                 animate={state === "active"}
               />
             )}
@@ -728,6 +723,7 @@ export function ProjectCard({ project, machine, shownButtons }: ProjectCardProps
         menu={menu}
         onClose={() => setMenu(null)}
         actions={menuActions}
+        onChangeAutoResearchSkill={offered["auto-research"] ? autoResearchLink.chooseSkill : null}
         onSetThumbnail={machineOffline ? null : openArtworkChooser}
         onEditProject={openEditDialog}
         hidden={Boolean(project.archivedAt)}
@@ -838,6 +834,7 @@ function ProjectCardMenu({
   menu,
   onClose,
   actions,
+  onChangeAutoResearchSkill,
   onSetThumbnail,
   onEditProject,
   hidden,
@@ -846,6 +843,8 @@ function ProjectCardMenu({
   menu: { x: number; y: number } | null
   onClose: () => void
   actions: ProjectCardMenuAction[]
+  /** Null on a card that offers no Auto-research. */
+  onChangeAutoResearchSkill: (() => void) | null
   onSetThumbnail: (() => void) | null
   onEditProject: () => void
   hidden: boolean
@@ -862,7 +861,7 @@ function ProjectCardMenu({
       ref={rootRef}
       data-testid="project-card-menu"
       role="menu"
-      className="fixed z-50 w-56 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
+      className="fixed z-50 w-64 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
       style={{ left: menu.x, top: menu.y }}
     >
       {actions.map(({ id, label, icon: Icon, onSelect, disabledReason }) => (
@@ -883,6 +882,21 @@ function ProjectCardMenu({
           <span className="min-w-0 truncate">{label}</span>
         </button>
       ))}
+      {onChangeAutoResearchSkill ? (
+        <button
+          type="button"
+          role="menuitem"
+          data-testid="project-card-menu-auto-research-skill"
+          onClick={() => {
+            onClose()
+            onChangeAutoResearchSkill()
+          }}
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors hover:bg-accent/60"
+        >
+          <FlaskConical className="size-4 shrink-0" aria-hidden />
+          <span className="min-w-0 truncate">{t("Change Auto-research skill…")}</span>
+        </button>
+      ) : null}
       <button
         type="button"
         role="menuitem"

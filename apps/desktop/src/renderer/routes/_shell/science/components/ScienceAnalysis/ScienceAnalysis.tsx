@@ -10,7 +10,7 @@ import {
   formatChipsOf,
 } from "@pi-lab/shared/analysis/file-kind"
 import { fuzzyMatch, highlightSegments } from "@pi-lab/shared/search/fuzzy"
-import { badgeVariants, cn, Input } from "@pi-lab/ui"
+import { Button, badgeVariants, cn, Input } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import {
@@ -39,7 +39,7 @@ import {
   HeaderShortcuts,
   headerIconButtonClass,
 } from "../../../../../components/HeaderShortcuts/HeaderShortcuts"
-import { ProjectWorkflowControl } from "../../../../../components/ProjectWorkflow"
+import { ProjectWorkflowControl, useSkillLink } from "../../../../../components/ProjectWorkflow"
 import type { TreeMenuState } from "../../../../../Editor/components/FileTree/FileTreeManage"
 import { FILE_DRAG_TYPE } from "../../../../../Editor/fileDrag"
 import { useTranslate } from "../../../../../i18n/language"
@@ -51,7 +51,7 @@ import {
   useAnalysisFilesWidth,
   useAnalysisFlatList,
   useCurrentProject,
-  useFetchExperimentsInstructions,
+  useOldFetchInstructions,
   useSciencePanelWidth,
 } from "../../../../../preferences/preferences"
 import { QuickFind, type QuickFindItem } from "../../../../../QuickFind"
@@ -195,7 +195,7 @@ export function ScienceAnalysis({
   const selectedProject = projects.find((project) => project.id === wanted) ?? projects[0]
   const selectedProjectId = selectedProject?.id ?? null
   useReportViewProject(selectedProjectId)
-  const [fetchInstructions] = useFetchExperimentsInstructions()
+  const [oldFetchInstructions, setOldFetchInstructions] = useOldFetchInstructions()
   const userPanel = useSciencePanel("analysis", SESSIONS_TAB_ID)
   const [savedFilesWidth, persistFilesWidth] = useAnalysisFilesWidth()
   const [filesWidth, setFilesWidth] = useState(savedFilesWidth)
@@ -308,7 +308,9 @@ export function ScienceAnalysis({
       }),
     ),
   )
-  // Report starts the project's agent with the report skill named in Settings.
+  // Report starts the project's agent with its report skill, chosen from the button's
+  // right-click menu.
+  const reportSkill = useSkillLink("report")
   const report = useMutation(
     withLaunchId(
       trpc.sessions.startReport.mutationOptions({
@@ -644,6 +646,7 @@ export function ScienceAnalysis({
                 node: (
                   <button
                     type="button"
+                    {...reportSkill.buttonProps}
                     data-testid="analysis-report"
                     disabled={!selectedProjectId || report.isPending}
                     aria-label={t("Report")}
@@ -651,9 +654,7 @@ export function ScienceAnalysis({
                     data-feature-label={t("Report")}
                     data-feature-help={
                       selectedProjectId
-                        ? t(
-                            "Start an agent that builds a report with the report skill set in Settings",
-                          )
+                        ? `${t("Start an agent that builds a report with the report skill")}. ${t("Right-click to change its skill.")}`
                         : t("Select a project")
                     }
                     onClick={() => {
@@ -678,7 +679,6 @@ export function ScienceAnalysis({
                     task="fetch-experiments"
                     variant="icon"
                     testId="analysis-fetch-experiments"
-                    instructions={fetchInstructions}
                     disabled={!gitAvailable}
                     disabledReason={!gitAvailable ? gitDisabledReason : undefined}
                   />
@@ -698,6 +698,7 @@ export function ScienceAnalysis({
               },
             ]}
           />
+          {reportSkill.popups}
           {machineId === null ? (
             <ExperimentTracker repoPath={selectedProject?.repoPath ?? null} />
           ) : null}
@@ -707,6 +708,19 @@ export function ScienceAnalysis({
               message={shortcutError}
               testId="analysis-shortcut-error"
               onDismiss={() => setShortcutError(null)}
+            />
+          ) : null}
+          {oldFetchInstructions.trim() ? (
+            <WindowNotice
+              role="status"
+              persistent
+              testId="analysis-old-fetch-instructions"
+              message={`${t("PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:")}\n\n${oldFetchInstructions}`}
+              action={
+                <Button variant="outline" size="sm" onClick={() => setOldFetchInstructions("")}>
+                  {t("Dismiss")}
+                </Button>
+              }
             />
           ) : null}
         </>
@@ -1622,7 +1636,7 @@ function ResultsFolderField({
 
 /**
  * Hide the folder tree: list the files directly, each with its path below its
- * name. The same choice as Settings > Remote experiments (kept globally).
+ * name. The same choice as Settings > Analysis (kept globally).
  */
 function FlatListToggle() {
   const t = useTranslate()

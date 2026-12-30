@@ -361,9 +361,9 @@ for (const provider of PROVIDERS) {
         )
       }
 
-      // 4. Settings > Terminal: prompts in the bar above the input box.
+      // 4. Settings > Agents & worktrees: prompts in the bar above the input box.
       await window.getByTestId("nav-settings").click()
-      await window.getByTestId("settings-nav-terminal").click()
+      await window.getByTestId("settings-nav-agents").click()
       await window.getByTestId("settings-chat-prompts").selectOption("bar")
       await window.getByTestId("settings-back").click()
       await expect(chat).toBeVisible()

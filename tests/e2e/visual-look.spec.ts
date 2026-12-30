@@ -9,6 +9,7 @@ import {
   type ElectronApplication,
   _electron as electron,
   expect,
+  type Locator,
   type Page,
   test,
 } from "./fixtures/playwright"
@@ -194,6 +195,75 @@ test("a working agent moves the cover and the tray follows the look at once", as
 
   await chooseLook(page, "default")
   await expect(tray.locator("html")).not.toHaveAttribute("data-visual-look")
+})
+
+test("what waits for the user is amber and animated in every look", async () => {
+  test.setTimeout(90_000)
+  const page = await windowOf("index.html")
+  await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await page.getByTestId("project-item").click()
+  await page.getByTestId("central-add-menu").click()
+  await page.getByTestId("central-add-agent").click()
+  const chooser = page.getByTestId("new-agent-dialog")
+  await chooser.locator("label", { hasText: "Test Waiting" }).click()
+  await chooser.getByRole("button", { name: "Start agent" }).click()
+  await page.getByTestId("nav-dashboard").click()
+
+  const project = page.getByTestId("project-agent-status")
+  const card = page.getByTestId("project-card-status").first()
+  const pending = page.getByTestId("attention-pending")
+  await expect(project).toHaveAttribute("data-status", "waiting", { timeout: 30_000 })
+  await expect(project).toHaveAccessibleName("Agent waiting")
+  await expect(card).toHaveText("Waiting")
+  await expect(pending).toBeVisible({ timeout: 15_000 })
+
+  /** The marker's color and its animation, in the element or pseudo-element that draws it. */
+  const drawn = (marker: Locator, pseudo: string | null) =>
+    marker.evaluate((element, part) => {
+      const style = getComputedStyle(element, part)
+      return {
+        color: part || element.tagName === "circle" ? style.color : style.backgroundColor,
+        animation: style.animationName,
+        content: style.content,
+      }
+    }, pseudo)
+  const amber = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement("i"))
+    probe.style.color = "var(--color-amber-500)"
+    const { color } = getComputedStyle(probe)
+    probe.remove()
+    return color
+  })
+  const dots = [project, card.locator("[aria-hidden]"), pending.locator("span")]
+  for (const dot of dots)
+    expect(await drawn(dot, null)).toMatchObject({ color: amber, animation: "pulse" })
+
+  for (const look of ["ascii", "halfdots"]) {
+    await chooseLook(page, look)
+    await page.getByTestId("nav-dashboard").click()
+    for (const place of [project, card, pending]) {
+      const marker = place.getByTestId("look-mark")
+      await expect(marker).toHaveAttribute("data-mark", "waiting")
+      if (look === "ascii")
+        expect(await drawn(marker, "::before")).toEqual({
+          color: amber,
+          animation: "look-attention",
+          content: '"?"',
+        })
+      else
+        expect(await drawn(marker.locator("circle").first(), null)).toMatchObject({
+          color: amber,
+          animation: "look-attention",
+        })
+    }
+  }
+
+  await page.getByTestId("sidebar-collapse-toggle").click()
+  await expect(pending.getByTestId("look-mark")).toBeVisible()
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  expect((await drawn(pending.locator("circle").first(), null)).animation).toBe("none")
+  await chooseLook(page, "default")
+  expect((await drawn(pending.locator("span"), null)).animation).toBe("none")
 })
 
 test("the standalone Quick Editor window has the look too", async () => {

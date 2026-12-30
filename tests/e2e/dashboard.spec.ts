@@ -161,7 +161,7 @@ test("Agents status opens the exact live agent session in Project view", async (
   await expect(visibleTerminal).toHaveAttribute("data-session-id", waitingSessionId)
 })
 
-test("Agents status dot is quiet on startup and clears when opened", async () => {
+test("a waiting agent never puts a dot on the Agents icon", async () => {
   test.setTimeout(90_000)
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
@@ -171,16 +171,14 @@ test("Agents status dot is quiet on startup and clears when opened", async () =>
   await expect(panel).toContainText("Claude Code", { timeout: 25_000 })
   await expect(panel).toContainText("No current sessions.")
   await control.click()
-  await expect(control).toHaveAttribute("data-attention", "false")
   await window.getByTestId("project-card").click()
   await startStatusAgent(window, "Test Waiting")
-  await expect(control).toHaveAttribute("data-attention", "true", { timeout: 30_000 })
+  // Action needed calls for attention instead.
+  await expect(window.getByTestId("attention-pending")).toBeVisible({ timeout: 30_000 })
+  await expect(control.locator(":scope > *")).toHaveCount(1)
+  await expect(control.locator(":scope > svg")).toBeVisible()
   await control.click()
   await expect(panel).toContainText("Waiting")
-  await expect(control).toHaveAttribute("data-attention", "false")
-  await control.click()
-  await window.getByTestId("nav-dashboard").click()
-  await expect(control).toHaveAttribute("data-attention", "false")
 })
 
 test("footer bug menu opens the prefilled GitHub issue forms", async () => {

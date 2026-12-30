@@ -65,6 +65,7 @@ export function ChatSettings() {
 }
 
 function MachineChatSettings({ name }: { name: string }) {
+  const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const settingsQuery = useQuery(trpc.settings.get.queryOptions())
@@ -85,8 +86,31 @@ function MachineChatSettings({ name }: { name: string }) {
     <>
       <div data-testid="settings-chat-copy" className="divide-y divide-border">
         <RequiresCapability capability="structured-chat">
-          <ChatMode warn />
+          <ChatMode />
         </RequiresCapability>
+        <SelectField
+          testId="settings-chat-prompts"
+          label="Prompts in the chat view"
+          description="Where an agent's permission requests, questions and plans show when its session is shown as a chat."
+          value={settingsQuery.data?.editor?.chatPromptStyle ?? "cards"}
+          disabled={chatSettingsDisabled}
+          options={[
+            { value: "cards", label: "Cards in the chat" },
+            { value: "bar", label: "Bar above the input box" },
+          ]}
+          onChange={(value) =>
+            updateChatSettings.mutate({ chatPromptStyle: value === "bar" ? "bar" : "cards" })
+          }
+        />
+        {settingsQuery.data?.editor?.saveAgentChats === true && (
+          <RequiresCapability capability="structured-chat">
+            <p role="note" className="px-4 py-2 text-sm">
+              {t(
+                "Turning off chat saving blocks new structured chats. Open structured chats keep saving until you close them.",
+              )}
+            </p>
+          </RequiresCapability>
+        )}
         <ToggleField
           testId="settings-save-agent-chats"
           label="Save a local copy of agent chats"
@@ -260,7 +284,7 @@ function Storage({
 }
 
 /** Set the launch preference for the selected server without changing existing sessions. */
-export function ChatMode({ warn }: { warn?: boolean }) {
+function ChatMode() {
   const t = useTranslate()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
@@ -321,13 +345,6 @@ export function ChatMode({ warn }: { warn?: boolean }) {
           disabled={updateEditor.isPending}
           onChange={(agentChatReactions) => updateEditor.mutate({ agentChatReactions })}
         />
-      )}
-      {warn && editor?.saveAgentChats === true && (
-        <p role="note" className="px-4 py-2 text-sm">
-          {t(
-            "Turning off chat saving blocks new structured chats. Open structured chats keep saving until you close them.",
-          )}
-        </p>
       )}
     </>
   )

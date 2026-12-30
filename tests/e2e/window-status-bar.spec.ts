@@ -318,12 +318,10 @@ test("every UX theme starts with a 28px toolbar and allows 24px through 48px", a
   await page.evaluate(() => localStorage.setItem("pi-lab.uxTheme.default.bar", "32"))
   await page.reload()
   await openProject(page)
-  // The header shows only the name. Its tooltip has the path.
-  await expect(page.getByTestId("project-view-title")).toHaveText("repo")
-  await expect(page.getByTestId("project-view-title").getByRole("heading")).toHaveAttribute(
-    "title",
-    /\/repo$/,
-  )
+  // The name's tooltip has the full path.
+  const name = page.getByTestId("project-view-title").getByRole("heading")
+  await expect(name).toHaveText("repo")
+  await expect(name).toHaveAttribute("title", /\/repo$/)
   expect((await page.getByTestId("project-view-header").boundingBox())?.height).toBeLessThan(32)
   await page.getByTestId("status-bar-ux-theme").press("Enter")
   const theme = page.getByRole("combobox", { name: "UX theme" })

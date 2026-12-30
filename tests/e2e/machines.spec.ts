@@ -71,6 +71,8 @@ test.beforeEach(async () => {
   remoteData = join(rootDir, "remote")
   await mkdir(localData)
   await mkdir(remoteData)
+  // The remote's home is rootDir. With no .zshrc its interactive shells would ask to set zsh up.
+  await writeFile(join(rootDir, ".zshrc"), "")
   // A stand-in uvx on the remote server's PATH starts the stand-in notebook server.
   const binDir = join(rootDir, "bin")
   await mkdir(binDir)
@@ -86,6 +88,7 @@ test.beforeEach(async () => {
       serverEntry: SERVER_ENTRY,
     }),
     ...agentHomes(remoteData),
+    HOME: rootDir,
     PI_LAB_TEST_STAND_IN_DIR: binDir,
     PATH: `${binDir}:${process.env.PATH ?? ""}`,
   }
@@ -245,6 +248,8 @@ test("title bar Machines adds a server and lists connections from remote project
 
   await page.getByTestId("remote-project-item").click()
   await expect(page.getByTestId("central-add-menu")).toBeVisible()
+  await expect(page.getByTestId("project-view-machine")).toHaveText("machine:Lab server")
+  await expect(page.getByTestId("project-view-path")).toHaveText("~/example")
   await button.click()
   await expect(server).toContainText("Connected")
   await panel.getByRole("button", { name: "Settings" }).click()
@@ -520,8 +525,16 @@ test("two servers: remote projects show as full cards with a machine label, run 
   // Auto-research reads the machine's settings: no skill linked there.
   await remoteCard.getByTestId("project-card-body").click({ button: "right" })
   await page.getByTestId("project-card-menu-auto-research").click()
-  await expect(page.getByTestId("skill-not-linked-dialog")).toBeVisible()
-  await page.keyboard.press("Escape")
+  await expect(page.getByTestId("skill-link-dialog")).toContainText("is not linked to a skill yet")
+  // The popup saves the choice on the machine's server.
+  await page.getByTestId("skill-link-input").fill("auto-research")
+  await page.getByTestId("skill-link-save").click()
+  await expect(page.getByTestId("skill-link-dialog")).toHaveCount(0)
+  const settingsCheck = connectServer(remoteData)
+  expect((await settingsCheck.client.settings.get.query()).editor.autoResearchSkill).toBe(
+    "auto-research",
+  )
+  settingsCheck.close()
   // Tasks follows the machine.
   await remoteCard.getByTestId("project-card-tasks").click()
   await expect(page).toHaveURL(new RegExp(`machineId=${machineId}`))

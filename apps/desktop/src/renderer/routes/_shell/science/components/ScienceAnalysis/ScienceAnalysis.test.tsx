@@ -304,8 +304,34 @@ describe("ScienceAnalysis", () => {
     expect(screen.queryByTestId("analysis-new-marimo-notebook")).toBeNull()
   })
 
+  test("right-clicking Report changes its skill without starting an agent", async () => {
+    const startReport = vi.fn()
+    const updateEditor = vi.fn((input: unknown) => input)
+    renderAnalysis({
+      "projects.list": () => [project({ id: "p1", name: "alpha" })],
+      "science.analysis.listFiles": () => listing([]),
+      "sessions.startReport": startReport,
+      "settings.get": () => ({ editor: { reportSkill: "experiment-report" } }),
+      "settings.updateEditor": updateEditor,
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId("analysis-report")).toHaveProperty("disabled", false),
+    )
+    fireEvent.contextMenu(screen.getByTestId("analysis-report"))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change skill…" }))
+    const input = await screen.findByTestId<HTMLInputElement>("skill-link-input")
+    await waitFor(() => expect(input.value).toBe("experiment-report"))
+    const save = screen.getByTestId("skill-link-save")
+    // Report always has a skill, so an empty name cannot be saved.
+    fireEvent.change(input, { target: { value: " " } })
+    expect(save).toHaveProperty("disabled", true)
+    fireEvent.change(input, { target: { value: "lab-report" } })
+    fireEvent.click(save)
+    await waitFor(() => expect(updateEditor).toHaveBeenCalledWith({ reportSkill: "lab-report" }))
+    expect(startReport).not.toHaveBeenCalled()
+  })
+
   test("fetches experiments for the selected Git project and disables plain folders", async () => {
-    window.localStorage.setItem("pi-lab.fetchExperiments.instructions", "Fetch only new results")
     const run = vi.fn(() => ({ status: "started" }))
     renderAnalysis({
       "projects.list": () => [
@@ -323,13 +349,7 @@ describe("ScienceAnalysis", () => {
     )
     fireEvent.click(screen.getByTestId("analysis-fetch-experiments"))
     await waitFor(() =>
-      expect(run).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectId: "git",
-          task: "fetch-experiments",
-          instructions: "Fetch only new results",
-        }),
-      ),
+      expect(run).toHaveBeenCalledWith({ projectId: "git", task: "fetch-experiments" }),
     )
     fireEvent.click(await screen.findByTestId("workflow-result-close"))
     fireEvent.click(screen.getByTestId("analysis-project-select"))
@@ -337,6 +357,18 @@ describe("ScienceAnalysis", () => {
     await waitFor(() =>
       expect(screen.getByTestId("analysis-fetch-experiments")).toHaveProperty("disabled", true),
     )
+  })
+
+  test("shows saved fetch instructions, which are no longer used, until dismissed", async () => {
+    const key = "pi-lab.fetchExperiments.instructions"
+    window.localStorage.setItem(key, "Only pull the latest run.")
+    renderAnalysis({ "projects.list": () => [] })
+    const notice = await screen.findByTestId("analysis-old-fetch-instructions")
+    expect(notice.textContent).toContain("Only pull the latest run.")
+    expect(notice.textContent).toContain(".claude/skills/fetch-experiments/SKILL.md")
+    fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }))
+    expect(screen.queryByTestId("analysis-old-fetch-instructions")).toBeNull()
+    expect(window.localStorage.getItem(key)).toBe("")
   })
 
   test("disables fetching when no project is selected", async () => {

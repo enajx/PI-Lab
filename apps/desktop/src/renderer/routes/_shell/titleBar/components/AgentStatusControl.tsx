@@ -72,7 +72,6 @@ export function AgentStatusControl() {
   })
   const label = t("Agents status")
   const settingsLabel = t("Agents & worktrees")
-  const attention = !open && sessions.unreadWaiting.size > 0
 
   usePopupDismiss(open, [hostRef], () => setOpen(false))
 
@@ -83,20 +82,13 @@ export function AgentStatusControl() {
         aria-label={label}
         aria-expanded={open}
         data-testid="agent-status-control"
-        data-attention={attention}
         title={label}
         data-feature-label={label}
         data-feature-help={t("See which CLI agents are signed in and the current agent sessions")}
-        onClick={() => {
-          sessions.acknowledgeWaiting()
-          setOpen((current) => !current)
-        }}
-        className="app-no-drag relative inline-flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground hover:bg-muted hover:text-hover-foreground"
+        onClick={() => setOpen((current) => !current)}
+        className="app-no-drag inline-flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground hover:bg-muted hover:text-hover-foreground"
       >
         <Bot className="size-4" aria-hidden />
-        {attention ? (
-          <span className="absolute -top-1 -right-1 size-2 rounded-full bg-amber-500" aria-hidden />
-        ) : null}
       </button>
       {open ? (
         <div

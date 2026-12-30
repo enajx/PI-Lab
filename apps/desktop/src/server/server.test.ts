@@ -1,5 +1,5 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { hostname, tmpdir } from "node:os"
+import { homedir, hostname, tmpdir } from "node:os"
 import { join } from "node:path"
 import { DaemonServer } from "@pi-lab/pty-daemon"
 import { createTRPCClient, createWSClient, TRPCClientError, wsLink } from "@trpc/client"
@@ -150,13 +150,14 @@ test("Update machines automatically: on by default, saved by the server; no self
   close()
 })
 
-test("hello names this machine: a stable id from an owner-only file, host name, platform and arch", async () => {
+test("hello names this machine: a stable id from an owner-only file, host name, home folder, platform and arch", async () => {
   const { client, close } = connect(token)
   const hello = await client.server.hello.query()
   close()
   expect(hello.capabilities).toContain("machines")
   expect(hello).toMatchObject({
     hostname: hostname(),
+    homeDir: homedir(),
     platform: process.platform,
     arch: process.arch,
   })

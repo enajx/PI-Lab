@@ -7,7 +7,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 
 /**
  * Pin Claude Code, as the default agent, to a stand-in in the test app whose
- * data folder is `dataDir`, so one-shot runs (the spec check a TODO view starts,
+ * data folder is `dataDir`, so one-shot runs (the spec check,
  * reviewer runs) print a fixed verdict (taskOneShotStandIn.cjs) and no real
  * agent CLI runs. Call it once the app is ready, before a TODO view opens.
  */

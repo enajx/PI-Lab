@@ -188,11 +188,11 @@ function taskSession(overrides: Partial<TaskSessionInfo>): TaskSessionInfo {
 describe("TasksWorkspace", () => {
   afterEach(() => setInterfaceLanguage("en"))
 
-  test("a card's Agent button starts the chosen agent on that task, in the chosen place", async () => {
+  test("a card's Assign to agent button starts the chosen agent on that task, in the chosen place", async () => {
     const onAgent = vi.fn(async () => {})
     renderWorkspace({ onAgent })
     const card = screen.getByTestId("task-card-frame-one")
-    fireEvent.click(within(card).getByRole("button", { name: "Agent" }))
+    fireEvent.click(within(card).getByRole("button", { name: "Assign to agent" }))
     fireEvent.change(screen.getByLabelText("Agent to start"), { target: { value: "claude-code" } })
     fireEvent.click(screen.getByLabelText("New git worktree"))
     await screen.findByTestId("start-branch")
@@ -206,12 +206,12 @@ describe("TasksWorkspace", () => {
     )
   })
 
-  test("a card's Agent menu starts an autonomous agent with the chosen agent, with no place to choose", async () => {
+  test("a card's Assign to agent menu starts an autonomous agent with the chosen agent, with no place to choose", async () => {
     const onAutonomous = vi.fn(async () => {})
     const onAgent = vi.fn(async () => {})
     renderWorkspace({ onAutonomous, onAgent })
     const card = screen.getByTestId("task-card-frame-one")
-    fireEvent.click(within(card).getByRole("button", { name: "Agent" }))
+    fireEvent.click(within(card).getByRole("button", { name: "Assign to agent" }))
     expect((screen.getByLabelText("Supervised") as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByLabelText("Autonomous"))
     expect(screen.queryByLabelText("New git worktree")).toBeNull()

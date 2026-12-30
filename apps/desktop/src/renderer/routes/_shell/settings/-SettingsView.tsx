@@ -86,6 +86,18 @@ const SETTINGS_GROUPS = [
         render: () => <ShortcutsSection />,
       },
       {
+        id: "dictation",
+        label: "Dictation",
+        description: "Install local speech models and choose what happens with dictated text.",
+        render: () => <DictationSection />,
+      },
+      {
+        id: "machines",
+        label: "Machines",
+        description: "Connect to PI Lab servers on other computers over SSH.",
+        render: () => <MachinesSection />,
+      },
+      {
         id: "caffeine",
         label: "Caffeine",
         description: "Prevent the computer from sleeping.",
@@ -94,7 +106,7 @@ const SETTINGS_GROUPS = [
     ],
   },
   {
-    label: "Writing",
+    label: "Writing & papers",
     sections: [
       {
         id: "editor",
@@ -115,12 +127,6 @@ const SETTINGS_GROUPS = [
         render: () => <NotesSection />,
       },
       {
-        id: "dictation",
-        label: "Dictation",
-        description: "Install local speech models and choose what happens with dictated text.",
-        render: () => <DictationSection />,
-      },
-      {
         id: "latex",
         label: "LaTeX",
         description: "Choose the LaTeX compiler for all projects and install PDFLaTeX.",
@@ -132,17 +138,17 @@ const SETTINGS_GROUPS = [
         description: "Find or install Quarto and MyST for the Render button.",
         render: () => <DocumentToolsSection />,
       },
+      {
+        id: "library",
+        label: "Library",
+        description: "Connect Zotero or a local PDF folder as the research library.",
+        render: () => <LibrarySection />,
+      },
     ],
   },
   {
     label: "Projects",
     sections: [
-      {
-        id: "project-view",
-        label: "Project view",
-        description: "Choose which file and Git panels appear in project workspaces.",
-        render: () => <ProjectViewSection />,
-      },
       {
         id: "dashboard",
         label: "Dashboard",
@@ -153,6 +159,12 @@ const SETTINGS_GROUPS = [
             <ProjectHoverSettingsSection />
           </div>
         ),
+      },
+      {
+        id: "project-view",
+        label: "Project view",
+        description: "Choose which file and Git panels appear in project workspaces.",
+        render: () => <ProjectViewSection />,
       },
       {
         id: "project-template",
@@ -176,6 +188,13 @@ const SETTINGS_GROUPS = [
           "Choose who approves agent work on a task before the task is done, and what a review shows by default.",
         render: () => <ReviewSection />,
       },
+      {
+        id: "experiments",
+        label: "Analysis",
+        description:
+          "Choose the experiments file, results folder, analysis format and chart colors.",
+        render: () => <ExperimentsSection />,
+      },
     ],
   },
   {
@@ -184,7 +203,7 @@ const SETTINGS_GROUPS = [
       {
         id: "agents",
         label: "Agents & worktrees",
-        description: "Choose defaults for launching agents and isolating their Git work.",
+        description: "Choose how agents launch, keep chats and isolate their Git work.",
         render: () => <AgentsSection />,
       },
       {
@@ -198,29 +217,6 @@ const SETTINGS_GROUPS = [
         label: "Triggers",
         description: "Choose which sources can start routines.",
         render: () => <TriggersSection />,
-      },
-      {
-        id: "machines",
-        label: "Machines",
-        description: "Connect to PI Lab servers on other computers over SSH.",
-        render: () => <MachinesSection />,
-      },
-    ],
-  },
-  {
-    label: "Research",
-    sections: [
-      {
-        id: "library",
-        label: "Library",
-        description: "Connect Zotero or a local PDF folder as the research library.",
-        render: () => <LibrarySection />,
-      },
-      {
-        id: "experiments",
-        label: "Remote experiments",
-        description: "Configure the “Fetch remote experiments” button.",
-        render: () => <ExperimentsSection />,
       },
     ],
   },
