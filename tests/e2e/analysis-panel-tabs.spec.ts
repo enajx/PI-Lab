@@ -59,11 +59,11 @@ test.afterEach(async () => {
 })
 
 /**
- * Real app: the Analysis right panel opens with only Sessions, Files and Diary. The
+ * Real app: the Analysis right panel opens with Sessions, Files, Experiments and Diary. The
  * pin menu lists every tab with whether it is shown; showing Research is kept after a
  * reload; the menu's file search still pins a Markdown file as a tab.
  */
-test("Analysis right panel shows Sessions, Files and Diary, and the pin menu shows more tabs", async () => {
+test("Analysis right panel shows Sessions, Files, Experiments and Diary, and the pin menu shows more tabs", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
@@ -74,7 +74,9 @@ test("Analysis right panel shows Sessions, Files and Diary, and the pin menu sho
   // Analysis opens with the right panel collapsed.
   await window.getByTestId("science-sessions-expand").click()
   const tabs = panel.getByRole("tab")
-  await expect(tabs).toHaveText(["Sessions", "Files", "Research journal"], { timeout: 30_000 })
+  await expect(tabs).toHaveText(["Sessions", "Files", "Experiments", "Research journal"], {
+    timeout: 30_000,
+  })
 
   await panel.getByTestId("right-sidebar-pin").click()
   const menu = panel.getByTestId("pin-menu")
@@ -85,6 +87,7 @@ test("Analysis right panel shows Sessions, Files and Diary, and the pin menu sho
     "Files",
     "Research",
     "TODOs",
+    "Experiments",
     "Research journal",
     "Code diffs",
   ])
@@ -93,6 +96,7 @@ test("Analysis right panel shows Sessions, Files and Diary, and the pin menu sho
     ["files", "true"],
     ["research", "false"],
     ["todos", "false"],
+    ["experiments", "true"],
     ["diary", "true"],
     ["changes", "false"],
   ]) {
@@ -109,7 +113,13 @@ test("Analysis right panel shows Sessions, Files and Diary, and the pin menu sho
 
   await menu.getByTestId("pin-menu-tab-research").click()
   await expect(menu.getByTestId("pin-menu-tab-research")).toHaveAttribute("aria-checked", "true")
-  await expect(tabs).toHaveText(["Sessions", "Files", "Research", "Research journal"])
+  await expect(tabs).toHaveText([
+    "Sessions",
+    "Files",
+    "Research",
+    "Experiments",
+    "Research journal",
+  ])
   await window.keyboard.press("Escape")
   await expect(menu).toHaveCount(0)
 
@@ -117,9 +127,12 @@ test("Analysis right panel shows Sessions, Files and Diary, and the pin menu sho
   await window.reload()
   await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("science-sessions-expand").click()
-  await expect(tabs).toHaveText(["Sessions", "Files", "Research", "Research journal"], {
-    timeout: 30_000,
-  })
+  await expect(tabs).toHaveText(
+    ["Sessions", "Files", "Research", "Experiments", "Research journal"],
+    {
+      timeout: 30_000,
+    },
+  )
 
   // The file search pins a Markdown file as a shown tab.
   await panel.getByTestId("right-sidebar-pin").click()
@@ -131,7 +144,14 @@ test("Analysis right panel shows Sessions, Files and Diary, and the pin menu sho
   )
   await window.keyboard.press("Enter")
   await expect(menu).toHaveCount(0)
-  await expect(tabs).toHaveText(["Sessions", "Files", "Research", "Research journal", "plan.md"])
+  await expect(tabs).toHaveText([
+    "Sessions",
+    "Files",
+    "Research",
+    "Experiments",
+    "Research journal",
+    "plan.md",
+  ])
   await panel.getByTestId("panel-tab-pinned:notes/plan.md").click()
   await expect(panel.getByTestId("panel-pinned:notes/plan.md")).toContainText("Pinned plan notes")
 })

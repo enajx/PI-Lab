@@ -615,6 +615,7 @@ const DEFAULT_RIGHT_SIDEBAR_TAB_ORDER: string[] = [
   "files",
   "research",
   "todos",
+  "experiments",
   "artefacts",
 ]
 export const PROJECT_PANEL_LABELS: Record<string, string> = {
@@ -622,13 +623,14 @@ export const PROJECT_PANEL_LABELS: Record<string, string> = {
   threads: "Threads",
   files: "Files",
   todos: "TODOs",
+  experiments: "Experiments",
   artefacts: "Artefacts",
   zotero: "Zotero",
   routines: "Routines",
   research: "Research",
   diary: "Research journal",
 }
-const DEFAULT_PROJECT_TABS = ["summary", "files", "todos", "artefacts"]
+const DEFAULT_PROJECT_TABS = ["summary", "files", "todos", "experiments", "artefacts"]
 /** Tabs visible on project open, independent of each project's pinned files. */
 export const useProjectTabDefaults = (): [string[], (next: string[]) => void] =>
   useOrderPref("pi-lab.projectView.defaultTabs", DEFAULT_PROJECT_TABS)

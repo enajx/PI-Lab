@@ -58,6 +58,8 @@ import {
 } from "../../../../notifications/sounds"
 import { WindowNotice } from "../../../../notifications/WindowNotice"
 import {
+  DEFAULT_EXPERIMENT_RUNS_FILE,
+  DEFAULT_RESULTS_FOLDER,
   EDITOR_FONT_DEFAULT_FAMILY,
   EDITOR_FONT_DEFAULT_SIZE,
   EDITOR_FONT_MAX_SIZE,
@@ -2039,13 +2041,35 @@ export function ExperimentsSection() {
       title="Analysis"
       description="Choose the experiments file, results folder, analysis format and chart colors."
     >
+      <ToggleField
+        testId="settings-experiment-wrapper"
+        label="Use the experiment wrapper"
+        description="Basic tracking reads existing results without code changes. Turn this on to ask agents in new Terminal and Chat sessions to use the wrapper. It saves the command and output in the results folder."
+        checked={editor.experimentWrapper ?? false}
+        onChange={(experimentWrapper) =>
+          updateEditor.mutate(
+            experimentWrapper
+              ? {
+                  experimentWrapper,
+                  experimentRunsFile: runsFile.trim() || DEFAULT_EXPERIMENT_RUNS_FILE,
+                  experimentResultsFolder: resultsFolder.trim() || DEFAULT_RESULTS_FOLDER,
+                }
+              : { experimentWrapper },
+          )
+        }
+      />
       <TextField
         testId="settings-experiment-runs-file"
         label="Experiments file"
         description="Path relative to each project. Its table's status column gives the running, finished and failed counts."
         value={runsFile}
         placeholder="EXPERIMENTS.md"
-        onChange={setRunsFile}
+        onChange={(next) => {
+          setRunsFile(next)
+          if (editor.experimentWrapper) {
+            updateEditor.mutate({ experimentRunsFile: next.trim() || DEFAULT_EXPERIMENT_RUNS_FILE })
+          }
+        }}
       />
       <TextField
         testId="settings-results-folder"
@@ -2053,7 +2077,12 @@ export function ExperimentsSection() {
         description="Folder relative to each project that Analysis lists. Its folders are grouped by the experiments folder structure below. A project can choose its own folder in Analysis."
         value={resultsFolder}
         placeholder="results"
-        onChange={setResultsFolder}
+        onChange={(next) => {
+          setResultsFolder(next)
+          if (editor.experimentWrapper) {
+            updateEditor.mutate({ experimentResultsFolder: next.trim() || DEFAULT_RESULTS_FOLDER })
+          }
+        }}
       />
       <div className="flex items-start justify-between gap-4 px-4 py-3">
         <FieldLabel

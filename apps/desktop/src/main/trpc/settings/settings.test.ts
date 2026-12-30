@@ -102,6 +102,9 @@ describe("settings.get", () => {
       overleafCloneFolder: "",
       researchDiaryFormat: "md",
       analysisFormat: "md",
+      experimentWrapper: false,
+      experimentRunsFile: "EXPERIMENTS.md",
+      experimentResultsFolder: "results",
       reportSkill: "experiment-report",
       planResearchSkill: "",
       autoResearchSkill: "",
@@ -248,6 +251,24 @@ describe("settings.updateNotifications", () => {
 })
 
 describe("settings.updateEditor", () => {
+  it("keeps Basic tracking until the user enables the experiment wrapper", async () => {
+    const api = harness.caller.settings
+    expect((await api.get()).editor.experimentWrapper).toBe(false)
+    await api.updateEditor({
+      experimentWrapper: true,
+      experimentRunsFile: "notes/runs.md",
+      experimentResultsFolder: "my/runs",
+    })
+    expect((await api.get()).editor).toMatchObject({
+      experimentWrapper: true,
+      experimentRunsFile: "notes/runs.md",
+      experimentResultsFolder: "my/runs",
+    })
+    await expect(api.updateEditor({ experimentRunsFile: "../runs.md" })).rejects.toThrow()
+    await api.updateEditor({ experimentWrapper: false })
+    expect((await api.get()).editor.experimentWrapper).toBe(false)
+  })
+
   it("saves whether the Tasks window button is shown", async () => {
     const result = await harness.caller.settings.updateEditor({ showTasksWindowButton: true })
     expect(result.showTasksWindowButton).toBe(true)
@@ -299,6 +320,9 @@ describe("settings.updateEditor", () => {
       overleafCloneFolder: "",
       researchDiaryFormat: "md",
       analysisFormat: "md",
+      experimentWrapper: false,
+      experimentRunsFile: "EXPERIMENTS.md",
+      experimentResultsFolder: "results",
       reportSkill: "experiment-report",
       planResearchSkill: "",
       autoResearchSkill: "",
@@ -424,6 +448,9 @@ describe("settings.updateEditor", () => {
       overleafCloneFolder: "",
       researchDiaryFormat: "md",
       analysisFormat: "md",
+      experimentWrapper: false,
+      experimentRunsFile: "EXPERIMENTS.md",
+      experimentResultsFolder: "results",
       reportSkill: "experiment-report",
       planResearchSkill: "",
       autoResearchSkill: "",

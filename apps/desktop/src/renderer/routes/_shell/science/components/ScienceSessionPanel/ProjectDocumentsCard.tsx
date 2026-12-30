@@ -38,6 +38,7 @@ export function ProjectDocumentsCard({
   tabVisibility,
   settingsMenu,
   showSummary,
+  showExperiments,
   hidden,
 }: {
   projectId: string
@@ -52,6 +53,7 @@ export function ProjectDocumentsCard({
   settingsMenu: ReactNode | null
   /** Whether the view offers the Project Summary tab. */
   showSummary?: boolean
+  showExperiments?: boolean
   hidden?: boolean
 }) {
   const t = useTranslate()
@@ -108,6 +110,7 @@ export function ProjectDocumentsCard({
       <RightSidebar
         projectId={projectId}
         showSummary={showSummary}
+        showExperiments={showExperiments && !hidden}
         workspaceId={workspaceId}
         onOpenFile={onOpenFile}
         activeId={activeId}

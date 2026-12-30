@@ -1,0 +1,84 @@
+import { QueryClient } from "@tanstack/react-query"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { expect, test, vi } from "vitest"
+import { AppProviders } from "../../providers/AppProviders"
+import { createFakeTrpcClient, type FakeHandlers } from "../../test/fakeTrpcClient"
+import { ExperimentSetup } from "./ExperimentSetup"
+
+const defaults = { runsFile: null, resultsFolder: null, structure: null }
+
+/** Open project settings against a fake IPC server. */
+async function openSetup(handlers: FakeHandlers): Promise<void> {
+  const client = createFakeTrpcClient({
+    "science.experiments.setup": () => defaults,
+    ...handlers,
+  })
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { staleTime: 30_000, retry: false } },
+  })
+  render(
+    <AppProviders client={client} queryClient={queryClient}>
+      <ExperimentSetup projectId="p1" />
+    </AppProviders>,
+  )
+  fireEvent.click(screen.getByRole("button", { name: "Experiment settings" }))
+  await screen.findByLabelText("Experiments file")
+}
+
+test("reviews discovered experiment paths, formats and metrics before applying edits", async () => {
+  const save = vi.fn(() => defaults)
+  await openSetup({
+    "science.experiments.discoverSetup": () => ({
+      runsFile: "notes/runs.md",
+      resultsFolder: "outputs",
+      structure: "experiment-run",
+      details: "TSV files with step and loss",
+    }),
+    "science.experiments.saveSetup": save,
+  })
+  fireEvent.click(screen.getByRole("button", { name: "Find with agent" }))
+  await screen.findByText("TSV files with step and loss")
+  expect(screen.getByDisplayValue("notes/runs.md")).toBeTruthy()
+  expect(save).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByLabelText("Results folder"), { target: { value: "outputs/new" } })
+  fireEvent.click(screen.getByRole("button", { name: "Apply suggestion" }))
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith({
+      projectId: "p1",
+      runsFile: "notes/runs.md",
+      resultsFolder: "outputs/new",
+      structure: "experiment-run",
+    }),
+  )
+})
+
+test("keeps manual project paths editable if the experiment template already exists", async () => {
+  const save = vi.fn(() => defaults)
+  await openSetup({
+    "science.experiments.createTemplate": async () => {
+      throw new Error("EXPERIMENTS.md exists")
+    },
+    "science.experiments.saveSetup": save,
+  })
+  fireEvent.click(screen.getByRole("button", { name: "Create template" }))
+  await screen.findByText("EXPERIMENTS.md exists")
+  expect(save).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByLabelText("Experiments file"), { target: { value: "local.md" } })
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }))
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith({ ...defaults, projectId: "p1", runsFile: "local.md" }),
+  )
+})
+
+test("reopening experiment settings shows paths just changed in Analysis", async () => {
+  let folder = "measurements"
+  await openSetup({
+    "science.experiments.setup": () => ({ ...defaults, resultsFolder: folder }),
+  })
+  expect(screen.getByDisplayValue(folder)).toBeTruthy()
+  const toggle = screen.getByRole("button", { name: "Experiment settings" })
+  fireEvent.click(toggle)
+  folder = "latest"
+  fireEvent.click(toggle)
+  await screen.findByDisplayValue(folder)
+})

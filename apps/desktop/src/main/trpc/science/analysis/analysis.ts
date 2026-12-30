@@ -274,7 +274,11 @@ function isStrictlyInside(parent: string, child: string): boolean {
  * Return the folder's path relative to the project (POSIX separators), from
  * both real paths (after symlinks). FORBIDDEN unless it is strictly inside.
  */
-async function realPathInside(repoPath: string, dir: string, shown: string): Promise<string> {
+export async function realPathInside(
+  repoPath: string,
+  dir: string,
+  shown: string,
+): Promise<string> {
   const [canonicalRepo, canonicalDir] = await Promise.all([realpath(repoPath), realpath(dir)])
   if (!isStrictlyInside(canonicalRepo, canonicalDir)) {
     throw new TRPCError({
@@ -337,7 +341,7 @@ function mergeListings(results: DataFileListing, reports: DataFileListing): Data
 }
 
 /** stat that answers null for a missing path; other errors surface. */
-async function statOrNull(path: string): Promise<Awaited<ReturnType<typeof stat>> | null> {
+export async function statOrNull(path: string): Promise<Awaited<ReturnType<typeof stat>> | null> {
   try {
     return await stat(path)
   } catch (error: unknown) {
@@ -360,7 +364,7 @@ const RESULTS_FOLDER_NAMES = new Set([
 ])
 
 /** Use a conventional top-level folder only if exactly one matches. */
-async function guessResultsFolder(repoPath: string): Promise<string | null> {
+export async function guessResultsFolder(repoPath: string): Promise<string | null> {
   if (!(await statOrNull(repoPath))?.isDirectory()) return null
   const entries = await readdir(repoPath, { withFileTypes: true })
   const matches = entries.filter(

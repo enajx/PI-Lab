@@ -100,6 +100,7 @@ export type Event =
   | { type: "queue"; messages: Message[] }
 export type Emit = (event: Event) => void
 export interface Launch {
+  projectContext?: string
   agentChatReactions?: boolean
   react?: (emoji: string) => void
   executable: string
