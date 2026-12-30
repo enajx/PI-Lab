@@ -192,8 +192,13 @@ const listItemsInput = z
   })
   .optional()
 
-/** When `parentKey` is set, list its subcollections; otherwise the top-level collections. */
-const listCollectionsInput = z.object({ parentKey: z.string().min(1).optional() }).optional()
+/**
+ * When `parentKey` is set, list its subcollections; otherwise the top-level collections.
+ * `all` (Zotero only) lists the collections of every level, each with its `parentKey`.
+ */
+const listCollectionsInput = z
+  .object({ parentKey: z.string().min(1).optional(), all: z.boolean().optional() })
+  .optional()
 
 const attachFileInput = z.object({
   /** Parent Zotero item key (a `LibraryPaper.id` from the list). */
@@ -527,9 +532,12 @@ export const libraryRouter = router({
       }
 
       const base = libraryBase(source)
-      const path = input?.parentKey
-        ? `${base}/collections/${input.parentKey}/collections?limit=100&sort=title`
-        : `${base}/collections/top?limit=100&sort=title`
+      const scope = input?.all
+        ? "collections"
+        : input?.parentKey
+          ? `collections/${input.parentKey}/collections`
+          : "collections/top"
+      const path = `${base}/${scope}?limit=100&sort=title`
       const collections: LibraryCollection[] = []
       const seen = new Set<string>()
       for (let start = 0; ; start += 100) {

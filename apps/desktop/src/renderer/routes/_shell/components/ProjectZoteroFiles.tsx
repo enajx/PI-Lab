@@ -1,25 +1,22 @@
 import { useLocation, useNavigate } from "@tanstack/react-router"
-import { ChevronRight, FolderOpen, Library } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
-import { createPortal } from "react-dom"
+import { ChevronRight, FolderOpen, Library, MessageSquare } from "lucide-react"
+import { useState } from "react"
 import {
   type ProjectZotero,
   type ProjectZoteroFile,
   projectZoteroCollectionKey,
 } from "../../../../shared/projectZotero"
-import { usePopupDismiss } from "../../../components/usePopupDismiss"
 import { fileIconUrl } from "../../../Editor/components/FileTree/fileIcons"
 import { useTranslate } from "../../../i18n/language"
 import { useMachineScope } from "../../../machines/machines"
 import { isProjectPath, projectRoute } from "../../../machines/projectRoute"
 import { openProjectZoteroFile } from "../projects/-pendingOpenFile"
+import { PaperMenu, type PaperMenuPlace } from "./PaperMenu"
 import { useOpenInLibrary } from "./useOpenInLibrary"
+import { usePaperChat } from "./usePaperChat"
 
-interface FileMenu {
+interface FileMenu extends PaperMenuPlace {
   file: ProjectZoteroFile
-  trigger: HTMLButtonElement
-  x: number
-  y: number
 }
 
 /** Use the Files panel's glyphs and distinguish common paper formats by colour. */
@@ -52,11 +49,7 @@ export function ProjectZoteroFiles({
   const machineId = useMachineScope()?.machineId ?? null
   const openInLibrary = useOpenInLibrary(projectId)
   const [menu, setMenu] = useState<FileMenu | null>(null)
-  const popup = useRef<HTMLDivElement>(null)
-  usePopupDismiss(!!menu, [popup], () => setMenu(null))
-  useEffect(() => {
-    if (menu) popup.current?.querySelector("button")?.focus()
-  }, [menu])
+  const chat = usePaperChat()
   const grouped = new Map<string, ProjectZoteroFile[]>()
   for (const file of data.files) {
     const key =
@@ -146,36 +139,36 @@ export function ProjectZoteroFiles({
           </details>
         )
       })}
-      {menu &&
-        createPortal(
-          <div
-            role="menu"
-            aria-label={menu.file.filename}
-            ref={popup}
-            className="app-no-drag fixed z-50 w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground text-sm shadow-xl"
-            style={{
-              left: Math.max(0, Math.min(menu.x, window.innerWidth - 200)),
-              top: Math.max(0, Math.min(menu.y, window.innerHeight - 64)),
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") menu.trigger.focus()
-            }}
-          >
-            <button
-              type="button"
-              role="menuitem"
-              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-start hover:bg-accent focus-visible:bg-accent"
-              onClick={() => {
-                setMenu(null)
-                openInLibrary(menu.file)
-              }}
-            >
-              <Library aria-hidden className="size-4 shrink-0" />
-              {t("Open in Library")}
-            </button>
-          </div>,
-          document.body,
-        )}
+      {menu && (
+        <PaperMenu
+          label={menu.file.filename}
+          place={menu}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              label: t("Chat with agent"),
+              icon: MessageSquare,
+              disabled: chat.pending,
+              run: () => {
+                const { title, filename, authors, year, path } = menu.file
+                chat.start(projectId, {
+                  title: title || filename,
+                  authors,
+                  year,
+                  source: { file: path },
+                })
+              },
+            },
+            {
+              label: t("Open in Library"),
+              icon: Library,
+              disabled: false,
+              run: () => openInLibrary(menu.file),
+            },
+          ]}
+        />
+      )}
+      {chat.notice}
     </div>
   )
 }

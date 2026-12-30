@@ -10,6 +10,7 @@ import { SetupActionDialog } from "../../../setup/SetupActionDialog"
 import { useTRPC } from "../../../trpc/react"
 import { useServerCapability } from "../../../trpc/serverCapabilities"
 import { LibrarySourceChooser } from "../science/components/ScienceLibrary/components/LibrarySourceChooser"
+import { CollectionTree } from "./CollectionTree"
 import { ProjectZoteroFiles } from "./ProjectZoteroFiles"
 
 /** Keep both project controls, file trees and agent reference pickers in sync. */
@@ -109,45 +110,24 @@ export function ProjectZoteroRow({
           {linked ? t("Manage") : t("Connect to library")}
         </button>
         {linked ? (
-          <>
-            <button
-              type="button"
-              className={actionClass}
-              data-testid="project-zotero-refresh"
-              disabled={save.isPending || refreshing}
-              onClick={() => {
-                save.reset()
-                refresh.mutate({ projectId })
-              }}
-            >
-              {refreshing ? t("Refreshing…") : t("Refresh")}
-            </button>
-            <button
-              type="button"
-              className={actionClass}
-              data-testid="project-zotero-disconnect"
-              disabled={save.isPending || refreshing}
-              onClick={() => {
-                refresh.reset()
-                save.mutate({ projectId, keys: [] })
-              }}
-            >
-              {t("Disconnect")}
-            </button>
-          </>
+          <button
+            type="button"
+            className={actionClass}
+            data-testid="project-zotero-refresh"
+            disabled={save.isPending || refreshing}
+            onClick={() => {
+              save.reset()
+              refresh.mutate({ projectId })
+            }}
+          >
+            {refreshing ? t("Refreshing…") : t("Refresh")}
+          </button>
         ) : null}
       </div>
-      {state.data && linked ? (
-        <div className="text-muted-foreground">
-          {!canPreview && (
-            <p title={names} className="truncate">
-              {names}
-            </p>
-          )}
-          <p>
-            {t("Local attachments")} {state.data.files.length} · {t("Skipped")} {state.data.missing}
-          </p>
-        </div>
+      {linked && !canPreview ? (
+        <p title={names} className="truncate text-muted-foreground">
+          {names}
+        </p>
       ) : null}
       {canPreview && state.data && linked ? (
         <ProjectZoteroFiles projectId={projectId} data={state.data} />
@@ -173,7 +153,7 @@ export function ProjectZoteroRow({
 
 type Collection = ProjectZotero["collections"][number]
 
-/** Browse one level at a time and keep selections visible across levels. */
+/** Choose collections in one tree. The chosen ones also stay listed below it. */
 function CollectionPicker({
   initial,
   saving,
@@ -189,9 +169,9 @@ function CollectionPicker({
   const library = useTRPC().science.library
   const client = useQueryClient()
   const [selected, setSelected] = useState(initial)
-  const [trail, setTrail] = useState<Collection[]>([])
   const searchId = useId()
   const [search, setSearch] = useState("")
+  const listsSubcollections = useServerCapability("zotero-collection-tree")
   const status = useQuery(library.getStatus.queryOptions())
   const connect = useMutation(
     library.connect.mutationOptions({
@@ -200,25 +180,16 @@ function CollectionPicker({
   )
   const hasZotero = status.data?.connected && status.data.kind === "zotero"
   const list = useQuery({
-    ...library.listCollections.queryOptions({ parentKey: trail.at(-1)?.key }),
+    ...library.listCollections.queryOptions({ all: true }),
     enabled: !!hasZotero,
     staleTime: 0,
   })
-  const visible = list.data?.ok
-    ? list.data.collections.filter(({ name }) =>
-        name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
-      )
-    : []
   const error =
     status.error?.message ??
     list.error?.message ??
     (list.data && !list.data.ok
       ? (list.data.message ?? t("Could not load Zotero collections."))
       : null)
-  const navigate = (next: Collection[]) => {
-    setTrail(next)
-    setSearch("")
-  }
   const remove = (key: string) => setSelected(selected.filter((c) => c.key !== key))
   return (
     <SetupActionDialog
@@ -248,44 +219,25 @@ function CollectionPicker({
                 onChange={(event) => setSearch(event.target.value)}
               />
             </label>
-            {trail.length > 0 && (
-              <div className="flex items-center gap-2">
-                <Button size="sm" variant="ghost" onClick={() => navigate(trail.slice(0, -1))}>
-                  {t("Back")}
-                </Button>
-                <span className="truncate">{trail.map(({ name }) => name).join(" / ")}</span>
-              </div>
-            )}
-            <div className="max-h-52 overflow-y-auto">
+            <div className="scroll-fade max-h-52 overflow-y-auto">
               {list.isPending && t("Loading…")}
-              {visible.map(({ key, name, subcollectionCount }) => (
-                <div key={key} className="flex min-h-8 items-center justify-between gap-2">
-                  <label className="flex min-w-0 items-center gap-2">
-                    <input
-                      type="checkbox"
-                      data-collection-key={key}
-                      checked={selected.some((c) => c.key === key)}
-                      onChange={(e) =>
-                        e.target.checked ? setSelected([...selected, { key, name }]) : remove(key)
-                      }
-                    />
-                    <span className="truncate" title={name}>
-                      {name}
-                    </span>
-                  </label>
-                  {subcollectionCount > 0 && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => navigate([...trail, { key, name }])}
-                    >
-                      {t("Subcollections")}
-                    </Button>
-                  )}
-                </div>
-              ))}
-              {list.data?.ok && !visible.length && t("No matching collections")}
+              {list.data?.ok && (
+                <CollectionTree
+                  collections={list.data.collections}
+                  linked={initial}
+                  selected={selected}
+                  search={search}
+                  onSelect={(collection, checked) =>
+                    checked ? setSelected([...selected, collection]) : remove(collection.key)
+                  }
+                />
+              )}
             </div>
+            {!listsSubcollections && (
+              <p className="text-muted-foreground">
+                {t("Update the PI Lab server to see subcollections.")}
+              </p>
+            )}
             {selected.length > 0 && (
               <div className="flex max-h-24 flex-wrap gap-1 overflow-auto">
                 {selected.map(({ key, name }) => (
@@ -302,16 +254,26 @@ function CollectionPicker({
                 ))}
               </div>
             )}
-            <p className="text-muted-foreground">
-              {t("Select subcollections separately.")}{" "}
-              {t(
-                "The zotero folder contains symbolic links to the original files. Project agents can read and change those files.",
-              )}
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button size="sm" variant="outline" disabled={saving} onClick={onClose}>
-                {t("Cancel")}
+          </>
+        )}
+        {(hasZotero || initial.length > 0) && (
+          <div className="flex justify-end gap-2">
+            {initial.length > 0 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="me-auto"
+                data-testid="project-zotero-disconnect"
+                disabled={saving}
+                onClick={() => onSave([])}
+              >
+                {t("Disconnect")}
               </Button>
+            )}
+            <Button size="sm" variant="outline" disabled={saving} onClick={onClose}>
+              {t("Cancel")}
+            </Button>
+            {hasZotero && (
               <Button
                 size="sm"
                 data-testid="project-zotero-save"
@@ -320,8 +282,8 @@ function CollectionPicker({
               >
                 {saving ? t("Saving…") : initial.length ? t("Save") : t("Connect")}
               </Button>
-            </div>
-          </>
+            )}
+          </div>
         )}
         {error && <WindowNotice role="alert" testId="project-zotero-list-error" message={error} />}
       </div>

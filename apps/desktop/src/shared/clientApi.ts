@@ -398,6 +398,7 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  * - `chat-import`: preview and copy sessions started outside PI Lab on this server.
  * - `chat-import-agent`: preview only the selected agent’s files in setup.
  * - `project-zotero`: local attachment links, search and the project index.
+ * - `zotero-collection-tree`: `science.library.listCollections` can list every collection at once.
  * - `chat-links`: open saved chats from the tasks and experiments they worked on.
  * - `chat-handoff`: continue a saved or running chat with a different agent.
  * - `chat-fork`: fork the current saved context into a new session with the same agent.
@@ -425,6 +426,7 @@ export const SERVER_CAPABILITIES = [
   "chat-import-agent",
   "project-zotero",
   "project-zotero-viewer",
+  "zotero-collection-tree",
   "structured-chat",
   "thread-connections",
 ] as const

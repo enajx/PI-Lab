@@ -130,6 +130,7 @@ test("a client with the local token gets the hello and project data over loopbac
     "chat-import-agent",
     "project-zotero",
     "project-zotero-viewer",
+    "zotero-collection-tree",
     "structured-chat",
     "thread-connections",
   ])

@@ -637,6 +637,48 @@
   }
 }
 
+/* Fade the rows at an edge of a scrolling list on a popover while more rows are beyond that edge. */
+.scroll-fade {
+  container-type: scroll-state;
+  scroll-padding-block: 2rem;
+}
+
+.scroll-fade::before,
+.scroll-fade::after {
+  content: "";
+  position: sticky;
+  z-index: 1;
+  display: block;
+  height: 2rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.scroll-fade::before {
+  top: 0;
+  margin-bottom: -2rem;
+  background: linear-gradient(to bottom, var(--popover), transparent);
+}
+
+.scroll-fade::after {
+  bottom: 0;
+  margin-top: -2rem;
+  background: linear-gradient(to top, var(--popover), transparent);
+}
+
+@container scroll-state(scrollable: top) {
+  .scroll-fade::before {
+    opacity: 1;
+  }
+}
+
+@container scroll-state(scrollable: bottom) {
+  .scroll-fade::after {
+    opacity: 1;
+  }
+}
+
 /*
  * Every menu option (menu items and listbox options, across the app) shows a visible
  * highlight on hover and keyboard focus that fades in, like the Projects Dashboard cards.

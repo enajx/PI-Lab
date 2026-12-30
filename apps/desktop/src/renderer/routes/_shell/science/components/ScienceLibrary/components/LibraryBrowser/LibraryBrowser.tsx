@@ -1,7 +1,7 @@
 import { fuzzyMatch } from "@pi-lab/shared/search/fuzzy"
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronRight, FileText, Folder, RefreshCw } from "lucide-react"
+import { ChevronRight, FileText, Folder, MessageSquare, RefreshCw } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import type {
   LibraryCollection,
@@ -13,7 +13,9 @@ import { QuickFind, type QuickFindItem } from "../../../../../../../QuickFind"
 import { overlayIsOpen } from "../../../../../../../shortcuts/keyGuards"
 import { eventMatchesShortcut } from "../../../../../../../shortcuts/shortcuts"
 import { useTRPC } from "../../../../../../../trpc/react"
+import { PaperMenu, type PaperMenuPlace } from "../../../../../components/PaperMenu"
 import type { ViewerTab } from "../../libraryTabs"
+import { useLibraryPaperChat } from "../../useLibraryPaperChat"
 import { AttachFileFlow } from "../AttachFileFlow"
 import { CollectionRow } from "../CollectionRow"
 import { LibraryItem } from "../LibraryItem"
@@ -74,7 +76,8 @@ function rowKey(row: Row): string {
  * selected paper's local file in a viewer tab (`onOpenTab`); clicking a paper card does the same.
  * When a Zotero item has no file on disk, the "no local copy" message shows and its URL (if any)
  * opens in a tab. `⌘↵` opens the paper's local copy in the OS default app instead — a folder PDF
- * via `openItem`, a Zotero item's attachment via `openZoteroItem`.
+ * via `openItem`, a Zotero item's attachment via `openZoteroItem`. A right-click on a paper, or
+ * `⇧F10` on the selected one, opens its menu.
  *
  * Typing a character fuzzy-filters this level's rows (the same matcher as `⌘F`), Backspace edits
  * the text, and Escape clears it, or goes up one level when nothing is typed. Keys are ignored
@@ -103,6 +106,8 @@ export function LibraryBrowser({
   const [openError, setOpenError] = useState<string | null>(null)
   // A plain (not error) note, e.g. an item with no local copy and no web address.
   const [openNote, setOpenNote] = useState<string | null>(null)
+  const [menu, setMenu] = useState<(PaperMenuPlace & { paper: LibraryPaper }) | null>(null)
+  const chat = useLibraryPaperChat()
   const paneRef = useRef<HTMLElement>(null)
   const current = trail.length > 0 ? trail[trail.length - 1] : null
 
@@ -360,6 +365,17 @@ export function LibraryBrowser({
         if (mod && selectedRow.type === "paper") void openSelectedItem()
         else activateSelected()
         return
+      case "F10":
+      case "ContextMenu": {
+        if (event.key === "F10" && !event.shiftKey) return
+        const paper = selectedRow?.type === "paper" && items.find((p) => p.id === selectedRow.id)
+        const trigger = paneRef.current?.querySelector<HTMLElement>('[data-selected="true"]')
+        if (!paper || !trigger) return
+        event.preventDefault()
+        const { left, bottom } = trigger.getBoundingClientRect()
+        setMenu({ paper, trigger, x: left, y: bottom })
+        return
+      }
     }
   }
   // Latest handler in a ref so the (mount-once) native listener always calls current logic.
@@ -592,6 +608,15 @@ export function LibraryBrowser({
                 paper={paper}
                 testId="library-item"
                 onOpen={() => void openInViewer(paper)}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  setMenu({
+                    paper,
+                    trigger: event.currentTarget,
+                    x: event.clientX,
+                    y: event.clientY,
+                  })
+                }}
                 selected={selectedRow?.type === "paper" && selectedRow.id === paper.id}
                 action={
                   kind === "folder" ? (
@@ -625,6 +650,23 @@ export function LibraryBrowser({
           {t("Nothing matches at this level")}
         </p>
       ) : null}
+
+      {menu ? (
+        <PaperMenu
+          label={menu.paper.title}
+          place={menu}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              label: t("Chat with agent"),
+              icon: MessageSquare,
+              disabled: chat.pending,
+              run: () => chat.start(menu.paper),
+            },
+          ]}
+        />
+      ) : null}
+      {chat.popups}
 
       {findOpen ? (
         <QuickFind
