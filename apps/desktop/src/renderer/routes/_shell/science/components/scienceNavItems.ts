@@ -5,6 +5,7 @@ import {
   Library,
   ListTodo,
   Microscope,
+  Presentation,
   ScrollText,
   Server,
 } from "lucide-react"
@@ -16,9 +17,7 @@ import type { ComponentType } from "react"
  * under `routes/_shell/science/<id>.tsx` — the sidebar maps over this list, so
  * there is no per-tab nav fork.
  *
- * v1 ships, in order, **Tasks**, **Library**, **Analysis**, **Cluster**, and
- * **Skills**. Each entry points at its route under
- * `routes/_shell/science/<id>.tsx`.
+ * Sidebar controls the default order and preserves user reordering.
  */
 export interface ScienceNavItem {
   /** Stable id (also the React key and the `data-science-tab` attribute). */
@@ -74,6 +73,14 @@ export const scienceNavItems: ScienceNavItem[] = [
     icon: ChartArea,
     ready: true,
     to: "/science/analysis",
+  },
+  {
+    id: "slides",
+    label: "Slides",
+    description: "Create and edit Quarto slides and open PDFs in local projects.",
+    icon: Presentation,
+    ready: true,
+    to: "/science/slides",
   },
   {
     id: "cluster",

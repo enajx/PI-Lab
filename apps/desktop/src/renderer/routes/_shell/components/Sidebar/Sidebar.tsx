@@ -115,6 +115,7 @@ const DEFAULT_NAV_ORDER = [
   "latex",
   "skills",
   "workflows",
+  "slides",
   "cluster",
 ]
 
@@ -1009,13 +1010,11 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
   const outsideFileOpen =
     useSyncExternalStore(subscribeQuickEditor, readActiveQuickTarget, readActiveQuickTarget) !==
     null
-  // Hide the entries turned off in the right-click menu or in Settings > Sections
-  // (Cluster and Analysis stay route-guarded too, so a bookmarked URL can't reach a
-  // hidden section; the other routes stay reachable). Editor also shows while a file
-  // outside every project is open.
+  // The sidebar menu and Settings share each visibility flag. Editor also
+  // appears while a file outside every project is open.
   const isShown = (item: ScienceNavItem): boolean =>
     item.id === "dashboard" ||
-    shownEntries.has(item.id) ||
+    (shownEntries.has(item.id) && (item.id !== "slides" || !localServerOff())) ||
     (item.id === "editor" && outsideFileOpen)
   // Saved orders predate LaTeX Editor: place it below Tasks once.
   const tasksIndex = navOrder.indexOf("tasks")
@@ -1023,8 +1022,12 @@ function WorkspaceNav({ collapsed }: { collapsed: boolean }) {
     navOrder.includes("latex") || tasksIndex < 0
       ? navOrder
       : [...navOrder.slice(0, tasksIndex + 1), "latex", ...navOrder.slice(tasksIndex + 1)]
-  // Dashboard used to follow Action needed. Keep the pair in its saved location.
   const savedOrder = [...(orderWithLatex.length ? orderWithLatex : DEFAULT_NAV_ORDER)]
+  // Insert Slides before Cluster for orders saved before Slides was available.
+  const clusterIndex = savedOrder.indexOf("cluster")
+  if (!savedOrder.includes("slides") && clusterIndex >= 0)
+    savedOrder.splice(clusterIndex, 0, "slides")
+  // Dashboard used to follow Action needed. Keep the pair in its saved location.
   if (!savedOrder.includes("attention")) savedOrder.unshift("attention")
   if (!savedOrder.includes("dashboard"))
     savedOrder.splice(savedOrder.indexOf("attention"), 0, "dashboard")

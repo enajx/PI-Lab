@@ -7,6 +7,7 @@ import react from "@vitejs/plugin-react"
 import { defineConfig, externalizeDepsPlugin } from "electron-vite"
 import { type Plugin, build as viteBuild } from "vite"
 import { copyAllRuntimeMigrations } from "./scripts/copy-migrations"
+import { prepareSlides } from "./scripts/prepare-slides"
 import { validateLocaleFiles } from "./scripts/validate-locales"
 import { writeDaemonFingerprint } from "./src/main/terminal/daemonFingerprint"
 
@@ -199,6 +200,12 @@ export default defineConfig({
     plugins: [
       externalizeDepsPlugin({ exclude: [...WORKSPACE_PACKAGES, ...BUNDLED_MAIN_DEPS] }),
       copyMigrationsPlugin(),
+      {
+        name: "pi-lab:slides",
+        buildStart() {
+          prepareSlides(__dirname)
+        },
+      },
       bundlePtyDaemonPlugin(),
       {
         name: "pi-lab:routine-skill",

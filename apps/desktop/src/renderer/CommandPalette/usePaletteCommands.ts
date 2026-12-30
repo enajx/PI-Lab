@@ -23,6 +23,7 @@ import {
   Network,
   NotebookPen,
   PanelLeft,
+  Presentation,
   Save,
   ScanSearch,
   Server,
@@ -37,13 +38,14 @@ import { useGlobalChatSearch } from "../Chat/ChatSearch"
 import { openDictationHistory } from "../dictation/historyPicker"
 import { useTranslate } from "../i18n/language"
 import { ISSUE_ACTION_LABELS, useOpenIssueForm } from "../issueReport/issueForms"
+import { localServerOff } from "../machines/localServer"
 import { projectRoute } from "../machines/projectRoute"
 import { notesActionSearch } from "../Notes/noteState"
 import {
   useExperimentalV2,
   useShowCodeChanges,
   useShowFilesPanel,
-  useShowLabSection,
+  useShownNavEntries,
   useSidebarCollapsed,
 } from "../preferences/preferences"
 import { useTheme } from "../providers/ThemeProvider"
@@ -108,6 +110,7 @@ const NAV_TARGETS = [
   { id: "lab", label: "Go to Lab manager", icon: Microscope, to: "/science/lab" },
   { id: "library", label: "Go to Library", icon: Library, to: "/science/library" },
   { id: "analysis", label: "Go to Analysis", icon: ChartArea, to: "/science/analysis" },
+  { id: "slides", label: "Go to Slides", icon: Presentation, to: "/science/slides" },
   { id: "cluster", label: "Go to Cluster", icon: Server, to: "/science/cluster" },
   { id: "skills", label: "Go to Skills", icon: FlaskConical, to: "/science/skills" },
   { id: "workflows", label: "Go to Routines", icon: Waypoints, to: "/automations" },
@@ -194,9 +197,11 @@ export function usePaletteCommands(): PaletteCommand[] {
   const [showFilesPanel, setShowFilesPanel] = useShowFilesPanel()
   const [showCodeChanges, setShowCodeChanges] = useShowCodeChanges()
 
-  const [showLab] = useShowLabSection()
+  const [shown] = useShownNavEntries()
   const navCommands: PaletteCommand[] = NAV_TARGETS.filter(
-    (target) => target.id !== "lab" || showLab,
+    (target) =>
+      (target.id !== "lab" || shown.has("lab")) &&
+      (target.id !== "slides" || (shown.has("slides") && !localServerOff())),
   ).map((target) => ({
     id: `nav-${target.id}`,
     label: target.label,

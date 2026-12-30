@@ -1,0 +1,117 @@
+<!-- Hide slides during the talk without editing slides.qmd.
+     H or X: hide or unhide the current slide ({.hide-default} in slides.qmd starts a slide hidden); Shift+click a slide in the overview does the same. Hidden slides are skipped by next/previous,
+     shown faded with a "hidden" label in the overview (O) so they can be opened and
+     unhidden, and remembered per browser. -->
+<style>
+  /* overview: no text selection, so Shift+click hides a slide instead of selecting text */
+  .reveal.overview .slides, .reveal.overview .slides * { user-select: none; -webkit-user-select: none; }
+  .reveal .slides section .hidden-badge {
+    position: absolute !important; margin: 0 !important; z-index: 5;
+    top: 18px !important; right: 24px !important; left: auto !important; bottom: auto !important;
+    width: auto !important; max-width: none !important; line-height: 1 !important;
+    font: 600 18px/1 Lato, sans-serif !important; letter-spacing: .08em; text-transform: uppercase;
+    color: #fff; background: #8a9099; padding: 6px 10px; border-radius: 4px;
+  }
+  .reveal.overview .slides section.slide-hidden > :not(.hidden-badge) { opacity: .3; }
+  /* presenting a hidden slide (opened from the overview): faded the same way, label on top.
+     filter: opacity() multiplies with the fragments' own opacity, so unrevealed steps stay hidden */
+  .reveal:not(.overview) .slides section.slide-hidden > :not(.hidden-badge) { filter: opacity(.4); }
+  .reveal.overview .slides section .hidden-badge { font-size: 60px !important; padding: 14px 22px; }
+</style>
+<script>
+(function () {
+  const KEY = 'hidden-slides';
+  // An exported single-HTML file carries its own list (window.HIDDEN_FIXED) and ignores the
+  // viewer's saved one; the PDF print view uses the presenter's saved list.
+  const fixedList = window.HIDDEN_FIXED;
+  const printing = /print-pdf/i.test(location.search);
+  let hidden = new Set();
+  if (fixedList) hidden = new Set(fixedList);
+  else try { hidden = new Set(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch (e) {}
+  const save = () => { if (fixedList) return; try { localStorage.setItem(KEY, JSON.stringify([...hidden])); } catch (e) {} };
+  // Slides marked {.hide-default} in slides.qmd start hidden the first time this browser sees
+  // them; after that H or X unhides and hides them like any other slide.
+  if (!fixedList) {
+    const SEEN = 'hidden-slides-defaults';
+    let seen = [];
+    try { seen = JSON.parse(localStorage.getItem(SEEN) || '[]'); } catch (e) {}
+    document.querySelectorAll('.reveal .slides section.hide-default[id]').forEach(sec => {
+      if (!seen.includes(sec.id)) { hidden.add(sec.id); seen.push(sec.id); }
+    });
+    save();
+    try { localStorage.setItem(SEEN, JSON.stringify(seen)); } catch (e) {}
+  }
+
+  // print view exported with "Include hidden slides" (?hidden=keep): no slide is treated as hidden
+  if (printing && /[?&]hidden=keep/.test(location.search)) hidden = new Set();
+  // In exports, hidden slides are removed before reveal.js lays the deck out, so they are not
+  // in the PDF or the exported file at all (a section whose slides are all hidden goes too).
+  if (fixedList || printing) {
+    hidden.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el || el.tagName !== 'SECTION') return;
+      const parent = el.parentElement;
+      el.remove();
+      if (parent && parent.classList.contains('stack') && !parent.querySelector(':scope > section')) parent.remove();
+    });
+    if (fixedList) hidden = new Set();
+  }
+  const mark = () => Reveal.getSlides().forEach(s => {
+    const on = !!s.id && hidden.has(s.id);
+    s.classList.toggle('slide-hidden', on);
+    let b = s.querySelector(':scope > .hidden-badge');
+    if (on && !b) { b = document.createElement('div'); b.className = 'hidden-badge'; b.textContent = 'hidden'; s.appendChild(b); }
+    if (!on && b) b.remove();
+  });
+
+  function toggleSlide(s) {
+    if (!s || !s.id) return;
+    hidden.has(s.id) ? hidden.delete(s.id) : hidden.add(s.id);
+    save(); mark();
+  }
+  const toggle = () => toggleSlide(Reveal.getCurrentSlide());
+  // slides opened from the overview are shown even when hidden: the one clicked, or the one
+  // selected when the overview is closed (Enter, Esc, O)
+  let clicked = null, stay = null;
+  // In the overview, Shift+click a slide to hide or unhide it without opening it.
+  document.addEventListener('mousedown', e => {
+    if (e.shiftKey && Reveal.isOverview()) { e.preventDefault(); window.getSelection().removeAllRanges(); }
+  }, true);
+  document.addEventListener('click', e => {
+    if (!Reveal.isOverview()) return;
+    const s = e.target.closest('.reveal .slides section:not(.stack)');
+    if (!s) return;
+    if (!e.shiftKey) { clicked = s; return; }   // a plain click opens the slide, even a hidden one
+    e.preventDefault(); e.stopPropagation();
+    toggleSlide(s);
+  }, true);
+  // Arriving on a hidden slide by next/previous: jump on to the nearest visible one. A hidden
+  // slide opened from the overview (click or Enter) stays open, veiled and labelled.
+  function skip(e) {
+    if (Reveal.isOverview()) return;
+    const opened = e.currentSlide === stay || e.currentSlide === clicked;
+    stay = clicked = null;
+    if (opened || !e.currentSlide || !hidden.has(e.currentSlide.id)) return;
+    const all = Reveal.getSlides();
+    const from = all.indexOf(e.previousSlide), to = all.indexOf(e.currentSlide);
+    const dir = to >= from ? 1 : -1;
+    for (let i = to + dir; i >= 0 && i < all.length; i += dir) {
+      if (hidden.has(all[i].id)) continue;
+      const { h, v } = Reveal.getIndices(all[i]);
+      const frags = all[i].querySelectorAll('.fragment').length;
+      Reveal.slide(h, v, dir > 0 ? -1 : frags - 1);
+      return;
+    }
+  }
+  function wire() {
+    mark();
+    Reveal.addKeyBinding({ keyCode: 72, key: 'H', description: 'Hide / unhide this slide' }, toggle);
+    Reveal.addKeyBinding({ keyCode: 88, key: 'X', description: 'Hide / unhide this slide' }, toggle);
+    Reveal.on('slidechanged', skip);
+    Reveal.on('overviewhidden', () => { if (!clicked) stay = Reveal.getCurrentSlide(); });
+  }
+  if (window.Reveal && Reveal.isReady()) wire();
+  else if (window.Reveal) Reveal.on('ready', wire);
+  else window.addEventListener('load', () => Reveal.on('ready', wire));
+})();
+</script>

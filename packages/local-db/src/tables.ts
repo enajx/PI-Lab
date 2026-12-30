@@ -397,6 +397,8 @@ export interface ProjectMetadata {
    * separators). Absent: the default folder from Settings is used.
    */
   resultsFolder?: string
+  /** Slides folder relative to the project. Defaults to slides/. */
+  slidesFolder?: string
   /**
    * The format agents write this project's analysis in, set in Edit project.
    * Absent: the `analysisFormat` editor setting is used.

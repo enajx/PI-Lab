@@ -1,0 +1,787 @@
+<!-- E: edit mode. Drag the blocks of the current slide; every drop is written into slides.qmd.
+     Each top-level block (paragraph, list, ::: div, image, columns, included diagram) gets a box:
+       - drag its left or right edge to set its width (centred blocks grow on both sides); the
+         automatic layout still places it. Written as style="width: N%;" on a ::: div, width="N%"
+         on an image or column, or a ::: {.sized} wrapper around a bare paragraph / list / include.
+       - "Free position" fixes the block where it is now ({.absolute top= left= width=}, slide px);
+         then drag it anywhere and drag its edges for the width. "Auto layout" puts it back in the
+         layout; "Reset" removes the width or position edit mode wrote.
+       - a block written with .movable in slides.qmd is placed freely on its first drag.
+     Widths snap to 5% (hold Alt for 1%), positions to 10 px (Alt: 1 px). Esc deselects, then leaves.
+     Cmd+Z (Ctrl+Z) undoes the last edit-mode change to slides.qmd, Cmd+Y or Cmd+Shift+Z redoes it;
+     the helper keeps that history while it runs, and drops it once slides.qmd is changed elsewhere.
+     The local editor writes slides.qmd and refreshes slides.html. The page reloads
+     on the same slide, still in edit mode. Blocks are found in slides.qmd
+     through the markers of .slides-reveal/theme/edit-map.lua; the helper refuses (message at the bottom) when the
+     page is older than the file or the block can't be matched exactly, and then changes nothing.
+     Exports omit the block map. -->
+<div id="edit-layer" hidden>
+  <div class="el-boxes"></div>
+  <div class="el-bar" hidden>
+    <span class="el-readout"></span>
+    <form class="el-fields" hidden>
+      <label>Font size <input aria-label="Font size" type="number" min="1" max="300"> px</label>
+      <button type="submit">Set size</button>
+    </form>
+    <button type="button" data-op="free">Free position</button>
+    <button type="button" data-op="auto">Auto layout</button>
+    <button type="button" data-op="reset">Reset</button>
+    <button type="button" data-op="delete">Delete</button>
+  </div>
+  <aside class="el-panel">
+    <header><strong>slides.qmd</strong><span class="el-scope"></span><button type="button" data-op="close">Done</button></header>
+    <textarea aria-label="Slide source" spellcheck="false" autocorrect="off" autocapitalize="off"></textarea>
+    <footer><span class="el-status"></span><button type="button" data-op="discard" hidden>Discard</button>
+      <button type="button" data-op="apply" aria-label="Apply">Apply <kbd>⌘ ↵</kbd></button></footer>
+  </aside>
+  <div class="el-msg" hidden></div>
+</div>
+<style>
+  /* A moved heading still reserves its share of the slide for layout. */
+  .reveal .slides section.el-placed-title::before {
+    content: ""; height: var(--el-title-height); flex: var(--el-title-flex);
+  }
+  #edit-layer { position: fixed; inset: 0; z-index: 40; pointer-events: none; font: 14px/1.3 Lato, sans-serif; }
+  #edit-layer[hidden], #edit-layer [hidden] { display: none !important; }
+  #edit-layer .el-box { position: fixed; box-sizing: border-box; border: 1.5px dashed rgba(0, 70, 140, 0.55);
+    border-radius: 4px; pointer-events: auto; cursor: pointer; background: rgba(0, 70, 140, 0.03); }
+  #edit-layer .el-box:hover { border-color: #00468c; background: rgba(0, 70, 140, 0.06); }
+  #edit-layer .el-box.sel { border: 2px solid #00468c; background: rgba(0, 70, 140, 0.06); }
+  #edit-layer .el-box.free { border-style: solid; cursor: move; }
+  #edit-layer .el-box .el-h { position: absolute; top: 50%; width: 10px; height: 34px; margin-top: -17px;
+    background: #fff; border: 2px solid #00468c; border-radius: 5px; cursor: ew-resize; box-sizing: border-box; }
+  #edit-layer .el-box .el-h.l { left: -6px; }
+  #edit-layer .el-box .el-h.r { right: -6px; }
+  #edit-layer .el-box .el-tag { position: absolute; left: -1px; top: -21px; padding: 1px 6px; border-radius: 4px 4px 0 0;
+    background: #00468c; color: #fff; font-size: 12px; white-space: nowrap; opacity: 0; }
+  #edit-layer .el-box:hover .el-tag, #edit-layer .el-box.sel .el-tag, #edit-layer .el-box.drag .el-tag { opacity: 1; }
+  #edit-layer .el-bar { position: fixed; display: flex; gap: 6px; align-items: center; pointer-events: auto;
+    background: #fff; border: 1.5px solid #aebdcc; border-radius: 8px; padding: 5px 6px;
+    box-shadow: 0 4px 16px rgba(20, 23, 28, 0.15); }
+  #edit-layer .el-bar { max-width: calc(100vw - 32px); flex-wrap: wrap; }
+  #edit-layer .el-fields { display: flex; align-items: center; gap: 8px; margin: 0; flex-wrap: wrap; color: #23272e; }
+  #edit-layer .el-fields input { font: inherit; border: 1px solid #aebdcc; border-radius: 4px; padding: 5px; }
+  #edit-layer .el-fields input[type=number] { width: 54px; }
+  #edit-layer .el-bar button { padding: 4px 10px; border-radius: 6px; border: 1.5px solid #00468c; color: #00468c;
+    background: #fff; font: 600 13px/1.2 Lato, sans-serif; cursor: pointer; }
+  #edit-layer .el-bar button:hover { background: #eaf1f8; }
+  #edit-layer .el-readout { color: #606a75; padding: 0 4px; font-variant-numeric: tabular-nums; }
+  :root { --editor-width: clamp(320px, 34vw, 680px); }
+  .reveal.edit-mode { width: calc(100% - var(--editor-width)) !important; }
+  #edit-layer .el-bar { max-width: calc(100vw - var(--editor-width) - 32px); }
+  #edit-layer .el-bar [data-op=delete] { color: #a22a21; border-color: #d5a59f; }
+  #edit-layer .el-panel { position: absolute; inset: 0 0 0 auto; width: var(--editor-width);
+    display: flex; flex-direction: column; background: white; color: #182838; pointer-events: auto;
+    box-shadow: -4px 0 16px #18345016; border-left: 1px solid #c6d2df; }
+  .el-panel header, .el-panel footer { display: flex; align-items: center; gap: 10px; padding: 14px;
+    background: #f5f8fc; border-block: 1px solid #dae1eb; }
+  .el-panel span { flex: 1; font-size: 13px; color: #465b70; }
+  .el-panel button { cursor: pointer; font: inherit; color: #00468c; background: transparent;
+    border: none; border-radius: 6px; padding: 7px 10px; }
+  .el-panel button:hover { background: #e2eaf3; }
+  .el-panel [data-op=apply] { color: white; background: #00468c; font-weight: bold; }
+  .el-panel kbd { margin-left: 8px; font: inherit; color: inherit; background: none; padding: 0; box-shadow: none; opacity: .85; }
+  .el-panel textarea { flex: 1; resize: none; border: 0; padding: 18px; background: white; color: #182838;
+    font: 14px/1.6 ui-monospace, monospace; tab-size: 2; outline-offset: -2px; }
+  .el-msg { position: fixed; z-index: 60; font: 14px/1.4 Lato, sans-serif; bottom: 18px; left: 50%; transform: translateX(-50%); max-width: 70vw;
+    padding: 8px 14px; border-radius: 8px; background: #fff; border: 1.5px solid #aebdcc; color: #23272e;
+    box-shadow: 0 4px 16px rgba(20, 23, 28, 0.15); pointer-events: auto; }
+  .el-msg.err { border-color: #b03a2e; color: #b03a2e; }
+  /* while editing every step-by-step item is shown, so every block can be reached */
+  .reveal.edit-mode .slides .fragment { opacity: 1 !important; visibility: inherit !important; transform: none !important; }
+  .reveal.edit-mode .slides { user-select: none; }
+  @media print { #edit-layer { display: none !important; } }
+</style>
+<script>
+(function () {
+  // Quarto places heading attributes on the section. Style its title only.
+  for (const section of document.querySelectorAll('.reveal .slides section')) {
+    const title = section.querySelector(':scope > h1, :scope > h2');
+    if (!title) continue;
+    const data = section.dataset;
+    const layout = section.id === 'title-slide' ? (window.COVER_LAYOUT || {}) :
+      { size: data.titleSize, width: data.titleWidth, left: data.titleLeft, top: data.titleTop };
+    if (layout.size) title.style.fontSize = layout.size;
+    if (layout.width) Object.assign(title.style, { width: layout.width, maxWidth: 'none' });
+    if (layout.left && layout.top) {
+      section.classList.add('el-placed-title');
+      title.classList.add('absolute');
+      new ResizeObserver(() => {
+        if (!title.offsetHeight) return;
+        section.style.setProperty('--el-title-height', title.offsetHeight + 'px');
+        section.style.setProperty('--el-title-flex', getComputedStyle(title).flex);
+      }).observe(title);
+      Object.assign(title.style, { position: 'absolute', margin: '0', left: layout.left, top: layout.top });
+    }
+  }
+
+  const coverFields = { subtitle: '.subtitle', author: '.quarto-title-authors', date: '.date', institute: '.institute' };
+  for (const [key, selector] of Object.entries(coverFields)) {
+    const el = document.querySelector('#title-slide > ' + selector);
+    const layout = window.COVER_FIELDS?.[key];
+    if (!el || !layout) continue;
+    if (layout.size) el.style.fontSize = layout.size;
+    if (layout.width) el.style.width = layout.width;
+    if (layout.left && layout.top) {
+      el.classList.add('absolute');
+      Object.assign(el.style, {position: 'absolute', margin: '0', left: layout.left, top: layout.top});
+    }
+  }
+
+  for (const block of document.querySelectorAll('.reveal .slides [data-body-size]')) {
+    block.style.fontSize = block.dataset.bodySize;
+    if (block.classList.contains('sized')) {
+      for (const child of block.children) child.style.fontSize = 'inherit';
+    }
+  }
+
+  const file = location.protocol === "file:";
+  const exported = window.BG_FIXED !== undefined || window.HIDDEN_FIXED !== undefined;
+  const off = /print-pdf|view=print|receiver/i.test(location.search) || window.parent !== window
+    || exported
+    || !window.EDIT_SRC || !window.EDIT_SRC.hash || (!file && !location.port);
+  if (off) { const l = document.getElementById('edit-layer'); if (l) l.remove(); return; }
+
+  const HELPER = 'http://127.0.0.1:' + (+location.port + 1);
+  const unavailable = file ? 'The local editor stopped. Run slides in the deck folder and reload this file.'
+    : 'No deck helper: open the deck with `slides preview`.';
+
+  /** Send edits and rebuild requests to the helper for this deck. */
+  async function request(body) {
+    if (file) {
+      if (!window.FILE_EDITOR) throw new Error(unavailable);
+      body.path = decodeURIComponent(location.pathname);
+    }
+    return fetch(file ? window.FILE_EDITOR : HELPER + '/edit', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body), cache: 'no-store'
+    });
+  }
+  const layer = document.getElementById('edit-layer');
+  const boxesEl = layer.querySelector('.el-boxes');
+  const bar = layer.querySelector('.el-bar');
+  const form = bar.querySelector('.el-fields');
+  const panel = layer.querySelector('.el-panel');
+  const source = panel.querySelector('textarea');
+  const status = panel.querySelector('.el-status');
+  const discard = panel.querySelector('[data-op=discard]');
+  const fontSize = form.querySelector('[type=number]');
+  const readout = layer.querySelector('.el-readout');
+  const msg = layer.querySelector('.el-msg');
+  const STORE = 'edit-layout:' + location.pathname;
+  const SKIP = new Set(['comment', 'notes']);
+  const LABEL = { para: 'paragraph', ul: 'list', ol: 'list', div: 'block', image: 'image', figure: 'figure',
+    columns: 'columns', code: 'code', raw: 'HTML', table: 'table', quote: 'quote', dl: 'definitions' };
+  let on = false, units = [], sel = null, busy = false, drag = null;
+
+  const norm = s => (s || '').replace(/[^A-Za-z0-9]/g, '').toLowerCase().slice(0, 24);
+  const slideW = () => Reveal.getConfig().width;
+  const current = () => Reveal.getCurrentSlide();
+
+  function say(text, isErr) {
+    msg.textContent = text; msg.hidden = !text; msg.classList.toggle('err', !!isErr);
+  }
+
+  // ---- the editable blocks of a slide, from the <!--eb S B kind fp id--> markers
+  function findUnits(section) {
+    const out = []; let cur = null;
+    for (const n of section.childNodes) {
+      if (n.nodeType === 8) {
+        const t = n.data.trim();
+        if (t.startsWith('eb ')) {
+          const p = t.split(/\s+/);
+          cur = { s: +p[1], b: [+p[2]], k: [p[3]], fp: [p[4]], id: p[5] || '', els: [] };
+          out.push(cur);
+        } else if (t === '/eb') cur = null;
+      } else if (n.nodeType === 1 && cur) cur.els.push(n);
+    }
+    for (const u of out) {
+      if (u.k[0] === 'image' || u.k[0] === 'figure') {
+        const img = section.querySelector(`img[data-eb="${u.s} ${u.b[0]}"]`);
+        if (img) {
+          u.img = img;
+          // the image's own file name must match the marker, or this is not the block we think
+          const src = img.getAttribute('src') || img.getAttribute('data-src') || '';
+          if ('img' + norm(src.split('/').pop()) !== u.fp[0]) u.bad = 'image file name does not match';
+        }
+      }
+    }
+    const list = out.filter(u => !SKIP.has(u.k[0]) && u.els.some(e => e.getClientRects().length));
+    // a line of text followed by its list is one unit (the list is indented under it)
+    const merged = [];
+    for (const u of list) {
+      const prev = merged[merged.length - 1];
+      if (prev && prev.k.length === 1 && prev.k[0] === 'para' && (u.k[0] === 'ul' || u.k[0] === 'ol')
+          && u.b[0] === prev.b[0] + 1 && prev.els[prev.els.length - 1].nextElementSibling === u.els[0]) {
+        prev.b.push(u.b[0]); prev.k.push(u.k[0]); prev.fp.push(u.fp[0]); prev.els.push(...u.els);
+      } else merged.push(u);
+    }
+    for (const u of merged) {
+      u.editable = u.k.every(kind => ['para', 'ul', 'ol', 'div', 'table', 'columns'].includes(kind));
+      u.key = u.s + ':' + u.b.join(',');
+      u.main = u.img || (u.els.length === 1 ? u.els[0] : null);
+      const m = u.main;
+      u.free = !!m && (m.classList.contains('absolute') || m.classList.contains('movable'));
+      u.placed = !!m && m.classList.contains('absolute');
+      u.cols = u.k[0] === 'columns' && u.els[0] ? [...u.els[0].querySelectorAll(':scope > [data-eb-col]')] : [];
+    }
+    // Keep heading edits separate from the numbered body blocks.
+    const cover = section.id === 'title-slide';
+    const title = section.querySelector(':scope > h1, :scope > h2');
+    if (title && (cover || section.dataset.ebTitle) && title.textContent.trim()) {
+      const s = cover ? 0 : Number(section.dataset.ebTitle);
+      const placed = title.classList.contains('absolute');
+      merged.push({ title: true, main: title, els: [title], cols: [], free: placed, placed,
+        key: s + ':title', s, b: [-1], k: ['title'], fp: ['title'], id: section.id });
+    }
+    if (cover) for (const [field, selector] of Object.entries(coverFields)) {
+      const el = section.querySelector(':scope > ' + selector);
+      if (!el?.textContent.trim()) continue;
+      const placed = el.classList.contains('absolute');
+      merged.push({ title: true, field, main: el, els: [el], cols: [], free: placed, placed,
+        key: '0:' + field, s: 0, b: [-1], k: ['title'], fp: ['title'], id: section.id });
+    }
+    return merged;
+  }
+
+  function rectOf(els) {
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    for (const e of els) for (const q of e.getClientRects()) {
+      l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom);
+    }
+    return l === Infinity ? null : { left: l, top: t, width: r - l, height: b - t, right: r, bottom: b };
+  }
+  // Exclude the flexible gap below a heading from its drag area.
+  function unitRect(u) {
+    const r = rectOf(u.img ? [u.img] : u.els);
+    if (r && u.title) {
+      const range = document.createRange();
+      range.selectNodeContents(u.main);
+      const text = range.getBoundingClientRect();
+      r.height = Math.min(r.height, Math.max(24, text.bottom - r.top));
+      r.bottom = r.top + r.height;
+    }
+    return r;
+  }
+
+  // content width of the element a width="N%" refers to
+  function refWidth(u, col) {
+    if (col) return u.els[0].getBoundingClientRect().width;
+    const el = u.img || u.els[0];
+    const p = el.parentElement, cs = getComputedStyle(p);
+    return p.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+      - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
+  }
+  const scale = () => current().getBoundingClientRect().width / slideW();
+
+  // ---- drawing
+  function draw() {
+    boxesEl.textContent = '';
+    bar.hidden = true;
+    if (!on || Reveal.isOverview()) { units = []; return; }
+    const section = current();
+    units = findUnits(section);
+    if (sel && !units.some(u => u.key === sel)) sel = null;
+    for (const u of units) {
+      const r = unitRect(u); if (!r) continue;
+      addBox(u, r, null);
+      u.cols.forEach((c, i) => { const cr = rectOf([c]); if (cr) addBox(u, cr, i); });
+    }
+    placeBar();
+  }
+
+  function addBox(u, r, col) {
+    const box = document.createElement('div');
+    box.className = 'el-box' + (u.title && !u.field ? ' title-box' : '') + (col === null && u.free ? ' free' : '') + (col === null && sel === u.key ? ' sel' : '');
+    Object.assign(box.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    const tag = document.createElement('div');
+    tag.className = 'el-tag';
+    tag.textContent = col !== null ? 'column ' + (col + 1) : u.field || (u.k.map(k => LABEL[k] || k).join(' + ') + (u.placed ? ' · placed' : ''));
+    box.appendChild(tag);
+    for (const side of ['l', 'r']) {
+      const h = document.createElement('div'); h.className = 'el-h ' + side;
+      h.addEventListener('pointerdown', e => startDrag(e, u, side, col, box));
+      box.appendChild(h);
+    }
+    box.addEventListener('pointerdown', e => {
+      if (e.target !== box && e.target !== tag) return;
+      e.preventDefault();
+      source.blur();
+      select(u.key);
+      if (u.free && col === null) startDrag(e, u, 'move', null, box);
+    });
+    if (col !== null) box.style.borderStyle = 'dotted';
+    boxesEl.appendChild(box);
+    if (col === null) u.box = box;
+  }
+
+  function select(key) {
+    sel = key;
+    for (const b of boxesEl.querySelectorAll('.el-box')) b.classList.remove('sel');
+    const u = units.find(x => x.key === key);
+    if (u && u.box) { u.box.classList.add('sel'); highlight(u); }
+    placeBar();
+  }
+
+  function placeBar() {
+    const u = units.find(x => x.key === sel);
+    if (!u || !u.box || drag) { bar.hidden = true; return; }
+    const r = u.box.getBoundingClientRect();
+    bar.hidden = false;
+    bar.querySelector('[data-op="free"]').hidden = u.placed;
+    bar.querySelector('[data-op="auto"]').hidden = !u.placed;
+    bar.querySelector('[data-op="delete"]').hidden = !!u.title;
+    form.hidden = !(u.title || u.editable);
+    if (!form.hidden && form.dataset.key !== u.key) loadText(u);
+    readout.textContent = describe(u);
+    const bh = bar.offsetHeight || 34;
+    let top = r.top - bh - 26;
+    // Keep the next block clickable when a large table fills most of the slide.
+    if (top < 50) top = r.height > 2 * bh ? r.top + 6 : r.bottom + 8;
+    bar.style.left = Math.max(8, Math.min(r.left, panel.offsetLeft - bar.offsetWidth - 8)) + 'px';
+    bar.style.top = Math.max(8, Math.min(top, innerHeight - bh - 8)) + 'px';
+  }
+
+  function describe(u) {
+    const r = unitRect(u); if (!r) return '';
+    const sc = scale();
+    if (u.placed) {
+      const s = current().getBoundingClientRect();
+      return `${Math.round((r.left - s.left) / sc)}, ${Math.round((r.top - s.top) / sc)} · ${Math.round(r.width / sc)} px`;
+    }
+    return Math.round(100 * r.width / refWidth(u)) + '%';
+  }
+
+  // ---- dragging
+  function startDrag(e, u, mode, col, box) {
+    if (busy || pending()) { e.preventDefault(); return; }
+    e.preventDefault(); e.stopPropagation();
+    if (col === null) select(u.key);
+    const el = col !== null ? u.cols[col] : null;
+    const r0 = col !== null ? rectOf([el]) : unitRect(u);
+    const s = current().getBoundingClientRect();
+    drag = { u, mode, col, box, el, r0, x0: e.clientX, y0: e.clientY, s, sc: scale(), ref: refWidth(u, col !== null),
+             free: col === null && u.free, moved: false, result: null };
+    // centred in its parent: the width grows on both sides
+    if (!drag.free && col === null) {
+      const p = (u.img || u.els[0]).parentElement.getBoundingClientRect();
+      drag.centred = (!u.title || u.s === 0) && Math.abs((r0.left + r0.right) / 2 - (p.left + p.right) / 2) < 3;
+    }
+    if (window.FIT_TEXT) window.FIT_TEXT.paused = true;
+    box.classList.add('drag'); bar.hidden = true;
+    box.setPointerCapture && box.setPointerCapture(e.pointerId);
+    addEventListener('pointermove', onMove);
+    addEventListener('pointerup', onUp, { once: true });
+  }
+
+  const snap = (v, step) => Math.round(v / step) * step;
+
+  function onMove(e) {
+    const d = drag; if (!d) return;
+    const dx = e.clientX - d.x0, dy = e.clientY - d.y0;
+    if (Math.abs(dx) + Math.abs(dy) > 2) d.moved = true;
+    let left = d.r0.left, width = d.r0.width, top = d.r0.top;
+    if (d.mode === 'move') { left += dx; top += dy; }
+    else if (d.mode === 'r') {
+      width = d.centred ? d.r0.width + 2 * dx : d.r0.width + dx;
+      if (d.centred) left = d.r0.left - dx;
+    } else {
+      width = d.centred ? d.r0.width - 2 * dx : d.r0.width - dx;
+      left = d.centred ? d.r0.left + dx : d.r0.left + dx;
+    }
+    width = Math.max(20, width);
+    if (d.free) {
+      // slide pixels, snapped
+      const st = e.altKey ? 1 : 10;
+      const W = Math.max(st, Math.min(slideW(), snap(width / d.sc, st)));
+      const H = d.r0.height / d.sc, SH = Reveal.getConfig().height;
+      // keep the block on the slide
+      const L = Math.max(0, Math.min(slideW() - W, snap((left - d.s.left) / d.sc, st)));
+      const T = Math.max(0, Math.min(Math.max(0, SH - H), snap((top - d.s.top) / d.sc, st)));
+      d.result = { op: 'place', left: L, top: T, width: W };
+      Object.assign(d.box.style, { left: d.s.left + L * d.sc + 'px', top: d.s.top + T * d.sc + 'px', width: W * d.sc + 'px' });
+      d.box.querySelector('.el-tag').textContent = `${L}, ${T} · ${W} px`;
+    } else {
+      const st = e.altKey ? 1 : 5;
+      const P = Math.max(st, Math.min(100, snap(100 * width / d.ref, st)));
+      const w = P / 100 * d.ref;
+      const l = d.centred ? (d.r0.left + d.r0.right) / 2 - w / 2 : (d.mode === 'l' ? d.r0.right - w : d.r0.left);
+      d.result = { op: 'size', pct: P };
+      Object.assign(d.box.style, { left: l + 'px', width: w + 'px' });
+      d.box.querySelector('.el-tag').textContent = (d.col !== null ? 'column ' + (d.col + 1) + ' · ' : '') + P + '%';
+    }
+  }
+
+  function onUp() {
+    removeEventListener('pointermove', onMove);
+    const d = drag; drag = null;
+    if (window.FIT_TEXT) window.FIT_TEXT.paused = false;
+    if (!d) return;
+    d.box.classList.remove('drag');
+    if (!d.moved || !d.result) { draw(); return; }
+    // a .movable block that is not placed yet: its first drag places it
+    send(d.u, Object.assign({}, d.result, d.col !== null ? { col: d.col } : {}));
+  }
+
+  /** Load the original Markdown, including emphasis and math. */
+  async function loadText(u) {
+    form.dataset.key = u.key;
+    fontSize.disabled = true;
+    fontSize.value = '';
+    fontSize.placeholder = Math.round(parseFloat(getComputedStyle(u.els[0]).fontSize));
+    const result = await submitEdit(u, { op: u.title ? 'read-title' : 'read-body' });
+    if (form.dataset.key !== u.key) return;
+    if (!result.ok) {
+      delete form.dataset.key;
+      form.hidden = true;
+      say(result.error, true);
+      return;
+    }
+    form.original = result;
+    fontSize.value = (u.title ? parseInt(u.main.style.fontSize, 10) : result.font) || '';
+    fontSize.disabled = false;
+  }
+
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const u = units.find(x => x.key === sel);
+    if (!u || busy || fontSize.disabled || form.dataset.key !== u.key) return;
+    fontSize.blur();
+    const font = fontSize.value ? Number(fontSize.value) : null;
+    send(u, u.title ? { op: 'title', title: form.original.title, font }
+                    : { op: 'body', text: form.original.text, font });
+  });
+
+  // ---- toolbar
+  bar.addEventListener('pointerdown', e => e.stopPropagation());
+  bar.addEventListener('click', e => {
+    const op = e.target.dataset && e.target.dataset.op;
+    const u = units.find(x => x.key === sel);
+    if (!op || !u || busy) return;
+    const r = unitRect(u), s = current().getBoundingClientRect(), sc = scale();
+    if (op === 'delete' && !u.title) send(u, {op});
+    else if (op === 'free') {
+      // Automatic headings span the slide. Give a freely placed title room to move.
+      if (u.title && !u.main.style.width) {
+        const range = document.createRange();
+        range.selectNodeContents(u.main);
+        const text = range.getBoundingClientRect();
+        const width = Math.min(r.width, text.width + 4 * sc);
+        if (u.s === 0) r.left += (r.width - width) / 2;
+        r.width = width;
+      }
+      send(u, { op: 'place', left: Math.round((r.left - s.left) / sc), top: Math.round((r.top - s.top) / sc), width: Math.round(r.width / sc) });
+    } else if (op === 'auto') {
+      // back in the layout, keeping the width it has now (as a % of the slide)
+      const P = Math.max(5, Math.min(100, snap(100 * r.width / sc / slideW(), 5)));
+      send(u, { op: 'auto', pct: P });
+    } else if (op === 'reset') send(u, { op: 'reset' });
+  });
+
+  /** Match requests to the rendered version of slides.qmd. */
+  async function submitEdit(u, edit) {
+    const body = u ? Object.assign({ hash: window.EDIT_SRC.hash, s: u.s, b: u.b, k: u.k, fp: u.fp, id: u.id, field: u.field, col: null }, edit) : edit;
+    try {
+      const r = await request(body);
+      return await r.json().catch(() => ({ ok: false, error: 'The helper gave no answer (HTTP ' + r.status + ').' }));
+    } catch (e) {
+      return { ok: false, error: unavailable };
+    }
+  }
+
+  // Scope follows the view where E was pressed. Never replace a pending draft.
+  let scope = null, pageSource = null, whole = false, editingSlide = null;
+  const dirty = () => pageSource && source.value !== pageSource.text;
+  function pending() {
+    if (!dirty()) return false;
+    say('Apply or discard your source changes first.', true);
+    return true;
+  }
+
+  function updateStatus() {
+    discard.hidden = !dirty();
+    if (!dirty()) say('');
+    status.textContent = dirty() ? 'Unsaved changes' : 'Up to date';
+  }
+
+  /** Select the corresponding source without transferring keyboard focus. */
+  function highlight(u) {
+    if (!pageSource || dirty() || !u) return;
+    let start = 0, end;
+    if (u.s === 0) {
+      const match = new RegExp('^' + (u.field || 'title') + ':', 'm').exec(source.value);
+      if (!match) return;
+      start = match.index;
+    } else if (u.title) {
+      start = pageSource.slides.find(row => row.s === u.s)?.start;
+    } else {
+      const rows = pageSource.blocks.filter(row => row.s === u.s && u.b.includes(row.b));
+      if (!rows.length) return;
+      start = rows[0].start;
+      end = rows.at(-1).end;
+    }
+    if (start == null) return;
+    if (end == null) end = source.value.indexOf('\n', start);
+    source.setSelectionRange(start, end < 0 ? source.value.length : end);
+    source.scrollTop = Math.max(0, (source.value.slice(0, start).split('\n').length - 3) * parseFloat(getComputedStyle(source).lineHeight));
+  }
+
+  async function loadSource() {
+    if (!on || busy || dirty()) return;
+    const slide = editingSlide = current();
+    const s = whole ? -1 : slide.id === 'title-slide' ? 0 :
+      Number(slide.dataset.ebTitle || findUnits(slide)[0]?.s);
+    const key = { s, id: slide.id, hash: window.EDIT_SRC.hash };
+    scope = key;
+    pageSource = null;
+    source.readOnly = true;
+    source.value = '';
+    panel.querySelector('.el-scope').textContent = whole ? 'All slides' : s === 0 ? 'Cover' : 'Slide ' + s;
+    status.textContent = 'Loading…';
+    const result = await submitEdit(null, {...key, op: 'read-source'});
+    if (!on || scope !== key) return;
+    if (!result.ok) { status.textContent = 'Source unavailable'; say(result.error, true); return; }
+    pageSource = result;
+    source.value = result.text;
+    source.readOnly = false;
+    updateStatus();
+    highlight(units.find(u => u.key === sel));
+  }
+
+  // Preview a single plain-text change while Quarto renders the authoritative HTML.
+  function previewText() {
+    if (whole || scope.id !== current().id) return;
+    const before = pageSource.text.split('\n'), after = source.value.split('\n');
+    if (before.length !== after.length) return;
+    const i = before.findIndex((line, n) => line !== after[n]);
+    if (i < 0 || before.slice(i + 1).some((line, n) => line !== after[i + 1 + n])) return;
+    const plain = line => line.trim().replace(/^#{1,2}\s+/, '').replace(/\s+\{[#.].*\}$/, '')
+      .replace(/^(title|subtitle):\s*/, '').replace(/^"([^"]*)"$/, '$1');
+    const old = plain(before[i]), next = plain(after[i]);
+    if (!old || !next || /[`*$<>[\]]/.test(next)) return;
+    const nodes = [...current().querySelectorAll('h1,h2,p,li')].filter(el =>
+      el.childNodes.length === 1 && el.firstChild.nodeType === 3 && el.textContent.trim() === old);
+    if (nodes.length !== 1) return;
+    const node = nodes[0].firstChild, original = node.data;
+    node.data = next;
+    draw();
+    return () => { node.data = original; };
+  }
+
+  function applySource() {
+    if (!busy && pageSource && dirty()) send(null, {...scope, op:'source', text:source.value});
+  }
+  source.addEventListener('input', updateStatus);
+  panel.querySelector('[data-op=apply]').onclick = applySource;
+  panel.querySelector('[data-op=close]').onclick = leave;
+  discard.onclick = () => {
+    source.value = pageSource.text;
+    updateStatus();
+    say('');
+    loadSource();
+  };
+  function remember() {
+    sessionStorage.setItem(STORE, JSON.stringify({ on, sel, whole, overview: Reveal.isOverview() }));
+  }
+
+  async function send(u, edit) {
+    if (busy || (edit.op !== 'source' && pending())) return;
+    if (u?.bad) { say("Can't edit this block: " + u.bad, true); draw(); return; }
+    busy = source.readOnly = true;
+    discard.disabled = true;
+    const rollback = edit.op === 'source' ? previewText() : null;
+    if (edit.op === 'delete' || edit.op === 'move-slide') sel = null;
+    remember();
+    status.textContent = 'Saving…';
+    say('');
+    // Overview moves also run with the editor panel closed.
+    const notice = !on && document.createElement('div');
+    if (notice) {
+      notice.className = 'el-msg';
+      notice.setAttribute('role', 'status');
+      notice.textContent = edit.op === 'theme' ? 'Saving colors…' : 'Saving slide order…';
+      document.body.appendChild(notice);
+    }
+    const res = await submitEdit(u, edit);
+    if (!res.ok || !res.changed) {
+      rollback?.();
+      busy = source.readOnly = discard.disabled = false;
+      sessionStorage.removeItem(STORE);
+      updateStatus();
+      if (notice) {
+        notice.textContent = res.ok ? 'No changes to save.' : res.error;
+        notice.classList.toggle('err', !res.ok);
+        setTimeout(() => notice.remove(), res.ok ? 1500 : 8000);
+      } else if (!res.ok) say(res.error, true);
+      draw();
+      return;
+    }
+    if (file) { reloadBuiltFile(); return true; }
+    status.textContent = 'Saved · Rebuilding…';
+    setTimeout(() => {
+      if (!busy) return;
+      const warning = 'Saved, but the preview has not reloaded yet. Is slides preview running?';
+      if (notice) notice.textContent = warning;
+      else say(warning, true);
+    }, 20000);
+    return true;
+  }
+
+  function enter(all) {
+    whole = all;
+    on = true; layer.hidden = false;
+    Reveal.getRevealElement().classList.add('edit-mode');
+    Reveal.layout();
+    say('');
+    draw();
+    loadSource();
+  }
+
+  function leave() {
+    if (busy || pending()) return;
+    on = false; sel = null; layer.hidden = true;
+    scope = pageSource = null;
+    delete form.dataset.key;
+    Reveal.getRevealElement().classList.remove('edit-mode');
+    Reveal.layout();
+    sessionStorage.removeItem(STORE);
+  }
+
+  document.addEventListener('keydown', e => {
+    if (on && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (!e.repeat) form.contains(e.target) ? form.requestSubmit() : applySource();
+      return;
+    }
+    if (on && e.target === source) {
+      e.stopImmediatePropagation();
+      if (e.key === 'Escape') { e.preventDefault(); source.blur(); }
+      return;
+    }
+    if (on && !e.altKey && !e.ctrlKey && !e.metaKey && ['Delete','Backspace'].includes(e.key)
+        && !/input|textarea|select/i.test(e.target.tagName)) {
+      const u = units.find(item => item.key === sel);
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (u && !u.title && !drag && !e.repeat) send(u, {op:'delete'});
+      return;
+    }
+    // Cmd+Z / Ctrl+Z: undo; Cmd+Y / Cmd+Shift+Z: redo (only while editing; not during a drag)
+    if ((on || window.Reveal?.isOverview?.()) && (e.metaKey || e.ctrlKey) && !e.altKey && !/input|textarea|select/i.test(e.target.tagName)) {
+      const k = e.key.toLowerCase();
+      const op = k === 'z' && !e.shiftKey ? 'undo' : (k === 'y' || (k === 'z' && e.shiftKey)) ? 'redo' : null;
+      if (op) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (!drag && !e.repeat) send(null, { op });
+        return;
+      }
+    }
+    if (e.metaKey || e.ctrlKey || e.repeat) return;
+    if (e.key === 'Escape' && form.contains(e.target)) e.target.blur();
+    else if (/input|textarea|select/i.test(e.target.tagName)) return;
+    if ((e.key === 'e' || e.key === 'E') && !e.altKey) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (!busy) on ? leave() : enter(Reveal.isOverview());
+    } else if (e.key === 'Escape' && on) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (drag) { const d = drag; drag = null; removeEventListener('pointermove', onMove); if (window.FIT_TEXT) window.FIT_TEXT.paused = false; d.box.classList.remove('drag'); draw(); }
+      else if (sel) { sel = null; draw(); }
+      else leave();
+    }
+  }, true);
+
+  // Browser reloads (including Cmd+R) and location.reload() both report "reload".
+  // Consume the marker once so displaying a finished build never triggers another.
+  const displayingBuild = file && history.state?.slidesBuilt === location.pathname;
+  if (displayingBuild) {
+    const { slidesBuilt, ...state } = history.state;
+    history.replaceState(state, '');
+  }
+
+  function reloadBuiltFile() {
+    history.replaceState({...history.state, slidesBuilt: location.pathname}, '');
+    location.reload();
+  }
+
+  /** Render the saved source and linked template, without writing the QMD. */
+  async function rebuild() {
+    busy = true;
+    const notice = document.createElement('div');
+    notice.className = 'el-msg';
+    notice.setAttribute('role', 'status');
+    notice.textContent = 'Rebuilding slides…';
+    document.body.appendChild(notice);
+    const result = await submitEdit(null, {op: 'rebuild'});
+    if (result.ok) {
+      reloadBuiltFile();
+      return;
+    }
+    busy = false;
+    notice.textContent = result.error;
+    notice.classList.add('err');
+    setTimeout(() => notice.remove(), 10000);
+    wire();
+  }
+
+  /** Reload other tabs after the main HTML changes. */
+  async function followEdits() {
+    if (!window.FILE_EDITOR) return;
+    if (!busy && !drag) {
+      const response = await request({ op: 'status' }).catch(() => null);
+      if (!response?.ok) return;
+      const { hash, replaced } = await response.json();
+      if ((replaced || (hash && hash !== window.EDIT_SRC.hash)) && !busy && !drag && !dirty()) {
+        if (on) remember();
+        reloadBuiltFile();
+        return;
+      }
+    }
+    setTimeout(followEdits, 1500);
+  }
+
+  const redraw = () => { if (on && !drag) requestAnimationFrame(draw); };
+  function wire() {
+    if (file) {
+      Reveal.registerKeyboardShortcut('Cmd+R / Ctrl+R', 'Rebuild slides.html');
+      followEdits();
+    }
+    // Overview is editable independently of the source panel. Exports never wire this.
+    Reveal.getRevealElement().classList.add('can-reorder');
+    window.saveSlideColors = colors => send(null, {op: 'theme', hash: window.EDIT_SRC.hash, colors});
+    window.moveOverviewSlide = ({s, id}, target, after) => {
+      if (Reveal.isOverview()) return send(null, {op: 'move-slide', hash: window.EDIT_SRC.hash, s, id, target, after});
+    };
+    Reveal.on('slidechanged', () => {
+      if (!on || whole || current() === editingSlide) return;
+      if (busy || pending()) {
+        const {h, v} = Reveal.getIndices(editingSlide);
+        Reveal.slide(h, v);
+      } else loadSource();
+    });
+    window.addEventListener('beforeunload', e => {
+      if (!busy && dirty()) { e.preventDefault(); e.returnValue = true; }
+    });
+    Reveal.on('overviewshown', redraw);
+    Reveal.removeKeyBinding(69); // Quarto lists E for PDF export, but edit mode handles it here.
+    Reveal.registerKeyboardShortcut('E', 'Toggle edit mode');
+    for (const ev of ['slidechanged', 'resize', 'fragmentshown', 'fragmenthidden', 'overviewhidden', 'overviewshown'])
+      Reveal.on(ev, redraw);
+    addEventListener('resize', redraw);
+    if (document.fonts) document.fonts.ready.then(redraw);
+    // after a save, the reloaded page comes back in edit mode with the same block selected
+    let saved = null; try { saved = JSON.parse(sessionStorage.getItem(STORE) || 'null'); } catch (e) {}
+    if (saved?.overview) Reveal.toggleOverview(true);
+    if (saved?.on) {
+      sel = saved.sel || null;
+      enter(!!saved.whole);
+      setTimeout(redraw, 400);
+    } else if (saved) sessionStorage.removeItem(STORE);
+  }
+  function start() {
+    if (file && !displayingBuild && performance.getEntriesByType('navigation')[0]?.type === 'reload') rebuild();
+    else wire();
+  }
+  if (window.Reveal && Reveal.isReady && Reveal.isReady()) start();
+  else if (window.Reveal) Reveal.on('ready', start);
+  else addEventListener('load', () => Reveal.isReady() ? start() : Reveal.on('ready', start));
+})();
+</script>

@@ -1,0 +1,793 @@
+<!-- Overview (O / Esc) as a map: scroll or drag to pan, pinch to zoom around the cursor.
+     A click without dragging still selects/opens a slide. Leaving the overview resets the view. -->
+<style>
+  .reveal .ov-themes { display: none; }
+  /* shown in the overview, and over the slide while T has the panel open */
+  .reveal.overview .ov-themes, .reveal .ov-themes.ov-open {
+    display: flex; position: absolute; top: 16px; right: 16px; z-index: 32;
+    padding: 3px; gap: 2px; background: #fff; color: #253952;
+    border: 1px solid #8196af55; border-radius: 12px; box-shadow: 0 2px 10px #10243b17;
+  }
+  .reveal .ov-themes button {
+    display: grid; place-items: center; width: 50px; height: 36px; border: none;
+    padding: 0; border-radius: 8px; cursor: pointer; background: transparent; color: inherit;
+  }
+  .reveal .ov-themes .ov-settings { width: 40px; }
+  .reveal .ov-themes .ov-colors {
+    position: absolute; right: 0; top: calc(100% + 8px); padding: 16px; width: min(414px, calc(100vw - 70px));
+    max-height: calc(100vh - 120px); overflow: auto; overscroll-behavior: contain;
+    border: inherit; border-radius: inherit; background: inherit; box-shadow: 0 6px 26px #10243b26;
+    font: 14px/1.4 Lato, sans-serif; text-align: left;
+  }
+  .ov-themes .ov-colors[hidden] { display: none; }
+  .reveal .ov-themes button:hover { background: #829dc33d; }
+  .reveal .ov-themes .ov-settings[aria-expanded=true] { background: #165997; color: white; }
+  .ov-colors .ov-palettes { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 2px 14px; }
+  .ov-colors .ov-palettes > span { display: flex; align-items: center; gap: 8px; padding: 3px 6px; }
+  .ov-colors .ov-palettes .ov-head { font-size: 12px; justify-content: center; }
+  .ov-colors .ov-palettes .ov-pick { justify-content: center; }
+  .ov-colors .ov-pick input { margin: 0; accent-color: #6497d4; cursor: pointer; }
+  /* light / dark switch next to each column heading */
+  .reveal .ov-themes .ov-switch { position: relative; width: 30px; height: 17px; border-radius: 9px;
+    background: #8196af66; transition: background .15s; }
+  .reveal .ov-themes .ov-switch:hover { background: #8196af99; }
+  .reveal .ov-themes .ov-switch[aria-checked=true] { background: #165997; }
+  .reveal .ov-themes .ov-switch:disabled { opacity: .5; cursor: default; }
+  .ov-themes .ov-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px;
+    border-radius: 50%; background: white; transition: translate .15s; }
+  .ov-themes .ov-switch[aria-checked=true]::after { translate: 13px 0; }
+  .ov-colors .ov-palettes i { width: 31px; height: 16px; border-radius: 3px; box-shadow: 0 0 0 1px #879bb555; }
+  .ov-colors .ov-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(178px, 1fr)); gap: 2px; }
+  .ov-colors .ov-options label, .ov-colors .ov-value, .ov-colors .ov-actions {
+    display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px;
+  }
+  .ov-colors .ov-options label { cursor: pointer; }
+  .ov-colors .ov-options label:hover { background: #839ab621; }
+  .ov-colors .ov-options label:has(:checked) { background: #839ab632; box-shadow: inset 0 0 0 1px #819dc3; }
+  .ov-colors .ov-options input { margin: 0; accent-color: #6497d4; }
+  .ov-colors .ov-options i { width: 31px; height: 16px; border-radius: 3px; box-shadow: 0 0 0 1px #879bb555; }
+  .ov-colors .ov-options i.dot { width: 14px; height: 14px; border-radius: 50%; }
+  .ov-colors .ov-label { display: block; margin: 12px 0 6px; font-weight: 700; }
+  .ov-colors .ov-label:first-child { margin-top: 0; }
+  .ov-colors .ov-value { padding-block: 2px; }
+  .ov-colors .ov-value span { flex: 1; }
+  .ov-colors .ov-value input { width: 82px; padding: 4px; background: transparent; color: inherit;
+    font: 13px monospace; border: 1px solid #8196af88; border-radius: 5px; }
+  .ov-colors .ov-value input:invalid { border-color: #e35d58; }
+  .ov-colors .ov-value input[type=color] { width: 34px; height: 27px; padding: 1px; cursor: pointer; }
+  .ov-colors .ov-actions { position: sticky; bottom: -16px; padding: 10px 0;
+    background: inherit; border-top: 1px solid #8196af55; margin-top: 10px; justify-content: space-between; }
+  .reveal .ov-themes .ov-actions button { width: auto; height: 32px; padding: 0 12px; font: inherit; }
+  .reveal .ov-themes .ov-actions .save { background: #165997; color: white; }
+  .reveal .ov-themes .ov-actions button:disabled { opacity: .5; }
+  .dark-overview .reveal.overview .ov-themes { background: #202e40; color: #eef5ff; color-scheme: dark; }
+  .reveal.overview .slides section:is(.slide, #title-slide) { background-color: var(--deck-slide, transparent); }
+  .reveal.overview .slides section:is(.slide, #title-slide).present { outline-color: var(--deck-accent, currentColor); }
+  .dark-slides .reveal .slides img[src$=".svg" i] { filter: invert(1) hue-rotate(180deg); }
+  .dark-slides .reveal .slides img:not([src$=".svg" i]) { background: white; }
+  html.deck-body .reveal .slides section:is(.slide, #title-slide),
+  html.deck-body .reveal .slides #title-slide :is(.subtitle,.date,.quarto-title-author-name),
+  html.deck-body .reveal .slides :is(.caption-line,.quotes strong,.model-footnote) { color: var(--deck-body); }
+  /* Deck styles can assign the compiled body color directly to captions and their children.
+     Only override prose when the user has selected a body color. */
+  html.deck-body .reveal .slides section :is(.block, p, li, td, figcaption, .caption-line, .model-footnote):not(:where(.diagram, .diagram *, .highlight, #title-slide *)) {
+    color: var(--deck-body) !important;
+  }
+  html.deck-body .reveal .slides :is(p, li, td, figcaption) :is(strong, em, span[class]):not(
+    :where([style*="color"], a *, code *, pre *, .diagram *, .math, .math *, .highlight, .highlight *, .fragment.highlight-red, .fragment.highlight-green, .fragment.highlight-blue)
+  ) { color: inherit !important; }
+  html.deck-heading .reveal .slides section :is(h1,h2,h3,h4,h5,h6) { color: var(--deck-heading); }
+  html.deck-accent .reveal :is(.controls, .slide-number, .progress, .slides a, .slides th, .slides .highlight) { color: var(--deck-accent); }
+  html.deck-accent .reveal .slides #title-slide .title::after { background: var(--deck-accent); }
+  html.print-pdf .reveal .slide-background { background-color: var(--deck-slide); }
+  .reveal.overview .slides { cursor: grab; will-change: translate, scale; transition: none !important; }
+  .reveal.overview.ov-dragging .slides { cursor: grabbing; }
+  .reveal.overview.can-reorder .slides section.slide { cursor: move; }
+  .reveal.overview .slides section.slide.ov-shifting {
+    translate: var(--ov-offset, 0px 0px);
+    transition: translate 215ms cubic-bezier(.22,.75,.26,1) !important;
+  }
+  .reveal.overview .slides section.slide.ov-source {
+    opacity: 0 !important; transition: none !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .reveal.overview .slides section.slide.ov-shifting { transition: none !important; }
+  }
+  .reveal.overview.ov-dragging .slides section.slide { cursor: grabbing; }
+  .reveal.ov-preview, .reveal.ov-preview * { pointer-events: none !important; }
+  .reveal.ov-preview {
+    position: fixed; top: 0; left: 0; overflow: visible; z-index: 35; background: var(--deck-slide, white) !important; border-radius: 5px;
+    outline: 1.5px solid #1762aa; box-shadow: 0 8px 22px #09294a40, 0 2px 5px #09294a26;
+  }
+  .reveal.ov-preview.ov-stack {
+    box-shadow: 3px 4px 0 white, 3px 4px 0 1px #7297bd, 6px 8px 0 white,
+      6px 8px 0 1px #94afcb, 5px 12px 20px #09294a44;
+  }
+  .reveal.ov-preview .ov-count {
+    position: absolute; bottom: -8px; right: -6px; border-radius: 12px;
+    padding: 4px 9px; color: white; background: #00468c; font: 600 12px/1.1 Lato, sans-serif;
+  }
+  .reveal.ov-preview .slides {
+    position: absolute; inset: 0; margin: 0; transform-origin: top left; overflow: hidden;
+    transform: scale(var(--preview-scale)); transition: none;
+  }
+  .reveal.ov-preview .slides section.slide {
+    transform: none !important; transition: none !important; opacity: 1 !important;
+    visibility: visible !important; box-shadow: none !important; outline: none !important;
+  }
+</style>
+<script>
+(function () {
+  // target view (s, tx, ty) and the view drawn on screen (vs, vx, vy), eased towards the target each frame
+  // DRAG_GAIN: map movement per pixel of pointer movement; EASE: share of the remaining distance
+  // covered each frame (lower = smoother, slower to settle)
+  const DRAG_GAIN = 0.6, EASE = 0.2;
+  let s = 1, tx = 0, ty = 0, vs = 1, vx = 0, vy = 0, ox = 0, oy = 0, drag = null, moved = false, raf = 0;
+  const el = () => document.querySelector('.reveal .slides');
+  function draw() { const e = el(); e.style.translate = `${vx}px ${vy}px`; e.style.scale = vs; }
+  let lastFrame = 0;
+  /** Ease pan and zoom by elapsed time so the glide feels similar at 60 and 120 Hz. */
+  function step(now) {
+    const elapsed = Math.max(1, now - lastFrame);
+    lastFrame = now;
+    const k = drag ? EASE : 1 - Math.exp(-elapsed / (vs === s ? 65 : 55));
+    vs += (s - vs) * k; vx += (tx - vx) * k; vy += (ty - vy) * k;
+    const done = Math.abs(s - vs) < 1e-4 && Math.abs(tx - vx) < 0.3 && Math.abs(ty - vy) < 0.3;
+    if (done) { vs = s; vx = tx; vy = ty; }
+    draw(); raf = done ? 0 : requestAnimationFrame(step);
+  }
+  const apply = (instant) => {
+    if (instant) { vs = s; vx = tx; vy = ty; draw(); return; }
+    if (!raf) {
+      lastFrame = performance.now();
+      raf = requestAnimationFrame(step);
+    }
+  };
+  function reset() {
+    cancelAnimationFrame(raf); raf = 0; s = vs = 1; tx = ty = vx = vy = 0;
+    const e = el(); e.style.translate = ''; e.style.scale = '';
+  }
+  // transform origin in screen coordinates, measured: scaling by 2 about o maps r0 to r1
+  function measureOrigin() {
+    const e = el(); reset();
+    const r0 = e.getBoundingClientRect(); e.style.scale = 2;
+    const r1 = e.getBoundingClientRect(); e.style.scale = '';
+    ox = 2 * r0.left - r1.left; oy = 2 * r0.top - r1.top;
+  }
+  function zoomAt(px, py, f) {
+    const ns = Math.min(8, Math.max(0.25, s * f));
+    tx = px - ox - ns * (px - ox - tx) / s;
+    ty = py - oy - ns * (py - oy - ty) / s;
+    s = ns;
+    apply(matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  window.addEventListener('wheel', e => {
+    if (!Reveal.isOverview() || e.target.closest('#edit-layer, .ov-themes')) return;
+    e.preventDefault();
+    if (drag) return;
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+    // Firefox and Chrome send pinch gestures as Ctrl-wheel events.
+    if (e.ctrlKey) {
+      zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * unit * 0.02));
+      return;
+    }
+    // Follow the fingers immediately, then glide the remaining distance without overshooting.
+    const dx = e.deltaX * unit, dy = e.deltaY * unit;
+    tx -= dx; ty -= dy;
+    vx -= dx * 0.6; vy -= dy * 0.6;
+    draw();
+    apply(matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }, { passive: false, capture: true });
+  // Match only actual thumbnails. The cover and empty space remain pan targets.
+  function thumbnail(node) {
+    const section = node?.closest('.slides section.slide');
+    if (!section || !window.moveOverviewSlide) return null;
+    // Slides separated by --- have no heading. Read the first block marker instead.
+    const number = section.dataset.ebTitle || [...section.childNodes]
+      .find(n => n.nodeType === 8 && /^eb \d+ /.test(n.data.trim()))?.data.trim().split(' ')[1];
+    if (!Number(number)) return null;
+    return { section, slide: {
+      s: Number(number), id: section.dataset.ebTitle ? section.id : '',
+      level: section.classList.contains('level1') ? 1 : 2
+    } };
+  }
+  /** Keep one inert copy outside the navigable slides for this drag only. */
+  function makePreview(section) {
+    const preview = document.createElement('div');
+    preview.className = 'reveal overview ov-preview';
+    preview.inert = true;
+    preview.setAttribute('aria-hidden', 'true');
+    const frame = document.createElement('div');
+    frame.className = 'slides';
+    const copy = section.cloneNode(true);
+    copy.removeAttribute('id');
+    copy.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
+    copy.querySelectorAll('script, iframe, audio, video, object, embed').forEach(node => node.remove());
+    const rect = section.getBoundingClientRect();
+    drag.anchorX = (drag.x - rect.left) / rect.width;
+    drag.anchorY = (drag.y - rect.top) / rect.height;
+    const width = Math.min(260, Math.max(88, rect.width * .88));
+    const scale = width / section.offsetWidth;
+    const height = section.offsetHeight * scale;
+    Object.assign(frame.style, {width: section.offsetWidth + 'px', height: section.offsetHeight + 'px'});
+    frame.style.setProperty('--preview-scale', scale);
+    Object.assign(preview.style, {width: width + 'px', height: height + 'px'});
+    frame.appendChild(copy);
+    preview.appendChild(frame);
+    if (drag.source.slide.level === 1 && section.parentElement.classList.contains('stack')) {
+      const count = section.parentElement.querySelectorAll(':scope > section.slide').length;
+      if (count > 1) {
+        preview.classList.add('ov-stack');
+        const badge = document.createElement('span');
+        badge.className = 'ov-count';
+        badge.textContent = count + ' slides';
+        preview.appendChild(badge);
+      }
+    }
+    document.body.appendChild(preview);
+    return {preview, width, height};
+  }
+
+  function followPointer(e) {
+    if (!drag.card) drag.card = makePreview(drag.source.section);
+    const {preview, width, height} = drag.card;
+    const x = e.clientX - width * drag.anchorX;
+    const y = e.clientY - height * drag.anchorY;
+    preview.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  }
+
+  /** Freeze the grid at pickup. Hit testing animated rectangles would move the
+      target back and forth under a stationary pointer. */
+  function pickup(source) {
+    const columns = [];
+    for (const section of Reveal.getSlides()) {
+      const item = thumbnail(section);
+      if (!item) continue;
+      const {h} = Reveal.getIndices(section);
+      const rect = section.getBoundingClientRect();
+      if (columns.at(-1)?.h !== h) columns.push({h, rect, items: []});
+      columns.at(-1).items.push({...item, rect});
+    }
+    const from = columns.findIndex(col => col.items.some(item => item.section === source.section));
+    const row = columns[from].items.findIndex(item => item.section === source.section);
+    const horizontal = source.slide.level === 1 || columns.every(col => col.items[0].slide.level === 2);
+    const {width, height} = columns[from].rect;
+    const scale = width / source.section.offsetWidth;
+    const stacked = columns.find(col => col.items.length > 1);
+    const pitch = stacked ? stacked.items[1].rect.top - stacked.rect.top :
+      height + (columns.length > 1 ? columns[1].rect.left - columns[0].rect.left - width : 0);
+    const moving = horizontal ? columns[from].items : [columns[from].items[row]];
+    for (const item of moving) item.section.classList.add('ov-source');
+    return {columns, from, row, horizontal, moving, pitch, scale};
+  }
+
+  /** Translate in slide coordinates, leaving Reveal's own transforms intact. */
+  function shift(item, dx, dy, scale) {
+    const style = item.section.style;
+    if (Math.abs(dx) > .5 || Math.abs(dy) > .5) {
+      item.section.classList.add('ov-shifting');
+      style.setProperty('--ov-offset', dx / scale + 'px ' + dy / scale + 'px');
+    } else style.removeProperty('--ov-offset');
+  }
+
+  function restore(grid) {
+    for (const col of grid.columns) for (const {section} of col.items) {
+      section.classList.remove('ov-source', 'ov-shifting');
+      section.style.removeProperty('--ov-offset');
+    }
+  }
+
+  /** Compute the destination in the list with the dragged item removed. */
+  function makeRoom(e) {
+    const {columns, from, row, horizontal, pitch, scale} = drag.grid;
+    const origin = columns[from];
+    // Use the original slide centers to split the grid into stable drop zones.
+    const hit = e.target.closest('#edit-layer, .controls') ? -1 : columns.findIndex(({rect, items}) =>
+      e.clientY >= rect.top - 10 && e.clientY <= rect.top + pitch * (items.length + 1) &&
+      Math.abs(e.clientX - rect.left - rect.width / 2) <= rect.width * .54);
+    const to = hit < 0 ? from : hit;
+    let slot = row;
+    if (!horizontal && hit >= 0) {
+      const dest = columns[to];
+      const index = (e.clientY - dest.rect.top - dest.rect.height / 2) / pitch;
+      const first = dest.items[0].slide.level === 1 ? 1 : 0;
+      const last = dest.items.length - (from === to ? 1 : 0);
+      slot = Math.min(last, Math.max(first, from === to ? Math.round(index) : Math.floor(index) + 1));
+    }
+    if (drag.to === to && drag.slot === slot) return;
+    drag.to = to;
+    drag.slot = slot;
+    drag.drop = null;
+    const dest = columns[to];
+    if (horizontal) {
+      const order = columns.slice();
+      order.splice(from, 1);
+      order.splice(to, 0, origin);
+      order.forEach((col, i) => {
+        for (const item of col.items) shift(item, columns[i].rect.left - col.rect.left, 0, scale);
+      });
+      if (to !== from) drag.drop = {target: dest.items[0].slide.s, after: to > from};
+      return;
+    }
+    const order = columns.map(col => col.items.slice());
+    const [moving] = order[from].splice(row, 1);
+    if (to !== from || slot !== row) {
+      const next = order[to][slot];
+      drag.drop = {target: (next || order[to].at(-1)).slide.s, after: !next};
+    }
+    order[to].splice(slot, 0, moving);
+    order.forEach((items, i) => items.forEach((item, j) => {
+      const rect = columns[i].rect;
+      shift(item, rect.left - item.rect.left, rect.top + j * pitch - item.rect.top, scale);
+    }));
+  }
+  window.addEventListener('pointerdown', e => {
+    moved = false;
+    if (saving || !Reveal.isOverview() || e.button !== 0 || e.shiftKey || e.target.closest('#edit-layer, .ov-themes')) return;
+    // Stop at the visible position before measuring a drag target.
+    cancelAnimationFrame(raf); raf = 0;
+    s = vs; tx = vx; ty = vy;
+    const source = thumbnail(e.target);
+    if (source) e.preventDefault();
+    drag = { x: e.clientX, y: e.clientY, tx, ty, source };
+  }, true);
+  window.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!moved && Math.hypot(dx, dy) < 5) return;
+    moved = true; document.querySelector('.reveal').classList.add('ov-dragging');
+    if (drag.source) {
+      followPointer(e);
+      if (!drag.grid) drag.grid = pickup(drag.source);
+      makeRoom(e);
+      return;
+    }
+    tx = drag.tx + dx * DRAG_GAIN; ty = drag.ty + dy * DRAG_GAIN; apply();
+  }, true);
+  /** Settle the miniature into its slot while the neighbors finish moving. */
+  function settle(card, grid) {
+    const {preview, width} = card;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      preview.remove();
+      return;
+    }
+    const r = grid.moving[0].section.getBoundingClientRect();
+    const transform = 'translate(' + r.left + 'px,' + r.top + 'px) scale(' + r.width / width + ')';
+    preview.style.transformOrigin = 'top left';
+    preview.animate([{transform: preview.style.transform}, {transform, opacity: 0}],
+      {duration: 170, easing: 'ease-out'}).onfinish = () => preview.remove();
+  }
+
+  // Hold the new order in place until Quarto displays the rebuilt deck.
+  let saving = null;
+  function finishDrag(e) {
+    if (!drag) return;
+    const {source, drop, grid, card} = drag;
+    drag = null;
+    Reveal.getRevealElement().classList.remove('ov-dragging');
+    if (!grid) return;
+    if (drop && e.type === 'pointerup' && Reveal.isOverview()) {
+      settle(card, grid);
+      for (const item of grid.moving) item.section.classList.remove('ov-source');
+      saving = grid;
+      window.moveOverviewSlide(source.slide, drop.target, drop.after).then(ok => {
+        if (!ok && saving === grid) { restore(grid); saving = null; }
+      });
+    } else {
+      card.preview.remove();
+      restore(grid);
+    }
+  }
+  window.addEventListener('pointerup', finishDrag, true);
+  window.addEventListener('pointercancel', finishDrag, true);
+  window.addEventListener('blur', finishDrag);
+  window.addEventListener('keydown', e => {
+    if (drag?.card && e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      finishDrag(e);
+    }
+  }, true);
+  // a click that ends a drag must not open the slide under the cursor
+  window.addEventListener('click', e => {
+    if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; }
+  }, true);
+  /** Keep the overview canvas and presentation colors independent. */
+  function wireThemes() {
+    const bar = document.createElement('div');
+    bar.className = 'ov-themes';
+    const gear = document.createElement('button');
+    gear.type = 'button';
+    gear.className = 'ov-settings';
+    gear.setAttribute('aria-label', 'Theme settings');
+    gear.setAttribute('aria-expanded', 'false');
+    // Lucide "palette" (ISC licence)
+    gear.innerHTML = `<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24"
+      fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/>
+      <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/>
+      <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></svg>`;
+    const panel = document.createElement('div');
+    panel.className = 'ov-colors';
+    panel.setAttribute('role', 'group');
+    panel.setAttribute('aria-label', 'Theme colors');
+    panel.hidden = true;
+    /* Palette values from enajx/PI-Lab appThemes.ts (268bc49).
+    MIT License
+
+    Copyright (c) 2026 enajx
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+    */
+    // Light and dark colors for the overview, slide, text and accent.
+    const palettes = {
+      "report": ["Report default", ["#ffffff", "#ffffff", "#17181c", "#2563eb"], ["#16191f", "#16191f", "#eff2f7", "#78adff"]],
+      "default": ["PI-Lab Default", ["#ffffff", "#ffffff", "#353432", "#d17a32"], ["#2c2b29", "#343330", "#e7e5e1", "#db8440"]],
+      "nord": ["Nord", ["#eceff4", "#e5e9f0", "#2e3440", "#5e81ac"], ["#2e3440", "#3b4252", "#d8dee9", "#81a1c1"]],
+      "one": ["One Dark / One Light", ["#fafafa", "#ffffff", "#383a42", "#a626a4"], ["#282c34", "#2c313a", "#abb2bf", "#c678dd"]],
+      "github": ["GitHub", ["#ffffff", "#ffffff", "#1f2328", "#8250df"], ["#0d1117", "#161b22", "#e6edf3", "#a371f7"]],
+      "graphite": ["Graphite", ["#f4f4f5", "#ffffff", "#1d1d20", "#3b82f6"], ["#1c1c1e", "#232326", "#e4e4e7", "#5b9cff"]],
+      "pale-slate": ["Pale Slate", ["#eef1f5", "#f5f7fa", "#2f3a4a", "#6f8fb8"], ["#2a313b", "#313945", "#d8dee7", "#8fa9cc"]],
+      "slate": ["Slate", ["#f8fafc", "#ffffff", "#0f172a", "#0d9488"], ["#1e1e1e", "#242424", "#e6e6e6", "#bdbdbd"]],
+      "tokyo-night": ["Tokyo Night", null, ["#1a1b26", "#1f2335", "#c0caf5", "#bb9af7"]],
+      "catppuccin": ["Catppuccin", null, ["#1e1e2e", "#181825", "#cdd6f4", "#89b4fa"]],
+      "rose-pine": ["Rosé Pine", null, ["#191724", "#1f1d2e", "#e0def4", "#ebbcba"]],
+      "dracula": ["Dracula", null, ["#282a36", "#343746", "#f8f8f2", "#ff79c6"]],
+      "material": ["Mackerel", null, ["#263238", "#2c3b41", "#eeffff", "#c792ea"]],
+      "zenburn": ["Sand Beige", null, ["#3f3f3f", "#494949", "#dcdccc", "#8cd0d3"]],
+      "ascii-terminal": ["Digital Rain", null, ["#000000", "#050a05", "#33ff33", "#66ff66"]],
+    };
+    const accents = {
+      "default": ["Theme default"],
+      "neon-pink": ["Neon Pink", "#c2347f", "#ff9bd2"],
+      "ember": ["Ember", "#c4540f", "#ff9a4d"],
+      "lagoon": ["Lagoon", "#0f7a6e", "#4fd6c4"],
+      "acid-lime": ["Acid Lime", "#4f7d0c", "#bff25a"],
+      "ultraviolet": ["Ultraviolet", "#6a3fd4", "#b8a1ff"],
+      "amber": ["Amber", "#9a6700", "#ffc247"],
+      "crimson": ["Crimson", "#c01c30", "#ff5f6d"],
+      "glacier": ["Glacier", "#0369a1", "#66e3ff"],
+      "mint": ["Mint", "#0f7a4c", "#7ef0b4"],
+      "cobalt": ["Cobalt", "#2453c9", "#7aa7ff"],
+    };
+    const root = document.documentElement;
+    const labels = {overview:'Overview background', slide:'Slide background', heading:'Headings',
+      body:'Body text', accent:'Accents', animation:'Animation color'};
+    const defaults = {overview:'#ffffff', slide:'#ffffff', heading:'#14171c', body:'#23272e',
+      accent:'#00468c', animation:'#00468c', darkOverview:'#111924', darkSlide:'#11151c',
+      darkHeading:'#edf2fa', darkBody:'#d8dee7', darkAccent:'#82bafa', darkAnimation:'#669ed8'};
+    let colors = {...window.SLIDE_COLORS};
+    // decks saved before the background and slides themes were separate have one "preset"
+    if (colors.preset) {
+      colors.background = colors.slides = colors.preset;
+      delete colors.preset;
+    }
+    // overviewDark: the background theme (overview canvas and animation) is dark
+    let overviewDark = ['dark','overview-dark'].includes(colors.mode);
+    let slideDark = ['dark','slides-dark'].includes(colors.mode);
+    const isBackground = name => name === 'overview' || name === 'animation';
+    const keyFor = name => (isBackground(name) ? overviewDark : slideDark)
+      ? 'dark' + name[0].toUpperCase() + name.slice(1) : name;
+    const value = name => colors[keyFor(name)] || defaults[keyFor(name)];
+    const fields = new Map();
+
+    /** Paint the canvas separately from the slide surfaces inside it. */
+    function paint() {
+      root.classList.toggle('dark-overview', overviewDark);
+      root.classList.toggle('dark-slides', slideDark);
+      for (const name of ['heading','body','accent','slide']) {
+        const enabled = slideDark || !!colors[name] || (name === 'slide' && (overviewDark || colors.overview));
+        root.classList.toggle('deck-' + name, !!enabled);
+        root.style.setProperty('--deck-' + name, enabled ? value(name) : '');
+      }
+      const layer = document.getElementById("bg-layer");
+      if (!layer) return;
+      const overview = Reveal.isOverview();
+      const paper = value(overview ? 'overview' : 'slide');
+      const ink = colors[keyFor('animation')] || (overviewDark ? defaults.darkAnimation : '');
+      if (layer.dataset.paper !== paper || layer.dataset.ink !== ink) {
+        layer.style.backgroundColor = paper;
+        layer.dataset.paper = paper;
+        layer.dataset.ink = ink;
+        layer.dispatchEvent(new Event('colorschanged'));
+      }
+    }
+    /** Select a palette for the background (overview canvas, animation) or the slides.
+        Both modes' colors are set; a dark-only palette turns its column dark. */
+    function choose(part, id) {
+      const [, light, darkColors] = palettes[id];
+      const dark = (part === 'background' ? overviewDark : slideDark) || !light;
+      const [overview, slide, body, accent] = light || palettes.default[1];
+      const [darkOverview, darkSlide, darkBody, darkAccent] = darkColors;
+      colors[part] = id;
+      if (part === 'background') {
+        overviewDark = dark;
+        Object.assign(colors, {overview, animation:accent, darkOverview, darkAnimation:darkAccent});
+      } else {
+        slideDark = dark;
+        Object.assign(colors, {slide, body, heading:body, accent,
+          darkSlide, darkBody, darkHeading:darkBody, darkAccent});
+      }
+      refresh();
+    }
+    function setAccent(id) {
+      const preset = palettes[colors.slides];
+      colors.accent = accents[id][1] || (preset && (preset[1] || palettes.default[1])[3]) || defaults.accent;
+      colors.darkAccent = accents[id][2] || preset?.[2][3] || defaults.darkAccent;
+      refresh();
+    }
+    function title(text) {
+      const label = document.createElement('strong');
+      label.className = 'ov-label';
+      label.textContent = text;
+      panel.appendChild(label);
+    }
+    function options(name, choices, select) {
+      title(name);
+      const group = document.createElement('div');
+      group.className = 'ov-options';
+      for (const [id, [label, light, dark]] of Object.entries(choices)) {
+        const row = document.createElement('label');
+        const radio = document.createElement('input');
+        radio.type = 'radio'; radio.name = name; radio.value = id;
+        radio.onchange = () => select(id);
+        const chip = document.createElement('i');
+        chip.className = 'dot';
+        row.append(radio, chip, label);
+        group.appendChild(row);
+      }
+      panel.appendChild(group);
+      return group;
+    }
+    const switches = {};
+    /** Light or dark for one column. Locked while that column's palette has no light version. */
+    function setDark(part, dark) {
+      if (part === 'background') overviewDark = dark;
+      else slideDark = dark;
+      refresh();
+    }
+    /** One row per palette with a choice in the Background and the Slides column;
+        a switch by each column heading picks light or dark. */
+    function paletteTable() {
+      title('Theme');
+      const table = document.createElement('div');
+      table.className = 'ov-palettes';
+      table.appendChild(document.createElement('span'));
+      for (const [part, heading] of [['background', 'Background'], ['slides', 'Slides']]) {
+        const head = document.createElement('span');
+        head.className = 'ov-head';
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'ov-switch';
+        toggle.setAttribute('role', 'switch');
+        toggle.setAttribute('aria-label', 'Dark ' + part);
+        toggle.title = 'Dark ' + part;
+        toggle.onclick = () => setDark(part, toggle.getAttribute('aria-checked') !== 'true');
+        switches[part] = toggle;
+        head.append(heading, toggle);
+        table.appendChild(head);
+      }
+      for (const [id, [label, , dark]] of Object.entries(palettes)) {
+        const name = document.createElement('span');
+        const chip = document.createElement('i');
+        chip.style.background = 'linear-gradient(90deg,' + dark[0] + ' 46%,' + dark[2] + ' 46% 73%,' + dark[3] + ' 73%)';
+        name.append(chip, label);
+        table.appendChild(name);
+        for (const part of ['background', 'slides']) {
+          const pick = document.createElement('span');
+          pick.className = 'ov-pick';
+          const radio = document.createElement('input');
+          radio.type = 'radio'; radio.name = part; radio.value = id;
+          radio.setAttribute('aria-label', `${label} ${part}`);
+          radio.onchange = () => choose(part, id);
+          pick.appendChild(radio);
+          table.appendChild(pick);
+        }
+      }
+      panel.appendChild(table);
+      return table;
+    }
+    const themes = paletteTable();
+    const brands = options('Accent color', accents, setAccent);
+    title('Custom colors');
+    for (const [name, label] of Object.entries(labels)) {
+      const row = document.createElement('div');
+      row.className = 'ov-value';
+      row.innerHTML = `<span>${label}</span><input type="color" aria-label="${label} picker">
+        <input type="text" aria-label="${label} hex" required pattern="#[0-9a-fA-F]{6}" maxlength="7" spellcheck="false">`;
+      const [picker, hex] = row.querySelectorAll('input');
+      for (const input of [picker, hex]) input.oninput = () => {
+        if (!input.validity.valid) return;
+        colors[keyFor(name)] = input.value.toLowerCase();
+        picker.value = hex.value = colors[keyFor(name)];
+        paint();
+        updateOptions();
+      };
+      fields.set(name, [picker, hex]);
+      panel.appendChild(row);
+    }
+    function updateOptions() {
+      for (const radio of themes.querySelectorAll('input')) radio.checked = radio.value === colors[radio.name];
+      for (const [part, toggle] of Object.entries(switches)) {
+        toggle.setAttribute('aria-checked', String(part === 'background' ? overviewDark : slideDark));
+        toggle.disabled = !!palettes[colors[part]] && !palettes[colors[part]][1];
+      }
+      const preset = palettes[colors.slides];
+      const base = preset ? (slideDark ? preset[2] : preset[1] || palettes.default[1])[3] : defaults[keyFor('accent')];
+      for (const radio of brands.querySelectorAll('input')) {
+        const color = accents[radio.value][slideDark ? 2 : 1] || base;
+        radio.nextElementSibling.style.background = color;
+        radio.checked = value('accent') === color && (color !== base || radio.value === 'default');
+      }
+    }
+    function refresh() {
+      paint();
+      updateOptions();
+      for (const [name, [picker, hex]] of fields) picker.value = hex.value = value(name);
+    }
+    const actions = document.createElement('div');
+    actions.className = 'ov-actions';
+    const reset = document.createElement('button');
+    reset.textContent = 'Reset';
+    reset.onclick = () => {
+      colors = {};
+      overviewDark = slideDark = false;
+      refresh();
+    };
+    actions.appendChild(reset);
+    const save = document.createElement('button');
+    save.className = 'save';
+    save.textContent = 'Save to slides.qmd';
+    save.onclick = async () => {
+      const invalid = panel.querySelector('input:invalid');
+      if (invalid) { invalid.reportValidity(); return; }
+      const mode = overviewDark ? (slideDark ? 'dark' : 'overview-dark') : (slideDark ? 'slides-dark' : 'light');
+      const settings = {...colors, mode};
+      if (mode === 'light') delete settings.mode;
+      save.disabled = true;
+      if (!await window.saveSlideColors(settings)) save.disabled = false;
+    };
+    panel.appendChild(actions);
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", paint);
+    Reveal.on('overviewshown', paint);
+    Reveal.on('overviewhidden', paint);
+    refresh();
+    function show(open) {
+      if (open && window.saveSlideColors) actions.appendChild(save);
+      panel.hidden = !open;
+      bar.classList.toggle('ov-open', open);
+      gear.setAttribute('aria-expanded', String(open));
+    }
+    gear.onclick = () => show(panel.hidden);
+    window.addEventListener('pointerdown', e => {
+      if (!panel.hidden && !bar.contains(e.target)) show(false);
+    }, true);
+    /** T opens or closes the panel, over the current slide or in the overview. */
+    function typing(el) {
+      return el.isContentEditable || /^(textarea|select)$/i.test(el.tagName)
+        || (el.tagName === 'INPUT' && el.type !== 'radio');
+    }
+    window.addEventListener('keydown', e => {
+      if ((e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !typing(e.target)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        show(panel.hidden);
+      } else if (!panel.hidden && e.key === 'Escape') {
+        e.stopImmediatePropagation();
+        show(false);
+        gear.focus();
+      } else if (panel.contains(e.target) || (bar.contains(e.target) && ['Enter',' '].includes(e.key))) {
+        e.stopPropagation();
+      }
+    }, true);
+    Reveal.on('overviewhidden', () => show(false));
+    bar.append(gear, panel);
+    Reveal.getRevealElement().appendChild(bar);
+  }
+  function wire() {
+    wireThemes();
+    Reveal.on('overviewshown', () => requestAnimationFrame(measureOrigin));
+    Reveal.on('overviewhidden', e => {
+      finishDrag(e);
+      if (saving) { restore(saving); saving = null; }
+      reset();
+    });
+  }
+  if (window.Reveal && Reveal.isReady()) wire();
+  else if (window.Reveal) Reveal.on('ready', wire);
+  else window.addEventListener('load', () => Reveal.on('ready', wire));
+})();
+</script>
+
+<!-- V shows the overview grid above the slide number. No slide content is copied. -->
+<style>
+  .reveal .slide-minimap {
+    position: absolute; right: 12px; bottom: 40px; z-index: 20; pointer-events: none;
+    padding: 7px; background: rgba(255,255,255,.93); border: 1px solid #aabed266;
+    box-shadow: 0 2px 8px #122f4d14; border-radius: 7px; fill: #afc3d8;
+  }
+  .reveal .slide-minimap [aria-current] { fill: #00468c; stroke: #002e5d; stroke-width: 1px; }
+  .reveal.overview .slide-minimap, .reveal.edit-mode .slide-minimap,
+  .reveal .slide-minimap[hidden] { display: none; }
+  @media print { .reveal .slide-minimap { display: none; } }
+</style>
+<script>
+(function () {
+  if (/print-pdf|view=print|receiver/i.test(location.search)) return;
+
+  /** Use Reveal's coordinates so the map also matches decks with uneven stacks. */
+  function wireMap() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const map = document.createElementNS(ns, 'svg');
+    const cells = new Map();
+    let active;
+
+    function showPosition() {
+      const slide = Reveal.getCurrentSlide();
+      active?.removeAttribute('aria-current');
+      active = cells.get(slide);
+      if (!active) return;
+      active.setAttribute('aria-current', 'step');
+      const {h, v = 0} = Reveal.getIndices(slide);
+      map.setAttribute('aria-label', 'Presentation map, column ' + (h + 1) + ', row ' + (v + 1));
+    }
+
+    function build() {
+      let width = 0, height = 0;
+      for (const slide of Reveal.getSlides()) {
+        const {h, v = 0} = Reveal.getIndices(slide);
+        const rect = document.createElementNS(ns, 'rect');
+        rect.setAttribute('x', h * 12);
+        rect.setAttribute('y', v * 8);
+        rect.setAttribute('width', 10);
+        rect.setAttribute('height', 6);
+        rect.setAttribute('rx', 1);
+        map.appendChild(rect);
+        cells.set(slide, rect);
+        width = Math.max(width, (h + 1) * 12);
+        height = Math.max(height, (v + 1) * 8);
+      }
+      map.classList.add('slide-minimap');
+      map.setAttribute('role', 'img');
+      map.setAttribute('viewBox', '-1 -1 ' + width + ' ' + height);
+      map.style.width = 'min(' + width + 'px, 18vw, ' + 14 * width / height + 'vh)';
+      map.style.height = 'auto';
+      Reveal.getRevealElement().appendChild(map);
+    }
+
+    function toggle() {
+      if (Reveal.isOverview() || Reveal.isScrollView()) return;
+      if (map.isConnected && !map.hasAttribute('hidden')) {
+        map.setAttribute('hidden', '');
+        Reveal.off('slidechanged', showPosition);
+        return;
+      }
+      if (!map.isConnected) build();
+      map.removeAttribute('hidden');
+      showPosition();
+      Reveal.on('slidechanged', showPosition);
+    }
+    Reveal.addKeyBinding({keyCode: 86, key: 'V', description: 'Toggle minimap'}, toggle);
+  }
+  if (window.Reveal?.isReady?.()) wireMap();
+  else if (window.Reveal) Reveal.on('ready', wireMap);
+  else window.addEventListener('load', () => Reveal.isReady() ? wireMap() : Reveal.on('ready', wireMap));
+})();
+</script>

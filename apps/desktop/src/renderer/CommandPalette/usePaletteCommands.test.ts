@@ -92,6 +92,7 @@ test("Settings sections in the palette use the section names and leave out remov
   const analysis = commands.find(({ id }) => id === "settings-open-experiments")
   expect(analysis?.label).toBe("Settings · Analysis")
   expect(analysis?.terms).toContain("Analysis format")
+  expect(commands.find(({ id }) => id === "settings-open-sections")?.terms).toContain("Slides")
   const terms = commands.flatMap((command) => command.terms ?? [])
   for (const removed of [
     "Digital Rain thumbnails",

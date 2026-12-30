@@ -499,6 +499,22 @@ describe("Sidebar", () => {
     expect(row?.querySelector('[data-testid="latex-logo"]')).not.toBeNull()
   })
 
+  test.each([
+    ["default", [], ["workflows", "slides", "cluster"]],
+    ["older", ["library", "cluster", "tasks"], ["library", "slides", "cluster", "tasks"]],
+    ["custom", ["slides", "library", "cluster"], ["slides", "library", "cluster"]],
+  ] as const)("Slides respects the %s nav order when enabled", async (_, saved, expected) => {
+    window.localStorage.setItem("pi-lab.sections.showSlides", "true")
+    window.localStorage.setItem("pi-lab.sidebar.navOrder", JSON.stringify(saved))
+    renderSidebar()
+    const nav = await screen.findByTestId("science-nav")
+    const order = [...nav.querySelectorAll("[data-science-tab]")].map((row) =>
+      row.getAttribute("data-science-tab"),
+    )
+    const start = order.indexOf(expected[0])
+    expect(order.slice(start, start + expected.length)).toEqual(expected)
+  })
+
   test("adds LaTeX Editor below Tasks in an older saved nav order", async () => {
     window.localStorage.setItem(
       "pi-lab.sidebar.navOrder",
