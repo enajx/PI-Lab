@@ -1,4 +1,4 @@
-import { lstat, opendir } from "node:fs/promises"
+import { lstat, opendir, stat } from "node:fs/promises"
 import { basename, join, relative, sep } from "node:path"
 import { type ExperimentsStructure, requireStructure } from "../../analysis/structure"
 
@@ -78,7 +78,10 @@ function place(
   return { experiment, run }
 }
 
-/** Scan directory entries only, excluding symbolic links, generated outputs and hidden folders. */
+/**
+ * Scan directory entries only, excluding symbolic links, generated outputs and hidden folders.
+ * The caller checks where `resultsDir` itself leads, since it can be a link.
+ */
 export async function findRuns(
   resultsDir: string,
   structure: string,
@@ -114,14 +117,15 @@ export async function findRuns(
         )
       )
         continue
-      const stat = await lstat(join(dir, file)).catch((error: NodeJS.ErrnoException) => {
+      const entryInfo = await lstat(join(dir, file)).catch((error: NodeJS.ErrnoException) => {
         // A writer can replace snapshots or remove its WAL between readdir and lstat.
         if (error.code === "ENOENT") return null
         throw error
       })
-      if (!stat?.isFile()) continue
-      mtime = Math.max(mtime, stat.mtimeMs)
-      revisions.push(JSON.stringify([file, stat.ino, stat.ctimeMs, stat.mtimeMs, stat.size]))
+      if (!entryInfo?.isFile()) continue
+      const { ino, ctimeMs, mtimeMs, size } = entryInfo
+      mtime = Math.max(mtime, mtimeMs)
+      revisions.push(JSON.stringify([file, ino, ctimeMs, mtimeMs, size]))
       if (!file.endsWith("-wal")) records.push(file)
     }
     let current: FoundRun | undefined
@@ -160,7 +164,7 @@ export async function findRuns(
     if (parts.length < MAX_DEPTH)
       for (const folder of folders) await walk(join(dir, folder), [...parts, folder], current)
   }
-  const info = await lstat(resultsDir).catch((error: NodeJS.ErrnoException) => {
+  const info = await stat(resultsDir).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null
     throw error
   })

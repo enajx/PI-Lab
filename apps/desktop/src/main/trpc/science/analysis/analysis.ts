@@ -1,5 +1,5 @@
 import { mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises"
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import {
   getSettingsOrDefaults,
   type PiLabDatabase,
@@ -16,6 +16,7 @@ import { and, eq } from "drizzle-orm"
 import { z } from "zod"
 import { resolveWorkspacePythonRuntime } from "../../../python"
 import { resolveInsideDir } from "../../files/files"
+import { projectRootOf } from "../../files/privateRepo"
 import { insideFile, type PdfSnapshot, readPdfSnapshot } from "../../pdf/pdf"
 import { publicProcedure, router } from "../../trpc"
 import {
@@ -265,15 +266,10 @@ function requireRepoPath(db: PiLabDatabase, projectId: string): string {
   return requireProject(db, projectId).repoPath
 }
 
-/** True when `child` is a folder strictly inside `parent` (both absolute). */
-function isStrictlyInside(parent: string, child: string): boolean {
-  const rel = relative(parent, child)
-  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
-}
-
 /**
  * Return the folder's path relative to the project (POSIX separators), from
- * both real paths (after symlinks). FORBIDDEN unless it is strictly inside.
+ * both real paths (after symlinks). FORBIDDEN unless it is strictly inside. A folder linked
+ * from the project's private repo keeps the path of its link.
  */
 export async function realPathInside(
   repoPath: string,
@@ -281,13 +277,16 @@ export async function realPathInside(
   shown: string,
 ): Promise<string> {
   const [canonicalRepo, canonicalDir] = await Promise.all([realpath(repoPath), realpath(dir)])
-  if (!isStrictlyInside(canonicalRepo, canonicalDir)) {
+  const folder = projectRootOf(canonicalRepo, canonicalDir)
+  const [from, to] =
+    folder === canonicalRepo ? [canonicalRepo, canonicalDir] : [resolve(repoPath), resolve(dir)]
+  if (!folder || projectRootOf(from, to) !== from) {
     throw new TRPCError({
       code: "FORBIDDEN",
       message: `The results folder must be inside the project: ${shown}`,
     })
   }
-  return relative(canonicalRepo, canonicalDir).replaceAll("\\", "/")
+  return relative(from, to).replaceAll("\\", "/")
 }
 
 /** The project's reports folder, which Analysis lists next to the results folder. */

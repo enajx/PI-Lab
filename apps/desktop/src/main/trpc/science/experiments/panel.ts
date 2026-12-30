@@ -105,6 +105,8 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
   for (const checkout of checkouts) {
     const folder = resolveInsideDir(checkout.path, resultsFolder)
     if (!(await statOrNull(folder))?.isDirectory()) continue
+    // A worktree can link the same private results, which are already listed.
+    if (info && (await realpath(folder)) === (await realpath(join(root, resultsFolder)))) continue
     await realPathInside(checkout.path, folder, resultsFolder)
     for (const found of await findRuns(folder, structure, ids)) {
       if (!found.records.includes("pi-lab-run.json")) continue
@@ -125,9 +127,12 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
       for (const run of await findRuns(state.resultsDir, "auto", [id]))
         if (run.experiment === id) {
           // A user can fetch only a video or a log. Such directories have no record files.
-          const path = join(root, resultsFolder, relative(state.resultsDir, run.dir))
+          const inResults = relative(state.resultsDir, run.dir)
+          const path = join(root, resultsFolder, inResults)
           const localDir =
-            info && (await statOrNull(path))?.isDirectory() && (await realpath(path)) === path
+            info &&
+            (await statOrNull(path))?.isDirectory() &&
+            (await realpath(path)) === join(await realpath(join(root, resultsFolder)), inResults)
               ? path
               : undefined
           add({ ...run, observedAt: state.fetchedAt, localDir, localRecords: [] })

@@ -32,7 +32,7 @@ import {
 } from "../../documents/tools"
 import type { AppContext } from "../context"
 import { resolveInsideDir } from "../files/files"
-import { assertPathInside } from "../science/analysis/interactive"
+import { projectRootOf } from "../files/privateRepo"
 import { publicProcedure, router } from "../trpc"
 
 /**
@@ -105,7 +105,7 @@ function projectFolder(db: PiLabDatabase, projectId: string): string {
 
 /**
  * The project folder and the real path of `relPath` in it (symlinks resolved),
- * refused when that real path is outside the project folder.
+ * refused when that real path is outside the project folder and its private repo.
  */
 async function realFileInProject(
   db: PiLabDatabase,
@@ -114,8 +114,9 @@ async function realFileInProject(
 ): Promise<{ folder: string; abs: string }> {
   const folder = await realpath(projectFolder(db, projectId))
   const abs = await realpath(resolveInsideDir(folder, relPath))
-  assertPathInside(folder, abs)
-  return { folder, abs }
+  const root = projectRootOf(folder, abs)
+  if (!root) throw new Error(`The document is outside the project: ${relPath}`)
+  return { folder: root, abs }
 }
 
 const STAGE_MESSAGES: Readonly<Record<DocumentToolInstallStage, string>> = {

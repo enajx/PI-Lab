@@ -68,7 +68,9 @@ async function externalProject(repoPath: string) {
       settings.exclude?.includes(name) ||
       settings.projects?.some((p) => (p.name ?? basename(p.root)) === name) ||
       (await canonical(settings.projects_root)) !== dirname(root) ||
-      (await canonical(join(root, "EXPERIMENTS.md"))) !== join(root, "EXPERIMENTS.md"))
+      ![root, `${root}-private`]
+        .map((folder) => join(folder, "EXPERIMENTS.md"))
+        .includes((await canonical(join(root, "EXPERIMENTS.md"))) ?? ""))
   )
     return null
   const saved = settings.project_settings?.[name]

@@ -1,4 +1,4 @@
-import { lstat, mkdir, unlink, writeFile } from "node:fs/promises"
+import { lstat, mkdir, realpath, stat, unlink, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { type Project, projects } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm"
 import { z } from "zod"
 import type { AppContext } from "../../context"
 import { resolveInsideDir } from "../../files/files"
+import { projectRootOf } from "../../files/privateRepo"
 import { publicProcedure } from "../../trpc"
 import {
   readStructureFile,
@@ -57,7 +58,7 @@ async function checkPath(
   let current = root
   for (const [index, part] of parts.entries()) {
     current = join(current, part)
-    const info = await lstat(current).catch((error: NodeJS.ErrnoException) => {
+    let info = await lstat(current).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return null
       throw error
     })
@@ -65,7 +66,11 @@ async function checkPath(
       if (creating) return
       throw new Error(`Could not find the ${kind} in the project: ${path}`)
     }
-    if (info.isSymbolicLink()) throw new Error(`Choose a path without symbolic links: ${path}`)
+    if (info.isSymbolicLink()) {
+      if (!projectRootOf(await realpath(root), await realpath(current)))
+        throw new Error(`Choose a path without links to other places: ${path}`)
+      info = await stat(current)
+    }
     const file = kind === "file" && index === parts.length - 1
     if (file && creating)
       throw new Error(`The starter would overwrite ${path}. Choose the existing paths instead.`)
