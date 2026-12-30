@@ -1,11 +1,18 @@
 import { lstat, opendir } from "node:fs/promises"
-import { join } from "node:path"
+import { basename, join, relative, sep } from "node:path"
 import { type ExperimentsStructure, requireStructure } from "../../analysis/structure"
 
 export type FoundRun = {
   experiment: string
   run: string
   dir: string
+  /** For synced records, the corresponding local directory when available. */
+  localDir?: string
+  localRecords?: string[]
+  /** Check run status and timing without returning metric series. */
+  summaryOnly?: boolean
+  /** Includes WAL changes, even when a newer file masks them in mtime. */
+  revision?: string
   records: string[]
   mtime: number
   /** Last remote sync in Unix milliseconds. Local records are read live. */
@@ -27,8 +34,16 @@ const SKIP = new Set([
   "node_modules",
 ])
 export const DATABASE = /\.(db|sqlite|sqlite3)$/i
-const RECORD = /\.(csv|tsv|dat|npy)$|^(?:pi-lab-run|run|summary)\.json$|^run\.heartbeat$/i
-const CONFIG = /^(?:config\.json|\.pilab-exit)$/
+const RECORD =
+  /\.(csv|tsv|dat|npy|jsonl|ndjson)$|^(?:pi-lab-run|run|summary)\.json$|^run\.heartbeat$/i
+export const CONFIG_FILES = [
+  "config.yaml",
+  "config.yml",
+  "params.yaml",
+  "params.yml",
+  "params.json",
+  "config.json",
+]
 const MAX_DEPTH = 8
 
 /** Match explicit folder patterns first. In auto mode, prefer a known id at any level. */
@@ -73,10 +88,15 @@ export async function findRuns(
   const ids = new Set(experimentIds)
   const runs: FoundRun[] = []
   let remaining = 100_000
-  async function walk(dir: string, parts: string[]): Promise<void> {
+  async function walk(
+    dir: string,
+    parts: string[],
+    databaseRun: FoundRun | undefined,
+  ): Promise<void> {
     const folders: string[] = []
     let records: string[] = []
     let mtime = 0
+    const revisions: string[] = []
     for await (const entry of await opendir(dir)) {
       if (--remaining < 0)
         throw new Error("Too many results files. Choose a smaller results folder.")
@@ -85,31 +105,77 @@ export async function findRuns(
       if (entry.isDirectory() && !SKIP.has(file.toLowerCase())) folders.push(file)
       if (
         !entry.isFile() ||
-        !(DATABASE.test(file) || RECORD.test(file) || CONFIG.test(file) || file.endsWith("-wal"))
+        !(
+          DATABASE.test(file) ||
+          RECORD.test(file) ||
+          CONFIG_FILES.includes(file) ||
+          file === ".pilab-exit" ||
+          file.endsWith("-wal")
+        )
       )
         continue
-      const stat = await lstat(join(dir, file))
-      if (!stat.isFile()) continue
+      const stat = await lstat(join(dir, file)).catch((error: NodeJS.ErrnoException) => {
+        // A writer can replace snapshots or remove its WAL between readdir and lstat.
+        if (error.code === "ENOENT") return null
+        throw error
+      })
+      if (!stat?.isFile()) continue
       mtime = Math.max(mtime, stat.mtimeMs)
+      revisions.push(JSON.stringify([file, stat.ino, stat.ctimeMs, stat.mtimeMs, stat.size]))
       if (!file.endsWith("-wal")) records.push(file)
     }
-    if (records.some((file) => !CONFIG.test(file))) {
-      const location = place(parts, pattern, ids)
+    let current: FoundRun | undefined
+    if (records.some((file) => !CONFIG_FILES.includes(file) && file !== ".pilab-exit")) {
+      const location =
+        !parts.length && pattern.kind !== "pattern"
+          ? { experiment: basename(resultsDir), run: "main" }
+          : place(parts, pattern, ids)
       if (location) {
         if (records.includes("run.snapshot.db") && records.includes("run.db")) {
           const skip = records.includes("run.heartbeat") ? "run.db" : "run.snapshot.db"
           records = records.filter((f) => f !== skip)
         }
-        runs.push({ ...location, dir, records: records.sort(), mtime })
+        // Some recorders write live curves in a direct subfolder before adding them to the database on exit.
+        if (
+          databaseRun &&
+          records.every((file) => /\.(csv|tsv|dat|npy|jsonl|ndjson)$/i.test(file))
+        ) {
+          for (const file of records.sort()) databaseRun.records.push(`${parts.at(-1)}/${file}`)
+          databaseRun.mtime = Math.max(databaseRun.mtime, mtime)
+        } else {
+          const found = {
+            ...location,
+            dir,
+            records: records.sort(),
+            mtime,
+            revision: records.some((file) => DATABASE.test(file))
+              ? revisions.sort().join(",")
+              : undefined,
+          }
+          runs.push(found)
+          if (records.some((file) => DATABASE.test(file))) current = found
+        }
       }
     }
     if (parts.length < MAX_DEPTH)
-      for (const folder of folders) await walk(join(dir, folder), [...parts, folder])
+      for (const folder of folders) await walk(join(dir, folder), [...parts, folder], current)
   }
   const info = await lstat(resultsDir).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null
     throw error
   })
-  if (info?.isDirectory()) await walk(resultsDir, [])
+  if (info?.isDirectory()) await walk(resultsDir, [], undefined)
+  // A structure can omit a group name. Disambiguate repeated run names before joining.
+  const keys = new Set<string>()
+  const repeated = new Set<string>()
+  for (const found of runs) {
+    const key = JSON.stringify([found.experiment, found.run])
+    if (keys.has(key)) repeated.add(key)
+    keys.add(key)
+  }
+  for (const found of runs) {
+    if (repeated.has(JSON.stringify([found.experiment, found.run])))
+      found.run = relative(resultsDir, found.dir).split(sep).join("/") || "main"
+  }
   return runs
 }

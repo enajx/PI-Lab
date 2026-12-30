@@ -243,3 +243,23 @@ test("Experiments shows both the wrapper's final status and the agent's pending 
   await row.click()
   await expect(page.getByTestId("experiment-value-loss")).toHaveText("0.5")
 })
+
+test("Experiments remembers project wrapper overrides and restores the global setting", async () => {
+  const page = await openExperiments()
+  const settings = page.getByRole("button", { name: "Experiment settings", exact: true })
+  const wrapper = page.getByTestId("project-experiment-wrapper")
+  await settings.click()
+  await expect(wrapper).toHaveValue("global")
+  for (const value of ["enabled", "disabled", "global"]) {
+    await wrapper.selectOption(value)
+    await page.getByRole("button", { name: "Save settings", exact: true }).click()
+    await expect(settings).toHaveAttribute("aria-expanded", "false")
+    await settings.click()
+    await expect(wrapper).toHaveValue(value)
+  }
+  await page.getByText("Optional code changes", { exact: true }).click()
+  await expect(page.getByLabel("Agent prompt", { exact: true })).toHaveValue(
+    /enhance-experiment-tracking\/SKILL.md/,
+  )
+  await expect(page.getByRole("button", { name: "Remote monitoring", exact: true })).toBeVisible()
+})

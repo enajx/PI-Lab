@@ -85,3 +85,33 @@ test.each([
   expect(context).toContain("pilab track")
   expect((await chat()).projectContext).toBe(context)
 })
+
+test("project wrapper preferences override both global states and follow subsequent settings after reset", async () => {
+  const agent = { id: "codex", label: "Codex", command: "agent", detect: "agent" }
+  const h = await createHarness([agent])
+  onTestFinished(() => h.dispose())
+  h.context.bundledSkillsDir = join(import.meta.dirname, "../../../../resources/skills")
+  const { id: projectId } = await h.caller.projects.open({ path: h.repoDir })
+  const api = h.caller.science.experiments
+  const change = (experimentWrapper: boolean | null) =>
+    api.saveSetup({
+      projectId,
+      experimentWrapper,
+      runsFile: null,
+      resultsFolder: null,
+      structure: null,
+    })
+  const instructions = async () =>
+    (await structuredLaunch(h.context, agent, projectId, h.repoDir, {}, undefined)).projectContext
+  await change(true)
+  expect(await instructions()).toContain("pilab track")
+  await api.createTemplate({ projectId })
+  expect((await api.setup({ projectId })).experimentWrapper).toBe(true)
+  await h.caller.settings.updateEditor({ experimentWrapper: true })
+  await change(false)
+  expect(await instructions()).toBeUndefined()
+  await change(null)
+  expect(await instructions()).toContain("pilab track")
+  await h.caller.settings.updateEditor({ experimentWrapper: false })
+  expect(await instructions()).toBeUndefined()
+})

@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { FlaskConical } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import stableIcon from "../../../assets/icons/icon.svg?url"
 import alphaIcon from "../../../assets/icons/icon-alpha.svg?url"
@@ -9,6 +10,17 @@ import { WindowNotice } from "../notifications/WindowNotice"
 import { LookMark } from "../visualLook/LookMark"
 
 const CHANNEL_ICONS = { alpha: alphaIcon, beta: betaIcon, stable: stableIcon } as const
+
+/** Keep a short visual count with an explicit name for the tooltip and screen readers. */
+function ExperimentCount({ count }: { count: number }) {
+  const label = `${count} experiment${count === 1 ? "" : "s"} running`
+  return (
+    <span className="tray-experiments" role="img" aria-label={label} title={label}>
+      <FlaskConical size={13} aria-hidden />
+      {count}
+    </span>
+  )
+}
 
 /** Small background activity view shown from the macOS menu bar. */
 export function TrayPopover() {
@@ -142,6 +154,9 @@ export function TrayPopover() {
                 {project.name}
               </span>
               <span className="tray-project-state">
+                {project.runningExperiments ? (
+                  <ExperimentCount count={project.runningExperiments} />
+                ) : null}
                 {project.state === "working"
                   ? "Working"
                   : project.state === "waiting"

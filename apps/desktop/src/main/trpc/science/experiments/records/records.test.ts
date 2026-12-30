@@ -227,3 +227,152 @@ test("experiment records measure remote heartbeat age at the last sync", async (
   expect((await readRunSummary({ ...found, observedAt })).status).toBe("RUNNING")
   expect((await readRun({ ...found, observedAt: observedAt + 121000 })).status).toBe("STALLED")
 })
+
+test("experiment discovery reads a run folder's YAML and live JSON lines without an index", async () => {
+  await writeFile(
+    join(run, "config.yaml"),
+    "epochs: 4\nmodel:\n  lr: 0.001\n  layers: [3,4]\napi_key: secret\n",
+  )
+  const file = join(run, "metrics.jsonl")
+  await writeFile(file, '{"epoch":1,"loss":0.4}\n{"epoch":2,"loss":0.2}\n')
+  const [found] = await findRuns(results, "auto", [])
+  expect(found?.records).toContain("metrics.jsonl")
+  expect(await latest()).toMatchObject({
+    config: { "model.lr": "0.001", "model.layers": "[3,4]", epochs: "4" },
+    step: 2,
+    totalSteps: 4,
+    metrics: [{ name: "loss", steps: [1, 2], values: [0.4, 0.2] }],
+  })
+  expect((await latest()).config).not.toHaveProperty("api_key")
+  await appendFile(file, '{"epoch":3,"loss":0.1}\n')
+  expect((await latest()).step).toBe(3)
+})
+
+test("experiment discovery reads SQLite-only run status in the worker and separates output channels", async () => {
+  const { runPreviewJob } = await import("../../analysis/previewWorker")
+  const db = new Database(join(run, "run.db"))
+  db.exec(`CREATE TABLE run(machine,git_commit,status,started_at,ended_at);
+    INSERT INTO run VALUES('box','abcde','succeeded',100,190);
+    CREATE TABLE config(name,value);
+    INSERT INTO config VALUES('yaml','lr: 0.2
+total_steps: 6');
+    CREATE TABLE history(search_generation,output_channel,score);
+    INSERT INTO history VALUES(1,0,0.4),(1,1,0.1),(2,0,0.5),(2,1,0.7);`)
+  db.close()
+  const [request] = await findRuns(results, "auto", ["trial"])
+  if (!request) throw Error("expected run")
+  const state = {
+    server: "box",
+    commit: "abcde",
+    status: "COMPLETED",
+    duration: 90,
+    startedAt: 100000,
+    finishedAt: 190000,
+  }
+  expect(
+    await runPreviewJob({ op: "experimentRun", request: { ...request, summaryOnly: true } }),
+  ).toMatchObject({ ...state, metrics: [] })
+  const sample = await latest()
+  expect(sample).toMatchObject({ ...state, step: 2, totalSteps: 6, config: { lr: "0.2" } })
+  expect(sample.metrics).toEqual(
+    expect.arrayContaining([
+      { name: "score · output_channel=0", steps: [1, 2], values: [0.4, 0.5] },
+      { name: "score · output_channel=1", steps: [1, 2], values: [0.1, 0.7] },
+    ]),
+  )
+  expect(sample.metrics).toHaveLength(2)
+})
+
+test("experiment discovery accepts nested config and explicit progress without assuming activity from writes", async () => {
+  await writeFile(
+    join(run, "run.json"),
+    JSON.stringify({ config: { optimizer: { lr: 0.03 } }, step: 0, totalSteps: 10 }),
+  )
+  await writeFile(
+    join(run, "config.json"),
+    JSON.stringify({ seed: 7, credentials: { password: "hidden" } }),
+  )
+  const sample = await latest()
+  expect(sample).toMatchObject({
+    config: { seed: "7", "optimizer.lr": "0.03" },
+    step: 0,
+    totalSteps: 10,
+    status: "",
+  })
+  expect(JSON.stringify(sample.config)).not.toContain("hidden")
+})
+
+test("experiment discovery reads a Markdown index with no outer pipes, preserving escaped cells and multiple tables", async () => {
+  const { experimentIndex } = await import("../indexFile")
+  const rows = experimentIndex(
+    "id | title | status\n---|---|---\nx | a \\| b | running\n\n|id|status|\n|--|--|\n|y|COMPLETED|",
+  )
+  expect(rows.get("x")).toMatchObject({ id: "x", title: "a | b", status: "RUNNING" })
+  expect(rows.get("y")?.status).toBe("COMPLETED")
+})
+
+test("experiment records flag only a latest explicit NaN and retain finite samples", async () => {
+  const file = join(run, "metrics.csv")
+  await writeFile(file, "step,loss,x\n1,0.2,\n2,NaN,\n")
+  expect((await latest()).metrics).toEqual([
+    { name: "loss", steps: [1], values: [0.2], hasNaN: true },
+  ])
+  await appendFile(file, "3,0.1,\n")
+  expect((await latest()).metrics).toEqual([{ name: "loss", steps: [1, 3], values: [0.2, 0.1] }])
+})
+
+test("experiment discovery attaches nested live measurements to their database run, while preserving independent runs", async () => {
+  const db = new Database(join(run, "run.db"))
+  db.exec("CREATE TABLE run(status); INSERT INTO run VALUES('running')")
+  db.close()
+  for (const child of ["raw", "rerun"]) await mkdir(join(run, child))
+  await writeFile(join(run, "raw", "progress.tsv"), "step\tloss\n1\t0.5\n2\t0.3\n")
+  await writeFile(join(run, "rerun", "run.json"), JSON.stringify({ status: "completed" }))
+  const discovered = await findRuns(results, "auto", ["trial"])
+  expect(discovered.map((r) => r.run)).toEqual(["red", "red/rerun"])
+  expect((await latest()).metrics).toMatchObject([{ name: "loss", values: [0.5, 0.3] }])
+})
+
+test("experiment records retain complete JSON lines while the next sample is being written", async () => {
+  const file = join(run, "metrics.jsonl")
+  await writeFile(file, '{"step":1,"loss":0.2}\n{"step":2,"loss":')
+  const sample = await latest()
+  expect(sample.metrics).toMatchObject([{ name: "loss", values: [0.2] }])
+  expect(sample.warnings?.length).toBeGreaterThan(0)
+  await appendFile(file, "0.1}\n")
+  expect((await latest()).metrics).toMatchObject([{ name: "loss", values: [0.2, 0.1] }])
+})
+
+test("experiment records preserve valid database measurements when a config cell is malformed", async () => {
+  const db = new Database(join(run, "run.db"))
+  db.exec(
+    "CREATE TABLE config(name,value); INSERT INTO config VALUES('yaml','['); CREATE TABLE history(step,loss); INSERT INTO history VALUES(1,0.3)",
+  )
+  db.close()
+  const sample = await latest()
+  expect(sample.metrics).toMatchObject([{ name: "loss", values: [0.3] }])
+  expect(sample.warnings?.length).toBeGreaterThan(0)
+})
+
+test("experiment records show the recorded machine and exit status in a run list without reading its curves", async () => {
+  const { readRunSummary } = await import("./index")
+  await writeFile(
+    join(run, "run.json"),
+    JSON.stringify({ machine: "node", exit_code: 2, started_at: 100, ended_at: 130 }),
+  )
+  const [found] = await findRuns(results, "auto", ["trial"])
+  if (!found) throw new Error("expected a run")
+  expect(await readRunSummary(found)).toMatchObject({
+    server: "node",
+    status: "FAILED",
+    duration: 30,
+  })
+})
+
+test("experiment discovery rejects directories and oversized experiment indexes before reading", async () => {
+  const { readExperimentFile } = await import("../indexFile")
+  const file = "EXPERIMENTS.md"
+  await writeFile(join(root, file), "x".repeat(2 * 1024 * 1024 + 1))
+  await expect(readExperimentFile(root, file).then((text) => text?.length)).rejects.toThrow(/2 MiB/)
+  await expect(readExperimentFile(root, "results")).rejects.toThrow(/regular file/)
+})

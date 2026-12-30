@@ -1,4 +1,5 @@
-import { readFile, realpath } from "node:fs/promises"
+import { constants } from "node:fs"
+import { open, realpath } from "node:fs/promises"
 import { relative } from "node:path"
 import { TRPCError } from "@trpc/server"
 import type { ExperimentItem } from "../../../../shared/experimentPanel"
@@ -20,7 +21,23 @@ export async function readExperimentFile(root: string, relPath: string): Promise
       code: "FORBIDDEN",
       message: "Choose a visible experiments file inside the project.",
     })
-  return readFile(path, "utf8")
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const info = await handle.stat()
+    if (!info.isFile()) throw new Error("Experiments index must be a regular file.")
+    if (info.size > 2 * 1024 * 1024) throw new Error("Experiments index exceeds 2 MiB.")
+    // Bound this read even if another process appends after stat.
+    const content = Buffer.alloc(info.size)
+    let used = 0
+    while (used < content.length) {
+      const { bytesRead } = await handle.read(content, used, content.length - used, used)
+      if (!bytesRead) break
+      used += bytesRead
+    }
+    return content.toString("utf8", 0, used)
+  } finally {
+    await handle.close()
+  }
 }
 
 /** Split Markdown tables without breaking escaped pipes. */
@@ -68,7 +85,7 @@ export function experimentIndex(markdown: string): Map<string, ExperimentItem> {
   for (const line of markdown.split(/\r?\n/)) {
     const marker = line.trim().match(/^(`{3,}|~{3,})/)?.[1]
     if (marker && (!fence || marker.startsWith(fence))) fence = fence ? undefined : marker
-    if (fence || !line.trimStart().startsWith("|")) {
+    if (fence || !line.includes("|")) {
       header = undefined
       continue
     }

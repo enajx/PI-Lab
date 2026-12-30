@@ -106,6 +106,16 @@ export async function inspectRun(
   const commit = run?.commit || item.commit
   if (commit && !/^[a-f0-9]{4,64}$/i.test(commit)) throw new Error("Expected a Git commit hash.")
   if (kind === "Code") return source(repoPath, run?.code || item.code, commit)
+  if (runDir && (await lstat(runDir)).isDirectory()) {
+    const patch = await preview(join(runDir, "pi-lab-changes.diff"), LIMIT, false).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return null
+        throw error
+      },
+    )
+    if (patch)
+      return `Tracked source changes at launch${commit ? ` against ${commit}` : ""}\n\n${patch}`
+  }
   if (!commit) return "No commit recorded for this run."
   const flags = ["--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules=all"]
   const parent = item.parentBranch

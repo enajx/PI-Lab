@@ -37,10 +37,67 @@ function register(machine, job, results) {
   console.log(id)
 }
 
-/** A copied project or a detached checkout may have no Git metadata. */
+/** Stay in the run checkout, including worktrees. Never resolve a parent repository on scratch. */
 function git(...args) {
-  const result = spawnSync("git", args, { encoding: "utf8", timeout: 3000 })
-  return result.status === 0 ? result.stdout.trim() : ""
+  const result = spawnSync(
+    "git",
+    ["--git-dir=.git", "--literal-pathspecs", "-c", "core.fsmonitor=false", ...args],
+    {
+      encoding: "utf8",
+      timeout: 3000,
+      maxBuffer: 256 * 1024,
+      env: { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" },
+    },
+  )
+  return result.status === 0 ? result.stdout : null
+}
+
+const sourceFile = /\.(?:py|jl|r|rs|go|c|h|cpp|cc|hpp|java|m|sh|[cm]?[jt]sx?)$/i
+const sensitive =
+  /password|passwd|secret|credential|cookie|private[ _-]?key|api[-_]?key|access[-_]?key|token|authorization|bearer\s|:\/\/[^/\s]+@|[a-zA-Z0-9_+/-]{40,}/i
+
+/** Collect a bounded preview of tracked source changes only. Skip a whole patch when in doubt. */
+function provenance(dir, options) {
+  const head = git("rev-parse", "--verify", "HEAD")?.trim()
+  const submitted = process.env.PI_LAB_SOURCE_COMMIT
+  if (!head) {
+    if (submitted && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(submitted))
+      console.error("PI Lab ignored an invalid PI_LAB_SOURCE_COMMIT.")
+    else if (submitted) return { commit: submitted, branch: "" }
+    return { commit: "", branch: "" }
+  }
+  const state = { commit: head, branch: git("branch", "--show-current")?.trim() ?? "" }
+  const flags = [
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--no-renames",
+    "--ignore-submodules=all",
+  ]
+  const changed = git(...flags, "--name-only", "-z", head, "--")
+  if (changed === null) {
+    console.error("PI Lab could not list tracked changes at launch.")
+    return state
+  }
+  state.dirty = Boolean(changed)
+  if (!changed || process.env.PI_LAB_SKIP_DIFF === "1") return state
+  const files = changed.split("\0").filter(Boolean)
+  let patch = ""
+  let saved = 0
+  const deadline = Date.now() + 2000
+  for (const path of files.slice(0, 32)) {
+    if (Date.now() > deadline) break
+    if (!sourceFile.test(path) || /(^|\/)\.|[\r\n]/.test(path) || sensitive.test(path)) continue
+    const diff = git(...flags, "--unified=0", head, "--", path)
+    if (!diff || /Binary files |^.*mode 120000/m.test(diff) || sensitive.test(diff)) continue
+    if (Buffer.byteLength(patch) + Buffer.byteLength(diff) > 250 * 1024) continue
+    patch += diff
+    saved++
+  }
+  if (saved < files.length) patch += "\n[Some tracked changes omitted]\n"
+  writeFileSync(join(dir, "pi-lab-changes.diff"), patch, options)
+  return state
 }
 
 /** Quote for display only. The child receives the original argv without a shell. */
@@ -52,12 +109,13 @@ function quote(value) {
 function measure(line, metrics) {
   const fields = new Map()
   for (const [, key, value] of line.matchAll(
-    /(?:^|[\s,{])["']?([A-Za-z_][\w./-]*)["']?\s*[:=]\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?=$|[\s,}])/g,
+    /(?:^|[\s,{])["']?([A-Za-z_][\w./-]*)["']?\s*[:=]\s*(nan|[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?=$|[\s,}])/gi,
   )) {
-    if (Number.isFinite(Number(value))) fields.set(key, Number(value))
+    const number = Number(value)
+    if (Number.isFinite(number) || value.toLowerCase() === "nan") fields.set(key, number)
   }
   const step = fields.get("step") ?? fields.get("epoch")
-  if (step === undefined) return
+  if (!Number.isFinite(step)) return
   for (const [key, value] of fields) {
     if (key !== "step" && key !== "epoch") metrics.write([step, key, value].join(",") + "\n")
   }
@@ -97,9 +155,10 @@ function track(folder, separator, ...argv) {
   const leaf = parts.pop()
   const dir = join(projectDir(parts), leaf)
   mkdirSync(dir, { mode: 0o700 })
+  const options = { flag: "wx", mode: 0o600 }
   const state = {
-    branch: git("branch", "--show-current"),
-    commit: git("rev-parse", "--verify", "HEAD"),
+    ...provenance(dir, options),
+    cwd: process.cwd(),
     command: argv.map(quote).join(" "),
     code:
       argv.find((arg) => !arg.startsWith("-") && /\.(?:py|jl|sh|[cm]?js|ts|r)$/i.test(arg)) ?? "",
@@ -108,7 +167,6 @@ function track(folder, separator, ...argv) {
     finishedAt: null,
     status: "RUNNING",
   }
-  const options = { flag: "wx", mode: 0o600 }
   const warn = (error) => console.error("PI Lab tracking failed:", error.message)
   /** Publish each snapshot atomically, including the last one on exit. */
   async function snapshot() {

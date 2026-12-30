@@ -30,6 +30,7 @@ import { hasRunningProjectAutomation, restoreAutomationProcess } from "../main/a
 import { ManagedProcesses } from "../main/automations/managedProcesses"
 import { AutomationScheduler } from "../main/automations/scheduler"
 import { fireRoutine, missedTimes, pollTriggers } from "../main/automations/triggers"
+import { ExperimentMonitor } from "../main/background/experimentMonitor"
 import { projectLastActivity } from "../main/background/projectActivity"
 import { trayProjectSnapshot } from "../main/background/projectSnapshot"
 import { CaffeineController } from "../main/caffeine"
@@ -156,6 +157,7 @@ export class ServerRuntime {
   )
   private readonly agentCatalog = buildAgentCatalog(isTestMode, testInstallCommand)
   private readonly notificationBrokers = createNotificationBrokers()
+  readonly experimentMonitor = new ExperimentMonitor(() => this.createAppContext())
   readonly notifications: NotificationFeed
   readonly activityRegistry = new ActivityRegistry({
     clock: systemActivityClock,
@@ -383,6 +385,7 @@ export class ServerRuntime {
       console.warn("[pi-lab server] template seed skipped:", error)
     })
     this.startAutomationScheduler()
+    this.experimentMonitor.start(isTestMode ? 1000 : 60000)
   }
 
   /** Share recovery work; a failed connection can be retried by the next launch. */
@@ -467,7 +470,10 @@ export class ServerRuntime {
   traySnapshot(): BackgroundTraySnapshot {
     const activity = projectLastActivity(getDb())
     return trayProjectSnapshot(
-      activity,
+      activity.map((project) => ({
+        ...project,
+        runningExperiments: this.experimentMonitor.count(project.id),
+      })),
       [
         ...this.activityRegistry.snapshot().sessions,
         ...activity
@@ -657,6 +663,7 @@ export class ServerRuntime {
 
   /** Close process-owned services when the server exits. */
   async dispose(): Promise<void> {
+    this.experimentMonitor.dispose()
     this.shutdownWatch.dispose()
     this.automationScheduler?.stop()
     this.caffeineController?.dispose()

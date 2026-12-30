@@ -43,3 +43,11 @@ export interface NotificationRequest {
   body: string
   target: NotificationActivation
 }
+
+/** Experiment rules are opt-in per project. Honor global mute without requiring workflow alerts. */
+export function eventPreferences(
+  preferences: NotificationPreferences,
+  eventType: NotificationEventType,
+): NotificationEventSetting {
+  return eventType === "experiment" ? { enabled: true, sound: "chime" } : preferences[eventType]
+}

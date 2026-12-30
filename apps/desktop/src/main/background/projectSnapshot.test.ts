@@ -42,3 +42,10 @@ it("includes recent inactive projects through the exact seven-day boundary", () 
     { id: "edge", name: "Boundary", state: "idle" },
   ])
 })
+
+it("an old project with running experiments remains visible in the tray", () => {
+  const projects = [{ id: "a", name: "Active", lastActivityAt: 1, runningExperiments: 3 }]
+  expect(trayProjectSnapshot(projects, [], 20 * 86400000).projects).toEqual([
+    { id: "a", name: "Active", state: "idle", runningExperiments: 3 },
+  ])
+})

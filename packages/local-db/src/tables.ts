@@ -399,6 +399,10 @@ export interface ProjectMetadata {
   resultsFolder?: string
   /** Path to the experiments index in this project. Absent uses the app setting. */
   experimentRunsFile?: string
+  /** Override the global wrapper preference for this project. */
+  experimentWrapper?: boolean
+  /** Archived ids stay in the results folder and are excluded from monitoring. */
+  archivedExperiments?: string[]
   /** Slides folder relative to the project. Defaults to slides/. */
   slidesFolder?: string
   /**

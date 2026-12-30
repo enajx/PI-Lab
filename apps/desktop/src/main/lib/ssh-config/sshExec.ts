@@ -141,7 +141,7 @@ function fenced(stdout: string, start: string, end: string): string {
  * mem.total`, no header / no units). Lines that don't have all five numeric
  * fields are dropped — a partial card is no card rather than a render glitch.
  */
-function parseGpus(block: string): GpuSnapshot[] {
+export function parseGpus(block: string): GpuSnapshot[] {
   const snapshots: GpuSnapshot[] = []
   for (const line of block.split("\n")) {
     const cells = line.split(",").map((cell) => cell.trim())

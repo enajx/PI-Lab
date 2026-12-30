@@ -118,3 +118,54 @@ test("experiment panel finds worktree wrapper runs and uses start time even when
   }
   expect(await api.inspect({ ...input, id: "trial", run: "new", kind: "Logs" })).toContain("new")
 })
+
+test("comparison returns each run's curves and Analysis paths without changing the compact view", async () => {
+  for (const [name, value] of [
+    ["one", 2],
+    ["two", 4],
+  ] as const) {
+    const dir = join(h.repoDir, "results/trial", name)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, "metrics.csv"), `step,loss\n0,${value}\n`)
+  }
+  const query = { ...input, id: "trial" }
+  const api = h.caller.science.experiments
+  const runs = (await api.panel({ ...query, allRuns: true })).experiments[0]?.runs ?? []
+  expect(runs.map((r) => r.metrics[0]?.values[0]).sort()).toEqual([2, 4])
+  for (const run of runs) expect(run.files).toEqual([`results/trial/${run.name}/metrics.csv`])
+  expect((await api.panel(query)).experiments[0]?.runs[1]?.metrics).toEqual([])
+})
+test("editing a project preserves the experiments index", async () => {
+  await writeFile(
+    join(h.repoDir, "my-index.md"),
+    "| id | status |\n| --- | --- |\n| task | FAILED |\n",
+  )
+  const api = h.caller.science.experiments
+  await api.saveSetup({
+    projectId: input.projectId,
+    runsFile: "my-index.md",
+    resultsFolder: null,
+    structure: null,
+  })
+  await h.caller.projects.setMetadata({ id: input.projectId, metadata: null })
+  expect((await api.panel(input)).experiments[0]?.status).toBe("FAILED")
+})
+
+test("experiment panel keeps distinct runs with the same name and discovers root records", async () => {
+  for (const group of ["a", "b"]) {
+    const dir = join(h.repoDir, "results", group, "trial", "sample")
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, "loss.csv"), "step,loss\n1,1\n")
+  }
+  await writeFile(join(h.repoDir, "results/metrics.csv"), "step,loss\n1,3\n")
+  await writeFile(
+    join(h.repoDir, input.relPath),
+    "| id | status |\n| --- | --- |\n| trial | COMPLETED |",
+  )
+  const api = h.caller.science.experiments
+  const data = await api.panel(input)
+  expect(data.experiments.find((e) => e.id === "trial")?.runs).toHaveLength(2)
+  expect((await api.panel({ ...input, id: "results" })).experiments[0]?.runs[0]?.files).toEqual([
+    "results/metrics.csv",
+  ])
+})

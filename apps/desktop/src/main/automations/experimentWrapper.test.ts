@@ -160,3 +160,80 @@ setTimeout(() => {
     metrics: [{ name: "loss", steps: [1, 2, 3], values: [0.5, 0.25, 0.125] }],
   })
 })
+
+test("experiment wrapper preserves tracked launch edits without copying secrets or later edits", async () => {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim()
+  git("init", "-b", "main")
+  for (const name of ["train.py", ".env", "config.py", "credentials.js", "other.py", "run.py"]) {
+    await writeFile(join(cwd, name), "# initial\n")
+  }
+  git("add", ".")
+  git("commit", "-m", "Initial")
+  await writeFile(join(cwd, "train.py"), "rate=0.1\n")
+  git("add", "train.py")
+  await writeFile(join(cwd, "train.py"), "rate=0.1\nsteps=400\n")
+  await writeFile(join(cwd, ".env"), "SHOULD_NOT_BE_RECORDED=yes\n")
+  await writeFile(join(cwd, "credentials.js"), "const privateValue='SHOULD_NOT_BE_RECORDED'\n")
+  await writeFile(join(cwd, "run.py"), "session_cookie='SHOULD_NOT_BE_RECORDED'\n")
+  await writeFile(join(cwd, "config.py"), "API_KEY='SHOULD_NOT_BE_RECORDED'\n")
+  await writeFile(join(cwd, "other.py"), "x=1\n".repeat(100000))
+  await writeFile(join(cwd, "untracked.py"), "SHOULD_NOT_BE_RECORDED\n")
+  const cmd = launch("require('node:fs').writeFileSync('train.py','after launch')")
+  expect(cmd.status).toBe(0)
+  const state = JSON.parse(await readFile(join(run, "pi-lab-run.json"), "utf8"))
+  expect(state).toMatchObject({ cwd, commit: git("rev-parse", "HEAD"), dirty: true })
+  const diff = await readFile(join(run, "pi-lab-changes.diff"), "utf8")
+  expect(diff).toContain("+rate=0.1")
+  expect(diff).toContain("+steps=400")
+  expect(diff).not.toMatch(/SHOULD_NOT_BE_RECORDED|after launch|other.py/)
+  expect(diff.length).toBeLessThan(256 * 1024)
+})
+
+test("experiment wrapper records a scratch job's submitted commit even without Git", async () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567"
+  const launched = spawnSync(
+    process.execPath,
+    [cli, "track", folder, "--", process.execPath, "-e", "console.log(1)"],
+    { cwd, encoding: "utf8", env: { ...process.env, PI_LAB_SOURCE_COMMIT: commit } },
+  )
+  expect(launched.status).toBe(0)
+  expect(await panelRun()).toMatchObject({ commit, status: "COMPLETED" })
+})
+
+test("PI Lab can locate the optional experiment enhancement skill and parse its output example", async () => {
+  const { findSkill } = await import("../trpc/workflows/planResearchSkill")
+  const bundle = resolve("apps/desktop/resources/skills")
+  const skill = await findSkill(
+    "enhance-experiment-tracking",
+    "Enhance experiment tracking",
+    cwd,
+    cwd,
+    bundle,
+  )
+  const csv = skill.content.match(/```csv\n([\s\S]+?)```/)?.[1]
+  if (!csv) throw Error("No sample experiment metrics")
+  await mkdir(run, { recursive: true })
+  await writeFile(join(run, "metrics.csv"), csv)
+  expect((await panelRun()).metrics).toEqual([{ name: "loss", steps: [1, 2], values: [0.5, 0.25] }])
+})
+
+test("experiment wrapper forwards explicit NaN metrics at finite steps through the panel reader", async () => {
+  const result = launch(`console.log("step=1 loss=0.5")
+console.log("step=2 loss=nan accuracy=NaN")
+console.log("epoch=3 validation=nAn")
+console.log("step=NaN loss=1")
+console.log("step=1e400 loss=2")`)
+  expect(result.status).toBe(0)
+  expect(await readFile(join(run, "pi-lab-metrics.csv"), "utf8")).toContain("2,loss,NaN")
+  const sample = await panelRun()
+  expect(sample.metrics).toEqual(
+    expect.arrayContaining([
+      { name: "loss", steps: [1], values: [0.5], hasNaN: true },
+      { name: "accuracy", steps: [], values: [], hasNaN: true },
+      { name: "validation", steps: [], values: [], hasNaN: true },
+    ]),
+  )
+  expect(sample.result).toBe("loss NaN")
+  const metrics = await readFile(join(run, "pi-lab-metrics.csv"), "utf8")
+  expect(metrics.trim().split("\n")).toHaveLength(5)
+})

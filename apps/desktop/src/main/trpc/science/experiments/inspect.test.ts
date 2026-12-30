@@ -85,3 +85,15 @@ test("Code refuses escapes, hidden files and Git options in experiment metadata"
     inspectRun(project, { ...item, commit: "--help" }, undefined, null, "Diff"),
   ).rejects.toThrow()
 })
+
+test("Diff presents launch changes without a checkout and refuses linked captures", async () => {
+  const changes = join(runDir, "pi-lab-changes.diff")
+  await writeFile(changes, "+epochs=40\n")
+  const diff = await inspectRun(project, item, undefined, runDir, "Diff")
+  expect(diff).toContain("+epochs=40")
+  expect(diff).toContain("launch")
+  await rm(changes)
+  await writeFile(join(project, "outside"), "private")
+  await symlink(join(project, "outside"), changes)
+  await expect(inspectRun(project, item, undefined, runDir, "Diff")).rejects.toThrow()
+})

@@ -40,6 +40,10 @@ export function NotificationBridge() {
           navigateToAgent(navigate, target, notificationId)
           return
         }
+        if (target.type === "experiment") {
+          void navigate({ to: "/projects/$projectId", params: { projectId: target.projectId } })
+          return
+        }
         if (target.type === "terminal") {
           void navigate({
             to: "/projects/$projectId",

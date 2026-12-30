@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join } from "node:path"
 import { load } from "js-yaml"
 import { z } from "zod"
 import { trackerConfigPath } from "../../../../desktop/experimentTracker"
+import { readHosts } from "./hosts"
 
 const host = z.object({
   ssh: z.string().nullable().optional(),
@@ -25,7 +26,7 @@ const config = defaults.extend({
   poll_seconds: z.number().positive().optional(),
 })
 
-export type Host = z.infer<typeof host>
+export type Host = z.infer<typeof host> & { repo?: string; scratch?: string }
 
 /** Never interpret a relative tracker root against the app's working directory. */
 export function homePath(path: string): string {
@@ -43,7 +44,7 @@ function canonical(path: string): Promise<string | null> {
 }
 
 /** Only the user's tracker configuration can opt a project and its hosts into SSH. */
-export async function trackerProject(repoPath: string) {
+async function externalProject(repoPath: string) {
   const yaml = await readFile(trackerConfigPath(), "utf8").catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null
     throw error
@@ -79,6 +80,18 @@ export async function trackerProject(repoPath: string) {
     resultsFolder: saved?.results_folder ?? settings.results_folder ?? "",
     structure: saved?.structure ?? settings.structure ?? "",
   }
+}
+
+/** Explicit PI Lab hosts take precedence over external tracker settings. */
+export async function trackerProject(repoPath: string) {
+  const saved = await readHosts(repoPath)
+  if (saved === null) return externalProject(repoPath)
+  if (!saved.length) return null
+  const root = await realpath(repoPath)
+  const hosts: Record<string, Host> = Object.fromEntries(
+    saved.map(({ name, ...host }) => [name, host]),
+  )
+  return { repo: basename(root), root, hosts, pollMs: 120_000, resultsFolder: "", structure: "" }
 }
 
 /** Use tracker defaults only if PI Lab has no project override. */

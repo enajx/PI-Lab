@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 export const notificationActivationSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("experiment"), projectId: z.string().min(1) }),
   z.object({
     type: z.literal("agent"),
     projectId: z.string().min(1),
