@@ -1894,3 +1894,27 @@ test("Pi settings keep CLI login separate from Oh My Pi's saved provider", async
     }),
   )
 })
+
+test("Use my shell's settings is offered only to an agent that already has it saved", async () => {
+  renderSection(<AgentsSection />, {
+    "agents.list": () => [
+      { id: "claude-code", label: "Claude Code", executable: "claude", available: true },
+      { id: "codex", label: "Codex", executable: "codex", available: true },
+      { id: "opencode", label: "OpenCode", executable: "opencode", available: true },
+    ],
+    "settings.get": () => ({
+      agents: {
+        executableOverrides: {},
+        launchDefaults: { "claude-code": { authMethod: "shell-key" } },
+      },
+    }),
+    "providers.keys": () => ({}),
+  })
+  const claude = await screen.findByTestId<HTMLSelectElement>("settings-agent-auth-claude-code")
+  await waitFor(() => expect(claude.value).toBe("shell-key"))
+  expect(claude.selectedOptions[0]?.text).toBe("Use my shell's settings")
+  for (const id of ["codex", "opencode"]) {
+    const auth = screen.getByTestId<HTMLSelectElement>(`settings-agent-auth-${id}`)
+    expect(Array.from(auth.options, (option) => option.value)).not.toContain("shell-key")
+  }
+})

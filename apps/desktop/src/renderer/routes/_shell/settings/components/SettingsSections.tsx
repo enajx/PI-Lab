@@ -1079,6 +1079,9 @@ function AgentLaunchDefaultsField({
   const showProviderFields =
     (providerAgent && authMethod === "api-key") || authMethod === "other-provider"
   const showKeyInput = authMethod === "api-key" && !providerAgent && (!apiKeySaved || keyOpen)
+  // No longer offered. A choice saved earlier still works, so it shows until another one is picked.
+  const savedShellOption =
+    authMethod === "shell-key" ? [{ value: "shell-key", label: "Use my shell's settings" }] : []
   const effortLevels =
     isPiAgent(agent.id) && showProviderFields ? [] : (AGENT_EFFORT_LEVELS[agent.id] ?? [])
   return (
@@ -1114,7 +1117,7 @@ function AgentLaunchDefaultsField({
           options={[
             { value: "api-key", label: "Provider and key saved in PI Lab" },
             { value: "subscription", label: "OpenCode's own login" },
-            { value: "shell-key", label: "Use my shell's settings" },
+            ...savedShellOption,
           ]}
           // The model means a provider's model with "Provider" and provider/model
           // otherwise, so a change of choice clears it.
@@ -1139,7 +1142,7 @@ function AgentLaunchDefaultsField({
           options={[
             { value: "subscription", label: "Subscription" },
             { value: "api-key", label: "API key" },
-            { value: "shell-key", label: "Use my shell's settings" },
+            ...savedShellOption,
             ...(otherProvider ? [{ value: "other-provider", label: "Other provider" }] : []),
           ]}
           // Other provider's model is the provider's, so a change to or from it clears the model.
