@@ -203,10 +203,10 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
   let closed = false
   let active: string | undefined
   let interrupted = false
-  let goalCheck: { reply?: string; finish: () => void } | undefined
+  let goalCheck: { reply?: string; done?: () => void; met: boolean } | undefined
   const close = () => {
     closed = true
-    goalCheck?.finish()
+    goalCheck?.done?.()
     for (const reply of pending.values()) reply({ choice: "deny" })
     stream.end()
     sdk.close()
@@ -280,20 +280,25 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
     goal = next
     emit({ type: "goal", goal })
   }
-  /** The SDK does not report goals. Ask Claude Code with a bare /goal, which uses no model and stays out of the chat. */
-  function checkGoal(done: (reply: string | undefined) => void): void {
-    const timer = setTimeout(() => {
-      emit({ type: "error", message: "Claude Code did not report the state of its goal." })
-      finish()
-    }, 5000)
-    function finish(): void {
-      clearTimeout(timer)
-      const reply = goalCheck?.reply
-      goalCheck = undefined
-      done(reply)
-    }
-    goalCheck = { finish }
+  /**
+   * The SDK does not report goals. Ask Claude Code with a bare /goal, which uses no model and stays
+   * out of the chat. It answers messages in order, so a late reply comes before the next turn.
+   */
+  function checkGoal(done: (() => void) | undefined, met: boolean): void {
+    goalCheck = { done, met }
     send({ id: randomUUID(), text: "/goal" }, "later")
+  }
+  /** Take over the goal Claude Code reports. A missing goal was met during a turn, or is gone. */
+  function finishCheck(reply: string, met: boolean): void {
+    if (reply.startsWith("No goal set")) {
+      if (goal && goal.status !== "complete")
+        publishGoal(met ? { ...goal, status: "complete" } : null)
+      return
+    }
+    const objective =
+      /^Goal active: ([\s\S]+?) \([^()]*\)\s*(?:\nLast check:[\s\S]*)?$/.exec(reply)?.[1] ??
+      reply.slice("Goal active:".length).trim()
+    publishGoal({ objective, status: active ? "active" : "paused" })
   }
   /** Follow the replies Claude Code itself gives to /goal, including one typed by the user. */
   function receiveLocal(text: string): void {
@@ -382,8 +387,11 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
               : (b.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n")
           emit({ type: "tool-result", id: b.tool_use_id, failed: !!b.is_error, text, at })
         }
-    } else if (msg.type === "result" && goalCheck) {
-      if (goalCheck.reply) goalCheck.finish()
+    } else if (msg.type === "result" && goalCheck?.reply) {
+      const { reply, met, done } = goalCheck
+      goalCheck = undefined
+      finishCheck(reply, met)
+      done?.()
     } else if (msg.type === "result" && active) {
       const turnId = active
       active = undefined
@@ -409,14 +417,25 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
             ? msg.result
             : msg.errors.join("\n")
           : undefined
-      const end = (status: string) => {
-        if (goal?.status === "active") publishGoal({ ...goal, status })
-        emit({ type: "ended", turnId, reason, error })
+      const end = () => emit({ type: "ended", turnId, reason, error })
+      if (goal?.status !== "active") end()
+      else if (reason !== "completed") {
+        publishGoal({ ...goal, status: "paused" })
+        end()
+      } else {
+        // A turn can also end with the goal unmet, for example to ask the user something.
+        const done = () => {
+          clearTimeout(timer)
+          if (goalCheck) goalCheck.done = undefined
+          end()
+        }
+        const timer = setTimeout(() => {
+          if (goal) publishGoal({ ...goal, status: "paused" })
+          emit({ type: "error", message: "Claude Code did not report the state of its goal." })
+          done()
+        }, 5000)
+        checkGoal(done, true)
       }
-      // A turn can also end with the goal unmet, for example to ask the user something.
-      if (reason === "completed" && goal?.status === "active")
-        checkGoal((reply) => end(reply?.startsWith("No goal set") ? "complete" : "paused"))
-      else end("paused")
     }
   }
   async function read(): Promise<void> {
@@ -449,25 +468,17 @@ export async function openClaude(launch: Launch, emit: Emit): Promise<Adapter> {
     interrupted = true
     await sdk.interrupt()
   }
-  /** Claude Code keeps an unmet goal with the conversation. Show it before the first message. */
-  async function restoreGoal(): Promise<void> {
-    if (launch.goal?.status === "complete") {
-      publishGoal(launch.goal)
-      return
-    }
-    const reply = await new Promise<string | undefined>((resolve) => checkGoal(resolve))
-    const objective = /^Goal active: ([\s\S]+?) \([^()]*\)\s*(?:\nLast check:[\s\S]*)?$/.exec(
-      reply ?? "",
-    )?.[1]
-    if (objective) publishGoal({ objective, status: "paused" })
-    else if (reply?.startsWith("Goal active:"))
-      publishGoal({ objective: reply.slice("Goal active:".length).trim(), status: "paused" })
-    else if (launch.goal) publishGoal(reply ? null : { ...launch.goal, status: "paused" })
+  // Claude Code keeps an unmet goal with the conversation. The reply updates the saved goal.
+  if (launch.resume && goals) {
+    if (launch.goal)
+      publishGoal(
+        launch.goal.status === "active" ? { ...launch.goal, status: "paused" } : launch.goal,
+      )
+    checkGoal(undefined, false)
   }
-  if (launch.resume && goals) await restoreGoal()
   return {
     async start(message) {
-      if (active || goalCheck) throw new Error("Claude is busy")
+      if (active || goalCheck?.done) throw new Error("Claude is busy")
       // Any message continues a paused goal.
       if (goal?.status === "paused") publishGoal({ ...goal, status: "active" })
       interrupted = false

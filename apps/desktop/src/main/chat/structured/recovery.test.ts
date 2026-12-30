@@ -185,12 +185,25 @@ test("a goal is saved with the session and shown again after a restart (syntheti
     )
   const goal = { type: "goal", goal: { objective: "tests pass", status: "paused" } }
   const first = await open()
-  await expect.poll(() => events.at(-1)).toMatchObject({ goals: true })
+  await expect
+    .poll(() => events)
+    .toContainEqual(expect.objectContaining({ type: "controls", goals: true }))
   await first.goal({ action: "set", objective: "tests pass" })
   await expect.poll(() => events).toContainEqual(goal)
+  // This message waits because the user paused the goal, and it must not continue it by itself.
+  await first.goal({ action: "pause" })
+  const saved = db.prepare("SELECT state FROM structured_sessions").pluck().get() as string
+  const queue = [{ id: "waiting", text: "waiting" }]
+  db.prepare("UPDATE structured_sessions SET state=?").run(
+    JSON.stringify({ ...JSON.parse(saved), queue }),
+  )
   await first.close()
   events.length = 0
   const second = await open()
   onTestFinished(() => second.close())
   expect(events).toContainEqual(goal)
+  expect(second.state().queued).toEqual(queue)
+  expect(events.some((e) => e.type === "user")).toBe(false)
+  await second.send({ id: "next", text: "next" }, "queue")
+  await expect.poll(() => second.state().idle).toBe(true)
 })

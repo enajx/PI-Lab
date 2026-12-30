@@ -245,6 +245,7 @@ export function StructuredComposer({
     }
   }, [commandHeld])
   const stop = useRequest()
+  const goalAction = useRequest()
   const draft = useRef<Message | null>(null)
   const [goalChosen, setGoalChosen] = useState(false)
   const [budget, setBudget] = useState("")
@@ -288,8 +289,8 @@ export function StructuredComposer({
       className="mx-auto flex w-full min-w-0 max-w-xl flex-col gap-1.5 px-4 pt-1 pb-2"
     >
       {onGoal && goal && (
-        <fieldset disabled={busy}>
-          <GoalPanel goal={goal} command={(command) => run(() => onGoal(command))} />
+        <fieldset disabled={goalAction.busy}>
+          <GoalPanel goal={goal} command={(command) => goalAction.run(() => onGoal(command))} />
         </fieldset>
       )}
       {queued.length > 0 && (
@@ -418,8 +419,14 @@ export function StructuredComposer({
       </div>
       {error}
       {stop.error}
+      {goalAction.error}
     </fieldset>
   )
+}
+
+const goalStates: Record<string, string> = {
+  usageLimited: "usage limit reached",
+  budgetLimited: "token budget used",
 }
 
 /** The goal and its state, as the agent reports them. */
@@ -427,7 +434,7 @@ function GoalPanel({ goal, command }: { goal: Goal; command: (command: GoalComma
   const t = useTranslate()
   const { tokensUsed, tokenBudget, timeUsedSeconds } = goal
   const details = [
-    t(goal.status),
+    t(goalStates[goal.status] ?? goal.status),
     tokensUsed !== undefined &&
       `${tokensUsed}${tokenBudget ? `/${tokenBudget}` : ""} ${t("tokens")}`,
     timeUsedSeconds !== undefined && `${timeUsedSeconds}s`,
@@ -447,7 +454,7 @@ function GoalPanel({ goal, command }: { goal: Goal; command: (command: GoalComma
           {t("Pause")}
         </button>
       )}
-      {goal.status === "paused" && (
+      {["paused", "blocked", "usageLimited"].includes(goal.status) && (
         <button type="button" className={button} onClick={() => command({ action: "resume" })}>
           {t("Resume")}
         </button>

@@ -215,3 +215,42 @@ test("goal commands sent as messages keep their place in the queue", async () =>
   // Launch context would become part of the goal, so the next normal message carries it.
   await expect.poll(() => sent.at(-1)).toBe("waiting\n\nContext")
 })
+
+test("pausing a goal holds waiting messages until the user goes on", async () => {
+  const sent: string[] = []
+  const session = new StructuredSession(
+    {
+      start: async (m) => {
+        sent.push(m.text)
+        return m.id
+      },
+      async steer() {},
+      async interrupt() {},
+      async answer() {},
+      async configure() {},
+      async close() {},
+      goal: async (command) => {
+        if (command.action === "pause") {
+          session.receive({ type: "ended", turnId: "1", reason: "interrupted" })
+          return undefined
+        }
+        return `/goal ${command.action}`
+      },
+    },
+    () => {},
+  )
+  const end = () => {
+    const turnId = session.state().turnId
+    if (turnId) session.receive({ type: "ended", turnId, reason: "completed" })
+  }
+  await session.send({ id: "1", text: "/goal demo" }, "queue")
+  await session.send({ id: "2", text: "waiting" }, "queue")
+  await session.goal({ action: "pause" })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(sent).toEqual(["/goal demo"])
+  expect(session.state().queued.map((m) => m.text)).toEqual(["waiting"])
+  await session.goal({ action: "resume" })
+  await expect.poll(() => sent).toEqual(["/goal demo", "/goal resume"])
+  end()
+  await expect.poll(() => sent.at(-1)).toBe("waiting")
+})

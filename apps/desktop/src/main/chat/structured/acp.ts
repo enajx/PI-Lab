@@ -121,6 +121,7 @@ export async function openAcp(
   const lists: { modes?: Choice[]; models?: Choice[]; goals?: true } = {}
   let goal: Goal | null = null
   let goalResult: string | undefined
+  let clearing = false
   let opened = false
   const configIds = new Map<string, string>()
   const usage: { input: number; output: number; context?: number; limit?: number } = {
@@ -332,7 +333,7 @@ export async function openAcp(
     }
     const reason = result.stopReason
     if (goal && goal.status !== "complete") {
-      if (goalResult === "CANCELLED") publishGoal(null)
+      if (goalResult === "CANCELLED" || (clearing && reason === "end_turn")) publishGoal(null)
       else
         publishGoal({
           ...goal,
@@ -434,6 +435,7 @@ export async function openAcp(
       const id = message.id
       turn = id
       goalResult = undefined
+      clearing = message.text.trim() === "/goal clear"
       followGoal(message.text)
       emit({ type: "started", turnId: id })
       void prompt(message).then(

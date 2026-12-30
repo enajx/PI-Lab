@@ -283,7 +283,7 @@ let batch
 const send=body=>{const line=JSON.stringify({jsonrpc:"2.0",...body})+"\\n";if(batch!==undefined)batch+=line;else process.stdout.write(line)}
 const update=data=>send({method:"session/update",params:{sessionId:"s",update:data}})
 const say=text=>update({sessionUpdate:"agent_message_chunk",content:{type:"text",text}})
-let waiting
+let waiting,clears=0
 require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
  const {method,params,id}=JSON.parse(line)
  const reply=result=>send({id,result})
@@ -296,7 +296,8 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
  }else if(method==="session/cancel")send({id:waiting,result:{stopReason:"cancelled"}})
  else if(method==="session/prompt"){
  const text=params.prompt[0].text
- if(text==="/goal clear"){say("Goal cleared.\\n\\n<!-- GOAL_");say("CANCELLED -->")}
+ if(text==="/goal clear"&&++clears>1)say("There is no goal.")
+ else if(text==="/goal clear"){say("Goal cleared.\\n\\n<!-- GOAL_");say("CANCELLED -->")}
  else if(/wait/.test(text)){waiting=id;return}
  else if(/stuck/.test(text))say("Which one?")
  else {say("Done.");say("\\n<!-- GOAL_COMPLETE -->")}
@@ -343,6 +344,11 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   expect(events.filter((e) => e.type === "assistant").at(-1)).toMatchObject({
     text: "Goal cleared.",
   })
+
+  // agy answers without its marker when it no longer has the goal.
+  await run("/goal stuck", "completed")
+  await run("/goal clear", "completed")
+  expect(goals().at(-1)).toBeNull()
 
   const resumed: Event[] = []
   const saved = { objective: "stuck", status: "active" }

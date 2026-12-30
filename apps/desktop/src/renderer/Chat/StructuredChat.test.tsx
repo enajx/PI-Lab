@@ -197,13 +197,20 @@ test("Structured chat shows the goal with the actions its state allows", async (
   for (const [status, actions, taken] of [
     ["active", ["Pause", "Clear"], true],
     ["paused", ["Resume", "Clear"], true],
+    ["blocked", ["Resume", "Clear"], true],
+    ["usageLimited", ["Resume", "Clear"], true],
+    ["budgetLimited", ["Clear"], true],
     ["complete", ["Clear"], false],
   ] as const) {
     rerender(
       <StructuredComposer {...props} onGoal={onGoal} goal={{ status, objective: "Add tests" }} />,
     )
     const row = within(screen.getByTestId("chat-goal"))
-    expect(row.getByText(status)).toBeTruthy()
+    const names: Record<string, string> = {
+      usageLimited: "usage limit reached",
+      budgetLimited: "token budget used",
+    }
+    expect(row.getByText(names[status] ?? status)).toBeTruthy()
     expect(row.getAllByRole("button").map((b) => b.textContent)).toEqual(actions)
     expect(goalOption().disabled).toBe(taken)
     for (const name of actions) {
@@ -233,6 +240,26 @@ test("Structured chat can interrupt while an in-flight steer awaits the provider
   expect(stop.matches(":disabled")).toBe(false)
   fireEvent.click(stop)
   await waitFor(() => expect(props.onInterrupt).toHaveBeenCalledTimes(1))
+})
+
+test("Structured chat can pause a goal while an in-flight steer awaits the provider", async () => {
+  const props = fixture()
+  const onGoal = vi.fn(async () => {})
+  render(
+    <StructuredComposer
+      {...props}
+      onSend={() => new Promise(() => {})}
+      onGoal={onGoal}
+      goal={{ status: "active", objective: "Add tests" }}
+    />,
+  )
+  const box = screen.getByRole("textbox")
+  fireEvent.change(box, { target: { value: "Change" } })
+  fireEvent.keyDown(box, { key: "Enter", metaKey: true })
+  expect(box.matches(":read-only")).toBe(true)
+  expect(screen.getByText("Pause").matches(":disabled")).toBe(false)
+  fireEvent.click(screen.getByText("Pause"))
+  await waitFor(() => expect(onGoal).toHaveBeenCalledWith({ action: "pause" }))
 })
 
 test("dictated text replaces the selected part of the agent draft without submitting", () => {

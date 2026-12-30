@@ -240,12 +240,15 @@ require('readline').createInterface({input:process.stdin}).on('line',line=>{
  if (text==='/goal') {
    if (process.env.EXIT) process.exit(1)
    if (process.env.SILENT) return
+   if (process.env.SLOW) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,+process.env.SLOW)
    say('<synthetic>', goal ? 'Goal active: '+goal+' (9 turns)\\nLast check: not yet (still open)' : 'No goal set. Usage: \`/goal <condition>\`')
    finish()
  } else if (text==='/goal clear') {
-   say('<synthetic>', goal ? 'Goal cleared: '+goal : 'No goal set')
-   goal = undefined
-   finish()
+   setTimeout(() => {
+     say('<synthetic>', goal ? 'Goal cleared: '+goal : 'No goal set')
+     goal = undefined
+     finish()
+   }, process.env.SLOW ? 300 : 0)
  } else if (text.startsWith('/goal ')) {
    goal = text.slice(6)
    say('<synthetic>', 'Goal set: '+goal)
@@ -351,16 +354,39 @@ test("Claude pauses a goal by interrupting it, and the next message continues it
 test("Claude shows the goal of a resumed chat before the first message", async ({
   onTestFinished,
 }) => {
+  const shown = (chat: Awaited<ReturnType<typeof goalAgent>>, goal: Goal | null) =>
+    vi.waitFor(() =>
+      expect(chat.events.filter((e) => e.type === "goal").at(-1)).toEqual({ type: "goal", goal }),
+    )
   const live = await goalAgent(onTestFinished, { GOAL: "ship (v2) today" }, randomUUID(), null)
-  expect(live.events.find((e) => e.type === "goal")).toEqual({
-    type: "goal",
-    goal: { objective: "ship (v2) today", status: "paused" },
-  })
+  await shown(live, { objective: "ship (v2) today", status: "paused" })
   const met: Goal = { objective: "done", status: "complete" }
   const finished = await goalAgent(onTestFinished, {}, randomUUID(), met)
-  expect(finished.events.find((e) => e.type === "goal")).toEqual({ type: "goal", goal: met })
+  await vi.waitFor(() => expect(finished.sent()).toEqual(["/goal"]))
+  await finished.ended(await finished.run("Hi"), "completed")
+  await shown(finished, met)
   const lost = await goalAgent(onTestFinished, {}, randomUUID(), { ...met, status: "active" })
-  expect(lost.goals()).toEqual([null])
+  await shown(lost, null)
+})
+
+test("A slow reply about the goal neither delays a resumed Claude chat nor ends its first turn", async ({
+  onTestFinished,
+}) => {
+  const started = Date.now()
+  const { events, run, ended, goals } = await goalAgent(
+    onTestFinished,
+    { SLOW: "1500", GOAL: "wait" },
+    randomUUID(),
+    null,
+  )
+  expect(Date.now() - started).toBeLessThan(1400)
+  const turnId = await run("/goal clear")
+  await vi.waitFor(() => expect(goals()).toContain("active"), { timeout: 3000 })
+  expect(events.some((e) => e.type === "ended")).toBe(false)
+  await ended(turnId, "completed")
+  expect(goals().at(-1)).toBeNull()
+  expect(events.some((e) => e.type === "assistant" && /Goal active/.test(e.text))).toBe(false)
+  expect(events.some((e) => e.type === "error")).toBe(false)
 })
 
 test("Claude without the goal command offers no goals", async ({ onTestFinished }) => {
@@ -390,5 +416,5 @@ test("Claude exiting during the goal check closes the chat instead of leaving it
   onTestFinished,
 }) => {
   const { events } = await goalAgent(onTestFinished, { EXIT: "1" }, randomUUID(), null)
-  expect(events).toContainEqual(expect.objectContaining({ type: "closed" }))
+  await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: "closed" })))
 })

@@ -50,6 +50,8 @@ export async function openRecoverable(
   const interrupted = !state.dispatching && (state.active || state.prompts.length > 0)
   if (state.prompts.length) state.interrupted = state.prompts
   state.prompts = []
+  // Messages wait behind a goal the user paused. An unfinished turn is continued instead.
+  const held = !interrupted && state.goal?.status === "paused"
   const persist =
     db.prepare(`INSERT INTO structured_sessions(session_id,agent_id,conversation_id,auth,state)
  VALUES(?,?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET state=excluded.state`)
@@ -141,10 +143,12 @@ export async function openRecoverable(
         }
       : null
   if (continuation) state.continuationId = continuation.id
-  await session.restore(received, queue, continuation, !!state.dispatching).catch(async (error) => {
-    if (session.state().paused) return
-    await session.close()
-    throw error
-  })
+  await session
+    .restore(received, queue, continuation, !!state.dispatching, held)
+    .catch(async (error) => {
+      if (session.state().paused) return
+      await session.close()
+      throw error
+    })
   return session
 }

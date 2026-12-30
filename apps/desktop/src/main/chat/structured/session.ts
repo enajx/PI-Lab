@@ -27,6 +27,7 @@ export class StructuredSession {
   #question: Prompt | null = null
   #closed = false
   #paused = false
+  #held = false
   constructor(
     adapter: Adapter,
     emit: Emit,
@@ -122,8 +123,10 @@ export class StructuredSession {
     messages: Message[],
     continuation: Message | null,
     uncertain: boolean,
+    held: boolean,
   ): Promise<void> {
     this.#paused = uncertain
+    this.#held = held
     for (const id of receipts) this.#recovered.add(id)
     for (const m of continuation ? [continuation, ...messages] : messages) {
       if (this.#recovered.has(m.id) || this.#sent.has(m.id)) continue
@@ -146,6 +149,7 @@ export class StructuredSession {
       return previous.receipt
     }
     if (delivery === "steer" && !this.#turn) throw new Error("No active turn to steer")
+    this.#held = false
     const receipt = this.#submit(message, delivery)
     this.#sent.set(message.id, { text: message.text, receipt })
     return receipt
@@ -199,6 +203,7 @@ export class StructuredSession {
       !message ||
       this.#closed ||
       this.#paused ||
+      this.#held ||
       this.#turn ||
       this.#starting ||
       this.#prompts.size ||
@@ -277,8 +282,16 @@ export class StructuredSession {
   }
   async goal(command: GoalCommand): Promise<void> {
     if (this.#closed || !this.#adapter.goal) throw new Error("Goal Mode unavailable")
-    const text = await this.#adapter.goal(command)
-    if (!text) return
+    // A waiting message would continue the goal, so it stays in the queue until the user goes on.
+    this.#held = command.action === "pause"
+    const text = await this.#adapter.goal(command).catch((error: unknown) => {
+      this.#held = false
+      throw error
+    })
+    if (!text) {
+      if (command.action === "clear") await this.#dispatch()
+      return
+    }
     if (this.#paused) throw new Error("Check the previous delivery before sending more messages.")
     const message = { id: randomUUID(), text }
     // A waiting message would continue the goal first, so clear and resume go ahead of it.
