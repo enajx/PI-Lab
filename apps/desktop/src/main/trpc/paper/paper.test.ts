@@ -969,7 +969,8 @@ describe("detect a paper folder by its name", () => {
   test("linking a detected folder says so until the user chooses a folder", async () => {
     await texIn("paper", PAPER)
     const dir = join(h.repoDir, "paper")
-    expect((await h.caller.paper.linkDetected({ projectId, dir })).paper?.detected).toBe(true)
+    const found = { projectId, dir, rootChoice: null, detected: true as const }
+    expect((await h.caller.paper.link(found)).paper?.detected).toBe(true)
     const chosen = await h.caller.paper.link({ projectId, dir, rootChoice: null })
     expect(chosen.paper?.detected).toBe(false)
   })
@@ -979,7 +980,12 @@ describe("detect a paper folder by its name", () => {
     await texIn("mine", PAPER)
     await h.caller.paper.link({ projectId, dir: join(h.repoDir, "mine"), rootChoice: null })
     const linkDetected = () =>
-      h.caller.paper.linkDetected({ projectId, dir: join(h.repoDir, "paper") })
+      h.caller.paper.link({
+        projectId,
+        dir: join(h.repoDir, "paper"),
+        rootChoice: null,
+        detected: true,
+      })
     expect((await linkDetected()).paper?.displayDir).toBe("mine")
     await h.caller.paper.unlink({ projectId })
     expect((await linkDetected()).paper).toBeNull()

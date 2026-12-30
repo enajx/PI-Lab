@@ -135,7 +135,10 @@ export interface PaperView {
 
 /** Result of `paper.detect`. */
 export interface PaperSearch extends OverleafCloneSearch {
-  /** The folder found by its name, looked for only when there is no Overleaf clone. */
+  /**
+   * The folder found by its name, looked for only when there is no Overleaf
+   * clone. An older server's answer has no such field.
+   */
   folder: NamedPaperFolder | null
 }
 
@@ -1191,22 +1194,6 @@ export const paperRouter = router({
     }),
 
   /**
-   * Link a folder that `detect` found, marked as detected. Does nothing when the
-   * project already has a paper folder or the user cleared it.
-   */
-  linkDetected: publicProcedure
-    .input(z.object({ projectId: z.string().min(1), dir: z.string().min(1) }))
-    .mutation(async ({ ctx, input }): Promise<PaperState> => {
-      const { metadata } = requireProject(ctx.db, input.projectId)
-      if (metadata?.paper || metadata?.paperAutoDetect === false) {
-        return paperState(ctx.db, input.projectId)
-      }
-      await linkPaper(ctx.db, input.projectId, input.dir, null)
-      changePaper(ctx.db, input.projectId, (paper) => ({ ...paper, detected: true }))
-      return paperState(ctx.db, input.projectId)
-    }),
-
-  /**
    * What linking a folder would mean (project folder, Overleaf clone, remote
    * URL), whether it can be a paper, and if not, the papers found inside it.
    */
@@ -1219,6 +1206,9 @@ export const paperRouter = router({
   /**
    * Link a folder the user already has (inside or outside the project folder,
    * or the project folder itself; see {@link linkPaper} for `rootChoice`).
+   * `detected` marks a folder that `detect` found: it then does nothing when the
+   * project already has a paper folder or the user cleared it. It is an input of
+   * `link` so that an older server, which drops it, still links the folder.
    */
   link: publicProcedure
     .input(
@@ -1226,12 +1216,21 @@ export const paperRouter = router({
         projectId: z.string().min(1),
         dir: z.string().min(1),
         rootChoice: z.enum(["sync", "no-sync"]).nullable(),
+        detected: z.literal(true).optional(),
       }),
     )
-    .mutation(
-      ({ ctx, input }): Promise<PaperState> =>
-        linkPaper(ctx.db, input.projectId, input.dir, input.rootChoice),
-    ),
+    .mutation(async ({ ctx, input }): Promise<PaperState> => {
+      if (input.detected) {
+        const { metadata } = requireProject(ctx.db, input.projectId)
+        if (metadata?.paper || metadata?.paperAutoDetect === false) {
+          return paperState(ctx.db, input.projectId)
+        }
+      }
+      const state = await linkPaper(ctx.db, input.projectId, input.dir, input.rootChoice)
+      if (!input.detected) return state
+      changePaper(ctx.db, input.projectId, (paper) => ({ ...paper, detected: true }))
+      return paperState(ctx.db, input.projectId)
+    }),
 
   /**
    * Clone an Overleaf project into `<project>/paper` (`dir` null) or a chosen

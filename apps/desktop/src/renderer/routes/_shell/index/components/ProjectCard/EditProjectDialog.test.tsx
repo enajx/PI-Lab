@@ -354,7 +354,7 @@ describe("Paper folder row (mocked server)", () => {
   })
 
   test("shows a paper folder found by itself as detected, and links it on Save", async () => {
-    const linkDetected = vi.fn(() => ({ paper: null, workspaceId: null, rootRelPath: null }))
+    const link = vi.fn(() => ({ paper: null, workspaceId: null, rootRelPath: null }))
     const { onSave } = renderDetailsWith(project({ id: "pf", name: "P" }), "edit", null, {
       "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null, autoDetect: true }),
       "paper.detect": () => ({
@@ -362,22 +362,50 @@ describe("Paper folder row (mocked server)", () => {
         stoppedEarly: false,
         folder: { dir: "/proj/paper", relPath: "paper" },
       }),
-      "paper.linkDetected": linkDetected,
+      "paper.link": link,
     })
     await waitFor(() =>
       expect(screen.getByTestId("edit-project-paper-folder").textContent).toBe("paper · Detected"),
     )
-    expect(linkDetected).not.toHaveBeenCalled()
+    expect(link).not.toHaveBeenCalled()
     fireEvent.click(screen.getByTestId("edit-project-save"))
     await waitFor(() =>
-      expect(linkDetected).toHaveBeenCalledWith({ projectId: "pf", dir: "/proj/paper" }),
+      expect(link).toHaveBeenCalledWith({
+        projectId: "pf",
+        dir: "/proj/paper",
+        rootChoice: null,
+        detected: true,
+      }),
     )
     await waitFor(() => expect(onSave).toHaveBeenCalled())
   })
 
+  test("Save works with an older server, whose search answer has no folder", async () => {
+    const link = vi.fn(() => ({ paper: null, workspaceId: null, rootRelPath: null }))
+    const { onSave } = renderDetailsWith(project({ id: "pf", name: "P" }), "edit", null, {
+      "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null, autoDetect: true }),
+      "paper.detect": () => ({
+        clones: [{ dir: "/proj/paper", relPath: "paper" }],
+        stoppedEarly: false,
+      }),
+      "paper.link": link,
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId("edit-project-paper-folder").textContent).toBe("paper · Detected"),
+    )
+    fireEvent.click(screen.getByTestId("edit-project-save"))
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(link).toHaveBeenCalledWith({
+      projectId: "pf",
+      dir: "/proj/paper",
+      rootChoice: null,
+      detected: true,
+    })
+  })
+
   test("Clear on a detected folder turns auto-detection off on Save", async () => {
     const unlink = vi.fn(() => ({ ok: true }))
-    const linkDetected = vi.fn()
+    const link = vi.fn()
     renderDetailsWith(project({ id: "pf", name: "P" }), "edit", null, {
       "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null, autoDetect: true }),
       "paper.detect": () => ({
@@ -385,14 +413,14 @@ describe("Paper folder row (mocked server)", () => {
         stoppedEarly: false,
         folder: { dir: "/proj/paper", relPath: "paper" },
       }),
-      "paper.linkDetected": linkDetected,
+      "paper.link": link,
       "paper.unlink": unlink,
     })
     fireEvent.click(await screen.findByTestId("edit-project-paper-clear"))
     expect(screen.getByTestId("edit-project-paper-folder").textContent).toBe("None")
     fireEvent.click(screen.getByTestId("edit-project-save"))
     await waitFor(() => expect(unlink).toHaveBeenCalledWith({ projectId: "pf" }))
-    expect(linkDetected).not.toHaveBeenCalled()
+    expect(link).not.toHaveBeenCalled()
   })
 
   test("is not shown when adding a project", () => {

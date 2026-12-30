@@ -238,8 +238,7 @@ export function EditProjectDialog({
   )
   const linkPaper = useMutation(trpc.paper.link.mutationOptions())
   const unlinkPaper = useMutation(trpc.paper.unlink.mutationOptions())
-  const linkDetected = useMutation(trpc.paper.linkDetected.mutationOptions())
-  const paperPending = linkPaper.isPending || unlinkPaper.isPending || linkDetected.isPending
+  const paperPending = linkPaper.isPending || unlinkPaper.isPending
   const shownPaperDir =
     paperDraft.kind === "set"
       ? paperDraft.displayDir
@@ -261,7 +260,12 @@ export function EditProjectDialog({
         : paperDraft.kind === "clear"
           ? unlinkPaper.mutateAsync({ projectId })
           : found
-            ? linkDetected.mutateAsync({ projectId, dir: found.dir })
+            ? linkPaper.mutateAsync({
+                projectId,
+                dir: found.dir,
+                rootChoice: null,
+                detected: true,
+              })
             : Promise.resolve()
     return change.then(
       () => {

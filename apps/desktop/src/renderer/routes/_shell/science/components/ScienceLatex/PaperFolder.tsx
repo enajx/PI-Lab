@@ -51,7 +51,8 @@ export function paperFolderLabel(displayDir: string, t: (english: string) => str
 /** The part of a `paper.detect` result that says which folder to use by itself. */
 interface PaperSearchResult {
   clones: { dir: string; relPath: string }[]
-  folder: { dir: string; relPath: string } | null
+  /** Absent in an older server's answer. */
+  folder?: { dir: string; relPath: string } | null
 }
 
 /**

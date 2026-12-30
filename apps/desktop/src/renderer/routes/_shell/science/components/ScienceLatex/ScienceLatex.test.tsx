@@ -207,10 +207,15 @@ test("opening a project with one Overleaf clone links it and shows the editor, n
       stoppedEarly: false,
       folder: null,
     }),
-    "paper.linkDetected": link,
+    "paper.link": link,
   })
   expect(await screen.findByTestId("paper-editor")).toBeTruthy()
-  expect(link).toHaveBeenCalledWith({ projectId: "p1", dir: "/proj/paper" })
+  expect(link).toHaveBeenCalledWith({
+    projectId: "p1",
+    dir: "/proj/paper",
+    rootChoice: null,
+    detected: true,
+  })
   expect(screen.queryByTestId("paper-setup-overleaf")).toBeNull()
 })
 
@@ -247,7 +252,7 @@ test("the footer shows the paper folder; Clear paper folder shows the setup page
   renderPageWith(() => current, {
     "paper.unlink": unlink,
     "paper.detect": detect,
-    "paper.linkDetected": link,
+    "paper.link": link,
   })
   const bar = await screen.findByTestId("editor-status-bar")
   const item = await within(bar).findByTestId("editor-paper-folder")

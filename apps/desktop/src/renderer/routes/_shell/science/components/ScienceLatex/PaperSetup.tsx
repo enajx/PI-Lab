@@ -263,17 +263,16 @@ export function PaperSetup({
   const search = autoDetect ? detect.data : undefined
   const clones = search?.clones ?? []
   const found = search ? detectedPaperFolder(search) : null
-  const linkDetected = useMutation(
-    trpc.paper.linkDetected.mutationOptions({ onSuccess: linked, onError }),
-  )
+  // Its own mutation, so the pending and error states of the automatic link stay apart.
+  const autoLink = useMutation(trpc.paper.link.mutationOptions({ onSuccess: linked, onError }))
   const autoLinked = useRef(false)
-  const { mutate: linkFound } = linkDetected
+  const { mutate: linkFound } = autoLink
   useEffect(() => {
     if (!found || autoLinked.current || projectId === null) return
     autoLinked.current = true
-    linkFound({ projectId, dir: found.dir })
+    linkFound({ projectId, dir: found.dir, rootChoice: null, detected: true })
   }, [found, linkFound, projectId])
-  const autoLinking = autoDetect && (detect.isPending || (found !== null && !linkDetected.isError))
+  const autoLinking = autoDetect && (detect.isPending || (found !== null && !autoLink.isError))
 
   /** Ask for a folder, check it (see {@link usePaperFolderPicker}), then use it. */
   const chooseFolder = (): void => {
@@ -320,7 +319,7 @@ export function PaperSetup({
         </div>
         {autoLinking ? (
           <p data-testid="paper-detecting" className="text-center text-muted-foreground text-sm">
-            {linkDetected.isPending
+            {autoLink.isPending
               ? t("Opening the paper folder…")
               : t("Looking for the paper folder…")}
           </p>

@@ -208,10 +208,17 @@ describe("PaperSetup (mocked server)", () => {
         stoppedEarly: false,
         folder: null,
       }),
-      "paper.linkDetected": link,
+      "paper.link": link,
       "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null }),
     })
-    await waitFor(() => expect(link).toHaveBeenCalledWith({ projectId: "p1", dir: "/proj/paper" }))
+    await waitFor(() =>
+      expect(link).toHaveBeenCalledWith({
+        projectId: "p1",
+        dir: "/proj/paper",
+        rootChoice: null,
+        detected: true,
+      }),
+    )
     expect(link).toHaveBeenCalledTimes(1)
     expect(screen.queryByTestId("paper-setup-overleaf")).toBeNull()
   })
@@ -245,7 +252,7 @@ describe("PaperSetup (mocked server)", () => {
   })
 
   test("a paper folder found by its name is linked by itself", async () => {
-    const linkDetected = vi.fn(() => undefined)
+    const link = vi.fn(() => undefined)
     renderSetup({
       "paper.token.status": () => ({ configured: true, source: "saved" }),
       "paper.detect": () => ({
@@ -253,11 +260,37 @@ describe("PaperSetup (mocked server)", () => {
         stoppedEarly: false,
         folder: { dir: "/proj/paper", relPath: "paper" },
       }),
-      "paper.linkDetected": linkDetected,
+      "paper.link": link,
       "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null }),
     })
     await waitFor(() =>
-      expect(linkDetected).toHaveBeenCalledWith({ projectId: "p1", dir: "/proj/paper" }),
+      expect(link).toHaveBeenCalledWith({
+        projectId: "p1",
+        dir: "/proj/paper",
+        rootChoice: null,
+        detected: true,
+      }),
+    )
+  })
+
+  test("links the one clone on an older server, whose search answer has no folder", async () => {
+    const link = vi.fn(() => undefined)
+    renderSetup({
+      "paper.token.status": () => ({ configured: true, source: "saved" }),
+      "paper.detect": () => ({
+        clones: [{ dir: "/proj/paper", relPath: "paper" }],
+        stoppedEarly: false,
+      }),
+      "paper.link": link,
+      "paper.get": () => ({ paper: null, workspaceId: null, rootRelPath: null }),
+    })
+    await waitFor(() =>
+      expect(link).toHaveBeenCalledWith({
+        projectId: "p1",
+        dir: "/proj/paper",
+        rootChoice: null,
+        detected: true,
+      }),
     )
   })
 
