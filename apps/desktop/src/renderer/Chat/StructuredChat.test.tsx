@@ -146,6 +146,38 @@ test("Structured chat changes modes, queues on Enter, steers and interrupts an a
   await waitFor(() => expect(props.onInterrupt).toHaveBeenCalledTimes(1))
 })
 
+test("Structured chat splits models that name their effort into Model and Reasoning effort", async () => {
+  const props = { ...fixture(), agentId: "gemini", working: false }
+  props.controls = {
+    ...props.controls,
+    current: { ...props.controls.current, model: "neon-high" },
+    models: [
+      { id: "neon-high", label: "Neon (High)" },
+      { id: "neon-low", label: "Neon (Low)" },
+      { id: "carbon-medium", label: "Carbon (Medium)" },
+      { id: "carbon-high", label: "Carbon (High)" },
+      { id: "plain", label: "Plain" },
+    ],
+  }
+  const { rerender } = render(<StructuredComposer {...props} />)
+  const menu = (name: string) => screen.getByRole<HTMLSelectElement>("combobox", { name })
+  const texts = (name: string) => Array.from(menu(name).options, (option) => option.text)
+  expect(texts("Model")).toEqual(["Neon", "Carbon", "Plain"])
+  expect(menu("Model").selectedOptions[0]?.text).toBe("Neon")
+  expect(texts("Reasoning effort")).toEqual(["low", "high"])
+  expect(menu("Reasoning effort").selectedOptions[0]?.text).toBe("high")
+  fireEvent.change(menu("Reasoning effort"), { target: { value: "neon-low" } })
+  await waitFor(() => expect(props.onConfigure).toHaveBeenLastCalledWith({ model: "neon-low" }))
+  const carbon = Array.from(menu("Model").options).find((option) => option.text === "Carbon")
+  await waitFor(() => expect(menu("Model").disabled).toBe(false))
+  fireEvent.change(menu("Model"), { target: { value: carbon?.value } })
+  await waitFor(() => expect(props.onConfigure).toHaveBeenLastCalledWith({ model: "carbon-high" }))
+  props.controls = { ...props.controls, current: { ...props.controls.current, model: "plain" } }
+  rerender(<StructuredComposer {...props} />)
+  expect(menu("Model").value).toBe("plain")
+  expect(screen.queryByRole("combobox", { name: "Reasoning effort" })).toBeNull()
+})
+
 test("Structured chat offers Goal as a mode, and the next message sets it", async () => {
   const props = { ...fixture(), agentId: "codex" }
   props.controls.current = { ...props.controls.current, mode: "plan" }

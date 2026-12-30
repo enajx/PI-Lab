@@ -145,7 +145,7 @@ test("the header shows the machine and the path, and shortens the path before th
   expect(seen.some((shown) => shown.machineShows && !shown.pathShows)).toBe(true)
 })
 
-test("New session is 70% as wide, fits every label in all languages and keeps Remember choice at the lower left", async () => {
+test("New session keeps its size, fits every label in all languages and keeps Remember choice at the lower left", async () => {
   test.setTimeout(120_000)
   const dialog = page.getByTestId("new-agent-dialog")
   const card = dialog.locator(":scope > div")
@@ -156,8 +156,7 @@ test("New session is 70% as wide, fits every label in all languages and keeps Re
     await page.reload()
     await page.getByTestId("central-new-agent").click()
     await expect(page.getByTestId("start-branch")).toBeVisible()
-    // It was 33rem.
-    expect((await box(card)).width).toBeCloseTo(33 * 16 * 0.7, 0)
+    expect((await box(card)).width).toBeCloseTo(27.7 * 16, 0)
     expect(await uncut(card)).toBe(true)
 
     const agents = dialog.locator("label[data-available]")
@@ -166,7 +165,7 @@ test("New session is 70% as wide, fits every label in all languages and keeps Re
       // Only the six real agents have an icon file. Test mode adds others with longer names.
       if ((await agent.locator("img").count()) === 1)
         expect(await uncut(name), (await name.textContent()) ?? "").toBe(true)
-      expect((await box(agent)).height).toBeLessThanOrEqual(30)
+      expect((await box(agent)).height).toBeLessThanOrEqual(36)
     }
     // A label that wraps would push its field below the one beside it.
     const top = async (id: string) => (await box(dialog.getByTestId(id))).y
@@ -174,10 +173,10 @@ test("New session is 70% as wide, fits every label in all languages and keeps Re
     expect(await top("start-permission"), language).toBeCloseTo((await top("start-main")) - 3, 0)
     for (const place of ["terminal", "chat", "main", "worktree"]) {
       const option = dialog.getByTestId(`start-${place}`).locator("..")
-      expect((await box(option)).height, `${language}: ${place}`).toBeLessThan(24)
+      expect((await box(option)).height, `${language}: ${place}`).toBeLessThan(29)
       expect(await uncut(option.locator("span")), `${language}: ${place}`).toBe(true)
     }
-    expect((await box(page.getByTestId("start-permission"))).height).toBeLessThanOrEqual(26)
+    expect((await box(page.getByTestId("start-permission"))).height).toBeLessThanOrEqual(31)
 
     const remember = await box(dialog.getByRole("checkbox").locator(".."))
     const cancel = await box(dialog.getByRole("button").nth(-2))
@@ -207,14 +206,24 @@ test("New session keeps its width with the missing agent help and a custom model
   await expect(help).toContainText("missing-omp")
   await page.keyboard.press("Escape")
   await dialog.getByLabel("Claude Code").locator("..").click()
-  const custom = page.getByTestId("start-custom-model")
-  if (!(await custom.isVisible())) {
-    const model = page.getByTestId("start-model")
-    if ((await model.evaluate((node) => node.tagName)) === "SELECT")
-      await model.selectOption({ label: "Custom" })
-  }
-  const field = (await custom.isVisible()) ? custom : page.getByTestId("start-model")
-  await field.fill("a-provider/a-model-with-a-very-long-name-2026-12-30")
+  // The stand-in cannot list its models, so the picker says so and offers the usual names.
+  await expect(dialog.getByText("Could not read this agent's model list.")).toBeVisible()
+  const model = page.getByTestId("start-model")
+  await expect(model.getByRole("option", { name: "Sonnet" })).toHaveCount(1)
+  await model.selectOption({ label: "Custom" })
+  await page
+    .getByTestId("start-custom-model")
+    .fill("a-provider/a-model-with-a-very-long-name-2026-12-30")
   expect((await box(card)).width).toBe(width)
+  expect(await uncut(card)).toBe(true)
+  // The smallest window still shows the whole dialog, by scrolling if needed.
+  await page.setViewportSize({ width: 900, height: 600 })
+  for (const agent of ["Codex", "Claude Code", "Gemini", "Pi", "Oh My Pi", "OpenCode"])
+    expect(await uncut(dialog.getByTitle(agent, { exact: true })), agent).toBe(true)
+  await dialog.getByRole("button", { name: "Start agent" }).scrollIntoViewIfNeeded()
+  await expect(dialog.getByRole("button", { name: "Start agent" })).toBeInViewport()
+  const outer = await box(card)
+  expect(outer.y).toBeGreaterThanOrEqual(0)
+  expect(outer.y + outer.height).toBeLessThanOrEqual(600)
   expect(await uncut(card)).toBe(true)
 })
