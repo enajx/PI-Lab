@@ -160,17 +160,18 @@ export async function startAgent(page: Page, label: string, ...before: string[])
 }
 
 export async function turn(profile: Profile, page: Page, id: string, text: string): Promise<void> {
+  const terminal = page.locator(`[data-session-id="${id}"][data-testid="terminal"]`)
   const connection = connectServer(profile.dir)
   try {
     await connection.client.terminal.write.mutate({ sessionId: id, data: text })
+    // The agent takes an Enter right after text as a new line, so wait until it has read the text.
+    await expect(terminal).toContainText(text)
     await page.waitForTimeout(600)
     await connection.client.terminal.write.mutate({ sessionId: id, data: "\r" })
   } finally {
     connection.close()
   }
-  await expect(page.locator(`[data-session-id="${id}"][data-testid="terminal"]`)).toContainText(
-    `Echo: ${text}`,
-  )
+  await expect(terminal).toContainText(`Echo: ${text}`)
 }
 
 /** Simulate an upgrade with one past PI Lab session and no chat database. */
