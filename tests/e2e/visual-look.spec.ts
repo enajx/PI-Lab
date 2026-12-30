@@ -273,6 +273,12 @@ test("what waits for the user is amber and animated in every look", async () => 
     color: trayAmber,
     animation: "tray-agent-pulse",
   })
+  const row = page.locator('[data-testid="attention-item"][data-kind="agent-waiting"]')
+  await page.locator('[data-science-tab="attention"]').click()
+  await expect(row.getByRole("img", { name: "Agent waiting" }).locator("svg")).toHaveCSS(
+    "color",
+    amber,
+  )
 
   for (const look of ["ascii", "terminal", "halfdots"]) {
     await chooseLook(page, look)
@@ -293,6 +299,11 @@ test("what waits for the user is amber and animated in every look", async () => 
           animation: "look-attention",
         })
     }
+    // The agent's row in the Action needed list has the same marker.
+    await page.locator('[data-science-tab="attention"]').click()
+    const rowMark = row.getByTestId("look-mark")
+    await expect(rowMark).toHaveAttribute("data-mark", "waiting")
+    await expect(rowMark).toHaveCSS("color", amber)
   }
 
   await page.getByTestId("sidebar-collapse-toggle").click()
