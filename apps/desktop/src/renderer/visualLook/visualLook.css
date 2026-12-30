@@ -405,70 +405,6 @@
   }
 }
 
-/* --- Tray ------------------------------------------------------------------------- */
-
-:root[data-visual-look="ascii"] .tray-project-dot[data-state] {
-  display: grid;
-  overflow: visible;
-  place-items: center;
-  background: none;
-  box-shadow: none;
-  color: #a2762f;
-  animation: none;
-}
-
-:root[data-visual-look="ascii"] .tray-project-dot[data-state]::before {
-  content: "?";
-  font: 700 12px / 7px var(--look-font);
-}
-
-:root[data-visual-look="ascii"] .tray-project-dot[data-state="working"] {
-  color: #4b8757;
-}
-
-:root[data-visual-look="ascii"] .tray-project-dot[data-state="working"]::before {
-  content: "*";
-  animation: look-ascii-working 0.8s step-end infinite;
-}
-
-:root[data-visual-look="halfdots"] .tray-project-dot[data-state] {
-  width: 9px;
-  height: 9px;
-  border-radius: 0;
-  box-shadow: none;
-  mask: var(--look-dot) 0 0 / 3px 3px;
-}
-
-:root[data-visual-look="terminal"] .tray-project-dot[data-state] {
-  display: flex;
-  overflow: visible;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  box-shadow: none;
-  color: #a2762f;
-  animation: none;
-}
-
-:root[data-visual-look="terminal"] .tray-project-dot[data-state]::before {
-  content: "";
-  flex: none;
-  width: 12px;
-  height: 12px;
-  background: currentColor;
-  mask: var(--look-question) 0 0 / 12px 12px;
-}
-
-:root[data-visual-look="terminal"] .tray-project-dot[data-state="working"] {
-  color: #4b8757;
-}
-
-:root[data-visual-look="terminal"] .tray-project-dot[data-state="working"]::before {
-  width: 8px;
-  mask: var(--look-dark) 0 0 / 4px 2px;
-  animation: look-terminal-shade 0.9s step-end infinite;
-}
-
 /* --- Dictation ---------------------------------------------------------------------- */
 
 :root[data-visual-look="ascii"] :is(.dictation-dots, .dictation-sweep) > span {
@@ -585,7 +521,6 @@
   .look-mark[data-mark] circle,
   :root[data-visual-look] progress:indeterminate,
   :root[data-visual-look] .look-task-bar[data-state],
-  :root[data-visual-look] .tray-project-dot[data-state="working"]::before,
   :root[data-visual-look] :is(.dictation-dots, .dictation-sweep)::before,
   :root[data-visual-look] :is(.dictation-dots, .dictation-sweep) > span {
     animation: none;

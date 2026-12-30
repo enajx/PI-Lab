@@ -100,13 +100,25 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #b58a48;
+  background: #d97706;
+  animation: tray-agent-pulse 2s ease-in-out infinite;
 }
 
 .tray-project-dot[data-state="working"] {
   background: #5d9a69;
   box-shadow: 0 0 0 3px #e6f1e7;
-  animation: tray-agent-pulse 2s ease-in-out infinite;
+}
+
+/* A visual look's marker in place of the dot, a little wider than its 8px column. */
+.tray-project-mark {
+  width: 12px;
+  height: 12px;
+  margin-inline: -2px;
+  color: #d97706;
+}
+
+.tray-project-mark.working {
+  color: #4b8757;
 }
 
 .tray-project-name {
@@ -170,7 +182,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tray-project-dot[data-state="working"] {
+  .tray-project-dot {
     animation: none;
   }
 }

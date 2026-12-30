@@ -265,22 +265,31 @@ test("what waits for the user is amber and animated in every look", async () => 
   const dots = [project, card.locator("[aria-hidden]"), pending.locator("span")]
   for (const dot of dots)
     expect(await drawn(dot, null)).toMatchObject({ color: amber, animation: "pulse" })
+  // The tray has its own colors: a darker amber on its light background.
+  const tray = await windowOf("tray.html")
+  const trayAmber = "rgb(217, 119, 6)"
+  const trayRow = tray.getByRole("button", { name: /Waiting/ })
+  expect(await drawn(trayRow.locator(".tray-project-dot"), null)).toMatchObject({
+    color: trayAmber,
+    animation: "tray-agent-pulse",
+  })
 
   for (const look of ["ascii", "terminal", "halfdots"]) {
     await chooseLook(page, look)
     await page.getByTestId("nav-dashboard").click()
-    for (const place of [project, card, pending]) {
+    for (const place of [project, card, pending, trayRow]) {
       const marker = place.getByTestId("look-mark")
+      const color = place === trayRow ? trayAmber : amber
       await expect(marker).toHaveAttribute("data-mark", "waiting")
       if (look !== "halfdots")
         expect(await drawn(marker, "::before")).toEqual({
-          color: amber,
+          color,
           animation: "look-attention",
           content: look === "ascii" ? '"?"' : '""',
         })
       else
         expect(await drawn(marker.locator("circle").first(), null)).toMatchObject({
-          color: amber,
+          color,
           animation: "look-attention",
         })
     }
@@ -321,8 +330,6 @@ test("every look draws each small part in its own way", async () => {
         '<div class="pi-lab-workflow-sweep"></div>',
         '<div class="look-task-bar" data-state="wip"></div>',
         '<div class="look-task-bar" data-state="working"></div>',
-        '<div class="tray-project-dot" data-state="working"></div>',
-        '<div class="tray-project-dot" data-state="waiting"></div>',
         '<div class="dictation-dots"><span></span></div>',
         '<div class="dictation-sweep"><span></span></div>',
       ]
