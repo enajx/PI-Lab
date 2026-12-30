@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -9,6 +9,7 @@ import {
   expect,
   test,
 } from "./fixtures/playwright"
+import { connectServer } from "./fixtures/serverClient"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const DESKTOP_DIR = join(HERE, "..", "..", "apps", "desktop")
@@ -57,7 +58,7 @@ test("first launch finishes with Silent, stays complete after restart, and can r
     expect(titleLeft).toBeGreaterThanOrEqual(96)
   }
   await expect(window.getByTestId("dashboard")).toHaveCount(0)
-  await expect(window.getByLabel("Completion sound")).toHaveValue("silent")
+  await expect(window.getByRole("switch", { name: "Completion sound" })).not.toBeChecked()
   await window.getByRole("button", { name: "Finish setup" }).click()
   await expect(window.getByTestId("dashboard")).toBeVisible({ timeout: 30_000 })
 
@@ -180,9 +181,8 @@ test("language selection persists through setup and can change in Settings", asy
 test("the wizard saves Chat as the default for new agents", async () => {
   if (!app) throw new Error("Electron app did not launch")
   const window = await app.firstWindow()
-  const view = window.getByLabel("Default agent view")
-  await expect(view).toHaveValue("terminal")
-  await view.selectOption("chat")
+  await expect(window.getByTestId("setup-session-mode-terminal")).toBeChecked()
+  await window.getByTestId("setup-session-mode-chat").check()
   await window.getByTestId("first-run-setup-finish").click()
   await expect(window.getByTestId("dashboard")).toBeVisible({ timeout: 30_000 })
 
@@ -193,7 +193,7 @@ test("the wizard saves Chat as the default for new agents", async () => {
   await reopened.keyboard.press("ControlOrMeta+p")
   await reopened.getByTestId("command-palette-input").fill("Run first-launch setup")
   await reopened.locator('[data-command-id="open-first-run-setup"]').click()
-  await expect(reopened.getByLabel("Default agent view")).toHaveValue("chat")
+  await expect(reopened.getByTestId("setup-session-mode-chat")).toBeChecked()
 })
 
 test("finishing setup tells the user they can run it again from Settings", async () => {
@@ -225,4 +225,104 @@ test("the Agents status tool opens agent Settings, where the wizard can be reope
   await expect(agents.getByTestId("settings-default-agent")).toBeVisible()
   await agents.getByRole("button", { name: "Run setup again" }).click()
   await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
+})
+
+test("agent cards share one compact size, and the wizard fits in both looks and widths", async () => {
+  test.skip(process.platform === "win32", "Stand-in CLIs are POSIX scripts")
+  test.setTimeout(120_000)
+  await app?.close()
+  // Claude Code signed in, Gemini and OpenCode signed out, Codex failing its check, Pi and Oh My Pi missing.
+  const bin = join(dataDir, "bin")
+  const state = join(dataDir, "state")
+  const zdot = join(dataDir, "zdot")
+  for (const dir of [bin, state, zdot]) await mkdir(dir)
+  for (const name of ["claude", "agy", "opencode"]) {
+    await copyFile(join(HERE, "fixtures", "agentLoginStandIn.sh"), join(bin, name))
+    await chmod(join(bin, name), 0o755)
+  }
+  await writeFile(join(bin, "codex"), "#!/bin/sh\necho unknown\n")
+  await chmod(join(bin, "codex"), 0o755)
+  await writeFile(join(state, "claude.signed-in"), "")
+  // A key in the login shell gives Claude Code a warning.
+  await writeFile(join(zdot, ".zshenv"), "export ANTHROPIC_API_KEY=fake-shell-anthropic\n")
+  app = await electron.launch({
+    executablePath: ELECTRON_PATH,
+    args: [MAIN_ENTRY],
+    env: {
+      ...process.env,
+      SHELL: "/bin/zsh",
+      ZDOTDIR: zdot,
+      PI_LAB_TEST_MODE: "1",
+      PI_LAB_TEST_FIRST_RUN: "1",
+      PI_LAB_TEST_HIDE_WINDOWS: "1",
+      PI_LAB_DATA_DIR: dataDir,
+      PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
+      PI_LAB_TEST_STAND_IN_DIR: bin,
+      STAND_IN_STATE: state,
+    },
+  })
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
+  const { client, close } = connectServer(dataDir)
+  await client.settings.updateAgents.mutate({
+    executableOverrides: {
+      "claude-code": join(bin, "claude"),
+      codex: join(bin, "codex"),
+      gemini: join(bin, "agy"),
+      opencode: join(bin, "opencode"),
+      pi: join(bin, "missing-pi"),
+      omp: join(bin, "missing-omp"),
+    },
+  })
+  close()
+  await window.reload()
+  await expect(window.getByTestId("setup-import-claude-code")).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("setup-shell-key-warning-claude-code-show")).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(window.getByTestId("setup-error-show-codex")).toBeVisible()
+  await expect(window.getByTestId("setup-sign-in-gemini")).toBeVisible()
+  await expect(window.getByTestId("setup-sign-in-opencode")).toBeVisible()
+  await expect(window.getByTestId("setup-install-show-pi")).toBeVisible()
+  const cards = window.locator('[data-testid^="setup-agent-"]')
+  await expect(cards).toHaveCount(6)
+  await expect(
+    window.locator('[data-testid^="setup-auth-"][data-testid$="-shell-key"]'),
+  ).toHaveCount(0)
+
+  const resize = (width: number, height: number) =>
+    app?.evaluate(
+      ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]?.setContentSize(w, h),
+      [width, height] as const,
+    )
+  for (const [width, height] of [
+    [1280, 800],
+    [560, 800],
+  ] as const) {
+    await resize(width, height)
+    const heights = await cards.evaluateAll((all) =>
+      all.map((card) => Math.round(card.getBoundingClientRect().height)),
+    )
+    expect(new Set(heights).size, `card heights at ${width}: ${heights.join(", ")}`).toBe(1)
+    expect(heights[0]).toBeLessThanOrEqual(90)
+    for (const look of ["light", "dark"]) {
+      await window.getByTestId(`setup-theme-${look}`).check()
+      await expect(window.locator("html")).toHaveClass(look === "dark" ? /dark/ : /^(?!.*dark)/)
+      await window.screenshot({
+        path: resolve(".cache", "screens", `setup-wizard-${width}-${look}.png`),
+        animations: "disabled",
+      })
+    }
+  }
+  // The first and last cards are single rows, and the session mode is on the last row of the agents.
+  await resize(1280, 800)
+  const sections = window.getByTestId("first-run-setup-scroll").locator("section")
+  await expect(sections).toHaveCount(3)
+  for (const index of [0, 2]) {
+    expect((await sections.nth(index).boundingBox())?.height).toBeLessThanOrEqual(60)
+  }
+  const add = await window.getByTestId("setup-add-agent").boundingBox()
+  const mode = await window.getByRole("group", { name: "Default session mode" }).boundingBox()
+  expect(mode?.x).toBeGreaterThan((add?.x ?? 0) + (add?.width ?? 0))
+  expect(Math.abs((mode?.y ?? 0) - (add?.y ?? 0))).toBeLessThanOrEqual(4)
 })
