@@ -85,6 +85,10 @@ import { createDocumentTrpcBridge } from "./trpcBridge"
  * to the page except the small, explicit surface below.
  */
 if (process.isMainFrame) {
+  // Chromium saves a file page's zoom per address, so each view would go back to its default.
+  // Setting it here keeps it on this window in every view. The menu changes the same value.
+  if (!location.pathname.endsWith("/tray.html")) webFrame.setZoomFactor(WINDOW_BASE_SCALE)
+
   contextBridge.exposeInMainWorld(
     "electronTRPC",
     createDocumentTrpcBridge(globalThis.crypto.randomUUID(), {
