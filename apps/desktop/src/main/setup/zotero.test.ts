@@ -1,36 +1,29 @@
 import { describe, expect, test } from "vitest"
-import { detectLocalZotero } from "./zotero"
+import { detectLocalZotero, type SetupFetch, type ZoteroFolder } from "./zotero"
+
+const folder: ZoteroFolder = { dataDir: "/Users/test/Zotero", linkedFilesDir: null }
+const closed: SetupFetch = async () => {
+  throw new Error("connection refused")
+}
+/** Detection on a computer where only `paths` exist. */
+const detect = (httpFetch: SetupFetch, platform: NodeJS.Platform, paths: string[]) =>
+  detectLocalZotero(httpFetch, platform, "/Users/test", folder, async (path) =>
+    paths.includes(path),
+  )
 
 describe("detectLocalZotero", () => {
-  test("reports a running local API before checking install locations", async () => {
-    const checked: string[] = []
-    const state = await detectLocalZotero(
-      async () => new Response("[]", { status: 200 }),
-      "darwin",
-      "/Users/test",
-      async (path) => {
-        checked.push(path)
-        return false
-      },
-    )
-
-    expect(state).toBe("running")
-    expect(checked).toEqual([])
+  test("Zotero with its local API turned off is running", async () => {
+    const apiOff: SetupFetch = async (input) =>
+      String(input) === "http://localhost:23119/connector/ping"
+        ? new Response("Zotero is running")
+        : new Response("Local API is not enabled", { status: 403 })
+    expect(await detect(apiOff, "darwin", [])).toBe("running")
   })
 
-  test("distinguishes an installed-but-closed app from not found", async () => {
-    const failedFetch = async (): Promise<Response> => {
-      throw new Error("connection refused")
-    }
-    expect(
-      await detectLocalZotero(failedFetch, "darwin", "/Users/test", async (path) =>
-        Promise.resolve(path === "/Applications/Zotero.app"),
-      ),
-    ).toBe("installed")
-    expect(
-      await detectLocalZotero(failedFetch, "linux", "/home/test", async () =>
-        Promise.resolve(false),
-      ),
-    ).toBe("not-found")
+  test("tells a closed Zotero with a library, a bare app, and no Zotero apart", async () => {
+    const app = "/Applications/Zotero.app"
+    expect(await detect(closed, "darwin", [app, "/Users/test/Zotero/zotero.sqlite"])).toBe("ready")
+    expect(await detect(closed, "darwin", [app])).toBe("installed")
+    expect(await detect(closed, "linux", [])).toBe("not-found")
   })
 })

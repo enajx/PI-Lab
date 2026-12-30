@@ -1,7 +1,6 @@
-import { existsSync } from "node:fs"
 import { stat } from "node:fs/promises"
 import { homedir } from "node:os"
-import { basename, join, resolve } from "node:path"
+import { basename, resolve } from "node:path"
 import {
   coerceLibrarySource,
   type FolderSource,
@@ -15,6 +14,12 @@ import {
 import { statFile } from "@pi-lab/workspace-fs"
 import { z } from "zod"
 import { withMeaningfulActivity } from "../../../caffeine"
+import {
+  detectLocalZotero,
+  liveSetupPathExists,
+  zoteroFolder,
+  zoteroLocalApi,
+} from "../../../setup/zotero"
 import type { AppContext, HttpFetch } from "../../context"
 import { MAX_PDF_BYTES, readPdfSnapshot } from "../../pdf/pdf"
 import { publicProcedure, router } from "../../trpc"
@@ -37,14 +42,13 @@ import {
   viewerKind,
 } from "./viewerFiles"
 import {
-  defaultZoteroDataDir,
   NO_LOCAL_FILE_MESSAGE,
   parseZoteroAttachments,
   pickBestAttachment,
   resolveAttachmentPath,
-  ZOTERO_NOT_OPEN_MESSAGE,
   type ZoteroAttachment,
 } from "./zoteroAttachments"
+import { readZoteroDatabase, type ZoteroAnswer } from "./zoteroDatabase"
 
 /**
  * Library science tab — v1 is **connect + browse**:
@@ -61,16 +65,6 @@ import {
  */
 
 const ZOTERO_API = "https://api.zotero.org"
-/**
- * Local desktop API (Zotero) — same v3 read API served from the on-disk DB, no key.
- * In test mode `PI_LAB_TEST_ZOTERO_LOCAL_API` points it at a stand-in Zotero, so
- * end-to-end tests never read the real library.
- */
-function zoteroLocalApi(): string {
-  const standIn =
-    process.env.PI_LAB_TEST_MODE === "1" ? process.env.PI_LAB_TEST_ZOTERO_LOCAL_API?.trim() : ""
-  return standIn || "http://localhost:23119/api"
-}
 const FETCH_TIMEOUT_MS = 12_000
 /** The local-detection probe is on the UI's critical path, so it fails fast. */
 const DETECT_TIMEOUT_MS = 2_500
@@ -106,19 +100,16 @@ export type ListCollectionsResult =
   | { ok: true; collections: LibraryCollection[] }
   | { ok: false; reason: "not-connected" | "error"; message?: string }
 
-/** Whether the local Zotero desktop API is reachable (backs the connect chooser). */
 /**
- * Local Zotero detection: `reachable` when its API answers; `installed` when Zotero.app is
- * found, so the chooser can say "not open" rather than "not detected".
+ * Local Zotero as shown on the connect card: `reachable` when its library can be read, through
+ * its API or from its database; `running` when Zotero is open; `installed` when it is on this
+ * computer. `help` says what to do when the library cannot be read.
  */
-export type DetectLocalResult = { reachable: boolean; installed: boolean; message?: string }
-
-/** Where macOS apps are usually installed. */
-const ZOTERO_APP_PATHS = ["/Applications/Zotero.app", join(homedir(), "Applications", "Zotero.app")]
-
-/** Whether Zotero.app exists at any of `paths`. */
-export function zoteroAppInstalled(paths: string[]): boolean {
-  return paths.some((path) => existsSync(path))
+export type DetectLocalResult = {
+  reachable: boolean
+  running: boolean
+  installed: boolean
+  help?: string
 }
 
 /** Outcome of attaching a file to a library item — typed, never a throw. */
@@ -266,18 +257,6 @@ function sourceCanWrite(source: LibrarySource): boolean {
   return source.mode === "web" ? true : Boolean(source.bridgeToken)
 }
 
-/**
- * Augment a failed local-connect message with the enablement steps. Zotero returns
- * a bare "Local API is not enabled" 403 when the desktop app is running but the API
- * toggle is off — the most common first-run snag — so we point the user straight at it.
- */
-function connectErrorMessage(source: ZoteroSource, message: string): string {
-  if (source.mode === "local" && /local api is not enabled/i.test(message)) {
-    return `${message}. In Zotero, enable Settings → Advanced → General → “Allow other applications on this computer to communicate with Zotero,” then try again.`
-  }
-  return message
-}
-
 /** Read base URL + auth headers for a Zotero source's mode (local sends no key). */
 export function zoteroReadTarget(source: ZoteroSource): {
   base: string
@@ -296,7 +275,7 @@ export function zoteroReadTarget(source: ZoteroSource): {
  * A Zotero item's best file attachment as an existing on-disk path (null when nothing is on
  * disk). Reads the item's children first (a paper and its PDF/snapshot), then the item itself
  * (a standalone attachment). Link modes: `linked_file` → `data.path`;
- * `imported_file`/`imported_url` → `{zoteroDataDir}/storage/{key}/{filename}`.
+ * `imported_file`/`imported_url` → `{Zotero data folder}/storage/{key}/{filename}`.
  */
 async function resolveZoteroLocalFile(
   ctx: AppContext,
@@ -308,10 +287,10 @@ async function resolveZoteroLocalFile(
     return { ok: true, path: path && (await existingZoteroFile(path, source)) ? path : null }
   }
   const { httpFetch } = ctx
-  const dataDir = defaultZoteroDataDir()
+  const folder = await zoteroFolder()
   const resolveExisting = async (atts: ZoteroAttachment[]): Promise<string | null> => {
     const attachment = pickBestAttachment(atts)
-    const candidate = attachment ? resolveAttachmentPath(attachment, dataDir) : null
+    const candidate = attachment ? resolveAttachmentPath(attachment, folder) : null
     if (!candidate) return null
     return (await isFile(candidate)) ? candidate : null
   }
@@ -339,22 +318,32 @@ async function isFile(path: string): Promise<boolean> {
  * GET a Zotero API path for a source, timing out and returning a typed outcome instead
  * of throwing. The base URL and auth follow the source's mode: cloud with a
  * `Zotero-API-Key` header (never the URL, never logged), or the local desktop API with
- * no key. Used by both the connect probe and item listing.
+ * no key. A local source whose API is turned off (403) or does not answer is read from
+ * Zotero's own database instead. Used by both the connect probe and item listing.
  */
-export async function zoteroGet(
+export function zoteroGet(
   httpFetch: HttpFetch,
   source: ZoteroSource,
   path: string,
-): Promise<{ ok: true; data: unknown } | { ok: false; message: string }> {
+): Promise<ZoteroAnswer> {
+  return zoteroGetWithin(httpFetch, source, path, FETCH_TIMEOUT_MS)
+}
+
+async function zoteroGetWithin(
+  httpFetch: HttpFetch,
+  source: ZoteroSource,
+  path: string,
+  timeoutMs: number,
+): Promise<ZoteroAnswer> {
   const { base, headers } = zoteroReadTarget(source)
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const res = await httpFetch(`${base}${path}`, { headers, signal: controller.signal })
     if (!res.ok) {
-      // Surface Zotero's own reason when it's a short plain-text message — e.g. a
-      // local-mode 403 returns "Local API is not enabled", far more actionable than
-      // the bare status line. Skip empty/HTML/oversized bodies.
+      if (source.mode === "local" && res.status === 403) return readZoteroDatabase(path)
+      // Surface Zotero's own reason when it's a short plain-text message, far more
+      // actionable than the bare status line. Skip empty/HTML/oversized bodies.
       const body = (await res.text().catch(() => "")).trim()
       const detail =
         body && body !== "null" && body.length <= 200 && !body.startsWith("<") ? body : ""
@@ -367,8 +356,8 @@ export async function zoteroGet(
     }
     return { ok: true, data: await res.json() }
   } catch (error) {
-    // The local app not answering (closed, or the request timed out) gets a plain message.
-    if (source.mode === "local") return { ok: false, message: ZOTERO_NOT_OPEN_MESSAGE }
+    // Zotero is closed, or the request timed out.
+    if (source.mode === "local") return readZoteroDatabase(path)
     return { ok: false, message: error instanceof Error ? error.message : "Zotero request failed" }
   } finally {
     clearTimeout(timer)
@@ -397,30 +386,33 @@ export const libraryRouter = router({
   }),
 
   /**
-   * Lightweight reachability probe for the local desktop API, backing the connect
-   * chooser's live "Zotero detected" hint. Uses a short timeout (the UI waits on it)
-   * and never throws — an unreachable server is a plain `{ reachable: false }`.
+   * State of the local Zotero for the connect card. It reads one item the same way browsing
+   * does, so "ready" is only shown when browsing works. Uses a short timeout (the UI waits
+   * on it) and never throws.
    */
   detectLocal: publicProcedure.query(async ({ ctx }): Promise<DetectLocalResult> => {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), DETECT_TIMEOUT_MS)
-    try {
-      const res = await ctx.httpFetch(
-        `${zoteroLocalApi()}/users/${LOCAL_LIBRARY_ID}/items?limit=1`,
-        {
-          headers: { "Zotero-API-Version": "3" },
-          signal: controller.signal,
-        },
-      )
-      return { reachable: res.ok, installed: res.ok || zoteroAppInstalled(ZOTERO_APP_PATHS) }
-    } catch (error) {
-      return {
-        reachable: false,
-        installed: zoteroAppInstalled(ZOTERO_APP_PATHS),
-        message: error instanceof Error ? error.message : "unreachable",
-      }
-    } finally {
-      clearTimeout(timer)
+    const source: ZoteroSource = {
+      kind: "zotero",
+      mode: "local",
+      libraryType: "user",
+      libraryId: LOCAL_LIBRARY_ID,
+    }
+    const probe = `${libraryBase(source)}/items?limit=1`
+    const [library, state] = await Promise.all([
+      zoteroGetWithin(ctx.httpFetch, source, probe, DETECT_TIMEOUT_MS),
+      detectLocalZotero(
+        ctx.httpFetch,
+        process.platform,
+        homedir(),
+        await zoteroFolder(),
+        liveSetupPathExists,
+      ),
+    ])
+    return {
+      reachable: library.ok,
+      running: state === "running",
+      installed: state !== "not-found",
+      ...(library.ok ? {} : { help: library.message }),
     }
   }),
 
@@ -461,10 +453,10 @@ export const libraryRouter = router({
                 libraryId: input.libraryId.trim(),
               }
 
-        // Probe before persisting so an unreachable local server or a bad key/library
+        // Probe before persisting so an unreadable local library or a bad key/library
         // is rejected up front rather than silently stored. Local probes carry no key.
         const probe = await zoteroGet(ctx.httpFetch, source, `${libraryBase(source)}/items?limit=1`)
-        if (!probe.ok) throw new Error(connectErrorMessage(source, probe.message))
+        if (!probe.ok) throw new Error(probe.message)
 
         writeSource(ctx.db, source)
         return statusOf(source)

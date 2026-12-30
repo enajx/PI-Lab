@@ -27,7 +27,12 @@ import {
   SETUP_HARNESS_IDS,
   type SetupHarnessId,
 } from "../../setup/status"
-import { detectLocalZotero, type LocalZoteroState, liveSetupPathExists } from "../../setup/zotero"
+import {
+  detectLocalZotero,
+  type LocalZoteroState,
+  liveSetupPathExists,
+  zoteroFolder,
+} from "../../setup/zotero"
 import { type AppContext, DEFAULT_SETUP_PROBE } from "../context"
 import { writeAgentSettings } from "../settings/settings"
 import { publicProcedure, router } from "../trpc"
@@ -135,8 +140,14 @@ async function checkGitHub(ctx: AppContext): Promise<GitHubSetupStatus> {
   return detectGitHub(await probeDependencies(ctx))
 }
 
-function checkZotero(ctx: AppContext): Promise<LocalZoteroState> {
-  return detectLocalZotero(ctx.httpFetch, process.platform, homedir(), liveSetupPathExists)
+async function checkZotero(ctx: AppContext): Promise<LocalZoteroState> {
+  return detectLocalZotero(
+    ctx.httpFetch,
+    process.platform,
+    homedir(),
+    await zoteroFolder(),
+    liveSetupPathExists,
+  )
 }
 
 const completeInput = z.object({

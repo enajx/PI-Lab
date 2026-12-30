@@ -3,6 +3,7 @@ import { existsSync } from "node:fs"
 import { lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { basename, join, resolve } from "node:path"
+import { writeZoteroLibrary } from "../../apps/desktop/src/main/trpc/science/library/zoteroTestLibrary"
 import type { ProjectZoteroFile } from "../../apps/desktop/src/shared/projectZotero"
 import { startAgent, test } from "./fixtures/chatProfile"
 import { onePagePdf } from "./fixtures/pdf"
@@ -413,5 +414,71 @@ test("Choose a nested collection in the tree, then chat with an agent about its 
     if (previous === undefined) delete process.env[variable]
     else process.env[variable] = previous
     api.close()
+  }
+})
+
+test("local Zotero works with its API turned off, and still works when Zotero is closed", async ({
+  profile,
+}, info) => {
+  const home = join(profile.dir, "zotero-home")
+  const library = writeZoteroLibrary(join(home, "Zotero"))
+  library.pragma("locking_mode = EXCLUSIVE")
+  library.exec("UPDATE version SET version = version")
+  await writeFile(
+    join(home, "Zotero", "storage", "PDFSTOR2", "survey.pdf"),
+    onePagePdf("Coastal survey"),
+  )
+  // Zotero is open, and its setting for other applications is off, as after a normal install.
+  const zotero = createServer((request, response) => {
+    const ping = request.url === "/connector/ping"
+    response.writeHead(ping ? 200 : 403, { "Content-Type": "text/plain" })
+    response.end(ping ? "Zotero is running" : "Local API is not enabled")
+  })
+  const names = ["PI_LAB_TEST_ZOTERO_LOCAL_API", "PI_LAB_TEST_ZOTERO_HOME"] as const
+  const previous = names.map((name) => process.env[name])
+  try {
+    zotero.listen(0, "127.0.0.1")
+    await once(zotero, "listening")
+    const address = zotero.address()
+    if (!address || typeof address === "string") throw new Error("No local Zotero test port")
+    process.env.PI_LAB_TEST_ZOTERO_LOCAL_API = `http://127.0.0.1:${address.port}/api`
+    process.env.PI_LAB_TEST_ZOTERO_HOME = home
+    const page = await profile.launch()
+    await page.locator('[data-testid="science-nav-item"][data-science-tab="library"]').click()
+    const card = page.getByTestId("zotero-chooser-local")
+    const label = card.getByTestId("zotero-local-detected")
+    await expect(label).toHaveText("Ready to use")
+    // Title and label each stay on one line in the narrow card.
+    for (const text of [card.getByText("Zotero local", { exact: true }), label])
+      expect((await text.boundingBox())?.height).toBeLessThan(26)
+    await page.screenshot({ path: info.outputPath("library-ready.png") })
+
+    await card.getByTestId("zotero-use-local").click()
+    const list = page.getByTestId("science-library")
+    await expect(list.getByText("Field studies")).toBeVisible()
+    await page.screenshot({ path: info.outputPath("library-collections.png") })
+    await list.getByText("Field studies").click()
+    await list.getByText("Avery Moss, Tide Group").click()
+    await expect(list.getByTestId("library-viewer-pdf").locator("canvas").first()).toBeVisible()
+    await page.screenshot({ path: info.outputPath("library-paper.png") })
+
+    zotero.close()
+    zotero.closeAllConnections()
+    await page.getByTestId("project-item").click()
+    const summary = page.getByTestId("panel-summary")
+    await summary.getByTestId("project-zotero-connect").click()
+    const chooser = page.getByTestId("project-zotero-dialog")
+    await chooser.getByRole("checkbox", { name: "Field studies" }).click()
+    await page.screenshot({ path: info.outputPath("project-closed.png") })
+    await chooser.getByTestId("project-zotero-save").click()
+    await expect(summary.getByTestId("project-zotero-file")).toContainText("Coastal survey")
+  } finally {
+    for (const [index, name] of names.entries()) {
+      const value = previous[index]
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+    zotero.close()
+    library.close()
   }
 })
