@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { expect, test, vi } from "vitest"
+import { expect, type TestContext, test, vi } from "vitest"
 import { openClaude } from "./claude"
 import type { Event, Goal } from "./protocol"
 
@@ -260,7 +260,7 @@ require('readline').createInterface({input:process.stdin}).on('line',line=>{
 
 /** Open the goal stand-in and record its events and the messages it received. */
 async function goalAgent(
-  onTestFinished: (done: () => unknown) => void,
+  onTestFinished: TestContext["onTestFinished"],
   env: Record<string, string>,
   resume: string | undefined,
   goal: Goal | null,
