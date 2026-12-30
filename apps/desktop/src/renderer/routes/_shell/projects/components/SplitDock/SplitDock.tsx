@@ -23,7 +23,7 @@ import {
   useRef,
   useState,
 } from "react"
-import { FILE_DRAG_TYPE } from "../../../../../Editor/fileDrag"
+import { FILE_DRAG_TYPE, PANEL_TAB_DRAG_TYPE } from "../../../../../Editor/fileDrag"
 import { WindowNoticesVisible } from "../../../../../notifications/WindowNotice"
 import "./splitDock.css"
 
@@ -51,6 +51,8 @@ export interface SplitDockProps {
   onActivate: (id: string) => void
   /** A tree file was dropped and is not open yet; open it (it lands where it was dropped). */
   onOpenDroppedFile: (relPath: string) => void
+  /** The dropped file was a tab of the right side panel; null when such a tab stays there. */
+  onPanelTabDropped: ((relPath: string) => void) | null
   /** Where a new tab with this id goes when it first appears (e.g. run output below a file). */
   placementFor: (id: string) => AddPanelPositionOptions | undefined
   /** Shown when no tab is open, and in an empty split. */
@@ -176,6 +178,7 @@ export function SplitDock({
   activeId,
   onActivate,
   onOpenDroppedFile,
+  onPanelTabDropped,
   placementFor,
   empty,
   initialLayout,
@@ -357,10 +360,31 @@ export function SplitDock({
     if (api.activePanel?.id !== activeId) panel.api.setActive()
   }, [api, activeId, items])
 
+  // An embedded page would take the drag events of a file dragged over it (splitDock.css).
+  // Dockview handles this for its own tabs only.
+  useEffect(() => {
+    const mark = (dragging: boolean) =>
+      document.documentElement.toggleAttribute("data-dragging-file", dragging)
+    const start = (event: DragEvent) => mark(hasDraggedFile(event))
+    const end = () => mark(false)
+    document.addEventListener("dragstart", start)
+    document.addEventListener("dragend", end)
+    // The dragged tab can be gone after a drop, and then its drag end is not reported.
+    document.addEventListener("drop", end, true)
+    return () => {
+      document.removeEventListener("dragstart", start)
+      document.removeEventListener("dragend", end)
+      document.removeEventListener("drop", end, true)
+      end()
+    }
+  }, [])
+
   const onDidDrop = (event: DockviewDidDropEvent) => {
     if (!api || !(event.nativeEvent instanceof DragEvent)) return
     const relPath = event.nativeEvent.dataTransfer?.getData(FILE_DRAG_TYPE)
     if (!relPath) return
+    if (event.nativeEvent.dataTransfer?.types.includes(PANEL_TAB_DRAG_TYPE))
+      onPanelTabDropped?.(relPath)
     const id = fileItemId(relPath)
     const direction = directionFor(event.position)
     const existing = api.getPanel(id)

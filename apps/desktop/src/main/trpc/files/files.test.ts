@@ -321,6 +321,14 @@ describe("project artefacts", () => {
     expect(videos.entries.filter((item) => item.relPath === "large.mp4")).toHaveLength(2)
   })
 
+  test("lists HTML pages", async () => {
+    const main = await h.caller.workspaces.ensureMain({ projectId })
+    await writeFile(join(h.repoDir, "page.html"), "<h1>Page</h1>")
+    await writeFile(join(h.repoDir, "old.HTM"), "<h1>Old</h1>")
+    const result = await h.caller.files.artefacts({ workspaceId: main.id })
+    expect(result.paths.sort()).toEqual(["old.HTM", "page.html"])
+  })
+
   test("resolves local Markdown and gallery images within the session checkout", async () => {
     const ws = await makeWorkspace()
     const relPath = "plot 1.svg"

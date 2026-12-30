@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
-import { FileText, Film, Image as ImageIcon } from "lucide-react"
+import { FileText, Film, Globe, Image as ImageIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { isHtmlPath } from "../../../../../../components/HtmlPreview"
 import { useTRPCClient } from "../../../../../../trpc/react"
 import type { RouterOutputs } from "../../../../../../trpc/types"
 
@@ -12,7 +13,8 @@ export function ArtefactThumbnail({ entry, large }: { entry: Artefact; large: bo
   const client = useTRPCClient()
   const pdf = /\.pdf$/i.test(relPath)
   const video = /\.(mov|mp4|webm)$/i.test(relPath)
-  const Icon = video ? Film : pdf ? FileText : ImageIcon
+  const html = isHtmlPath(relPath)
+  const Icon = html ? Globe : video ? Film : pdf ? FileText : ImageIcon
   const ref = useRef<HTMLSpanElement>(null)
   const [visible, setVisible] = useState(false)
   useEffect(() => {
@@ -23,7 +25,7 @@ export function ArtefactThumbnail({ entry, large }: { entry: Artefact; large: bo
   }, [])
   const preview = useQuery({
     queryKey: ["artefact-thumbnail", workspaceId, relPath, mtimeMs, size],
-    enabled: visible && !video && (!pdf || size <= 12_000_000),
+    enabled: visible && !video && !html && (!pdf || size <= 12_000_000),
     staleTime: Infinity,
     gcTime: 15_000,
     retry: false,

@@ -186,6 +186,8 @@ export interface CentralPanelController {
   preferredAgentId: string
   openTerminal: () => void
   openInCentre?: (relPath: string) => void
+  /** Take a file's tab out of the right side panel once the file is open here. */
+  movePanelTab?: (relPath: string) => void
   onFileRenamed?: (source: string, destination: string) => void
   newFileRequested: boolean
   closeNewFile: () => void

@@ -34,6 +34,7 @@ import { ShowInTasksButton } from "../../../../../Chat/ShowInTasksButton"
 import { AddPaneMenu } from "../../../../../components/AddPaneMenu"
 import { AgentStart } from "../../../../../components/AgentStart"
 import { EdgeResizeHandle } from "../../../../../components/EdgeResizeHandle"
+import { HtmlPreview, isHtmlPath } from "../../../../../components/HtmlPreview"
 import { ShellKeyStartNotice } from "../../../../../components/ShellKeyWarning/ShellKeyWarning"
 import { WindowFooterSlot } from "../../../../../components/WindowFooterSlot"
 import { keepTabInside, useWindowFocus } from "../../../../../components/windowFocus"
@@ -497,7 +498,9 @@ export function CentralPanel({
   const cursors = useRef<Record<string, { line: number; column: number }>>({})
   const [syncError, setSyncError] = useState<string | null>(null)
   const markdownModeFor = (relPath: string): "render" | "source" | undefined =>
-    isMarkdownPath(relPath) ? (markdownModes[relPath] ?? "render") : undefined
+    isMarkdownPath(relPath) || isHtmlPath(relPath)
+      ? (markdownModes[relPath] ?? "render")
+      : undefined
   /** Both the status bar button and the source double-click navigate from a source position. */
   const showInPdf = (relPath: string, line: number, column: number): void => {
     setSyncError(null)
@@ -727,6 +730,7 @@ export function CentralPanel({
               onRunPython={() => controller.runPython(runDestination)}
               onOpenNotebook={() => controller.openNotebook(tab.relPath)}
               client={client}
+              projectId={controller.projectId}
               workspaceId={workspaceId}
               onSaveUntitled={onSaveUntitled}
               sourceLocation={sourceLocation}
@@ -836,6 +840,7 @@ export function CentralPanel({
         selectPythonEnvironment={editor.selectPythonEnvironment}
         choosePythonEnvironment={editor.choosePythonEnvironment}
         markdownMode={focusedFile ? markdownModeFor(focusedFile.relPath) : undefined}
+        renderFormat={focusedFile && isHtmlPath(focusedFile.relPath) ? "html" : "markdown"}
         onMarkdownModeChange={
           focusedFile
             ? (mode) => setMarkdownModes((current) => ({ ...current, [focusedFile.relPath]: mode }))
@@ -1198,7 +1203,8 @@ export function CentralPanel({
             items={dockItems}
             activeId={activeDockId}
             onActivate={activateDockItem}
-            onOpenDroppedFile={controller.openFile}
+            onOpenDroppedFile={controller.openInCentre ?? controller.openFile}
+            onPanelTabDropped={controller.movePanelTab ?? null}
             restoringIds={controller.restoringRelPaths.map(fileItemId)}
             placementFor={dockPlacement}
             empty={
@@ -1429,6 +1435,7 @@ function FileSurface({
   onRunPython,
   onOpenNotebook,
   client,
+  projectId,
   workspaceId,
   onSaveUntitled,
   sourceLocation,
@@ -1450,10 +1457,11 @@ function FileSurface({
   /** Open this file in a notebook tab (shown for Jupyter and marimo notebooks). */
   onOpenNotebook: () => void
   client: PiLabTrpcClient
+  projectId: string
   workspaceId: string
   onSaveUntitled?: (relPath: string) => void
   sourceLocation: SourceLocation | null
-  /** Set for Markdown files; the panel status bar switches it. */
+  /** Set for Markdown and HTML files; the panel status bar switches it. */
   markdownMode: "render" | "source" | undefined
   onCursorChange: (line: number, column: number) => void
   /** Set for LaTeX sources: double-clicking text shows that position in the PDF. */
@@ -1465,6 +1473,7 @@ function FileSurface({
   // Diagnostics follow the focused file, so only the focused split shows them.
   const focused = editor.activeRelPath === relPath
   if (active?.kind === "pdf") return null
+  const page = active !== null && markdownMode === "render" && isHtmlPath(relPath)
   return (
     <>
       {active?.watching && active.waitingForFile ? (
@@ -1521,12 +1530,22 @@ function FileSurface({
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-1 flex-col">
+      {page ? (
+        <HtmlPreview
+          projectId={projectId}
+          workspaceId={workspaceId}
+          relPath={relPath}
+          shown={shown}
+          unsaved={editor.tabs.some((tab) => tab.relPath === relPath && tab.dirty)}
+        />
+      ) : null}
+      {/* The code stays mounted behind the page, so it keeps its undo history. */}
+      <div className={page ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
         {active ? (
           <CodeMirrorBuffer
             watchScroll={watchScroll}
-            autoFocus={hasFocus}
-            shown={shown}
+            autoFocus={hasFocus && !page}
+            shown={shown && !page}
             key={`${active.relPath}#${active.epoch}`}
             relPath={active.relPath}
             initialDoc={active.content}

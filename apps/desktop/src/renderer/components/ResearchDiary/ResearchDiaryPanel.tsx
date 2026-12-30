@@ -155,7 +155,9 @@ export function ResearchDiaryPanel({
               onRendered={(result) => setRendered({ result, at: Date.now() })}
             />
           ) : null}
-          {loaded ? <MarkdownModeToggle mode={mode} onChange={changeMode} /> : null}
+          {loaded ? (
+            <MarkdownModeToggle format="markdown" mode={mode} onChange={changeMode} />
+          ) : null}
           {headerActions}
         </div>
       </div>
@@ -187,6 +189,7 @@ export function ResearchDiaryPanel({
                 projectId={projectId}
                 relPath={rendered.result.outputRelPath}
                 kind="report"
+                version={null}
               />
             ) : null}
           </RenderedDocument>

@@ -2161,5 +2161,10 @@
   "past sessions": "个过往会话",
   "Git branch": "Git 分支",
   "Orchestrator": "编排智能体",
-  "PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:": "PI Lab 不再使用你保存的获取说明。如需保留，请将此文本添加到项目中的 .claude/skills/fetch-experiments/SKILL.md："
+  "PI Lab no longer uses your saved fetch instructions. To keep them, add this text to .claude/skills/fetch-experiments/SKILL.md in the project:": "PI Lab 不再使用你保存的获取说明。如需保留，请将此文本添加到项目中的 .claude/skills/fetch-experiments/SKILL.md：",
+  "Page view": "页面视图",
+  "Code": "代码",
+  "Show the rendered web page.": "显示网页。",
+  "Show the page's HTML code for editing.": "显示页面的 HTML 代码以便编辑。",
+  "The preview shows the saved file, without your unsaved changes.": "预览显示已保存的文件，不包含未保存的更改。"
 }

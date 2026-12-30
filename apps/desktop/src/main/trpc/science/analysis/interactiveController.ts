@@ -287,6 +287,8 @@ export class AnalysisInteractiveController implements AnalysisInteractivePort {
     const headers: Record<string, string> = {
       "content-type": REPORT_TYPES[extname(canonical).toLowerCase()] ?? "application/octet-stream",
       "accept-ranges": "bytes",
+      // A page that loads again must get its current styles and images, not kept copies.
+      "cache-control": "no-store",
       "content-length": String(size === 0 ? 0 : end - start + 1),
     }
     if (range === null) return new Response(body, { status: 200, headers })
