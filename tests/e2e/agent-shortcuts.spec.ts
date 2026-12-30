@@ -109,10 +109,10 @@ test("⌥Tab opens the agent waiting for input, from the Dashboard", async () =>
   const agentTerminal = window.locator('[data-testid="terminal"][data-input-kind="agent"]')
   const sessionId = await agentTerminal.getAttribute("data-session-id")
   expect(sessionId).toBeTruthy()
-  // The sidebar dot turns to "paused" once the monitor confirms the agent is waiting.
+  // The sidebar marker turns to "waiting" once the monitor confirms the agent is waiting.
   await expect(window.getByTestId("project-agent-status")).toHaveAttribute(
     "data-status",
-    "paused",
+    "waiting",
     { timeout: 30_000 },
   )
 
@@ -388,7 +388,7 @@ test("an Analysis agent shows in the Project Agents box and opens back in Analys
   // ⌥Tab from the Dashboard opens the waiting agent in Analysis, not the Project view.
   await expect(window.getByTestId("project-agent-status")).toHaveAttribute(
     "data-status",
-    "paused",
+    "waiting",
     { timeout: 30_000 },
   )
   await window.getByTestId("nav-dashboard").click()
@@ -497,7 +497,7 @@ test("project hover shows a waiting agent and its request time and follows Dashb
   await expect(window.getByTestId("terminal")).toContainText("Do you want to proceed?")
   await expect(window.getByTestId("project-agent-status")).toHaveAttribute(
     "data-status",
-    "paused",
+    "waiting",
     { timeout: 30_000 },
   )
 
