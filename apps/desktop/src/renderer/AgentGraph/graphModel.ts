@@ -8,6 +8,8 @@ export const HISTORY_RANGES = ["off", "today", "week", "month", "all"] as const
 export type HistoryRange = (typeof HISTORY_RANGES)[number]
 export const COLOUR_CHOICES = ["state", "project", "agent"] as const
 export type ColourBy = (typeof COLOUR_CHOICES)[number]
+export const GRAPH_VIEWS = ["graph", "tree"] as const
+export type GraphViewKind = (typeof GRAPH_VIEWS)[number]
 
 /** What a click on Open does; a node without one has no Open button. */
 export type OpenTarget =

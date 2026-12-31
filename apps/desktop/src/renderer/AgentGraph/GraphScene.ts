@@ -1,11 +1,11 @@
 import type { Simulation } from "d3-force"
 import {
+  agentColour,
   areaColour,
   blend,
-  GRAPH_TOKENS,
   type GraphColours,
-  type GraphToken,
-  graphColours,
+  readGraphColours,
+  watchTheme,
 } from "./graphColours"
 import {
   type LayoutNode,
@@ -196,15 +196,12 @@ export class GraphScene {
 
     const sizes = new ResizeObserver(() => this.resize())
     sizes.observe(host)
-    // The theme provider writes the chosen theme and accent on the root element.
-    const theme = new MutationObserver(() => {
-      this.colours = this.readColours()
-      this.paint()
-    })
-    theme.observe(document.documentElement, { attributeFilter: ["class", "style"] })
     this.cleanup.push(
       () => sizes.disconnect(),
-      () => theme.disconnect(),
+      watchTheme(() => {
+        this.colours = this.readColours()
+        this.paint()
+      }),
     )
     this.listen(document, "visibilitychange", () => {
       if (document.hidden) this.pause()
@@ -513,12 +510,8 @@ export class GraphScene {
   }
 
   private readColours(): GraphColours {
-    const style = getComputedStyle(document.documentElement)
     this.font = getComputedStyle(this.host).fontFamily || "sans-serif"
-    const tokens = new Map<GraphToken, string>(
-      GRAPH_TOKENS.map((name) => [name, style.getPropertyValue(`--${name}`)]),
-    )
-    return graphColours((name) => tokens.get(name) ?? "")
+    return readGraphColours()
   }
 
   // --- Focus ------------------------------------------------------------------------
@@ -879,11 +872,8 @@ export class GraphScene {
       c.restore()
       return
     }
-    const byState = look.colourBy === "state"
     if (kind === "project") c.fillStyle = look.colourBy === "project" ? colour : colours.ink
-    else if (state === "idle")
-      c.fillStyle = byState ? colours.idle : blend(colours.background, colour, 0.38)
-    else c.fillStyle = waiting && byState ? colours.waiting : colour
+    else c.fillStyle = agentColour(colours, look.colourBy, colour, state)
     c.beginPath()
     c.arc(x, y, size, 0, TURN)
     c.fill()

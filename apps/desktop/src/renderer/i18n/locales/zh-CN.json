@@ -207,6 +207,8 @@
   "agent needs your attention": "个智能体需要你处理",
   "agents need your attention": "个智能体需要你处理",
   "Agent graph": "智能体关系图",
+  "Graph": "关系图",
+  "Tree": "树形图",
   "No sessions to show.": "没有可显示的会话。",
   "Current sessions": "当前会话",
   "Waiting": "等待中",
