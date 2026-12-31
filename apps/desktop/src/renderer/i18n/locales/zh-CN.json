@@ -2208,5 +2208,7 @@
   "Press E to show or hide the editor.": "按 E 键显示或隐藏编辑器。",
   "Create": "创建",
   "Change…": "更改…",
-  "Apply or discard your changes before leaving this deck.": "离开此演示文稿前，请应用或放弃更改。"
+  "Apply or discard your changes before leaving this deck.": "离开此演示文稿前，请应用或放弃更改。",
+  "No files in Analysis for {experiment}": "分析中没有 {experiment} 的文件",
+  "Track the experiments of this project.": "跟踪此项目的实验。"
 }

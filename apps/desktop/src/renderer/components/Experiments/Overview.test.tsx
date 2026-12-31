@@ -48,7 +48,6 @@ const other = {
 
 /** Show the table over a fixture server. */
 async function show(handlers: Record<string, (input: never) => unknown>, warnings: string[]) {
-  const onOpen = vi.fn()
   const onClose = vi.fn()
   const client = createFakeTrpcClient({
     "science.experiments.overview": () => ({
@@ -59,7 +58,7 @@ async function show(handlers: Record<string, (input: never) => unknown>, warning
   })
   render(
     <AppProviders client={client} queryClient={new QueryClient()}>
-      <Overview projectId="p" onOpen={onOpen} onClose={onClose} />
+      <Overview projectId="p" onClose={onClose} />
     </AppProviders>,
   )
   const table = within(await screen.findByRole("table"))
@@ -68,11 +67,11 @@ async function show(handlers: Record<string, (input: never) => unknown>, warning
       .getAllByRole("row")
       .slice(1)
       .map((r) => r.querySelector("td")?.textContent)
-  return { onOpen, onClose, table, names }
+  return { onClose, table, names }
 }
 
 test("experiments are named by ID, sorted by header clicks and found by title (fixture IPC)", async () => {
-  const { table, names, onOpen, onClose } = await show({}, [])
+  const { table, names } = await show({}, [])
   expect(names()).toEqual(["b-run", "a-run"])
   expect(table.queryByText("Does it rain?")).toBeNull()
   const runs = table.getByRole("button", { name: "Runs" })
@@ -87,9 +86,42 @@ test("experiments are named by ID, sorted by header clicks and found by title (f
   expect(names()).toEqual(["a-run", "b-run"])
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "rain" } })
   expect(names()).toEqual(["a-run"])
+})
+
+test("a click on an experiment opens its folder in Analysis (fixture IPC)", async () => {
+  const { table, onClose } = await show(
+    {
+      "science.experiments.overview": () => ({
+        rows: [row, { ...other, folder: null }],
+        warnings: [],
+      }),
+    },
+    [],
+  )
   fireEvent.click(table.getByRole("button", { name: "a-run" }))
-  expect(onOpen).toHaveBeenCalledWith("a-run")
+  expect(navigate).toHaveBeenLastCalledWith({
+    to: "/science/analysis",
+    search: { projectId: "p", experiment: "a-run", folder: "results/a-run" },
+  })
   expect(onClose).toHaveBeenCalled()
+  // Without results, Analysis still opens on the project.
+  fireEvent.click(table.getByRole("button", { name: "b-run" }))
+  expect(navigate).toHaveBeenLastCalledWith({
+    to: "/science/analysis",
+    search: { projectId: "q", experiment: "b-run" },
+  })
+})
+
+test("experiments do not open while the Analysis section is off (fixture IPC)", async () => {
+  window.localStorage.setItem("pi-lab.sections.showAnalysis", "false")
+  const { table } = await show({}, [])
+  const name = table.getByRole("button", { name: "a-run" })
+  expect(name.getAttribute("aria-disabled")).toBe("true")
+  fireEvent.click(name)
+  expect(navigate).not.toHaveBeenCalled()
+  expect(name.title).toContain("Analysis is turned off")
+  fireEvent.contextMenu(name)
+  expect(screen.getByRole("menuitem", { name: "Open" })).toHaveProperty("disabled", true)
 })
 
 test("search matches word by word in the name and the description (fixture IPC)", async () => {
@@ -116,7 +148,12 @@ test("report links open each report in Analysis (fixture IPC)", async () => {
   fireEvent.click(second)
   expect(navigate).toHaveBeenCalledWith({
     to: "/science/analysis",
-    search: { projectId: "q", experiment: "b-run", file: "results/b-run/seed1/report.html" },
+    search: {
+      projectId: "q",
+      experiment: "b-run",
+      folder: "results/a-run",
+      file: "results/b-run/seed1/report.html",
+    },
   })
   expect(onClose).toHaveBeenCalled()
 })
@@ -263,9 +300,7 @@ test("a right-click offers the usual actions (fixture IPC)", async () => {
   openMenu()
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
     "Open",
-    "Reports",
     "Ask agent",
-    "Open in Analysis",
     "Reveal in Finder",
     "Copy name",
     "Archive",
@@ -275,10 +310,10 @@ test("a right-click offers the usual actions (fixture IPC)", async () => {
     expect(reveal).toHaveBeenCalledWith({ workspaceId: "main", relPath: "results/a-run" }),
   )
   openMenu()
-  fireEvent.click(screen.getByRole("menuitem", { name: "Open in Analysis" }))
+  fireEvent.click(screen.getByRole("menuitem", { name: "Open" }))
   expect(navigate).toHaveBeenCalledWith({
     to: "/science/analysis",
-    search: { projectId: "p", experiment: "a-run" },
+    search: { projectId: "p", experiment: "a-run", folder: "results/a-run" },
   })
   openMenu()
   fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }))

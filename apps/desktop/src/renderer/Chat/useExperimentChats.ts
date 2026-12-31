@@ -33,10 +33,13 @@ export function useResultsFiles(projectId: string | null) {
   return { listing, allFiles }
 }
 
-/** Group names are part of the experiment id. Reports and loose files have none. */
+/** The experiment's folder inside the results folder. Reports and loose files have none. */
 export function experimentPath(
-  file: Pick<DataFileEntry, "group" | "experiment" | "inReportsFolder">,
+  file: Pick<DataFileEntry, "group" | "experiment" | "inReportsFolder"> &
+    Partial<Pick<DataFileEntry, "experimentFolder">>,
 ): string | null {
+  if (file.experimentFolder !== undefined) return file.experimentFolder
+  // A PI Lab server on another computer can be older and leave the folder out.
   if (!file.experiment || file.inReportsFolder) return null
   return file.group ? `${file.group}/${file.experiment}` : file.experiment
 }

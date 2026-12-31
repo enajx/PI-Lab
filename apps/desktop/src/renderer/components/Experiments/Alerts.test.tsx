@@ -3,35 +3,22 @@ import { fireEvent, render, screen } from "@testing-library/react"
 import { expect, test, vi } from "vitest"
 import { AppProviders } from "../../providers/AppProviders"
 import { createFakeTrpcClient } from "../../test/fakeTrpcClient"
-import { Alerts } from "./Alerts"
+import { ExperimentSetup } from "./ExperimentSetup"
 
-test("project alerts opt in and save thresholds only for this project (fixture IPC)", async () => {
+test("alerts are in Experiment settings, opt in, and save thresholds only for this project (fixture IPC)", async () => {
   const defaults = { completed: false, failed: false, stalled: false, rules: [] }
   const save = vi.fn((input: unknown) => (input as { settings: unknown }).settings)
   const client = createFakeTrpcClient({
+    "science.experiments.setup": () => ({ runsFile: null, resultsFolder: null, structure: null }),
     "science.experiments.alerts": () => defaults,
     "science.experiments.saveAlerts": save,
   })
-  const item = {
-    id: "trial",
-    title: "Trial",
-    status: "RUNNING",
-    description: "",
-    server: "",
-    parents: [],
-    branch: "",
-    commit: "",
-    parentBranch: "",
-    created: "",
-    command: "",
-    code: "",
-    runs: [],
-  }
   render(
     <AppProviders client={client} queryClient={new QueryClient()}>
-      <Alerts projectId="sample" item={item} />
+      <ExperimentSetup projectId="sample" />
     </AppProviders>,
   )
+  fireEvent.click(screen.getByRole("button", { name: "Experiment settings" }))
   const failed = await screen.findByRole("checkbox", { name: "Run failed" })
   fireEvent.click(failed)
   fireEvent.click(screen.getByRole("button", { name: "Add threshold" }))

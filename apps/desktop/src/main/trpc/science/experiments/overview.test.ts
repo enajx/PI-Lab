@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { expect, onTestFinished, test } from "vitest"
 import { createHarness } from "../../testHarness"
@@ -84,6 +84,29 @@ test("experiment overview finds the reports, the description and the newest star
     }),
   )
   expect(rows).toContainEqual(expect.objectContaining({ id: "bare", started: null, reports: [] }))
+})
+
+test("an experiment's folder keeps the path that Analysis lists when the results folder is a link", async () => {
+  const h = await createHarness()
+  onTestFinished(() => h.dispose())
+  const run = join(h.repoDir, "data/out/trial/seed")
+  await mkdir(run, { recursive: true })
+  await writeFile(join(run, "run.json"), JSON.stringify({ status: "COMPLETED" }))
+  await writeFile(join(run, "report.html"), "<p>report</p>")
+  await symlink("data/out", join(h.repoDir, "results"))
+  const { id: projectId } = await h.caller.projects.open({ path: h.repoDir })
+  for (const defaultResultsFolder of ["results", "results/", "./results"]) {
+    const { rows } = await h.caller.science.experiments.overview({
+      relPath: "EXPERIMENTS.md",
+      defaultResultsFolder,
+    })
+    expect(rows).toMatchObject([
+      { id: "trial", folder: "results/trial", reports: ["results/trial/seed/report.html"] },
+    ])
+    const listing = await h.caller.science.analysis.listFiles({ projectId, defaultResultsFolder })
+    const files = listing.groups.flatMap((group) => group.files.map((file) => file.relPath))
+    expect(files).toContain("results/trial/seed/run.json")
+  }
 })
 
 test("one flag per experiment is kept with the project and survives Edit project", async () => {

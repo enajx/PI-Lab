@@ -1,16 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import {
-  Archive,
-  ArchiveRestore,
-  ChartArea,
-  Copy,
-  FlaskConical,
-  FolderOpen,
-  LayoutDashboard,
-  MessageSquare,
-} from "lucide-react"
-import { lazy, type ReactNode, Suspense, useState } from "react"
+import { Archive, ArchiveRestore, ChartArea, Copy, FolderOpen, MessageSquare } from "lucide-react"
+import { type ReactNode, useState } from "react"
 import { useTranslate } from "../../i18n/language"
 import { useMachineScope } from "../../machines/machines"
 import { WindowNotice } from "../../notifications/WindowNotice"
@@ -20,10 +11,6 @@ import { useProjectChat } from "../../routes/_shell/components/useProjectChat"
 import { useTRPC, useTRPCClient } from "../../trpc/react"
 import type { RouterOutputs } from "../../trpc/types"
 import type { Flag, Row } from "./experimentTable"
-
-const TrackingDialog = lazy(() =>
-  import("./TrackingDialog").then((m) => ({ default: m.TrackingDialog })),
-)
 
 /** What the actions need to know about one experiment. */
 export type ExperimentTarget = Pick<
@@ -54,13 +41,9 @@ function askPrompt(target: ExperimentTarget): string {
  * The actions on an experiment and its right-click menu, for the table and the project's list.
  * `onLeave` runs when an action moves to another view. Draw `element` once.
  */
-export function useExperimentActions({
-  onOpen,
-  onLeave,
-}: {
-  onOpen: (target: ExperimentTarget) => void
-  onLeave: () => void
-}): {
+export function useExperimentActions({ onLeave }: { onLeave: () => void }): {
+  /** Show the experiment's folder in Analysis. Null when the Analysis section is turned off. */
+  open: ((target: ExperimentTarget) => void) | null
   setArchived: (target: ExperimentTarget) => void
   setFlag: (target: ExperimentTarget, flag: Flag | null) => void
   /** Show a report in Analysis. Null when the Analysis section is turned off. */
@@ -77,7 +60,6 @@ export function useExperimentActions({
   const machineId = useMachineScope()?.machineId
   const [analysis] = useShowAnalysisSection()
   const [menu, setMenu] = useState<{ target: ExperimentTarget; place: PaperMenuPlace } | null>(null)
-  const [reports, setReports] = useState<ExperimentTarget | null>(null)
   const chat = useProjectChat({ name: "experiment-chat", onOpened: onLeave })
   const archive = useMutation(
     trpc.science.experiments.setExperimentArchived.mutationOptions({
@@ -118,10 +100,16 @@ export function useExperimentActions({
   })
   const setArchived = ({ projectId, id, archived }: ExperimentTarget) =>
     archive.mutate({ projectId, id, archived: !archived })
-  const openAnalysis = ({ projectId, id }: ExperimentTarget, search: { file?: string }) => {
+  const openAnalysis = ({ projectId, id, folder }: ExperimentTarget, search: { file?: string }) => {
     void navigate({
       to: "/science/analysis",
-      search: { projectId, experiment: id, ...search, ...(machineId ? { machineId } : {}) },
+      search: {
+        projectId,
+        experiment: id,
+        ...(folder === null ? {} : { folder }),
+        ...search,
+        ...(machineId ? { machineId } : {}),
+      },
     })
     onLeave()
   }
@@ -131,12 +119,11 @@ export function useExperimentActions({
   function items(target: ExperimentTarget) {
     const { projectId, id, folder, archived } = target
     return [
-      { label: t("Open"), icon: FlaskConical, disabled: false, run: () => onOpen(target) },
       {
-        label: t("Reports"),
-        icon: LayoutDashboard,
-        disabled: false,
-        run: () => setReports(target),
+        label: t("Open"),
+        icon: ChartArea,
+        disabled: !analysis,
+        run: () => openAnalysis(target, {}),
       },
       {
         label: t("Ask agent"),
@@ -144,16 +131,6 @@ export function useExperimentActions({
         disabled: chat.pending,
         run: () => chat.start({ projectId, label: id, prompt: askPrompt(target) }),
       },
-      ...(analysis
-        ? [
-            {
-              label: t("Open in Analysis"),
-              icon: ChartArea,
-              disabled: folder === null,
-              run: () => openAnalysis(target, {}),
-            },
-          ]
-        : []),
       // Finder shows only the files of this computer.
       ...(machineId
         ? []
@@ -183,6 +160,7 @@ export function useExperimentActions({
   }
 
   return {
+    open: analysis ? (target) => openAnalysis(target, {}) : null,
     setArchived,
     setFlag: ({ projectId, id }, flag) => flagging.mutate({ projectId, id, flag }),
     openReport: analysis ? (target, file) => openAnalysis(target, { file }) : null,
@@ -197,16 +175,6 @@ export function useExperimentActions({
             onClose={() => setMenu(null)}
             items={items(menu.target)}
           />
-        )}
-        {reports && (
-          <Suspense fallback={null}>
-            <TrackingDialog
-              projectId={reports.projectId}
-              id={reports.id}
-              section="reports"
-              onClose={() => setReports(null)}
-            />
-          </Suspense>
         )}
         {chat.notice}
         {failed?.error && (

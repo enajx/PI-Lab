@@ -30,8 +30,10 @@ export interface SessionViewSearch {
   /** A saved chat points at the task itself, even after its session is gone. */
   taskRelPath?: string
   taskId?: string
-  /** Analysis: the experiment's full path, including any group. */
+  /** Analysis: the experiment's name, or its path inside the results folder. */
   experiment?: string
+  /** Analysis: the experiment's folder (project-relative), when it has one. */
+  folder?: string
 }
 
 /** Read a Tasks or Analysis address's search values, dropping empty and non-string ones. */
@@ -46,6 +48,7 @@ export function validateSessionViewSearch(search: Record<string, unknown>): Sess
     taskRelPath: searchText(search.taskRelPath),
     taskId: searchText(search.taskId),
     experiment: searchText(search.experiment),
+    folder: searchText(search.folder),
   }
 }
 

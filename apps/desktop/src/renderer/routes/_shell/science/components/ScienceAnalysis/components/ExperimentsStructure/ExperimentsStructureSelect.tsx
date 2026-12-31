@@ -72,11 +72,11 @@ export function ExperimentsStructureSelect({
       ? data.defaultValue
       : (data.projectValue ?? data.defaultValue)
     : null
-  // Before the settings load, the select shows Auto-detect (it is disabled then).
+  // Before the settings load, the select shows Folders (it is disabled then).
   const selected = customOpen
     ? CUSTOM_OPTION
     : stored === null
-      ? "auto"
+      ? "folders"
       : isPreset(stored)
         ? stored
         : CUSTOM_OPTION

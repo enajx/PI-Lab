@@ -2208,5 +2208,7 @@
   "Press E to show or hide the editor.": "Pulsa E para mostrar u ocultar el editor.",
   "Create": "Crear",
   "Change…": "Cambiar…",
-  "Apply or discard your changes before leaving this deck.": "Aplica o descarta los cambios antes de salir de esta presentación."
+  "Apply or discard your changes before leaving this deck.": "Aplica o descarta los cambios antes de salir de esta presentación.",
+  "No files in Analysis for {experiment}": "No hay archivos en Análisis para {experiment}",
+  "Track the experiments of this project.": "Sigue los experimentos de este proyecto."
 }

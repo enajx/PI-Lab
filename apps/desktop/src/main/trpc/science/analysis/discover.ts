@@ -81,6 +81,11 @@ export interface DataFileEntry {
    * for loose files), POSIX separators; the list shows its folders as a tree.
    */
   innerPath: string
+  /**
+   * The experiment's folder inside the results folder, which saved chats link to, or
+   * null. The Folders structure has no experiments, so Auto-detect finds this folder.
+   */
+  experimentFolder: string | null
   /** True for a file in the project's `reports/` folder, listed as its own group. */
   inReportsFolder: boolean
 }
@@ -131,8 +136,11 @@ export async function discoverDataFiles(
     const underRoot = toPosix(relative(rootPath, abs)).split("/")
     return { abs, kind, folders: underRoot.slice(0, -1), name: underRoot.at(-1) ?? "" }
   })
+  // Folders shows no experiments, but their saved chats still need the folder.
+  const byExperiment: ExperimentsStructure =
+    structure.kind === "folders" ? { kind: "auto" } : structure
   const level =
-    folder === "results" && structure.kind === "auto"
+    folder === "results" && byExperiment.kind === "auto"
       ? detectExperimentLevel(located.map((file) => file.folders))
       : 1
 
@@ -148,6 +156,7 @@ export async function discoverDataFiles(
       folder === "results"
         ? assignRow(folders, fileName, structure, level)
         : { group: null, experiment: null, innerPath: [...folders, fileName].join("/") }
+    const placed = folder === "results" ? assignRow(folders, fileName, byExperiment, level) : row
     // Folders shows the plain tree, so it lists every file: no per-row cap.
     const capped = !(structure.kind === "folders" && folder === "results")
     const key = `${row.group ?? ""}\u0000${row.experiment ?? ""}`
@@ -181,6 +190,10 @@ export async function discoverDataFiles(
       group: row.group,
       experiment: row.experiment,
       innerPath: row.innerPath,
+      experimentFolder:
+        placed.experiment === null
+          ? null
+          : [...(placed.group === null ? [] : [placed.group]), placed.experiment].join("/"),
       inReportsFolder: folder === "reports",
     })
   }

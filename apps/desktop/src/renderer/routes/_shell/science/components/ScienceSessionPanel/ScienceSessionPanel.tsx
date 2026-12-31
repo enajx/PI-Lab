@@ -12,7 +12,6 @@ import {
 } from "../../../../../preferences/preferences"
 import {
   DIARY_TAB_ID,
-  EXPERIMENT_PREFIX,
   type RightSidebarLeadingTab,
   type RightSidebarTabVisibility,
   SUMMARY_TAB_ID,
@@ -76,11 +75,8 @@ export function useSciencePanel(): SciencePanelState {
   })
   const setDocumentsTab = useCallback(
     (id: string) => {
-      // A detail tab is temporary and its id belongs to one project only.
-      if (!id.startsWith(EXPERIMENT_PREFIX)) {
-        setShown(id, true)
-        window.sessionStorage.setItem(PANEL_TAB_KEY, id)
-      }
+      setShown(id, true)
+      window.sessionStorage.setItem(PANEL_TAB_KEY, id)
       setTab(id)
     },
     [setShown],
