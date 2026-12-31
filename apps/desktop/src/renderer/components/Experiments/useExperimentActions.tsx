@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Archive, ArchiveRestore, ChartArea, Copy, FolderOpen, MessageSquare } from "lucide-react"
+import { Archive, ArchiveRestore, Bot, ChartArea, Copy, FolderOpen } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { useTranslate } from "../../i18n/language"
 import { useMachineScope } from "../../machines/machines"
@@ -31,9 +31,9 @@ function facts({ id, title, machine, command, folder }: ExperimentTarget): strin
 
 function askPrompt(target: ExperimentTarget): string {
   return [
-    `I want to talk about the experiment ${target.id} of this project.`,
+    "I'd like to go through this experiment together.",
     facts(target),
-    "Read its entry in the experiments file and its results first. Start with a short summary. Then wait for my questions.",
+    "Read its entry in the experiments file and its results first. Start with a short summary. Then wait for my reply.",
   ].join("\n\n")
 }
 
@@ -44,6 +44,8 @@ function askPrompt(target: ExperimentTarget): string {
 export function useExperimentActions({ onLeave }: { onLeave: () => void }): {
   /** Show the experiment's folder in Analysis. Null when the Analysis section is turned off. */
   open: ((target: ExperimentTarget) => void) | null
+  /** Start the project's agent in Project view, to go through the experiment with it. */
+  askAgent: (target: ExperimentTarget) => void
   setArchived: (target: ExperimentTarget) => void
   setFlag: (target: ExperimentTarget, flag: Flag | null) => void
   /** Show a report in Analysis. Null when the Analysis section is turned off. */
@@ -113,6 +115,8 @@ export function useExperimentActions({ onLeave }: { onLeave: () => void }): {
     })
     onLeave()
   }
+  const askAgent = (target: ExperimentTarget) =>
+    chat.start({ projectId: target.projectId, label: target.id, prompt: askPrompt(target) })
   const failed = [archive, flagging, reveal].find((action) => action.isError)
 
   /** Every action, in the order of the menu. */
@@ -127,9 +131,9 @@ export function useExperimentActions({ onLeave }: { onLeave: () => void }): {
       },
       {
         label: t("Ask agent"),
-        icon: MessageSquare,
+        icon: Bot,
         disabled: chat.pending,
-        run: () => chat.start({ projectId, label: id, prompt: askPrompt(target) }),
+        run: () => askAgent(target),
       },
       // Finder shows only the files of this computer.
       ...(machineId
@@ -161,6 +165,7 @@ export function useExperimentActions({ onLeave }: { onLeave: () => void }): {
 
   return {
     open: analysis ? (target) => openAnalysis(target, {}) : null,
+    askAgent,
     setArchived,
     setFlag: ({ projectId, id }, flag) => flagging.mutate({ projectId, id, flag }),
     openReport: analysis ? (target, file) => openAnalysis(target, { file }) : null,
