@@ -1,6 +1,5 @@
 export { ProjectDocumentsCard } from "./ProjectDocumentsCard"
 export {
-  analysisFilePins,
   PanelExpandButton,
   SciencePanelCollapsedBar,
   SciencePanelDiaryButton,
@@ -8,9 +7,6 @@ export {
   type SciencePanelState,
   type SciencePanelWidth,
   ScienceSessionPanel,
-  type ScienceSessionRequest,
-  SESSIONS_TAB_ID,
-  useFocusSessionRequest,
   useMeasuredWidth,
   useSciencePanel,
   useSciencePanelRow,

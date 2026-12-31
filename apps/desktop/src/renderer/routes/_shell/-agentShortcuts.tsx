@@ -91,7 +91,8 @@ export function currentProjectId(
  * App-global "next waiting agent" shortcuts. ⌥Tab (rebindable) opens the next
  * agent waiting for input across all projects; ⌥⇧Tab (rebindable) does the same
  * within the current project. Repeated presses cycle through the list. Each
- * agent opens in the view it was started from (see {@link navigateToAgent}).
+ * agent opens in the LaTeX Editor when started there, else in the Project view
+ * (see {@link navigateToAgent}).
  * When there is nothing to open, a short notice says why.
  *
  * The listener runs in the window capture phase and stops the event when it

@@ -1,99 +1,74 @@
 import { describe, expect, test } from "vitest"
-import { fitPanelRow, type PanelRowInput } from "./panelFit"
+import { fitAnalysisFiles, fitPanelRow, type PanelRowInput } from "./panelFit"
 
-/** Analysis: file list, preview and the right panel, saved at 300 / 500. */
-function analysis(available: number, squeezeOpen: boolean, userCollapsed: boolean): PanelRowInput {
+/** Tasks: the board and the right panel, saved at 500. */
+function tasks(available: number, squeezeOpen: boolean, userCollapsed: boolean): PanelRowInput {
   return {
     available,
-    side: { wanted: 300, min: 200 },
-    main: { preferred: 256, min: 220 },
+    main: { preferred: 320, min: 320 },
     panel: { wanted: 500, min: 300 },
     userCollapsed,
     squeezeOpen,
   }
 }
 
+/** The LaTeX Editor: its editor card narrows below its preferred width before the panel collapses. */
+function latex(available: number): PanelRowInput {
+  return { ...tasks(available, false, false), main: { preferred: 480, min: 360 } }
+}
+
 describe("fitPanelRow", () => {
-  test("with room, every part keeps its saved width", () => {
-    expect(fitPanelRow(analysis(1400, false, false))).toEqual({
+  test("with room the panel keeps its saved width, then shrinks to its minimum, then collapses", () => {
+    expect(fitPanelRow(tasks(1400, false, false))).toEqual({
       open: true,
       forcedCollapsed: false,
-      side: 300,
       panel: 500,
     })
-  })
-
-  test("the right panel shrinks first, down to its minimum", () => {
-    // 300 + 12 + 256 + 12 + panel = 1000 -> panel 420.
-    expect(fitPanelRow(analysis(1000, false, false))).toMatchObject({ side: 300, panel: 420 })
-    // 300 + 256 + 300 + 24 = 880: the panel is at its minimum, the file list still saved.
-    expect(fitPanelRow(analysis(880, false, false))).toMatchObject({ side: 300, panel: 300 })
-  })
-
-  test("then the file list shrinks, then the preview, before the panel collapses", () => {
-    expect(fitPanelRow(analysis(830, false, false))).toMatchObject({
-      open: true,
-      side: 250,
-      panel: 300,
-    })
-    // 200 + 220 + 300 + 24 = 744 is the smallest open layout.
-    expect(fitPanelRow(analysis(744, false, false))).toMatchObject({
-      open: true,
-      side: 200,
-      panel: 300,
-    })
-  })
-
-  test("without room the panel is drawn collapsed, and the file list keeps what it can", () => {
-    // Collapsed: side + 12 + main, with no strip for the panel.
-    expect(fitPanelRow(analysis(700, false, false))).toEqual({
+    expect(fitPanelRow(tasks(732, false, false))).toMatchObject({ open: true, panel: 400 })
+    expect(fitPanelRow(tasks(632, false, false))).toMatchObject({ open: true, panel: 300 })
+    expect(fitPanelRow(tasks(631, false, false))).toEqual({
       open: false,
       forcedCollapsed: true,
-      side: 300,
       panel: 0,
     })
-    expect(fitPanelRow(analysis(500, false, false))).toMatchObject({ open: false, side: 232 })
-    expect(fitPanelRow(analysis(400, false, false))).toMatchObject({ open: false, side: 200 })
   })
 
-  test("expanding while short of room squeezes the others to their minimums", () => {
-    // 700 - 24 - 200 - 220 = 256 is below the panel's minimum: the panel keeps 300.
-    expect(fitPanelRow(analysis(700, true, false))).toEqual({
+  test("the main card goes below its preferred width before the panel collapses", () => {
+    // 480 + 12 + panel = 892 -> panel 400.
+    expect(fitPanelRow(latex(892))).toMatchObject({ open: true, panel: 400 })
+    // 360 + 12 + 300 = 672 is the smallest open layout.
+    expect(fitPanelRow(latex(672))).toMatchObject({ open: true, panel: 300 })
+    expect(fitPanelRow(latex(671))).toMatchObject({ open: false, forcedCollapsed: true })
+  })
+
+  test("a panel opened while short of room is drawn at its minimum", () => {
+    expect(fitPanelRow(tasks(600, true, false))).toEqual({
       open: true,
       forcedCollapsed: false,
-      side: 200,
       panel: 300,
     })
   })
 
   test("a panel the user collapsed stays collapsed and is not counted as forced", () => {
-    expect(fitPanelRow(analysis(1400, false, true))).toEqual({
+    expect(fitPanelRow(tasks(1400, false, true))).toEqual({
       open: false,
       forcedCollapsed: false,
-      side: 300,
       panel: 0,
     })
   })
 
-  test("Tasks has no side column: the panel shrinks to its minimum, then collapses", () => {
-    const tasks = (available: number): PanelRowInput => ({
-      available,
-      side: null,
-      main: { preferred: 320, min: 320 },
-      panel: { wanted: 500, min: 300 },
-      userCollapsed: false,
-      squeezeOpen: false,
-    })
-    expect(fitPanelRow(tasks(732))).toMatchObject({ open: true, panel: 400 })
-    expect(fitPanelRow(tasks(632))).toMatchObject({ open: true, panel: 300 })
-    expect(fitPanelRow(tasks(631))).toMatchObject({ open: false, forcedCollapsed: true })
-  })
-
-  test("an unmeasured row keeps the saved widths", () => {
-    expect(fitPanelRow(analysis(Number.POSITIVE_INFINITY, false, false))).toMatchObject({
+  test("an unmeasured row keeps the saved width", () => {
+    expect(fitPanelRow(tasks(Number.POSITIVE_INFINITY, false, false))).toMatchObject({
       open: true,
-      side: 300,
       panel: 500,
     })
   })
+})
+
+test("the Analysis file list keeps its saved width until the preview needs the room", () => {
+  expect(fitAnalysisFiles(Number.POSITIVE_INFINITY, 300)).toBe(300)
+  // 300 + 12 + 256 = 568 is the narrowest row that fits both.
+  expect(fitAnalysisFiles(568, 300)).toBe(300)
+  expect(fitAnalysisFiles(500, 300)).toBe(232)
+  expect(fitAnalysisFiles(400, 300)).toBe(200)
 })

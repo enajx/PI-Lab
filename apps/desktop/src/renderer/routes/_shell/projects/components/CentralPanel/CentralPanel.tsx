@@ -106,7 +106,7 @@ export interface CentralPanelLeftColumn {
 
 interface CentralPanelProps {
   controller: CentralPanelController
-  /** Heading of the empty-state launcher, e.g. "Start agents" in Analysis. */
+  /** Heading of the empty-state launcher, e.g. "Start agent" in the LaTeX Editor. */
   launcherTitle: string
   /** App-wide tRPC client for the terminal panes' observable subscriptions. */
   client: PiLabTrpcClient
@@ -147,23 +147,8 @@ interface CentralPanelProps {
    * it out. With it, the status bar shows even when no tab is focused.
    */
   paperFolderItem?: ReactNode
-  /**
-   * The panel is kept mounted but not shown (the Analysis and Tasks Sessions tab
-   * while another tab shows or the panel is collapsed, so notebook pages and
-   * terminals stay loaded). Its keyboard shortcuts are off.
-   */
-  hidden?: boolean
-  /** Shown at the start of the toolbar's free middle space (the Sessions panel's title). */
-  toolbarTitle?: ReactNode
-  /** Shown at the end of the toolbar (the Sessions panel's collapse button). */
+  /** Shown at the end of the toolbar (the LaTeX Editor's button for its collapsed right panel). */
   toolbarEnd?: ReactNode
-  /**
-   * Drawn inside another card (the Sessions tab of the Analysis and Tasks right
-   * panel): no rounded border of its own.
-   */
-  frameless?: boolean
-  /** Leave out the shared toolbar row (Analysis's Sessions card, whose view header has these actions). */
-  hideToolbar?: boolean
 }
 
 /**
@@ -197,11 +182,7 @@ export function CentralPanel({
   sourceRequest,
   leftColumn,
   paperFolderItem,
-  hidden,
-  toolbarTitle,
   toolbarEnd,
-  frameless,
-  hideToolbar,
 }: CentralPanelProps) {
   const t = useTranslate()
   const onAnotherMachine = useMachineScope() !== null
@@ -358,7 +339,6 @@ export function CentralPanel({
   // tab is active, so Cmd+W does nothing; it never hides the app.
   const closeActiveTabRef = useRef<() => boolean>(() => false)
   closeActiveTabRef.current = () => {
-    if (hidden) return false
     // A close prompt is already asking: the shortcut does nothing more.
     if (closeFilePrompt.prompt || closeSessionPrompt.prompt) return true
     if (runFocusedNow && belowEditorRun) {
@@ -391,11 +371,7 @@ export function CentralPanel({
     requestCloseSession(session)
     return true
   }
-  // A hidden panel leaves Cmd+W to the view that is shown.
-  useEffect(
-    () => (hidden ? undefined : registerCloseTabHandler(() => closeActiveTabRef.current())),
-    [hidden],
-  )
+  useEffect(() => registerCloseTabHandler(() => closeActiveTabRef.current()), [])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -415,7 +391,7 @@ export function CentralPanel({
 
   // ⌘1–⌘9 (Ctrl elsewhere) focus the Nth tab of the focused split.
   const selectTabBlockedRef = useRef(false)
-  selectTabBlockedRef.current = hidden || quickOpen || controller.agentChooserOpen
+  selectTabBlockedRef.current = quickOpen || controller.agentChooserOpen
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const mod = IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
@@ -436,7 +412,7 @@ export function CentralPanel({
   /** Split the focused terminal; returns false (doing nothing) when no terminal has focus. */
   const splitFocusedRef = useRef<(direction: "right" | "below") => boolean>(() => false)
   // The finder or agent chooser is open: the shortcut would split behind it.
-  const splitBlocked = hidden || quickOpen || controller.agentChooserOpen
+  const splitBlocked = quickOpen || controller.agentChooserOpen
   splitFocusedRef.current = (direction) => {
     if (splitBlocked || runFocusedNow || active?.type !== "session") return false
     const session = sessions.find((pane) => pane.id === active.id)
@@ -471,7 +447,7 @@ export function CentralPanel({
   // finder, the agent chooser or another dialog, menu or popover is open.
   const openNewSession = useOpenNewSession(controller)
   useNewSessionShortcut(() => {
-    if (hidden || quickOpen || controller.agentChooserOpen || overlayIsOpen()) return false
+    if (quickOpen || controller.agentChooserOpen || overlayIsOpen()) return false
     return openNewSession()
   })
 
@@ -572,9 +548,7 @@ export function CentralPanel({
                 sessionId={session.sessionId}
                 visible={visible}
                 takesPaneSize
-                footerSlot={
-                  focusedSession === session && !hidden ? (windowFooter ?? agentFooter) : null
-                }
+                footerSlot={focusedSession === session ? (windowFooter ?? agentFooter) : null}
                 onChat={onSessionChat}
                 onOpen={controller.openSavedChat}
                 onSwitchMode={
@@ -650,7 +624,7 @@ export function CentralPanel({
             <SavedChatView
               chatId={chat.chatId}
               match={match}
-              visible={visible && !hidden}
+              visible={visible}
               onContinue={attach}
               onContinueWith={continueWith}
               onOpen={controller.openSavedChat}
@@ -662,7 +636,7 @@ export function CentralPanel({
           ) : (
             <PastSessions
               projectId={controller.projectId}
-              visible={visible && !hidden}
+              visible={visible}
               onOpen={controller.openSavedChat}
               onContinueWith={continueWith}
               showSearch={controller.showChatSearch}
@@ -983,26 +957,17 @@ export function CentralPanel({
     controller.openFile(relPath)
   }
 
-  // The tabs and the toolbar's controls share one bar. Analysis's Sessions card has no toolbar.
-  const sharedBar = !hideToolbar
+  // The tabs and the toolbar's controls share one bar.
   const toolbarRef = useRef<HTMLDivElement>(null)
   const panel = (
     <section
       data-testid="central-panel"
-      className={cn(
-        "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
-        !frameless && "ux-panel rounded-lg border border-panel-border",
-        sharedBar && "ux-dock",
-      )}
+      className="ux-panel ux-dock flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
       onBlurCapture={editor.onBlurCapture}
     >
       <div
         ref={toolbarRef}
-        hidden={hideToolbar}
-        className={cn(
-          "ux-toolbar @container/controls relative flex shrink-0 items-stretch border-border border-b bg-muted/30",
-          hideToolbar && "hidden",
-        )}
+        className="ux-toolbar @container/controls relative flex shrink-0 items-stretch border-border border-b bg-muted/30"
       >
         {/* Files-panel toggle, upper left. The LaTeX Editor's open column has it in its own top
             bar; this stays, empty, because the tabs start after it. */}
@@ -1015,9 +980,7 @@ export function CentralPanel({
           {leftColumnCard ? null : filesToggle}
         </div>
 
-        <div className="flex min-w-0 flex-1 items-center px-2 @max-[320px]:invisible @max-[320px]:px-0">
-          {toolbarTitle}
-        </div>
+        <div className="flex min-w-0 flex-1 items-center px-2 @max-[320px]:invisible @max-[320px]:px-0" />
 
         {/* Pane creation, file run, and editor settings — intentionally grouped. */}
         <div className="flex shrink-0 items-center gap-0.5 px-1 @max-[260px]:gap-0 @max-[260px]:px-0 @max-[260px]:[&>button]:w-5">
@@ -1186,14 +1149,9 @@ export function CentralPanel({
           </div>
         ) : null}
 
-        <div
-          className={cn(
-            "relative flex min-h-0 min-w-0 flex-1 flex-col",
-            sharedBar && "ux-tab-area",
-          )}
-        >
+        <div className="ux-tab-area relative flex min-h-0 min-w-0 flex-1 flex-col">
           <SplitDock
-            toolbar={sharedBar ? toolbarRef : undefined}
+            toolbar={toolbarRef}
             handle={dock}
             initialLayout={controller.initialLayout}
             onLayoutChange={controller.setLayout}

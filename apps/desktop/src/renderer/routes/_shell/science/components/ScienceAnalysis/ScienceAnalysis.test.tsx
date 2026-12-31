@@ -5,18 +5,27 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { setInterfaceLanguage } from "../../../../../i18n/language"
 import { AppProviders } from "../../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../../test/fakeTrpcClient"
-import type { FocusSessionRequest } from "../ScienceSessionPanel"
+import { clearPendingLaunch, readPendingLaunch } from "../../../projects/-pendingLaunch"
+import { clearPendingOpenFile, readPendingOpenFile } from "../../../projects/-pendingOpenFile"
+import {
+  clearPendingTaskSession,
+  readPendingTaskSession,
+} from "../../../projects/-pendingTaskSession"
+import { writeProjectPinnedPanels } from "../../../projects/-workspaceState"
 
 // The router is a fake (mocked): the picker's address change is asserted as a call.
-const mocks = vi.hoisted(() => ({ navigate: vi.fn(), openChat: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  openChat: vi.fn(),
+  machine: null as { machineId: string } | null,
+}))
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => mocks.navigate }))
 vi.mock("../../../../../Chat/ChatSearch", () => ({ useOpenSavedChat: () => mocks.openChat }))
 
-// xterm needs layout APIs jsdom lacks, so the terminal is a stub that shows its session id.
-vi.mock("../../../../../Terminal", () => ({
-  Terminal: ({ inputKind, sessionId }: { inputKind: "agent" | "terminal"; sessionId?: string }) => (
-    <div data-testid="terminal" data-input-kind={inputKind} data-session-id={sessionId} />
-  ),
+// The machine whose project Analysis shows, or null for this computer (mocked).
+vi.mock("../../../../../machines/machines", async (original) => ({
+  ...(await original<typeof import("../../../../../machines/machines")>()),
+  useMachineScope: () => mocks.machine,
 }))
 
 const { ScienceAnalysis } = await import("./ScienceAnalysis")
@@ -31,7 +40,6 @@ const { ScienceAnalysis } = await import("./ScienceAnalysis")
 function renderAnalysis(
   handlers: FakeHandlers,
   initialProjectId?: string,
-  focusSession?: FocusSessionRequest,
   initialExperiment?: string,
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -49,7 +57,6 @@ function renderAnalysis(
         initialProjectId={initialProjectId}
         initialExperiment={initialExperiment}
         initialFile={null}
-        focusSession={focusSession ?? null}
       />
     </AppProviders>,
   )
@@ -162,6 +169,10 @@ describe("ScienceAnalysis", () => {
     window.localStorage.clear()
     window.sessionStorage.clear()
     mocks.navigate.mockReset()
+    mocks.machine = null
+    clearPendingTaskSession("p1")
+    clearPendingLaunch("p1")
+    clearPendingOpenFile("p1")
   })
   afterEach(() => setInterfaceLanguage("en"))
 
@@ -207,7 +218,6 @@ describe("ScienceAnalysis", () => {
         "chat.changeExperimentChat": change,
       },
       "p",
-      undefined,
       "b/control",
     )
     const row = await screen.findByTestId("experiment-chat")
@@ -276,7 +286,7 @@ describe("ScienceAnalysis", () => {
     expect(screen.getByText("没有打开的项目")).toBeTruthy()
   })
 
-  test("Report starts the report agent for the selected project and Marimo report creation stays hidden", async () => {
+  test("Report starts the report agent, opens it in the Project view, and Marimo report creation stays hidden", async () => {
     const startReport = vi.fn(() => ({
       sessionId: "report-1",
       workspaceId: "ws-1",
@@ -301,7 +311,116 @@ describe("ScienceAnalysis", () => {
     await waitFor(() =>
       expect(startReport).toHaveBeenCalledWith({ projectId: "p1", launchId: expect.any(String) }),
     )
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith({
+        to: "/projects/$projectId",
+        params: { projectId: "p1" },
+      }),
+    )
+    expect(readPendingTaskSession("p1")).toEqual({
+      kind: "agent",
+      sessionId: "report-1",
+      label: "Report",
+      wsKind: "branch",
+      launch: { type: "agent", agentId: "claude-code", workspaceMode: "policy" },
+    })
     expect(screen.queryByTestId("analysis-new-marimo-notebook")).toBeNull()
+  })
+
+  test("Analyze experiments on another machine opens its agent in that machine's Project view", async () => {
+    mocks.machine = { machineId: "lab" }
+    renderAnalysis({
+      "projects.list": () => [project({ id: "p1", name: "alpha" })],
+      "science.analysis.listFiles": () => listing([]),
+      "sessions.startAnalyzeExperiments": () => ({
+        sessionId: "analyze-1",
+        workspaceId: "ws-1",
+        kind: "branch",
+        agentId: "claude-code",
+        warning: null,
+      }),
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId("analysis-analyze-experiments")).toHaveProperty("disabled", false),
+    )
+    fireEvent.click(screen.getByTestId("analysis-analyze-experiments"))
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith({
+        to: "/m/$machineId/projects/$projectId",
+        params: { machineId: "lab", projectId: "p1" },
+      }),
+    )
+    expect(readPendingTaskSession("p1")).toMatchObject({
+      sessionId: "analyze-1",
+      label: "Analyze experiments",
+    })
+  })
+
+  test("there is no right side panel, and new sessions, files and notebooks open in the Project view", async () => {
+    const relPath = "results/run/analysis.ipynb"
+    renderAnalysis({
+      "projects.list": () => [project({ id: "p1", name: "alpha" })],
+      "science.analysis.listFiles": () =>
+        listing([{ relPath, name: "analysis.ipynb", kind: "notebook", experiment: "run" }]),
+      "science.analysis.preview": () => ({ type: "notebook", cells: [] }),
+    })
+    fireEvent.click(await screen.findByTestId("analysis-experiment"))
+    fireEvent.click(await screen.findByTestId("analysis-file"))
+    await screen.findByTestId("analysis-open-notebook")
+    expect(screen.queryByTestId("science-sessions")).toBeNull()
+    expect(screen.queryByTestId("science-sessions-expand")).toBeNull()
+
+    const opensProject = (): void => {
+      expect(mocks.navigate).toHaveBeenLastCalledWith({
+        to: "/projects/$projectId",
+        params: { projectId: "p1" },
+      })
+      mocks.navigate.mockClear()
+    }
+    fireEvent.click(screen.getByTestId("analysis-new-agent"))
+    expect(readPendingLaunch("p1")).toEqual({ kind: "agent" })
+    opensProject()
+    fireEvent.click(screen.getByTestId("analysis-new-terminal"))
+    expect(readPendingLaunch("p1")).toEqual({ kind: "terminal" })
+    opensProject()
+    fireEvent.click(screen.getByTestId("analysis-new-markdown"))
+    expect(readPendingOpenFile("p1")).toMatchObject({ kind: "new" })
+    opensProject()
+    fireEvent.click(screen.getByTestId("analysis-open-notebook"))
+    expect(readPendingOpenFile("p1")).toMatchObject({ kind: "notebook", relPath })
+    opensProject()
+    fireEvent.keyDown(window, { key: "t", metaKey: true })
+    expect(readPendingLaunch("p1")).toEqual({ kind: "new-session" })
+    opensProject()
+  })
+
+  test("a file pinned in the project still previews in Analysis, and its tab has no pin", async () => {
+    writeProjectPinnedPanels("p1", ["results/notes.md"])
+    renderAnalysis({
+      "projects.list": () => [project({ id: "p1", name: "alpha" })],
+      "science.analysis.listFiles": () =>
+        listing([
+          { relPath: "results/notes.md", name: "notes.md", kind: "markdown", experiment: "run" },
+        ]),
+      "science.analysis.preview": () => ({ type: "text", text: "# Notes", truncated: false }),
+    })
+    fireEvent.click(await screen.findByTestId("analysis-experiment"))
+    fireEvent.click(await screen.findByTestId("analysis-file"))
+    expect((await screen.findByTestId("analysis-preview-path")).textContent).toBe(
+      "results/notes.md",
+    )
+    fireEvent.contextMenu(screen.getByTestId("central-tab"))
+    expect(screen.queryByText("Pin to right side panel")).toBeNull()
+  })
+
+  test("⌘T with no project says to pick one", async () => {
+    renderAnalysis({ "projects.list": () => [] })
+    await screen.findByText("No projects open")
+    fireEvent.keyDown(window, { key: "t", metaKey: true })
+    expect((await screen.findByTestId("analysis-shortcut-error")).textContent).toContain(
+      "Pick a project to open a session",
+    )
+    expect(mocks.navigate).not.toHaveBeenCalled()
   })
 
   test("right-clicking Report changes its skill without starting an agent", async () => {
@@ -948,12 +1067,11 @@ describe("ScienceAnalysis", () => {
       await screen.findByTestId("analysis-preview-path")
     }
     await select()
-    // Controls, the preview content and the right panel keep the selection.
+    // Controls and the preview content keep the selection.
     fireEvent.click(screen.getByTestId("analysis-category-figure"))
     fireEvent.click(screen.getByTestId("analysis-category-all"))
     fireEvent.click(screen.getByTestId("analysis-search"))
     fireEvent.click(await screen.findByTestId("analysis-preview-image"))
-    fireEvent.click(screen.getByTestId("science-sessions"))
     expect(screen.getByTestId("analysis-preview-path")).toBeTruthy()
 
     // The empty area of the list deselects.
@@ -1600,32 +1718,6 @@ describe("ScienceAnalysis", () => {
       replace: true,
     })
     expect(window.localStorage.getItem("pi-lab.currentProject")).toBe("p1")
-  })
-
-  test("arriving with an agent to focus opens it as the active tab of the session panel", async () => {
-    renderAnalysis(
-      {
-        "projects.list": () => [
-          project({ id: "p1", name: "alpha" }),
-          project({ id: "p2", name: "beta" }),
-        ],
-        "science.analysis.listFiles": () => listing([]),
-        "workspaces.ensureMain": () => ({ id: "ws-2" }),
-        "settings.get": () => ({ agents: { defaultAgentId: "claude-code" } }),
-        "agents.list": () => [],
-        "agents.projectChoice": () => ({ agentId: null, storage: "app" }),
-        "terminal.list": () => [{ id: "agent-9", alive: true }],
-        "files.tree": () => [],
-      },
-      "p2",
-      { sessionId: "agent-9", agentId: "claude-code", agentLabel: "Claude Code" },
-    )
-    const terminal = await screen.findByTestId("terminal")
-    expect(terminal.getAttribute("data-session-id")).toBe("agent-9")
-    expect(screen.getByTestId("science-sessions").getAttribute("data-collapsed")).toBe("false")
-    const tab = screen.getByTestId("central-tab")
-    expect(tab.getAttribute("data-active")).toBe("true")
-    expect(tab.textContent).toContain("Claude Code")
   })
 
   test("opens on the current project", async () => {

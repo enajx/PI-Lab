@@ -29,9 +29,10 @@ function renderDock(
 ) {
   const handle = createRef<SplitDockHandle>()
   const restoreFailures: string[] = []
+  const activated: string[] = []
   const props = {
     onRestoreFailed: (message: string) => restoreFailures.push(message),
-    onActivate: () => {},
+    onActivate: (id: string) => activated.push(id),
     onOpenDroppedFile: () => {},
     onPanelTabDropped: null,
     placementFor: () => undefined,
@@ -56,7 +57,7 @@ function renderDock(
         />
       </div>,
     )
-  return { ...view, handle, rerender, restoreFailures }
+  return { ...view, handle, rerender, restoreFailures, activated }
 }
 
 /** A split made in one session comes back when the project reopens with the saved layout. */
@@ -80,6 +81,34 @@ test("a saved layout restores the splits", async () => {
   if (!saved) throw new Error("layout was not reported")
   const second = renderDock([item("file:a.md"), item("file:b.md")], saved, () => {}, null, [])
   expect(groupCount(second.container)).toBe(2)
+})
+
+/** "Open in Analysis" from another view: the file it names takes the focus, not the saved tab. */
+test("a tab opened together with a restored layout keeps the focus", async () => {
+  let saved: SerializedDockview | null = null
+  const first = renderDock(
+    [item("file:a.md")],
+    null,
+    (layout) => {
+      saved = layout
+    },
+    "file:a.md",
+    [],
+  )
+  await waitFor(() => expect(saved).not.toBeNull())
+  first.unmount()
+
+  const second = renderDock(
+    [item("file:a.md"), item("file:b.md")],
+    saved,
+    () => {},
+    "file:b.md",
+    [],
+  )
+  await waitFor(() =>
+    expect(second.container.querySelector(".dv-active-tab")?.textContent).toBe("file:b.md"),
+  )
+  expect(second.activated).toEqual([])
 })
 
 /** Tabs restored without a saved layout open as tabs of one split, not one split each. */

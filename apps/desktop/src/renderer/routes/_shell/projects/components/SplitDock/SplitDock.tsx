@@ -280,9 +280,14 @@ export function SplitDock({
     event.api.onUnhandledDragOver((over) => {
       if (hasDraggedFile(over.nativeEvent)) over.accept()
     })
+    // Subscribing reports the restored layout's own tab at once. That is not a choice of
+    // the user, so it does not replace a tab already asked for (e.g. "Open in Analysis").
+    let subscribing = true
     event.api.onDidActivePanelChange(({ panel }) => {
+      if (subscribing && activeIdRef.current) return
       if (panel && panel.id !== activeIdRef.current) onActivateRef.current(panel.id)
     })
+    subscribing = false
     // An empty split waits for content (⌘D, the file finder). Once another split gets
     // focus it is no longer waiting, e.g. after a cancelled agent chooser or a failed launch.
     event.api.onDidActiveGroupChange((active) => {

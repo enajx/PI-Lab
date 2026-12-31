@@ -110,30 +110,11 @@ describe("NotificationBridge", () => {
     })
   })
 
-  test("routes an Analysis agent to its own view with its project and tab focused", async () => {
-    render(<NotificationBridge />)
-    mocks.activation.emit({
-      type: "agent",
-      projectId: "project-1",
-      workspaceId: "workspace-1",
-      sessionId: "session-1",
-      agentId: "codex",
-      origin: "analysis",
-    })
-
-    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledOnce())
-    expect(mocks.navigate).toHaveBeenCalledWith({
-      to: "/science/analysis",
-      search: {
-        projectId: "project-1",
-        sessionId: "session-1",
-        agentId: "codex",
-        agentLabel: "codex",
-      },
-    })
-  })
-
-  test.each(["tasks", "routine"])("routes a %s agent to Project view", async (origin) => {
+  test.each([
+    "tasks",
+    "routine",
+    "analysis",
+  ])("routes a %s agent to Project view", async (origin) => {
     render(<NotificationBridge />)
     mocks.activation.emit({
       type: "agent",

@@ -428,13 +428,15 @@ test("the table scrolls to its last row, and text size and Fit are kept after a 
   await expect(window.getByTestId("analysis-table-zoom")).toHaveText(zoom ?? "")
 })
 
-test("the preview header's terminal and document buttons open them in the Sessions panel", async () => {
+test("the preview header's terminal and document buttons open them in the Project view", async () => {
   test.setTimeout(120_000)
   const window = await openAnalysis()
   await selectFile(window, "options.csv")
-  const panel = window.getByTestId("science-sessions")
   await window.getByTestId("analysis-new-terminal").click()
-  await expect(panel.getByTestId("terminal").first()).toBeVisible({ timeout: 30_000 })
+  const project = window.getByTestId("project-view")
+  await expect(project.getByTestId("terminal").first()).toBeVisible({ timeout: 30_000 })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
+  await expect(window.getByTestId("analysis-preview-path")).toContainText("options.csv")
   const header = window.getByTestId("analysis-preview-path").locator("..")
   await header.evaluate((element) => {
     element.style.maxWidth = "220px"
@@ -458,5 +460,7 @@ test("the preview header's terminal and document buttons open them in the Sessio
   await window.getByTestId("analysis-add-file").click()
   await window.getByLabel("File name", { exact: true }).fill("observations.md")
   await window.getByLabel("File name", { exact: true }).press("Enter")
-  await expect(panel.getByText("observations.md").first()).toBeVisible({ timeout: 30_000 })
+  await expect(
+    project.getByTestId("central-tab").filter({ hasText: "observations.md" }),
+  ).toBeVisible({ timeout: 30_000 })
 })

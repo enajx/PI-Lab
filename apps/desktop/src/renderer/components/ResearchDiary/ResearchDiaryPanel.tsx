@@ -20,7 +20,7 @@ import {
 
 /**
  * Research journal panel: a tab of the project view's right sidebar, and the lower
- * part of the Analysis and Tasks right panel (the whole right column in the LaTeX
+ * part of the Tasks right panel (the whole right column in the LaTeX
  * Editor). It fills its container. On mount (and on a project change) it calls
  * `diary.open`, which returns the diary with today's `## YYYY-MM-DD` heading at
  * the top (not yet on disk). The diary is edited in place: the header's

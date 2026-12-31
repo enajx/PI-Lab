@@ -1,5 +1,5 @@
 /**
- * Carry a Dashboard auto-research request, or a session asked for in Tasks, to Project view.
+ * Carry a Dashboard auto-research request, or a session asked for in Tasks or Analysis, to Project view.
  *
  * The requesting view navigates immediately and records the intent here; the
  * project view picks it up on mount and runs the launch itself, attaching the
