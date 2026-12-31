@@ -1,7 +1,7 @@
 import type { Project } from "@pi-lab/local-db"
 import { DEFAULT_EDITOR_SETTINGS } from "@pi-lab/local-db/editor-settings"
 import { QueryClient } from "@tanstack/react-query"
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { AppProviders } from "../../../../providers/AppProviders"
 import { createFakeTrpcClient, type FakeHandlers } from "../../../../test/fakeTrpcClient"
@@ -117,44 +117,14 @@ describe("science view top bars", () => {
   })
 
   test("Analysis keeps its project picker and actions in Skills", async () => {
-    mount(
-      <ScienceAnalysis initialProjectId={undefined} initialFile={null} focusSession={null} />,
-      analysisHandlers(),
-    )
+    mount(<ScienceAnalysis initialProjectId={undefined} initialFile={null} />, analysisHandlers())
     expect(await screen.findByTestId("analysis-project-select")).toBeTruthy()
     expect(screen.getByTestId("analysis-shortcuts-add")).toBeTruthy()
     expect(screen.getByTestId("analysis-analyze-experiments")).toBeTruthy()
   })
 
-  test("Analyze experiments still opens its session in Analysis", async () => {
-    const started: unknown[] = []
-    mount(<ScienceAnalysis initialProjectId={undefined} initialFile={null} focusSession={null} />, {
-      ...analysisHandlers(),
-      "sessions.startAnalyzeExperiments": (input) => {
-        started.push(input)
-        return {
-          sessionId: "analyze-1",
-          workspaceId: "ws-1",
-          kind: "branch",
-          agentId: "claude-code",
-          warning: null,
-        }
-      },
-    })
-    const button = await screen.findByTestId("analysis-analyze-experiments")
-    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
-    fireEvent.click(button)
-    await waitFor(() =>
-      expect(started).toEqual([{ projectId: "p1", launchId: expect.any(String) }]),
-    )
-    const panel = screen.getByTestId("science-sessions")
-    expect((await within(panel).findByTestId("terminal")).getAttribute("data-session-id")).toBe(
-      "analyze-1",
-    )
-  })
-
   test("Report still shows errors when the report skill is missing", async () => {
-    mount(<ScienceAnalysis initialProjectId={undefined} initialFile={null} focusSession={null} />, {
+    mount(<ScienceAnalysis initialProjectId={undefined} initialFile={null} />, {
       ...analysisHandlers(),
       "sessions.startReport": () => {
         throw new Error('The report skill "experiment-report" was not found.')
@@ -174,10 +144,7 @@ describe("science view top bars", () => {
       JSON.stringify(["html-report", "analyze-experiments"]),
     )
     window.localStorage.setItem("pi-lab.analysis.headerShortcutsVersion", "4")
-    mount(
-      <ScienceAnalysis initialProjectId={undefined} initialFile={null} focusSession={null} />,
-      analysisHandlers(),
-    )
+    mount(<ScienceAnalysis initialProjectId={undefined} initialFile={null} />, analysisHandlers())
     expect(screen.getByTestId("analysis-report")).toBeTruthy()
     expect(screen.getByTestId("analysis-shortcuts-add")).toBeTruthy()
   })

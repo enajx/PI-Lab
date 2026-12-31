@@ -259,7 +259,7 @@ describe("AgentShortcuts", () => {
     expect(location().search).toMatchObject({ sessionId: "b1" })
   })
 
-  test("⌥⇧Tab in Analysis uses its picked project and opens an Analysis agent in Analysis", async () => {
+  test("⌥⇧Tab in Analysis uses its picked project and opens an Analysis agent in the Project view", async () => {
     window.localStorage.setItem("pi-lab.currentProject", "beta")
     const analysisAgent = { ...agent("b3", "beta", "waiting", "analysis"), workspaceId: null }
     renderShell("/science/analysis", [...statuses, analysisAgent])
@@ -267,11 +267,11 @@ describe("AgentShortcuts", () => {
     fireEvent.keyDown(document.body, { key: "Tab", altKey: true, shiftKey: true })
     await waitFor(() => expect(location().search).toMatchObject({ sessionId: "b1" }))
     fireEvent.keyDown(document.body, { key: "Tab", altKey: true, shiftKey: true })
-    await waitFor(() => expect(location().path).toBe("/science/analysis"))
+    await waitFor(() => expect(location().path).toBe("/projects/beta"))
     expect(location().search).toMatchObject({
-      projectId: "beta",
-      sessionId: "b3",
-      agentId: "claude",
+      notificationKind: "agent",
+      notificationSessionId: "b3",
+      notificationAgentId: "claude",
     })
   })
 

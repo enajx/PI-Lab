@@ -286,10 +286,9 @@ export function ScienceTasks({
   // A write can assign a task id and remount its view before the action finishes.
   const { report, notice } = useTaskFailure("tasks-action-error")
   const row = useSciencePanelRow(
-    useSciencePanel("tasks", SUMMARY_TAB_ID),
+    useSciencePanel(),
     useSciencePanelWidth(TASKS_PANEL_DEFAULT_WIDTH),
     PANEL_DRAWN_MIN_WIDTH,
-    null,
     {
       preferred: TASKS_BOARD_MIN_WIDTH,
       min: TASKS_BOARD_MIN_WIDTH,
@@ -1219,7 +1218,6 @@ export function ScienceTasks({
           <>
             <SciencePanelCollapsedBar testId="tasks-collapsed-bar" panel={userPanel} />
             <ScienceSessionPanel
-              view="tasks"
               panel={userPanel}
               width={row.width}
               project={
@@ -1227,8 +1225,6 @@ export function ScienceTasks({
                   ? { id: selectedSource.projectId, name: selectedSource.projectName }
                   : null
               }
-              openSession={null}
-              onSessionOpened={() => undefined}
               onOpenFile={(relPath) => {
                 if (!selectedSource) return
                 setPendingOpenFile(selectedSource.projectId, relPath)

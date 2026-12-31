@@ -13,8 +13,10 @@ import { Route as SlidesRoute } from "./slides"
  */
 
 type BeforeLoad = () => unknown
+type SearchBeforeLoad = (context: { search: Record<string, unknown> }) => unknown
 const clusterGuard = ClusterRoute.options.beforeLoad as BeforeLoad
-const analysisGuard = AnalysisRoute.options.beforeLoad as BeforeLoad
+const analysisBeforeLoad = AnalysisRoute.options.beforeLoad as unknown as SearchBeforeLoad
+const analysisGuard: BeforeLoad = () => analysisBeforeLoad({ search: {} })
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -68,5 +70,29 @@ describe("optional-section route guards", () => {
 
   test("Analysis route loads normally when its section is shown (default)", () => {
     expect(() => analysisGuard()).not.toThrow()
+  })
+
+  test("an Analysis address that names an agent opens it in the Project view", () => {
+    const agent = { projectId: "p1", sessionId: "s1", agentId: "codex", agentLabel: "Codex" }
+    let thrown: unknown
+    try {
+      analysisBeforeLoad({ search: { ...agent, machineId: "lab" } })
+    } catch (error) {
+      thrown = error
+    }
+    expect(isRedirect(thrown)).toBe(true)
+    expect((thrown as { options?: unknown }).options).toMatchObject({
+      to: "/m/$machineId/projects/$projectId",
+      params: { machineId: "lab", projectId: "p1" },
+      search: {
+        notificationKind: "agent",
+        notificationSessionId: "s1",
+        notificationAgentId: "codex",
+        notificationLabel: "Codex",
+      },
+    })
+    expect(() =>
+      analysisBeforeLoad({ search: { projectId: "p1", file: "results/a.csv" } }),
+    ).not.toThrow()
   })
 })

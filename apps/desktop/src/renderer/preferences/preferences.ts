@@ -462,9 +462,8 @@ export const RESEARCH_DIARY_DEFAULT_WIDTH = 340
 export const useResearchDiaryWidth = (): [number, (next: number) => void] =>
   useNumberPref("pi-lab.researchDiary.width", RESEARCH_DIARY_DEFAULT_WIDTH)
 
-// --- Analysis and Tasks right panel width (px), resizable from its left line; one
-// value for both views. Until it is resized, Analysis draws it at its minimum width and
-// Tasks 20% wider. The key has a version so widths saved before that start there once --
+// --- Tasks right panel width (px), resizable from its left line. The key has a version
+// so widths saved before that start at the default once -------------------------------
 export const SCIENCE_PANEL_MIN_WIDTH = 235
 export const SCIENCE_PANEL_MAX_WIDTH = 800
 export const TASKS_PANEL_DEFAULT_WIDTH = 282
@@ -637,20 +636,13 @@ export const useProjectTabDefaults = (): [string[], (next: string[]) => void] =>
 export const useRightSidebarTabOrder = (): [string[], (next: string[]) => void] =>
   useOrderPref("pi-lab.projectView.sidebarTabOrder", DEFAULT_RIGHT_SIDEBAR_TAB_ORDER)
 /**
- * The Analysis or Tasks right panel tabs the user has shown or hidden from the pin
- * menu, by tab id: each id listed has the opposite of the view's default (shown or
- * hidden). Unset, every tab has its default.
+ * The Tasks right panel tabs the user has shown or hidden from the pin menu, by tab id:
+ * each id listed has the opposite of the default (shown or hidden). Unset, every tab has
+ * its default.
  */
-export const useSciencePanelTabToggles = (
-  view: "analysis" | "tasks",
-): [string[], (next: string[]) => void] =>
-  useOrderPref(
-    // The old Tasks entries recorded tabs hidden from an all-visible default.
-    view === "tasks"
-      ? "pi-lab.sciencePanel.tabToggles.tasks.v2"
-      : "pi-lab.sciencePanel.tabToggles.analysis",
-    EMPTY_ORDER,
-  )
+export const useSciencePanelTabToggles = (): [string[], (next: string[]) => void] =>
+  // The entries saved before "v2" recorded tabs hidden from an all-visible default.
+  useOrderPref("pi-lab.sciencePanel.tabToggles.tasks.v2", EMPTY_ORDER)
 /** Global skill shortcuts resolve by folder name in the active project. */
 export const useSkillShortcuts = (): [string[], (next: string[]) => void] =>
   useOrderPref("pi-lab.skillShortcuts", EMPTY_ORDER)

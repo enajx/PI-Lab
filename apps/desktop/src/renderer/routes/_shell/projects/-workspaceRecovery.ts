@@ -2,7 +2,10 @@ import type { SerializedDockview } from "dockview-react"
 import { z } from "zod"
 import { launchChoiceSchema } from "../../../components/AgentStart"
 import type { OpenBuffer } from "../../../Editor/hooks/useEditorBuffers"
-import type { CentralPanelRestoreState } from "./components/CentralPanel/useCentralPanel"
+import type {
+  CentralPanelRestoreState,
+  SessionPane,
+} from "./components/CentralPanel/useCentralPanel"
 
 export const RECOVERY_PREFIX = "pi-lab.projectWorkspace.v2."
 const CONTENT_LIMIT = 1_000_000
@@ -16,10 +19,10 @@ export function latexWorkspaceKey(projectId: string): string {
   return `latex:${projectId}`
 }
 
-/** The science views that keep their own session panel tabs per project. */
+/** The science views that kept their own session panel tabs per project in earlier versions. */
 export type SessionPanelView = "tasks" | "analysis"
 
-/** Recovery-store key of a project's session panel tabs in the Tasks or Analysis view. */
+/** Recovery-store key of a project's former session panel tabs in the Tasks or Analysis view. */
 export function sessionPanelWorkspaceKey(view: SessionPanelView, projectId: string): string {
   return `${view}:${projectId}`
 }
@@ -149,6 +152,85 @@ function summary(state: ProjectWorkspaceState | undefined): string {
         }
       : null,
   )
+}
+
+/** A free name for the second copy of `relPath`, e.g. `notes (Analysis).md`. */
+function analysisCopyName(relPath: string, taken: ReadonlySet<string>): string {
+  const dot = relPath.lastIndexOf(".")
+  const end = dot > relPath.lastIndexOf("/") + 1 ? dot : relPath.length
+  const name = (count: number) =>
+    `${relPath.slice(0, end)} (Analysis${count > 1 ? ` ${count}` : ""})${relPath.slice(end)}`
+  let count = 1
+  while (taken.has(name(count))) count += 1
+  return name(count)
+}
+
+/**
+ * The Project view's tabs with those of the former Analysis panel added: its sessions,
+ * its run and its files. A file open in both keeps the copy with unsaved edits. When
+ * both have different edits, the Analysis one becomes a new unsaved file.
+ */
+function withAnalysisTabs(
+  project: ProjectWorkspaceState | undefined,
+  analysis: ProjectWorkspaceState,
+): ProjectWorkspaceState {
+  if (!project) return analysis
+  const buffers = [...project.buffers]
+  for (const buffer of analysis.buffers) {
+    const at = buffers.findIndex((open) => open.relPath === buffer.relPath)
+    const open = buffers[at]
+    if (!open) buffers.push(buffer)
+    else if (!isDirtyBuffer(buffer) || buffer.content === open.content) continue
+    else if (!isDirtyBuffer(open)) buffers[at] = buffer
+    else {
+      buffers.push({
+        relPath: analysisCopyName(buffer.relPath, new Set(buffers.map((entry) => entry.relPath))),
+        untitled: true,
+        content: buffer.content,
+        savedContent: "",
+        baseline: { mtimeMs: 0, size: 0 },
+        externalChange: false,
+        epoch: 0,
+      })
+    }
+  }
+
+  const sessions = [...project.sessions]
+  const known = new Set(sessions.map((pane) => pane.sessionId))
+  let lastPane = Math.max(
+    0,
+    ...sessions.map((pane) => Number(/^pane-(\d+)$/.exec(pane.id)?.[1] ?? 0)),
+  )
+  const add = (pane: Omit<SessionPane, "id">): void => {
+    if (known.has(pane.sessionId)) return
+    known.add(pane.sessionId)
+    lastPane += 1
+    sessions.push({ ...pane, id: `pane-${lastPane}` })
+  }
+  for (const pane of analysis.sessions) add(pane)
+  const run = analysis.belowEditorRun
+  // There is one run below the editor, so a second one becomes a terminal tab.
+  if (run && project.belowEditorRun && run.sessionId !== project.belowEditorRun.sessionId)
+    add({
+      kind: "terminal",
+      sessionId: run.sessionId,
+      label: run.label,
+      launch: run.relPath ? { type: "python", relPath: run.relPath } : { type: "terminal" },
+    })
+
+  return {
+    ...project,
+    workspaceId: project.workspaceId ?? analysis.workspaceId,
+    buffers,
+    activeRelPath: project.activeRelPath ?? analysis.activeRelPath,
+    sessions,
+    belowEditorRun: project.belowEditorRun ?? run,
+    omittedBuffers: [...(project.omittedBuffers ?? []), ...(analysis.omittedBuffers ?? [])].filter(
+      (item, index, all) =>
+        !buffers.some((buffer) => buffer.relPath === item.relPath) &&
+        all.findIndex((other) => other.relPath === item.relPath) === index,
+    ),
+  }
 }
 
 /** Project-local writes with a separate record of what successfully reached storage. */
@@ -480,9 +562,37 @@ export class WorkspaceRecoveryStore {
           )
         }
       }
+      this.moveAnalysisTabs()
     } catch (cause) {
       this.storageReadable = false
       this.failures.set("storage", `Could not read recovery storage: ${String(cause)}`)
+    }
+  }
+
+  /**
+   * Analysis no longer has a session panel: move the tabs it saved to the project's own,
+   * so its terminals, agents and unsaved files open in the Project view. A saved copy is
+   * deleted only once the project's tabs with it are written. Tabs of another workspace, or
+   * of a project whose own tabs could not be read, stay as they are.
+   */
+  private moveAnalysisTabs(): void {
+    const prefix = sessionPanelWorkspaceKey("analysis", "")
+    for (const [key, analysis] of [...this.states]) {
+      if (!key.startsWith(prefix)) continue
+      const projectId = key.slice(prefix.length)
+      const project = this.states.get(projectId)
+      if (this.failures.has(projectId)) continue
+      if (project?.workspaceId && project.workspaceId !== analysis.workspaceId) continue
+      const next = withAnalysisTabs(project, analysis)
+      const bytes = this.serialized.get(key)
+      this.serialized.delete(key)
+      if (this.persist(projectId, next)) this.storage.removeItem(`${RECOVERY_PREFIX}${key}`)
+      else if (bytes !== undefined) this.serialized.set(key, bytes)
+      this.states.set(projectId, next)
+      this.refreshWarnings(projectId, next)
+      this.states.delete(key)
+      this.successful.delete(key)
+      this.projectWarnings.delete(key)
     }
   }
 

@@ -995,6 +995,12 @@ test("Tasks, Analysis and LaTeX follow a project on another machine; its HTML re
   ).toHaveText("Remote report", { timeout: 30_000 })
   const src = (await page.getByTestId("analysis-preview-html").getAttribute("src")) ?? ""
   expect(new URL(src).host.endsWith(`.${machineId}`)).toBe(true)
+  // A terminal started there opens in that machine's Project view.
+  await page.getByTestId("analysis-new-terminal").click()
+  await expect(page).toHaveURL(new RegExp(`#/m/${machineId}/projects/`))
+  await expect(page.getByTestId("project-view").getByTestId("terminal").first()).toBeVisible({
+    timeout: 30_000,
+  })
 
   // LaTeX Editor: shows the remote project.
   await page.getByTestId("nav-project-dashboard").first().click()

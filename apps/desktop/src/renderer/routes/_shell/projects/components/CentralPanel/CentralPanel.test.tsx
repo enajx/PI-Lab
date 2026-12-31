@@ -381,7 +381,7 @@ function Harness({
         onFilesPanelOpenChange={setFilesPanelOpen}
         onPinFile={onPinFile}
         leftColumn={leftColumn}
-        launcherTitle={t("Start agents")}
+        launcherTitle={t("Open something to get started")}
       />
     </div>
   )
@@ -455,7 +455,7 @@ describe("CentralPanel — panel", () => {
     window.localStorage.setItem("pi-lab.interface.language", "es")
     renderPanel()
 
-    expect(await screen.findByText("Iniciar agentes")).toBeTruthy()
+    expect(await screen.findByText("Abre algo para empezar")).toBeTruthy()
     expect(screen.getByTestId("central-add-menu").getAttribute("aria-label")).toBe("Añadir panel")
   })
 
@@ -778,7 +778,9 @@ describe("CentralPanel — panel", () => {
   test("shows the launcher when nothing is open", () => {
     renderPanel()
     expect(screen.getByTestId("central-launcher")).toBeTruthy()
-    expect(screen.getByTestId("central-launcher-title").textContent).toBe("Start agents")
+    expect(screen.getByTestId("central-launcher-title").textContent).toBe(
+      "Open something to get started",
+    )
     expect(screen.getByTestId("launcher-agent").textContent).toContain("New agent")
     expect(screen.getByTestId("launcher-terminal").textContent).toContain("New terminal")
     expect(screen.getByTestId("launcher-file").textContent).toContain("New file")

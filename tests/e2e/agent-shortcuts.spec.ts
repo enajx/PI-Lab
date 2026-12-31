@@ -291,7 +291,7 @@ test("⌘T in Tasks asks for a project, then opens the new session in Project vi
   await expect(window.getByTestId("new-agent-dialog")).toBeVisible({ timeout: 30_000 })
 })
 
-test("⌘T in Analysis opens a terminal in the session panel, kept after leaving the view", async () => {
+test("⌘T in Analysis opens a terminal in the Project view", async () => {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await window.getByTestId("nav-settings").click()
@@ -299,95 +299,59 @@ test("⌘T in Analysis opens a terminal in the session panel, kept after leaving
   await window.getByTestId("settings-new-session-kind").selectOption("terminal")
   await window.getByTestId("settings-back").click()
 
-  const analysisNav = window.locator(
-    '[data-testid="science-nav-item"][data-science-tab="analysis"]',
-  )
-  await analysisNav.click()
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
   await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
-  const panel = window.getByTestId("science-sessions")
-  // Analysis opens with the panel collapsed.
-  await expect(panel).toHaveAttribute("data-collapsed", "true")
-  // The ⌘T listener comes with the panel's hidden central panel, once the project loaded.
-  await expect(panel.getByTestId("central-panel")).toBeAttached({ timeout: 30_000 })
+  await expect(window.getByTestId("analysis-project-select")).toBeVisible({ timeout: 30_000 })
+  // Analysis has no right side panel of its own.
+  await expect(window.getByTestId("science-sessions")).toHaveCount(0)
 
   await blurFocus(window)
   await window.keyboard.press("ControlOrMeta+t")
-  await expect(panel).toHaveAttribute("data-collapsed", "false", { timeout: 30_000 })
-  // The new session shows the Sessions tab.
-  await expect(panel.getByTestId("panel-tab-sessions")).toHaveAttribute("aria-selected", "true")
-  await expect(panel.locator('[data-testid="central-tab"][data-tab-kind="terminal"]')).toHaveCount(
+  await expect(window.getByTestId("project-view")).toBeVisible({ timeout: 30_000 })
+  await expect(window.locator('[data-testid="central-tab"][data-tab-kind="terminal"]')).toHaveCount(
     1,
   )
-  const terminal = panel.locator('[data-testid="terminal"][data-input-kind="terminal"]')
-  const sessionId = await terminal.getAttribute("data-session-id")
-  expect(sessionId).toBeTruthy()
-
-  await window.getByTestId("nav-dashboard").click()
-  await expect(window.getByTestId("dashboard")).toBeVisible()
-  await analysisNav.click()
   await expect(
-    window.locator(
-      `[data-testid="science-sessions"] [data-testid="terminal"][data-session-id="${sessionId}"]`,
-    ),
-  ).toBeVisible({ timeout: 30_000 })
+    window.locator('[data-testid="terminal"][data-input-kind="terminal"]'),
+  ).toHaveAttribute("data-session-id", /.+/, { timeout: 30_000 })
 })
 
-test("an Analysis agent shows in the Project Agents box and opens back in Analysis, also from ⌥Tab", async () => {
+test("an agent started from Analysis opens as a Project view tab, from its row and from ⌥Tab", async () => {
   test.setTimeout(120_000)
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
-  const analysisNav = window.locator(
-    '[data-testid="science-nav-item"][data-science-tab="analysis"]',
-  )
-  await analysisNav.click()
-  await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
-  const panel = window.getByTestId("science-sessions")
-  // Analysis opens with the panel collapsed; its empty Sessions tab offers New agent.
-  await window.getByTestId("science-sessions-expand").click()
-  await expect(panel).toHaveAttribute("data-collapsed", "false")
-  await panel.getByTestId("panel-tab-sessions").click()
-  await panel.getByTestId("launcher-agent").click()
-  const chooser = window.getByTestId("new-agent-dialog")
-  await chooser.locator("label", { hasText: "Test Waiting" }).click()
-  await chooser.getByRole("button", { name: "Start agent" }).click()
-  const agentTerminal = panel.locator('[data-testid="terminal"][data-input-kind="agent"]')
-  await expect(agentTerminal).toContainText("Do you want to proceed?", { timeout: 30_000 })
-  const sessionId = await agentTerminal.getAttribute("data-session-id")
-  expect(sessionId).toBeTruthy()
-  const focusedAgent = panel.locator(`[data-testid="terminal"][data-session-id="${sessionId}"]`)
+  // An agent Analysis started, running with no tab open.
+  const server = connectServer(dataDir)
+  const project = (await server.client.projects.list.query())[0]
+  if (!project) throw new Error("No project")
+  const { sessionId } = await server.client.sessions.start.mutate({
+    projectId: project.id,
+    agentId: "test-waiting",
+    workspaceMode: "main",
+    origin: "analysis",
+  })
+  server.close()
+  const agentTerminal = window.locator(`[data-testid="terminal"][data-session-id="${sessionId}"]`)
 
-  // The Project view lists it in Project Agents and does not show it as a tab.
-  // (Not `openProject`: its `app-ready` gate only renders on the Dashboard.)
   await window.getByTestId("project-item").click()
   await expect(window.getByTestId("project-view")).toBeVisible({ timeout: 30_000 })
   const row = window
     .getByTestId("project-agents-box")
     .locator('[data-testid="project-agent-row"][data-origin="analysis"]')
   await expect(row).toContainText("Test Waiting", { timeout: 30_000 })
-  await expect(
-    window.locator(`[data-testid="terminal"][data-session-id="${sessionId}"]`),
-  ).toHaveCount(0)
+  await expect(agentTerminal).toHaveCount(0)
 
-  await row.click({ button: "right" })
-  const rename = window.getByRole("menuitem", { name: "Rename" })
-  await expect(rename).toBeVisible()
-  await rename.click()
-  const label = window.getByTestId("project-agents-box").getByLabel("Session name")
-  await label.fill("Compare results")
-  await label.press("Enter")
-  await expect(row).toContainText("Compare results")
-
-  // Clicking the row opens Analysis with the agent's tab focused.
+  // Clicking the row opens the agent's tab here.
   await row.click()
-  await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
-  await expect(panel.locator('[data-testid="central-tab"][data-active="true"]')).toHaveAttribute(
+  await expect(agentTerminal).toContainText("Do you want to proceed?", { timeout: 30_000 })
+  await expect(window.getByTestId("project-view")).toBeVisible()
+  await expect(window.locator('[data-testid="central-tab"][data-active="true"]')).toHaveAttribute(
     "data-tab-kind",
     "agent",
   )
-  await expect(focusedAgent).toBeVisible()
-  await expect(panel.getByTestId("central-tab")).toContainText("Compare results")
+  await expect(window.getByTestId("central-tab")).toHaveCount(1)
 
-  // ⌥Tab from the Dashboard opens the waiting agent in Analysis, not the Project view.
+  // ⌥Tab from the Dashboard opens the waiting agent in the Project view too.
   await expect(window.getByTestId("project-agent-status")).toHaveAttribute(
     "data-status",
     "waiting",
@@ -396,9 +360,50 @@ test("an Analysis agent shows in the Project Agents box and opens back in Analys
   await window.getByTestId("nav-dashboard").click()
   await expect(window.getByTestId("dashboard")).toBeVisible()
   await window.keyboard.press("Alt+Tab")
-  await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
-  await expect(focusedAgent).toBeVisible()
-  await expect(window.getByTestId("project-view")).toHaveCount(0)
+  await expect(window.getByTestId("project-view")).toBeVisible({ timeout: 30_000 })
+  await expect(agentTerminal).toBeVisible()
+  await expect(window.getByTestId("central-tab")).toHaveCount(1)
+})
+
+test("tabs saved by the former Analysis panel open in the Project view with their running terminal", async () => {
+  test.setTimeout(120_000)
+  const window = await app.firstWindow()
+  await openProject(window)
+  await window.getByTestId("central-new-terminal").click()
+  const terminal = window.locator('[data-testid="terminal"][data-input-kind="terminal"]')
+  await expect(terminal).toHaveAttribute("data-session-id", /.+/, { timeout: 30_000 })
+  const sessionId = await terminal.getAttribute("data-session-id")
+  await terminal.locator("textarea").focus()
+  await window.keyboard.type("MARK=still-running")
+  await window.keyboard.press("Enter")
+
+  // Save the tab the way earlier versions saved Analysis tabs, with none in the Project view.
+  await window.getByTestId("nav-dashboard").click()
+  await expect(window.getByTestId("dashboard")).toBeVisible()
+  const saved = await window.evaluate(() => {
+    const prefix = "pi-lab.projectWorkspace.v2."
+    const key = Object.keys(localStorage).find((item) => item.startsWith(prefix))
+    if (!key) throw new Error("No saved project tabs")
+    const state = JSON.parse(localStorage.getItem(key) ?? "")
+    const analysisKey = `${prefix}analysis:${key.slice(prefix.length)}`
+    localStorage.setItem(analysisKey, JSON.stringify(state))
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...state, sessions: [], active: null, layout: null }),
+    )
+    return analysisKey
+  })
+  await window.reload()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+
+  await openProject(window)
+  await expect(terminal).toHaveAttribute("data-session-id", sessionId ?? "", { timeout: 30_000 })
+  await terminal.locator("textarea").focus()
+  await window.keyboard.type('echo "[$MARK]"')
+  await window.keyboard.press("Enter")
+  await expect(terminal).toContainText("[still-running]", { timeout: 30_000 })
+  await expect(window.getByTestId("central-tab")).toHaveCount(1)
+  expect(await window.evaluate((key) => localStorage.getItem(key), saved)).toBeNull()
 })
 
 test("Project Agents lists external PTY stand-ins once and drops them on exit", async () => {

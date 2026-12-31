@@ -15,7 +15,7 @@ import {
 
 /**
  * Whole-app E2E for notebook tabs: Open notebook on an .ipynb in Analysis starts a
- * Jupyter server and shows it in a tab; closing the tab stops the server.
+ * Jupyter server and shows it in a Project view tab; closing the tab stops the server.
  *
  * The project has no Python environment, so PI Lab runs a PI Lab copy of Jupyter
  * through `uvx`. A STAND-IN `uvx` on PATH runs tests/e2e/fixtures/notebook-server.cjs,
@@ -167,13 +167,11 @@ test("an HTML report in the same window cannot reach a notebook server; the note
   const notebook = window.frames().find((each) => each.url().startsWith(origin))
   expect(await notebook?.evaluate(async () => (await fetch("/api/contents")).ok)).toBe(true)
 
-  await openAnalysisExperiment(window, "run")
-  await window
-    .locator('[data-testid="analysis-file"][data-rel-path="results/run/probe.html"]')
-    .click()
-  await expect(
-    window.frameLocator('[data-testid="analysis-preview-html"]').locator("#ready"),
-  ).toBeVisible()
+  // The report shows in the right side panel, beside the notebook.
+  await window.getByTestId("panel-tab-artefacts").click()
+  const sidebar = window.getByTestId("right-sidebar")
+  await sidebar.getByRole("button", { name: "results/run/probe.html" }).click()
+  await expect(sidebar.frameLocator("iframe").locator("#ready")).toBeVisible()
   const report = window.frames().find((each) => each.url().startsWith("pi-lab-report:"))
   const probe = (url: string) =>
     report?.evaluate(
@@ -181,34 +179,6 @@ test("an HTML report in the same window cannot reach a notebook server; the note
       url,
     )
   expect(await probe(`${origin}/api/contents`)).toBe("blocked")
-})
-
-test("with the right panel open on Sessions and the research diary, the preview's Open notebook button is not covered", async () => {
-  const window = await app.firstWindow()
-  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1200, 800))
-  await window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
-  await openAnalysisExperiment(window, "run")
-  await window
-    .locator('[data-testid="analysis-file"][data-rel-path="results/run/analysis.ipynb"]')
-    .click()
-  await window.getByTestId("science-sessions-expand").click()
-  await window.getByTestId("panel-tab-diary").click()
-  await expect(window.getByTestId("science-sessions")).toHaveAttribute("data-collapsed", "false")
-  const button = window.getByTestId("analysis-open-notebook")
-  await expect(button).toBeVisible()
-  // Opening the diary resizes the preview after the button becomes visible.
-  const uncovered = () =>
-    button.evaluate((element) => {
-      const box = element.getBoundingClientRect()
-      const points = [
-        [box.left + 2, box.top + box.height / 2],
-        [box.left + box.width / 2, box.top + box.height / 2],
-        [box.right - 2, box.top + box.height / 2],
-      ]
-      return points.every(([x, y]) => element.contains(document.elementFromPoint(x ?? 0, y ?? 0)))
-    })
-  await expect.poll(uncovered).toBe(true)
 })
 
 test("Open notebook runs a Jupyter server in a tab, and closing the tab stops it (stand-in uvx)", async () => {
@@ -223,6 +193,7 @@ test("Open notebook runs a Jupyter server in a tab, and closing the tab stops it
     .click()
   await window.getByTestId("analysis-open-notebook").click()
 
+  await expect(window.getByTestId("project-view")).toBeVisible({ timeout: 30_000 })
   const tab = window.locator('[data-testid="central-tab"][data-tab-kind="notebook"]')
   await expect(tab).toContainText("analysis.ipynb", { timeout: 30_000 })
   const page = window.frameLocator('[data-testid="notebook-frame"]')
@@ -249,18 +220,15 @@ test("Open notebook runs a Jupyter server in a tab, and closing the tab stops it
   await expect(tab).toHaveCount(1)
   expect(alive(pid)).toBe(true)
 
-  // Collapsing the Sessions panel keeps the page (with its unsaved state) and its server.
+  // Another tab hides the page without reloading it, so its unsaved state is kept.
   const notebookFrame = () =>
     window.frames().find((each) => each.url().startsWith("http://127.0.0.1:427"))
   await notebookFrame()?.evaluate(() => {
     ;(window as unknown as { unsaved: string }).unsaved = "edit"
   })
-  await window.getByTestId("right-sidebar-collapse").click()
-  await window.getByTestId("science-sessions-expand").click()
-  await expect(page.locator("#notebook-stand-in")).toBeVisible()
-  // Another tab of the panel hides the page without reloading it.
-  await window.getByTestId("panel-tab-diary").click()
-  await window.getByTestId("panel-tab-sessions").click()
+  await window.getByTestId("central-new-terminal").click()
+  await expect(window.getByTestId("notebook-frame")).toBeHidden()
+  await tab.getByTestId("central-tab-select").click()
   await expect(page.locator("#notebook-stand-in")).toBeVisible()
   expect(
     await notebookFrame()?.evaluate(() => (window as unknown as { unsaved?: string }).unsaved),
@@ -275,35 +243,38 @@ test("Open notebook runs a Jupyter server in a tab, and closing the tab stops it
   await expect.poll(() => alive(pid)).toBe(false)
 })
 
-test("Analysis keeps a live notebook and its unsaved edits until closed before rename (stand-in uvx)", async () => {
+test("a live notebook and its unsaved edits stay until closed before rename (stand-in uvx)", async () => {
   const pid = await openNotebookTab()
   const window = await app.firstWindow()
   const page = window.frameLocator('[data-testid="notebook-frame"]')
   await page.locator("#notebook-edit").evaluate((edit) => {
     edit.textContent = "Unsaved change"
   })
-  const file = window.locator(
-    '[data-testid="analysis-file"][data-rel-path="results/run/analysis.ipynb"]',
-  )
-  await file.click({ button: "right" })
-  await window.getByTestId("file-tree-rename").click()
-  await window.getByTestId("analysis-rename-input").fill("renamed.ipynb")
-  await window.getByTestId("analysis-rename-confirm").click()
-  await expect(window.getByTestId("analysis-rename-error")).toContainText(
+  await window.getByTestId("panel-tab-files").click()
+  const files = window.getByTestId("right-sidebar")
+  for (const folder of ["results", "run"])
+    await files.getByTestId("file-tree-dir").filter({ hasText: folder }).click()
+  const file = files.getByTestId("file-tree-file").filter({ hasText: "analysis.ipynb" })
+  const rename = async () => {
+    await file.click({ button: "right" })
+    await window.getByTestId("file-tree-rename").click()
+    const name = window.getByTestId("file-tree-rename-row").getByRole("textbox")
+    await name.fill("renamed.ipynb")
+    await name.press("Enter")
+  }
+  await rename()
+  await expect(window.getByTestId("file-tree-action-error")).toContainText(
     "Save and close the notebook",
   )
-  await window.getByTestId("analysis-rename-input").press("Escape")
+  await window.getByRole("button", { name: "Cancel rename" }).click()
   await expect(page.locator("#notebook-edit")).toHaveText("Unsaved change")
   expect(alive(pid)).toBe(true)
 
   await window.locator('[data-tab-kind="notebook"]').getByTestId("central-tab-close").click()
   await window.getByTestId("close-session-confirm").click()
   await expect.poll(() => alive(pid)).toBe(false)
-  await file.click({ button: "right" })
-  await window.getByTestId("file-tree-rename").click()
-  await window.getByTestId("analysis-rename-input").fill("renamed.ipynb")
-  await window.getByTestId("analysis-rename-confirm").click()
+  await rename()
   await expect(
-    window.locator('[data-testid="analysis-file"][data-rel-path="results/run/renamed.ipynb"]'),
+    files.getByTestId("file-tree-file").filter({ hasText: "renamed.ipynb" }),
   ).toBeVisible()
 })
