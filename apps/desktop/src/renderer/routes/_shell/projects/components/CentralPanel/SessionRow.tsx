@@ -10,7 +10,6 @@ import { isProjectEditorMounted } from "../../-workspaceEditorOperations"
 import {
   latexWorkspaceKey,
   readProjectWorkspaceState,
-  sessionPanelWorkspaceKey,
   subscribeProjectWorkspaceState,
   writeProjectWorkspaceState,
 } from "../../-workspaceState"
@@ -82,13 +81,8 @@ export function SessionRow({
   const client = useTRPCClient()
   const cache = useQueryClient()
   const machine = useMachineScope()
-  const view = !machine && (origin === "latex" || origin === "analysis") ? origin : "project"
-  const stateKey =
-    view === "latex"
-      ? latexWorkspaceKey(projectId)
-      : view === "analysis"
-        ? sessionPanelWorkspaceKey(view, projectId)
-        : projectId
+  const view = !machine && origin === "latex" ? origin : "project"
+  const stateKey = view === "latex" ? latexWorkspaceKey(projectId) : projectId
   const pane = useSyncExternalStore(subscribeProjectWorkspaceState, () =>
     readProjectWorkspaceState(stateKey, true)?.sessions.find(
       (session) => session.sessionId === sessionId,

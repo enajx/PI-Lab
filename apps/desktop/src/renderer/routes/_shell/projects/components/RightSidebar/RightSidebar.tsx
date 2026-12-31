@@ -428,18 +428,15 @@ export function RightSidebar({
   onNewPane,
   gitAvailable,
   editorTabs,
-  settingsMenu,
   filesPanelOpen,
   leadingTabs,
   tabVisibility,
   projectPanels,
   showSummary,
-  showExperiments,
 }: {
   projectPanels?: boolean
   /** Offer the Project Summary tab independently of the other Project panels. */
   showSummary?: boolean
-  showExperiments?: boolean
   projectId: string
   workspaceId: string
   onOpenFile: (relPath: string) => void
@@ -465,8 +462,6 @@ export function RightSidebar({
   gitAvailable?: boolean
   /** Open editor tabs, closed or moved when the Files tree deletes or renames their files. */
   editorTabs?: FileTreeEditorTabs
-  /** Optional controls beside the pin button, such as the Analysis editor settings. */
-  settingsMenu?: ReactNode
   /** Whether this project's left Files column is open; Files then leaves this sidebar. */
   filesPanelOpen: boolean
   /** Tabs shown first, whose content stays mounted; the project view has none. */
@@ -520,7 +515,7 @@ export function RightSidebar({
   const summaryAvailable = projectPanels === true || showSummary === true
   const tabs = buildPanelTabs({
     projectPanels: projectPanels === true,
-    experimentsAvailable: projectPanels === true || showExperiments === true,
+    experimentsAvailable: projectPanels === true,
     zoteroAvailable: useServerCapability("project-zotero-viewer"),
     hasMainDocument: Boolean(mainDocument.data),
     summaryAvailable,
@@ -983,7 +978,6 @@ export function RightSidebar({
         >
           <Pin className="size-3.5" aria-hidden />
         </button>
-        {settingsMenu}
         {onCollapse ? (
           <button
             type="button"

@@ -1,6 +1,6 @@
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { type ReactNode, useEffect, useSyncExternalStore } from "react"
+import { useEffect, useSyncExternalStore } from "react"
 import { useTranslate } from "../../../../../i18n/language"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import { useTRPC } from "../../../../../trpc/react"
@@ -23,9 +23,9 @@ import {
  * list, shared with the project view. `onCollapse` is the sidebar's collapse button,
  * or null for none (the panel has its collapse button elsewhere). Files the Files tab
  * opens go to `onOpenFile`, and an agent or terminal asked for in its + menu to
- * `onNewPane`. `leadingTabs` are tabs shown first (the Sessions tab of
- * Analysis and Tasks, and the open task in Tasks). `tabVisibility` is the view's choice of shown tabs
- * (Analysis and Tasks), or null to show them all. The parent keys it by project.
+ * `onNewPane`. `leadingTabs` are tabs shown first (the open task in Tasks).
+ * `tabVisibility` is the view's choice of shown tabs (Tasks), or null to show them all.
+ * The parent keys it by project.
  */
 export function ProjectDocumentsCard({
   projectId,
@@ -36,9 +36,7 @@ export function ProjectDocumentsCard({
   onNewPane,
   leadingTabs,
   tabVisibility,
-  settingsMenu,
   showSummary,
-  showExperiments,
   hidden,
 }: {
   projectId: string
@@ -49,11 +47,8 @@ export function ProjectDocumentsCard({
   onNewPane: (kind: "agent" | "terminal") => void
   leadingTabs: RightSidebarLeadingTab[]
   tabVisibility: RightSidebarTabVisibility | null
-  /** Optional controls beside the pin button. */
-  settingsMenu: ReactNode | null
   /** Whether the view offers the Project Summary tab. */
   showSummary?: boolean
-  showExperiments?: boolean
   hidden?: boolean
 }) {
   const t = useTranslate()
@@ -110,7 +105,6 @@ export function ProjectDocumentsCard({
       <RightSidebar
         projectId={projectId}
         showSummary={showSummary}
-        showExperiments={showExperiments && !hidden}
         workspaceId={workspaceId}
         onOpenFile={onOpenFile}
         activeId={activeId}
@@ -128,7 +122,6 @@ export function ProjectDocumentsCard({
         filesPanelOpen={false}
         leadingTabs={leadingTabs}
         tabVisibility={tabVisibility}
-        settingsMenu={settingsMenu ?? undefined}
       />
     </>
   )

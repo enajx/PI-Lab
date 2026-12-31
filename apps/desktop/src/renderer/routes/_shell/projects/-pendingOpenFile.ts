@@ -4,6 +4,7 @@ import type { ProjectZoteroFile } from "../../../../shared/projectZotero"
 export type PendingOpenFile =
   | { token: number; kind: "file"; relPath: string; target?: "centre" }
   | { token: number; kind: "new" }
+  | { token: number; kind: "notebook"; relPath: string }
   | { token: number; kind: "zotero"; file: ProjectZoteroFile }
 
 const pendingByProject = new Map<string, PendingOpenFile>()
@@ -42,6 +43,13 @@ export function setPendingOpenFile(projectId: string, relPath: string, target?: 
 export function openProjectZoteroFile(projectId: string, file: ProjectZoteroFile): void {
   nextToken += 1
   pendingByProject.set(projectId, { token: nextToken, kind: "zotero", file })
+  emit(projectId)
+}
+
+/** Open a notebook on its own server, in a tab of the project's central dock. */
+export function setPendingNotebook(projectId: string, relPath: string): void {
+  nextToken += 1
+  pendingByProject.set(projectId, { token: nextToken, kind: "notebook", relPath })
   emit(projectId)
 }
 

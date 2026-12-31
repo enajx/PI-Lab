@@ -83,7 +83,7 @@ describe("ProjectAgentsBox (mocked server)", () => {
     })
   })
 
-  test("opens Analysis agents in Analysis and Tasks and Routine agents in Project view", async () => {
+  test("opens Analysis, Tasks and Routine agents in Project view", async () => {
     const agent = (
       sessionId: string,
       origin: "analysis" | "tasks" | "routine",
@@ -113,8 +113,14 @@ describe("ProjectAgentsBox (mocked server)", () => {
     mocks.navigate.mockClear()
     fireEvent.click(rows[0] as HTMLElement)
     expect(mocks.navigate).toHaveBeenCalledWith({
-      to: "/science/analysis",
-      search: { projectId: "p1", sessionId: "s1", agentId: "codex", agentLabel: "Codex" },
+      to: "/projects/$projectId",
+      params: { projectId: "p1" },
+      search: expect.objectContaining({
+        notificationKind: "agent",
+        notificationSessionId: "s1",
+        notificationAgentId: "codex",
+        notificationLabel: "Codex",
+      }),
     })
     fireEvent.click(rows[1] as HTMLElement)
     expect(mocks.navigate).toHaveBeenCalledWith({

@@ -9,7 +9,7 @@ export type Navigate = ReturnType<typeof useNavigate>
 export interface AgentTarget {
   machineId?: string
   projectId: string
-  /** Required for an agent that opens in the project view (origin "project" or "routine"). */
+  /** Null only for LaTeX Editor and Analysis agents (see {@link agentCanOpen}). */
   workspaceId: string | null
   sessionId: string
   agentId: string
@@ -19,25 +19,18 @@ export interface AgentTarget {
   label?: string
 }
 
-/** The views with their own agent tabs, by the origin of the agents they show. */
-const VIEW_FOR_ORIGIN = {
-  latex: "/science/latex",
-  analysis: "/science/analysis",
-} as const
-
 /**
  * Open the view an agent was started from with that agent's tab focused. A LaTeX
- * Editor or Analysis agent opens that view on the agent's project, with the
- * tab in its session panel. Project view and Tasks agents, and a routine's agent (the
- * Routines page has no agent tabs), open the project view, which attaches the
- * session once per `requestId` (a new id per request, so a repeated request for
- * the same agent focuses it again). Throws for a project view agent without a
- * workspace, which the project view cannot attach.
+ * Editor agent opens that view on the agent's project, with the tab in its session
+ * panel. Any other agent (Project view, Analysis, Tasks, a routine) opens the project
+ * view, which attaches the session once per `requestId` (a new id per request, so a
+ * repeated request for the same agent focuses it again). Throws for an agent that
+ * {@link agentCanOpen} rejects.
  */
 export function navigateToAgent(navigate: Navigate, target: AgentTarget, requestId: string): void {
-  if (!target.machineId && (target.origin === "latex" || target.origin === "analysis")) {
+  if (!target.machineId && target.origin === "latex") {
     void navigate({
-      to: VIEW_FOR_ORIGIN[target.origin],
+      to: "/science/latex",
       search: {
         projectId: target.projectId,
         sessionId: target.sessionId,
@@ -47,10 +40,25 @@ export function navigateToAgent(navigate: Navigate, target: AgentTarget, request
     })
     return
   }
-  if (!target.machineId && target.workspaceId === null) {
+  if (!target.machineId && !agentCanOpen(target)) {
     throw new Error(`Agent session ${target.sessionId} has no workspace to open`)
   }
   navigateToProjectAgent(navigate, target, requestId)
+}
+
+/** The Project view address that attaches an agent's session and focuses its tab. */
+export function projectAgentAddress(target: Omit<AgentTarget, "origin">, requestId: string) {
+  return {
+    ...projectRoute(target.machineId ?? null, target.projectId),
+    search: {
+      notificationId: requestId,
+      notificationKind: "agent" as const,
+      notificationSessionId: target.sessionId,
+      notificationWorkspaceId: target.workspaceId ?? undefined,
+      notificationAgentId: target.agentId,
+      notificationLabel: target.label,
+    },
+  }
 }
 
 /** Open the exact agent tab in Project view, including sessions started from other views. */
@@ -59,20 +67,13 @@ export function navigateToProjectAgent(
   target: Omit<AgentTarget, "origin">,
   requestId: string,
 ): void {
-  void navigate({
-    ...projectRoute(target.machineId ?? null, target.projectId),
-    search: {
-      notificationId: requestId,
-      notificationKind: "agent",
-      notificationSessionId: target.sessionId,
-      notificationWorkspaceId: target.workspaceId ?? undefined,
-      notificationAgentId: target.agentId,
-      notificationLabel: target.label,
-    },
-  })
+  void navigate(projectAgentAddress(target, requestId))
 }
 
-/** Whether the view an agent opens in can show it: only the project view needs a workspace. */
+/**
+ * Whether an agent can be opened. A LaTeX Editor agent opens in that view, and an
+ * Analysis agent has always been listed without a workspace; others need one.
+ */
 export function agentCanOpen(target: Pick<AgentTarget, "origin" | "workspaceId">): boolean {
   return target.origin === "latex" || target.origin === "analysis" || target.workspaceId !== null
 }

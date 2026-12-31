@@ -207,3 +207,114 @@ test("excluded untitled contents restore as a visible omission, never a blank ed
   expect(restored.warnings().join(" ")).toContain("untitled.md")
   store.dispose()
 })
+
+describe("tabs of the former Analysis panel", () => {
+  const analysisKey = `${RECOVERY_PREFIX}analysis:a`
+  const session = (id: string, sessionId: string) => ({
+    id,
+    kind: "terminal" as const,
+    sessionId,
+    label: "Terminal",
+  })
+  const draft = (relPath: string, content: string) => ({
+    relPath,
+    content,
+    savedContent: "saved",
+    baseline: { mtimeMs: 1, size: 5 },
+    externalChange: false,
+    epoch: 0,
+  })
+  /** Save both views' tabs as an earlier version did, then read the project's as this one does. */
+  function reopened(project: CentralPanelRestoreState | null, analysis: CentralPanelRestoreState) {
+    const saved = (state: CentralPanelRestoreState) =>
+      JSON.stringify({
+        ...state,
+        workspaceId: "ws-1",
+        rightSidebarCollapsed: false,
+        rightSidebarActiveId: null,
+        pinnedPanels: [],
+      })
+    if (project) window.localStorage.setItem(`${RECOVERY_PREFIX}a`, saved(project))
+    window.localStorage.setItem(analysisKey, saved(analysis))
+    return new WorkspaceRecoveryStore(window.localStorage)
+  }
+
+  test("move to the Project view with their terminals, runs and files, once", () => {
+    const store = reopened(
+      {
+        ...state("saved"),
+        sessions: [session("pane-1", "own"), session("pane-4", "both")],
+        belowEditorRun: { sessionId: "own-run", label: "own.py", relPath: "own.py" },
+      },
+      {
+        buffers: [draft("other.txt", "edited")],
+        activeRelPath: "other.txt",
+        sessions: [session("pane-1", "analysis"), session("pane-2", "both")],
+        active: { type: "session", id: "pane-1" },
+        belowEditorRun: { sessionId: "run", label: "run.py", relPath: "run.py" },
+      },
+    )
+    const moved = store.read("a", true)
+    expect(moved?.sessions.map((pane) => [pane.id, pane.sessionId])).toEqual([
+      ["pane-1", "own"],
+      ["pane-4", "both"],
+      ["pane-5", "analysis"],
+      ["pane-6", "run"],
+    ])
+    expect(moved?.belowEditorRun?.sessionId).toBe("own-run")
+    expect(moved?.buffers.map((buffer) => buffer.relPath)).toEqual(["notes.txt", "other.txt"])
+    // The tab that was active in the Project view stays active.
+    expect(moved?.active).toEqual({ type: "file", relPath: "notes.txt" })
+    expect(window.localStorage.getItem(analysisKey)).toBeNull()
+    expect(store.affected(true)).toEqual([])
+    expect(new WorkspaceRecoveryStore(window.localStorage).read("a", true)).toEqual(moved)
+  })
+
+  test("are the project's tabs when its Project view has none", () => {
+    const store = reopened(null, {
+      ...state("edited"),
+      sessions: [session("pane-1", "analysis")],
+      active: { type: "session", id: "pane-1" },
+    })
+    expect(store.read("a", true)).toMatchObject({
+      workspaceId: "ws-1",
+      sessions: [{ id: "pane-1", sessionId: "analysis" }],
+      active: { type: "session", id: "pane-1" },
+      buffers: [{ relPath: "notes.txt", content: "edited" }],
+    })
+  })
+
+  test("never lose an unsaved edit of a file open in both views", () => {
+    // Clean in the Project view: the edited copy takes its place.
+    expect(reopened(state("saved"), state("from Analysis")).read("a", true)?.buffers).toMatchObject(
+      [{ relPath: "notes.txt", content: "from Analysis" }],
+    )
+    window.localStorage.clear()
+    // Edited in both: the Analysis copy becomes a new unsaved file.
+    expect(
+      reopened(state("from Project"), state("from Analysis")).read("a", true)?.buffers,
+    ).toMatchObject([
+      { relPath: "notes.txt", content: "from Project" },
+      {
+        relPath: "notes (Analysis).txt",
+        content: "from Analysis",
+        savedContent: "",
+        untitled: true,
+      },
+    ])
+  })
+
+  test("stay saved when they cannot be moved", () => {
+    const set = vi.spyOn(window.localStorage, "setItem")
+    const store = reopened(state("saved"), {
+      ...state("saved"),
+      sessions: [session("pane-1", "analysis")],
+    })
+    set.mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError")
+    })
+    expect(store.read("a", true)?.sessions).toMatchObject([{ sessionId: "analysis" }])
+    expect(window.localStorage.getItem(analysisKey)).not.toBeNull()
+    expect(store.warnings().join(" ")).toContain("Could not write recovery storage")
+  })
+})

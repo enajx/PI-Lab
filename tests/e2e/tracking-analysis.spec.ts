@@ -92,15 +92,18 @@ test("Tracking opens the chosen run in Analysis and queries its SQLite table", a
       .click()
     await expect(page.getByTestId("science-analysis")).toBeVisible()
   }
+  /** The Project view comes back on the experiment's own tab. */
+  async function backToExperiments() {
+    await page.getByTestId("project-item").click()
+    await page.getByTestId("panel-tab-experiments").click()
+  }
   await openFile("runs.db")
   await expect(page.getByTestId("analysis-preview-dataset")).toContainText("samples")
   await page.getByTestId("analysis-sql-toggle").click()
   await page.getByTestId("analysis-sql-input").fill("SELECT sum(loss) AS total_loss FROM samples")
   await page.getByTestId("analysis-sql-run").click()
   await expect(page.getByTestId("analysis-sql-results")).toContainText("11")
-  await page.getByTestId("science-sessions-expand").click()
-  const side = page.getByTestId("science-sessions")
-  await side.getByTestId("panel-tab-experiments").click()
+  await backToExperiments()
   await openFile("metrics.csv")
   await expect(
     page
@@ -108,7 +111,7 @@ test("Tracking opens the chosen run in Analysis and queries its SQLite table", a
       .filter({ visible: true })
       .getByTestId("analysis-preview-table"),
   ).toContainText("source-1")
-  await side.getByTestId("panel-tab-experiments").click()
+  await backToExperiments()
   await openFile("sample.npy")
   await expect(page.getByTestId("analysis-preview-array")).toContainText("143")
 })
