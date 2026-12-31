@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { mkdir, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises"
+import { mkdir, readFile, realpath, symlink, utimes, writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
 import { worktrees } from "@pi-lab/local-db"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"

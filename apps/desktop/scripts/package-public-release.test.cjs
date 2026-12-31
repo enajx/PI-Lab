@@ -109,7 +109,7 @@ test("public feed records the data formats its packaged app can read", () => {
       migrationsFolder: join(__dirname, "..", "..", "..", "packages", "local-db", "drizzle"),
     })
     assert.deepEqual(JSON.parse(metadata[1]), {
-      formatVersion: 1,
+      formatVersion: 2,
       chatMigrations: readMigrationFiles({
         migrationsFolder: join(
           __dirname,
