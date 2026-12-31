@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -56,17 +56,6 @@ async function openList(): Promise<Page> {
   return page
 }
 
-/** Open the project's detail tab and the workspace it launches. */
-async function openExperiments(): Promise<Page> {
-  const page = await openList()
-  await page.getByTestId("experiment-row-trial").click()
-  await expect(page.getByTestId("experiment-detail")).toContainText("run1")
-  const open = page.getByTestId("experiment-workspace")
-  await expect(open).toBeVisible()
-  await open.click()
-  return page
-}
-
 /** Real run records, with one shared and one varying configuration value. */
 async function seedRuns(): Promise<void> {
   await writeFile(
@@ -97,156 +86,19 @@ async function seedRuns(): Promise<void> {
   }
 }
 
-test("Tracking workspace compares run configurations and keeps tags and notes", async () => {
+test("Experiment settings saves optional alerts for this project", async () => {
   await seedRuns()
-  const page = await openExperiments()
-  await page.getByTestId("tracking-runs").click()
-  const runs = page.getByTestId("run-comparison")
-  const table = runs.getByTestId("comparison-config")
-  await expect(table).toContainText("rate")
-  await expect(table).toContainText("batch")
-  await runs.getByRole("checkbox", { name: "Differences only" }).check()
-  await expect(table).not.toContainText("batch")
-  await expect(table).toContainText("rate")
-  const edit = runs.getByRole("button", { name: "Edit tags and note for run1" })
-  await edit.click()
-  await runs.getByLabel("Tags (comma-separated)").fill("reference")
-  await runs.getByRole("textbox", { name: "Note", exact: true }).fill("Longer schedule")
-  await runs.getByRole("button", { name: "Save", exact: true }).click()
-  await expect(runs).toContainText("reference")
-  await page.getByTestId("tracking-curves").click()
-  await page.getByTestId("tracking-runs").click()
-  await edit.click()
-  await expect(runs.getByRole("textbox", { name: "Note", exact: true })).toHaveValue(
-    "Longer schedule",
-  )
-})
-
-test("Tracking workspace compares live curves and analyses parameter effects", async () => {
-  await seedRuns()
-  const page = await openExperiments()
-  await page.getByTestId("tracking-curves").click()
-  await page.getByTestId("curve-metric").selectOption("loss")
-  const chart = page.getByTestId("curve-chart")
-  const paths = chart.locator("path.recharts-line-curve")
-  await expect(paths).toHaveCount(3)
-  await appendFile(join(project, "results/trial/run1/metrics.csv"), "3,0.05,0.9\n")
-  await expect
-    .poll(
-      async () =>
-        paths.evaluateAll((lines) =>
-          lines.some((line) => /M.+L.+L/.test(line.getAttribute("d") ?? "")),
-        ),
-      { timeout: 15000 },
-    )
-    .toBe(true)
-  await page.getByTestId("curve-aggregate").selectOption("mean")
-  await expect(paths).toHaveCount(1)
-  await page.getByTestId("curve-band").selectOption("std")
-  await expect(chart.locator("path.recharts-area-area")).toBeVisible()
-  // Stub only the OS save dialog. Chromium renders the plot and the app writes the output.
-  if (!app) throw Error("No running desktop app")
-  for (const format of ["PNG", "CSV"]) {
-    const target = join(dataDir, `loss.${format.toLowerCase()}`)
-    await app.evaluate(({ dialog }, file) => {
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath: file })
-    }, target)
-    await page.getByRole("button", { name: `Export ${format}`, exact: true }).click()
-    await expect
-      .poll(async () =>
-        readFile(target).then(
-          (bytes) => bytes.length,
-          () => 0,
-        ),
-      )
-      .toBeGreaterThan(24)
-    const bytes = await readFile(target)
-    if (format === "PNG") {
-      expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a")
-      expect(bytes.readUInt32BE(16)).toBeGreaterThan(100)
-    } else expect(bytes.toString()).toContain("loss,Mean,3,0.05")
-  }
-  await page.getByTestId("tracking-analysis").click()
-  await page.getByTestId("advanced-metric").selectOption("loss")
-  await expect(page.getByTestId("advanced-heatmap")).toBeVisible()
-  const dialog = page.getByRole("dialog")
-  await dialog.getByRole("button", { name: "Distribution", exact: true }).click()
-  await expect(page.getByTestId("advanced-distribution")).toBeVisible()
-  await dialog.getByRole("button", { name: "Parallel coordinates", exact: true }).click()
-  await expect(page.getByTestId("advanced-parallel")).toBeVisible()
-  await dialog.getByRole("button", { name: "Parameter importance", exact: true }).click()
-  await expect(page.getByTestId("advanced-importance")).toContainText("rate")
-})
-
-test("Tracking workspace reopens a report comparing two experiments", async () => {
-  await seedRuns()
-  const page = await openExperiments()
-  await page.getByTestId("tracking-reports").click()
-  const name = "Learning curves"
-  await page.getByTestId("report-title").fill(name)
-  await page.getByTestId("report-include-baseline").check()
-  await page.getByTestId("report-add-figure").click()
-  const chart = page.getByTestId("report-figure-0")
-  await expect(chart.locator("path.recharts-line-curve")).toHaveCount(6)
-  await page.getByTestId("report-save").click()
-  const picker = page.getByTestId("report-picker")
-  await expect(picker).toContainText(name)
-  await page.getByTestId("tracking-runs").click()
-  await page.getByTestId("tracking-reports").click()
-  await picker.selectOption({ label: name })
-  await expect(chart.locator("path.recharts-line-curve")).toHaveCount(6)
-})
-
-test("Tracking workspace renders a fixture agent's figure from real measurements", async () => {
-  await seedRuns()
-  const page = await openExperiments()
-  const agent = join(dataDir, "fixture-agent")
-  const answer = { answer: "Loss chart", metric: "loss", stat: "last", chart: "line" }
-  await writeFile(agent, `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify(answer)}'\n`, { mode: 0o755 })
-  const server = connectServer(dataDir)
-  await server.client.settings.updateAgents.mutate({
-    defaultAgentId: "claude-code",
-    executableOverrides: { "claude-code": agent },
-  })
-  server.close()
-  await page.getByTestId("tracking-assistant").click()
-  await page.getByLabel("Ask about this experiment").fill("Plot loss by step for all three runs.")
-  await page.getByRole("button", { name: "Ask", exact: true }).click()
-  await expect(page.getByTestId("experiment-answer")).toContainText("Loss chart")
-  await expect(
-    page.getByTestId("experiment-answer-chart").locator("path.recharts-line-curve"),
-  ).toHaveCount(3)
-})
-
-test("Tracking workspace shows a selected run's saved image and terminal output", async () => {
-  await seedRuns()
-  const dir = join(project, "results/trial/run1")
-  await writeFile(
-    join(dir, "frame.png"),
-    Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-      "base64",
-    ),
-  )
-  await writeFile(join(dir, "pi-lab.log"), "Frame 42 saved\n")
-  const page = await openExperiments()
-  await page.getByTestId("tracking-media").click()
-  await page.getByLabel("Media run").selectOption("run1")
-  await expect(page.getByTestId("experiment-media-preview")).toHaveJSProperty("naturalWidth", 1)
-  await expect(page.getByTestId("experiment-run-logs")).toContainText("Frame 42 saved")
-})
-
-test("Tracking workspace saves optional alerts for this project", async () => {
-  await seedRuns()
-  const page = await openExperiments()
-  await page.getByTestId("tracking-alerts").click()
+  const page = await openList()
+  const settings = page.getByRole("button", { name: "Experiment settings", exact: true })
+  await settings.click()
   const failed = page.getByRole("checkbox", { name: "Run failed" })
   await expect(failed).not.toBeChecked()
   await failed.check()
   await page.getByRole("button", { name: "Save alerts" }).click()
   await expect(page.getByText("Alerts saved", { exact: true })).toBeVisible()
-  await page.getByTestId("tracking-runs").click()
-  await page.getByTestId("tracking-alerts").click()
+  await page.screenshot({ path: test.info().outputPath("alerts.png") })
+  await settings.click()
+  await settings.click()
   await expect(failed).toBeChecked()
   await expect(page.getByRole("checkbox", { name: "Run completed" })).not.toBeChecked()
 })
@@ -312,7 +164,7 @@ test("Tracking overview finds, archives and restores experiments across projects
   await expect(view.getByTestId("experiment-filter")).toHaveCount(0)
   await rows.first().click({ button: "right" })
   const menu = page.getByRole("menu", { name: "control" })
-  await expect(menu.getByRole("menuitem", { name: "Start", exact: true })).toBeEnabled()
+  await expect(menu.getByRole("menuitem", { name: "Open", exact: true })).toBeEnabled()
   await expect(menu.getByRole("menuitem", { name: "Reveal in Finder" })).toBeDisabled()
   await page.keyboard.press("Escape")
   await expect(menu).toHaveCount(0)
@@ -341,5 +193,7 @@ test("Experiments opens from the main sidebar with running experiments first", a
   const view = page.getByTestId("tracking-overview")
   await expect(view.locator("tbody tr").first()).toContainText("trial")
   await view.getByRole("button", { name: "trial", exact: true }).click()
-  await expect(page.getByTestId("experiment-detail")).toContainText("run1")
+  await expect(page.getByTestId("science-analysis")).toBeVisible()
+  await expect(page.locator('[data-folder="trial"][aria-current="true"]')).toBeInViewport()
+  await expect(page.locator('[data-folder="trial/run1"]')).toBeVisible()
 })

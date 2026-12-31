@@ -1,5 +1,14 @@
 import { execFile } from "node:child_process"
-import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -98,64 +107,110 @@ async function seedExperiment(index: string, folder: string): Promise<string> {
   return csv
 }
 
-/** Check that a new measurement updates the open chart without a manual refresh. */
-async function checkLiveCurve(page: Page, id: string, csv: string): Promise<void> {
+/** A click on an experiment opens Analysis with its folder open, marked and in view. */
+async function openInAnalysis(page: Page, id: string): Promise<void> {
   await page.getByTestId(`experiment-row-${id}`).click()
-  await expect(page.getByTestId(`panel-tab-experiment:${id}`)).toHaveAttribute(
-    "aria-selected",
-    "true",
-  )
-  const detail = page.getByTestId("experiment-detail")
-  await expect(detail).toContainText(/running/i)
-  const chart = detail.getByTestId("experiment-metric-loss")
-  await expect(chart).toBeVisible()
-  const line = chart.locator("path.recharts-line-curve")
-  await expect(line).toHaveAttribute("d", /M.+L/)
-  const original = await line.getAttribute("d")
-  const latest = detail.getByTestId("experiment-value-loss")
-  await expect(latest).toHaveText("0.25")
-  await appendFile(csv, "3,0.125\n")
-  await expect(latest).toHaveText("0.125", { timeout: 15000 })
-  await expect(line).toHaveAttribute("d", /M.+L.+L/)
-  expect(await line.getAttribute("d")).not.toBe(original)
+  await expect(page.getByTestId("science-analysis")).toBeVisible()
+  await expectFolder(page, id)
 }
 
-test("Experiments shows a running experiment and refreshes its live loss curve", async () => {
-  const csv = await seedExperiment("EXPERIMENTS.md", "results")
-  const page = await openExperiments()
-  await checkLiveCurve(page, "trial", csv)
-  const detail = page.getByTestId("experiment-detail")
-  await expect(detail).toContainText("First trial")
-  await expect(detail).toContainText("initial-model")
-  await expect(detail).toContainText("eval")
-  await expect(detail).toContainText("python train.py")
-  await expect(detail.getByTestId("experiment-history")).toContainText("run1")
-  for (const [button, content] of [
-    ["Logs", "training epoch 3"],
-    ["Code", "print('training sample')"],
-    ["Diff", "+print('training sample')"],
-  ] as const) {
-    await detail.getByRole("button", { name: button, exact: true }).click()
-    await expect(detail).toContainText(content)
+/** The experiment's folder is the marked row of the file list. */
+async function expectFolder(page: Page, id: string): Promise<void> {
+  const row = page.getByTestId("analysis-files-list").locator('[aria-current="true"]')
+  await expect(row).toHaveText(id)
+  await expect(row).toHaveAttribute("aria-expanded", "true")
+  await expect(row).toBeInViewport()
+}
+
+test("A click on an experiment opens Analysis on its folder, which works like any other", async () => {
+  await seedExperiment("EXPERIMENTS.md", "results")
+  // Enough other experiments that the folder starts out of view.
+  for (let n = 1; n <= 40; n++) {
+    const dir = join(project, "results", `other-${String(n).padStart(2, "0")}`)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, "metrics.csv"), "step,loss\n1,1\n")
   }
-  const tab = page.getByTestId("panel-tab-experiment:trial")
-  await tab.hover()
-  await page.getByTestId("panel-tab-close-experiment:trial").click()
-  await expect(tab).toHaveCount(0)
+  const page = await openExperiments()
+  await openInAnalysis(page, "trial")
+  await expect(page.getByTestId("analysis-structure")).toHaveValue("folders")
+  await expect(page.getByTestId("panel-tab-experiment:trial")).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath("experiment-in-analysis.png") })
+  await page.locator('[data-folder="trial/run1"]').click()
+  await page.locator('[data-rel-path="results/trial/run1/metrics.csv"]').click()
+  await expect(page.getByTestId("analysis-preview-path")).toHaveText(
+    "results/trial/run1/metrics.csv",
+  )
+  // The user can close the folder. Another structure marks its own row for it.
+  await page.locator('[data-folder="trial"]').click()
+  await expect(page.locator('[data-folder="trial"]')).toHaveAttribute("aria-expanded", "false")
+  await page.getByTestId("analysis-structure").selectOption("one-folder-per-experiment")
+  await expect(page.locator('[data-experiment="trial"][aria-current="true"]')).toHaveText("trial")
 })
 
-test("Experiments reads live curves from manually configured paths", async () => {
-  const csv = await seedExperiment("runs.md", "measurements")
+test("An experiment without results opens Analysis with a notice, and opens its folder once it has files", async () => {
+  await seedExperiment("EXPERIMENTS.md", "results")
+  await appendFile(
+    join(project, "EXPERIMENTS.md"),
+    "| planned | Next trial | local | PLANNED | | | |\n",
+  )
+  const page = await openExperiments()
+  await page.getByTestId("experiment-row-planned").click()
+  await expect(page.getByTestId("science-analysis")).toBeVisible()
+  await expect(page.getByTestId("analysis-no-files")).toContainText("planned")
+  await page.screenshot({ path: test.info().outputPath("no-files.png") })
+  await mkdir(join(project, "results/planned"), { recursive: true })
+  await writeFile(join(project, "results/planned/metrics.csv"), "step,loss\n1,1\n")
+  await page.getByTestId("project-item").filter({ hasText: "example" }).click()
+  await page.getByTestId("panel-tab-experiments").click()
+  await openInAnalysis(page, "planned")
+  await expect(page.getByTestId("analysis-no-files")).toHaveCount(0)
+})
+
+for (const linked of [false, true])
+  test(`A click finds the experiment's folder when its path differs from the list${linked ? ", with linked results" : ""}`, async () => {
+    await seedExperiment("EXPERIMENTS.md", "results")
+    // One without run files, one named in another case.
+    await appendFile(
+      join(project, "EXPERIMENTS.md"),
+      "| nested | Nested | local | DONE | | | |\n| Upper | Upper | local | DONE | | | |\n",
+    )
+    await mkdir(join(project, "results/group/nested"), { recursive: true })
+    await writeFile(join(project, "results/group/nested/config.json"), "{}\n")
+    await writeFile(join(project, "results/group/nested/notes.txt"), "notes\n")
+    await mkdir(join(project, "results/group/upper"), { recursive: true })
+    await writeFile(join(project, "results/group/upper/config.json"), "{}\n")
+    if (linked) {
+      await mkdir(join(project, "data"))
+      await rename(join(project, "results"), join(project, "data/out"))
+      await symlink("data/out", join(project, "results"))
+    }
+    const page = await openExperiments()
+    for (const [id, folder] of [
+      ["trial", "trial"],
+      ["nested", "nested"],
+      ["Upper", "upper"],
+    ] as const) {
+      await page.getByTestId(`experiment-row-${id}`).click()
+      await expect(page.getByTestId("science-analysis")).toBeVisible()
+      await expectFolder(page, folder)
+      await expect(page.getByTestId("analysis-no-files")).toHaveCount(0)
+      await page.getByTestId("project-item").filter({ hasText: "example" }).click()
+      await page.getByTestId("panel-tab-experiments").click()
+    }
+  })
+
+test("Experiments opens results from manually configured paths", async () => {
+  await seedExperiment("runs.md", "measurements")
   const page = await openExperiments()
   await page.getByRole("button", { name: "Experiment settings", exact: true }).click()
   await page.getByLabel("Experiments file", { exact: true }).fill("runs.md")
   await page.getByLabel("Results folder", { exact: true }).fill("measurements")
   await page.getByRole("button", { name: "Save settings", exact: true }).click()
-  await checkLiveCurve(page, "trial", csv)
+  await openInAnalysis(page, "trial")
 })
 
 test("Experiments waits for confirmation before using a fixture agent's proposed paths", async () => {
-  const csv = await seedExperiment("ledger.md", "samples")
+  await seedExperiment("ledger.md", "samples")
   const page = await openExperiments()
   const agent = join(dataDir, "discovery-agent")
   const proposal = {
@@ -180,7 +235,7 @@ test("Experiments waits for confirmation before using a fixture agent's proposed
   await expect(page.getByText(proposal.details)).toBeVisible()
   await expect(page.getByTestId("experiment-row-trial")).toHaveCount(0)
   await page.getByRole("button", { name: "Apply suggestion", exact: true }).click()
-  await checkLiveCurve(page, "trial", csv)
+  await openInAnalysis(page, "trial")
 })
 
 test("Experiments follows a new live run in the starter template", async () => {
@@ -194,7 +249,7 @@ test("Experiments follows a new live run in the starter template", async () => {
   expect((await readFile(csv, "utf8")).trim()).toBe("step,loss")
   await appendFile(csv, "1,0.75\n2,0.25\n")
   await writeFile(index, (await readFile(index, "utf8")).replace("PLANNED", "RUNNING"))
-  await checkLiveCurve(page, "baseline", csv)
+  await openInAnalysis(page, "baseline")
 })
 
 /** Exercise the bundled wrapper without calling an agent. One status is shown. */
@@ -232,7 +287,7 @@ test("Experiments shows the wrapper's final status while the agent's Markdown up
   await expect(row).not.toContainText("RUNNING")
   await expect(page.getByTestId("experiments-list").getByRole("alert")).toHaveCount(0)
   await row.click()
-  await expect(page.getByTestId("experiment-value-loss")).toHaveText("0.5")
+  await expectFolder(page, "trial")
 })
 
 test("Experiments remembers project wrapper overrides and restores the global setting", async () => {

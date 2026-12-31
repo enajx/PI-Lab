@@ -7,6 +7,7 @@ import { WindowNotice } from "../../notifications/WindowNotice"
 import { useDefaultResultsFolder, useExperimentRunsFile } from "../../preferences/preferences"
 import { PRESETS } from "../../routes/_shell/science/components/ScienceAnalysis/components/ExperimentsStructure/ExperimentsStructureSelect"
 import { useTRPC } from "../../trpc/react"
+import { Alerts } from "./Alerts"
 import { RemoteSetup } from "./RemoteSetup"
 
 const field =
@@ -33,6 +34,7 @@ export function ExperimentSetup({ projectId }: { projectId: string }) {
       {open && (
         <div key={projectId}>
           <SetupForm projectId={projectId} close={() => setOpen(false)} />
+          <Alerts projectId={projectId} />
           <RemoteSetup projectId={projectId} />
         </div>
       )}

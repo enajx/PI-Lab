@@ -9,12 +9,12 @@ import yaml from "js-yaml"
  * global YAML file in PI Lab's data folder, so the user or their agent can edit
  * it by hand:
  *
- *   default: auto
+ *   default: folders
  *   projects:
  *     /Users/me/code/my-project: experiment-run
  *
  * A value is a preset id ({@link STRUCTURE_PRESETS}) or a custom pattern such
- * as `{experiment}/{run}/`. A missing file means `default: auto` and no project
+ * as `{experiment}/{run}/`. A missing file means `default: folders` and no project
  * entries. An invalid file or value is an error, never a silent fallback.
  */
 
@@ -32,7 +32,7 @@ export const STRUCTURE_PRESETS = [
 export type StructurePreset = (typeof STRUCTURE_PRESETS)[number]
 
 /** The value used when the file has no `default`. */
-export const DEFAULT_STRUCTURE_VALUE: StructurePreset = "auto"
+export const DEFAULT_STRUCTURE_VALUE: StructurePreset = "folders"
 
 /**
  * A resolved structure. `auto`: every folder that holds data files is a run,

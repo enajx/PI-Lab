@@ -1,20 +1,20 @@
 import { QueryClient } from "@tanstack/react-query"
-import { expect, test, vi } from "vitest"
+import { beforeEach, expect, test, vi } from "vitest"
 import { AppProviders } from "../../providers/AppProviders"
 import { createFakeTrpcClient } from "../../test/fakeTrpcClient"
-import { fireEvent, render, screen, within } from "../../test/render"
-import { ExperimentDetail, ExperimentsList } from "./Experiments"
+import { fireEvent, render, screen } from "../../test/render"
+import { ExperimentsList } from "./Experiments"
 
-const run = {
-  name: "new",
-  status: "RUNNING",
-  server: "worker",
-  duration: 76,
-  phases: ["train", "evaluate"],
-  metrics: [{ name: "loss", steps: [1, 2], values: [4, 1.5] }],
-  commit: "abc1234",
-  command: "train --steps 4",
-}
+const navigate = vi.hoisted(() => vi.fn())
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => navigate,
+}))
+beforeEach(() => {
+  navigate.mockReset()
+  window.localStorage.clear()
+})
+
 const trial = {
   title: "Trial with more steps",
   id: "trial",
@@ -22,84 +22,52 @@ const trial = {
   server: "worker",
   description: "Longer training",
   parents: ["base"],
-  runs: [run, { ...run, name: "previous", status: "COMPLETED", result: "score 0.9" }],
-  branch: "four-steps",
-  parentBranch: "main",
-}
-const panel = {
-  experiments: [trial, { ...trial, title: "Baseline", id: "base", parents: [] }],
-  warnings: [],
-  resultsFolder: "results",
+  runs: [{ name: "new", status: "RUNNING", server: "worker" }],
+  folder: "results/trial",
 }
 
-test("experiment list opens the selected experiment and reports incomplete results (fixture IPC)", async () => {
-  const onOpen = vi.fn()
+/** Show the project's list over a fixture server. */
+function show() {
   const client = createFakeTrpcClient({
-    "science.experiments.panel": () => ({ ...panel, warnings: ["Snapshot unavailable"] }),
+    "science.experiments.panel": () => ({
+      experiments: [trial, { ...trial, title: "Baseline", id: "base", folder: undefined }],
+      warnings: ["Snapshot unavailable"],
+      resultsFolder: "results",
+    }),
   })
   render(
     <AppProviders client={client} queryClient={new QueryClient()}>
-      <ExperimentsList projectId="project" onOpen={onOpen} />
+      <ExperimentsList projectId="project" />
     </AppProviders>,
   )
-  fireEvent.click(await screen.findByRole("button", { name: /^trial/ }))
-  expect(onOpen).toHaveBeenCalledWith("trial")
+}
+
+test("the project's list opens an experiment's folder in Analysis and reports incomplete results (fixture IPC)", async () => {
+  show()
+  const opened = {
+    to: "/science/analysis",
+    search: { projectId: "project", experiment: "trial", folder: "results/trial" },
+  }
+  fireEvent.click(await screen.findByTestId("experiment-row-trial"))
+  expect(navigate).toHaveBeenLastCalledWith(opened)
   expect(screen.queryByText("Trial with more steps")).toBeNull()
   expect(screen.getByTestId("experiment-warnings").textContent).toContain("Snapshot unavailable")
+  fireEvent.click(screen.getByTestId("experiment-row-base"))
+  expect(navigate).toHaveBeenLastCalledWith({
+    to: "/science/analysis",
+    search: { projectId: "project", experiment: "base" },
+  })
   fireEvent.contextMenu(screen.getByTestId("experiment-row-trial"))
   fireEvent.click(screen.getByRole("menuitem", { name: "Open" }))
-  expect(onOpen).toHaveBeenCalledTimes(2)
+  expect(navigate).toHaveBeenLastCalledWith(opened)
 })
 
-test("experiment detail shows latest values, history and lineage and requests logs on demand (fixture IPC)", async () => {
-  const onOpen = vi.fn()
-  const inspect = vi.fn(() => "training started")
-  const client = createFakeTrpcClient({
-    "science.experiments.panel": () => ({
-      ...panel,
-      experiments: [{ ...trial, status: "PLANNED", server: "Local Codex and worker" }],
-    }),
-    "science.experiments.inspect": inspect,
-  })
-  render(
-    <AppProviders client={client} queryClient={new QueryClient()}>
-      <ExperimentDetail projectId="project" id="trial" onOpen={onOpen} />
-    </AppProviders>,
-  )
-  const detail = within(await screen.findByTestId("experiment-detail"))
-  expect(await detail.findByText("Longer training")).toBeTruthy()
-  expect(detail.getByRole("heading", { name: "trial" })).toBeTruthy()
-  expect(detail.getByText("Trial with more steps")).toBeTruthy()
-  expect(detail.getByTestId("experiment-value-loss").textContent).toBe("1.5")
-  expect(detail.getByText("PLANNED")).toBeTruthy()
-  expect(within(detail.getByTestId("experiment-history")).getByText("RUNNING")).toBeTruthy()
-  expect(detail.getByText("worker")).toBeTruthy()
-  expect(detail.getByText("evaluate")).toBeTruthy()
-  expect(detail.getByText("train --steps 4")).toBeTruthy()
-  expect(within(detail.getByTestId("experiment-history")).getByText("score 0.9")).toBeTruthy()
-  expect(inspect).not.toHaveBeenCalled()
-  fireEvent.click(detail.getByRole("button", { name: "Logs" }))
-  expect(await detail.findByText("training started")).toBeTruthy()
-  expect(inspect).toHaveBeenCalledWith(
-    expect.objectContaining({ id: "trial", run: "new", kind: "Logs" }),
-  )
-  fireEvent.click(detail.getByRole("button", { name: /base/i }))
-  expect(onOpen).toHaveBeenCalledWith("base")
-})
-
-test("a NaN reading does not leave a previous good value beside the live curve", async () => {
-  const client = createFakeTrpcClient({
-    "science.experiments.panel": () => ({
-      ...panel,
-      experiments: [
-        { ...trial, runs: [{ ...run, metrics: [{ ...run.metrics[0], hasNaN: true }] }] },
-      ],
-    }),
-  })
-  render(
-    <AppProviders client={client} queryClient={new QueryClient()}>
-      <ExperimentDetail projectId="project" id="trial" onOpen={vi.fn()} />
-    </AppProviders>,
-  )
-  expect((await screen.findByTestId("experiment-value-loss")).textContent).toBe("NaN")
+test("the project's list does not open experiments while the Analysis section is off (fixture IPC)", async () => {
+  window.localStorage.setItem("pi-lab.sections.showAnalysis", "false")
+  show()
+  const row = await screen.findByTestId("experiment-row-trial")
+  expect(row.getAttribute("aria-disabled")).toBe("true")
+  expect(row.title).toContain("Analysis is turned off")
+  fireEvent.click(row)
+  expect(navigate).not.toHaveBeenCalled()
 })

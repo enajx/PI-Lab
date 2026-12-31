@@ -519,7 +519,8 @@ export async function createHarness(
     closeSqlite(sqlite)
     if (previousDataDir === undefined) delete process.env.PI_LAB_DATA_DIR
     else process.env.PI_LAB_DATA_DIR = previousDataDir
-    await rm(dataDir, { recursive: true, force: true })
+    // A background sync may still write here: retry instead of failing the test.
+    await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 
   return {

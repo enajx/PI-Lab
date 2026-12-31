@@ -1,9 +1,8 @@
 import { Button } from "@pi-lab/ui"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Plus, Trash2 } from "lucide-react"
-import { useId, useState } from "react"
+import { useState } from "react"
 import type { ExperimentAlerts } from "../../../shared/experimentAlerts"
-import type { ExperimentItem } from "../../../shared/experimentPanel"
 import { useTranslate } from "../../i18n/language"
 import { WindowNotice } from "../../notifications/WindowNotice"
 import { useTRPC } from "../../trpc/react"
@@ -16,11 +15,10 @@ const events = [
 ] as const
 
 /** One opt-in policy applies to all experiments in this project. */
-export function Alerts({ projectId, item }: { projectId: string; item: ExperimentItem }) {
+export function Alerts({ projectId }: { projectId: string }) {
   const t = useTranslate()
   const api = useTRPC().science.experiments
   const client = useQueryClient()
-  const list = useId()
   const query = api.alerts.queryOptions({ projectId })
   const saved = useQuery(query)
   const [draft, setDraft] = useState<ExperimentAlerts | null>(null)
@@ -39,9 +37,6 @@ export function Alerts({ projectId, item }: { projectId: string; item: Experimen
     ) : (
       <p>{t("Loading…")}</p>
     )
-  const names = [
-    ...new Set(item.runs.flatMap((run) => run.metrics.map((metric) => metric.name))),
-  ].sort()
   const update = (next: ExperimentAlerts) => {
     save.reset()
     setDraft(next)
@@ -51,24 +46,17 @@ export function Alerts({ projectId, item }: { projectId: string; item: Experimen
     update({ ...settings, rules: rules.map((old, i) => (index === i ? rule : old)) })
   return (
     <form
-      className="mx-auto grid max-w-2xl gap-5 p-4 text-sm"
+      className="grid gap-2 border-t border-border p-1.5 text-xs"
       onSubmit={(event) => {
         event.preventDefault()
         save.mutate({ projectId, settings })
       }}
     >
-      <header className="grid gap-1">
-        <h2 className="font-medium">{t("Project alerts")}</h2>
-        <p className="text-muted-foreground text-xs">
-          {t(
-            "Applies to every experiment in this project. Each alert fires once per run. Changes to the experiment index alone never trigger alerts.",
-          )}
-        </p>
-      </header>
-      <fieldset disabled={save.isPending} className="grid min-w-0 gap-4">
+      <h3 className="font-medium">{t("Alerts")}</h3>
+      <fieldset disabled={save.isPending} className="grid min-w-0 gap-2">
         <div className="flex flex-wrap gap-x-5 gap-y-2">
           {events.map(([key, label]) => (
-            <label key={key} className="flex items-center gap-2 text-xs">
+            <label key={key} className="flex items-center gap-2">
               <input
                 type="checkbox"
                 checked={settings[key]}
@@ -78,18 +66,7 @@ export function Alerts({ projectId, item }: { projectId: string; item: Experimen
             </label>
           ))}
         </div>
-        <div className="grid gap-2 border-y border-border py-4">
-          <h3 className="font-medium text-xs">{t("Metric thresholds")}</h3>
-          <p className="text-muted-foreground text-xs">
-            {t(
-              "Each check uses the latest recorded value. Choose a metric from this experiment or enter its exact name.",
-            )}
-          </p>
-          <datalist id={list}>
-            {names.map((name) => (
-              <option key={name} value={name} />
-            ))}
-          </datalist>
+        <div className="grid gap-2">
           {rules.map((rule, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: All fields are controlled and the rows do not hold private state.
             <div key={index} className="flex flex-wrap items-center gap-2">
@@ -97,7 +74,6 @@ export function Alerts({ projectId, item }: { projectId: string; item: Experimen
                 className={`${field} w-32 flex-1`}
                 aria-label={t("Metric")}
                 placeholder={t("Metric")}
-                list={list}
                 required
                 pattern=".*\S.*"
                 value={rule.metric}
@@ -158,7 +134,7 @@ export function Alerts({ projectId, item }: { projectId: string; item: Experimen
             onClick={() =>
               update({
                 ...settings,
-                rules: [...rules, { metric: names[0] ?? "", op: "above", value: 0 }],
+                rules: [...rules, { metric: "", op: "above", value: 0 }],
               })
             }
           >

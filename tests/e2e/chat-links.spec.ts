@@ -195,7 +195,7 @@ test("Analysis opens a recorded agent session and the saved chat returns to that
   await view.screenshot({ path: info.outputPath("chat-links.png"), animations: "disabled" })
   await reverse.click()
   await expect(
-    page.locator('[data-testid="analysis-experiment"][data-experiment="control"]'),
+    page.locator('[data-testid="analysis-folder"][data-folder="control"]'),
   ).toHaveAttribute("aria-expanded", "true")
   await expect(page.getByTestId("experiment-chat").filter({ hasText: first })).toBeVisible()
 })
@@ -215,7 +215,7 @@ test("Only the launch links a missing session, and removing the guess lasts acro
   await page
     .getByTestId("analysis-files-column")
     .screenshot({ path: info.outputPath("experiment-chats.png"), animations: "disabled" })
-  await page.locator('[data-testid="analysis-experiment"][data-experiment="control"]').click()
+  await page.locator('[data-testid="analysis-folder"][data-folder="control"]').click()
   await link.click()
   await expect(page.getByTestId("saved-chat")).toContainText(second)
   await page.getByTestId("saved-chat").getByTestId("chat-experiment-link").click()

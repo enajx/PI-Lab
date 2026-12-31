@@ -2208,5 +2208,7 @@
   "Press E to show or hide the editor.": "E 키를 눌러 편집기를 표시하거나 숨기세요.",
   "Create": "만들기",
   "Change…": "변경…",
-  "Apply or discard your changes before leaving this deck.": "이 프레젠테이션을 닫기 전에 변경 사항을 적용하거나 취소하세요."
+  "Apply or discard your changes before leaving this deck.": "이 프레젠테이션을 닫기 전에 변경 사항을 적용하거나 취소하세요.",
+  "No files in Analysis for {experiment}": "분석에 {experiment}의 파일이 없습니다",
+  "Track the experiments of this project.": "이 프로젝트의 실험을 추적합니다."
 }
