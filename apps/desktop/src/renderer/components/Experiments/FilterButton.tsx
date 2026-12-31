@@ -9,6 +9,7 @@ import {
   type Filter,
   type FilterField,
   type FilterOp,
+  FLAGS,
   isSet,
   newFilter,
 } from "./experimentTable"
@@ -45,7 +46,9 @@ function FilterValue({
                 )
               }
             >
-              {choice}
+              {filter.field === "flag"
+                ? t(FLAGS.find(({ id }) => id === choice)?.label ?? choice)
+                : choice}
             </button>
           )
         })}
@@ -70,7 +73,7 @@ export function FilterButton({
 }: {
   filters: Filter[]
   /** The values found in each choice column. */
-  choices: Record<"status" | "machine", readonly string[]>
+  choices: Record<"status" | "machine" | "flag", readonly string[]>
   onChange: (filters: Filter[]) => void
 }) {
   const t = useTranslate()
@@ -148,7 +151,7 @@ export function FilterButton({
               <FilterValue
                 filter={filter}
                 choices={
-                  filter.field === "status" || filter.field === "machine"
+                  filter.field === "status" || filter.field === "machine" || filter.field === "flag"
                     ? choices[filter.field]
                     : []
                 }

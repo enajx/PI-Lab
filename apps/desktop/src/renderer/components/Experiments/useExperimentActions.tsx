@@ -9,10 +9,8 @@ import {
   FolderOpen,
   LayoutDashboard,
   MessageSquare,
-  Play,
 } from "lucide-react"
 import { lazy, type ReactNode, Suspense, useState } from "react"
-import { isActiveStatus } from "../../../shared/experimentView"
 import { useTranslate } from "../../i18n/language"
 import { useMachineScope } from "../../machines/machines"
 import { WindowNotice } from "../../notifications/WindowNotice"
@@ -20,7 +18,8 @@ import { useShowAnalysisSection } from "../../preferences/preferences"
 import { PaperMenu, type PaperMenuPlace } from "../../routes/_shell/components/PaperMenu"
 import { useProjectChat } from "../../routes/_shell/components/useProjectChat"
 import { useTRPC, useTRPCClient } from "../../trpc/react"
-import type { Row } from "./experimentTable"
+import type { RouterOutputs } from "../../trpc/types"
+import type { Flag, Row } from "./experimentTable"
 
 const TrackingDialog = lazy(() =>
   import("./TrackingDialog").then((m) => ({ default: m.TrackingDialog })),
@@ -29,7 +28,7 @@ const TrackingDialog = lazy(() =>
 /** What the actions need to know about one experiment. */
 export type ExperimentTarget = Pick<
   Row,
-  "projectId" | "id" | "title" | "status" | "machine" | "command" | "folder" | "archived"
+  "projectId" | "id" | "title" | "machine" | "command" | "folder" | "archived"
 >
 
 /** The recorded facts an agent needs to find the experiment. */
@@ -41,14 +40,6 @@ function facts({ id, title, machine, command, folder }: ExperimentTarget): strin
     ...(command ? [`Command: ${command}`] : []),
     ...(folder ? [`Results: ${folder}`] : []),
   ].join("\n")
-}
-
-function startPrompt(target: ExperimentTarget): string {
-  return [
-    `Start the experiment ${target.id} of this project.`,
-    facts(target),
-    "Read its entry in the experiments file and the project's instructions for experiments first. Run it as recorded there, on the same machine, in a new run folder. Keep the earlier runs. If something you need to run it is missing or unclear, ask me before you start it.",
-  ].join("\n\n")
 }
 
 function askPrompt(target: ExperimentTarget): string {
@@ -70,8 +61,10 @@ export function useExperimentActions({
   onOpen: (target: ExperimentTarget) => void
   onLeave: () => void
 }): {
-  start: (target: ExperimentTarget) => void
   setArchived: (target: ExperimentTarget) => void
+  setFlag: (target: ExperimentTarget, flag: Flag | null) => void
+  /** Show a report in Analysis. Null when the Analysis section is turned off. */
+  openReport: ((target: ExperimentTarget, file: string) => void) | null
   openMenu: (target: ExperimentTarget, place: PaperMenuPlace) => void
   pending: boolean
   element: ReactNode
@@ -97,17 +90,42 @@ export function useExperimentActions({
         ]),
     }),
   )
+  const overviewKey = trpc.science.experiments.overview.queryKey()
+  const flagging = useMutation(
+    trpc.science.experiments.setExperimentFlag.mutationOptions({
+      // Reading every project again takes a while, so only the changed row is updated.
+      onSuccess: async (_result, { projectId, id, flag }) => {
+        // An answer that is still loading can hold the old flag.
+        await queryClient.cancelQueries({ queryKey: overviewKey })
+        queryClient.setQueriesData<RouterOutputs["science"]["experiments"]["overview"]>(
+          { queryKey: overviewKey },
+          (data) =>
+            data && {
+              ...data,
+              rows: data.rows.map((row) =>
+                row.projectId === projectId && row.id === id ? { ...row, flag } : row,
+              ),
+            },
+        )
+      },
+    }),
+  )
   const reveal = useMutation({
     mutationFn: async ({ projectId, folder }: { projectId: string; folder: string }) => {
       const workspace = await client.workspaces.ensureMain.mutate({ projectId })
       await client.files.reveal.mutate({ workspaceId: workspace.id, relPath: folder })
     },
   })
-  const start = (target: ExperimentTarget) =>
-    chat.start({ projectId: target.projectId, label: target.id, prompt: startPrompt(target) })
   const setArchived = ({ projectId, id, archived }: ExperimentTarget) =>
     archive.mutate({ projectId, id, archived: !archived })
-  const failed = [archive, reveal].find((action) => action.isError)
+  const openAnalysis = ({ projectId, id }: ExperimentTarget, search: { file?: string }) => {
+    void navigate({
+      to: "/science/analysis",
+      search: { projectId, experiment: id, ...search, ...(machineId ? { machineId } : {}) },
+    })
+    onLeave()
+  }
+  const failed = [archive, flagging, reveal].find((action) => action.isError)
 
   /** Every action, in the order of the menu. */
   function items(target: ExperimentTarget) {
@@ -126,25 +144,13 @@ export function useExperimentActions({
         disabled: chat.pending,
         run: () => chat.start({ projectId, label: id, prompt: askPrompt(target) }),
       },
-      {
-        label: t("Start"),
-        icon: Play,
-        disabled: chat.pending || isActiveStatus(target.status),
-        run: () => start(target),
-      },
       ...(analysis
         ? [
             {
               label: t("Open in Analysis"),
               icon: ChartArea,
               disabled: folder === null,
-              run: () => {
-                void navigate({
-                  to: "/science/analysis",
-                  search: { projectId, experiment: id, ...(machineId ? { machineId } : {}) },
-                })
-                onLeave()
-              },
+              run: () => openAnalysis(target, {}),
             },
           ]
         : []),
@@ -177,8 +183,9 @@ export function useExperimentActions({
   }
 
   return {
-    start,
     setArchived,
+    setFlag: ({ projectId, id }, flag) => flagging.mutate({ projectId, id, flag }),
+    openReport: analysis ? (target, file) => openAnalysis(target, { file }) : null,
     openMenu: (target, place) => setMenu({ target, place }),
     pending: chat.pending || archive.isPending,
     element: (

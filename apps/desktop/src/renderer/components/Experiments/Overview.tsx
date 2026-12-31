@@ -7,31 +7,37 @@ import {
   ArrowLeft,
   ArrowUp,
   type LucideIcon,
-  Play,
   Search,
 } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
-import { isActiveStatus } from "../../../shared/experimentView"
 import { useTranslate } from "../../i18n/language"
 import { menuHandlers } from "../../routes/_shell/components/PaperMenu"
 import { useTRPC } from "../../trpc/react"
 import { EdgeResizeHandle } from "../EdgeResizeHandle"
+import { ColumnsMenu } from "./ColumnsMenu"
 import { ExperimentDetail } from "./Experiments"
 import {
   COLUMN_WIDTHS,
   type ColumnId,
   compareRows,
+  FLAGS,
+  formatDate,
   isSet,
   matches,
+  matchesSearch,
   nextSort,
   type Row,
+  readHiddenColumns,
   readTableView,
   readWidths,
+  saveHiddenColumns,
   saveTableView,
   saveWidths,
+  shownColumns,
   type TableView,
 } from "./experimentTable"
 import { FilterButton } from "./FilterButton"
+import { FlagButtons } from "./FlagButtons"
 import { usePanelInput } from "./panelInput"
 import { ResultWarnings } from "./ResultWarnings"
 import { useExperimentActions } from "./useExperimentActions"
@@ -46,15 +52,6 @@ const field =
   "h-8 min-w-0 rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:ring-1 focus-visible:ring-ring"
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
 const NO_WARNINGS: string[] = []
-
-const COLUMNS: { id: ColumnId; label: string }[] = [
-  { id: "id", label: "Experiment" },
-  { id: "project", label: "Project" },
-  { id: "status", label: "Status" },
-  { id: "machine", label: "Machine" },
-  { id: "runs", label: "Runs" },
-  { id: "latest", label: "Latest data" },
-]
 
 /** One icon button in the Actions column. */
 function RowAction({
@@ -85,12 +82,44 @@ function RowAction({
   )
 }
 
+/** Short links to an experiment's reports: "Report" for one, numbers for several. */
+function ReportLinks({ row, onOpen }: { row: Row; onOpen: ((file: string) => void) | null }) {
+  const t = useTranslate()
+  if (!row.reports.length) return "–"
+  return (
+    <span className="flex flex-wrap gap-x-2">
+      {row.reports.map((file, index) => {
+        // The folder is the experiment's own, so the rest of the path is enough to tell them apart.
+        const name = file.slice((row.folder?.length ?? -1) + 1)
+        return (
+          <button
+            key={file}
+            type="button"
+            disabled={!onOpen}
+            title={onOpen ? name : t("Analysis is turned off")}
+            aria-label={`${t("Report")} ${row.id}: ${name}`}
+            className="underline underline-offset-2 hover:text-foreground disabled:no-underline disabled:opacity-50"
+            onClick={() => onOpen?.(file)}
+          >
+            {row.reports.length === 1 ? t("Report") : index + 1}
+          </button>
+        )
+      })}
+    </span>
+  )
+}
+
 /** The table's rows and headers. A header click sorts, and its right edge sets the column width. */
 function ExperimentTable({
+  columns,
+  pin,
   sort,
   onSort,
   children,
 }: {
+  columns: { id: ColumnId; label: string }[]
+  /** The button at the right end of the header. */
+  pin: ReactNode
   sort: TableView["sort"]
   onSort: (sort: TableView["sort"]) => void
   children: ReactNode
@@ -106,13 +135,16 @@ function ExperimentTable({
     [column]: Math.round(width),
   })
   const widthOf = (column: ColumnId) => widths[column] ?? COLUMN_WIDTHS[column]
-  const total = COLUMNS.reduce((sum, { id }) => sum + widthOf(id), COLUMN_WIDTHS.actions)
+  const total = columns.reduce(
+    (sum, { id }) => sum + widthOf(id),
+    COLUMN_WIDTHS.actions + COLUMN_WIDTHS.pin,
+  )
   return (
     // Fill the height, so a sideways scrollbar stays below the rows of a short table.
     <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-border">
       <table className="w-full table-fixed text-left" style={{ minWidth: total }}>
         <colgroup>
-          {COLUMNS.map(({ id }) => (
+          {columns.map(({ id }) => (
             <col
               key={id}
               style={id === "id" && widths.id === undefined ? undefined : { width: widthOf(id) }}
@@ -120,6 +152,7 @@ function ExperimentTable({
           ))}
           <col style={{ width: COLUMN_WIDTHS.actions }} />
           {widths.id !== undefined && <col />}
+          <col style={{ width: COLUMN_WIDTHS.pin }} />
         </colgroup>
         <thead
           className="sticky top-0 z-10 bg-muted text-muted-foreground"
@@ -127,7 +160,7 @@ function ExperimentTable({
           onPointerEnter={() => setNameWidth(name.current?.offsetWidth ?? COLUMN_WIDTHS.id)}
         >
           <tr>
-            {COLUMNS.map(({ id, label }) => {
+            {columns.map(({ id, label }) => {
               const sorted = sort?.column === id ? sort : null
               const Arrow = sorted?.descending ? ArrowDown : ArrowUp
               return (
@@ -160,6 +193,13 @@ function ExperimentTable({
             })}
             <th className="truncate px-3 py-2 font-medium">{t("Actions")}</th>
             {widths.id !== undefined && <td />}
+            {/* It stays in view when the table scrolls sideways. */}
+            <td className="sticky right-0 bg-muted">
+              <div className="flex items-center gap-1.5">
+                <span aria-hidden className="h-4 w-px bg-border" />
+                {pin}
+              </div>
+            </td>
           </tr>
         </thead>
         <tbody>{children}</tbody>
@@ -179,6 +219,7 @@ export function Overview(props: PanelActions | { standalone: true }) {
   const [search, setSearch] = useState("")
   const [view, setView] = useState(() => readTableView(viewKey))
   const [archived, setArchived] = useState(false)
+  const [hidden, setHidden] = useState(readHiddenColumns)
   const overview = useQuery(
     api.overview.queryOptions(
       { relPath, defaultResultsFolder },
@@ -191,6 +232,10 @@ export function Overview(props: PanelActions | { standalone: true }) {
     machine: row.machine ?? "",
     command: row.command ?? "",
     folder: row.folder ?? null,
+    description: row.description ?? "",
+    started: row.started ?? null,
+    reports: row.reports ?? [],
+    flag: row.flag ?? null,
   }))
   const actions = useExperimentActions({
     onOpen: (target) => {
@@ -236,24 +281,51 @@ export function Overview(props: PanelActions | { standalone: true }) {
     ]
       .filter(Boolean)
       .sort(byName.compare)
-  const needle = search.trim().toLocaleLowerCase()
+  const columns = shownColumns(hidden)
+  // A hidden column cannot show or change its order, so it does not sort.
+  const sort = columns.some(({ id }) => id === view.sort?.column) ? view.sort : null
   const items = rows
     .filter(
       (row) =>
         row.archived === archived &&
         (!project || row.projectId === project) &&
         filters.every((filter) => matches(row, filter)) &&
-        (!needle ||
-          [row.id, row.title, row.project, row.machine].some((s) =>
-            s.toLocaleLowerCase().includes(needle),
-          )),
+        matchesSearch(row, search),
     )
-    .sort((a, b) => compareRows(a, b, view.sort, standalone))
+    .sort((a, b) => compareRows(a, b, sort, standalone))
   function open(row: Row) {
     if ("projectId" in props && row.projectId === props.projectId && !archived) {
       props.onClose()
       props.onOpen(row.id)
     } else setSelected(row)
+  }
+  /** What a column after the name shows for one experiment. */
+  function cell(row: Row, column: ColumnId): ReactNode {
+    if (column === "reports") {
+      const { openReport } = actions
+      return <ReportLinks row={row} onOpen={openReport && ((file) => openReport(row, file))} />
+    }
+    if (column === "flag")
+      return (
+        <FlagButtons
+          name={row.id}
+          flag={row.flag}
+          onChange={(flag) => actions.setFlag(row, flag)}
+        />
+      )
+    if (column === "started" || column === "latest")
+      return (
+        <span title={formatDate(row[column])} className="text-muted-foreground">
+          {formatDate(row[column])}
+        </span>
+      )
+    if (column === "status")
+      return (
+        <span title={row.status} className="rounded bg-muted px-1.5 py-0.5 text-[11px]">
+          {row.status}
+        </span>
+      )
+    return <span title={String(row[column])}>{row[column] || (column === "runs" ? 0 : "–")}</span>
   }
   return (
     <section
@@ -289,7 +361,7 @@ export function Overview(props: PanelActions | { standalone: true }) {
             </button>
           ))}
         </div>
-        <div className="relative min-w-24 flex-1">
+        <div className="relative ml-auto w-48 min-w-24">
           <Search aria-hidden className="absolute top-2 left-2 size-4 text-muted-foreground" />
           <input
             className={`${field} w-full pl-8`}
@@ -302,7 +374,11 @@ export function Overview(props: PanelActions | { standalone: true }) {
         </div>
         <FilterButton
           filters={view.filters}
-          choices={{ status: choices("status"), machine: choices("machine") }}
+          choices={{
+            status: choices("status"),
+            machine: choices("machine"),
+            flag: FLAGS.map(({ id }) => id),
+          }}
           onChange={(next) => changeView({ filters: next })}
         />
       </div>
@@ -318,64 +394,59 @@ export function Overview(props: PanelActions | { standalone: true }) {
       ) : items.length === 0 ? (
         <p className="p-6 text-center text-muted-foreground">{t("No matching experiments.")}</p>
       ) : (
-        <ExperimentTable sort={view.sort} onSort={(sort) => changeView({ sort })}>
-          {items.map((row) => {
-            const menu = menuHandlers((place) => actions.openMenu(row, place))
-            return (
-              <tr
-                key={JSON.stringify([row.projectId, row.id])}
-                className="border-border border-t hover:bg-muted/40"
-                onContextMenu={menu.onContextMenu}
-              >
-                <td className="px-3 py-2">
-                  <button
-                    className="block w-full truncate text-left font-medium hover:underline"
-                    title={row.title === row.id ? row.id : `${row.id}\n${row.title}`}
-                    type="button"
-                    onClick={() => open(row)}
-                    onKeyDown={menu.onKeyDown}
+        <ColumnsMenu
+          hidden={hidden}
+          onChange={(next) => {
+            setHidden(next)
+            saveHiddenColumns(next)
+          }}
+        >
+          {(pin) => (
+            <ExperimentTable
+              columns={columns}
+              pin={pin}
+              sort={sort}
+              onSort={(next) => changeView({ sort: next })}
+            >
+              {items.map((row) => {
+                const menu = menuHandlers((place) => actions.openMenu(row, place))
+                return (
+                  <tr
+                    key={JSON.stringify([row.projectId, row.id])}
+                    className="border-border border-t hover:bg-muted/40"
+                    onContextMenu={menu.onContextMenu}
                   >
-                    {row.id}
-                  </button>
-                </td>
-                <td className="truncate px-3 py-2" title={row.project}>
-                  {row.project}
-                </td>
-                <td className="truncate px-3 py-2" title={row.status}>
-                  <span className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{row.status}</span>
-                </td>
-                <td className="truncate px-3 py-2" title={row.machine}>
-                  {row.machine || "–"}
-                </td>
-                <td className="truncate px-3 py-2 tabular-nums">{row.runs}</td>
-                <td className="truncate px-3 py-2 text-muted-foreground tabular-nums">
-                  {row.latest
-                    ? new Date(row.latest).toLocaleString(undefined, {
-                        dateStyle: "short",
-                        timeStyle: "short",
-                      })
-                    : "–"}
-                </td>
-                <td className="whitespace-nowrap px-1">
-                  <RowAction
-                    label={t("Start")}
-                    name={row.id}
-                    icon={Play}
-                    disabled={actions.pending || isActiveStatus(row.status)}
-                    onClick={() => actions.start(row)}
-                  />
-                  <RowAction
-                    label={archived ? t("Restore") : t("Archive")}
-                    name={row.id}
-                    icon={archived ? ArchiveRestore : Archive}
-                    disabled={actions.pending}
-                    onClick={() => actions.setArchived(row)}
-                  />
-                </td>
-              </tr>
-            )
-          })}
-        </ExperimentTable>
+                    <td className="px-3 py-2">
+                      <button
+                        className="block w-full truncate text-left font-medium hover:underline"
+                        title={row.title === row.id ? row.id : `${row.id}\n${row.title}`}
+                        type="button"
+                        onClick={() => open(row)}
+                        onKeyDown={menu.onKeyDown}
+                      >
+                        {row.id}
+                      </button>
+                    </td>
+                    {columns.slice(1).map(({ id }) => (
+                      <td key={id} data-column={id} className="truncate px-3 py-2 tabular-nums">
+                        {cell(row, id)}
+                      </td>
+                    ))}
+                    <td className="whitespace-nowrap px-1">
+                      <RowAction
+                        label={archived ? t("Restore") : t("Archive")}
+                        name={row.id}
+                        icon={archived ? ArchiveRestore : Archive}
+                        disabled={actions.pending}
+                        onClick={() => actions.setArchived(row)}
+                      />
+                    </td>
+                  </tr>
+                )
+              })}
+            </ExperimentTable>
+          )}
+        </ColumnsMenu>
       )}
     </section>
   )
