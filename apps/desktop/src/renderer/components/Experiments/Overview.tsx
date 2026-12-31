@@ -1,6 +1,14 @@
 import { Button } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, type LucideIcon, Search } from "lucide-react"
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowDown,
+  ArrowUp,
+  Bot,
+  type LucideIcon,
+  Search,
+} from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
 import { useTranslate } from "../../i18n/language"
 import { menuHandlers } from "../../routes/_shell/components/PaperMenu"
@@ -402,6 +410,13 @@ export function Overview(props: PanelActions | { standalone: true }) {
                       </td>
                     ))}
                     <td className="whitespace-nowrap px-1">
+                      <RowAction
+                        label={t("Ask agent")}
+                        name={row.id}
+                        icon={Bot}
+                        disabled={actions.pending}
+                        onClick={() => actions.askAgent(row)}
+                      />
                       <RowAction
                         label={archived ? t("Restore") : t("Archive")}
                         name={row.id}

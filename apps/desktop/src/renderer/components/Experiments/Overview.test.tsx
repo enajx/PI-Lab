@@ -264,7 +264,10 @@ test("filters test column values, must all match, and stay when the view opens a
   expect(names()).toEqual(["a-run"])
 })
 
-test("the list cannot start an experiment, and Ask agent opens the project's agent (fixture IPC)", async () => {
+test.each([
+  "button",
+  "menu",
+])("the %s opens the project's agent to go through the experiment (fixture IPC)", async (from) => {
   const start = vi.fn((_input: { prompt: string }) => ({ sessionId: "s", workspaceId: "w" }))
   const { table, onClose } = await show(
     {
@@ -275,12 +278,16 @@ test("the list cannot start an experiment, and Ask agent opens the project's age
     [],
   )
   expect(table.queryByRole("button", { name: "Start b-run" })).toBeNull()
-  fireEvent.contextMenu(table.getByRole("button", { name: "b-run" }))
-  expect(screen.queryByRole("menuitem", { name: "Start" })).toBeNull()
-  fireEvent.click(screen.getByRole("menuitem", { name: "Ask agent" }))
+  if (from === "button") fireEvent.click(table.getByRole("button", { name: "Ask agent b-run" }))
+  else {
+    fireEvent.contextMenu(table.getByRole("button", { name: "b-run" }))
+    expect(screen.queryByRole("menuitem", { name: "Start" })).toBeNull()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Ask agent" }))
+  }
   await vi.waitFor(() => expect(navigate).toHaveBeenCalled())
   const input = start.mock.calls[0]?.[0]
   expect(input).toMatchObject({ projectId: "q", agentId: "codex", workspaceMode: "main" })
+  expect(input?.prompt).toMatch(/^I'd like to go through this experiment together\./)
   for (const fact of ["b-run", "worker-2", "train.py"]) expect(input?.prompt).toContain(fact)
   expect(onClose).toHaveBeenCalled()
 })

@@ -2210,5 +2210,6 @@
   "Change…": "Cambiar…",
   "Apply or discard your changes before leaving this deck.": "Aplica o descarta los cambios antes de salir de esta presentación.",
   "No files in Analysis for {experiment}": "No hay archivos en Análisis para {experiment}",
-  "Track the experiments of this project.": "Sigue los experimentos de este proyecto."
+  "Track the experiments of this project.": "Sigue los experimentos de este proyecto.",
+  "Ask agent": "Preguntar al agente"
 }

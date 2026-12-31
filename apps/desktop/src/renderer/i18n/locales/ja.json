@@ -2210,5 +2210,6 @@
   "Change…": "変更…",
   "Apply or discard your changes before leaving this deck.": "このプレゼンテーションを閉じる前に変更を適用または破棄してください。",
   "No files in Analysis for {experiment}": "分析に {experiment} のファイルはありません",
-  "Track the experiments of this project.": "このプロジェクトの実験を追跡します。"
+  "Track the experiments of this project.": "このプロジェクトの実験を追跡します。",
+  "Ask agent": "エージェントに質問"
 }

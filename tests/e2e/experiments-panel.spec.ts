@@ -238,6 +238,36 @@ test("Experiments waits for confirmation before using a fixture agent's proposed
   await openInAnalysis(page, "trial")
 })
 
+test("The agent button opens a session in Project to go through the experiment (stand-in agent)", async () => {
+  await seedExperiment("EXPERIMENTS.md", "results")
+  const page = await openExperiments()
+  const agent = join(dataDir, "stand-in-agent")
+  const received = join(dataDir, "received.txt")
+  await writeFile(agent, `#!/bin/sh\nprintf '%s\\n' "$@" > '${received}'\necho ready\nexec cat\n`, {
+    mode: 0o755,
+  })
+  const server = connectServer(dataDir)
+  await server.client.settings.updateAgents.mutate({
+    defaultAgentId: "claude-code",
+    executableOverrides: { "claude-code": agent },
+  })
+  server.close()
+  await page.getByTestId("science-nav-item").filter({ hasText: "Experiments" }).click()
+  const button = page.getByRole("button", { name: "Ask agent trial", exact: true })
+  await button.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: test.info().outputPath("agent-button.png") })
+  await button.click()
+  await expect(page.getByTestId("right-sidebar")).toBeVisible()
+  await expect(page.getByTestId("central-tab")).toContainText("trial")
+  await expect
+    .poll(() => readFile(received, "utf8").catch(() => ""), { timeout: 15000 })
+    .toContain("I'd like to go through this experiment together.")
+  const prompt = await readFile(received, "utf8")
+  expect(prompt).toContain("Experiment: trial")
+  expect(prompt).toContain("Results: results/trial")
+  await page.screenshot({ path: test.info().outputPath("agent-session.png") })
+})
+
 test("Experiments follows a new live run in the starter template", async () => {
   const page = await openExperiments()
   await page.getByRole("button", { name: "Experiment settings", exact: true }).click()
