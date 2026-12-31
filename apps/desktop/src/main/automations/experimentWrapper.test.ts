@@ -237,3 +237,41 @@ console.log("step=1e400 loss=2")`)
   const metrics = await readFile(join(run, "pi-lab-metrics.csv"), "utf8")
   expect(metrics.trim().split("\n")).toHaveLength(5)
 })
+
+test("experiment wrapper follows results linked from the private repo only, also in a worktree", async () => {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: main, encoding: "utf8" })
+  const base = cwd
+  const main = join(base, "demo")
+  const own = join(base, "demo-private")
+  await mkdir(main)
+  await mkdir(join(own, "results"), { recursive: true })
+  git("init", "-b", "main")
+  git("commit", "--allow-empty", "-m", "Fixture")
+  const tree = join(main, ".worktrees/x")
+  git("worktree", "add", "-b", "x", tree)
+  for (const [place, name] of [
+    [main, "one"],
+    [tree, "two"],
+  ] as const) {
+    await symlink(join(own, "results"), join(place, "results"))
+    const result = spawnSync(
+      process.execPath,
+      [cli, "track", `results/trial/${name}`, "--", process.execPath, "-e", "console.log(1)"],
+      { cwd: place, encoding: "utf8", timeout: 5000 },
+    )
+    expect(result.status, result.stderr).toBe(0)
+    expect(
+      JSON.parse(await readFile(join(own, "results/trial", name, "pi-lab-run.json"), "utf8")),
+    ).toMatchObject({ status: "COMPLETED" })
+  }
+  await mkdir(join(base, "elsewhere"))
+  await rm(join(main, "results"))
+  await symlink(join(base, "elsewhere"), join(main, "results"))
+  const refused = spawnSync(
+    process.execPath,
+    [cli, "track", folder, "--", process.execPath, "-e", "console.log(1)"],
+    { cwd: main, encoding: "utf8", timeout: 5000 },
+  )
+  expect(refused.status).not.toBe(0)
+  expect(refused.stderr).toContain("inside the project")
+})

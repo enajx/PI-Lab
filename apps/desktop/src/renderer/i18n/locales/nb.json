@@ -354,6 +354,7 @@
   "Create and monitor scheduled automations across your projects.": "Opprett og følg med på planlagte automatiseringer på tvers av prosjekter.",
   "Tasks": "Oppgaver",
   "Manage every project's TODO Markdown from one list or Kanban.": "Administrer alle prosjektenes TODO Markdown i én liste eller Kanban-tavle.",
+  "Track experiments across projects in the sidebar.": "Følg eksperimenter på tvers av prosjekter i sidefeltet.",
   "Browse research papers from Zotero or a folder of PDFs.": "Bla gjennom forskningsartikler fra Zotero eller en PDF-mappe.",
   "Browse and preview data files across your projects.": "Bla gjennom og forhåndsvis datafiler i prosjektene dine.",
   "Monitor compute machines from your SSH config, including reachability and hardware usage.": "Overvåk maskiner fra SSH-oppsettet, inkludert tilgjengelighet og maskinvarebruk.",

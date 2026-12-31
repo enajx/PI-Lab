@@ -4,6 +4,7 @@ import { relative } from "node:path"
 import { TRPCError } from "@trpc/server"
 import type { ExperimentItem } from "../../../../shared/experimentPanel"
 import { resolveInsideDir } from "../../files/files"
+import { projectRootOf } from "../../files/privateRepo"
 
 /** Read the project index on each refresh, including changes made by other agents. */
 export async function readExperimentFile(root: string, relPath: string): Promise<string | null> {
@@ -13,10 +14,17 @@ export async function readExperimentFile(root: string, relPath: string): Promise
     throw error
   })
   if (!path) return null
-  const base = await realpath(root)
-  const local = relative(base, path)
-  resolveInsideDir(base, local)
-  if (local.split("/").some((part) => part.startsWith(".")))
+  const folder = projectRootOf(await realpath(root), path)
+  if (!folder)
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: `The experiments file is outside the project: ${relPath}`,
+    })
+  if (
+    relative(folder, path)
+      .split("/")
+      .some((part) => part.startsWith("."))
+  )
     throw new TRPCError({
       code: "FORBIDDEN",
       message: "Choose a visible experiments file inside the project.",

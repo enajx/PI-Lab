@@ -197,8 +197,8 @@ test("Experiments follows a new live run in the starter template", async () => {
   await checkLiveCurve(page, "baseline", csv)
 })
 
-/** Exercise the bundled wrapper and both sources of status, without calling an agent. */
-test("Experiments shows both the wrapper's final status and the agent's pending Markdown update", async () => {
+/** Exercise the bundled wrapper without calling an agent. One status is shown. */
+test("Experiments shows the wrapper's final status while the agent's Markdown update is pending", async () => {
   const index = join(project, "EXPERIMENTS.md")
   const markdown = "| id | server | status |\n| --- | --- | --- |\n| trial | local | RUNNING |\n"
   await writeFile(index, markdown)
@@ -229,11 +229,8 @@ test("Experiments shows both the wrapper's final status and the agent's pending 
   await page.getByTestId("panel-tab-experiments").click()
   const row = page.getByTestId("experiment-row-trial")
   await expect(row).toContainText("COMPLETED", { timeout: 15000 })
-  await expect(row).toContainText("RUNNING")
+  await expect(row).not.toContainText("RUNNING")
   await expect(page.getByTestId("experiments-list").getByRole("alert")).toHaveCount(0)
-  await writeFile(index, markdown.replace("RUNNING", "COMPLETED"))
-  await expect(row).not.toContainText("RUNNING", { timeout: 15000 })
-  await expect(row).toContainText("COMPLETED")
   await row.click()
   await expect(page.getByTestId("experiment-value-loss")).toHaveText("0.5")
 })

@@ -6,10 +6,10 @@ import { basename, dirname, extname, relative, sep } from "node:path"
 import { Readable } from "node:stream"
 import { firstFreePortInRange } from "@pi-lab/port-scanner"
 import { isTestMode } from "../../../runtime/env"
+import { projectRootOf } from "../../files/privateRepo"
 import {
   type AnalysisInteractivePort,
   type AnalysisInteractiveResult,
-  assertPathInside,
   buildMarimoLaunch,
   type OpenReportInput,
   releaseLeaseIfCurrent,
@@ -101,7 +101,8 @@ export class AnalysisInteractiveController implements AnalysisInteractivePort {
     this.#assertCurrent(input.ownerId, input.generation)
     const reportPath = await realpath(input.absPath)
     const repoPath = await realpath(input.repoPath)
-    assertPathInside(repoPath, reportPath)
+    if (!projectRootOf(repoPath, reportPath))
+      throw new Error("Interactive report must be inside the project")
     if (!(await stat(reportPath)).isFile()) throw new Error("Interactive report must be a file")
     const root = await realpath(dirname(reportPath))
     this.#assertCurrent(input.ownerId, input.generation)

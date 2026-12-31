@@ -1,14 +1,41 @@
 import { Button } from "@pi-lab/ui"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Archive, ArchiveRestore, ArrowLeft, Search } from "lucide-react"
-import { useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  type LucideIcon,
+  Play,
+  Search,
+} from "lucide-react"
+import { type ReactNode, useRef, useState } from "react"
+import { isActiveStatus } from "../../../shared/experimentView"
 import { useTranslate } from "../../i18n/language"
+import { menuHandlers } from "../../routes/_shell/components/PaperMenu"
 import { useTRPC } from "../../trpc/react"
-import type { RouterOutputs } from "../../trpc/types"
+import { EdgeResizeHandle } from "../EdgeResizeHandle"
 import { ExperimentDetail } from "./Experiments"
+import {
+  COLUMN_WIDTHS,
+  type ColumnId,
+  compareRows,
+  isSet,
+  matches,
+  nextSort,
+  type Row,
+  readTableView,
+  readWidths,
+  saveTableView,
+  saveWidths,
+  type TableView,
+} from "./experimentTable"
+import { FilterButton } from "./FilterButton"
 import { usePanelInput } from "./panelInput"
+import { ResultWarnings } from "./ResultWarnings"
+import { useExperimentActions } from "./useExperimentActions"
 
-type Row = RouterOutputs["science"]["experiments"]["overview"]["rows"][number]
 interface PanelActions {
   projectId: string
   onOpen: (id: string) => void
@@ -18,21 +45,126 @@ interface PanelActions {
 const field =
   "h-8 min-w-0 rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:ring-1 focus-visible:ring-ring"
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
+const NO_WARNINGS: string[] = []
 
-/** Sort on recorded values. Keep ties stable between refreshes. */
-function compare(a: Row, b: Row, sort: string): number {
-  if (sort === "running") {
-    const rank = (row: Row) =>
-      row.status === "RUNNING" ? 0 : ["PENDING", "QUEUED"].includes(row.status) ? 1 : 2
-    return rank(a) - rank(b) || compare(a, b, "latest")
-  }
-  if (sort === "latest" && a.latest !== b.latest) return (b.latest ?? 0) - (a.latest ?? 0)
-  if (sort === "runs" && a.runs !== b.runs) return b.runs - a.runs
-  if (sort === "project" && a.project !== b.project) return byName.compare(a.project, b.project)
+const COLUMNS: { id: ColumnId; label: string }[] = [
+  { id: "id", label: "Experiment" },
+  { id: "project", label: "Project" },
+  { id: "status", label: "Status" },
+  { id: "machine", label: "Machine" },
+  { id: "runs", label: "Runs" },
+  { id: "latest", label: "Latest data" },
+]
+
+/** One icon button in the Actions column. */
+function RowAction({
+  label,
+  name,
+  icon: Icon,
+  disabled,
+  onClick,
+}: {
+  label: string
+  name: string
+  icon: LucideIcon
+  disabled: boolean
+  onClick: () => void
+}) {
   return (
-    byName.compare(a.title, b.title) ||
-    byName.compare(a.project, b.project) ||
-    byName.compare(a.id, b.id)
+    <Button
+      variant="ghost"
+      size="sm"
+      className="px-2"
+      title={label}
+      aria-label={`${label} ${name}`}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon className="size-3.5" aria-hidden />
+    </Button>
+  )
+}
+
+/** The table's rows and headers. A header click sorts, and its right edge sets the column width. */
+function ExperimentTable({
+  sort,
+  onSort,
+  children,
+}: {
+  sort: TableView["sort"]
+  onSort: (sort: TableView["sort"]) => void
+  children: ReactNode
+}) {
+  const t = useTranslate()
+  const [widths, setWidths] = useState(readWidths)
+  const name = useRef<HTMLTableCellElement>(null)
+  const [nameWidth, setNameWidth] = useState<number>(COLUMN_WIDTHS.id)
+  /** The name column fills the free space until a width is set. Then it keeps the width it had. */
+  const resized = (column: ColumnId, width: number) => ({
+    ...widths,
+    id: widths.id ?? nameWidth,
+    [column]: Math.round(width),
+  })
+  const widthOf = (column: ColumnId) => widths[column] ?? COLUMN_WIDTHS[column]
+  const total = COLUMNS.reduce((sum, { id }) => sum + widthOf(id), COLUMN_WIDTHS.actions)
+  return (
+    // Fill the height, so a sideways scrollbar stays below the rows of a short table.
+    <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-border">
+      <table className="w-full table-fixed text-left" style={{ minWidth: total }}>
+        <colgroup>
+          {COLUMNS.map(({ id }) => (
+            <col
+              key={id}
+              style={id === "id" && widths.id === undefined ? undefined : { width: widthOf(id) }}
+            />
+          ))}
+          <col style={{ width: COLUMN_WIDTHS.actions }} />
+          {widths.id !== undefined && <col />}
+        </colgroup>
+        <thead
+          className="sticky top-0 z-10 bg-muted text-muted-foreground"
+          // The window can change size at any time, so measure just before a drag can start.
+          onPointerEnter={() => setNameWidth(name.current?.offsetWidth ?? COLUMN_WIDTHS.id)}
+        >
+          <tr>
+            {COLUMNS.map(({ id, label }) => {
+              const sorted = sort?.column === id ? sort : null
+              const Arrow = sorted?.descending ? ArrowDown : ArrowUp
+              return (
+                <th
+                  key={id}
+                  ref={id === "id" ? name : undefined}
+                  className="relative font-medium"
+                  aria-sort={sorted ? (sorted.descending ? "descending" : "ascending") : undefined}
+                >
+                  <button
+                    type="button"
+                    className="flex w-full min-w-0 items-center gap-1 px-3 py-2 hover:text-foreground"
+                    onClick={() => onSort(nextSort(sort, id))}
+                  >
+                    <span className="truncate">{t(label)}</span>
+                    {sorted && <Arrow className="size-3 shrink-0" aria-hidden />}
+                  </button>
+                  <span aria-hidden className="absolute inset-y-2 right-0 w-px bg-border" />
+                  <EdgeResizeHandle
+                    side="right"
+                    width={widths[id] ?? (id === "id" ? nameWidth : COLUMN_WIDTHS[id])}
+                    min={56}
+                    max={800}
+                    onResize={(width) => setWidths(resized(id, width))}
+                    onResizeEnd={(width) => saveWidths(resized(id, width))}
+                    testId={`experiment-column-${id}`}
+                  />
+                </th>
+              )
+            })}
+            <th className="truncate px-3 py-2 font-medium">{t("Actions")}</th>
+            {widths.id !== undefined && <td />}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
   )
 }
 
@@ -40,15 +172,12 @@ function compare(a: Row, b: Row, sort: string): number {
 export function Overview(props: PanelActions | { standalone: true }) {
   const t = useTranslate()
   const api = useTRPC().science.experiments
-  const client = useQueryClient()
-  const { relPath, defaultResultsFolder } = usePanelInput(
-    "standalone" in props ? "" : props.projectId,
-  )
+  const standalone = "standalone" in props
+  const viewKey = `pi-lab.experiments.view.${standalone ? "tab" : "window"}`
+  const { relPath, defaultResultsFolder } = usePanelInput(standalone ? "" : props.projectId)
   const [selected, setSelected] = useState<Pick<Row, "projectId" | "project" | "id"> | null>(null)
   const [search, setSearch] = useState("")
-  const [project, setProject] = useState("")
-  const [status, setStatus] = useState("")
-  const [sort, setSort] = useState("standalone" in props ? "running" : "latest")
+  const [view, setView] = useState(() => readTableView(viewKey))
   const [archived, setArchived] = useState(false)
   const overview = useQuery(
     api.overview.queryOptions(
@@ -56,16 +185,25 @@ export function Overview(props: PanelActions | { standalone: true }) {
       { enabled: !selected, refetchInterval: 30000, retry: false },
     ),
   )
-  const archive = useMutation(
-    api.setExperimentArchived.mutationOptions({
-      onSuccess: async () => {
-        await Promise.all([
-          client.invalidateQueries({ queryKey: api.overview.queryKey() }),
-          client.invalidateQueries({ queryKey: api.panel.queryKey() }),
-        ])
-      },
-    }),
-  )
+  // A PI Lab server on another computer can be older and leave out the newer fields.
+  const rows = (overview.data?.rows ?? []).map((row) => ({
+    ...row,
+    machine: row.machine ?? "",
+    command: row.command ?? "",
+    folder: row.folder ?? null,
+  }))
+  const actions = useExperimentActions({
+    onOpen: (target) => {
+      const row = rows.find((r) => r.projectId === target.projectId && r.id === target.id)
+      if (row) open(row)
+    },
+    onLeave: standalone ? () => undefined : props.onClose,
+  })
+  const changeView = (change: Partial<TableView>) => {
+    const next = { ...view, ...change }
+    setView(next)
+    saveTableView(viewKey, next)
+  }
   if (selected)
     return (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -84,25 +222,33 @@ export function Overview(props: PanelActions | { standalone: true }) {
         />
       </div>
     )
-  const rows = overview.data?.rows ?? []
-  const states = new Set(rows.map((row) => row.status))
-  if (status) states.add(status)
   const projects = new Map(rows.map((row) => [row.projectId, row.project]))
+  // A project kept from earlier can be gone. Its rows would then all be hidden.
+  const project = projects.has(view.project) ? view.project : ""
+  const filters = view.filters.filter(isSet)
+  /** The values in a column, with the chosen ones that no row has now. */
+  const choices = (column: "status" | "machine") =>
+    [
+      ...new Set([
+        ...rows.map((row) => row[column]),
+        ...view.filters.filter((f) => f.field === column).flatMap((f) => f.values),
+      ]),
+    ]
+      .filter(Boolean)
+      .sort(byName.compare)
   const needle = search.trim().toLocaleLowerCase()
   const items = rows
     .filter(
       (row) =>
         row.archived === archived &&
         (!project || row.projectId === project) &&
-        (!status || row.status === status) &&
+        filters.every((filter) => matches(row, filter)) &&
         (!needle ||
-          [row.id, row.title, row.project, row.server].some((s) =>
+          [row.id, row.title, row.project, row.machine].some((s) =>
             s.toLocaleLowerCase().includes(needle),
           )),
     )
-    .sort((a, b) => compare(a, b, sort))
-  const warnings = overview.data?.warnings ?? []
-  const error = archive.error ?? overview.error
+    .sort((a, b) => compareRows(a, b, view.sort, standalone))
   function open(row: Row) {
     if ("projectId" in props && row.projectId === props.projectId && !archived) {
       props.onClose()
@@ -114,8 +260,23 @@ export function Overview(props: PanelActions | { standalone: true }) {
       data-testid="tracking-overview"
       className="flex min-h-0 flex-1 flex-col gap-3 p-3 text-xs"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex rounded-md bg-muted p-0.5">
+      <div className="flex items-center gap-2">
+        <select
+          className={`${field} w-44`}
+          aria-label={t("Project")}
+          value={project}
+          onChange={(e) => changeView({ project: e.target.value })}
+        >
+          <option value="">{t("All projects")}</option>
+          {[...projects]
+            .sort((a, b) => byName.compare(a[1], b[1]))
+            .map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+        </select>
+        <div className="flex shrink-0 rounded-md bg-muted p-0.5">
           {[false, true].map((value) => (
             <button
               key={String(value)}
@@ -128,173 +289,93 @@ export function Overview(props: PanelActions | { standalone: true }) {
             </button>
           ))}
         </div>
-        <div className="relative min-w-40 flex-1">
+        <div className="relative min-w-24 flex-1">
           <Search aria-hidden className="absolute top-2 left-2 size-4 text-muted-foreground" />
           <input
             className={`${field} w-full pl-8`}
             type="search"
-            placeholder={t("Search projects and experiments")}
-            aria-label={t("Search projects and experiments")}
+            placeholder={t("Search experiments")}
+            aria-label={t("Search experiments")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <select
-          className={`${field} max-w-44`}
-          aria-label={t("Filter by project")}
-          value={project}
-          onChange={(e) => setProject(e.target.value)}
-        >
-          <option value="">{t("All projects")}</option>
-          {[...projects]
-            .sort((a, b) => byName.compare(a[1], b[1]))
-            .map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-        </select>
-        <select
-          className={field}
-          aria-label={t("Filter by status")}
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-        >
-          <option value="">{t("All statuses")}</option>
-          {[...states].sort().map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
-        <select
-          className={field}
-          aria-label={t("Sort experiments")}
-          value={sort}
-          onChange={(e) => setSort(e.target.value)}
-        >
-          <option value="running">{t("Running first")}</option>
-          <option value="latest">{t("Latest data")}</option>
-          <option value="title">{t("Title")}</option>
-          <option value="project">{t("Project")}</option>
-          <option value="runs">{t("Most runs")}</option>
-        </select>
+        <FilterButton
+          filters={view.filters}
+          choices={{ status: choices("status"), machine: choices("machine") }}
+          onChange={(next) => changeView({ filters: next })}
+        />
       </div>
-      {error && (
+      {overview.error && (
         <p role="alert" className="text-destructive">
-          {error.message}
+          {overview.error.message}
         </p>
       )}
-      {warnings.length > 0 && (
-        <details className="max-h-24 overflow-auto text-muted-foreground">
-          <summary className="cursor-pointer">
-            {t("Some results are unavailable")} ({warnings.length})
-          </summary>
-          {[...new Set(warnings)].map((w) => (
-            <p key={w}>{w}</p>
-          ))}
-        </details>
-      )}
+      <ResultWarnings warnings={overview.data?.warnings ?? NO_WARNINGS} />
+      {actions.element}
       {overview.isPending ? (
         <p>{t("Loading…")}</p>
       ) : items.length === 0 ? (
         <p className="p-6 text-center text-muted-foreground">{t("No matching experiments.")}</p>
       ) : (
-        <div className="min-h-0 overflow-auto rounded-lg border border-border">
-          <table className="w-full text-left">
-            <thead className="sticky top-0 z-10 bg-muted text-muted-foreground">
-              <tr>
-                {[
-                  t("Experiment"),
-                  t("Project"),
-                  t("Status"),
-                  t("Machine"),
-                  t("Runs"),
-                  t("Latest data"),
-                  t("Actions"),
-                ].map((label) => (
-                  <th className="whitespace-nowrap px-3 py-2 font-medium" key={label}>
-                    {label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((row) => {
-                const action = archived ? t("Restore") : t("Archive")
-                return (
-                  <tr
-                    key={JSON.stringify([row.projectId, row.id])}
-                    className="border-border border-t hover:bg-muted/40"
+        <ExperimentTable sort={view.sort} onSort={(sort) => changeView({ sort })}>
+          {items.map((row) => {
+            const menu = menuHandlers((place) => actions.openMenu(row, place))
+            return (
+              <tr
+                key={JSON.stringify([row.projectId, row.id])}
+                className="border-border border-t hover:bg-muted/40"
+                onContextMenu={menu.onContextMenu}
+              >
+                <td className="px-3 py-2">
+                  <button
+                    className="block w-full truncate text-left font-medium hover:underline"
+                    title={row.title === row.id ? row.id : `${row.id}\n${row.title}`}
+                    type="button"
+                    onClick={() => open(row)}
+                    onKeyDown={menu.onKeyDown}
                   >
-                    <td className="max-w-80 px-3 py-2">
-                      <button
-                        className="block w-full truncate text-left font-medium hover:underline"
-                        title={row.title}
-                        type="button"
-                        onClick={() => open(row)}
-                      >
-                        {row.title}
-                      </button>
-                      {row.title !== row.id && (
-                        <span className="block truncate font-mono text-[11px] text-muted-foreground">
-                          {row.id}
-                        </span>
-                      )}
-                    </td>
-                    <td className="max-w-48 truncate px-3 py-2" title={row.project}>
-                      {row.project}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2">
-                      <span className="rounded bg-muted px-1.5 py-0.5 text-[11px]">
-                        {row.status}
-                      </span>
-                      {row.indexStatus && row.status !== row.indexStatus && (
-                        <span className="mt-1 block text-[10px] text-muted-foreground">
-                          {t("Index")} · {row.indexStatus}
-                        </span>
-                      )}
-                    </td>
-                    <td className="max-w-40 truncate px-3 py-2" title={row.server}>
-                      {row.server || "–"}
-                    </td>
-                    <td className="px-3 py-2 tabular-nums">{row.runs}</td>
-                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground tabular-nums">
-                      {row.latest
-                        ? new Date(row.latest).toLocaleString(undefined, {
-                            dateStyle: "short",
-                            timeStyle: "short",
-                          })
-                        : "–"}
-                    </td>
-                    <td className="px-3 py-2">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        title={action}
-                        aria-label={`${action} ${row.title}`}
-                        disabled={archive.isPending}
-                        onClick={() =>
-                          archive.mutate({
-                            projectId: row.projectId,
-                            id: row.id,
-                            archived: !archived,
-                          })
-                        }
-                      >
-                        {archived ? (
-                          <ArchiveRestore className="size-3.5" aria-hidden />
-                        ) : (
-                          <Archive className="size-3.5" aria-hidden />
-                        )}
-                      </Button>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+                    {row.id}
+                  </button>
+                </td>
+                <td className="truncate px-3 py-2" title={row.project}>
+                  {row.project}
+                </td>
+                <td className="truncate px-3 py-2" title={row.status}>
+                  <span className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{row.status}</span>
+                </td>
+                <td className="truncate px-3 py-2" title={row.machine}>
+                  {row.machine || "–"}
+                </td>
+                <td className="truncate px-3 py-2 tabular-nums">{row.runs}</td>
+                <td className="truncate px-3 py-2 text-muted-foreground tabular-nums">
+                  {row.latest
+                    ? new Date(row.latest).toLocaleString(undefined, {
+                        dateStyle: "short",
+                        timeStyle: "short",
+                      })
+                    : "–"}
+                </td>
+                <td className="whitespace-nowrap px-1">
+                  <RowAction
+                    label={t("Start")}
+                    name={row.id}
+                    icon={Play}
+                    disabled={actions.pending || isActiveStatus(row.status)}
+                    onClick={() => actions.start(row)}
+                  />
+                  <RowAction
+                    label={archived ? t("Restore") : t("Archive")}
+                    name={row.id}
+                    icon={archived ? ArchiveRestore : Archive}
+                    disabled={actions.pending}
+                    onClick={() => actions.setArchived(row)}
+                  />
+                </td>
+              </tr>
+            )
+          })}
+        </ExperimentTable>
       )}
     </section>
   )

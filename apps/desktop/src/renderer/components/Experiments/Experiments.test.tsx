@@ -19,6 +19,7 @@ const trial = {
   title: "Trial with more steps",
   id: "trial",
   status: "RUNNING",
+  server: "worker",
   description: "Longer training",
   parents: ["base"],
   runs: [run, { ...run, name: "previous", status: "COMPLETED", result: "score 0.9" }],
@@ -41,9 +42,13 @@ test("experiment list opens the selected experiment and reports incomplete resul
       <ExperimentsList projectId="project" onOpen={onOpen} />
     </AppProviders>,
   )
-  fireEvent.click(await screen.findByRole("button", { name: /Trial with more steps/ }))
+  fireEvent.click(await screen.findByRole("button", { name: /^trial/ }))
   expect(onOpen).toHaveBeenCalledWith("trial")
-  expect(screen.getByText("Snapshot unavailable")).toBeTruthy()
+  expect(screen.queryByText("Trial with more steps")).toBeNull()
+  expect(screen.getByTestId("experiment-warnings").textContent).toContain("Snapshot unavailable")
+  fireEvent.contextMenu(screen.getByTestId("experiment-row-trial"))
+  fireEvent.click(screen.getByRole("menuitem", { name: "Open" }))
+  expect(onOpen).toHaveBeenCalledTimes(2)
 })
 
 test("experiment detail shows latest values, history and lineage and requests logs on demand (fixture IPC)", async () => {
@@ -52,7 +57,7 @@ test("experiment detail shows latest values, history and lineage and requests lo
   const client = createFakeTrpcClient({
     "science.experiments.panel": () => ({
       ...panel,
-      experiments: [{ ...trial, status: "PLANNED" }],
+      experiments: [{ ...trial, status: "PLANNED", server: "Local Codex and worker" }],
     }),
     "science.experiments.inspect": inspect,
   })
@@ -63,6 +68,8 @@ test("experiment detail shows latest values, history and lineage and requests lo
   )
   const detail = within(await screen.findByTestId("experiment-detail"))
   expect(await detail.findByText("Longer training")).toBeTruthy()
+  expect(detail.getByRole("heading", { name: "trial" })).toBeTruthy()
+  expect(detail.getByText("Trial with more steps")).toBeTruthy()
   expect(detail.getByTestId("experiment-value-loss").textContent).toBe("1.5")
   expect(detail.getByText("PLANNED")).toBeTruthy()
   expect(within(detail.getByTestId("experiment-history")).getByText("RUNNING")).toBeTruthy()

@@ -21,7 +21,7 @@ async function trackingDir(resultsDir: string, create: boolean): Promise<string 
     await mkdir(resultsDir, { recursive: true })
     root = await realpath(resultsDir)
   }
-  if (!root || root !== resultsDir)
+  if (root !== resultsDir)
     throw new Error("Choose an existing project results folder before saving.")
   const dir = join(root, ".pi-lab")
   if (create) await mkdir(dir, { recursive: true, mode: 0o700 })

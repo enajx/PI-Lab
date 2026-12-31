@@ -12,13 +12,17 @@ import {
 } from "lucide-react"
 import { lazy, Suspense, useState } from "react"
 import type { ExperimentItem, ExperimentRun } from "../../../shared/experimentPanel"
+import { experimentMachine, experimentStatus } from "../../../shared/experimentView"
 import { workDuration } from "../../Chat/promptButtons"
 import { useTranslate } from "../../i18n/language"
 import { WindowNotice } from "../../notifications/WindowNotice"
+import { menuHandlers } from "../../routes/_shell/components/PaperMenu"
 import { useTRPC } from "../../trpc/react"
 import { ExperimentSetup } from "./ExperimentSetup"
 import { LiveMetric } from "./LiveMetric"
 import { usePanelInput } from "./panelInput"
+import { ResultWarnings } from "./ResultWarnings"
+import { type ExperimentTarget, useExperimentActions } from "./useExperimentActions"
 
 const OverviewDialog = lazy(() =>
   import("./TrackingDialog").then((m) => ({ default: m.OverviewDialog })),
@@ -37,6 +41,20 @@ const section = "flex flex-col gap-2 border-t border-border py-3"
 const button =
   "flex items-center gap-1.5 rounded-md border border-border px-2 py-1 hover:bg-muted aria-pressed:bg-muted"
 
+/** The project's list knows its own project. Archived experiments are not listed here. */
+function actionTarget(projectId: string, item: ExperimentItem): ExperimentTarget {
+  return {
+    projectId,
+    id: item.id,
+    title: item.title,
+    status: experimentStatus(item),
+    machine: experimentMachine(item),
+    command: item.command,
+    folder: item.folder ?? null,
+    archived: false,
+  }
+}
+
 /** The sidebar mounts only the selected tab. */
 function usePanel(projectId: string, id: string | undefined) {
   const input = usePanelInput(projectId)
@@ -49,7 +67,7 @@ function usePanel(projectId: string, id: string | undefined) {
   )
 }
 
-/** Keep partial results visible with any warnings from this refresh. */
+/** Keep partial results visible while a notice names the problems. */
 function Feedback({ query }: { query: ReturnType<typeof usePanel> }) {
   const t = useTranslate()
   if (query.isPending) return <p className="py-3 text-muted-foreground">{t("Loading…")}</p>
@@ -66,14 +84,7 @@ function Feedback({ query }: { query: ReturnType<typeof usePanel> }) {
         }
       />
     )
-  return query.data.warnings.map((warning) => (
-    <p
-      key={warning}
-      className="my-2 rounded-md bg-amber-500/10 p-2 text-amber-700 dark:text-amber-400"
-    >
-      {warning}
-    </p>
-  ))
+  return <ResultWarnings warnings={query.data.warnings} />
 }
 
 const colors: Record<string, string> = {
@@ -99,27 +110,15 @@ function Status({ status }: { status: string }) {
   )
 }
 
-/** Keep the file visible when it disagrees with an observed run. */
-function ExperimentStatus({ item }: { item: ExperimentItem }) {
-  const t = useTranslate()
-  const observed = item.observedStatus
-  if (!observed || observed === item.status) return <Status status={item.status} />
-  return (
-    <span className="flex flex-col items-end gap-0.5 text-[10px] text-muted-foreground">
-      <span className="flex items-center gap-1">
-        {item.observedSource === "Scheduler" ? t("Scheduler") : t("Latest run")}{" "}
-        <Status status={observed} />
-      </span>
-      <span>{item.status ? `${t("Index")} · ${item.status}` : t("Not in index")}</span>
-    </span>
-  )
-}
-
 /** Open each experiment in its own right-panel tab. */
 export function ExperimentsList({ projectId, onOpen }: PanelProps) {
   const t = useTranslate()
   const [overview, setOverview] = useState(false)
   const query = usePanel(projectId, undefined)
+  const actions = useExperimentActions({
+    onOpen: ({ id }) => onOpen(id),
+    onLeave: () => undefined,
+  })
   return (
     <div
       data-testid="experiments-list"
@@ -155,25 +154,27 @@ export function ExperimentsList({ projectId, onOpen }: PanelProps) {
           </p>
         )}
       </div>
+      {actions.element}
       {query.data?.experiments.map((item) => (
         <button
           key={item.id}
+          title={item.title}
+          {...menuHandlers((place) => actions.openMenu(actionTarget(projectId, item), place))}
           data-testid={`experiment-row-${item.id}`}
           type="button"
           onClick={() => onOpen(item.id)}
           className="flex w-full items-center gap-2 border-b border-border px-3 py-2.5 text-left hover:bg-muted"
         >
           <span className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className={heading}>{item.title || item.id}</span>
+            <span className={heading}>{item.id}</span>
             <span className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
-              {item.title && item.title !== item.id && <span className="font-mono">{item.id}</span>}
-              {item.server && <span>{item.server}</span>}
+              {experimentMachine(item) && <span>{experimentMachine(item)}</span>}
               <span>
                 {t("Runs")} {item.runs.length}
               </span>
             </span>
           </span>
-          <ExperimentStatus item={item} />
+          <Status status={experimentStatus(item)} />
           <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
       ))}
@@ -261,10 +262,9 @@ function RunRow({ run }: { run: ExperimentRun }) {
   )
 }
 
-/** The experiment status and the newest run's status can differ. */
-function LatestRun({ run, server }: { run: ExperimentRun; server: string }) {
+/** The newest run, on the machine it ran on. */
+function LatestRun({ run, host }: { run: ExperimentRun; host: string }) {
   const t = useTranslate()
-  const host = run.server || server
   const local = host.toLowerCase() === "local"
   const Icon = local ? Laptop : Server
   return (
@@ -340,6 +340,10 @@ export function ExperimentDetail({ projectId, id, onOpen }: PanelProps & { id: s
   const query = usePanel(projectId, id)
   const item = query.data?.experiments.find((entry) => entry.id === id)
   const latest = item?.runs[0]
+  // The ID names the experiment, so its title or question belongs with the description.
+  const description = [...new Set([item?.title, item?.description])].filter(
+    (text): text is string => Boolean(text) && text !== id,
+  )
   return (
     <article
       data-testid="experiment-detail"
@@ -356,12 +360,9 @@ export function ExperimentDetail({ projectId, id, onOpen }: PanelProps & { id: s
           <header className="flex flex-col gap-3 py-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <h2 className="font-semibold text-base leading-snug">{item.title || id}</h2>
-                {item.title && item.title !== id && (
-                  <p className="mt-1 font-mono text-muted-foreground">{id}</p>
-                )}
+                <h2 className="font-semibold text-base leading-snug">{id}</h2>
               </div>
-              <ExperimentStatus item={item} />
+              <Status status={experimentStatus(item)} />
             </div>
             <button
               type="button"
@@ -378,20 +379,24 @@ export function ExperimentDetail({ projectId, id, onOpen }: PanelProps & { id: s
                   key={JSON.stringify([projectId, id])}
                   projectId={projectId}
                   id={id}
-                  title={item.title || id}
+                  section="runs"
                   onClose={() => setExpanded(false)}
                 />
               </Suspense>
             )}
             <Inspect projectId={projectId} id={id} run={latest?.name ?? ""} />
           </header>
-          {item.description && (
+          {description.length > 0 && (
             <section className={section}>
               <h3 className={heading}>{t("Description")}</h3>
-              <p className="whitespace-pre-wrap">{item.description}</p>
+              {description.map((text) => (
+                <p key={text} className="whitespace-pre-wrap">
+                  {text}
+                </p>
+              ))}
             </section>
           )}
-          {latest && <LatestRun run={latest} server={item.server} />}
+          {latest && <LatestRun run={latest} host={experimentMachine(item)} />}
           <section className={section} data-testid="experiment-history">
             <h3 className={heading}>{t("Run history")}</h3>
             {!latest && <p className="text-muted-foreground">{t("No runs recorded yet.")}</p>}

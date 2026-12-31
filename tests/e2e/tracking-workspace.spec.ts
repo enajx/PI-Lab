@@ -267,15 +267,56 @@ test("Tracking overview finds, archives and restores experiments across projects
   const view = page.getByTestId("tracking-overview")
   const rows = view.getByRole("table").locator("tbody tr")
   await expect(rows).toHaveCount(3)
-  await view.getByLabel("Sort experiments").selectOption("title")
+  await view.getByRole("button", { name: "Experiment", exact: true }).click()
   await expect(rows.first()).toContainText("baseline")
+  // Every control of the table is in one row, with the project first.
+  const controls = [
+    view.getByLabel("Project", { exact: true }),
+    view.getByRole("button", { name: "Active", exact: true }),
+    view.getByRole("searchbox"),
+    view.getByRole("button", { name: "Filter", exact: true }),
+  ]
+  const boxes = await Promise.all(controls.map((control) => control.boundingBox()))
+  const middles = boxes.map((box) => (box ? box.y + box.height / 2 : 0))
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(3)
+  expect(boxes.map((box) => box?.x)).toEqual(
+    boxes.map((box) => box?.x).sort((a, b) => (a ?? 0) - (b ?? 0)),
+  )
+  // A dragged column edge changes that column, and the width is kept.
+  const header = view.getByRole("columnheader", { name: "Machine" })
+  const before = (await header.boundingBox())?.width ?? 0
+  const edge = await view.getByTestId("experiment-column-machine").boundingBox()
+  if (!edge) throw Error("No column edge")
+  await page.mouse.move(edge.x + 3, edge.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(edge.x + 63, edge.y + 10, { steps: 4 })
+  await page.mouse.up()
+  await expect
+    .poll(async () => Math.round((await header.boundingBox())?.width ?? 0))
+    .toBe(Math.round(before) + 60)
+  await page.getByRole("button", { name: "Close", exact: true }).click()
+  await page.getByTestId("experiment-overview").click()
+  await expect
+    .poll(async () => Math.round((await header.boundingBox())?.width ?? 0))
+    .toBe(Math.round(before) + 60)
   const search = view.getByRole("searchbox")
   await search.fill("other")
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText("control")
   await search.clear()
-  await view.getByLabel("Filter by status").selectOption("FAILED")
+  await view.getByRole("button", { name: "Filter", exact: true }).click()
+  await view.getByRole("button", { name: "FAILED", exact: true }).click()
   await expect(rows).toHaveCount(1)
+  // Escape closes the filter panel, then the right-click menu, and leaves the window open.
+  await page.keyboard.press("Escape")
+  await expect(view.getByTestId("experiment-filter")).toHaveCount(0)
+  await rows.first().click({ button: "right" })
+  const menu = page.getByRole("menu", { name: "control" })
+  await expect(menu.getByRole("menuitem", { name: "Start", exact: true })).toBeEnabled()
+  await expect(menu.getByRole("menuitem", { name: "Reveal in Finder" })).toBeDisabled()
+  await page.keyboard.press("Escape")
+  await expect(menu).toHaveCount(0)
+  await expect(view).toBeVisible()
   await view.getByRole("button", { name: "Archive control", exact: true }).click()
   await expect(view.getByRole("button", { name: "control", exact: true })).toHaveCount(0)
   await view.getByRole("button", { name: "Archived", exact: true }).click()

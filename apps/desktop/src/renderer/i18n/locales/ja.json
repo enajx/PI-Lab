@@ -354,6 +354,7 @@
   "Create and monitor scheduled automations across your projects.": "プロジェクトの定期自動化を作成、監視します。",
   "Tasks": "タスク",
   "Manage every project's TODO Markdown from one list or Kanban.": "各プロジェクトの TODO Markdown を一覧またはカンバンで管理します。",
+  "Track experiments across projects in the sidebar.": "サイドバーで全プロジェクトの実験を追跡します。",
   "Browse research papers from Zotero or a folder of PDFs.": "Zotero または PDF フォルダーから研究論文を探します。",
   "Browse and preview data files across your projects.": "プロジェクト内のデータファイルを参照、プレビューします。",
   "Monitor compute machines from your SSH config, including reachability and hardware usage.": "SSH 設定にある計算機の接続状態とハードウェア使用量を監視します。",

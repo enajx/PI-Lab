@@ -3,6 +3,7 @@ import { opendir, realpath } from "node:fs/promises"
 import { join, relative } from "node:path"
 import { z } from "zod"
 import type { ExperimentReport, ReportFigure } from "../../../../shared/experimentReports"
+import { projectRootOf } from "../../files/privateRepo"
 import { publicProcedure } from "../../trpc"
 import { experimentInput, sources } from "./panel"
 import {
@@ -125,7 +126,8 @@ async function candidates(root: string, resultsFolder: string): Promise<string[]
       if (error.code === "ENOENT") return null
       throw error
     })
-    if (canonical === path) await walk(path, folder === "reports", 0)
+    if (canonical && projectRootOf(await realpath(root), canonical))
+      await walk(path, folder === "reports", 0)
   }
   return [...files].sort()
 }
@@ -134,8 +136,7 @@ export const reportsProcedures = {
   listReports: publicProcedure
     .input(experimentInput)
     .query(async ({ ctx, input }): Promise<ExperimentReport[]> => {
-      const { root, resultsFolder } = await sources(ctx, input)
-      const dir = join(root, resultsFolder)
+      const { resultsDir: dir } = await sources(ctx, input)
       const records: ExperimentReport[] = []
       for (const name of await reportNames(dir)) {
         const raw = await readTrackingJson(dir, name)
@@ -149,15 +150,15 @@ export const reportsProcedures = {
   saveReport: publicProcedure
     .input(experimentInput.extend({ report }))
     .mutation(async ({ ctx, input }): Promise<ExperimentReport> => {
-      const { root, resultsFolder } = await sources(ctx, input)
-      await writeTrackingJson(join(root, resultsFolder), `report-${input.report.id}`, input.report)
+      const { resultsDir } = await sources(ctx, input)
+      await writeTrackingJson(resultsDir, `report-${input.report.id}`, input.report)
       return input.report
     }),
   deleteReport: publicProcedure
     .input(experimentInput.extend({ reportId: id }))
     .mutation(async ({ ctx, input }) => {
-      const { root, resultsFolder } = await sources(ctx, input)
-      await removeTrackingJson(join(root, resultsFolder), `report-${input.reportId}`)
+      const { resultsDir } = await sources(ctx, input)
+      await removeTrackingJson(resultsDir, `report-${input.reportId}`)
     }),
   reportSources: publicProcedure.input(experimentInput).query(async ({ ctx, input }) => {
     const { root, resultsFolder } = await sources(ctx, input)
@@ -181,7 +182,7 @@ export const reportsProcedures = {
         const path = join(root, data)
         if (
           !(await candidates(root, resultsFolder)).includes(data) ||
-          (await realpath(path)) !== path
+          !projectRootOf(await realpath(root), await realpath(path))
         )
           throw new Error("Choose a report from this project.")
         data = await readReportText(path, 16 * 1024 * 1024)

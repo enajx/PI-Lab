@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
 import { lstat, opendir, realpath } from "node:fs/promises"
 import { hostname } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { promisify } from "node:util"
 import { z } from "zod"
 import { type GpuSnapshot, parseGpus } from "../../../lib/ssh-config/sshExec"
@@ -20,11 +20,11 @@ const maxEntries = 10000
 
 /** Resolve run IDs through the experiment index. Never accept a directory from the client. */
 async function selected(ctx: AppContext, input: z.infer<typeof selection>) {
-  const { root, resultsFolder, index, groups } = await sources(ctx, input)
+  const { root, resultsFolder, resultsDir, index, groups } = await sources(ctx, input)
   const item = index.get(input.id)
   const found = groups.get(input.id)?.get(input.run)
   if (!found || !item) throw new Error("Experiment run no longer available.")
-  return { root, resultsFolder, item, found }
+  return { root, resultsFolder, resultsDir, item, found }
 }
 
 /** List images and video inside the run without following links or listing hidden files. */
@@ -94,8 +94,11 @@ export const mediaProcedures = {
   openRunMedia: publicProcedure
     .input(selection.extend({ name: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
-      const { found } = await selected(ctx, input)
-      const dir = found.localDir ?? found.dir
+      const { root, resultsFolder, resultsDir, found } = await selected(ctx, input)
+      const shown = found.localDir ?? found.dir
+      const inResults = relative(join(root, resultsFolder), shown)
+      // The results folder itself can be a link. Nothing below it can.
+      const dir = inResults.startsWith("..") ? shown : join(resultsDir, inResults)
       const parts = input.name.split("/")
       if (
         parts.length > 9 ||

@@ -1,6 +1,7 @@
 import { type Project, projects } from "@pi-lab/local-db"
 import { eq, isNull } from "drizzle-orm"
 import { z } from "zod"
+import { experimentMachine, experimentStatus } from "../../../../shared/experimentView"
 import { publicProcedure } from "../../trpc"
 import { readPanel } from "./panel"
 import { requireExperimentProject } from "./setup"
@@ -16,8 +17,9 @@ interface OverviewRow {
   id: string
   title: string
   status: string
-  indexStatus: string
-  server: string
+  machine: string
+  command: string
+  folder: string | null
   runs: number
   latest: number | null
   archived: boolean
@@ -56,10 +58,11 @@ export const overviewProcedures = {
             project: project.name,
             id: item.id,
             title: item.title,
-            status: item.observedStatus || item.status || "UNKNOWN",
-            indexStatus: item.status,
+            status: experimentStatus(item) || "UNKNOWN",
             runs: item.runs.length,
-            server: item.server || item.runs[0]?.server || "",
+            machine: experimentMachine(item),
+            command: item.command,
+            folder: item.folder ?? null,
             latest: latest || null,
             archived: archived.has(item.id),
           })

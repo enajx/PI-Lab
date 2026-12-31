@@ -33,6 +33,7 @@ test("sidebar uses the new default order and preserves user reordering", async (
       "attention",
       "tasks",
       "library",
+      "experiments",
       "analysis",
       "latex",
       "skills",

@@ -1,10 +1,11 @@
 import { realpath } from "node:fs/promises"
-import { join, relative, sep } from "node:path"
+import { basename, join, relative, sep } from "node:path"
 import { worktrees } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
 import type { ExperimentPanel, ExperimentRun } from "../../../../shared/experimentPanel"
+import { isActiveStatus, isEndedStatus } from "../../../../shared/experimentView"
 import type { AppContext } from "../../context"
 import { resolveInsideDir } from "../../files/files"
 import { publicProcedure } from "../../trpc"
@@ -17,6 +18,9 @@ import { DATABASE } from "./records/discovery"
 import { databaseSummary } from "./records/summaryCache"
 import { remoteExperiments, trackerDefaults } from "./remote"
 import { requireExperimentProject } from "./setup"
+
+/** How long the files of an active run can stay unchanged before an ended index status counts more. */
+const QUIET_MS = 3_600_000
 
 const key = z.string().min(1)
 export const experimentInput = z.object({
@@ -60,6 +64,8 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
   if (info && !info.isDirectory()) throw new Error("The results path must be a directory.")
   if (info)
     resultsFolder = await realPathInside(root, resolveInsideDir(root, resultsFolder), resultsFolder)
+  // Where the results really are, so the other checks can refuse every link below it.
+  const resultsDir = info ? await realpath(join(root, resultsFolder)) : join(root, resultsFolder)
   const ids = [...index.keys()]
   const [local, remote] = await Promise.all([
     info ? findRuns(join(root, resultsFolder), structure, ids) : [],
@@ -105,6 +111,8 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
   for (const checkout of checkouts) {
     const folder = resolveInsideDir(checkout.path, resultsFolder)
     if (!(await statOrNull(folder))?.isDirectory()) continue
+    // A worktree can link the same private results, which are already listed.
+    if (info && (await realpath(folder)) === resultsDir) continue
     await realPathInside(checkout.path, folder, resultsFolder)
     for (const found of await findRuns(folder, structure, ids)) {
       if (!found.records.includes("pi-lab-run.json")) continue
@@ -125,16 +133,40 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
       for (const run of await findRuns(state.resultsDir, "auto", [id]))
         if (run.experiment === id) {
           // A user can fetch only a video or a log. Such directories have no record files.
-          const path = join(root, resultsFolder, relative(state.resultsDir, run.dir))
+          const inResults = relative(state.resultsDir, run.dir)
+          const path = join(root, resultsFolder, inResults)
           const localDir =
-            info && (await statOrNull(path))?.isDirectory() && (await realpath(path)) === path
+            info &&
+            (await statOrNull(path))?.isDirectory() &&
+            (await realpath(path)) === join(resultsDir, inResults)
               ? path
               : undefined
           add({ ...run, observedAt: state.fetchedAt, localDir, localRecords: [] })
         }
   }
   if (!input.includeArchived && !input.id) for (const id of archived) index.delete(id)
-  return { root, index, groups, warnings, resultsFolder }
+  return { root, index, groups, warnings, resultsFolder, resultsDir }
+}
+
+/** The project folder with the experiment's results, when it is in this checkout. */
+async function experimentFolder(
+  root: string,
+  resultsFolder: string,
+  id: string,
+  runs: Iterable<FoundRun>,
+): Promise<string | undefined> {
+  const named = join(resultsFolder, id)
+  if (!relative(resultsFolder, named).startsWith("..")) {
+    if ((await statOrNull(join(root, named)))?.isDirectory()) return named.replaceAll(sep, "/")
+  }
+  for (const found of runs) {
+    const rel = relative(root, found.localDir ?? found.dir)
+    if (!rel.startsWith(resultsFolder + sep)) continue
+    const parts = rel.split(sep)
+    const end = parts.lastIndexOf(basename(id))
+    return (end < 0 ? parts : parts.slice(0, end + 1)).join("/")
+  }
+  return undefined
 }
 
 /** Avoid opening every metric file when only the list is visible. */
@@ -170,6 +202,7 @@ export async function readPanel(
   const experiments = [...index.values()].filter((item) => !input.id || input.id === item.id)
   for (const item of experiments) {
     const runs = groups.get(item.id)
+    item.folder = await experimentFolder(root, resultsFolder, item.id, runs?.values() ?? [])
     if (!runs) continue
     for (const found of runs.values()) {
       if (!input.id) {
@@ -199,7 +232,13 @@ export async function readPanel(
     }
     item.runs.sort((a, b) => (b.startedAt ?? b.mtime) - (a.startedAt ?? a.mtime))
     const latest = item.runs[0]
-    if (latest?.status && !item.observedStatus) {
+    // A run that was stopped without a heartbeat can say RUNNING forever.
+    const abandoned =
+      latest &&
+      isActiveStatus(latest.status) &&
+      isEndedStatus(item.status) &&
+      Date.now() - latest.mtime > QUIET_MS
+    if (latest?.status && !abandoned && !item.observedStatus) {
       item.observedStatus = latest.status
       item.observedSource = "Latest run"
     }

@@ -354,6 +354,7 @@
   "Create and monitor scheduled automations across your projects.": "أنشئ الأتمتة المجدولة وراقبها عبر مشاريعك.",
   "Tasks": "المهام",
   "Manage every project's TODO Markdown from one list or Kanban.": "أدر ملفات TODO Markdown لكل المشاريع من قائمة أو لوحة كانبان.",
+  "Track experiments across projects in the sidebar.": "تتبع التجارب عبر المشاريع في الشريط الجانبي.",
   "Browse research papers from Zotero or a folder of PDFs.": "تصفح الأوراق البحثية من Zotero أو مجلد PDF.",
   "Browse and preview data files across your projects.": "تصفح ملفات البيانات في مشاريعك وعاينها.",
   "Monitor compute machines from your SSH config, including reachability and hardware usage.": "راقب أجهزة الحوسبة في إعدادات SSH، بما في ذلك الاتصال واستخدام العتاد.",
