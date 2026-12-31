@@ -237,16 +237,13 @@ export const useLatexEditorOutlineOpen = (): [boolean, (next: boolean) => void] 
 export const useLatexEditorFilesOpen = (): [boolean, (next: boolean) => void] =>
   useBooleanPref("pi-lab.latexEditor.filesOpen", true)
 
-const UX_THEMES = ["default", "spruce", "cypress", "birch"] as const
+const UX_THEMES = ["spruce", "aspen", "cypress", "birch"] as const
 export type UxThemeId = (typeof UX_THEMES)[number]
 
 /** Desktop layout is independent of the app palette and each panel's saved size. */
 export function useUxTheme(): [UxThemeId, (next: UxThemeId) => void] {
   const [stored, setStored] = useStringPref("pi-lab.uxTheme", "birch")
-  return [
-    stored === "aspen" ? "default" : (UX_THEMES.find((id) => id === stored) ?? "birch"),
-    setStored,
-  ]
+  return [UX_THEMES.find((id) => id === stored) ?? "birch", setStored]
 }
 
 const VISUAL_LOOK_KEY = "pi-lab.visualLook"
