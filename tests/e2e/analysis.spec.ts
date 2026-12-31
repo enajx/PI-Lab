@@ -221,6 +221,9 @@ test("Analysis lists one collapsed row per experiment with no counts, the struct
   })
   await expect(window.getByTestId("analysis-results-folder-reset")).toHaveCount(0)
 
+  let structure = window.getByTestId("analysis-structure")
+  await expect(structure).toHaveValue("folders")
+  await structure.selectOption("auto")
   // Auto-detect: one row per experiment (exp-runs), and per run at the top of the
   // results folder. Rows start collapsed and show no file counts.
   const row = (experiment: string) =>
@@ -270,7 +273,6 @@ test("Analysis lists one collapsed row per experiment with no counts, the struct
   // The select shows the project's effective choice, only the real options. The
   // project's own choice is saved in the YAML file in PI Lab's data folder, keyed
   // by the project path.
-  let structure = window.getByTestId("analysis-structure")
   await expect(structure).toHaveValue("auto")
   expect(await structure.locator("option").allTextContents()).toEqual([
     "Auto-detect",
@@ -298,7 +300,7 @@ test("Analysis lists one collapsed row per experiment with no counts, the struct
     ),
   ).toBeVisible()
   const yamlText = await readFile(join(dataDir, "experiments-structure.yaml"), "utf8")
-  expect(yamlText).toContain("default: auto")
+  expect(yamlText).toContain("default: folders")
   expect(yamlText).toMatch(/projects:\n\s+.+repo: one-folder-per-experiment/)
 
   // The choice survives a restart of the app.
@@ -327,7 +329,7 @@ test("Analysis lists one collapsed row per experiment with no counts, the struct
   await expect(row("exp-runs")).toBeVisible()
 })
 
-test("the Folders structure shows the results folder as a plain folder tree with no experiment rows", async () => {
+test("Folders, the default structure, shows the results folder as a plain folder tree with no experiment rows", async () => {
   await mkdir(join(repoDir, "results", "exp-a", "runs", "s0"), { recursive: true })
   await writeFile(join(repoDir, "results", "exp-a", "runs", "s0", "m.csv"), CSV_BODY)
   await writeFile(join(repoDir, "results", "summary.json"), "{}")
@@ -337,9 +339,7 @@ test("the Folders structure shows the results folder as a plain folder tree with
   await window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
   await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
   const structure = window.getByTestId("analysis-structure")
-  await expect(structure).toHaveValue("auto", { timeout: 30_000 })
-  await structure.selectOption("folders")
-  await expect(structure).toHaveValue("folders")
+  await expect(structure).toHaveValue("folders", { timeout: 30_000 })
 
   // Top-level folders and root files are rows of the tree; no group or experiment rows.
   const folders = () =>
@@ -399,7 +399,7 @@ test("a category chip shows a row of format chips; picking PDF lists the PDFs, a
   const pdf = window.getByTestId("analysis-format-pdf")
   await pdf.click()
   await expect(pdf).toHaveAttribute("aria-pressed", "true")
-  await expect(window.getByTestId("analysis-experiment")).toHaveCount(1)
+  await expect(window.getByTestId("analysis-folder")).toHaveCount(1)
   await openAnalysisExperiment(window, "group_a")
   await openAnalysisFolder(window, "grid_7hf2hacr")
   await expect(window.getByTestId("analysis-file")).toHaveCount(1)
@@ -416,7 +416,7 @@ test("a category chip shows a row of format chips; picking PDF lists the PDFs, a
   // Clicking PDF again shows all figures again.
   await pdf.click()
   await expect(pdf).toHaveAttribute("aria-pressed", "false")
-  await expect(window.getByTestId("analysis-experiment")).toHaveCount(2)
+  await expect(window.locator('[data-testid="analysis-folder"][data-folder="exp-a"]')).toBeVisible()
 })
 
 test("a results folder with groups lists groups, then experiments, then their folder tree", async () => {
@@ -442,6 +442,8 @@ test("a results folder with groups lists groups, then experiments, then their fo
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   await expect(window.getByTestId("project-item")).toBeVisible({ timeout: 30_000 })
   await window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
+
+  await window.getByTestId("analysis-structure").selectOption("auto")
 
   // Top rows: the groups, collapsed; no experiment rows with deep paths.
   const groups = window.getByTestId("analysis-group")
@@ -630,7 +632,7 @@ test("Escape deselects the previewed file, and the folder tree can be hidden fro
   const helpText = window.getByTestId("sidebar-feature-help-description")
   expect(await helpText.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0)
   await toggle.click()
-  await expect(window.getByTestId("analysis-experiment")).toHaveCount(0)
+  await expect(window.getByTestId("analysis-folder")).toHaveCount(0)
   await expect(window.getByTestId("analysis-file")).toHaveCount(5)
   await expect(
     window.locator('[data-testid="analysis-file"][data-rel-path="results/exp-a/plot.png"]'),
@@ -652,7 +654,7 @@ test("Escape deselects the previewed file, and the folder tree can be hidden fro
   await expect(setting).toHaveAttribute("aria-checked", "false")
   await window.getByTestId("settings-back").click()
   await window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
-  await expect(window.getByTestId("analysis-experiment").first()).toBeVisible({ timeout: 30_000 })
+  await expect(window.getByTestId("analysis-folder").first()).toBeVisible({ timeout: 30_000 })
   await expect(window.getByTestId("analysis-flat-toggle")).toHaveAttribute("aria-pressed", "false")
 })
 
@@ -664,9 +666,7 @@ test("Analysis guesses the only conventional results directory", async () => {
   await window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
 
   await expect(window.getByTestId("analysis-results-folder-path")).toHaveText("outputs/")
-  await expect(
-    window.locator('[data-testid="analysis-experiment"][data-experiment="exp-c"]'),
-  ).toBeVisible()
+  await expect(window.locator('[data-testid="analysis-folder"][data-folder="exp-c"]')).toBeVisible()
 })
 
 test("with ambiguous results folders, Analysis points to Select experiments folder", async () => {
@@ -697,9 +697,7 @@ test("with ambiguous results folders, Analysis points to Select experiments fold
   await expect(window.getByTestId("analysis-results-folder-path")).toHaveText("outputs/")
   await expect(window.getByTestId("analysis-select-folder-prompt")).toHaveCount(0)
   await expect(window.getByTestId("analysis-results-folder-change")).toHaveText("Change…")
-  await expect(
-    window.locator('[data-testid="analysis-experiment"][data-experiment="exp-c"]'),
-  ).toBeVisible()
+  await expect(window.locator('[data-testid="analysis-folder"][data-folder="exp-c"]')).toBeVisible()
 })
 
 /** In the page: how far an element's text runs past its box (0 when it fits). */
@@ -735,12 +733,12 @@ test("at the default window width the prompt, the Structure select and long grou
   await expect(window.getByTestId("science-analysis")).toBeVisible({ timeout: 30_000 })
 
   const structure = window.getByTestId("analysis-structure")
-  await expect(structure).toHaveValue("auto", { timeout: 30_000 })
+  await expect(structure).toHaveValue("folders", { timeout: 30_000 })
   expect(await selectTextFits(structure)).toBe(true)
 
   const label = window
-    .locator(`[data-testid="analysis-experiment"][data-experiment="${longName}"]`)
-    .getByTestId("analysis-experiment-label")
+    .locator(`[data-testid="analysis-folder"][data-folder="${longName}"]`)
+    .getByTestId("analysis-folder-label")
   await expect(label).toHaveAttribute("title", longName, { timeout: 30_000 })
   expect(await textOverflow(label)).toBeLessThanOrEqual(0)
   await window.screenshot({ path: resolve(".cache", "screens", "analysis-default-width.png") })
@@ -752,7 +750,7 @@ test("at the default window width the prompt, the Structure select and long grou
   const prompt = window.getByTestId("analysis-select-folder-prompt")
   await expect(prompt).toBeVisible({ timeout: 30_000 })
   expect(await textOverflow(prompt)).toBeLessThanOrEqual(0)
-  await expect(window.getByTestId("analysis-structure")).toHaveValue("auto")
+  await expect(window.getByTestId("analysis-structure")).toHaveValue("folders")
   expect(await selectTextFits(window.getByTestId("analysis-structure"))).toBe(true)
   await window.screenshot({
     path: resolve(".cache", "screens", "analysis-default-width-prompt.png"),

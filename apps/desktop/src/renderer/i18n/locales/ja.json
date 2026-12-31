@@ -2208,5 +2208,7 @@
   "Press E to show or hide the editor.": "E キーでエディターの表示と非表示を切り替えます。",
   "Create": "作成",
   "Change…": "変更…",
-  "Apply or discard your changes before leaving this deck.": "このプレゼンテーションを閉じる前に変更を適用または破棄してください。"
+  "Apply or discard your changes before leaving this deck.": "このプレゼンテーションを閉じる前に変更を適用または破棄してください。",
+  "No files in Analysis for {experiment}": "分析に {experiment} のファイルはありません",
+  "Track the experiments of this project.": "このプロジェクトの実験を追跡します。"
 }

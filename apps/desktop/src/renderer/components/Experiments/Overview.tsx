@@ -1,21 +1,12 @@
 import { Button } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
-import {
-  Archive,
-  ArchiveRestore,
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  type LucideIcon,
-  Search,
-} from "lucide-react"
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, type LucideIcon, Search } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
 import { useTranslate } from "../../i18n/language"
 import { menuHandlers } from "../../routes/_shell/components/PaperMenu"
 import { useTRPC } from "../../trpc/react"
 import { EdgeResizeHandle } from "../EdgeResizeHandle"
 import { ColumnsMenu } from "./ColumnsMenu"
-import { ExperimentDetail } from "./Experiments"
 import {
   COLUMN_WIDTHS,
   type ColumnId,
@@ -44,7 +35,6 @@ import { useExperimentActions } from "./useExperimentActions"
 
 interface PanelActions {
   projectId: string
-  onOpen: (id: string) => void
   onClose: () => void
 }
 
@@ -208,14 +198,13 @@ function ExperimentTable({
   )
 }
 
-/** A temporary view of other projects leaves the original workspace and selection in place. */
+/** The experiments of every project. A click on one opens its folder in Analysis. */
 export function Overview(props: PanelActions | { standalone: true }) {
   const t = useTranslate()
   const api = useTRPC().science.experiments
   const standalone = "standalone" in props
   const viewKey = `pi-lab.experiments.view.${standalone ? "tab" : "window"}`
   const { relPath, defaultResultsFolder } = usePanelInput(standalone ? "" : props.projectId)
-  const [selected, setSelected] = useState<Pick<Row, "projectId" | "project" | "id"> | null>(null)
   const [search, setSearch] = useState("")
   const [view, setView] = useState(() => readTableView(viewKey))
   const [archived, setArchived] = useState(false)
@@ -223,7 +212,7 @@ export function Overview(props: PanelActions | { standalone: true }) {
   const overview = useQuery(
     api.overview.queryOptions(
       { relPath, defaultResultsFolder },
-      { enabled: !selected, refetchInterval: 30000, retry: false },
+      { refetchInterval: 30000, retry: false },
     ),
   )
   // A PI Lab server on another computer can be older and leave out the newer fields.
@@ -238,35 +227,14 @@ export function Overview(props: PanelActions | { standalone: true }) {
     flag: row.flag ?? null,
   }))
   const actions = useExperimentActions({
-    onOpen: (target) => {
-      const row = rows.find((r) => r.projectId === target.projectId && r.id === target.id)
-      if (row) open(row)
-    },
     onLeave: standalone ? () => undefined : props.onClose,
   })
+  const { open } = actions
   const changeView = (change: Partial<TableView>) => {
     const next = { ...view, ...change }
     setView(next)
     saveTableView(viewKey, next)
   }
-  if (selected)
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center gap-3 border-b border-border p-2 text-xs">
-          <Button size="sm" variant="ghost" onClick={() => setSelected(null)}>
-            <ArrowLeft className="size-3.5" aria-hidden />
-            {t("All experiments")}
-          </Button>
-          <span className="truncate text-muted-foreground">{selected.project}</span>
-        </div>
-        <ExperimentDetail
-          key={selected.id}
-          projectId={selected.projectId}
-          id={selected.id}
-          onOpen={(id) => setSelected({ ...selected, id })}
-        />
-      </div>
-    )
   const projects = new Map(rows.map((row) => [row.projectId, row.project]))
   // A project kept from earlier can be gone. Its rows would then all be hidden.
   const project = projects.has(view.project) ? view.project : ""
@@ -293,12 +261,6 @@ export function Overview(props: PanelActions | { standalone: true }) {
         matchesSearch(row, search),
     )
     .sort((a, b) => compareRows(a, b, sort, standalone))
-  function open(row: Row) {
-    if ("projectId" in props && row.projectId === props.projectId && !archived) {
-      props.onClose()
-      props.onOpen(row.id)
-    } else setSelected(row)
-  }
   /** What a column after the name shows for one experiment. */
   function cell(row: Row, column: ColumnId): ReactNode {
     if (column === "reports") {
@@ -418,10 +380,17 @@ export function Overview(props: PanelActions | { standalone: true }) {
                   >
                     <td className="px-3 py-2">
                       <button
-                        className="block w-full truncate text-left font-medium hover:underline"
-                        title={row.title === row.id ? row.id : `${row.id}\n${row.title}`}
+                        className="block w-full truncate text-left font-medium hover:underline aria-disabled:no-underline"
+                        title={[
+                          ...new Set([
+                            row.id,
+                            row.title,
+                            ...(open ? [] : [t("Analysis is turned off")]),
+                          ]),
+                        ].join("\n")}
                         type="button"
-                        onClick={() => open(row)}
+                        aria-disabled={!open}
+                        onClick={() => open?.(row)}
                         onKeyDown={menu.onKeyDown}
                       >
                         {row.id}

@@ -2208,5 +2208,7 @@
   "Press E to show or hide the editor.": "Trykk på E for å vise eller skjule redigeringspanelet.",
   "Create": "Opprett",
   "Change…": "Endre…",
-  "Apply or discard your changes before leaving this deck.": "Bruk eller forkast endringene før du forlater presentasjonen."
+  "Apply or discard your changes before leaving this deck.": "Bruk eller forkast endringene før du forlater presentasjonen.",
+  "No files in Analysis for {experiment}": "Ingen filer i Analyse for {experiment}",
+  "Track the experiments of this project.": "Følg eksperimentene i dette prosjektet."
 }

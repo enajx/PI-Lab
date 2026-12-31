@@ -1,5 +1,5 @@
 import { realpath } from "node:fs/promises"
-import { basename, join, relative, sep } from "node:path"
+import { basename, join, posix, relative, sep } from "node:path"
 import { worktrees } from "@pi-lab/local-db"
 import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
@@ -62,6 +62,8 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
     }
   }
   if (info && !info.isDirectory()) throw new Error("The results path must be a directory.")
+  // The path that Analysis lists, which can be a link.
+  const listedFolder = posix.join(resultsFolder, ".").replace(/\/$/, "")
   if (info)
     resultsFolder = await realPathInside(root, resolveInsideDir(root, resultsFolder), resultsFolder)
   // Where the results really are, so the other checks can refuse every link below it.
@@ -145,7 +147,7 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
         }
   }
   if (!input.includeArchived && !input.id) for (const id of archived) index.delete(id)
-  return { root, index, groups, warnings, resultsFolder, resultsDir }
+  return { root, index, groups, warnings, resultsFolder, listedFolder, resultsDir }
 }
 
 /** The project folder with the experiment's results, when it is in this checkout. */
@@ -198,11 +200,12 @@ export async function readPanel(
   ctx: AppContext,
   input: z.infer<typeof experimentInput>,
 ): Promise<ExperimentPanel> {
-  const { root, index, groups, warnings, resultsFolder } = await sources(ctx, input)
+  const { root, index, groups, warnings, resultsFolder, listedFolder } = await sources(ctx, input)
   const experiments = [...index.values()].filter((item) => !input.id || input.id === item.id)
   for (const item of experiments) {
     const runs = groups.get(item.id)
-    item.folder = await experimentFolder(root, resultsFolder, item.id, runs?.values() ?? [])
+    const folder = await experimentFolder(root, resultsFolder, item.id, runs?.values() ?? [])
+    item.folder = folder && listedFolder + folder.slice(resultsFolder.length)
     if (!runs) continue
     for (const found of runs.values()) {
       if (!input.id) {

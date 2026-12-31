@@ -41,6 +41,7 @@ function renderAnalysis(
   handlers: FakeHandlers,
   initialProjectId?: string,
   initialExperiment?: string,
+  initialFolder?: string,
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const client = createFakeTrpcClient({
@@ -56,6 +57,7 @@ function renderAnalysis(
       <ScienceAnalysis
         initialProjectId={initialProjectId}
         initialExperiment={initialExperiment}
+        initialFolder={initialFolder}
         initialFile={null}
       />
     </AppProviders>,
@@ -94,6 +96,7 @@ function listing(
     experiment?: string | null
     /** The path inside its row; the file name by default. */
     innerPath?: string
+    experimentFolder?: string
     inReportsFolder?: boolean
   }>,
 ) {
@@ -251,6 +254,210 @@ describe("ScienceAnalysis", () => {
       chatId: "second",
       replacement: null,
     })
+  })
+
+  test.each([
+    ["Folders", null, null, "b/control/run1/", "analysis-folder", "b/control"],
+    ["groups", "b", "control", "run1/", "analysis-experiment", "control"],
+    ["a deeper experiment level", "b/control", "run1", "", "analysis-group", "b/control"],
+    ["one folder per experiment", null, "b", "control/run1/", "analysis-folder", "control"],
+  ])("an experiment's folder is open and marked under %s", async (_name, group, experiment, inner, row, label) => {
+    sessionStorage.setItem("pi-lab.analysis.view.p", JSON.stringify({ query: "missing" }))
+    renderAnalysis(
+      {
+        "projects.list": () => [project({ id: "p", name: "Tests" })],
+        "science.analysis.listFiles": () => ({
+          ...listing([
+            {
+              kind: "csv",
+              name: "loss.csv",
+              relPath: "results/b/control/run1/loss.csv",
+              group,
+              experiment,
+              innerPath: `${inner}loss.csv`,
+            },
+            { kind: "json", name: "summary.json", relPath: "results/summary.json" },
+          ]),
+          plainFolders: group === null && experiment === null,
+        }),
+      },
+      "p",
+      "control",
+      "results/b/control",
+    )
+    const marked = await waitFor(() => {
+      const found = document.querySelectorAll('[aria-current="true"]')
+      expect(found).toHaveLength(1)
+      return found[0] as HTMLElement
+    })
+    expect(marked.dataset.testid).toBe(row)
+    expect(marked.textContent).toBe(row === "analysis-folder" ? label.split("/").at(-1) : label)
+    expect(marked.getAttribute("aria-expanded")).toBe("true")
+    expect(document.activeElement).toBe(marked)
+    expect(screen.getByTestId("analysis-search")).toHaveProperty("value", "")
+    // The user can close it again. Its inner folders stay closed.
+    fireEvent.click(marked)
+    expect(marked.getAttribute("aria-expanded")).toBe("false")
+    expect(screen.queryByTestId("analysis-no-files")).toBeNull()
+  })
+
+  test.each([
+    ["the server found no run in it", "trial", undefined, "results", "group/trial"],
+    ["upper and lower case differ", "Trial", "results/Trial", "results", "trial"],
+    [
+      "the results folder setting ends with a slash",
+      "group/trial",
+      undefined,
+      "results/",
+      "group/trial",
+    ],
+    ["the results folder setting starts with a dot", "trial", undefined, "./results", "trial"],
+  ])("an experiment's folder is found when %s", async (_name, id, folder, resultsFolder, path) => {
+    renderAnalysis(
+      {
+        "projects.list": () => [project({ id: "p", name: "Tests" })],
+        "science.analysis.listFiles": () => ({
+          ...listing([
+            {
+              kind: "csv",
+              name: "loss.csv",
+              relPath: `results/${path}/run1/loss.csv`,
+              innerPath: `${path}/run1/loss.csv`,
+              // With run folders, Auto-detect can take the run for the experiment.
+              experimentFolder: folder ? `${path}/run1` : path,
+            },
+          ]),
+          resultsFolder,
+          plainFolders: true,
+        }),
+      },
+      "p",
+      id,
+      folder,
+    )
+    await waitFor(() =>
+      expect(document.querySelector('[aria-current="true"]')?.textContent).toBe("trial"),
+    )
+    expect(screen.queryByTestId("analysis-no-files")).toBeNull()
+  })
+
+  test("a run of another experiment with the same folder name is not opened", async () => {
+    renderAnalysis(
+      {
+        "projects.list": () => [project({ id: "p", name: "Tests" })],
+        "science.analysis.listFiles": () => ({
+          ...listing([
+            {
+              kind: "csv",
+              name: "loss.csv",
+              relPath: "results/other/baseline/loss.csv",
+              innerPath: "other/baseline/loss.csv",
+              experimentFolder: "other",
+            },
+          ]),
+          plainFolders: true,
+        }),
+      },
+      "p",
+      "baseline",
+    )
+    await screen.findByTestId("analysis-no-files")
+    expect(document.querySelector('[aria-current="true"]')).toBeNull()
+  })
+
+  test("a list without folders marks the experiment's first shown file", async () => {
+    renderAnalysis(
+      {
+        "projects.list": () => [project({ id: "p", name: "Tests" })],
+        "science.analysis.listFiles": () => ({
+          ...listing([
+            { kind: "csv", name: "metrics.csv", relPath: "results/trial/run1/metrics.csv" },
+            { kind: "json", name: "config.json", relPath: "results/trial/run1/config.json" },
+          ]),
+        }),
+      },
+      "p",
+      "trial",
+      "results/trial",
+    )
+    await waitFor(() =>
+      expect(
+        [...document.querySelectorAll<HTMLElement>('[aria-current="true"]')].map(
+          (row) => row.dataset.relPath,
+        ),
+      ).toEqual(["results/trial/run1/config.json"]),
+    )
+  })
+
+  test("run files directly in the results folder give no notice", async () => {
+    renderAnalysis(
+      {
+        "projects.list": () => [project({ id: "p", name: "Tests" })],
+        "science.analysis.listFiles": () => ({
+          ...listing([{ kind: "csv", name: "metrics.csv", relPath: "results/metrics.csv" }]),
+          plainFolders: true,
+        }),
+      },
+      "p",
+      "results",
+    )
+    await waitFor(() =>
+      expect(document.querySelector<HTMLElement>('[aria-current="true"]')?.dataset.relPath).toBe(
+        "results/metrics.csv",
+      ),
+    )
+    expect(screen.queryByTestId("analysis-no-files")).toBeNull()
+  })
+
+  test("an experiment with no listed files gives a notice after the files are read again", async () => {
+    const listFiles = vi.fn(() =>
+      listing([{ kind: "json", name: "summary.json", relPath: "results/summary.json" }]),
+    )
+    renderAnalysis(
+      {
+        "projects.list": () => [project({ id: "p", name: "Tests" })],
+        "science.analysis.listFiles": listFiles,
+      },
+      "p",
+      "planned-run",
+    )
+    expect((await screen.findByTestId("analysis-no-files")).textContent).toContain("planned-run")
+    expect(listFiles).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[aria-current="true"]')).toBeNull()
+  })
+
+  test("Folders shows an experiment's saved chat in its folder", async () => {
+    const chat = {
+      projectId: "p",
+      chatId: "first",
+      title: "Run controls",
+      agentLabel: "Codex",
+      lastActivity: 1,
+    }
+    renderAnalysis(
+      {
+        "server.hello": () => ({ capabilities: ["chat-links"] }),
+        "projects.list": () => [project({ id: "p", name: "Tests" })],
+        "science.analysis.listFiles": () => ({
+          ...listing([
+            {
+              kind: "csv",
+              name: "one.csv",
+              relPath: "results/b/control/one.csv",
+              innerPath: "b/control/one.csv",
+              experimentFolder: "b/control",
+            },
+          ]),
+          plainFolders: true,
+        }),
+        "chat.experimentChats": () => [{ experiment: "b/control", chat, source: "found" }],
+      },
+      "p",
+      "b/control",
+    )
+    const row = await screen.findByTestId("experiment-chat")
+    expect(row.textContent).toContain("Run controls")
+    expect(document.querySelector('[aria-current="true"]')?.textContent).toBe("control")
   })
 
   test("opens the project requested by its dashboard card", async () => {

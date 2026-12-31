@@ -170,9 +170,30 @@ describe("experiments folder structure", () => {
     return h.caller.science.analysis.listFiles({ projectId, defaultResultsFolder: "results" })
   }
 
-  test("auto-detect (the default): the most common run depth is the experiment level, the folders above it are groups", async () => {
+  test("folders is the default, and each file still names the experiment folder that auto-detect finds", async () => {
     await writeRuns()
     const project = await h.caller.projects.open({ path: h.repoDir })
+    const listing = await list(project.id)
+    expect(listing.plainFolders).toBe(true)
+    const files = listing.groups.flatMap((group) => group.files)
+    expect(Object.fromEntries(files.map((f) => [f.relPath, f.experimentFolder]))).toEqual({
+      "results/exp-runs/seed_s0/run.db": "exp-runs/seed_s0",
+      "results/exp-runs/seed_s1/run.db": "exp-runs/seed_s1",
+      "results/exp-runs/seed_s1/metrics.csv": "exp-runs/seed_s1",
+      "results/exp-a/plot.png": null,
+      "results/summary.json": null,
+    })
+    expect(await h.caller.science.analysis.getStructure({ projectId: project.id })).toEqual({
+      filePath: structurePath(),
+      defaultValue: "folders",
+      projectValue: null,
+    })
+  })
+
+  test("auto-detect: the most common run depth is the experiment level, the folders above it are groups", async () => {
+    await writeRuns()
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    await h.caller.science.analysis.setStructure({ projectId: project.id, value: "auto" })
     expect(experimentRuns(await list(project.id))).toEqual({
       "results/exp-runs/seed_s0/run.db": ["exp-runs", "seed_s0", "run.db"],
       "results/exp-runs/seed_s1/run.db": ["exp-runs", "seed_s1", "run.db"],
@@ -180,11 +201,6 @@ describe("experiments folder structure", () => {
       // Above the experiment level: a file of the group itself.
       "results/exp-a/plot.png": ["exp-a", null, "plot.png"],
       "results/summary.json": [null, null, "summary.json"],
-    })
-    expect(await h.caller.science.analysis.getStructure({ projectId: project.id })).toEqual({
-      filePath: structurePath(),
-      defaultValue: "auto",
-      projectValue: null,
     })
   })
 
@@ -209,7 +225,11 @@ describe("experiments folder structure", () => {
     })
 
     const saved = await set("flat")
-    expect(saved).toEqual({ filePath: structurePath(), defaultValue: "auto", projectValue: "flat" })
+    expect(saved).toEqual({
+      filePath: structurePath(),
+      defaultValue: "folders",
+      projectValue: "flat",
+    })
     // A flat list: no groups, no experiments, no folders.
     expect(
       Object.entries(experimentRuns(await list(project.id))).map(
@@ -217,7 +237,7 @@ describe("experiments folder structure", () => {
       ),
     ).toEqual(Array(5).fill(true))
     const text = await readFile(structurePath(), "utf8")
-    expect(text).toContain("default: auto")
+    expect(text).toContain("default: folders")
     expect(text).toContain(`${project.repoPath}: flat`)
 
     // Removing the project's entry uses the default again.
@@ -226,9 +246,9 @@ describe("experiments folder structure", () => {
       (await h.caller.science.analysis.getStructure({ projectId: project.id })).projectValue,
     ).toBeNull()
     expect(experimentRuns(await list(project.id))["results/exp-a/plot.png"]).toEqual([
-      "exp-a",
       null,
-      "plot.png",
+      null,
+      "exp-a/plot.png",
     ])
   })
 
@@ -241,7 +261,7 @@ describe("experiments folder structure", () => {
     })
     expect(saved).toEqual({
       filePath: structurePath(),
-      defaultValue: "auto",
+      defaultValue: "folders",
       projectValue: "folders",
     })
     expect(await readFile(structurePath(), "utf8")).toContain(`${project.repoPath}: folders`)
@@ -582,6 +602,7 @@ describe("science.analysis.listFiles", () => {
     await writeRepoFile("results/zz-late/run-1/x.csv", "a\n1\n")
 
     const project = await h.caller.projects.open({ path: h.repoDir })
+    await h.caller.science.analysis.setStructure({ projectId: project.id, value: "auto" })
     const listing = await h.caller.science.analysis.listFiles({
       projectId: project.id,
       defaultResultsFolder: "results",
@@ -689,6 +710,7 @@ describe("science.analysis.listFiles", () => {
     await writeRepoFile("runs/out/exp-c/log.txt", "x\n")
     await writeRepoFile("results/exp-a/log.txt", "x\n")
     const project = await h.caller.projects.open({ path: h.repoDir })
+    await h.caller.science.analysis.setStructure({ projectId: project.id, value: "auto" })
 
     const saved = await h.caller.science.analysis.setResultsFolder({
       projectId: project.id,
@@ -763,6 +785,7 @@ describe("science.analysis.listFiles", () => {
     await writeRepoFile("reports/report.html", "<p>report</p>")
     await writeRepoFile("reports/nested/summary.md", "# summary\n")
     const project = await h.caller.projects.open({ path: h.repoDir })
+    await h.caller.science.analysis.setStructure({ projectId: project.id, value: "auto" })
     const listing = await h.caller.science.analysis.listFiles({
       projectId: project.id,
       defaultResultsFolder: "results",

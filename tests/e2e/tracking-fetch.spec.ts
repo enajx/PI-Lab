@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, rm } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -54,46 +54,6 @@ async function openList(): Promise<Page> {
   await tab.click()
   return page
 }
-
-/** Open the project's detail tab and the workspace it launches. */
-async function openExperiments(): Promise<Page> {
-  const page = await openList()
-  await page.getByTestId("experiment-row-trial").click()
-  await expect(page.getByTestId("experiment-detail")).toContainText("run1")
-  const open = page.getByTestId("experiment-workspace")
-  await expect(open).toBeVisible()
-  await open.click()
-  return page
-}
-
-test("Tracking fetch previews a local fixture host and copies only the selected remote log", async () => {
-  const dir = join(dataDir, "home", "demo", "results", "trial", "run1")
-  const local = join(project, "results", "trial", "run1")
-  await mkdir(dir, { recursive: true })
-  await mkdir(local, { recursive: true })
-  await writeFile(
-    join(project, "EXPERIMENTS.md"),
-    "| id | server | status |\n|---|---|---|\n|trial|box|COMPLETED|\n",
-  )
-  await writeFile(join(local, "metrics.csv"), "step,loss\n1,0.1\n")
-  await writeFile(join(dir, "run.log"), "done")
-  await writeFile(join(dir, "weights.pt"), "not selected")
-  await writeFile(
-    join(dataDir, "missing.yaml"),
-    JSON.stringify({
-      projects: [{ root: project, repo: "demo" }],
-      hosts: { box: { home: join(dataDir, "home"), scheduler: "tmux" } },
-    }),
-  )
-  const page = await openExperiments()
-  await page.getByTestId("tracking-files").click()
-  await page.getByRole("button", { name: "Preview remote files" }).click()
-  await page.getByRole("checkbox", { name: "run1/run.log" }).check()
-  await page.getByRole("button", { name: "Fetch selected" }).click()
-  await expect(page.getByText(/Fetched 1 file/)).toBeVisible()
-  expect(await readFile(join(local, "run.log"), "utf8")).toBe("done")
-  await expect(readFile(join(local, "weights.pt"))).rejects.toMatchObject({ code: "ENOENT" })
-})
 
 /** No experiment references this alias, so saving and reloading never contacts a host. */
 test("Tracking fetch keeps project SSH and Slurm settings without an external tracker", async () => {

@@ -109,7 +109,7 @@ const ANALYSIS_VIEWS = {
  * folder (`results/` by default, set in Settings; each project can choose its
  * own above the search). The list has one row per experiment (a file's
  * `listGroup`: its experiment, else its run), collapsed, that opens to show
- * its files, following the experiments folder structure (Auto-detect by
+ * its files, following the experiments folder structure (Folders by
  * default; set in Settings, and per project below the folder field). It is
  * filtered by a search box, which opens the matching experiments, and the
  * category chips.
@@ -137,10 +137,14 @@ const ANALYSIS_VIEWS = {
 export function ScienceAnalysis({
   initialProjectId,
   initialExperiment,
+  initialFolder,
   initialFile,
 }: {
   initialProjectId?: string
+  /** The experiment to show: its name, or its path inside the results folder. */
   initialExperiment?: string
+  /** The experiment's folder (project-relative), when it has one. */
+  initialFolder?: string
   /** A project file to preview (from "Open in Analysis"), or null. */
   initialFile: string | null
 }) {
@@ -217,25 +221,6 @@ export function ScienceAnalysis({
     setOpenRows(new Set(saved?.openRows ?? []))
     setRestoredFor(selectedProjectId)
   }, [selectedProjectId])
-  // A chat link must reveal this run even when the last search would hide it.
-  const target = selectedProjectId === initialProjectId ? initialExperiment : undefined
-  useEffect(() => {
-    if (!target || restoredFor !== selectedProjectId) return
-    const slash = target.lastIndexOf("/")
-    const group = slash < 0 ? "" : target.slice(0, slash)
-    setQuery("")
-    setCategoryFilter("all")
-    setFormatFilter(null)
-    setOpenRows((previous) => {
-      const next = new Set(previous)
-      if (group) next.add(`g:${group}`)
-      next.add(experimentRowId(group, target.slice(slash + 1)))
-      return next
-    })
-  }, [restoredFor, selectedProjectId, target])
-  const revealTarget = useCallback((element: HTMLDivElement | null) => {
-    element?.scrollIntoView?.({ block: "nearest" })
-  }, [])
   useEffect(() => {
     if (!selectedProjectId || restoredFor !== selectedProjectId) return
     ANALYSIS_VIEWS.set(selectedProjectId, {
@@ -303,7 +288,48 @@ export function ScienceAnalysis({
     ),
   )
   const { listing, allFiles } = useResultsFiles(selectedProjectId)
+  const refetchListing = listing.refetch
   const resultsMissing = listing.data?.exists === false
+  // The experiment the address asks for, from the Experiments lists or a saved chat.
+  const target = selectedProjectId === initialProjectId ? initialExperiment : undefined
+  const resultsFolder = listing.data?.resultsFolder
+  const targetFolder = useMemo(
+    () =>
+      target && resultsFolder !== undefined
+        ? listedFolder(target, initialFolder, resultsFolder, allFiles)
+        : null,
+    [allFiles, initialFolder, resultsFolder, target],
+  )
+  const place = useMemo(
+    () => (targetFolder === null ? null : placeOf(targetFolder, allFiles)),
+    [allFiles, targetFolder],
+  )
+  const targetRow = useRef<HTMLButtonElement>(null)
+  // The folder shown last, so the user can close it again while the address still names it.
+  const [shownFolder, setShownFolder] = useState<string | null>(null)
+  const [missingFolder, setMissingFolder] = useState<string | null>(null)
+  useEffect(() => {
+    if (targetFolder === null || targetFolder === shownFolder) return
+    if (restoredFor !== selectedProjectId) return
+    if (!place) {
+      // The list can be from before the experiment wrote its files.
+      void refetchListing().then(() => setMissingFolder(targetFolder))
+      return
+    }
+    // The last search or filter could hide the folder.
+    setQuery("")
+    setCategoryFilter("all")
+    setFormatFilter(null)
+    setOpenRows((previous) => new Set([...previous, ...place.open]))
+    setShownFolder(targetFolder)
+  }, [place, refetchListing, restoredFor, selectedProjectId, shownFolder, targetFolder])
+  // After the row and its files are drawn.
+  useEffect(() => {
+    if (shownFolder === null) return
+    targetRow.current?.scrollIntoView?.({ block: "start" })
+    targetRow.current?.focus({ preventScroll: true })
+  }, [shownFolder])
+  const isTarget = (rowId: string): boolean => shownFolder !== null && place?.row === rowId
   const chats = useExperimentChats(selectedProjectId, allFiles)
   const byExperiment = useMemo(() => {
     const map = new Map<string, ExperimentChat[]>()
@@ -464,9 +490,12 @@ export function ScienceAnalysis({
       else next.add(id)
       return next
     })
+  // A list without folder rows shows the experiment from its first file.
+  const targetFile = place && (flatList || place.row === null) ? place.file : null
   const fileRow = (rankedFile: RankedAnalysisFile) => (
     <FileRow
       key={rankedFile.file.relPath}
+      rowRef={rankedFile.file.relPath === targetFile ? targetRow : undefined}
       file={rankedFile.file}
       namePositions={rankedFile.namePositions}
       pathPositions={rankedFile.pathPositions}
@@ -496,6 +525,7 @@ export function ScienceAnalysis({
               label={child.name}
               isPath={false}
               open={open}
+              rowRef={isTarget(id) ? targetRow : undefined}
               onToggle={() => toggleRow(id)}
               help={t("Show or hide the files of this folder.")}
             />
@@ -504,6 +534,8 @@ export function ScienceAnalysis({
                 data-testid="analysis-folder-contents"
                 className="ml-3 flex flex-col gap-1 border-border border-l pl-1"
               >
+                {/* Folders has no experiment rows, so its folders show the chats. */}
+                {rowId === "loose" && listing.data?.plainFolders ? chatRows(child.path) : null}
                 {treeContents(rowId, child)}
               </div>
             ) : null}
@@ -525,7 +557,6 @@ export function ScienceAnalysis({
     return (
       <div
         key={id}
-        ref={open && target && node.path === target ? revealTarget : undefined}
         data-testid={testId}
         data-experiment={dataExperiment}
         className="flex flex-col gap-1"
@@ -536,6 +567,7 @@ export function ScienceAnalysis({
           label={label}
           isPath={false}
           open={open}
+          rowRef={isTarget(id) ? targetRow : undefined}
           onToggle={() => toggleRow(id)}
           help={t("Show or hide the files of this experiment.")}
         />
@@ -663,6 +695,14 @@ export function ScienceAnalysis({
           {reportSkill.popups}
           {machineId === null ? (
             <ExperimentTracker repoPath={selectedProject?.repoPath ?? null} />
+          ) : null}
+          {target && !place && targetFolder !== null && missingFolder === targetFolder ? (
+            <WindowNotice
+              key={targetFolder}
+              role="status"
+              testId="analysis-no-files"
+              message={t("No files in Analysis for {experiment}").replace("{experiment}", target)}
+            />
           ) : null}
           {shortcutError ? (
             <WindowNotice
@@ -882,15 +922,11 @@ export function ScienceAnalysis({
                               if (
                                 !path ||
                                 (previous && experimentPath(previous.file) === path) ||
-                                (!byExperiment.has(path) && target !== path)
+                                !byExperiment.has(path)
                               )
                                 return fileRow(entry)
                               return (
-                                <div
-                                  key={entry.file.relPath}
-                                  ref={path === target ? revealTarget : undefined}
-                                  className="flex flex-col gap-1"
-                                >
+                                <div key={entry.file.relPath} className="flex flex-col gap-1">
                                   {chatRows(path)}
                                   {fileRow(entry)}
                                 </div>
@@ -919,6 +955,7 @@ export function ScienceAnalysis({
                                     label={group.group}
                                     isPath
                                     open={open}
+                                    rowRef={isTarget(group.id) ? targetRow : undefined}
                                     onToggle={() => toggleRow(group.id)}
                                     help={t("Show or hide the experiments of this group.")}
                                   />
@@ -1101,10 +1138,76 @@ function experimentRowId(group: string | null, experiment: string): string {
   return `e:${group ?? ""}\u0000${experiment}`
 }
 
+/**
+ * The experiment's folder as the list names it. The given folder can differ from it in
+ * upper and lower case, or be missing when the server found no run. Then the folder is the
+ * one the listing gives to the experiment with this id.
+ */
+function listedFolder(
+  id: string,
+  given: string | undefined,
+  resultsFolder: string,
+  files: readonly DataFileEntry[],
+): string {
+  const results = resultsFolder.replace(/^(\.\/+)+|\/+$/g, "")
+  if (given) {
+    // macOS finds a folder whatever the case of its name.
+    const start = `${given}/`.toLowerCase()
+    const inside = files.find(({ relPath }) => relPath.toLowerCase().startsWith(start))
+    if (inside) return inside.relPath.slice(0, given.length)
+  }
+  const name = id.toLowerCase()
+  const paths = files.map(experimentPath).filter((path) => path !== null)
+  const path =
+    paths.find((candidate) => candidate.toLowerCase() === name) ??
+    paths.find((candidate) => candidate.toLowerCase().endsWith(`/${name}`))
+  if (path) return `${results}/${path}`
+  // Run files directly in the results folder are an experiment with the folder's name.
+  if (id === results.split("/").at(-1)) return results
+  return given ?? `${results}/${id}`
+}
+
+/**
+ * Where a project folder is in the list: the rows to open, the row to mark (the folder
+ * itself, or null when the structure has no row for it) and its first file. Null when no
+ * file inside the folder is listed.
+ */
+function placeOf(
+  folder: string,
+  files: readonly DataFileEntry[],
+): { open: string[]; row: string | null; file: string } | null {
+  // In the order the list shows them.
+  const [file] = files
+    .filter(({ relPath }) => relPath.startsWith(`${folder}/`))
+    .sort((a, b) => byName(a.relPath, b.relPath))
+  if (!file) return null
+  const { relPath, innerPath, group, experiment } = file
+  const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")))
+  /** The folder that the file's outermost row stands for. */
+  const root = relPath.slice(0, -(innerPath.length + 1))
+  const rows: { id: string; path: string }[] = []
+  if (file.inReportsFolder) rows.push({ id: "reports", path: root })
+  else if (group === null && experiment === null) rows.push({ id: "loose", path: root })
+  if (group !== null) rows.push({ id: `g:${group}`, path: experiment ? parent(root) : root })
+  if (experiment !== null) rows.push({ id: experimentRowId(group, experiment), path: root })
+  const rowId = rows.at(-1)?.id ?? ""
+  const folders = innerPath.split("/").slice(0, -1)
+  for (const index of folders.keys()) {
+    const inner = folders.slice(0, index + 1).join("/")
+    rows.push({ id: `${rowId}/${inner}`, path: `${root}/${inner}` })
+  }
+  const open = rows.filter(({ path }) => folder === path || folder.startsWith(`${path}/`))
+  // A folder above a group row has no row of its own, so its first group is shown.
+  const shown = open.length > 0 ? open : rows.slice(0, 1)
+  const row = shown.at(-1)?.id ?? null
+  return { open: shown.map(({ id }) => id), row: row === "loose" ? null : row, file: relPath }
+}
+
 /** An experiment row: its files as a tree. */
 interface ExperimentNode {
   /** Unique id, also the key of its open state. */
   id: string
+  /** Its path inside the results folder, which its saved chats name. */
   path: string
   experiment: string
   tree: TreeFolder
@@ -1243,6 +1346,7 @@ function FolderRow({
   label,
   isPath,
   open,
+  rowRef,
   onToggle,
   help,
 }: {
@@ -1253,6 +1357,8 @@ function FolderRow({
   /** True when `label` is a folder path (it then wraps after each "/"). */
   isPath: boolean
   open: boolean
+  /** Given to the folder of the experiment that Analysis was opened for. */
+  rowRef: React.RefObject<HTMLButtonElement | null> | undefined
   onToggle: () => void
   help: string
 }) {
@@ -1265,13 +1371,18 @@ function FolderRow({
   return (
     <button
       type="button"
+      ref={rowRef}
       data-testid={testId}
       {...dataAttribute}
       aria-expanded={open}
+      aria-current={rowRef ? "true" : undefined}
       data-feature-label={label}
       data-feature-help={help}
       onClick={onToggle}
-      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted/60"
+      className={cn(
+        "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors",
+        rowRef ? "bg-muted" : "hover:bg-muted/60",
+      )}
     >
       <ChevronRight
         className={cn(
@@ -1312,6 +1423,7 @@ function TruncatedNotice() {
 
 /** A single file row in the list (icon, name, repo-relative path, size). */
 function FileRow({
+  rowRef,
   file,
   namePositions,
   pathPositions,
@@ -1319,6 +1431,8 @@ function FileRow({
   onSelect,
   onContextMenu,
 }: {
+  /** Given to the first file of the experiment that Analysis was opened for. */
+  rowRef: React.RefObject<HTMLButtonElement | null> | undefined
   file: DataFileEntry
   namePositions: number[]
   pathPositions: number[]
@@ -1331,10 +1445,12 @@ function FileRow({
   return (
     <button
       type="button"
+      ref={rowRef}
       data-testid="analysis-file"
       data-rel-path={file.relPath}
       data-kind={file.kind}
       aria-pressed={selected}
+      aria-current={rowRef ? "true" : undefined}
       data-feature-label={file.name}
       data-feature-help={t("Open a read-only preview of this repository data file.")}
       onClick={onSelect}
@@ -1347,7 +1463,7 @@ function FileRow({
       }}
       className={cn(
         "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors",
-        selected ? "bg-accent text-accent-foreground" : "hover:bg-muted/60",
+        selected ? "bg-accent text-accent-foreground" : rowRef ? "bg-muted" : "hover:bg-muted/60",
       )}
     >
       <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />

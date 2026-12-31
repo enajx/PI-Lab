@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { openAnalysisFolder } from "./fixtures/analysis"
 import {
   type ElectronApplication,
   _electron as electron,
@@ -80,19 +81,10 @@ test("Tracking opens the chosen run in Analysis and queries its SQLite table", a
   const page = await openExperiments()
   async function openFile(filename: string) {
     await page.getByTestId("experiment-row-trial").click()
-    const open = page.getByTestId("experiment-workspace")
-    await expect(open).toBeVisible()
-    await open.click()
-    await page.getByTestId("tracking-files").click()
-    await page
-      .getByRole("button", {
-        name: `Open in Analysis: results/trial/run1/${filename}`,
-        exact: true,
-      })
-      .click()
-    await expect(page.getByTestId("science-analysis")).toBeVisible()
+    await expect(page.locator('[data-folder="trial"][aria-current="true"]')).toBeVisible()
+    await openAnalysisFolder(page, "trial/run1")
+    await page.locator(`[data-rel-path="results/trial/run1/${filename}"]`).click()
   }
-  /** The Project view comes back on the experiment's own tab. */
   async function backToExperiments() {
     await page.getByTestId("project-item").click()
     await page.getByTestId("panel-tab-experiments").click()

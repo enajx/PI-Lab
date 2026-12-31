@@ -13,7 +13,8 @@ import {
  * Sibling routes (cluster / skills / library) live alongside; the nav registry
  * (`scienceNavItems`) lists the as-yet-unbuilt ones as "coming soon".
  *
- * `?projectId=` opens it on one project, `file` previews that file.
+ * `?projectId=` opens it on one project, `file` previews that file, and `experiment`
+ * (with its `folder`) opens an experiment's folder in the list.
  * `machineId` shows a project of another machine through that machine's server.
  * An address that names an agent (`sessionId`, `agentId`, from an earlier version)
  * goes to the Project view, which shows the agent's tab.
@@ -54,6 +55,7 @@ function AnalysisRoute() {
         key={search.machineId ?? "local"}
         initialProjectId={search.projectId}
         initialExperiment={search.experiment}
+        initialFolder={search.folder}
         initialFile={search.file ?? null}
       />
     </ProjectMachineScope>
