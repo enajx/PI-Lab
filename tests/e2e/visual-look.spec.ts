@@ -307,7 +307,7 @@ test("what waits for the user is amber and animated in every look", async () => 
         expect(await drawn(marker, "::before")).toEqual({
           color,
           animation: "look-attention",
-          content: look === "ascii" ? '"?"' : '""',
+          content: look === "ascii" ? '"●"' : '""',
         })
       else
         expect(await drawn(marker.locator("circle").first(), null)).toMatchObject({
