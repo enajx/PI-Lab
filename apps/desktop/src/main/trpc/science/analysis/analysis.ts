@@ -1,5 +1,5 @@
 import { mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises"
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
 import {
   getSettingsOrDefaults,
   type PiLabDatabase,
@@ -340,12 +340,15 @@ function mergeListings(results: DataFileListing, reports: DataFileListing): Data
   }
 }
 
+/** The path cannot exist: nothing there, a file used as a folder, or a name that is too long. */
+const MISSING_CODES = ["ENOENT", "ENOTDIR", "ENAMETOOLONG"]
+
 /** stat that answers null for a missing path; other errors surface. */
 export async function statOrNull(path: string): Promise<Awaited<ReturnType<typeof stat>> | null> {
   try {
     return await stat(path)
   } catch (error: unknown) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
+    if (MISSING_CODES.includes((error as NodeJS.ErrnoException).code ?? "")) return null
     throw error
   }
 }
@@ -752,13 +755,7 @@ export const analysisRouter = router({
         realpath(repoPath),
         realpath(absPath),
       ])
-      const canonicalRelPath = relative(canonicalRepo, canonicalNotebook)
-      if (
-        canonicalRelPath === "" ||
-        canonicalRelPath === ".." ||
-        canonicalRelPath.startsWith(`..${sep}`) ||
-        isAbsolute(canonicalRelPath)
-      ) {
+      if (!projectRootOf(canonicalRepo, canonicalNotebook)) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message: `Path escapes the project directory: ${input.relPath}`,

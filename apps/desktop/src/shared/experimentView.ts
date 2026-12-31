@@ -1,8 +1,15 @@
 import type { ExperimentItem } from "./experimentPanel"
 
+const AGENT_NAME = "(?:claude(?:[\\s-]code)?|codex|gemini|opencode|copilot|cursor|agent)"
+
 /** Coding agents that an index can name beside, or instead of, the machine. */
-const AGENT =
-  /^(?:local\s+)?(?:claude(?:[\s-]code)?|codex|gemini|opencode|copilot|cursor|agent)(?![\w-])(?:\s+(?:agent|cli|session))?\s*(?:(?:on|via|at)\s+|[@:]\s*)?/i
+const AGENT = new RegExp(
+  `^(?:local\\s+)?${AGENT_NAME}(?![\\w-])(?:\\s+(?:agent|cli|session))?\\s*(?:(?:on|via|at)\\s+|[@:]\\s*)?`,
+  "i",
+)
+
+/** An agent on this computer, written as "Local (codex)" or "Codex local". */
+const LOCAL_AGENT = new RegExp(`^(?:local\\s*\\(${AGENT_NAME}\\)|${AGENT_NAME}\\s+local)$`, "i")
 
 /** One place named in the index's server text. `text` keeps its job number. */
 export interface MachinePart {
@@ -14,9 +21,10 @@ export interface MachinePart {
 export function machineParts(server: string): MachinePart[] {
   return server
     .replaceAll("`", "")
-    .split(/(?:[,;+&]|\band\b)(?![^()]*\))/i)
+    .split(/(?:[,;+&]|\s\/\s|\band\b)(?![^()]*\))/i)
     .map((part) => {
-      const text = part.trim().replace(AGENT, "")
+      const named = part.trim()
+      const text = LOCAL_AGENT.test(named) ? "" : named.replace(AGENT, "")
       const machine = text
         .replace(/\([^()]*\)?/g, " ")
         .replace(/\bjobs?\b.*$/i, "")
@@ -32,12 +40,17 @@ export function machineOf(server: string): string {
   return machineParts(server)[0]?.machine ?? ""
 }
 
-/** Where the experiment ran: the newest run's recorded machine, else the index's. */
+/**
+ * Where the experiment ran. The index has the name the user gave the machine, while a run
+ * records its hostname, which can be a cluster node. The run only chooses between several.
+ */
 export function experimentMachine(item: {
   server: string
   runs: readonly { server: string }[]
 }): string {
-  return machineOf(item.runs[0]?.server ?? "") || machineOf(item.server)
+  const named = machineParts(item.server).map((part) => part.machine)
+  const recorded = machineOf(item.runs[0]?.server ?? "")
+  return named.find((machine) => machine === recorded) ?? named[0] ?? recorded
 }
 
 /** Statuses that say what a run is doing. Run records can hold other words, such as MANUAL. */
@@ -69,5 +82,15 @@ export function experimentStatus(item: Pick<ExperimentItem, "observedStatus" | "
 
 /** True while the experiment runs or waits to run, so it cannot be started again. */
 export function isActiveStatus(status: string): boolean {
-  return ["RUNNING", "PENDING", "QUEUED"].includes(status.toUpperCase())
+  return ["RUNNING", "PENDING", "QUEUED", "CONFIGURING", "COMPLETING"].includes(
+    status.toUpperCase(),
+  )
+}
+
+/** True when the experiment stopped, with or without success. */
+export function isEndedStatus(status: string): boolean {
+  const known = status.toUpperCase()
+  return (
+    RUN_STATES.has(known) && !isActiveStatus(known) && !["STALLED", "SUSPENDED"].includes(known)
+  )
 }

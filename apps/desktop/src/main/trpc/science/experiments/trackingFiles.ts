@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { constants } from "node:fs"
 import { lstat, mkdir, open, readdir, realpath, rename, unlink, writeFile } from "node:fs/promises"
-import { basename, dirname, join } from "node:path"
+import { dirname, join } from "node:path"
 
 const MAX_BYTES = 2 * 1024 * 1024
 
@@ -21,9 +21,7 @@ async function trackingDir(resultsDir: string, create: boolean): Promise<string 
     await mkdir(resultsDir, { recursive: true })
     root = await realpath(resultsDir)
   }
-  // The results folder can be linked from the project's private repo.
-  const linked = join(`${dirname(resultsDir)}-private`, basename(resultsDir))
-  if (!root || (root !== resultsDir && root !== linked))
+  if (root !== resultsDir)
     throw new Error("Choose an existing project results folder before saving.")
   const dir = join(root, ".pi-lab")
   if (create) await mkdir(dir, { recursive: true, mode: 0o700 })

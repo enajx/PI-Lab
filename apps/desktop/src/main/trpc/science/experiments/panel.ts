@@ -5,6 +5,7 @@ import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
 import type { ExperimentPanel, ExperimentRun } from "../../../../shared/experimentPanel"
+import { isActiveStatus, isEndedStatus } from "../../../../shared/experimentView"
 import type { AppContext } from "../../context"
 import { resolveInsideDir } from "../../files/files"
 import { publicProcedure } from "../../trpc"
@@ -17,6 +18,9 @@ import { DATABASE } from "./records/discovery"
 import { databaseSummary } from "./records/summaryCache"
 import { remoteExperiments, trackerDefaults } from "./remote"
 import { requireExperimentProject } from "./setup"
+
+/** How long the files of an active run can stay unchanged before an ended index status counts more. */
+const QUIET_MS = 3_600_000
 
 const key = z.string().min(1)
 export const experimentInput = z.object({
@@ -60,6 +64,8 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
   if (info && !info.isDirectory()) throw new Error("The results path must be a directory.")
   if (info)
     resultsFolder = await realPathInside(root, resolveInsideDir(root, resultsFolder), resultsFolder)
+  // Where the results really are, so the other checks can refuse every link below it.
+  const resultsDir = info ? await realpath(join(root, resultsFolder)) : join(root, resultsFolder)
   const ids = [...index.keys()]
   const [local, remote] = await Promise.all([
     info ? findRuns(join(root, resultsFolder), structure, ids) : [],
@@ -106,7 +112,7 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
     const folder = resolveInsideDir(checkout.path, resultsFolder)
     if (!(await statOrNull(folder))?.isDirectory()) continue
     // A worktree can link the same private results, which are already listed.
-    if (info && (await realpath(folder)) === (await realpath(join(root, resultsFolder)))) continue
+    if (info && (await realpath(folder)) === resultsDir) continue
     await realPathInside(checkout.path, folder, resultsFolder)
     for (const found of await findRuns(folder, structure, ids)) {
       if (!found.records.includes("pi-lab-run.json")) continue
@@ -132,14 +138,14 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
           const localDir =
             info &&
             (await statOrNull(path))?.isDirectory() &&
-            (await realpath(path)) === join(await realpath(join(root, resultsFolder)), inResults)
+            (await realpath(path)) === join(resultsDir, inResults)
               ? path
               : undefined
           add({ ...run, observedAt: state.fetchedAt, localDir, localRecords: [] })
         }
   }
   if (!input.includeArchived && !input.id) for (const id of archived) index.delete(id)
-  return { root, index, groups, warnings, resultsFolder }
+  return { root, index, groups, warnings, resultsFolder, resultsDir }
 }
 
 /** The project folder with the experiment's results, when it is in this checkout. */
@@ -226,7 +232,13 @@ export async function readPanel(
     }
     item.runs.sort((a, b) => (b.startedAt ?? b.mtime) - (a.startedAt ?? a.mtime))
     const latest = item.runs[0]
-    if (latest?.status && !item.observedStatus) {
+    // A run that was stopped without a heartbeat can say RUNNING forever.
+    const abandoned =
+      latest &&
+      isActiveStatus(latest.status) &&
+      isEndedStatus(item.status) &&
+      Date.now() - latest.mtime > QUIET_MS
+    if (latest?.status && !abandoned && !item.observedStatus) {
       item.observedStatus = latest.status
       item.observedSource = "Latest run"
     }

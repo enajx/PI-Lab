@@ -2,18 +2,46 @@
 // No running PI Lab server or installed packages are needed.
 const { spawn, spawnSync } = require("node:child_process")
 const { randomUUID } = require("node:crypto")
-const { createWriteStream, mkdirSync, realpathSync, writeFileSync } = require("node:fs")
+const {
+  createWriteStream,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} = require("node:fs")
 const { rename, writeFile } = require("node:fs/promises")
 const { hostname, constants } = require("node:os")
-const { join, isAbsolute, sep } = require("node:path")
+const { dirname, join, isAbsolute, resolve, sep } = require("node:path")
 
-/** Make each directory separately so a linked parent cannot redirect a later mkdir. */
-function projectDir(parts) {
+/** The main checkout of a Git worktree, or the folder itself. Git links both ways: check both. */
+function mainCheckout(project) {
+  const pointer = join(project, ".git")
+  if (!lstatSync(pointer, { throwIfNoEntry: false })?.isFile()) return project
+  const target = /^gitdir: (.+)$/m.exec(readFileSync(pointer, "utf8"))?.[1]
+  if (!target) return project
+  const own = resolve(project, target)
+  const back = join(own, "gitdir")
+  const main = dirname(dirname(dirname(own)))
+  if (dirname(own) !== join(main, ".git", "worktrees") || !existsSync(back)) return project
+  const returned = resolve(own, readFileSync(back, "utf8").trim())
+  if (!existsSync(returned) || realpathSync(returned) !== pointer) return project
+  return realpathSync(main)
+}
+
+/**
+ * Make each directory separately so a linked parent cannot redirect a later mkdir. Returns the
+ * real directory. Results can be linked from the project's private repo, `<project>-private`.
+ */
+function projectDir(parts, privateRepo) {
   let dir = process.cwd()
   for (const part of parts) {
-    dir = join(dir, part)
-    mkdirSync(dir, { recursive: true })
-    if (realpathSync(dir) !== dir) throw Error("Expected a directory inside the project")
+    const next = join(dir, part)
+    mkdirSync(next, { recursive: true })
+    dir = realpathSync(next)
+    if (dir !== next && !(privateRepo && dir.startsWith(privateRepo + sep)))
+      throw Error("Expected a directory inside the project")
   }
   return dir
 }
@@ -28,7 +56,7 @@ function register(machine, job, results) {
     console.error("Usage: pilab experiment local|ssh-host pid:N|slurm:N results-folder")
     process.exit(1)
   }
-  const dir = projectDir([".pi-lab", "runs"])
+  const dir = projectDir([".pi-lab", "runs"], null)
   const id = randomUUID()
   writeFileSync(join(dir, id + ".json"), JSON.stringify({ machine, job, results, id }), {
     flag: "wx",
@@ -153,7 +181,7 @@ function track(folder, separator, ...argv) {
     process.exit(1)
   }
   const leaf = parts.pop()
-  const dir = join(projectDir(parts), leaf)
+  const dir = join(projectDir(parts, `${mainCheckout(process.cwd())}-private`), leaf)
   mkdirSync(dir, { mode: 0o700 })
   const options = { flag: "wx", mode: 0o600 }
   const state = {

@@ -1,5 +1,10 @@
 import { expect, test } from "vitest"
-import { experimentStatus, machineOf } from "../../../../shared/experimentView"
+import {
+  experimentMachine,
+  experimentStatus,
+  isActiveStatus,
+  machineOf,
+} from "../../../../shared/experimentView"
 import { hostFor } from "./remote/config"
 
 test.each([
@@ -12,10 +17,26 @@ test.each([
   ["Mac Mini", "Mac Mini"],
   ["`ex3` job 42", "ex3"],
   ["tripper4 + ex3", "tripper4"],
+  ["Local (codex) and tripper4", "tripper4"],
+  ["Codex local and tripper4", "tripper4"],
+  ["Local Codex / tripper4", "tripper4"],
   ["Local Codex", ""],
   ["", ""],
 ])("the machine of %j is %j", (server, machine) => {
   expect(machineOf(server)).toBe(machine)
+})
+
+test.each([
+  ["box (job 1)", "n013", "box"],
+  ["box + ex3", "ex3", "ex3"],
+  ["Local Codex", "n013", "n013"],
+  ["", "n013", "n013"],
+])("index %j with a run recorded on %j shows %j", (server, recorded, shown) => {
+  expect(experimentMachine({ server, runs: [{ server: recorded }] })).toBe(shown)
+})
+
+test("a job that is starting or ending counts as active", () => {
+  expect(["CONFIGURING", "COMPLETING", "FAILED"].map(isActiveStatus)).toEqual([true, true, false])
 })
 
 test.each([

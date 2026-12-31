@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto"
-import { join } from "node:path"
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
 import { publicProcedure } from "../../trpc"
@@ -35,24 +34,26 @@ let writes = Promise.resolve()
 
 export const annotationsProcedures = {
   annotations: publicProcedure.input(inputSchema).query(async ({ ctx, input }) => {
-    const { root, resultsFolder } = await sources(ctx, input)
-    return readAnnotations(join(root, resultsFolder), input.id)
+    const { resultsDir } = await sources(ctx, input)
+    return readAnnotations(resultsDir, input.id)
   }),
   saveAnnotation: publicProcedure
     .input(inputSchema.extend(annotation.shape))
     .mutation(async ({ ctx, input }) => {
-      const { root, resultsFolder, groups } = await sources(ctx, input)
+      const { resultsDir, groups } = await sources(ctx, input)
       if (!groups.get(input.id)?.has(input.run))
         throw new TRPCError({ code: "NOT_FOUND", message: "This run no longer exists." })
-      const folder = join(root, resultsFolder)
       const pending = writes.then(async () => {
-        const current = await readAnnotations(folder, input.id)
+        const current = await readAnnotations(resultsDir, input.id)
         const runs = new Map(current.map((row) => [row.run, row]))
         const tags = [...new Set(input.tags)]
         if (!tags.length && !input.note.trim()) runs.delete(input.run)
         else runs.set(input.run, { run: input.run, tags, note: input.note })
         const updated = [...runs.values()]
-        await writeTrackingJson(folder, nameFor(input.id), { experiment: input.id, runs: updated })
+        await writeTrackingJson(resultsDir, nameFor(input.id), {
+          experiment: input.id,
+          runs: updated,
+        })
         return updated
       })
       // Return any error to the caller while allowing the next edit to proceed.
