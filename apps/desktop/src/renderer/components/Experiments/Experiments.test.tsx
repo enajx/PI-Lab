@@ -19,6 +19,7 @@ const trial = {
   title: "Trial with more steps",
   id: "trial",
   status: "RUNNING",
+  server: "worker",
   description: "Longer training",
   parents: ["base"],
   runs: [run, { ...run, name: "previous", status: "COMPLETED", result: "score 0.9" }],
