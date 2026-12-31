@@ -4,7 +4,7 @@ import { splitFrontMatter } from "@pi-lab/shared/markdown/front-matter"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { Bot, FileText, TerminalSquare } from "lucide-react"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { DataFilePreview } from "../../../../../../../../main/trpc/science/analysis"
 import { AddPaneMenu } from "../../../../../../../components/AddPaneMenu"
 import {
@@ -57,19 +57,16 @@ export function AnalysisPreview({
   kind,
   onOpenNotebook,
   onNewPane,
-  headerEnd,
 }: {
   projectId: string
   /** The project's folder (where Export CSV's save dialog opens); null while unknown. */
   projectPath: string | null
   relPath: string
   kind: DataFileKind
-  /** Open this Jupyter or marimo notebook in a notebook tab on its own server. */
+  /** Open this Jupyter or marimo notebook on its own server, in a Project view tab. */
   onOpenNotebook: (relPath: string) => void
-  /** Open a new pane in the Sessions panel (the + menu, agent, terminal and document buttons). */
+  /** Open a new pane in the Project view (the + menu, agent, terminal and document buttons). */
   onNewPane: (create: NewPaneKind) => void
-  /** Shown at the right end of the header row (the collapsed right panel's expand button). */
-  headerEnd: ReactNode
 }) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -168,7 +165,6 @@ export function AnalysisPreview({
           />
         ) : null}
         <NewPaneButtons onNewPane={onNewPane} />
-        {headerEnd ? <div className="-my-1 -me-2 flex shrink-0">{headerEnd}</div> : null}
       </div>
       <div
         data-testid="analysis-preview"
@@ -1007,12 +1003,12 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-/** What a new-pane button opens in the Sessions panel. */
-export type NewPaneKind = "agentChooser" | "agent" | "terminal" | "markdown"
+/** What a new-pane button opens in the Project view. */
+export type NewPaneKind = "agent" | "terminal" | "markdown"
 
 /**
  * The project view's pane buttons (+ menu, new agent, new terminal, new
- * document), here opening their pane in the Sessions panel on the right.
+ * document), here opening their pane in the Project view.
  */
 function NewPaneButtons({ onNewPane }: { onNewPane: (create: NewPaneKind) => void }) {
   const t = useTranslate()
@@ -1022,7 +1018,7 @@ function NewPaneButtons({ onNewPane }: { onNewPane: (create: NewPaneKind) => voi
     <div className="-my-1 flex shrink-0 items-center gap-0.5">
       <AddPaneMenu
         panel="analysis"
-        onAgent={() => onNewPane("agentChooser")}
+        onAgent={() => onNewPane("agent")}
         onTerminal={() => onNewPane("terminal")}
         onFile={() => onNewPane("markdown")}
       />

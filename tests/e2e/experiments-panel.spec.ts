@@ -142,12 +142,6 @@ test("Experiments shows a running experiment and refreshes its live loss curve",
   await tab.hover()
   await page.getByTestId("panel-tab-close-experiment:trial").click()
   await expect(tab).toHaveCount(0)
-  await page.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
-  await page.getByTestId("science-sessions-expand").click()
-  const analysis = page.getByTestId("science-sessions")
-  await analysis.getByTestId("panel-tab-experiments").click()
-  await analysis.getByTestId("experiment-row-trial").click()
-  await expect(analysis.getByTestId("experiment-value-loss")).toHaveText("0.125")
 })
 
 test("Experiments reads live curves from manually configured paths", async () => {

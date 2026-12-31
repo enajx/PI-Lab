@@ -305,7 +305,7 @@ test("Tasks starts on Summary and can pin a project file", async () => {
   await window.getByTestId("tasks-project-select").click()
   await window.getByRole("listbox", { name: "Project filter" }).getByRole("option").nth(1).click()
 
-  // The panel starts collapsed, and opens 20% wider than the one in Analysis.
+  // The panel starts collapsed.
   const sidebar = window.getByTestId("right-sidebar")
   await expect(sidebar).toBeHidden()
   await window.getByTestId("science-sessions-expand").click()

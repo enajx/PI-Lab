@@ -394,6 +394,7 @@ export function ProjectWorkspace({
     clearPendingOpenFile(projectId, pendingOpenFile.token)
     if (pendingOpenFile.kind === "new") controller.openNewMarkdown()
     else if (pendingOpenFile.kind === "zotero") controller.openZotero(pendingOpenFile.file)
+    else if (pendingOpenFile.kind === "notebook") controller.openNotebook(pendingOpenFile.relPath)
     else if (pendingOpenFile.relPath) {
       const open =
         pendingOpenFile.target === "centre" ? controller.openInCentre : controller.openFile
@@ -403,6 +404,7 @@ export function ProjectWorkspace({
     controller.openInCentre,
     controller.openFile,
     controller.openNewMarkdown,
+    controller.openNotebook,
     controller.openZotero,
     pendingOpenFile,
     projectId,

@@ -935,13 +935,13 @@ test("a right tab refuses to rename an unsaved right panel draft", async () => {
   expect(screen.getByTestId("file-name-error").textContent).toContain("Save your changes")
 })
 
-test("a pinned rename checks drafts in Analysis and moves its saved tab", async () => {
+test("a pinned rename checks drafts in the LaTeX Editor and moves its saved tab", async () => {
   const projectId = "p-science"
   const rename = vi.fn(() => ({ relPath: "new.md" }))
   renderPinned(projectId, { "files.rename": rename })
   const state = readProjectWorkspaceState(projectId, true)
   if (!state) throw new Error("Expected project workspace")
-  const key = `analysis:${projectId}`
+  const key = `latex:${projectId}`
   const seed = (content: string) =>
     writeProjectWorkspaceState(
       key,

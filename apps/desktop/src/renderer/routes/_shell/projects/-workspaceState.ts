@@ -52,6 +52,16 @@ export function writeProjectPinnedPanels(projectId: string, pinnedPanels: string
   workspaceRecovery().writePinnedPanels(projectId, pinnedPanels)
 }
 
+/** Keep a renamed file pinned in its project under its new path. */
+export function renameProjectPinnedPanel(projectId: string, from: string, to: string): void {
+  const pins = readProjectPinnedPanels(projectId)
+  if (!pins.includes(from)) return
+  writeProjectPinnedPanels(
+    projectId,
+    Array.from(new Set(pins.map((path) => (path === from ? to : path)))),
+  )
+}
+
 export function subscribeProjectWorkspaceState(onChange: () => void): () => void {
   return workspaceRecovery().subscribe(onChange)
 }

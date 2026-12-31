@@ -129,7 +129,6 @@ export function ScienceLatex({
     useLatexDocumentsPanel(selected?.id ?? null),
     useResearchDiaryWidth(),
     RESEARCH_DIARY_MIN_WIDTH,
-    null,
     { preferred: LATEX_EDITOR_PREFERRED_WIDTH, min: LATEX_EDITOR_MIN_WIDTH },
   )
   const diaryPanel = diaryRow.panel
@@ -384,7 +383,6 @@ function LatexDocumentsColumn({
         onNewPane={onNewPane}
         leadingTabs={[]}
         tabVisibility={null}
-        settingsMenu={null}
       />
     </aside>
   )

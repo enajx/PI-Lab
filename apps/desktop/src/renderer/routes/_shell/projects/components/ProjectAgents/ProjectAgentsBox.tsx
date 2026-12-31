@@ -41,8 +41,8 @@ export function formatLastActive(lastActiveAt: number, now: number): string {
  * The Project view's "Project Agents" box: the project's live agents started
  * outside the Project view (LaTeX Editor, Analysis, Tasks, routines) and its
  * running background workflow runs. Hidden when there are none. Clicking an agent
- * opens its view on this project with its tab focused (a routine's agent opens as
- * a tab here); clicking a background run opens its result window.
+ * opens it as a tab here (a LaTeX Editor agent opens in that view); clicking a
+ * background run opens its result window.
  */
 export function ProjectAgentsBox({
   projectId,

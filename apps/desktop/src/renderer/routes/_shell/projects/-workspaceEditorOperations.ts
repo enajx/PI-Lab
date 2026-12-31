@@ -202,7 +202,6 @@ export function isProjectEditorMounted(stateKey: string): boolean {
 export function workspaceFileViews(projectId: string, workspaceId: string) {
   return [
     projectId,
-    sessionPanelWorkspaceKey("analysis", projectId),
     sessionPanelWorkspaceKey("tasks", projectId),
     latexWorkspaceKey(projectId),
   ].flatMap((key) => {

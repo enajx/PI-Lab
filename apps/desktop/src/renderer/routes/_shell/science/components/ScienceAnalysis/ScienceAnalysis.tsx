@@ -44,56 +44,44 @@ import type { TreeMenuState } from "../../../../../Editor/components/FileTree/Fi
 import { FILE_DRAG_TYPE } from "../../../../../Editor/fileDrag"
 import { useTranslate } from "../../../../../i18n/language"
 import { useMachineScope } from "../../../../../machines/machines"
+import { projectRoute } from "../../../../../machines/projectRoute"
 import { WindowNotice } from "../../../../../notifications/WindowNotice"
 import {
   ANALYSIS_FILES_MAX_WIDTH,
   ANALYSIS_FILES_MIN_WIDTH,
-  SCIENCE_PANEL_MIN_WIDTH,
   useAnalysisFilesWidth,
   useAnalysisFlatList,
   useCurrentProject,
   useOldFetchInstructions,
-  useSciencePanelWidth,
 } from "../../../../../preferences/preferences"
 import { QuickFind, type QuickFindItem } from "../../../../../QuickFind"
-import { KEEPS_ESCAPE, OPEN_OVERLAY } from "../../../../../shortcuts/keyGuards"
+import { KEEPS_ESCAPE, OPEN_OVERLAY, overlayIsOpen } from "../../../../../shortcuts/keyGuards"
 import { eventMatchesShortcut } from "../../../../../shortcuts/shortcuts"
 import { withLaunchId } from "../../../../../trpc/launch"
 import { useTRPC } from "../../../../../trpc/react"
 import { useReportViewProject } from "../../../components/StatusBar/viewProjectStore"
+import { setPendingLaunch } from "../../../projects/-pendingLaunch"
+import { setPendingNewFile, setPendingNotebook } from "../../../projects/-pendingOpenFile"
+import { setPendingTaskSession } from "../../../projects/-pendingTaskSession"
+import { renameProjectPinnedPanel } from "../../../projects/-workspaceState"
 import { CentralTab } from "../../../projects/components/CentralPanel/CentralPanel"
+import { useNewSessionShortcut } from "../../../projects/components/CentralPanel/newSessionShortcut"
 import {
   type DockItem,
   fileItemId,
   SplitDock,
 } from "../../../projects/components/SplitDock/SplitDock"
 import { ProjectPicker } from "../ProjectPicker"
-import {
-  analysisFilePins,
-  type FocusSessionRequest,
-  SciencePanelCollapsedBar,
-  ScienceSessionPanel,
-  type ScienceSessionRequest,
-  SESSIONS_TAB_ID,
-  useFocusSessionRequest,
-  useSciencePanel,
-  useSciencePanelRow,
-} from "../ScienceSessionPanel"
-import {
-  ANALYSIS_FILES_DRAWN_MIN_WIDTH,
-  ANALYSIS_PREVIEW_MIN_WIDTH,
-  ANALYSIS_PREVIEW_PREFERRED_WIDTH,
-  PANEL_DRAWN_MIN_WIDTH,
-} from "../ScienceSessionPanel/panelFit"
+import { useMeasuredWidth } from "../ScienceSessionPanel"
+import { fitAnalysisFiles } from "../ScienceSessionPanel/panelFit"
 import { ScienceTabShell } from "../ScienceTabShell"
 import { AnalysisPreview } from "./components/AnalysisPreview"
+import type { NewPaneKind } from "./components/AnalysisPreview/AnalysisPreview"
 import { useAnalysisTabs } from "./components/AnalysisTabs/useAnalysisTabs"
 import { ExperimentsStructureSelect } from "./components/ExperimentsStructure"
 import { AnalysisFileMenu } from "./components/FileMenu/AnalysisFileMenu"
 import { ExperimentTracker } from "./ExperimentTracker"
 import "./selectFolderPrompt.css"
-
-/** The preview column's smallest width in px, beside the resizable file list. */
 
 /** A project's Analysis view, kept while the app runs (see `ANALYSIS_VIEWS`). */
 interface AnalysisViewState {
@@ -113,16 +101,6 @@ const ANALYSIS_VIEWS = {
   set(projectId: string, state: AnalysisViewState): void {
     window.sessionStorage.setItem(this.key(projectId), JSON.stringify(state))
   },
-}
-
-/** Pinned documents show text. Binary results must keep their own preview. */
-function canPinPreview(path: string): boolean {
-  return (
-    /\.py$/i.test(path) ||
-    ["csv", "tsv", "json", "text", "markup", "markdown", "report", "notebook"].includes(
-      classifyDataFile(path),
-    )
-  )
 }
 
 /**
@@ -153,20 +131,18 @@ function canPinPreview(path: string): boolean {
  * `?projectId=`) selects one and makes it current, and the picker always wins
  * afterwards. With no usable choice it falls back to the
  * most-recently-opened project (`projects.list` is ordered that way). The two
- * columns each own their own scroll.
+ * columns each own their own scroll. Agents, terminals, notebooks and new files
+ * asked for here open in the Project view.
  */
 export function ScienceAnalysis({
   initialProjectId,
   initialExperiment,
   initialFile,
-  focusSession,
 }: {
   initialProjectId?: string
   initialExperiment?: string
   /** A project file to preview (from "Open in Analysis"), or null. */
   initialFile: string | null
-  /** An agent session of the initial project to open and focus in the session panel, or null. */
-  focusSession: FocusSessionRequest | null
 }) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -197,20 +173,12 @@ export function ScienceAnalysis({
   const selectedProjectId = selectedProject?.id ?? null
   useReportViewProject(selectedProjectId)
   const [oldFetchInstructions, setOldFetchInstructions] = useOldFetchInstructions()
-  const userPanel = useSciencePanel("analysis", SESSIONS_TAB_ID)
   const [savedFilesWidth, persistFilesWidth] = useAnalysisFilesWidth()
   const [filesWidth, setFilesWidth] = useState(savedFilesWidth)
   useEffect(() => setFilesWidth(savedFilesWidth), [savedFilesWidth])
-  // The file list, preview and right panel fit the row's width (no horizontal scroll).
-  const row = useSciencePanelRow(
-    userPanel,
-    useSciencePanelWidth(SCIENCE_PANEL_MIN_WIDTH),
-    PANEL_DRAWN_MIN_WIDTH,
-    projects.length === 0 ? null : { wanted: filesWidth, min: ANALYSIS_FILES_DRAWN_MIN_WIDTH },
-    { preferred: ANALYSIS_PREVIEW_PREFERRED_WIDTH, min: ANALYSIS_PREVIEW_MIN_WIDTH },
-  )
-  const panel = row.panel
-  const drawnFilesWidth = row.fit.side
+  // The file list and preview fit the row's width (no horizontal scroll).
+  const [rowRef, rowWidth] = useMeasuredWidth()
+  const drawnFilesWidth = fitAnalysisFiles(rowWidth, filesWidth)
   const capabilities = useQuery({
     ...trpc.projects.capabilities.queryOptions({ id: selectedProject?.id ?? "" }),
     enabled: Boolean(selectedProject),
@@ -228,10 +196,7 @@ export function ScienceAnalysis({
   const [formatFilter, setFormatFilter] = useState<string | null>(null)
   // The open preview tabs (saved per project); the active one is the selected file.
   const tabs = useAnalysisTabs(selectedProjectId, initialFile)
-  const pins = analysisFilePins(selectedProjectId, panel)
-  const openFile = (path: string) => {
-    if (!canPinPreview(path) || !pins.open(path)) tabs.openInActiveTab(path)
-  }
+  const openFile = tabs.openInActiveTab
   const selectedRelPath = tabs.active
   const closeActiveRef = useRef(() => {})
   closeActiveRef.current = () => {
@@ -283,28 +248,45 @@ export function ScienceAnalysis({
   const [findOpen, setFindOpen] = useState(false)
   const [fileMenu, setFileMenu] = useState<TreeMenuState | null>(null)
   const closeFileMenu = useCallback(() => setFileMenu(null), [])
-  // A session a top bar button started, until the session panel opens it.
-  const [sessionRequest, setSessionRequest] = useState<ScienceSessionRequest | null>(null)
-  const clearSessionRequest = useCallback(() => setSessionRequest(null), [])
-  useFocusSessionRequest(initialProjectId, focusSession, setSessionRequest)
   const [shortcutError, setShortcutError] = useState<string | null>(null)
+  // Sessions, notebooks and new files open in the Project view, as from Tasks.
+  const showProject = (projectId: string): void => {
+    void navigate(projectRoute(machineId, projectId))
+  }
+  const openAgent = (
+    projectId: string,
+    label: string,
+    session: { sessionId: string; agentId: string; kind: "branch" | "worktree" },
+  ): void => {
+    setPendingTaskSession(projectId, {
+      kind: "agent",
+      sessionId: session.sessionId,
+      label,
+      wsKind: session.kind,
+      launch: { type: "agent", agentId: session.agentId, workspaceMode: "policy" },
+    })
+    showProject(projectId)
+  }
+  const openNewPane = (projectId: string, create: NewPaneKind): void => {
+    if (create === "markdown") setPendingNewFile(projectId)
+    else setPendingLaunch(projectId, { kind: create })
+    showProject(projectId)
+  }
+  useNewSessionShortcut(() => {
+    if (overlayIsOpen()) return false
+    if (selectedProjectId) {
+      setPendingLaunch(selectedProjectId, { kind: "new-session" })
+      showProject(selectedProjectId)
+    } else setShortcutError(t("Pick a project to open a session"))
+    return true
+  })
   // Analyze experiments follows the new-session setting (Settings > Shortcuts), which
   // opens a terminal agent by default. When it is set to "Terminal", the project's
   // agent still starts, since a skill needs an agent to run it.
   const analyzeExperiments = useMutation(
     withLaunchId(
       trpc.sessions.startAnalyzeExperiments.mutationOptions({
-        onSuccess: (result, input) =>
-          setSessionRequest({
-            projectId: input.projectId,
-            pane: {
-              kind: "agent",
-              sessionId: result.sessionId,
-              label: t("Analyze experiments"),
-              wsKind: result.kind,
-              launch: { type: "agent", agentId: result.agentId, workspaceMode: "policy" },
-            },
-          }),
+        onSuccess: (result, input) => openAgent(input.projectId, t("Analyze experiments"), result),
         onError: (cause) => setShortcutError(cause.message),
       }),
     ),
@@ -315,17 +297,7 @@ export function ScienceAnalysis({
   const report = useMutation(
     withLaunchId(
       trpc.sessions.startReport.mutationOptions({
-        onSuccess: (result, input) =>
-          setSessionRequest({
-            projectId: input.projectId,
-            pane: {
-              kind: "agent",
-              sessionId: result.sessionId,
-              label: t("Report"),
-              wsKind: result.kind,
-              launch: { type: "agent", agentId: result.agentId, workspaceMode: "policy" },
-            },
-          }),
+        onSuccess: (result, input) => openAgent(input.projectId, t("Report"), result),
         onError: (cause) => setShortcutError(cause.message),
       }),
     ),
@@ -602,18 +574,7 @@ export function ScienceAnalysis({
             projectId={selectedProjectId}
             onError={setShortcutError}
             onSkillSessionStarted={(session) =>
-              selectedProjectId
-                ? setSessionRequest({
-                    projectId: selectedProjectId,
-                    pane: {
-                      kind: "agent",
-                      sessionId: session.sessionId,
-                      label: session.label,
-                      wsKind: session.kind,
-                      launch: { type: "agent", agentId: session.agentId, workspaceMode: "policy" },
-                    },
-                  })
-                : undefined
+              selectedProjectId ? openAgent(selectedProjectId, session.label, session) : undefined
             }
             builtins={[
               {
@@ -728,9 +689,8 @@ export function ScienceAnalysis({
       }
     >
       {/* Each column is its own rounded card, 12px apart, like the project view. They fit
-          the row's width: when it runs short the right panel narrows first, then the file
-          list, then the preview, and then the right panel is drawn collapsed. */}
-      <div ref={row.rowRef} className="flex min-h-0 flex-1 gap-3 overflow-hidden">
+          the row's width: when it runs short the file list narrows, then the preview. */}
+      <div ref={rowRef} className="flex min-h-0 flex-1 gap-3 overflow-hidden">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {projects.length === 0 ? (
             <div className="relative min-h-0 flex-1 overflow-y-auto p-3">
@@ -1017,7 +977,7 @@ export function ScienceAnalysis({
                 </div>
               </div>
 
-              {/* Middle card: preview pane for the selected file. */}
+              {/* Right card: preview pane for the selected file. */}
               <div
                 data-testid="analysis-preview-column"
                 data-deselect-area
@@ -1038,7 +998,6 @@ export function ScienceAnalysis({
                             active={visible}
                             onSelect={activate}
                             onClose={() => tabs.close(relPath)}
-                            onPin={canPinPreview(relPath) ? () => pins.pin(relPath) : undefined}
                           />
                         ),
                         content: () => (
@@ -1050,13 +1009,11 @@ export function ScienceAnalysis({
                               allFiles.find((file) => file.relPath === relPath)?.kind ??
                               classifyDataFile(relPath)
                             }
-                            onOpenNotebook={(notebookRelPath) =>
-                              setSessionRequest({ projectId: selectedProjectId, notebookRelPath })
-                            }
-                            onNewPane={(create) =>
-                              setSessionRequest({ projectId: selectedProjectId, create })
-                            }
-                            headerEnd={null}
+                            onOpenNotebook={(notebook) => {
+                              setPendingNotebook(selectedProjectId, notebook)
+                              showProject(selectedProjectId)
+                            }}
+                            onNewPane={(create) => openNewPane(selectedProjectId, create)}
                           />
                         ),
                       }),
@@ -1084,17 +1041,6 @@ export function ScienceAnalysis({
             </div>
           )}
         </div>
-        <SciencePanelCollapsedBar testId="analysis-collapsed-bar" panel={panel} />
-        <ScienceSessionPanel
-          view="analysis"
-          project={selectedProject ? { id: selectedProject.id, name: selectedProject.name } : null}
-          panel={panel}
-          width={row.width}
-          openSession={sessionRequest}
-          onSessionOpened={clearSessionRequest}
-          taskTab={null}
-          onNewPane={null}
-        />
       </div>
 
       {selectedProjectId ? (
@@ -1104,7 +1050,7 @@ export function ScienceAnalysis({
           onClose={closeFileMenu}
           onOpen={openFile}
           onMoved={(from, to) => {
-            if (to) pins.moved(from, to)
+            if (to) renameProjectPinnedPanel(selectedProjectId, from, to)
             tabs.moved(from, to)
           }}
         />
