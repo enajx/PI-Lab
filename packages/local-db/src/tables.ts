@@ -403,6 +403,8 @@ export interface ProjectMetadata {
   experimentWrapper?: boolean
   /** Archived ids stay in the results folder and are excluded from monitoring. */
   archivedExperiments?: string[]
+  /** The flag the user set on an experiment, by experiment id. */
+  experimentFlags?: Record<string, "star" | "question" | "exclamation">
   /** Slides folder relative to the project. Defaults to slides/. */
   slidesFolder?: string
   /**

@@ -1103,6 +1103,7 @@ export const projectsRouter = router({
     if (stored?.experimentWrapper !== undefined) kept.experimentWrapper = stored.experimentWrapper
     if (stored?.archivedExperiments !== undefined)
       kept.archivedExperiments = stored.archivedExperiments
+    if (stored?.experimentFlags !== undefined) kept.experimentFlags = stored.experimentFlags
     if (stored?.slidesFolder !== undefined) kept.slidesFolder = stored.slidesFolder
     if (stored?.paperAutoDetect !== undefined) kept.paperAutoDetect = stored.paperAutoDetect
     if (stored?.paperOnly !== undefined) kept.paperOnly = stored.paperOnly

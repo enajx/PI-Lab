@@ -47,7 +47,6 @@ function actionTarget(projectId: string, item: ExperimentItem): ExperimentTarget
     projectId,
     id: item.id,
     title: item.title,
-    status: experimentStatus(item),
     machine: experimentMachine(item),
     command: item.command,
     folder: item.folder ?? null,

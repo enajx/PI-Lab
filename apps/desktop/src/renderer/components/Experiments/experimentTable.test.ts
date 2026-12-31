@@ -6,12 +6,16 @@ const row: Row = {
   project: "Weather",
   id: "Rain-Model",
   title: "Rain",
+  description: "",
   status: "COMPLETED",
   machine: "worker-1",
   command: "",
   folder: null,
   runs: 3,
+  started: new Date("2026-02-01T12:00").getTime(),
   latest: new Date("2026-03-02T12:00").getTime(),
+  reports: [],
+  flag: null,
   archived: false,
 }
 
@@ -27,6 +31,8 @@ test.each<[Filter, boolean]>([
   [{ field: "latest", op: "before", values: ["2026-03-02"] }, false],
   [{ field: "latest", op: "after", values: ["2026-03-02"] }, false],
   [{ field: "latest", op: "after", values: ["2026-03-01"] }, true],
+  [{ field: "flag", op: "is not", values: ["star"] }, true],
+  [{ field: "started", op: "after", values: ["2026-03-01"] }, false],
 ])("filter %j gives %j", (filter, expected) => {
   expect(matches(row, filter)).toBe(expected)
 })

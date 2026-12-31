@@ -19,7 +19,8 @@ export type FoundRun = {
   observedAt?: number
 }
 
-const SKIP = new Set([
+/** Folders with generated outputs. They hold no run records or reports. */
+export const SKIP = new Set([
   "logs",
   "plots",
   "figures",
