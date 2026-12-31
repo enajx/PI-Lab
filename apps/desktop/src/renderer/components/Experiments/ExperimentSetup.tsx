@@ -65,7 +65,14 @@ function SetupForm({ projectId, close }: { projectId: string; close: () => void 
   const save = useMutation(api.saveSetup.mutationOptions({ onSuccess: refresh }))
   const template = useMutation(api.createTemplate.mutationOptions({ onSuccess: refresh }))
   const discover = useMutation(
-    api.discoverSetup.mutationOptions({ onSuccess: (data) => setDraft(data) }),
+    api.discoverSetup.mutationOptions({
+      onSuccess: ({ runsFile, resultsFolder }) =>
+        setDraft({
+          runsFile,
+          resultsFolder,
+          structure: (draft ?? setup.data)?.structure ?? null,
+        }),
+    }),
   )
   const paths = draft ?? setup.data
   if (!paths) {

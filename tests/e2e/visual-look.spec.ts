@@ -268,6 +268,8 @@ test("what waits for the user is amber and animated in every look", async () => 
       return {
         color: part || element.tagName === "circle" ? style.color : style.backgroundColor,
         animation: style.animationName,
+        // The brightness changes little by little: no steps.
+        smooth: !/step/.test(style.animationTimingFunction),
         content: style.content,
       }
     }, pseudo)
@@ -280,7 +282,7 @@ test("what waits for the user is amber and animated in every look", async () => 
   })
   const dots = [project, card.locator("[aria-hidden]"), pending.locator("span")]
   for (const dot of dots)
-    expect(await drawn(dot, null)).toMatchObject({ color: amber, animation: "pulse" })
+    expect(await drawn(dot, null)).toMatchObject({ color: amber, animation: "pulse", smooth: true })
   // The tray has its own colors: a darker amber on its light background.
   const tray = await windowOf("tray.html")
   const trayAmber = "rgb(217, 119, 6)"
@@ -288,6 +290,7 @@ test("what waits for the user is amber and animated in every look", async () => 
   expect(await drawn(trayRow.locator(".tray-project-dot"), null)).toMatchObject({
     color: trayAmber,
     animation: "tray-agent-pulse",
+    smooth: true,
   })
   const row = page.locator('[data-testid="attention-item"][data-kind="agent-waiting"]')
   await page.locator('[data-science-tab="attention"]').click()
@@ -307,12 +310,14 @@ test("what waits for the user is amber and animated in every look", async () => 
         expect(await drawn(marker, "::before")).toEqual({
           color,
           animation: "look-attention",
+          smooth: true,
           content: look === "ascii" ? '"●"' : '""',
         })
       else
         expect(await drawn(marker.locator("circle").first(), null)).toMatchObject({
           color,
           animation: "look-attention",
+          smooth: true,
         })
     }
     // The agent's row in the Action needed list has the same marker.

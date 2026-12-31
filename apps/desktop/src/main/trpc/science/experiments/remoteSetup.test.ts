@@ -2,7 +2,7 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { createHarness, type Harness } from "../../testHarness"
-import { remoteExperiments, remoteLocation } from "./remote"
+import { remoteExperiments } from "./remote"
 
 let h: Harness
 let projectId: string
@@ -25,20 +25,19 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-test("PI Lab experiment hosts are opt-in and resolve a project-specific location without any other tracker", async () => {
+test("PI Lab experiment hosts are opt-in without any other tracker", async () => {
   const api = h.caller.science.experiments
-  const source = () => remoteLocation(h.repoDir, "outputs", row)
-  expect(await source()).toBeNull()
+  // Without programs on the PATH, nothing can connect to the host.
+  vi.stubEnv("PATH", h.dataDir)
+  const followed = async () => [...(await remoteExperiments(h.repoDir, "outputs", [row])).keys()]
+  expect(await followed()).toEqual([])
   await api.saveRemoteSetup({ projectId, hosts: [host] })
   expect(await api.remoteSetup({ projectId })).toMatchObject({ hosts: [host] })
-  expect(await source()).toMatchObject({
-    path: "remote/outputs/trial",
-    src: "test-host:remote/outputs/trial/",
-    job: "345",
-  })
+  expect(await followed()).toEqual([row.id])
   await api.saveRemoteSetup({ projectId, hosts: [] })
-  expect(await source()).toBeNull()
+  expect(await followed()).toEqual([])
 })
+
 test("PI Lab experiment hosts reject command fragments and outside locations", async () => {
   const api = h.caller.science.experiments
   for (const bad of [
@@ -52,12 +51,24 @@ test("PI Lab experiment hosts reject command fragments and outside locations", a
     await expect(api.saveRemoteSetup({ projectId, hosts: [{ ...host, ...bad }] })).rejects.toThrow()
   }
   await api.saveRemoteSetup({ projectId, hosts: [{ ...host, repo: "/shared/project" }] })
-  await expect(remoteLocation(h.repoDir, "../danger", row)).rejects.toThrow(/unsafe/i)
-  await expect(remoteLocation(h.repoDir, "outputs", { ...row, id: "abc/../test" })).rejects.toThrow(
-    /unsafe/i,
+  const ssh = join(h.dataDir, "ssh")
+  await writeFile(
+    ssh,
+    `#!/bin/sh\necho "$*" >> "${h.dataDir}/calls"\ncase "$*" in *sacct*) echo COMPLETED ;; *) exit 1 ;; esac\n`,
   )
-  expect((await remoteLocation(h.repoDir, "outputs", row))?.src).toBe(
-    "test-host:/shared/project/outputs/trial/",
+  await chmod(ssh, 0o700)
+  vi.stubEnv("PATH", `${h.dataDir}:${process.env.PATH}`)
+  const outside = await remoteExperiments(h.repoDir, "../danger", [row])
+  expect(outside.get(row.id)?.warning).toMatch(/unsafe/i)
+  const id = "abc/../test"
+  const nested = await remoteExperiments(h.repoDir, "outputs", [{ ...row, id }])
+  expect(nested.get(id)?.warning).toMatch(/unsafe/i)
+  await expect(readFile(join(h.dataDir, "calls"))).rejects.toThrow(/ENOENT/)
+  await remoteExperiments(h.repoDir, "outputs", [row])
+  await vi.waitFor(async () =>
+    expect(await readFile(join(h.dataDir, "calls"), "utf8")).toContain(
+      "/shared/project/outputs/trial/",
+    ),
   )
 })
 

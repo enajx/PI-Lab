@@ -19,7 +19,6 @@ export interface ExperimentRun {
   result: string
   metrics: ExperimentMetric[]
   config?: Record<string, string>
-  files?: string[]
   step?: number
   totalSteps?: number
   branch: string

@@ -1,5 +1,14 @@
 import { execFile } from "node:child_process"
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises"
 import { createServer, type Server } from "node:http"
 import { createRequire } from "node:module"
 import type { AddressInfo } from "node:net"
@@ -300,7 +309,7 @@ test("Analysis lists one collapsed row per experiment with no counts, the struct
     ),
   ).toBeVisible()
   const yamlText = await readFile(join(dataDir, "experiments-structure.yaml"), "utf8")
-  expect(yamlText).toContain("default: folders")
+  expect(yamlText).not.toMatch(/^default:/m)
   expect(yamlText).toMatch(/projects:\n\s+.+repo: one-folder-per-experiment/)
 
   // The choice survives a restart of the app.
@@ -314,7 +323,7 @@ test("Analysis lists one collapsed row per experiment with no counts, the struct
   await structure.selectOption("auto")
   await expect(structure).toHaveValue("auto")
   expect(await readFile(join(dataDir, "experiments-structure.yaml"), "utf8")).toMatch(
-    /projects:\n\s+.+repo: auto/,
+    /projects:\n\s+.+repo: auto-detect\n/,
   )
 
   // Change… (test picker returns <project>/outputs) lists that folder for this project.
@@ -327,6 +336,19 @@ test("Analysis lists one collapsed row per experiment with no counts, the struct
   await window.getByTestId("analysis-results-folder-reset").click()
   await expect(window.getByTestId("analysis-results-folder-path")).toHaveText("results/")
   await expect(row("exp-runs")).toBeVisible()
+
+  // An older version saved Auto-detect without the user choosing it: Folders shows.
+  await app.close()
+  await writeFile(
+    join(dataDir, "experiments-structure.yaml"),
+    `default: auto\nprojects:\n  ${await realpath(repoDir)}: auto\n`,
+  )
+  app = await launchApp()
+  window = await app.firstWindow()
+  await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
+  await window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
+  await expect(window.getByTestId("analysis-structure")).toHaveValue("folders", { timeout: 30_000 })
+  await expect(window.locator('[data-folder="exp-runs"]')).toBeVisible()
 })
 
 test("Folders, the default structure, shows the results folder as a plain folder tree with no experiment rows", async () => {
@@ -598,11 +620,13 @@ test("Escape deselects the previewed file, and the folder tree can be hidden fro
   await window
     .locator('[data-testid="analysis-file"][data-rel-path="results/exp-a/plot.png"]')
     .click()
-  await expect(window.getByTestId("analysis-preview-path")).toHaveText("results/exp-a/plot.png")
+  await expect(
+    window.getByTestId("analysis-preview-column").getByTitle("results/exp-a/plot.png"),
+  ).toBeVisible()
   // Escape in the search box stays with the field.
   await window.getByTestId("analysis-search").focus()
   await window.keyboard.press("Escape")
-  await expect(window.getByTestId("analysis-preview-path")).toBeVisible()
+  await expect(window.getByTestId("analysis-preview")).toBeVisible()
   await window.getByTestId("analysis-search").blur()
   await window.keyboard.press("Escape")
   await expect(window.getByTestId("analysis-no-selection")).toHaveText("Select a file to view it.")
@@ -611,10 +635,10 @@ test("Escape deselects the previewed file, and the folder tree can be hidden fro
   await window
     .locator('[data-testid="analysis-file"][data-rel-path="results/exp-a/plot.png"]')
     .click()
-  await expect(window.getByTestId("analysis-preview-path")).toBeVisible()
+  await expect(window.getByTestId("analysis-preview")).toBeVisible()
   await window.getByTestId("analysis-category-figure").click()
   await window.getByTestId("analysis-category-all").click()
-  await expect(window.getByTestId("analysis-preview-path")).toBeVisible()
+  await expect(window.getByTestId("analysis-preview")).toBeVisible()
   const list = await window.getByTestId("analysis-files-list").boundingBox()
   if (!list) throw new Error("No file list")
   await window.mouse.click(list.x + list.width / 2, list.y + list.height - 20)

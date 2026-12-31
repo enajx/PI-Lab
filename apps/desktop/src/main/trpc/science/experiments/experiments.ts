@@ -1,13 +1,8 @@
 import { alertsProcedures } from "./alerts"
-import { annotationsProcedures } from "./annotations"
-import { assistantProcedures } from "./assistant"
-import { fetchProcedures } from "./fetch"
 import { readExperimentFile, tableCells } from "./indexFile"
-import { mediaProcedures } from "./media"
 import { overviewProcedures } from "./overview"
 import { panelProcedures } from "./panel"
 import { remoteSetupProcedures } from "./remoteSetup"
-import { reportsProcedures } from "./reports"
 
 export { readExperimentFile } from "./indexFile"
 
@@ -119,13 +114,8 @@ export function experimentSessions(markdown: string): Map<string, Set<string>> {
 
 export const experimentsRouter = router({
   ...setupProcedures,
-  ...reportsProcedures,
-  ...assistantProcedures,
   ...alertsProcedures,
   ...remoteSetupProcedures,
-  ...fetchProcedures,
-  ...mediaProcedures,
-  ...annotationsProcedures,
   ...overviewProcedures,
   ...panelProcedures,
   /**

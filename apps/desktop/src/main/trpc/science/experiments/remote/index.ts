@@ -22,7 +22,7 @@ type Remote = {
 type Poll = Remote & { job: string | null; next: number; running: boolean; active: boolean }
 
 const execute = promisify(execFile)
-export const sshArgs = [
+const sshArgs = [
   "-o",
   "BatchMode=yes",
   "-o",
@@ -94,7 +94,7 @@ async function source(host: Host, path: string): Promise<string> {
   return `${folder}/`
 }
 
-/** Share validation between background monitoring, manual fetch and GPU sampling. */
+/** Resolve only an explicitly trusted machine and a safe path for an index row. */
 function location(
   project: NonNullable<Awaited<ReturnType<typeof trackerProject>>>,
   resultsFolder: string,
@@ -114,15 +114,6 @@ function location(
   return { host, job, path: [repo, resultsFolder, row.id].join("/") }
 }
 
-/** Resolve only an explicitly trusted machine for the caller's project and index row. */
-export async function remoteLocation(repoPath: string, resultsFolder: string, row: Row) {
-  const project = await trackerProject(repoPath)
-  if (!project) return null
-  const match = location(project, resultsFolder, row)
-  if (!match) return null
-  return { ...match, src: await source(match.host, match.path) }
-}
-
 /** Poll Slurm from the login node. No compute allocation is needed to read shared results. */
 async function slurmState(host: Host, job: string | null): Promise<string | null> {
   if (!host.ssh || !job || host.scheduler !== "slurm") return null
@@ -134,7 +125,7 @@ async function slurmState(host: Host, job: string | null): Promise<string | null
   return stdout.trim().split(/[\s|+]/)[0] || null
 }
 
-/** Use the same rsync sender for live monitoring, preview and manual downloads. */
+/** Read a running Slurm job inside its allocation, and everything else from shared storage. */
 async function transferSource(
   host: Host,
   job: string | null,
@@ -154,18 +145,6 @@ async function transferSource(
     }
   }
   return { src: await source(host, path), senderArgs: [] }
-}
-
-/** Recheck Slurm on confirmation in case a job finished after preview. */
-export async function fetchLocation(root: string, resultsFolder: string, row: Row) {
-  const remote = await remoteLocation(root, resultsFolder, row)
-  if (!remote) return null
-  const { host, job, path } = remote
-  if (!host.scratch) return { src: remote.src, senderArgs: [] }
-  const status = await slurmState(host, job)
-  if (status && pending.has(status))
-    throw Error("Slurm job pending. Preview its files once it starts.")
-  return transferSource(host, job, path, status, active.has(row.status.toUpperCase()))
 }
 
 /** Exclude torn copies from the published view. The reader prefers snapshots to open databases. */
