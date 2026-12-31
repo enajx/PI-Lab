@@ -75,8 +75,7 @@ import { ProjectPicker } from "../ProjectPicker"
 import { useMeasuredWidth } from "../ScienceSessionPanel"
 import { fitAnalysisFiles } from "../ScienceSessionPanel/panelFit"
 import { ScienceTabShell } from "../ScienceTabShell"
-import { AnalysisPreview } from "./components/AnalysisPreview"
-import type { NewPaneKind } from "./components/AnalysisPreview/AnalysisPreview"
+import { AnalysisPreview, NewPaneButtons, type NewPaneKind } from "./components/AnalysisPreview"
 import { useAnalysisTabs } from "./components/AnalysisTabs/useAnalysisTabs"
 import { ExperimentsStructureSelect } from "./components/ExperimentsStructure"
 import { AnalysisFileMenu } from "./components/FileMenu/AnalysisFileMenu"
@@ -305,6 +304,9 @@ export function ScienceAnalysis({
     [allFiles, targetFolder],
   )
   const targetRow = useRef<HTMLButtonElement>(null)
+  // The tabs and the buttons share one bar. The active file puts its own controls there too.
+  const tabBar = useRef<HTMLDivElement>(null)
+  const [fileControls, setFileControls] = useState<HTMLElement | null>(null)
   // The folder shown last, so the user can close it again while the address still names it.
   const [shownFolder, setShownFolder] = useState<string | null>(null)
   const [missingFolder, setMissingFolder] = useState<string | null>(null)
@@ -1018,55 +1020,81 @@ export function ScienceAnalysis({
               <div
                 data-testid="analysis-preview-column"
                 data-deselect-area
-                className="ux-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
+                className="ux-panel ux-dock flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-panel-border"
               >
                 {selectedProjectId &&
                 tabs.loadedFor === selectedProjectId &&
                 tabs.files.length > 0 ? (
-                  <SplitDock
-                    key={selectedProjectId}
-                    items={tabs.files.map(
-                      (relPath): DockItem => ({
-                        id: fileItemId(relPath),
-                        tab: ({ visible, activate }) => (
-                          <CentralTab
-                            kind="file"
-                            label={relPath.slice(relPath.lastIndexOf("/") + 1)}
-                            active={visible}
-                            onSelect={activate}
-                            onClose={() => tabs.close(relPath)}
-                          />
-                        ),
-                        content: () => (
-                          <AnalysisPreview
-                            projectId={selectedProjectId}
-                            projectPath={selectedProject?.repoPath ?? null}
-                            relPath={relPath}
-                            kind={
-                              allFiles.find((file) => file.relPath === relPath)?.kind ??
-                              classifyDataFile(relPath)
-                            }
-                            onOpenNotebook={(notebook) => {
-                              setPendingNotebook(selectedProjectId, notebook)
-                              showProject(selectedProjectId)
-                            }}
-                            onNewPane={(create) => openNewPane(selectedProjectId, create)}
-                          />
-                        ),
-                      }),
-                    )}
-                    restoringIds={[]}
-                    activeId={tabs.active ? fileItemId(tabs.active) : null}
-                    onActivate={(id) => tabs.activate(id.slice("file:".length))}
-                    onOpenDroppedFile={tabs.openNewTab}
-                    onPanelTabDropped={null}
-                    placementFor={tabs.placementFor}
-                    empty={<NoSelectionState />}
-                    initialLayout={tabs.initialLayout}
-                    onLayoutChange={tabs.onLayoutChange}
-                    onRestoreFailed={(message) => setShortcutError(message)}
-                    handle={null}
-                  />
+                  <>
+                    <div
+                      ref={tabBar}
+                      data-testid="analysis-tab-bar"
+                      className="ux-toolbar @container/controls relative flex shrink-0 items-stretch border-border border-b bg-muted/30"
+                    >
+                      {/* Empty: the tabs start after the first part of the bar. */}
+                      <div className="shrink-0" />
+                      <div className="flex-1" />
+                      <div className="flex min-w-0 items-center gap-0.5 px-1">
+                        <div
+                          ref={setFileControls}
+                          className="peer flex min-w-0 items-center gap-2 overflow-hidden pe-1 empty:hidden"
+                        />
+                        <NewPaneButtons
+                          onNewPane={(create) => openNewPane(selectedProjectId, create)}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex min-h-0 flex-1">
+                      <div className="ux-tab-area relative flex min-h-0 min-w-0 flex-1 flex-col">
+                        <SplitDock
+                          key={selectedProjectId}
+                          toolbar={tabBar}
+                          items={tabs.files.map(
+                            (relPath): DockItem => ({
+                              id: fileItemId(relPath),
+                              tab: ({ visible, activate }) => (
+                                <CentralTab
+                                  kind="file"
+                                  label={relPath.slice(relPath.lastIndexOf("/") + 1)}
+                                  tooltip={relPath}
+                                  active={visible}
+                                  onSelect={activate}
+                                  onClose={() => tabs.close(relPath)}
+                                />
+                              ),
+                              content: () => (
+                                <AnalysisPreview
+                                  projectId={selectedProjectId}
+                                  projectPath={selectedProject?.repoPath ?? null}
+                                  relPath={relPath}
+                                  kind={
+                                    allFiles.find((file) => file.relPath === relPath)?.kind ??
+                                    classifyDataFile(relPath)
+                                  }
+                                  onOpenNotebook={(notebook) => {
+                                    setPendingNotebook(selectedProjectId, notebook)
+                                    showProject(selectedProjectId)
+                                  }}
+                                  controls={tabs.active === relPath ? fileControls : null}
+                                />
+                              ),
+                            }),
+                          )}
+                          restoringIds={[]}
+                          activeId={tabs.active ? fileItemId(tabs.active) : null}
+                          onActivate={(id) => tabs.activate(id.slice("file:".length))}
+                          onOpenDroppedFile={tabs.openNewTab}
+                          onPanelTabDropped={null}
+                          placementFor={tabs.placementFor}
+                          empty={<NoSelectionState />}
+                          initialLayout={tabs.initialLayout}
+                          onLayoutChange={tabs.onLayoutChange}
+                          onRestoreFailed={(message) => setShortcutError(message)}
+                          handle={null}
+                        />
+                      </div>
+                    </div>
+                  </>
                 ) : resultsMissing && allFiles.length === 0 && !listing.isError ? (
                   <ResultsMissingState resultsFolder={listing.data?.resultsFolder ?? ""} />
                 ) : (

@@ -8,7 +8,6 @@ export type FoundRun = {
   dir: string
   /** For synced records, the corresponding local directory when available. */
   localDir?: string
-  localRecords?: string[]
   /** Check run status and timing without returning metric series. */
   summaryOnly?: boolean
   /** Includes WAL changes, even when a newer file masks them in mtime. */

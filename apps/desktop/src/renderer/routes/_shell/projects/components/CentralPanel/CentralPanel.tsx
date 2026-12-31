@@ -1566,6 +1566,8 @@ export interface CentralTabProps {
   onRename?: () => void
   kind: SessionPane["kind"] | "file" | "notebook" | "history"
   label: string
+  /** Shown on hover instead of the label (the file's path in Analysis, where names repeat). */
+  tooltip?: string
   active: boolean
   dirty?: boolean
   /** The last save of this file failed or got no reply; its text is only in the editor. */
@@ -1584,6 +1586,7 @@ export function CentralTab({
   onRename,
   kind,
   label,
+  tooltip,
   active,
   dirty,
   notSaved,
@@ -1650,7 +1653,7 @@ export function CentralTab({
             else onSelect()
           }}
           className="flex items-center gap-1.5 py-1"
-          title={label}
+          title={tooltip ?? label}
         >
           <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden />
           <span

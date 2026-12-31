@@ -137,9 +137,9 @@ test("A click on an experiment opens Analysis on its folder, which works like an
   await page.screenshot({ path: test.info().outputPath("experiment-in-analysis.png") })
   await page.locator('[data-folder="trial/run1"]').click()
   await page.locator('[data-rel-path="results/trial/run1/metrics.csv"]').click()
-  await expect(page.getByTestId("analysis-preview-path")).toHaveText(
-    "results/trial/run1/metrics.csv",
-  )
+  await expect(
+    page.getByTestId("analysis-preview-column").getByTitle("results/trial/run1/metrics.csv"),
+  ).toBeVisible()
   // The user can close the folder. Another structure marks its own row for it.
   await page.locator('[data-folder="trial"]').click()
   await expect(page.locator('[data-folder="trial"]')).toHaveAttribute("aria-expanded", "false")

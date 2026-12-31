@@ -428,7 +428,7 @@ test("the table scrolls to its last row, and text size and Fit are kept after a 
   await expect(window.getByTestId("analysis-table-zoom")).toHaveText(zoom ?? "")
 })
 
-test("the preview header's terminal and document buttons open them in the Project view", async () => {
+test("the buttons beside the Analysis tabs open sessions and documents in the Project view", async () => {
   test.setTimeout(120_000)
   const window = await openAnalysis()
   await selectFile(window, "options.csv")
@@ -436,8 +436,23 @@ test("the preview header's terminal and document buttons open them in the Projec
   const project = window.getByTestId("project-view")
   await expect(project.getByTestId("terminal").first()).toBeVisible({ timeout: 30_000 })
   await window.locator('[data-testid="science-nav-item"][data-science-tab="analysis"]').click()
-  await expect(window.getByTestId("analysis-preview-path")).toContainText("options.csv")
-  const header = window.getByTestId("analysis-preview-path").locator("..")
+  const header = window.getByTestId("analysis-tab-bar")
+  const tab = window.getByTestId("analysis-preview-column").getByTestId("central-tab")
+  await expect(tab).toContainText("options.csv")
+  // One bar: the buttons are on the row of the tabs, and the file starts right below it.
+  const [bar, tabBox, button, preview] = await Promise.all(
+    [
+      header,
+      tab,
+      window.getByTestId("analysis-new-terminal"),
+      window.getByTestId("analysis-preview"),
+    ].map((part) => part.boundingBox()),
+  )
+  if (!bar || !tabBox || !button || !preview) throw new Error("Missing part of the tab bar")
+  expect(button.y).toBeLessThan(tabBox.y + tabBox.height)
+  expect(tabBox.x + tabBox.width).toBeLessThanOrEqual(button.x)
+  expect(preview.y - (bar.y + bar.height)).toBeLessThan(4)
+  await window.screenshot({ path: test.info().outputPath("analysis-tab-bar.png") })
   await header.evaluate((element) => {
     element.style.maxWidth = "220px"
   })

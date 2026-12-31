@@ -20,7 +20,12 @@ test.each([
   "claude-code",
   "codex",
 ])("experiment discovery with a stubbed %s is read-only until confirmed, then shares Analysis settings", async (agentId) => {
-  const proposal = { ...setup, details: "CSV files record loss by step." }
+  // The agent never picks the structure: Analysis shows Folders until the user changes it.
+  const proposal = {
+    runsFile: setup.runsFile,
+    resultsFolder: setup.resultsFolder,
+    details: "CSV files record loss by step.",
+  }
   const calls: string[][] = []
   h = await createHarness(BUILTIN_AGENTS, {
     runNonInteractiveProcess: async ({ args }) => {
@@ -31,7 +36,7 @@ test.each([
           signal: null,
           error: null,
           stderr: "",
-          stdout: JSON.stringify(proposal),
+          stdout: JSON.stringify({ ...proposal, structure: "auto" }),
         }),
       }
     },
@@ -96,8 +101,13 @@ test("experiment starter creates a planned row and a metrics header once, preser
   expect(await api.setup({ projectId })).toEqual({
     runsFile: "EXPERIMENTS.md",
     resultsFolder: "results",
-    structure: "experiment-run",
+    structure: null,
   })
+  expect((await h.caller.science.analysis.getStructure({ projectId })).defaultValue).toBe("folders")
+  expect(
+    (await api.panel({ projectId, relPath: "EXPERIMENTS.md", defaultResultsFolder: "results" }))
+      .experiments,
+  ).toMatchObject([{ id: "baseline", folder: "results/baseline", runs: [{ name: "run1" }] }])
   await writeFile(md, "user notes")
   await expect(api.createTemplate({ projectId })).rejects.toThrow()
   expect(await readFile(md, "utf8")).toBe("user notes")

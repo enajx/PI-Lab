@@ -1,7 +1,6 @@
 import { realpath } from "node:fs/promises"
 import { basename, join, posix, relative, sep } from "node:path"
 import { worktrees } from "@pi-lab/local-db"
-import { TRPCError } from "@trpc/server"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
 import type { ExperimentPanel, ExperimentRun } from "../../../../shared/experimentPanel"
@@ -12,7 +11,6 @@ import { publicProcedure } from "../../trpc"
 import { guessResultsFolder, realPathInside, statOrNull } from "../analysis/analysis"
 import { readStructureFile, structureFilePath } from "../analysis/structure"
 import { experiment, experimentIndex, readExperimentFile } from "./indexFile"
-import { inspectRun } from "./inspect"
 import { type FoundRun, findRuns, readRunSummary } from "./records"
 import { DATABASE } from "./records/discovery"
 import { databaseSummary } from "./records/summaryCache"
@@ -23,7 +21,7 @@ import { requireExperimentProject } from "./setup"
 const QUIET_MS = 3_600_000
 
 const key = z.string().min(1)
-export const experimentInput = z.object({
+const experimentInput = z.object({
   projectId: key,
   relPath: key,
   defaultResultsFolder: key,
@@ -33,7 +31,7 @@ export const experimentInput = z.object({
 })
 
 /** Reuse Analysis defaults. Only fall back to a conventional folder for unconfigured projects. */
-export async function sources(ctx: AppContext, input: z.infer<typeof experimentInput>) {
+async function sources(ctx: AppContext, input: z.infer<typeof experimentInput>) {
   const project = requireExperimentProject(ctx, input.projectId)
   const root = project.repoPath
   const own = project.metadata
@@ -95,9 +93,7 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
     )
       runs.set(
         found.run,
-        previous && found.observedAt != null
-          ? { ...found, localDir: previous.dir, localRecords: previous.records }
-          : found,
+        previous && found.observedAt != null ? { ...found, localDir: previous.dir } : found,
       )
     groups.set(found.experiment, runs)
     if (!index.has(found.experiment))
@@ -134,7 +130,7 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
     if (state.resultsDir)
       for (const run of await findRuns(state.resultsDir, "auto", [id]))
         if (run.experiment === id) {
-          // A user can fetch only a video or a log. Such directories have no record files.
+          // The local folder can hold only a video or a log, and no record files.
           const inResults = relative(state.resultsDir, run.dir)
           const path = join(root, resultsFolder, inResults)
           const localDir =
@@ -143,11 +139,11 @@ export async function sources(ctx: AppContext, input: z.infer<typeof experimentI
             (await realpath(path)) === join(resultsDir, inResults)
               ? path
               : undefined
-          add({ ...run, observedAt: state.fetchedAt, localDir, localRecords: [] })
+          add({ ...run, observedAt: state.fetchedAt, localDir })
         }
   }
   if (!input.includeArchived && !input.id) for (const id of archived) index.delete(id)
-  return { root, index, groups, warnings, resultsFolder, listedFolder, resultsDir }
+  return { root, index, groups, warnings, resultsFolder, listedFolder }
 }
 
 /** The project folder with the experiment's results, when it is in this checkout. */
@@ -191,11 +187,6 @@ function summary(found: FoundRun): ExperimentRun {
   }
 }
 
-/** The detail tab loads series through the Analysis worker. */
-async function loadRun(ctx: AppContext, found: FoundRun) {
-  return ctx.analysisPreview.experimentRun(found)
-}
-
 export async function readPanel(
   ctx: AppContext,
   input: z.infer<typeof experimentInput>,
@@ -223,13 +214,7 @@ export async function readPanel(
         item.runs.push(run)
         continue
       }
-      const run = await loadRun(ctx, found)
-      const folder = found.localDir ?? found.dir
-      const rel = relative(root, folder)
-      if (rel === resultsFolder || rel.startsWith(resultsFolder + sep))
-        run.files = (found.localRecords ?? found.records)
-          .filter((file) => !file.startsWith("."))
-          .map((file) => join(rel, file).split(sep).join("/"))
+      const run = await ctx.analysisPreview.experimentRun(found)
       for (const warning of run.warnings ?? []) warnings.push(`${found.run}: ${warning}`)
       item.runs.push(run)
     }
@@ -251,31 +236,4 @@ export async function readPanel(
 }
 export const panelProcedures = {
   panel: publicProcedure.input(experimentInput).query(({ ctx, input }) => readPanel(ctx, input)),
-  inspect: publicProcedure
-    .input(
-      experimentInput.extend({ id: key, run: z.string(), kind: z.enum(["Logs", "Code", "Diff"]) }),
-    )
-    .query(async ({ ctx, input }) => {
-      const { root, index, groups } = await sources(ctx, input)
-      const item = index.get(input.id)
-      const found = groups.get(input.id)?.get(input.run)
-      if (!item || (!found && input.run))
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Experiment or run no longer available.",
-        })
-      const result = await inspectRun(
-        root,
-        item,
-        found ? await loadRun(ctx, found) : undefined,
-        found?.dir ?? null,
-        input.kind,
-      )
-      if (input.kind === "Logs" && found?.localDir) {
-        const extra = await inspectRun(root, item, undefined, found.localDir, "Logs")
-        if (extra !== result && extra !== "No log files found for this run.")
-          return result === "No log files found for this run." ? extra : `${result}\n\n${extra}`
-      }
-      return result
-    }),
 }

@@ -23,7 +23,7 @@ const DEFAULT_TIMEOUT_MS = 120_000
  * (`https://git:TOKEN@host/…` becomes `https://host/…`), so a token in a
  * remote URL never reaches an error message or a log.
  */
-export function redactUrlCredentials(text: string): string {
+function redactUrlCredentials(text: string): string {
   return text.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/gi, "$1")
 }
 

@@ -237,7 +237,6 @@ describe("experiments folder structure", () => {
       ),
     ).toEqual(Array(5).fill(true))
     const text = await readFile(structurePath(), "utf8")
-    expect(text).toContain("default: folders")
     expect(text).toContain(`${project.repoPath}: flat`)
 
     // Removing the project's entry uses the default again.
@@ -277,6 +276,34 @@ describe("experiments folder structure", () => {
     })
     await h.caller.science.analysis.setStructure({ projectId: project.id, value: "flat" })
     expect((await list(project.id)).plainFolders).toBe(false)
+  })
+
+  test("Auto-detect that an older version saved is not a choice: Folders shows until the user picks another structure", async () => {
+    await writeRuns()
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    const get = () => h.caller.science.analysis.getStructure({ projectId: project.id })
+    // Saving any project's structure used to write the default, and an agent could suggest `auto`.
+    await writeFile(
+      structurePath(),
+      `default: auto\nprojects:\n  ${project.repoPath}: auto\n  /other: flat\n`,
+    )
+    expect(await get()).toMatchObject({ defaultValue: "folders", projectValue: null })
+    expect((await list(project.id)).plainFolders).toBe(true)
+
+    // The user's own choice of Auto-detect stays, for one project and as the default.
+    await h.caller.science.analysis.setStructure({ projectId: project.id, value: "auto" })
+    expect(await get()).toMatchObject({ defaultValue: "folders", projectValue: "auto" })
+    expect((await list(project.id)).plainFolders).toBe(false)
+    expect(await readFile(structurePath(), "utf8")).toContain("/other: flat")
+    await h.caller.science.analysis.setStructure({ projectId: null, value: "auto" })
+    await h.caller.science.analysis.setStructure({ projectId: project.id, value: null })
+    expect(await get()).toMatchObject({ defaultValue: "auto", projectValue: null })
+  })
+
+  test("saving one project's structure does not write a default the user did not choose", async () => {
+    const project = await h.caller.projects.open({ path: h.repoDir })
+    await h.caller.science.analysis.setStructure({ projectId: project.id, value: "flat" })
+    expect(await readFile(structurePath(), "utf8")).not.toMatch(/^default:/m)
   })
 
   test("the default from Settings applies to projects without their own entry", async () => {

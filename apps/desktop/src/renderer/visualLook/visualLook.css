@@ -60,7 +60,7 @@
 
 .look-mark[data-look="ascii"][data-mark="waiting"]::before {
   content: "\25CF";
-  animation: look-attention 1.4s step-end infinite;
+  animation: look-attention 2s ease-in-out infinite;
 }
 
 .look-mark[data-look="ascii"][data-mark="idle"]::before {
@@ -76,7 +76,7 @@
 }
 
 .look-mark[data-mark="waiting"] circle {
-  animation: look-attention 1.6s ease-in-out infinite;
+  animation: look-attention 2s ease-in-out infinite;
 }
 
 .look-mark[data-look="terminal"]::before {
@@ -105,7 +105,7 @@
 .look-mark[data-look="terminal"][data-mark="waiting"]::before {
   width: min(8px, 100%);
   height: min(8px, 100%);
-  animation: look-attention 1.4s step-end infinite;
+  animation: look-attention 2s ease-in-out infinite;
 }
 
 .look-mark[data-look="terminal"][data-mark="idle"]::before {
@@ -184,8 +184,8 @@
   100% {
     opacity: 1;
   }
-  65% {
-    opacity: 0.5;
+  50% {
+    opacity: 0.35;
   }
 }
 
@@ -381,7 +381,7 @@
 }
 
 :root[data-visual-look] .look-task-bar[data-state="waiting"] {
-  animation: look-attention 1.6s ease-in-out infinite;
+  animation: look-attention 2s ease-in-out infinite;
 }
 
 :root[data-visual-look="terminal"] .look-task-bar {
