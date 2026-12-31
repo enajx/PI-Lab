@@ -517,6 +517,23 @@ describe("TasksWorkspace", () => {
     expect(within(project).queryByRole("menu")).toBeNull()
   })
 
+  test("the board by headings names its projects only when several are shown", () => {
+    const { unmount } = renderWorkspace({ projectId: "" })
+    fireEvent.click(screen.getByRole("button", { name: "Kanban view" }))
+    const names = () =>
+      screen
+        .getAllByTestId("tasks-heading-project")
+        .map((board) => within(board).queryByRole("heading", { level: 2 })?.textContent ?? null)
+    expect(names()).toEqual(["Alpha", "Beta"])
+    unmount()
+
+    // One project is chosen in the toolbar: its board shows only the column picker.
+    renderWorkspace({ projectId: "p1" })
+    fireEvent.click(screen.getByRole("button", { name: "Kanban view" }))
+    expect(names()).toEqual([null])
+    expect(screen.getByRole("button", { name: /^Choose columns for Alpha/ })).toBeTruthy()
+  })
+
   test("shows four Kanban lanes by default and maps existing statuses without rewriting them", () => {
     const onMove = vi.fn(async () => {})
     const planned = task({ key: "planned-stage", title: "Plain todo", status: "planned" })

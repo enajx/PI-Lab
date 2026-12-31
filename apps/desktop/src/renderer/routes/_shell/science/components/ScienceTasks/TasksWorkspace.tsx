@@ -991,6 +991,7 @@ function TaskBoardAndList({
                       <HeadingBoard
                         tasks={filtered}
                         sources={shownSources}
+                        showProjectHeadings={!projectId}
                         split={splitByState}
                         selections={headingSelections}
                         onSelectionChange={(selectedProjectId, keys) =>
@@ -1764,6 +1765,7 @@ const SPLIT_PARTS = boardLanes(["columnTodo", "columnInProgress", "columnDone"])
 function HeadingBoard({
   tasks,
   sources,
+  showProjectHeadings,
   split,
   selections,
   onSelectionChange,
@@ -1772,6 +1774,8 @@ function HeadingBoard({
   onEdit,
 }: BoardProps & {
   sources: TaskSource[]
+  /** Name each project above its board; off when the toolbar already names the only one. */
+  showProjectHeadings: boolean
   /** Split by state: each heading column shows To do, In progress and Done parts. */
   split: boolean
   selections: Record<string, string[]>
@@ -1811,10 +1815,17 @@ function HeadingBoard({
           const visibleKeys = headingVisibleKeys(source.projectId, columns, selections)
           return (
             <section key={source.projectId} data-testid="tasks-heading-project">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <h2 className="min-w-0 truncate font-medium text-panel-title text-xs uppercase tracking-wide">
-                  {source.projectName}
-                </h2>
+              <div
+                className={cn(
+                  "mb-2 flex items-center gap-2",
+                  showProjectHeadings ? "justify-between" : "justify-end",
+                )}
+              >
+                {showProjectHeadings ? (
+                  <h2 className="min-w-0 truncate font-medium text-panel-title text-xs uppercase tracking-wide">
+                    {source.projectName}
+                  </h2>
+                ) : null}
                 <ColumnPicker
                   label={`${t("Choose columns for")} ${source.projectName}`}
                   columns={columns.map((column) => ({
