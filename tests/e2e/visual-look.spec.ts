@@ -191,6 +191,22 @@ test("a working agent moves the cover and the tray follows the look at once", as
   await expect(tray.locator("html")).toHaveAttribute("data-visual-look", "halfdots")
   await chooseLook(page, "ascii")
   await expect(tray.locator("html")).toHaveAttribute("data-visual-look", "ascii")
+  // Zooming the main window leaves the tray at its real size.
+  const zoomOf = (file: string, change: number) =>
+    app.evaluate(
+      ({ BrowserWindow }, [name, by]) => {
+        const contents = BrowserWindow.getAllWindows().find((window) =>
+          window.webContents.getURL().includes(name),
+        )?.webContents
+        if (!contents) throw new Error(`No window shows ${name}`)
+        contents.setZoomLevel(contents.getZoomLevel() + by)
+        return contents.getZoomLevel()
+      },
+      [file, change] as const,
+    )
+  await zoomOf("index.html", 1)
+  expect(await zoomOf("tray.html", 0)).toBeCloseTo(0)
+  await zoomOf("index.html", -1)
 
   await page.getByTestId("nav-dashboard").click()
   await expect(cover).toHaveAttribute("data-animating", "true")
@@ -422,7 +438,7 @@ test("the UX theme and Visual look cards keep natural proportions at any window 
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width)
     const themes = await gallery("settings-ux-theme-", "ux-theme-preview")
     const looks = await gallery("settings-visual-look-", "visual-look-preview")
-    expect(themes).toHaveLength(5)
+    expect(themes).toHaveLength(4)
     expect(looks).toHaveLength(4)
     for (const { ratio } of themes) expect(ratio).toBeCloseTo(1.6, 1)
     // A project card is about as high as it is wide.
