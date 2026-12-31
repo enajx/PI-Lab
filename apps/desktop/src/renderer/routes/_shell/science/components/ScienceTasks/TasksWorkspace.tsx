@@ -2011,6 +2011,10 @@ interface BoardProps {
   onEdit: (task: TaskRecord) => void
 }
 
+/**
+ * One column of a board. It is as tall as the tallest column next to it and takes a drop
+ * anywhere, while its background ends a little below its last card or Add task.
+ */
 function BoardColumn({
   title,
   icon,
@@ -2046,63 +2050,71 @@ function BoardColumn({
     <fieldset
       aria-label={title}
       data-testid="board-column"
-      className={cn(
-        "flex min-w-0 flex-col gap-2 rounded-xl bg-muted/50 p-2",
-        bare ? "min-h-16" : "min-h-40",
-      )}
+      className={cn("min-w-0", bare ? "min-h-16" : "min-h-40")}
       onDragOver={(event) => {
         if (!refusesDrop) event.preventDefault()
       }}
       onDrop={onDrop}
     >
-      {bare ? null : (
-        <header className="flex h-7 min-w-0 items-center gap-1.5 px-1.5">
-          {icon}
-          <h3 className="min-w-0 truncate font-semibold text-foreground/80 text-xs" title={title}>
-            {title}
-          </h3>
-          <span className="shrink-0 text-muted-foreground text-xs">{tasks.length}</span>
-          <span className="ml-auto flex shrink-0 items-center">
-            {onHide ? (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-6 shrink-0 text-muted-foreground"
-                aria-label={`${t("Hide")} ${title} ${t("column")}`}
-                data-feature-help={t("Hide this heading column without changing the TODO Markdown")}
-                onClick={onHide}
-              >
-                <Eye className="size-3.5" />
-              </Button>
-            ) : null}
-            {addStatus ? (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-6 shrink-0 text-muted-foreground"
-                aria-label={`${t("Add task to")} ${title}`}
-                data-feature-help={t("Add a task to this column of the TODO Markdown")}
-                onClick={() => {
-                  if (addTarget) setAdding(true)
-                  else void add(null, addStatus, "").catch(reportTaskActionFailure)
-                }}
-              >
-                <Plus className="size-3.5" />
-              </Button>
-            ) : null}
-          </span>
-        </header>
-      )}
-      <BoardCards tasks={doneLast(tasks)} onEdit={onEdit} />
-      {addStatus ? (
-        <AddTaskField
-          variant="card"
-          target={addTarget}
-          status={addStatus}
-          editing={adding}
-          onEditingChange={setAdding}
-        />
-      ) : null}
+      <div
+        data-testid="board-column-background"
+        className={cn(
+          "flex flex-col gap-2 rounded-xl bg-muted/50 p-2",
+          // An empty column without Add task is as tall as one with only Add task.
+          bare ? "min-h-14" : "min-h-23",
+        )}
+      >
+        {bare ? null : (
+          <header className="flex h-7 min-w-0 items-center gap-1.5 px-1.5">
+            {icon}
+            <h3 className="min-w-0 truncate font-semibold text-foreground/80 text-xs" title={title}>
+              {title}
+            </h3>
+            <span className="shrink-0 text-muted-foreground text-xs">{tasks.length}</span>
+            <span className="ml-auto flex shrink-0 items-center">
+              {onHide ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 shrink-0 text-muted-foreground"
+                  aria-label={`${t("Hide")} ${title} ${t("column")}`}
+                  data-feature-help={t(
+                    "Hide this heading column without changing the TODO Markdown",
+                  )}
+                  onClick={onHide}
+                >
+                  <Eye className="size-3.5" />
+                </Button>
+              ) : null}
+              {addStatus ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 shrink-0 text-muted-foreground"
+                  aria-label={`${t("Add task to")} ${title}`}
+                  data-feature-help={t("Add a task to this column of the TODO Markdown")}
+                  onClick={() => {
+                    if (addTarget) setAdding(true)
+                    else void add(null, addStatus, "").catch(reportTaskActionFailure)
+                  }}
+                >
+                  <Plus className="size-3.5" />
+                </Button>
+              ) : null}
+            </span>
+          </header>
+        )}
+        <BoardCards tasks={doneLast(tasks)} onEdit={onEdit} />
+        {addStatus ? (
+          <AddTaskField
+            variant="card"
+            target={addTarget}
+            status={addStatus}
+            editing={adding}
+            onEditingChange={setAdding}
+          />
+        ) : null}
+      </div>
     </fieldset>
   )
 }

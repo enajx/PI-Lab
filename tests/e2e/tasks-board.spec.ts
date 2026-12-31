@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -8,6 +8,7 @@ import {
   type ElectronApplication,
   _electron as electron,
   expect,
+  type Locator,
   type Page,
   test,
 } from "./fixtures/playwright"
@@ -121,4 +122,79 @@ test("The board by headings names its projects with All projects, and not with o
   if (!board || !button) throw new Error("The board is not shown")
   expect(Math.round(button.x + button.width)).toBe(Math.round(board.x + board.width))
   await window.screenshot({ path: join(".cache", "screens", "tasks-board-one-project.png") })
+})
+
+test("A board column's background ends below Add task, and the empty space under it still takes a drop", async () => {
+  test.setTimeout(120_000)
+  const window = await openBoard()
+  await chooseProject(window, "alpha")
+  const todo = () => readFile(join(dataDir, "alpha", "TODO.md"), "utf8")
+  const card = (title: string) =>
+    window.getByTestId("task-card").filter({ has: window.getByText(title, { exact: true }) })
+
+  /** The short column is as tall as the long one next to it, but painted only around its content. */
+  const expectShortBackground = async (short: Locator, long: Locator) => {
+    const box = async (target: Locator) => {
+      const bounds = await target.boundingBox()
+      if (!bounds) throw new Error("A column is not shown")
+      return { top: bounds.y, bottom: bounds.y + bounds.height }
+    }
+    const [drop, neighbour, painted, add] = [
+      await box(short),
+      await box(long),
+      await box(short.getByTestId("board-column-background")),
+      await box(short.getByTestId("task-add")),
+    ]
+    expect(Math.round(drop.bottom)).toBe(Math.round(neighbour.bottom))
+    expect(painted.bottom - add.bottom).toBeGreaterThan(4)
+    expect(painted.bottom - add.bottom).toBeLessThan(16)
+    expect(drop.bottom - painted.bottom).toBeGreaterThan(60)
+    await expect(short).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+  }
+  /** Drop a card at the very bottom of a column, far below its background. */
+  const dropAtBottom = async (title: string, column: Locator) => {
+    const bounds = await column.boundingBox()
+    if (!bounds) throw new Error("The column is not shown")
+    await card(title).dragTo(column, {
+      targetPosition: { x: bounds.width / 2, y: bounds.height - 6 },
+    })
+  }
+  const group = (name: string) => window.getByRole("group", { name, exact: true })
+
+  // The board by headings: the drop moves the task under the heading.
+  await expectShortBackground(group("TODO / Writing"), group("TODO / Implementation"))
+  await window.screenshot({ path: join(".cache", "screens", "tasks-board-short-column.png") })
+  await dropAtBottom("Alpha step 1", group("TODO / Writing"))
+  await expect.poll(todo).toMatch(/## Writing[\s\S]*- \[ \] Alpha step 1/)
+
+  // Split by state: the drop sets the state.
+  await window.getByRole("button", { name: "Display" }).click()
+  const panel = window.getByTestId("tasks-display-panel")
+  await panel.getByRole("checkbox", { name: "Split by state" }).click()
+  await window.keyboard.press("Escape")
+  const implementation = window.getByRole("region", { name: "TODO / Implementation" })
+  const part = (name: string) => implementation.getByRole("group", { name, exact: true })
+  await expectShortBackground(part("In Progress"), part("Todo"))
+  await window.screenshot({ path: join(".cache", "screens", "tasks-split-short-column.png") })
+  await dropAtBottom("Alpha step 2", part("In Progress"))
+  await expect.poll(todo).toContain("- [~] Alpha step 2")
+
+  // The board by status.
+  await window.getByRole("button", { name: "Display" }).click()
+  await window.getByRole("button", { name: "Group by Kanban" }).click()
+  await window.keyboard.press("Escape")
+  await expectShortBackground(group("In Progress"), group("Todo"))
+  await window.screenshot({ path: join(".cache", "screens", "tasks-status-short-column.png") })
+  await dropAtBottom("Alpha step 3", group("In Progress"))
+  await expect.poll(todo).toContain("- [~] Alpha step 3")
+
+  // Swimlanes, with every project.
+  await chooseProject(window, "All projects")
+  await window.getByRole("button", { name: "Display" }).click()
+  await panel.getByRole("checkbox", { name: "Swimlanes by project" }).click()
+  await window.keyboard.press("Escape")
+  await expectShortBackground(group("alpha In Progress"), group("alpha Todo"))
+  await window.screenshot({ path: join(".cache", "screens", "tasks-swimlanes-short-column.png") })
+  await dropAtBottom("Alpha step 4", group("alpha In Progress"))
+  await expect.poll(todo).toContain("- [~] Alpha step 4")
 })
