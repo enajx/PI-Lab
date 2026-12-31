@@ -46,7 +46,6 @@ const files = [
   "*.sqlite-wal",
   "*.sqlite3-wal",
   "run.heartbeat",
-  "*.status",
   "run.json",
   "*.jsonl",
   "*.ndjson",
@@ -58,10 +57,6 @@ const files = [
   "config.json",
   "summary.json",
   "pi-lab-run.json",
-  "pi-lab-changes.diff",
-  "*.log",
-  "*.out",
-  "*.err",
 ]
 const active = new Set(["RUNNING", "QUEUED", "PENDING", "REQUEUED"])
 const terminal = new Set([

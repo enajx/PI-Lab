@@ -47,7 +47,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
-test("Experiment sync pulls records and logs with real rsync from a configured local test host only into a private cache", async () => {
+test("Experiment sync pulls only records with real rsync from a configured local test host only into a private cache", async () => {
   await writeFile(join(source, "metrics.csv"), "step,loss\n0,1\n")
   await writeFile(join(source, "pi-lab.log"), "starting")
   await writeFile(join(source, "metrics.jsonl"), '{"step":1,"loss":0.8}\n')
@@ -78,7 +78,6 @@ test("Experiment sync pulls records and logs with real rsync from a configured l
     "metrics.jsonl",
     "params.yaml",
     "pi-lab-run.json",
-    "pi-lab.log",
   ])
   expect(await readFile(join(copied, "metrics.csv"), "utf8")).toBe("step,loss\n0,1\n")
 })

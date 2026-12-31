@@ -1033,11 +1033,11 @@ export function ScienceAnalysis({
                     >
                       {/* Empty: the tabs start after the first part of the bar. */}
                       <div className="shrink-0" />
-                      <div className="min-w-0 flex-1" />
-                      <div className="flex shrink-0 items-center gap-0.5 px-1">
+                      <div className="flex-1" />
+                      <div className="flex min-w-0 items-center gap-0.5 px-1">
                         <div
                           ref={setFileControls}
-                          className="flex shrink-0 items-center gap-2 pe-1 empty:hidden"
+                          className="peer flex min-w-0 items-center gap-2 overflow-hidden pe-1 empty:hidden"
                         />
                         <NewPaneButtons
                           onNewPane={(create) => openNewPane(selectedProjectId, create)}

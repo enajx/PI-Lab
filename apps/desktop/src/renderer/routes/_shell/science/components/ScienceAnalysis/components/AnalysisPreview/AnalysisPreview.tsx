@@ -1001,14 +1001,15 @@ export type NewPaneKind = "agent" | "terminal" | "markdown"
 
 /**
  * The project view's pane buttons (+ menu, new agent, new terminal, new
- * document), here opening their pane in the Project view.
+ * document), here opening their pane in the Project view. In a narrow bar with a file's
+ * own controls before them (`peer`), only the + menu stays: it has the same three.
  */
 export function NewPaneButtons({ onNewPane }: { onNewPane: (create: NewPaneKind) => void }) {
   const t = useTranslate()
   const iconButton =
     "flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
   return (
-    <div className="flex shrink-0 items-center gap-0.5">
+    <div className="flex shrink-0 items-center gap-0.5 @max-[500px]/controls:peer-[:not(:empty)]:[&>button]:hidden">
       <AddPaneMenu
         panel="analysis"
         onAgent={() => onNewPane("agent")}

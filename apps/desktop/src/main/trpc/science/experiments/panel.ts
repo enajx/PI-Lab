@@ -130,7 +130,7 @@ async function sources(ctx: AppContext, input: z.infer<typeof experimentInput>) 
     if (state.resultsDir)
       for (const run of await findRuns(state.resultsDir, "auto", [id]))
         if (run.experiment === id) {
-          // A user can fetch only a video or a log. Such directories have no record files.
+          // The local folder can hold only a video or a log, and no record files.
           const inResults = relative(state.resultsDir, run.dir)
           const path = join(root, resultsFolder, inResults)
           const localDir =

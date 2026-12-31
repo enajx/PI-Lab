@@ -77,7 +77,7 @@ export function parseStructureValue(value: string): ExperimentsStructure | strin
   const trimmed = value.trim()
   if (!trimmed.includes("{") && !trimmed.includes("/")) {
     if (!(STRUCTURE_PRESETS as readonly string[]).includes(trimmed)) {
-      return `Unknown experiments structure "${value}". Use one of ${STRUCTURE_PRESETS.join(", ")}, or a pattern such as "{experiment}/{run}/".`
+      return `Unknown experiments structure "${value}". Use one of ${STRUCTURE_PRESETS.map(valueToSave).join(", ")}, or a pattern such as "{experiment}/{run}/".`
     }
     const preset = trimmed as StructurePreset
     if (preset === "auto") return { kind: "auto" }

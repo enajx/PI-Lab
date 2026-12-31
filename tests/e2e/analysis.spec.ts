@@ -892,6 +892,26 @@ test("marimo starts interactively, stops on artifact switch, and is reaped on ap
   await expect(counter).toHaveText("1")
   await expect.poll(lifecycleLog).toMatch(/start:\d+/)
 
+  // In the smallest window the file's controls and the + menu still fit in the bar of the tabs.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(900, 700))
+  await expect.poll(() => window.evaluate(() => window.innerWidth)).toBeLessThan(910)
+  const bar = window.getByTestId("analysis-tab-bar")
+  await expect
+    .poll(() =>
+      bar.evaluate((element) => {
+        const end = element.getBoundingClientRect().right
+        return [...element.querySelectorAll("button, [data-testid]")]
+          .filter((part) => part.getBoundingClientRect().right > end)
+          .map((part) => (part as HTMLElement).dataset.testid)
+      }),
+    )
+    .toEqual([])
+  await window.screenshot({ path: test.info().outputPath("narrow-tab-bar.png") })
+  await window.getByTestId("analysis-add-menu").click()
+  await expect(window.getByTestId("analysis-add-menu-options").getByRole("menuitem")).toHaveCount(3)
+  await window.getByTestId("analysis-add-menu").click()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1280, 800))
+
   await window.locator(`[data-testid="analysis-file"][data-rel-path="${CSV_REL_PATH}"]`).click()
   await expect(window.getByTestId("analysis-preview-table")).toBeVisible()
   await expect.poll(lifecycleLog).toMatch(/stop:\d+/)
