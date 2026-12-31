@@ -9,13 +9,16 @@ import yaml from "js-yaml"
  * global YAML file in PI Lab's data folder, so the user or their agent can edit
  * it by hand:
  *
- *   default: folders
+ *   default: flat
  *   projects:
  *     /Users/me/code/my-project: experiment-run
  *
  * A value is a preset id ({@link STRUCTURE_PRESETS}) or a custom pattern such
  * as `{experiment}/{run}/`. A missing file means `default: folders` and no project
  * entries. An invalid file or value is an error, never a silent fallback.
+ *
+ * Auto-detect is `auto-detect` in the file. Up to 0.1.21 it was `auto`, which was also
+ * written when the user had not chosen it, so `auto` in the file counts as no choice.
  */
 
 /** The YAML file's name inside PI Lab's data folder (`app.getPath("userData")`). */
@@ -30,6 +33,11 @@ export const STRUCTURE_PRESETS = [
   "flat",
 ] as const
 export type StructurePreset = (typeof STRUCTURE_PRESETS)[number]
+
+/** Auto-detect in the file, when the user chose it. */
+const SAVED_AUTO = "auto-detect"
+/** Auto-detect as older versions saved it, chosen or not. */
+const OLD_AUTO = "auto"
 
 /** The value used when the file has no `default`. */
 export const DEFAULT_STRUCTURE_VALUE: StructurePreset = "folders"
@@ -69,7 +77,7 @@ export function parseStructureValue(value: string): ExperimentsStructure | strin
   const trimmed = value.trim()
   if (!trimmed.includes("{") && !trimmed.includes("/")) {
     if (!(STRUCTURE_PRESETS as readonly string[]).includes(trimmed)) {
-      return `Unknown experiments structure "${value}". Use one of ${STRUCTURE_PRESETS.join(", ")}, or a pattern such as "{experiment}/{run}/".`
+      return `Unknown experiments structure "${value}". Use one of ${STRUCTURE_PRESETS.map(valueToSave).join(", ")}, or a pattern such as "{experiment}/{run}/".`
     }
     const preset = trimmed as StructurePreset
     if (preset === "auto") return { kind: "auto" }
@@ -158,8 +166,8 @@ export async function readStructureFile(path: string): Promise<StructureFile> {
         '`default` must be a preset id or a pattern (put a pattern in quotes, for example "{experiment}/{run}/").',
       )
     }
-    defaultValue = record.default
-    checkValue(path, defaultValue, "default")
+    const saved = savedValue(path, record.default, "default")
+    if (saved !== null) defaultValue = saved
   }
   const projects: Record<string, string> = {}
   if (record.projects !== undefined && record.projects !== null) {
@@ -173,28 +181,47 @@ export async function readStructureFile(path: string): Promise<StructureFile> {
           `the structure for ${projectPath} must be a preset id or a pattern (put a pattern in quotes, for example "{experiment}/{run}/").`,
         )
       }
-      checkValue(path, value, projectPath)
-      projects[projectPath] = value
+      const saved = savedValue(path, value, projectPath)
+      if (saved !== null) projects[projectPath] = saved
     }
   }
   return { defaultValue, projects }
 }
 
-function checkValue(path: string, value: string, where: string): void {
+/** A value of the file as the app uses it, or null for an old `auto`, which is no choice. */
+function savedValue(path: string, value: string, where: string): string | null {
+  if (value.trim() === OLD_AUTO) return null
+  if (value.trim() === SAVED_AUTO) return "auto"
   const parsed = parseStructureValue(value)
   if (typeof parsed === "string") throw invalidFile(path, `${where}: ${parsed}`)
+  return value
+}
+
+/** The app's value as the file has it. */
+function valueToSave(value: string): string {
+  return value.trim() === "auto" ? SAVED_AUTO : value
 }
 
 const FILE_HEADER = `# PI Lab experiments folder structure, used by Analysis to group results.
-# default: the structure for projects without their own entry.
+# default: the structure for projects without their own entry (${DEFAULT_STRUCTURE_VALUE} when missing).
 # projects: per-project structures, keyed by project path.
-# Values: ${STRUCTURE_PRESETS.join(", ")},
+# Values: ${STRUCTURE_PRESETS.map(valueToSave).join(", ")},
 # or a pattern such as "{experiment}/{run}/" ({experiment}, {run}, * or a folder name).
 `
 
-/** Write the structure file (header comment, then YAML), replacing it atomically. */
+/**
+ * Write the structure file (header comment, then YAML), replacing it atomically. The default
+ * is written only when it differs from the app's own, so saving a project does not fix it.
+ */
 export async function writeStructureFile(path: string, file: StructureFile): Promise<void> {
-  const body = yaml.dump({ default: file.defaultValue, projects: file.projects })
+  const projects = Object.fromEntries(
+    Object.entries(file.projects).map(([project, value]) => [project, valueToSave(value)]),
+  )
+  const body = yaml.dump(
+    file.defaultValue === DEFAULT_STRUCTURE_VALUE
+      ? { projects }
+      : { default: valueToSave(file.defaultValue), projects },
+  )
   const temp = `${path}.${process.pid}.tmp`
   await writeFile(temp, `${FILE_HEADER}${body}`, "utf8")
   await rename(temp, path)

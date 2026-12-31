@@ -59,9 +59,6 @@ test("experiment panel joins run history to the index and keeps planned experime
       ],
     },
   ])
-  await expect(
-    api.inspect({ ...input, id: "trial", run: "../outside", kind: "Logs" }),
-  ).rejects.toThrow(/run/i)
 })
 
 test("experiment panel refuses linked results outside the project", async () => {
@@ -106,7 +103,6 @@ test("experiment panel finds worktree wrapper runs and uses start time even when
     const dir = join(checkout, "results/trial", name)
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, "pi-lab-run.json"), JSON.stringify({ status, startedAt: start }))
-    await writeFile(join(dir, "pi-lab.log"), name)
   }
   const api = h.caller.science.experiments
   for (const params of [input, { ...input, id: "trial" }]) {
@@ -116,10 +112,9 @@ test("experiment panel finds worktree wrapper runs and uses start time even when
       runs: [{ name: "new" }, { name: "old" }],
     })
   }
-  expect(await api.inspect({ ...input, id: "trial", run: "new", kind: "Logs" })).toContain("new")
 })
 
-test("comparison returns each run's curves and Analysis paths without changing the compact view", async () => {
+test("the alert check reads the metrics of every run, and the panel only those of the latest", async () => {
   for (const [name, value] of [
     ["one", 2],
     ["two", 4],
@@ -132,7 +127,6 @@ test("comparison returns each run's curves and Analysis paths without changing t
   const api = h.caller.science.experiments
   const runs = (await api.panel({ ...query, allRuns: true })).experiments[0]?.runs ?? []
   expect(runs.map((r) => r.metrics[0]?.values[0]).sort()).toEqual([2, 4])
-  for (const run of runs) expect(run.files).toEqual([`results/trial/${run.name}/metrics.csv`])
   expect((await api.panel(query)).experiments[0]?.runs[1]?.metrics).toEqual([])
 })
 test("editing a project preserves the experiments index", async () => {
@@ -165,7 +159,7 @@ test("experiment panel keeps distinct runs with the same name and discovers root
   const api = h.caller.science.experiments
   const data = await api.panel(input)
   expect(data.experiments.find((e) => e.id === "trial")?.runs).toHaveLength(2)
-  expect((await api.panel({ ...input, id: "results" })).experiments[0]?.runs[0]?.files).toEqual([
-    "results/metrics.csv",
+  expect((await api.panel({ ...input, id: "results" })).experiments[0]?.runs).toMatchObject([
+    { name: "main", metrics: [{ name: "loss", values: [3] }] },
   ])
 })

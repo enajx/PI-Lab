@@ -1,1 +1,1 @@
-export { AnalysisPreview } from "./AnalysisPreview"
+export { AnalysisPreview, NewPaneButtons, type NewPaneKind } from "./AnalysisPreview"

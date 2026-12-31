@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { Bot, FileText, TerminalSquare } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import type { DataFilePreview } from "../../../../../../../../main/trpc/science/analysis"
 import { AddPaneMenu } from "../../../../../../../components/AddPaneMenu"
 import {
@@ -56,7 +57,7 @@ export function AnalysisPreview({
   relPath,
   kind,
   onOpenNotebook,
-  onNewPane,
+  controls,
 }: {
   projectId: string
   /** The project's folder (where Export CSV's save dialog opens); null while unknown. */
@@ -65,8 +66,8 @@ export function AnalysisPreview({
   kind: DataFileKind
   /** Open this Jupyter or marimo notebook on its own server, in a Project view tab. */
   onOpenNotebook: (relPath: string) => void
-  /** Open a new pane in the Project view (the + menu, agent, terminal and document buttons). */
-  onNewPane: (create: NewPaneKind) => void
+  /** Where this file's own controls go in the bar of the tabs, or null when another file has them. */
+  controls: HTMLElement | null
 }) {
   const t = useTranslate()
   const trpc = useTRPC()
@@ -117,55 +118,47 @@ export function AnalysisPreview({
 
   return (
     <div data-deselect-area className="flex h-full min-h-0 flex-col">
-      <div
-        data-deselect-area
-        className="@container/controls relative flex shrink-0 flex-wrap items-center gap-2 border-border border-b px-4 py-2"
-      >
-        <span
-          data-testid="analysis-preview-path"
-          className="min-w-0 max-w-[33%] truncate font-mono text-foreground/50 text-xs"
-          title={relPath}
-        >
-          {relPath}
-        </span>
-        <span className="flex-1" />
-        {pdf && pdfStatus !== "" ? (
-          <span
-            data-testid="analysis-pdf-status"
-            className="shrink-0 text-muted-foreground text-xs"
-          >
-            {pdfStatus}
-          </span>
-        ) : null}
-        {kind === "marimo" ? (
-          <span
-            data-testid="analysis-preview-label"
-            className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-muted-foreground text-xs"
-          >
-            {t("marimo notebook")}
-          </span>
-        ) : null}
-        {kind === "notebook" || kind === "marimo" ? (
-          <button
-            type="button"
-            data-testid="analysis-open-notebook"
-            title={t("Run this notebook on its own server in a tab")}
-            onClick={() => onOpenNotebook(relPath)}
-            className="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs"
-          >
-            {t("Open notebook")}
-          </button>
-        ) : null}
-        {renderTool ? (
-          <RenderControl
-            projectId={projectId}
-            relPath={relPath}
-            tool={renderTool}
-            onRendered={(result) => setRendered({ relPath, result, at: Date.now() })}
-          />
-        ) : null}
-        <NewPaneButtons onNewPane={onNewPane} />
-      </div>
+      {controls &&
+        createPortal(
+          <>
+            {pdf && pdfStatus !== "" ? (
+              <span
+                data-testid="analysis-pdf-status"
+                className="shrink-0 text-muted-foreground text-xs"
+              >
+                {pdfStatus}
+              </span>
+            ) : null}
+            {kind === "marimo" ? (
+              <span
+                data-testid="analysis-preview-label"
+                className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-muted-foreground text-xs"
+              >
+                {t("marimo notebook")}
+              </span>
+            ) : null}
+            {kind === "notebook" || kind === "marimo" ? (
+              <button
+                type="button"
+                data-testid="analysis-open-notebook"
+                title={t("Run this notebook on its own server in a tab")}
+                onClick={() => onOpenNotebook(relPath)}
+                className="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs"
+              >
+                {t("Open notebook")}
+              </button>
+            ) : null}
+            {renderTool ? (
+              <RenderControl
+                projectId={projectId}
+                relPath={relPath}
+                tool={renderTool}
+                onRendered={(result) => setRendered({ relPath, result, at: Date.now() })}
+              />
+            ) : null}
+          </>,
+          controls,
+        )}
       <div
         data-testid="analysis-preview"
         data-deselect-area
@@ -1008,14 +1001,15 @@ export type NewPaneKind = "agent" | "terminal" | "markdown"
 
 /**
  * The project view's pane buttons (+ menu, new agent, new terminal, new
- * document), here opening their pane in the Project view.
+ * document), here opening their pane in the Project view. In a narrow bar with a file's
+ * own controls before them (`peer`), only the + menu stays: it has the same three.
  */
-function NewPaneButtons({ onNewPane }: { onNewPane: (create: NewPaneKind) => void }) {
+export function NewPaneButtons({ onNewPane }: { onNewPane: (create: NewPaneKind) => void }) {
   const t = useTranslate()
   const iconButton =
     "flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
   return (
-    <div className="-my-1 flex shrink-0 items-center gap-0.5">
+    <div className="flex shrink-0 items-center gap-0.5 @max-[500px]/controls:peer-[:not(:empty)]:[&>button]:hidden">
       <AddPaneMenu
         panel="analysis"
         onAgent={() => onNewPane("agent")}

@@ -25,13 +25,13 @@ async function openSetup(handlers: FakeHandlers): Promise<void> {
   await screen.findByLabelText("Experiments file")
 }
 
-test("reviews discovered experiment paths, formats and metrics before applying edits", async () => {
+test("reviews discovered paths before applying them, and keeps the structure the user chose", async () => {
   const save = vi.fn(() => defaults)
   await openSetup({
+    "science.experiments.setup": () => ({ ...defaults, structure: "flat" }),
     "science.experiments.discoverSetup": () => ({
       runsFile: "notes/runs.md",
       resultsFolder: "outputs",
-      structure: "experiment-run",
       details: "TSV files with step and loss",
     }),
     "science.experiments.saveSetup": save,
@@ -47,7 +47,7 @@ test("reviews discovered experiment paths, formats and metrics before applying e
       projectId: "p1",
       runsFile: "notes/runs.md",
       resultsFolder: "outputs/new",
-      structure: "experiment-run",
+      structure: "flat",
     }),
   )
 })
@@ -88,7 +88,8 @@ test("project wrapper choices survive agent discovery without being set by the a
   await openSetup({
     "science.experiments.setup": () => ({ ...defaults, experimentWrapper: false }),
     "science.experiments.discoverSetup": () => ({
-      ...defaults,
+      runsFile: null,
+      resultsFolder: null,
       details: "CSV data",
       experimentWrapper: false,
     }),

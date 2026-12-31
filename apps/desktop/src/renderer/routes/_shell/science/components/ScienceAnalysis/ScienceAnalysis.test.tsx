@@ -574,6 +574,12 @@ describe("ScienceAnalysis", () => {
     fireEvent.click(await screen.findByTestId("analysis-experiment"))
     fireEvent.click(await screen.findByTestId("analysis-file"))
     await screen.findByTestId("analysis-open-notebook")
+    // The buttons are in the bar of the tabs: there is no second bar, and no path text.
+    const bar = within(screen.getByTestId("analysis-tab-bar"))
+    for (const id of ["add-menu", "new-agent", "new-terminal", "new-markdown", "open-notebook"])
+      expect(bar.getByTestId(`analysis-${id}`)).toBeTruthy()
+    expect(screen.getByTestId("analysis-preview").previousElementSibling).toBeNull()
+    expect(within(screen.getByTestId("analysis-preview-column")).queryByText(relPath)).toBeNull()
     expect(screen.queryByTestId("science-sessions")).toBeNull()
     expect(screen.queryByTestId("science-sessions-expand")).toBeNull()
 
@@ -613,9 +619,8 @@ describe("ScienceAnalysis", () => {
     })
     fireEvent.click(await screen.findByTestId("analysis-experiment"))
     fireEvent.click(await screen.findByTestId("analysis-file"))
-    expect((await screen.findByTestId("analysis-preview-path")).textContent).toBe(
-      "results/notes.md",
-    )
+    await screen.findByTestId("analysis-preview")
+    expect(screen.getByTestId("central-tab-select").title).toBe("results/notes.md")
     fireEvent.contextMenu(screen.getByTestId("central-tab"))
     expect(screen.queryByText("Pin to right side panel")).toBeNull()
   })
@@ -1234,13 +1239,13 @@ describe("ScienceAnalysis", () => {
       "science.analysis.preview": () => ({ type: "image", dataUrl: "data:image/png;base64," }),
     })
     fireEvent.click(await screen.findByTestId("analysis-file"))
-    expect(await screen.findByTestId("analysis-preview-path")).toBeTruthy()
+    expect(await screen.findByTestId("analysis-preview")).toBeTruthy()
 
     // In the search box Escape stays with the field.
     const search = screen.getByTestId("analysis-search")
     search.focus()
     fireEvent.keyDown(search, { key: "Escape" })
-    expect(screen.getByTestId("analysis-preview-path")).toBeTruthy()
+    expect(screen.getByTestId("analysis-preview")).toBeTruthy()
     search.blur()
 
     // With a dialog open, Escape is the dialog's.
@@ -1248,12 +1253,12 @@ describe("ScienceAnalysis", () => {
     dialog.setAttribute("role", "dialog")
     document.body.append(dialog)
     fireEvent.keyDown(window, { key: "Escape" })
-    expect(screen.getByTestId("analysis-preview-path")).toBeTruthy()
+    expect(screen.getByTestId("analysis-preview")).toBeTruthy()
     dialog.remove()
 
     fireEvent.keyDown(window, { key: "Escape" })
     expect(await screen.findByTestId("analysis-no-selection")).toBeTruthy()
-    expect(screen.queryByTestId("analysis-preview-path")).toBeNull()
+    expect(screen.queryByTestId("analysis-preview")).toBeNull()
   })
 
   test("a click on empty space deselects the file; clicks on files, controls or the preview content do not", async () => {
@@ -1271,7 +1276,7 @@ describe("ScienceAnalysis", () => {
         (element) => element.dataset.relPath === "plot.png",
       ) as HTMLElement
       fireEvent.click(row)
-      await screen.findByTestId("analysis-preview-path")
+      await screen.findByTestId("analysis-preview")
     }
     await select()
     // Controls and the preview content keep the selection.
@@ -1279,7 +1284,7 @@ describe("ScienceAnalysis", () => {
     fireEvent.click(screen.getByTestId("analysis-category-all"))
     fireEvent.click(screen.getByTestId("analysis-search"))
     fireEvent.click(await screen.findByTestId("analysis-preview-image"))
-    expect(screen.getByTestId("analysis-preview-path")).toBeTruthy()
+    expect(screen.getByTestId("analysis-preview")).toBeTruthy()
 
     // The empty area of the list deselects.
     fireEvent.click(screen.getByTestId("analysis-files-list"))

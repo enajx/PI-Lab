@@ -47,7 +47,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
-test("Experiment sync pulls records and logs with real rsync from a configured local test host only into a private cache", async () => {
+test("Experiment sync pulls only records with real rsync from a configured local test host only into a private cache", async () => {
   await writeFile(join(source, "metrics.csv"), "step,loss\n0,1\n")
   await writeFile(join(source, "pi-lab.log"), "starting")
   await writeFile(join(source, "metrics.jsonl"), '{"step":1,"loss":0.8}\n')
@@ -78,7 +78,6 @@ test("Experiment sync pulls records and logs with real rsync from a configured l
     "metrics.jsonl",
     "params.yaml",
     "pi-lab-run.json",
-    "pi-lab.log",
   ])
   expect(await readFile(join(copied, "metrics.csv"), "utf8")).toBe("step,loss\n0,1\n")
 })
@@ -188,7 +187,7 @@ test("Experiment sync updates a running Slurm job via a local ssh fixture and re
   })
 })
 
-test("Experiment sync displays a wrapped run and its logs in the panel without local project results", async () => {
+test("Experiment sync displays a wrapped run in the panel without local project results", async () => {
   const { createHarness } = await import("../../../testHarness")
   const h = await createHarness()
   try {
@@ -209,7 +208,6 @@ test("Experiment sync displays a wrapped run and its logs in the panel without l
       join(source, "pi-lab-run.json"),
       JSON.stringify({ status: "RUNNING", command: "train" }),
     )
-    await writeFile(join(source, "pi-lab.log"), "starting training")
     await writeFile(join(source, "metrics.csv"), "step,loss\n1,0.8\n")
     const input = {
       projectId: opened.id,
@@ -231,21 +229,15 @@ test("Experiment sync displays a wrapped run and its logs in the panel without l
       },
       { timeout: 3000 },
     )
-    expect(await api.inspect({ ...input, run: "seed1", kind: "Logs" })).toContain(
-      "starting training",
-    )
     const local = join(h.repoDir, "runs/trial/seed1")
     await mkdir(local, { recursive: true })
-    await writeFile(join(local, "plot.png"), "image")
-    expect((await api.media({ ...input, run: "seed1" })).files).toMatchObject([
-      { name: "plot.png" },
-    ])
     await writeFile(join(local, "local.csv"), "step,accuracy\n1,0.7\n")
     const old = new Date("2001-01-01")
     await utimes(join(local, "local.csv"), old, old)
-    const view = (await api.panel(input)).experiments[0]?.runs[0]
-    expect(view?.files).toEqual(["runs/trial/seed1/local.csv"])
-    expect(view?.metrics[0]?.name).toBe("loss")
+    // The folder of the local copy is known, and the newer synced records are read.
+    const view = (await api.panel(input)).experiments[0]
+    expect(view?.folder).toBe("runs/trial")
+    expect(view?.runs[0]?.metrics[0]?.name).toBe("loss")
   } finally {
     await h.dispose()
   }
