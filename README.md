@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/enajx/PI-Lab/releases/download/v0.1.21-beta/PI-Lab-arm64.dmg">Download for macOS</a>
+  <a href="https://github.com/enajx/PI-Lab/releases/download/v0.1.22-beta/PI-Lab-arm64.dmg">Download for macOS</a>
 </p>
 
 <p align="center">
