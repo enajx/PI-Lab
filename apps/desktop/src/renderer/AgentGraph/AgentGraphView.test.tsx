@@ -203,6 +203,77 @@ test("the card lets the second click of a double click through", async () => {
   expect(screen.getByTestId("agent-graph-card").style.pointerEvents).toBe("")
 })
 
+test("the tree shows the same sessions, lights the way to a choice and is remembered", async () => {
+  const view = show(<AgentGraphView />)
+  await wait(100)
+  const before = nodes()
+  fireEvent.click(screen.getByRole("radio", { name: "Tree" }))
+  await wait(100)
+  expect(nodes()).toEqual(before)
+  expect(document.querySelector("canvas")).toBeNull()
+  const tree = screen.getByTestId("agent-tree")
+  const copies = (id: string) => tree.querySelectorAll(`[data-node="${id}"]`).length
+  const press = (id: string) => {
+    const node = tree.querySelector(`[data-node="${id}"]`)
+    if (!node) throw new Error(`No node ${id}`)
+    fireEvent(node, new MouseEvent("pointerdown", { button: 0, bubbles: true }))
+    fireEvent(node, new MouseEvent("pointerup", { button: 0, bubbles: true }))
+  }
+  expect(copies("live:one")).toBe(1)
+  press("sub:b")
+  // The lit way is drawn a second time, over the dimmed tree.
+  for (const id of ["project:p", "live:one", "sub:b"]) expect(copies(id)).toBe(2)
+  const card = screen.getByTestId("agent-graph-card")
+  expect(card.textContent).toContain("Blue")
+  fireEvent.click(within(card).getByRole("button", { name: "Fit the model" }))
+  expect(screen.getByRole("dialog", { name: "Fit the model" })).toBeTruthy()
+  fireEvent.keyDown(window, { key: "Escape" })
+  expect(screen.queryByTestId("agent-graph-card")).toBeNull()
+  expect(copies("live:one")).toBe(1)
+  await wait(1000)
+  press("live:one")
+  press("live:one")
+  expect(mocks.openAgent.mock.calls[0]?.[1]).toMatchObject({ sessionId: "one", projectId: "p" })
+  view.unmount()
+  show(<AgentGraphView />)
+  await wait(100)
+  expect(screen.getByTestId("agent-tree")).toBeTruthy()
+  fireEvent.click(screen.getByRole("radio", { name: "Graph" }))
+  expect(document.querySelectorAll("canvas")).toHaveLength(2)
+})
+
+test("the tree forgets a choice that is no longer shown", async () => {
+  localStorage.setItem("pi-lab.agentGraph.view", "tree")
+  show(<AgentGraphView />)
+  await wait(100)
+  fireEvent.click(screen.getByRole("button", { name: /^Blue, / }))
+  expect(screen.getByTestId("agent-graph-card")).toBeTruthy()
+  const subagents = screen.getByRole("button", { name: "Subagents" })
+  fireEvent.click(subagents)
+  await wait(100)
+  fireEvent.click(subagents)
+  await wait(100)
+  expect(nodes().join("\n")).toContain("Blue")
+  expect(screen.queryByTestId("agent-graph-card")).toBeNull()
+})
+
+test("the tree can point out only the agents that wait", async () => {
+  mocks.live.push({
+    ...session,
+    sessionId: "two",
+    state: "waiting",
+    waitingReason: "permission",
+  } as LiveAgentStatus)
+  localStorage.setItem("pi-lab.agentGraph.view", "tree")
+  show(<AgentGraphView />)
+  await wait(100)
+  const copies = (id: string) => document.querySelectorAll(`[data-node="${id}"]`).length
+  fireEvent.click(screen.getByRole("button", { name: /^!?\s*Waiting\s*1$/ }))
+  expect([copies("project:p"), copies("live:two"), copies("live:one")]).toEqual([2, 2, 1])
+  fireEvent.click(screen.getByRole("button", { name: /^All/ }))
+  expect(copies("live:two")).toBe(1)
+})
+
 test("past sessions are requested only after they are turned on", async () => {
   show(<AgentGraphView />)
   await wait(12_000)

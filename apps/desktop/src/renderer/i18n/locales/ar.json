@@ -207,6 +207,8 @@
   "agent needs your attention": "وكيل يحتاج إلى انتباهك",
   "agents need your attention": "وكلاء يحتاجون إلى انتباهك",
   "Agent graph": "مخطط الوكلاء",
+  "Graph": "مخطط",
+  "Tree": "شجرة",
   "No sessions to show.": "لا توجد جلسات لعرضها.",
   "Current sessions": "الجلسات الحالية",
   "Waiting": "ينتظر",
