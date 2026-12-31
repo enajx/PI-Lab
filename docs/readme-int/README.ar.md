@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/enajx/PI-Lab/releases/download/v0.1.20-beta/PI-Lab-arm64.dmg">تنزيل لنظام macOS</a> · <a href="https://github.com/enajx/PI-Lab/releases">الإصدارات</a> · <a href="../../LICENSE">الرخصة</a>
+  <a href="https://github.com/enajx/PI-Lab/releases/download/v0.1.21-beta/PI-Lab-arm64.dmg">تنزيل لنظام macOS</a> · <a href="https://github.com/enajx/PI-Lab/releases">الإصدارات</a> · <a href="../../LICENSE">الرخصة</a>
 </p>
 
 <p align="center">
