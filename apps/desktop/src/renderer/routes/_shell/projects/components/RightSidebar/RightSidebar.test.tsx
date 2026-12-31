@@ -146,7 +146,7 @@ describe("RightSidebar", () => {
       vi.fn(),
       {
         "science.experiments.panel": () => ({
-          experiments: [{ id: "trial", status: "queued", runs: [], parents: [] }],
+          experiments: [{ id: "trial", server: "local", status: "queued", runs: [], parents: [] }],
           warnings: [],
           resultsFolder: "results",
         }),

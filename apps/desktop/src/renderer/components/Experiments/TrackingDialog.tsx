@@ -114,10 +114,10 @@ type Section = (typeof sections)[number][0]
 export function TrackingDialog({
   projectId,
   id,
-  title,
+  section,
   onClose,
-}: Props & { id: string; title: string }) {
-  const [active, setActive] = useState<Section>("runs")
+}: Props & { id: string; section: Section }) {
+  const [active, setActive] = useState(section)
   const t = useTranslate()
   const input = usePanelInput(projectId)
   const trpc = useTRPC()
@@ -130,7 +130,7 @@ export function TrackingDialog({
   const item = query.data?.experiments.find((entry) => entry.id === id)
   const props = item ? { projectId, item } : null
   return (
-    <Frame title={title} onClose={onClose}>
+    <Frame title={id} onClose={onClose}>
       <nav
         aria-label={t("Experiments")}
         className="flex shrink-0 gap-1 overflow-x-auto border-border border-b px-3 pt-1"

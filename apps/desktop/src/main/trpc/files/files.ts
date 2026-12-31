@@ -29,6 +29,7 @@ import { getOrCreateBranchWorkspace } from "../sessions/sessions"
 import { publicProcedure, router } from "../trpc"
 import { workspaceWorkingDir } from "../workspaces/workspaces"
 import { projectArtefacts, readArtefactImage } from "./artefacts"
+import { projectRootOf } from "./privateRepo"
 
 /**
  * Files router — read/write a single text file *inside a workspace's working
@@ -573,8 +574,7 @@ export async function revealTarget(
   const workspace = requireWorkspace(ctx.db, input.workspaceId)
   const base = await realpath(workspaceWorkingDir(ctx.db, workspace))
   const target = await realpath(resolveInsideDir(base, input.relPath))
-  const rel = relative(base, target)
-  if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
+  if (!projectRootOf(base, target))
     throw new TRPCError({
       code: "FORBIDDEN",
       message: "Cannot reveal a path outside the workspace",

@@ -354,6 +354,7 @@
   "Create and monitor scheduled automations across your projects.": "Crea y supervisa automatizaciones programadas para tus proyectos.",
   "Tasks": "Tareas",
   "Manage every project's TODO Markdown from one list or Kanban.": "Gestiona el TODO Markdown de todos los proyectos desde una lista o Kanban.",
+  "Track experiments across projects in the sidebar.": "Sigue los experimentos de todos los proyectos en la barra lateral.",
   "Browse research papers from Zotero or a folder of PDFs.": "Explora artículos de investigación de Zotero o una carpeta de PDF.",
   "Browse and preview data files across your projects.": "Explora y previsualiza archivos de datos de tus proyectos.",
   "Monitor compute machines from your SSH config, including reachability and hardware usage.": "Supervisa las máquinas de cálculo de tu configuración SSH, su disponibilidad y uso de hardware.",

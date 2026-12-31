@@ -15,7 +15,11 @@ test("experiment overview keeps identical IDs separate and archives without chan
   const other = join(h.dataDir, "second")
   const run = join(other, "results", "trial", "seed")
   await mkdir(run, { recursive: true })
-  await writeFile(join(run, "run.json"), JSON.stringify({ status: "COMPLETED" }))
+  await writeFile(join(run, "run.json"), JSON.stringify({ status: "MANUAL" }))
+  await writeFile(
+    join(other, defaults.relPath),
+    "|id|server|status|command|\n|---|---|---|---|\n|trial|Local Codex and worker-1|COMPLETED|train.py|\n",
+  )
   const second = await h.caller.projects.open({ path: other })
   const before = await api.overview(defaults)
   expect(before.rows).toHaveLength(2)
@@ -23,7 +27,15 @@ test("experiment overview keeps identical IDs separate and archives without chan
     expect.objectContaining({ projectId: first.id, id: "trial", status: "RUNNING", runs: 0 }),
   )
   expect(before.rows).toContainEqual(
-    expect.objectContaining({ projectId: second.id, id: "trial", status: "COMPLETED", runs: 1 }),
+    expect.objectContaining({
+      projectId: second.id,
+      id: "trial",
+      status: "COMPLETED",
+      machine: "worker-1",
+      command: "train.py",
+      folder: "results/trial",
+      runs: 1,
+    }),
   )
   const target = { projectId: first.id, id: "trial" }
   await api.setExperimentArchived({ ...target, archived: true })

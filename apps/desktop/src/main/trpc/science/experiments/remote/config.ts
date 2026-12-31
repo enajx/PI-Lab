@@ -3,6 +3,7 @@ import { homedir, hostname } from "node:os"
 import { basename, dirname, isAbsolute, join } from "node:path"
 import { load } from "js-yaml"
 import { z } from "zod"
+import { machineParts } from "../../../../../shared/experimentView"
 import { trackerConfigPath } from "../../../../desktop/experimentTracker"
 import { readHosts } from "./hosts"
 
@@ -68,7 +69,9 @@ async function externalProject(repoPath: string) {
       settings.exclude?.includes(name) ||
       settings.projects?.some((p) => (p.name ?? basename(p.root)) === name) ||
       (await canonical(settings.projects_root)) !== dirname(root) ||
-      (await canonical(join(root, "EXPERIMENTS.md"))) !== join(root, "EXPERIMENTS.md"))
+      ![root, `${root}-private`]
+        .map((folder) => join(folder, "EXPERIMENTS.md"))
+        .includes((await canonical(join(root, "EXPERIMENTS.md"))) ?? ""))
   )
     return null
   const saved = settings.project_settings?.[name]
@@ -105,11 +108,11 @@ export async function trackerDefaults(
 /** The first configured machine wins. Job ids belong to that machine alone. */
 export function hostFor(server: string, hosts: Record<string, Host>) {
   const local = hostname().split(".")[0]?.toLowerCase()
-  for (const part of server.replaceAll("`", "").split(/,(?![^()]*\))/)) {
-    const machine = part.trim().split(/[\s(]/)[0]?.toLowerCase()
-    if (!machine || machine === "local" || machine === local || /\blocal\b/i.test(part)) return null
+  for (const { text } of machineParts(server)) {
+    const machine = text.split(/[\s(]/)[0]?.toLowerCase()
+    if (!machine || machine === "local" || machine === local || /\blocal\b/i.test(text)) return null
     const entry = Object.entries(hosts).find(([key]) => key.toLowerCase() === machine)
-    if (entry) return { host: entry[1], job: part.match(/\bjob\s+(\d+)\b/i)?.[1] ?? null }
+    if (entry) return { host: entry[1], job: text.match(/\bjob\s+(\d+)\b/i)?.[1] ?? null }
   }
   return null
 }

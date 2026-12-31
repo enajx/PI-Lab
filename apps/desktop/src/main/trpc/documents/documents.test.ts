@@ -113,7 +113,7 @@ describe("documents.render", () => {
     await symlink(join(outside, "secret.qmd"), join(h.repoDir, "linked.qmd"))
     await expect(
       h.caller.documents.render({ projectId: project.id, relPath: "linked.qmd" }),
-    ).rejects.toThrow(/escapes its allowed directory/)
+    ).rejects.toThrow(/outside the project/)
     await rm(outside, { recursive: true, force: true })
   })
 

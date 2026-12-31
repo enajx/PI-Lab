@@ -46,6 +46,8 @@ export interface ExperimentItem {
   created: string
   command: string
   code: string
+  /** The folder with its results, relative to the project. */
+  folder?: string
 }
 
 export interface ExperimentPanel {

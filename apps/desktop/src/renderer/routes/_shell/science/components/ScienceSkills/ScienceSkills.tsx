@@ -1,6 +1,6 @@
 import { Input } from "@pi-lab/ui"
 import { useQuery } from "@tanstack/react-query"
-import { FlaskConical, Search } from "lucide-react"
+import { Origami, Search } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useTranslate } from "../../../../../i18n/language"
 import { useCurrentProject } from "../../../../../preferences/preferences"
@@ -215,7 +215,7 @@ export function ScienceSkills() {
               id: skillKey(skill),
               label: skill.name,
               hint: `${t(skill.scope === "project" ? "Project-local" : "Global")} · ${skill.source}`,
-              icon: FlaskConical,
+              icon: Origami,
             }),
           )}
           emptyText={t("No matching skills")}
@@ -235,7 +235,7 @@ function NoProjectsState() {
       data-testid="science-skills-no-projects"
       className="ux-panel flex flex-col items-center gap-3 rounded-lg border border-border border-dashed p-12 text-center"
     >
-      <FlaskConical className="size-8 text-muted-foreground" aria-hidden />
+      <Origami className="size-8 text-muted-foreground" aria-hidden />
       <div className="flex flex-col gap-1">
         <p className="font-medium text-foreground text-sm">{t("No projects open")}</p>
         <p className="max-w-sm text-muted-foreground text-xs leading-relaxed">

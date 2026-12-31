@@ -354,6 +354,7 @@
   "Create and monitor scheduled automations across your projects.": "프로젝트 전반의 예약 자동화를 만들고 모니터링합니다.",
   "Tasks": "작업",
   "Manage every project's TODO Markdown from one list or Kanban.": "하나의 목록이나 칸반에서 모든 프로젝트의 TODO Markdown을 관리합니다.",
+  "Track experiments across projects in the sidebar.": "사이드바에서 모든 프로젝트의 실험을 추적합니다.",
   "Browse research papers from Zotero or a folder of PDFs.": "Zotero나 PDF 폴더의 연구 논문을 찾아봅니다.",
   "Browse and preview data files across your projects.": "여러 프로젝트의 데이터 파일을 찾아보고 미리 봅니다.",
   "Monitor compute machines from your SSH config, including reachability and hardware usage.": "SSH 설정의 계산 노드 연결 상태와 하드웨어 사용량을 모니터링합니다.",

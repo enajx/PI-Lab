@@ -20,6 +20,7 @@ import { forwardSync, reverseSync } from "../../latex/synctex"
 import { effectiveOutputDir, excludePaperOutputs, mainDocOf } from "../../paper/outputs"
 import type { AppContext } from "../context"
 import { resolveInsideDir } from "../files/files"
+import { projectRootOf } from "../files/privateRepo"
 import { publicProcedure, router } from "../trpc"
 import { workspaceWorkingDir } from "../workspaces/workspaces"
 
@@ -119,7 +120,11 @@ async function sourceOutput(
 /** Reject lexical traversal and symlinks whose targets leave the workspace. */
 export async function insideFile(dir: string, relPath: string): Promise<string> {
   const target = await realpath(resolveInsideDir(dir, relPath))
-  resolveInsideDir(dir, relative(dir, target))
+  if (!projectRootOf(await realpath(dir), target))
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: `The file is outside the project: ${relPath}`,
+    })
   return target
 }
 

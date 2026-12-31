@@ -11,7 +11,7 @@ import { useTranslate } from "../../../i18n/language"
 import { useMachineScope } from "../../../machines/machines"
 import { isProjectPath, projectRoute } from "../../../machines/projectRoute"
 import { openProjectZoteroFile } from "../projects/-pendingOpenFile"
-import { PaperMenu, type PaperMenuPlace } from "./PaperMenu"
+import { menuHandlers, PaperMenu, type PaperMenuPlace } from "./PaperMenu"
 import { useOpenInLibrary } from "./useOpenInLibrary"
 import { usePaperChat } from "./usePaperChat"
 
@@ -97,23 +97,7 @@ export function ProjectZoteroFiles({
                     openProjectZoteroFile(projectId, file)
                     if (!inProject) void navigate(projectRoute(machineId, projectId))
                   }}
-                  onContextMenu={(event) => {
-                    event.preventDefault()
-                    event.stopPropagation()
-                    setMenu({
-                      file,
-                      trigger: event.currentTarget,
-                      x: event.clientX,
-                      y: event.clientY,
-                    })
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey))
-                      return
-                    event.preventDefault()
-                    const { left, bottom } = event.currentTarget.getBoundingClientRect()
-                    setMenu({ file, trigger: event.currentTarget, x: left, y: bottom })
-                  }}
+                  {...menuHandlers((place) => setMenu({ file, ...place }))}
                 >
                   <span
                     aria-hidden

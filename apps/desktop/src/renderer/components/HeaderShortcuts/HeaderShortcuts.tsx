@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { FlaskConical, NotebookPen, Plus, Waypoints } from "lucide-react"
+import { NotebookPen, Origami, Plus, Waypoints } from "lucide-react"
 import { Fragment, type ReactNode, useId, useRef, useState } from "react"
 import { useTranslate } from "../../i18n/language"
 import {
@@ -112,7 +112,7 @@ export function HeaderShortcuts({
   const skillButton = (slug: string) => {
     const journal = slug === "research-diary"
     const label = journal ? t("Update research journal") : slug
-    const Icon = journal ? NotebookPen : FlaskConical
+    const Icon = journal ? NotebookPen : Origami
     return (
       <button
         key={slug}
@@ -168,7 +168,7 @@ export function HeaderShortcuts({
           className={headerIconButtonClass}
           onClick={() => setMenu(skillsOpen ? null : "skills")}
         >
-          <FlaskConical className="size-4" aria-hidden />
+          <Origami className="size-4" aria-hidden />
         </button>
         {/* Keep active workflows and their portalled dialogs mounted after closing. */}
         <fieldset

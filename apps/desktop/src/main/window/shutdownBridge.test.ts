@@ -27,6 +27,7 @@ vi.mock("electron", () => ({
     send: electron.send,
     sendSync: electron.sendSync,
   },
+  webFrame: { setZoomFactor: vi.fn() },
 }))
 vi.mock("trpc-electron/main", () => ({ ELECTRON_TRPC_CHANNEL: "electron-trpc" }))
 
@@ -39,6 +40,7 @@ async function loadPreload(mainFrame: boolean): Promise<void> {
         property === "isMainFrame" ? mainFrame : Reflect.get(target, property),
     }),
   )
+  vi.stubGlobal("location", { pathname: "/index.html" })
   await import("../../preload/index")
 }
 

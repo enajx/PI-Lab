@@ -7,6 +7,7 @@ import { promisify } from "node:util"
 import { z } from "zod"
 import type { AppContext } from "../../context"
 import { publicProcedure } from "../../trpc"
+import { statOrNull } from "../analysis/analysis"
 import { experimentInput, sources } from "./panel"
 import { fetchLocation, sshArgs } from "./remote"
 
@@ -49,7 +50,7 @@ async function directory(root: string, path: string, create: boolean): Promise<b
 
 /** Get the source from the configured project and experiment, never an arbitrary host from the UI. */
 async function plan(ctx: AppContext, input: z.infer<typeof key>) {
-  const { root, index, resultsFolder } = await sources(ctx, input)
+  const { root, index, resultsFolder, resultsDir } = await sources(ctx, input)
   const item = index.get(input.id)
   if (!item || !safe(resultsFolder) || !safe(input.id))
     throw Error("Choose a valid remote experiment.")
@@ -84,13 +85,13 @@ async function plan(ctx: AppContext, input: z.infer<typeof key>) {
       if (!row) continue
       const path = row[2]
       if (!path || !safe(path)) throw Error("Remote file name cannot be previewed safely.")
-      const local = `${destination}/${path}`
+      const local = `${item.id}/${path}`
       const parent = dirname(local)
-      const exists = dirs.get(parent) ?? (await directory(root, parent, false))
+      const exists = dirs.get(parent) ?? (await directory(resultsDir, parent, false))
       dirs.set(parent, exists)
       if (
         exists &&
-        (await lstat(join(root, local)).catch((error: NodeJS.ErrnoException) => {
+        (await lstat(join(resultsDir, local)).catch((error: NodeJS.ErrnoException) => {
           if (error.code === "ENOENT") return null
           throw error
         }))
@@ -104,7 +105,14 @@ async function plan(ctx: AppContext, input: z.infer<typeof key>) {
   } finally {
     await rm(empty, { recursive: true, force: true })
   }
-  return { root, src, senderArgs, preview: { destination, sourceKey, files, skipped } }
+  return {
+    root,
+    resultsFolder,
+    resultsDir,
+    src,
+    senderArgs,
+    preview: { destination, sourceKey, files, skipped },
+  }
 }
 
 export const fetchProcedures = {
@@ -119,7 +127,7 @@ export const fetchProcedures = {
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { root, src, senderArgs, preview } = await plan(ctx, input)
+      const { root, resultsFolder, resultsDir, src, senderArgs, preview } = await plan(ctx, input)
       const available = new Set(preview.files.map((file) => file.path))
       const selected = [...new Set(input.files)]
       if (input.sourceKey !== preview.sourceKey || selected.some((path) => !available.has(path))) {
@@ -147,15 +155,16 @@ export const fetchProcedures = {
           ],
           { timeout: 1_800_000 },
         )
+        if (!(await statOrNull(resultsDir))) await directory(root, resultsFolder, true)
         let bytes = 0
         for (const path of selected) {
           const staged = join(received, path)
           const info = await lstat(staged)
           if (!info.isFile() || (await realpath(staged)) !== staged)
             throw Error("Expected a regular result file.")
-          const local = `${preview.destination}/${path}`
-          await directory(root, dirname(local), true)
-          await link(staged, join(root, local))
+          const local = `${input.id}/${path}`
+          await directory(resultsDir, dirname(local), true)
+          await link(staged, join(resultsDir, local))
           bytes += info.size
         }
         return { copied: selected.length, bytes }

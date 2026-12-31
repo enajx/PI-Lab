@@ -354,6 +354,7 @@
   "Create and monitor scheduled automations across your projects.": "创建和监控跨项目的定时自动化。",
   "Tasks": "任务",
   "Manage every project's TODO Markdown from one list or Kanban.": "在一个列表或看板中管理所有项目的 TODO Markdown。",
+  "Track experiments across projects in the sidebar.": "在侧边栏中跟踪各项目的实验。",
   "Browse research papers from Zotero or a folder of PDFs.": "浏览 Zotero 或 PDF 文件夹中的研究论文。",
   "Browse and preview data files across your projects.": "浏览和预览所有项目中的数据文件。",
   "Monitor compute machines from your SSH config, including reachability and hardware usage.": "监控 SSH 配置中的计算机，包括连接状态和硬件使用情况。",
