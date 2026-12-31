@@ -207,6 +207,8 @@
   "agent needs your attention": "件のエージェントが対応を求めています",
   "agents need your attention": "件のエージェントが対応を求めています",
   "Agent graph": "エージェントグラフ",
+  "Graph": "グラフ",
+  "Tree": "ツリー",
   "No sessions to show.": "表示するセッションがありません。",
   "Current sessions": "現在のセッション",
   "Waiting": "応答待ち",

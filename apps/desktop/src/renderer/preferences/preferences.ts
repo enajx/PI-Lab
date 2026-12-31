@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "r
 import {
   COLOUR_CHOICES,
   type ColourBy,
+  GRAPH_VIEWS,
+  type GraphViewKind,
   HISTORY_RANGES,
   type HistoryRange,
 } from "../AgentGraph/graphModel"
@@ -986,6 +988,11 @@ export const useAttentionGrouping = (): [AttentionGrouping, (next: AttentionGrou
 }
 
 // --- Agent graph: what the full view shows ------------------------------------------
+/** The free graph, or the same sessions as a tree. */
+export const useGraphViewKind = (): [GraphViewKind, (next: GraphViewKind) => void] => {
+  const [value, set] = useStringPref("pi-lab.agentGraph.view", "graph")
+  return [GRAPH_VIEWS.find((view) => view === value) ?? "graph", set]
+}
 export const useGraphSubagents = (): [boolean, (next: boolean) => void] =>
   useBooleanPref("pi-lab.agentGraph.subagents", true)
 /** Tasks and branches. */

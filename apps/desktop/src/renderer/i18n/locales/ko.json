@@ -207,6 +207,8 @@
   "agent needs your attention": "명의 에이전트가 응답을 요청합니다",
   "agents need your attention": "명의 에이전트가 응답을 요청합니다",
   "Agent graph": "에이전트 그래프",
+  "Graph": "그래프",
+  "Tree": "트리",
   "No sessions to show.": "표시할 세션이 없습니다.",
   "Current sessions": "현재 세션",
   "Waiting": "응답 대기",

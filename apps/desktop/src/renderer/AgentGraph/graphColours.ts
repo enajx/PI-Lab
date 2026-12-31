@@ -1,14 +1,12 @@
-import type { ColourBy } from "./graphModel"
+import type { AgentState, ColourBy } from "./graphModel"
 
 /** The app theme tokens the graph draws with. */
-export const GRAPH_TOKENS = [
-  "background",
-  "foreground",
-  "muted-foreground",
-  "accent-brand",
-  "panel-border",
-] as const
-export type GraphToken = (typeof GRAPH_TOKENS)[number]
+export type GraphToken =
+  | "background"
+  | "foreground"
+  | "muted-foreground"
+  | "accent-brand"
+  | "panel-border"
 
 export interface GraphColours {
   background: string
@@ -136,6 +134,31 @@ export function graphColours(token: (name: GraphToken) => string): GraphColours 
       oklch([(dark ? 0.72 : 0.6) + (HUE_LIGHTNESS[i] ?? 0), 0.07, degrees]),
     ),
   }
+}
+
+/** The colours of the theme that is shown now, from the root element. */
+export function readGraphColours(): GraphColours {
+  const style = getComputedStyle(document.documentElement)
+  return graphColours((name) => style.getPropertyValue(`--${name}`))
+}
+
+/** Call back when the theme provider writes another theme or accent on the root element. */
+export function watchTheme(onChange: () => void): () => void {
+  const theme = new MutationObserver(onChange)
+  theme.observe(document.documentElement, { attributeFilter: ["class", "style"] })
+  return () => theme.disconnect()
+}
+
+/** An agent's fill. `hue` is the colour of its project or agent type, or the working colour. */
+export function agentColour(
+  colours: GraphColours,
+  by: ColourBy,
+  hue: string,
+  state: AgentState,
+): string {
+  const byState = by === "state"
+  if (state === "idle") return byState ? colours.idle : blend(colours.background, hue, 0.38)
+  return state === "waiting" && byState ? colours.waiting : hue
 }
 
 /** A project's area takes a little of its colour when projects are coloured. */
