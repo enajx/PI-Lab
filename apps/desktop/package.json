@@ -84,7 +84,7 @@
     "remark-gfm": "^4.0.0",
     "trpc-electron": "^0.1.2",
     "ws": "8.23.4",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.2.2",
