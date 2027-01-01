@@ -33,6 +33,8 @@ import {
   projectAgentRowSchema,
   restoredSessionSchema,
   startSessionResultSchema,
+  type TabRequest,
+  tabRequestSchema,
 } from "../../../shared/clientApi"
 import type { ProjectAgentRow } from "../../../shared/projectAgents"
 import { subagentSchema } from "../../../shared/subagents"
@@ -60,6 +62,7 @@ import { agentLaunchSetup, paperExtraDirs } from "./launchSetup"
 import { agentRestarts, type RestoredSession } from "./restart"
 import { structuredControls, structuredLaunch } from "./structuredLaunch"
 import { subagentRecords } from "./subagents"
+import { tabRequests } from "./tabRequests"
 import {
   listTaskSessions,
   recordSessionTask,
@@ -927,6 +930,25 @@ export const sessionsRouter = router({
       ),
     ),
   ),
+  /** Ask the app to show a running session as a tab of its project (see {@link TabRequests}). */
+  requestTab: publicProcedure.input(tabRequestSchema).mutation(({ input }) => {
+    tabRequests.add(input)
+  }),
+  /** The project's running sessions that should have a tab, sent again when one is added. */
+  tabRequests: publicProcedure
+    .input(z.object({ projectId: z.string().min(1) }))
+    .subscription(({ ctx, input }) =>
+      observable<TabRequest[]>((emit) => {
+        const update = async () => {
+          const sessions = await (await ctx.getDaemonClient()).list()
+          const live = new Set(sessions.filter((row) => row.alive).map((row) => row.id))
+          emit.next(z.array(tabRequestSchema).parse(tabRequests.live(input.projectId, live)))
+        }
+        const send = () => void update().catch((error: Error) => emit.error(error))
+        send()
+        return tabRequests.onAdd(send)
+      }),
+    ),
   /**
    * Start an external CLI agent for a project under the worktree policy.
    * Thin wrapper over {@link startAgentSession} — the shared start flow also used

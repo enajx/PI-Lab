@@ -844,6 +844,46 @@ export function useCentralPanel({
     [nextPaneId],
   )
 
+  // Sessions the `pilab` command started get a tab. It opens in the background,
+  // so the user's typing does not move to it; it is shown only when no tab is open.
+  const tabRequestsSupported = useServerCapability("tab-requests")
+  const requestedTabs = useRef(new Set<string>())
+  useEffect(() => {
+    if (!tabRequestsSupported || origin !== "project" || !workspaceId) return
+    const subscription = client.sessions.tabRequests.subscribe(
+      { projectId },
+      {
+        onData: (requests) => {
+          for (const request of requests) {
+            if (requestedTabs.current.has(request.sessionId)) continue
+            requestedTabs.current.add(request.sessionId)
+            if (sessionsRef.current.some((pane) => pane.sessionId === request.sessionId)) continue
+            const id = nextPaneId()
+            const workspaceMode = request.wsKind === "worktree" ? "worktree" : "main"
+            updateSessions((panes) => [
+              ...panes,
+              {
+                id,
+                kind: request.agentId === null ? "terminal" : "agent",
+                sessionId: request.sessionId,
+                label: request.label,
+                ...(request.wsKind === null ? {} : { wsKind: request.wsKind }),
+                launch:
+                  request.agentId === null
+                    ? { type: "terminal" }
+                    : { type: "agent", agentId: request.agentId, workspaceMode },
+              },
+            ])
+            setActive((current) => current ?? { type: "session", id })
+          }
+        },
+        onError: (error) =>
+          setRestorationError(`Could not show sessions opened with pilab: ${error.message}`),
+      },
+    )
+    return () => subscription.unsubscribe()
+  }, [client, nextPaneId, origin, projectId, tabRequestsSupported, updateSessions, workspaceId])
+
   const launchChosenAgent = useCallback(
     async (agentId: string, workspaceMode: BuildPlace, choice: LaunchChoice) => {
       setAgentChooserOpen(false)

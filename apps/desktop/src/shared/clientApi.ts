@@ -406,6 +406,7 @@ export type ChatSendResult = z.infer<typeof chatSendResultSchema>
  * - `chat-fork`: fork the current saved context into a new session with the same agent.
  * - `chat-search`: search saved messages and commands in this server's projects.
  * - `thread-connections`: find the task and workspace PR linked to a thread's session.
+ * - `tab-requests`: `sessions.tabRequests` (sessions the `pilab` command started get a tab).
  * - `page-hidden-files`: shown HTML pages cannot read hidden files; `refusedFiles` lists tries.
  */
 export const SERVER_CAPABILITIES = [
@@ -433,6 +434,7 @@ export const SERVER_CAPABILITIES = [
   "structured-chat",
   "thread-connections",
   "page-hidden-files",
+  "tab-requests",
 ] as const
 
 /**
@@ -822,6 +824,18 @@ export const startSessionResultSchema = z.strictObject({
   shellKeyWarning: z.array(z.string()).nullable(),
 })
 export type StartSessionResult = z.infer<typeof startSessionResultSchema>
+
+/** A session started outside the window (the `pilab` command) that should get a project tab. */
+export const tabRequestSchema = z.strictObject({
+  projectId: z.string().min(1),
+  sessionId: z.string().min(1),
+  /** The agent it runs; null for a plain terminal. */
+  agentId: z.string().min(1).nullable(),
+  label: z.string().min(1),
+  /** Where an agent works; null for a plain terminal. */
+  wsKind: z.enum(["branch", "worktree"]).nullable(),
+})
+export type TabRequest = z.infer<typeof tabRequestSchema>
 
 const workspaceKindSchema = z.enum(["branch", "worktree"]).nullable()
 
