@@ -56,13 +56,8 @@ export const PARSERS: Record<string, () => TranscriptParser> = {
   omp: createPiTranscriptParser,
 }
 
-/**
- * Agents whose hooks do not go in argv: agy's are installed once in its
- * user-level configuration from Settings. OpenCode's plugin is in
- * its inline config (`setup/opencodeLaunch.ts`). Their launches get only the
- * hook folder variable.
- */
-const HOOKS_OUTSIDE_ARGV = new Set(["gemini", "opencode"])
+/** Agents with hooks installed in settings or loaded through the environment. */
+const HOOKS_OUTSIDE_ARGV = new Set(["codex", "claude-code", "gemini", "opencode"])
 
 /** True for agents whose sessions can be shown as a chat. */
 export function chatSupported(agentId: string): boolean {
@@ -273,8 +268,11 @@ export class ChatService {
     history?: string,
   ): { key: string; args: string[]; env: Record<string, string>; historyPath?: string } | null {
     const args = hookLaunchArgs(agentId)
-    if (args.length === 0 && !isPiAgent(agentId) && !HOOKS_OUTSIDE_ARGV.has(agentId)) return null
+    if (!isPiAgent(agentId) && !HOOKS_OUTSIDE_ARGV.has(agentId)) return null
     const { key, dir } = this.#spool.prepare()
+    // A nested Claude or Codex must not claim another agent's folder.
+    if (agentId !== "codex" && agentId !== "claude-code")
+      writeFileSync(join(dir, ".owner"), `${agentId}\n`, { mode: 0o600, flag: "wx" })
     if (isPiAgent(agentId)) args.push(...piHookArgs(dir))
     if (history !== undefined) {
       const historyPath = join(dir, "history.txt")

@@ -12,7 +12,7 @@ import {
   type Page,
   test,
 } from "./fixtures/playwright"
-import { connectServer } from "./fixtures/serverClient"
+import { connectServer, installChatHooks } from "./fixtures/serverClient"
 
 /**
  * Whole-app E2E for the Dashboard and waiting-agent shortcuts. It launches the real
@@ -71,6 +71,7 @@ test.beforeEach(async () => {
   )
   await chmod(standIn, 0o755)
   const pinned = connectServer(dataDir)
+  await installChatHooks(pinned.client, dataDir, "claude-code")
   await pinned.client.settings.updateAgents.mutate({
     executableOverrides: { "claude-code": standIn },
   })

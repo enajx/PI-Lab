@@ -29,7 +29,7 @@ const WORKSPACE_PROMPT_AGENT: TerminalAgent = {
 }
 
 beforeEach(async () => {
-  h = await createHarness([FAKE_AGENT, WORKSPACE_PROMPT_AGENT], {
+  h = await createHarness([FAKE_AGENT, WORKSPACE_PROMPT_AGENT, { ...FAKE_AGENT, id: "codex" }], {
     notificationsUnfocused: true,
     nativeNotificationsSupported: true,
   })
@@ -194,6 +194,17 @@ describe("workspaces.remove", () => {
 })
 
 describe("workspaces.launchAgent", () => {
+  test("starts workspace Codex without sharing a daemon or passing hook text", async () => {
+    const workspace = await h.caller.workspaces.ensureMain({ projectId })
+    const { sessionId } = await h.caller.workspaces.launchAgent({
+      workspaceId: workspace.id,
+      agentId: "codex",
+    })
+    const session = (await h.client.list()).find((row) => row.id === sessionId)
+    expect(session?.args).toContain("--no-daemon")
+    expect(session?.args.join(" ")).not.toContain("hooks=")
+  })
+
   test("spawns the injected fake agent; its marker reaches the data stream", async () => {
     const { workspace } = await h.caller.workspaces.create({
       projectId,

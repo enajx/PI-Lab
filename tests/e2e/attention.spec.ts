@@ -11,7 +11,7 @@ import {
   expect,
   test,
 } from "./fixtures/playwright"
-import { connectServer } from "./fixtures/serverClient"
+import { connectServer, installChatHooks } from "./fixtures/serverClient"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const DESKTOP_DIR = join(HERE, "..", "..", "apps", "desktop")
@@ -247,6 +247,7 @@ test("Decisions sends numbered, arrow and mouse answers to the Claude terminal s
   )
   await chmod(executable, 0o755)
   const server = connectServer(dataDir)
+  await installChatHooks(server.client, dataDir, "claude-code")
   await server.client.settings.updateAgents.mutate({
     executableOverrides: { "claude-code": executable },
   })
@@ -320,6 +321,7 @@ test("The inbox, footer and Lab agree on plan and plain text requests until answ
   )
   await chmod(executable, 0o755)
   const server = connectServer(dataDir)
+  await installChatHooks(server.client, dataDir, "codex")
   await server.client.settings.updateAgents.mutate({ executableOverrides: { codex: executable } })
   server.close()
   await page.evaluate(() => localStorage.setItem("pi-lab.terminalChat", "true"))

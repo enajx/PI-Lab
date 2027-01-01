@@ -4,10 +4,15 @@ const [result, agent, ...args] = process.argv.slice(2)
 const { PI_LAB_CHAT_TOKEN, OPENCODE_CONFIG_CONTENT } = process.env
 let token = PI_LAB_CHAT_TOKEN ?? null
 let url = null
+let privateConfig = false
 if (agent === "claude-code" && args.includes("--mcp-config")) {
   const value = args[args.indexOf("--mcp-config") + 1]
   const server = JSON.parse(value.startsWith("{") ? value : readFileSync(value, "utf8")).mcpServers
     .pi_lab
+  privateConfig =
+    !value.startsWith("{") &&
+    !(require("node:fs").statSync(value).mode & 0o077) &&
+    !JSON.stringify(server).includes(token)
   if (server.headers.Authorization.replace(`\${PI_LAB_CHAT_TOKEN}`, token) === `Bearer ${token}`)
     url = server.url
 }
@@ -21,6 +26,13 @@ if (agent === "opencode") {
   if (server?.headers.Authorization.replace("{env:PI_LAB_CHAT_TOKEN}", token) === `Bearer ${token}`)
     url = server.url
 }
+if (agent === "gemini" && args.includes("--settings")) {
+  const file = args[args.indexOf("--settings") + 1]
+  privateConfig =
+    !file.startsWith("{") &&
+    !(require("node:fs").statSync(file).mode & 0o077) &&
+    JSON.parse(readFileSync(file, "utf8")).trustedWorkspaces.includes(process.cwd())
+}
 if (agent === "gemini" && args.includes("--no-server")) {
   const dir =
     args.find((a) => a.startsWith("--gemini_dir="))?.slice("--gemini_dir=".length) ??
@@ -31,6 +43,8 @@ if (agent === "gemini" && args.includes("--no-server")) {
   token = server.headers.Authorization.slice(7)
 }
 const inArgs = !!token && args.some((arg) => arg.includes(token))
-writeFileSync(`${result}.tmp`, JSON.stringify({ token, url, inArgs }), { mode: 0o600 })
+writeFileSync(`${result}.tmp`, JSON.stringify({ token, url, inArgs, privateConfig }), {
+  mode: 0o600,
+})
 renameSync(`${result}.tmp`, result)
 process.stdin.resume()

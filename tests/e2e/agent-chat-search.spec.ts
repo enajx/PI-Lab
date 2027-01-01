@@ -13,6 +13,7 @@ interface Probe {
   token: string | null
   url: string | null
   inArgs: boolean
+  privateConfig: boolean
 }
 
 /** Launch an agent with the real project, settings, server and PTY. */
@@ -37,6 +38,8 @@ async function launchProbe(profile: Profile, agentId: string, projectId: string)
     await expect.poll(() => existsSync(result), { timeout: 10000 }).toBe(true)
     const report: Probe = JSON.parse(await readFile(result, "utf8"))
     expect(report.inArgs).toBe(false)
+    if (agentId === "gemini" || (agentId === "claude-code" && report.url))
+      expect(report.privateConfig).toBe(true)
     return { ...report, sessionId }
   } finally {
     close()
@@ -236,6 +239,8 @@ test("agy gets a private launch configuration without writing to the user's MCP 
     const settingsFile = join(config, "mcp_config.json")
     const settingsText = JSON.stringify({ mcpServers: { local: { command: "sample-tool" } } })
     await writeFile(settingsFile, settingsText)
+    const plain = await launchProbe(profile, "gemini", project.id)
+    expect(plain.url).toBeNull()
     await client.settings.updateEditor.mutate({ agentChatSearchEnabled: true })
     const agy = await launchProbe(profile, "gemini", project.id)
     expect(Boolean(agy.url && agy.token)).toBe(true)

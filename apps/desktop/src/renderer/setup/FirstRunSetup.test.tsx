@@ -22,6 +22,7 @@ const ROW_HANDLERS = {
     apiConfigured: ENVIRONMENT.apiConfigured,
   }),
   "setup.github": () => ENVIRONMENT.github,
+  "setup.managedHooks": () => ({ file: "settings.json", installed: false, disabled: false }),
   "setup.zotero": () => ENVIRONMENT.zotero,
 }
 
@@ -54,6 +55,18 @@ function renderSetup(
 beforeEach(() => window.localStorage.clear())
 
 describe("FirstRunSetup", () => {
+  test("offers hooks for detected agents and writes only on request (fake server)", async () => {
+    const change = vi.fn(() => ({ file: "settings.json", installed: true, disabled: false }))
+    renderSetup({ "setup.setManagedHooks": change })
+    const row = within(await screen.findByTestId("managed-hooks-claude-code"))
+    const button = await row.findByRole("button", { name: "Install hooks" })
+    expect(screen.queryByTestId("managed-hooks-codex")).toBeNull()
+    expect(change).not.toHaveBeenCalled()
+    fireEvent.click(button)
+    expect(await row.findByRole("button", { name: "Remove hooks" })).toBeTruthy()
+    expect(change).toHaveBeenCalledWith({ agentId: "claude-code", installed: true })
+  })
+
   test("chat import waits for a request and skipping setup never copies the preview", async () => {
     const preview = vi.fn(() => ({
       token: "setup",

@@ -18,6 +18,7 @@ import {
 } from "../components/AgentRun/AgentRun"
 import { ApprovalChoices } from "../components/ApprovalChoices"
 import { ConfirmDialog } from "../components/ConfirmDialog"
+import { ManagedHooks } from "../components/ManagedHooks"
 import {
   ProviderFields,
   type ProviderFieldValues,
@@ -832,6 +833,11 @@ function HarnessCard({
           ))}
         </fieldset>
       </div>
+      {!checking &&
+        harness.state !== "missing" &&
+        (harness.id === "codex" || harness.id === "claude-code") && (
+          <ManagedHooks agentId={harness.id} compact />
+        )}
       {providerChoice && authMethod === (opencode ? "api-key" : "other-provider") ? (
         <ProviderFields
           agentId={harness.id}

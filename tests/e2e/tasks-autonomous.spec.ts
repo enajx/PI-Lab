@@ -13,7 +13,7 @@ import {
   type Page,
   test,
 } from "./fixtures/playwright"
-import { connectServer } from "./fixtures/serverClient"
+import { connectServer, installChatHooks } from "./fixtures/serverClient"
 
 const execFileAsync = promisify(execFile)
 const here = dirname(fileURLToPath(import.meta.url))
@@ -92,6 +92,7 @@ async function launch(todoLines: string[]): Promise<Started> {
   const window = await app.firstWindow()
   await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
   const pinned = connectServer(dataDir)
+  await installChatHooks(pinned.client, dataDir, "claude-code")
   await pinned.client.settings.updateAgents.mutate({
     executableOverrides: { "claude-code": standIn },
     defaultAgentId: "claude-code",

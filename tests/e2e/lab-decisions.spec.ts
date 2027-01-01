@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { _electron as electron, expect, test } from "./fixtures/playwright"
-import { connectServer } from "./fixtures/serverClient"
+import { connectServer, installChatHooks } from "./fixtures/serverClient"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const desktop = join(here, "../../apps/desktop")
@@ -42,6 +42,7 @@ test("Lab decisions open and answer only the selected thread", async () => {
   const server = connectServer(dataDir)
   try {
     const { client } = server
+    await installChatHooks(client, dataDir, "claude-code")
     await client.settings.updateAgents.mutate({ executableOverrides: { "claude-code": fixture } })
     await expect(page.getByTestId("project-item")).toHaveCount(1)
     const [row] = await client.projects.list.query()

@@ -5,6 +5,7 @@ import { projects } from "@pi-lab/local-db"
 import { eq } from "drizzle-orm"
 import { expect, onTestFinished, test } from "vitest"
 import { ChatService } from "../../chat/chatService"
+import { hookGroups } from "../../chat/hookLaunch"
 import { createHarness } from "../testHarness"
 import { structuredLaunch } from "./structuredLaunch"
 
@@ -46,7 +47,7 @@ test.each([
   writeFileSync(
     command,
     `#!/usr/bin/env node
- require('node:fs').writeFileSync(__filename+".seen",JSON.stringify({args:process.argv.slice(2),env:{PI_LAB_SESSION_START:process.env.PI_LAB_SESSION_START}}))
+ require('node:fs').writeFileSync(__filename+".seen",JSON.stringify({args:process.argv.slice(2),env:{PI_LAB_HOOK_DIR:process.env.PI_LAB_HOOK_DIR,PI_LAB_SESSION_START:process.env.PI_LAB_SESSION_START}}))
  setInterval(()=>{},1000)
  `,
     { mode: 0o700 },
@@ -71,10 +72,10 @@ test.each([
   await start()
   await expect.poll(seen).toHaveProperty("env.PI_LAB_SESSION_START")
   const { args, env } = seen()
-  const hook =
-    agentId === "codex"
-      ? JSON.parse(/SessionStart = .*?command = ("(?:[^"\\]|\\.)*")/.exec(args[1])?.[1] ?? '""')
-      : JSON.parse(args[1]).hooks.SessionStart[0].hooks[0].command
+  expect(args.join(" ")).not.toContain("PI_LAB_HOOK_DIR")
+  if (agentId === "codex") expect(args).toContain("--no-daemon")
+  const hook = hookGroups(agentId).SessionStart?.[0]?.hooks[0]?.command
+  if (!hook) throw Error("Missing SessionStart hook")
   const result = JSON.parse(
     execFileSync("/bin/sh", ["-c", hook], { input: "{}", env, encoding: "utf8" }),
   )

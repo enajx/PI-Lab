@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { asRecord } from "./events"
-import { HOOK_COMMAND } from "./hookLaunch"
+import { SPOOL_COMMAND } from "./hookLaunch"
 
 /**
  * agy (Antigravity CLI) hooks. agy reads hooks only from `.agents/hooks.json`
@@ -46,7 +46,7 @@ export function agyTranscriptPath(home: string, conversationId: string): string 
  * reply that changes nothing (`{}`; `{"decision":""}` for Stop, as Orca does).
  */
 function agyCommand(noOpReply: string): string {
-  return HOOK_COMMAND.replace(/; exit 0$/, `; printf '%s\\n' '${noOpReply}'; exit 0`)
+  return SPOOL_COMMAND.replace(/; exit 0$/, `; printf '%s\\n' '${noOpReply}'; exit 0`)
 }
 
 /** PI Lab's entry: SessionStart, PreInvocation (a model call starts: working) and Stop (the turn ended). */

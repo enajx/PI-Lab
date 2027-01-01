@@ -6,7 +6,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { _electron as electron, expect, type Locator, test } from "./fixtures/playwright"
-import { connectServer } from "./fixtures/serverClient"
+import { connectServer, installChatHooks } from "./fixtures/serverClient"
 
 const execFileAsync = promisify(execFile)
 const here = dirname(fileURLToPath(import.meta.url))
@@ -94,6 +94,7 @@ test("TODOs panel: grouped by status and by worktree, with an agent waiting in a
 
     // An agent on "Train model" in a new worktree; with no review its finished turn waits for input.
     const server = connectServer(dataDir)
+    await installChatHooks(server.client, dataDir, "claude-code")
     await server.client.settings.updateAgents.mutate({
       executableOverrides: { "claude-code": standIn },
       defaultAgentId: "claude-code",

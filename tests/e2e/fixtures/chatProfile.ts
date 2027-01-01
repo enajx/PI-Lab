@@ -14,7 +14,7 @@ import {
   type Locator,
   type Page,
 } from "./playwright"
-import { connectServer } from "./serverClient"
+import { connectServer, installChatHooks } from "./serverClient"
 import { stopServerIn } from "./stopServer"
 
 const desktopRequire = createRequire(resolve("apps/desktop/package.json"))
@@ -70,6 +70,8 @@ export const test = base.extend<{ profile: Profile }>({
       await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30000 })
       const connection = connectServer(dir)
       try {
+        await installChatHooks(connection.client, dir, "claude-code")
+        await installChatHooks(connection.client, dir, "codex")
         await connection.client.settings.updateAgents.mutate({
           executableOverrides: overrides,
         })

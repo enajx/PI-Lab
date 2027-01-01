@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { rmSync } from "node:fs"
+import { rmSync, writeFileSync } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { join } from "node:path"
 import { getSettingsOrDefaults, projects } from "@pi-lab/local-db"
@@ -11,6 +11,7 @@ import { zoteroContext, zoteroTerminalArgs } from "../main/agents/zoteroContext"
 import { agyChatSearchArgs } from "../main/chat/agyChatSearch"
 import { agyHomeDir } from "../main/chat/agyHooks"
 import { HOOK_DIR_VARIABLE } from "../main/chat/hookLaunch"
+import { repairMovedApprovals } from "../main/chat/managedHooks"
 import type { AppContext } from "../main/trpc/context"
 import { projectZoteroIndex } from "../main/trpc/science/library/projectZoteroLinks"
 
@@ -34,11 +35,28 @@ export async function spawnWithChatSearch(
   const service = ctx.agentChatSearch
   // Also strip the daemon's copy when it outlives a server nested in another agent.
   const env = { ...launch.env }
+  if (agentId === "codex") {
+    await repairMovedApprovals(env).catch((error: unknown) =>
+      console.warn("Could not check PI Lab hook approvals before starting Codex.", error),
+    )
+  }
   delete env[TOKEN]
   const unsetEnv = [...(launch.unsetEnv ?? [])]
   // The project checkout owns the index, even if this launch runs in a worktree.
   const index = await projectZoteroIndex(ctx, projectId)
   let args = [...(launch.args ?? [])]
+  // buildLaunchArgv puts agy's session settings before any user-supplied options.
+  // Use a non-JSON suffix so the hook reader leaves this file alone.
+  const launchDir = env[HOOK_DIR_VARIABLE]
+  if (agentId === "gemini" && launchDir) {
+    const flag = args.indexOf("--settings")
+    const settings = args[flag + 1]
+    if (flag >= 0 && settings?.startsWith('{"trustedWorkspaces":')) {
+      const file = join(launchDir, "agy.settings")
+      writeFileSync(file, settings, { mode: 0o600, flag: "wx" })
+      args[flag + 1] = file
+    }
+  }
   if (index) {
     env.PI_LAB_ZOTERO_INDEX = index
     args = zoteroTerminalArgs(agentId, args, index)
@@ -69,17 +87,23 @@ export async function spawnWithChatSearch(
   if (!settings.agentChatSearchEnabled) return client.spawn(plain)
   const token = randomBytes(32).toString("hex")
   const hooks =
-    agentId === "gemini" && !env[HOOK_DIR_VARIABLE] ? ctx.chat?.prepareLaunch(agentId) : null
+    (agentId === "gemini" || agentId === "claude-code") && !env[HOOK_DIR_VARIABLE]
+      ? ctx.chat?.prepareLaunch(agentId)
+      : null
   if (hooks) Object.assign(env, hooks.env)
+  const dir = env[HOOK_DIR_VARIABLE]
   if (agentId === "gemini") {
-    const dir = env[HOOK_DIR_VARIABLE]
     if (!dir) throw new Error("Chat search needs a private folder for the agy launch.")
     args.unshift(...agyChatSearchArgs(dir, agyHomeDir(env), url, token))
   } else {
     env[TOKEN] = token
     if (agentId === "claude-code") {
       const pi_lab = { type: "http", url, headers: { Authorization: `Bearer \${${TOKEN}}` } }
-      args.unshift("--mcp-config", JSON.stringify({ mcpServers: { pi_lab } }))
+      if (!dir) throw new Error("Chat search needs a private folder for the Claude Code launch.")
+      // The hook reader consumes every *.json file at the top of this folder.
+      const file = join(dir, "mcp.config")
+      writeFileSync(file, JSON.stringify({ mcpServers: { pi_lab } }), { mode: 0o600, flag: "wx" })
+      args.unshift("--mcp-config", file)
     } else if (agentId === "codex") {
       args.unshift("-c", `mcp_servers.pi_lab={url="${url}",bearer_token_env_var="${TOKEN}"}`)
     } else {
@@ -104,7 +128,7 @@ export async function spawnWithChatSearch(
       client
         .spawn(agentId === "gemini" ? plain : { ...plain, unsetEnv })
         .catch((error: unknown) => {
-          const dir = env[HOOK_DIR_VARIABLE]
+          if (agentId === "claude-code" && dir) rmSync(join(dir, "mcp.config"), { force: true })
           if (agentId === "gemini" && dir)
             rmSync(join(dir, "agy"), { recursive: true, force: true })
           throw error

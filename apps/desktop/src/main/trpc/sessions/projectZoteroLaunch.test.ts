@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process"
-import { readFileSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { resolveChatMigrationsDir, runChatMigrations } from "@pi-lab/local-db"
 import { expect, test } from "vitest"
-import { hookLaunchArgs } from "../../chat/hookLaunch"
+import { hookGroups } from "../../chat/hookLaunch"
 import { StructuredChats } from "../../chat/structured/service"
 import { createHarness } from "../testHarness"
 
@@ -119,17 +120,22 @@ test("Terminal and Chat in worktrees see the project Zotero index without starti
   expect(seen().args).not.toContain("--append-system-prompt")
 })
 
-test("Codex SessionStart adds Zotero context only for linked launches", () => {
-  const flags = hookLaunchArgs("codex")[1] ?? ""
-  const command = /SessionStart = .*?command = ("(?:[^"\\]|\\.)*")/.exec(flags)?.[1]
+test("Codex SessionStart adds Zotero context only for linked launches", ({ onTestFinished }) => {
+  const dir = mkdtempSync(join(tmpdir(), "pl-zotero-"))
+  onTestFinished(() => rmSync(dir, { force: true, recursive: true }))
+  const command = hookGroups("codex").SessionStart?.[0]?.hooks[0]?.command
+  if (!command) throw Error("Missing SessionStart hook")
   const run = (env: NodeJS.ProcessEnv) =>
-    execFileSync("/bin/sh", ["-c", JSON.parse(command ?? '""')], {
+    execFileSync("/bin/sh", ["-c", command], {
       input: "{}",
       env,
       encoding: "utf8",
     })
-  expect(run({})).toBe("")
-  const output = JSON.parse(run({ PI_LAB_ZOTERO_INDEX: "/work/zotero/index.json" }))
+  expect(run({ PI_LAB_ZOTERO_INDEX: "/work/zotero/index.json" })).toBe("")
+  expect(run({ PI_LAB_HOOK_DIR: dir })).toBe("")
+  const output = JSON.parse(
+    run({ PI_LAB_HOOK_DIR: dir, PI_LAB_ZOTERO_INDEX: "/work/zotero/index.json" }),
+  )
   expect(output.hookSpecificOutput).toMatchObject({
     hookEventName: "SessionStart",
     additionalContext: expect.stringContaining("PI_LAB_ZOTERO_INDEX"),

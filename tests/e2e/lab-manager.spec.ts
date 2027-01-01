@@ -6,7 +6,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { _electron as electron, expect, test } from "./fixtures/playwright"
-import { connectServer } from "./fixtures/serverClient"
+import { connectServer, installChatHooks } from "./fixtures/serverClient"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const desktop = join(here, "../../apps/desktop")
@@ -55,6 +55,7 @@ exec '${process.execPath}' '${join(here, "fixtures/chatStandIn.cjs")}' claude "$
     const page = await app.firstWindow()
     await expect(page.getByTestId("app-ready")).toBeVisible({ timeout: 30000 })
     const server = connectServer(dataDir)
+    await installChatHooks(server.client, dataDir, "claude-code")
     await server.client.settings.updateAgents.mutate({
       executableOverrides: { "claude-code": fixture },
     })
