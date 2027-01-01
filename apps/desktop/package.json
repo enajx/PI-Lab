@@ -71,7 +71,7 @@
     "h5wasm": "0.10.3",
     "hyparquet": "1.33.0",
     "jpeg-js": "^0.4.4",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.3.3",
     "lucide-react": "^0.563.0",
     "node-pty": "1.2.0-beta.14",
     "omggif": "^1.0.10",
@@ -83,7 +83,7 @@
     "recharts": "2.15.4",
     "remark-gfm": "^4.0.0",
     "trpc-electron": "^0.1.2",
-    "ws": "8.23.0",
+    "ws": "8.23.4",
     "zod": "^4.4.3"
   },
   "devDependencies": {
