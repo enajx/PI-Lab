@@ -188,3 +188,17 @@ test("the split tab row is 28px tall, no taller than the 28px toolbar buttons ab
   const css = readFileSync(resolve(__dirname, "splitDock.css"), "utf8")
   expect(css).toMatch(/--dv-tabs-and-actions-container-height:\s*28px;/)
 })
+
+/** Dockview counts a tab slightly taller than its bar as hidden, and then lists it in a menu. */
+test("a tab taller than its bar adds no menu of hidden tabs", () => {
+  const dock = renderDock([item("file:a.md")], null, () => {}, "file:a.md", [])
+  const strip = dock.container.querySelector(".dv-tabs-container")
+  const tab = dock.container.querySelector(".dv-tab")
+  if (!strip || !tab) throw new Error("the dock drew no tab")
+  strip.getBoundingClientRect = () => new DOMRect(0, 0, 400, 28)
+  tab.getBoundingClientRect = () => new DOMRect(0, 0, 100, 29)
+  act(() => {
+    strip.dispatchEvent(new Event("scroll"))
+  })
+  expect(dock.container.querySelector("[class*='dv-tabs-overflow-dropdown']")).toBeNull()
+})

@@ -417,6 +417,7 @@ export function SplitDock({
         watermarkComponent={DockEmpty}
         defaultRenderer="always"
         disableFloatingGroups
+        disableTabsOverflowList
         onReady={onReady}
         onDidDrop={onDidDrop}
       />
