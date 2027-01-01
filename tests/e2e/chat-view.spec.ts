@@ -27,7 +27,7 @@ import {
   test,
 } from "./fixtures/playwright"
 import { savedItems } from "./fixtures/savedChat"
-import { connectServer } from "./fixtures/serverClient"
+import { connectServer, installChatHooks } from "./fixtures/serverClient"
 
 const execFileAsync = promisify(execFile)
 const here = dirname(fileURLToPath(import.meta.url))
@@ -60,7 +60,7 @@ const PROVIDERS = [
  * and Codex home in a temp folder). The agent's executable is pinned in
  * Settings to a stand-in (fixtures/chatStandIn.cjs, run by this test's Node)
  * that draws a TUI-like screen, writes a transcript in the provider's format,
- * runs the hook command PI Lab passed at launch and answers keypresses. No
+ * runs the hooks installed through setup and answers keypresses. No
  * real agent starts and no API key is used.
  */
 for (const provider of PROVIDERS) {
@@ -88,7 +88,7 @@ for (const provider of PROVIDERS) {
       ])
       await writeFile(
         standIn,
-        `#!/bin/sh\nexec '${process.execPath}' '${standInScript}' ${provider.format} "$@"\n`,
+        `#!/bin/sh\nprintf '%s\\n' "$@" > '${dataDir}/argv.log'\nexec '${process.execPath}' '${standInScript}' ${provider.format} "$@"\n`,
       )
       await chmod(standIn, 0o755)
 
@@ -113,6 +113,7 @@ for (const provider of PROVIDERS) {
       const window = await app.firstWindow()
       await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
       const pinned = connectServer(dataDir)
+      await installChatHooks(pinned.client, dataDir, provider.agentId)
       await pinned.client.settings.updateAgents.mutate({
         executableOverrides: { [provider.agentId]: standIn },
       })
@@ -125,6 +126,11 @@ for (const provider of PROVIDERS) {
       await expect(window.getByText("Switch to structured chat")).toHaveCount(0)
       const terminal = window.locator('[data-testid="terminal"]:visible')
       await waitForAgentReady(terminal, provider.label)
+
+      const argv = (await readFile(join(dataDir, "argv.log"), "utf8")).trim().split("\n")
+      expect(argv).not.toContain("--settings")
+      expect(argv.some((arg) => arg.startsWith("hooks="))).toBe(false)
+      if (provider.format === "codex") expect(argv).toContain("--no-daemon")
 
       const sessionId = (await terminal.getAttribute("data-session-id")) ?? ""
       const connection = connectServer(dataDir)
@@ -292,6 +298,7 @@ for (const provider of PROVIDERS) {
       const window = await app.firstWindow()
       await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
       const pinned = connectServer(dataDir)
+      await installChatHooks(pinned.client, dataDir, provider.agentId)
       await pinned.client.settings.updateAgents.mutate({
         executableOverrides: { [provider.agentId]: standIn },
       })
@@ -497,7 +504,7 @@ for (const provider of PROVIDERS) {
       await send(window, "another")
       await expect(notice).toContainText("did not send")
 
-      // The hooks PI Lab passed at launch ran: the server read the transcript
+      // The installed hooks ran. The server read the transcript
       // path from their events and kept it in the launch's hook folder.
       const [launch] = await readdir(join(dataDir, "agent-hooks"))
       expect(

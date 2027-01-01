@@ -1,27 +1,18 @@
 import { createHash } from "node:crypto"
 
-/**
- * Agent hooks passed at launch. PI Lab gives Claude Code and Codex one hook
- * command for each lifecycle event, on the command line, so nothing is
- * written into the user's agent configuration. The command saves the hook's
- * JSON (what the agent writes on stdin) as one file in the session's hook
- * folder, named by `PI_LAB_HOOK_DIR` in the agent's environment; the server
- * reads the folder (see `hookSpool.ts`). Without the variable (a session PI
- * Lab did not start, if the same command is ever installed in the user's
- * configuration) the command reads its input and does nothing.
- *
- * Files instead of a local HTTP call: the server can restart while the
- * agent runs (its port changes); a file waits until the server reads it.
- */
-
 /** The environment variable naming the session's hook folder. */
 export const HOOK_DIR_VARIABLE = "PI_LAB_HOOK_DIR"
 
+/** agy also runs its reply command outside PI Lab. Keep its existing event writer intact. */
+export const SPOOL_COMMAND = `if [ -n "$${HOOK_DIR_VARIABLE}" ] && [ -d "$${HOOK_DIR_VARIABLE}" ]; then f=$(mktemp "$${HOOK_DIR_VARIABLE}/.e.XXXXXXXX") && cat > "$f" && mv "$f" "$f.json"; else cat > /dev/null; fi; exit 0`
+
 /**
- * The hook command (POSIX shell). The file is written under a dot name and
- * renamed to `*.json` when complete, so the server never reads half a file.
+ * Only the agent that first reports into this launch's private folder may
+ * write events. Nested CLI processes inherit the folder but have a different
+ * PID. Use noclobber to claim the folder even if two hooks start together.
+ * Rename each completed event so the server never reads a partial file.
  */
-export const HOOK_COMMAND = `if [ -n "$${HOOK_DIR_VARIABLE}" ] && [ -d "$${HOOK_DIR_VARIABLE}" ]; then f=$(mktemp "$${HOOK_DIR_VARIABLE}/.e.XXXXXXXX") && cat > "$f" && mv "$f" "$f.json"; else cat > /dev/null; fi; exit 0`
+export const HOOK_COMMAND = `d="$${HOOK_DIR_VARIABLE}"; if [ -z "$d" ] || [ ! -d "$d" ]; then cat >/dev/null; exit 0; fi; if [ ! -f "$d/.owner" ]; then (set -C; echo "$PPID" > "$d/.owner") 2>/dev/null || :; fi; if ! read -r owner < "$d/.owner" || [ "$owner" != "$PPID" ]; then cat >/dev/null; exit 0; fi; ${SPOOL_COMMAND}`
 
 /**
  * Codex sends a JSON object after each model request, with no status matcher.
@@ -82,7 +73,7 @@ export const CODEX_HOOK_EVENTS = [
 ] as const
 
 /** Codex's own name for an event in hook trust keys (`hook_event_key_label` in codex-rs/hooks). */
-const CODEX_EVENT_LABELS: Record<(typeof CODEX_HOOK_EVENTS)[number], string> = {
+export const CODEX_EVENT_LABELS: Record<(typeof CODEX_HOOK_EVENTS)[number], string> = {
   SessionStart: "session_start",
   UserPromptSubmit: "user_prompt_submit",
   PreToolUse: "pre_tool_use",
@@ -92,12 +83,6 @@ const CODEX_EVENT_LABELS: Record<(typeof CODEX_HOOK_EVENTS)[number], string> = {
   Interrupt: "interrupt",
   PostModelRequest: "post_model_request",
 }
-
-/**
- * Codex's key for the `-c` (session flags) layer: hooks given with `-c` are
- * keyed by this made-up path (`config_toml_source_path` in codex-rs/hooks).
- */
-const CODEX_SESSION_FLAGS_SOURCE = "/<session-flags>/config.toml"
 
 /**
  * The trust hash Codex expects for one hook handler (`hook_hash` in
@@ -121,24 +106,15 @@ export function codexHookTrustHash(
   return `sha256:${createHash("sha256").update(JSON.stringify(identity)).digest("hex")}`
 }
 
-/** A TOML basic string (JSON string escapes are valid TOML ones for this text). */
-function tomlString(value: string): string {
-  return JSON.stringify(value)
+interface HookGroup {
+  matcher?: string
+  hooks: Array<{ type: string; command: string; timeout: number }>
 }
 
-/**
- * Extra launch arguments that pass the hooks to the agent, or none for an
- * agent PI Lab has no hooks for.
- *
- * - Claude Code: `--settings <json>`, which Claude Code merges with the
- *   user's own settings.
- * - Codex: one `-c hooks=...` override (the session-flags layer). It also
- *   marks each hook as trusted with the hash Codex computes, so Codex runs
- *   them without asking the user to review them at every start.
- */
-export function hookLaunchArgs(agentId: string): string[] {
+/** Hook groups for the agent's user settings file. */
+export function hookGroups(agentId: string): Record<string, HookGroup[]> {
   if (agentId === "claude-code") {
-    const hooks = Object.fromEntries(
+    return Object.fromEntries(
       CLAUDE_HOOK_EVENTS.map((event) => [
         event,
         [
@@ -157,7 +133,6 @@ export function hookLaunchArgs(agentId: string): string[] {
         ],
       ]),
     )
-    return ["--settings", JSON.stringify({ hooks })]
   }
   if (agentId === "codex") {
     const command = (event: (typeof CODEX_HOOK_EVENTS)[number]): string =>
@@ -166,21 +141,17 @@ export function hookLaunchArgs(agentId: string): string[] {
         : event === "PostModelRequest"
           ? CODEX_FAILURE_COMMAND
           : HOOK_COMMAND
-    const handler = (event: (typeof CODEX_HOOK_EVENTS)[number]) =>
-      `{ type = "command", command = ${tomlString(command(event))}, timeout = ${codexTimeout(event)} }`
-    const events = CODEX_HOOK_EVENTS.map((event) => `${event} = [{ hooks = [${handler(event)}] }]`)
-    const state = CODEX_HOOK_EVENTS.map((event) => {
-      const label = CODEX_EVENT_LABELS[event]
-      const key = `${CODEX_SESSION_FLAGS_SOURCE}:${label}:0:0`
-      const hash = codexHookTrustHash(label, null, command(event), codexTimeout(event))
-      return `${tomlString(key)} = { trusted_hash = ${tomlString(hash)} }`
-    })
-    return ["-c", `hooks={ ${events.join(", ")}, state = { ${state.join(", ")} } }`]
+    return Object.fromEntries(
+      CODEX_HOOK_EVENTS.map((event) => [
+        event,
+        [{ hooks: [{ type: "command", command: command(event), timeout: codexTimeout(event) }] }],
+      ]),
+    )
   }
-  return []
+  return {}
 }
 
-/** True for agents PI Lab passes hooks to. */
-export function agentHasHooks(agentId: string): boolean {
-  return hookLaunchArgs(agentId).length > 0
+/** Keep Codex from sharing the first tab's hook folder with later tabs. */
+export function hookLaunchArgs(agentId: string): string[] {
+  return agentId === "codex" ? ["--no-daemon"] : []
 }

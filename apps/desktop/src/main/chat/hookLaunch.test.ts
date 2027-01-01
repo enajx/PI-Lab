@@ -3,9 +3,9 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, test } from "vitest"
-import { codexHookTrustHash, HOOK_COMMAND, hookLaunchArgs } from "./hookLaunch"
+import { codexHookTrustHash, HOOK_COMMAND, hookGroups, hookLaunchArgs } from "./hookLaunch"
 
-describe("hooks passed at launch", () => {
+describe("agent hooks", () => {
   test("the Codex trust hash matches Codex's own test values", () => {
     // From codex-rs/core/tests/suite/hooks.rs (openai/codex main, read 2026-12-12):
     // a plugin's PreToolUse and PostToolUse hooks with this matcher and command,
@@ -20,21 +20,26 @@ describe("hooks passed at launch", () => {
     )
   })
 
-  test("Codex gets one -c hooks override with every event and its trust", () => {
-    const [flag, override] = hookLaunchArgs("codex")
-    expect(flag).toBe("-c")
-    expect(override).toMatch(/^hooks=\{ SessionStart = \[\{ hooks = \[\{ type = "command"/)
-    expect(override).toContain(
-      `"/<session-flags>/config.toml:stop:0:0" = { trusted_hash = "${codexHookTrustHash("stop", null, HOOK_COMMAND, 10)}" }`,
-    )
+  test("keep hook definitions out of agent arguments", () => {
+    expect(hookLaunchArgs("codex")).toEqual(["--no-daemon"])
+    expect(hookLaunchArgs("claude-code")).toEqual([])
+    expect(hookGroups("codex").Stop?.[0]?.hooks[0]?.command).toBe(HOOK_COMMAND)
+    expect(hookGroups("claude-code").PreToolUse?.[0]?.matcher).toBe("*")
   })
 
-  test("Claude Code gets --settings with the hook command per event", () => {
-    const [flag, json] = hookLaunchArgs("claude-code")
-    expect(flag).toBe("--settings")
-    const hooks = JSON.parse(json ?? "{}").hooks
-    expect(hooks.Stop[0].hooks[0].command).toBe(HOOK_COMMAND)
-    expect(hooks.PreToolUse[0].matcher).toBe("*")
+  test("another process inheriting the hook folder cannot report into the tab", ({
+    onTestFinished,
+  }) => {
+    const dir = mkdtempSync(join(tmpdir(), "pl-hook-"))
+    onTestFinished(() => rmSync(dir, { force: true, recursive: true }))
+    const env = { PI_LAB_HOOK_DIR: dir }
+    execFileSync("/bin/sh", ["-c", HOOK_COMMAND], { input: "{}", env })
+    execFileSync(
+      process.execPath,
+      ["-e", 'require("node:child_process").execSync(process.env.HOOK, {input:"{}"})'],
+      { env: { ...env, HOOK: HOOK_COMMAND } },
+    )
+    expect(readdirSync(dir).filter((file) => file.endsWith(".json"))).toHaveLength(1)
   })
 
   test("other agents get no hooks", () => {
@@ -46,11 +51,10 @@ describe("hooks passed at launch", () => {
   }) => {
     const dir = mkdtempSync(join(tmpdir(), "pl-codex-hook-"))
     onTestFinished(() => rmSync(dir, { force: true, recursive: true }))
-    const override = hookLaunchArgs("codex")[1] ?? ""
-    const command = /PostModelRequest = .*?command = ("(?:[^"\\]|\\.)*")/.exec(override)?.[1]
-    expect(command).toBeDefined()
+    const command = hookGroups("codex").PostModelRequest?.[0]?.hooks[0]?.command
+    if (!command) throw Error("Missing PostModelRequest hook")
     const run = (event: Record<string, unknown>) =>
-      execFileSync("/bin/sh", ["-c", JSON.parse(command ?? '""')], {
+      execFileSync("/bin/sh", ["-c", command], {
         input: JSON.stringify({ hook_event_name: "PostModelRequest", ...event }),
         env: { PI_LAB_HOOK_DIR: dir },
       })
@@ -58,7 +62,7 @@ describe("hooks passed at launch", () => {
     run({ status: "cancelled" })
     expect(readdirSync(dir)).toEqual([])
     run({ status: "failed", error: "You’ve hit your usage limit." })
-    const files = readdirSync(dir)
+    const files = readdirSync(dir).filter((file) => file.endsWith(".json"))
     expect(files).toHaveLength(1)
     expect(JSON.parse(readFileSync(join(dir, files[0] ?? ""), "utf8"))).toMatchObject({
       status: "failed",
@@ -67,41 +71,6 @@ describe("hooks passed at launch", () => {
   })
 })
 
-describe("Codex trusts every hook PI Lab passes", () => {
-  /**
-   * Codex's timeout normalization before hashing (`normalize_command_hook`,
-   * codex-rs/hooks/src/engine/discovery.rs at rust-v0.177.3): SessionEnd and
-   * Interrupt are clamped to 1..3 s, every other event to at least 1 s.
-   */
-  const codexTimeout = (event: string, timeout: number): number =>
-    event === "SessionEnd" || event === "Interrupt"
-      ? Math.min(Math.max(timeout, 1), 3)
-      : Math.max(timeout, 1)
-  const labels: Record<string, string> = {
-    SessionStart: "session_start",
-    UserPromptSubmit: "user_prompt_submit",
-    PreToolUse: "pre_tool_use",
-    PostToolUse: "post_tool_use",
-    PostModelRequest: "post_model_request",
-    PermissionRequest: "permission_request",
-    Stop: "stop",
-    Interrupt: "interrupt",
-  }
-
-  test.each(Object.keys(labels))("%s: the trust hash is the one Codex computes", (event) => {
-    const override = hookLaunchArgs("codex")[1] ?? ""
-    const handler = new RegExp(
-      `${event} = \\[\\{ hooks = \\[\\{ type = "command", command = ("(?:[^"\\\\]|\\\\.)*"), timeout = (\\d+) \\}\\] \\}\\]`,
-    ).exec(override)
-    expect(handler).not.toBeNull()
-    const command = JSON.parse(handler?.[1] ?? '""')
-    const timeout = Number(handler?.[2])
-    const label = labels[event] ?? ""
-    const trusted = new RegExp(
-      `"/<session-flags>/config.toml:${label}:0:0" = \\{ trusted_hash = "([^"]+)" \\}`,
-    ).exec(override)?.[1]
-    expect(trusted).toBe(codexHookTrustHash(label, null, command, codexTimeout(event, timeout)))
-    // No clamping warning either: the given timeout is the one Codex keeps.
-    expect(codexTimeout(event, timeout)).toBe(timeout)
-  })
+test("Codex does not need to clamp Interrupt's timeout before checking trust", () => {
+  expect(hookGroups("codex").Interrupt?.[0]?.hooks[0]?.timeout).toBe(3)
 })

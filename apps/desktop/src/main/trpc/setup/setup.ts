@@ -14,6 +14,11 @@ import { DEFAULT_AGENT_ID } from "@pi-lab/shared/agents/catalog"
 import { TRPCError } from "@trpc/server"
 import { z } from "zod"
 import { agyHomeDir, agyHooksFile, agyHooksInstalled, installAgyHooks } from "../../chat/agyHooks"
+import {
+  installManagedHooks,
+  managedHooksStatus,
+  removeManagedHooks,
+} from "../../chat/managedHooks"
 import { readChoiceKeySaved } from "../../providers/providers"
 import { isTestMode, testStandInDir } from "../../runtime/env"
 import { apiKeyLaunchEnvironment, shellCredentialVariables } from "../../setup/apiKeyEnvironment"
@@ -36,6 +41,8 @@ import {
 import { type AppContext, DEFAULT_SETUP_PROBE } from "../context"
 import { writeAgentSettings } from "../settings/settings"
 import { publicProcedure, router } from "../trpc"
+
+const managedAgent = z.strictObject({ agentId: z.enum(["codex", "claude-code"]) })
 
 export interface SetupEnvironmentStatus {
   harnesses: HarnessSetupStatus[]
@@ -321,6 +328,19 @@ export const setupRouter = router({
       return variables.length > 0 ? [{ agentId: agent.id, variables }] : []
     })
   }),
+  /** Read and edit the same settings files as the agent on this machine. */
+  managedHooks: publicProcedure
+    .input(managedAgent)
+    .query(async ({ ctx, input }) =>
+      managedHooksStatus(input.agentId, await ctx.getAgentLaunchEnvironment()),
+    ),
+  setManagedHooks: publicProcedure
+    .input(managedAgent.extend({ installed: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const apply = input.installed ? installManagedHooks : removeManagedHooks
+      return apply(input.agentId, await ctx.getAgentLaunchEnvironment())
+    }),
+
   /**
    * agy (Antigravity) hooks for its chat view: whether PI Lab's entry is in
    * agy's user-level hooks file, and that file's path (see `chat/agyHooks.ts`).

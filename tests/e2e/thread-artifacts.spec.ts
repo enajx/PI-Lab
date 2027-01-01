@@ -20,7 +20,7 @@ import {
   expect,
   test,
 } from "./fixtures/playwright"
-import { connectServer } from "./fixtures/serverClient"
+import { connectServer, installChatHooks } from "./fixtures/serverClient"
 
 const exec = promisify(execFile)
 const desktop = join(import.meta.dirname, "../../apps/desktop")
@@ -103,6 +103,7 @@ test("a thread opens its own artifact alone and beside the responsible thread", 
     const main = await app.firstWindow()
     await expect(main.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
     const connection = connectServer(dataDir)
+    await installChatHooks(connection.client, dataDir, "claude-code")
     await connection.client.settings.updateAgents.mutate({
       executableOverrides: { "claude-code": standIn },
     })

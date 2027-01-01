@@ -15,7 +15,7 @@ import {
   type Page,
   test,
 } from "./fixtures/playwright"
-import { connectServer } from "./fixtures/serverClient"
+import { connectServer, installChatHooks } from "./fixtures/serverClient"
 import { stopServerIn } from "./fixtures/stopServer"
 
 /**
@@ -1313,6 +1313,7 @@ async function saveSearchChat(dataDir: string, projectId: string, text: string):
   )
   const { client, close } = connectServer(dataDir)
   try {
+    await installChatHooks(client, dataDir, "claude-code")
     await client.settings.updateAgents.mutate({
       executableOverrides: { "claude-code": executable },
     })
@@ -1353,7 +1354,7 @@ test("Search chats scopes results, opens a hit on a second server and names a di
   const remoteProject = await remote.client.projects.open.mutate({ path: there })
   remote.close()
   await saveSearchChat(remoteData, remoteProject.id, "Cloud samples at dawn")
-  const page = await launch({ PI_LAB_TEST_OPEN_PROJECT: here })
+  const page = await launch({ ...agentHomes(localData), PI_LAB_TEST_OPEN_PROJECT: here })
   if (!sshd) throw Error("Missing test sshd")
   const local = connectServer(localData)
   const home = await local.client.projects.open.mutate({ path: here })
@@ -1431,7 +1432,7 @@ test("Chat storage cleans only the machine selected in Settings", async () => {
   const there = join(rootDir, "Archive")
   await gitRepo(here, "notes.md")
   await gitRepo(there, "notes.md")
-  const page = await launch({ PI_LAB_TEST_OPEN_PROJECT: here })
+  const page = await launch({ ...agentHomes(localData), PI_LAB_TEST_OPEN_PROJECT: here })
   const local = connectServer(localData)
   const remote = connectServer(remoteData)
   try {

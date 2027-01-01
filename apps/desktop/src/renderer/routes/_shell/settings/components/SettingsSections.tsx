@@ -31,6 +31,7 @@ import {
 } from "../../../../components/AgentRun/AgentRun"
 import { ApprovalChoices } from "../../../../components/ApprovalChoices"
 import { ConfirmDialog } from "../../../../components/ConfirmDialog"
+import { ManagedHooks } from "../../../../components/ManagedHooks"
 import { ProjectMarkdownChoice } from "../../../../components/ProjectMarkdownChoice"
 import {
   ProviderFields,
@@ -1198,6 +1199,9 @@ function AgentLaunchDefaultsField({
         />
       ) : null}
       {agent.id === "gemini" && agent.available && <AgyHooks />}
+      {(agent.id === "codex" || agent.id === "claude-code") && (
+        <ManagedHooks agentId={agent.id} compact={false} />
+      )}
       <ShellKeyWarning
         className="mx-4 my-2"
         testId={`settings-shell-key-warning-${agent.id}`}

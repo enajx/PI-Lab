@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import {
   existsSync,
@@ -27,6 +28,7 @@ import { ChatRecorder } from "../../chat/chatRecorder"
 import { ChatService } from "../../chat/chatService"
 import { type ChatOrigin, saveEvents } from "../../chat/chatStore"
 import { createCodexTranscriptParser } from "../../chat/codexTranscript"
+import { hookGroups } from "../../chat/hookLaunch"
 import { Journal } from "../../chat/structured/journal"
 import { StructuredChats } from "../../chat/structured/service"
 import { agentRestarts, restartAgentRecorded } from "../sessions/restart"
@@ -1578,4 +1580,16 @@ test.each([
     page: journal.read(null),
   })
   expect(await read()).toMatchObject([{ relPath: "chat.md" }])
+})
+
+test("Codex started by OpenCode does not report into the OpenCode tab", () => {
+  const launch = service.prepareLaunch("opencode")
+  const hook = hookGroups("codex").SessionStart?.[0]?.hooks[0]?.command
+  if (!launch || !hook) throw Error("Missing launch or hook")
+  const output = execFileSync("/bin/sh", ["-c", hook], {
+    input: "{}",
+    env: { ...launch.env, PI_LAB_SESSION_START: "private" },
+    encoding: "utf8",
+  })
+  expect(output).toBe("")
 })

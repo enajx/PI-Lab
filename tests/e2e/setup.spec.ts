@@ -27,6 +27,8 @@ async function launch(): Promise<ElectronApplication> {
       ...process.env,
       PI_LAB_TEST_MODE: "1",
       PI_LAB_TEST_FIRST_RUN: "1",
+      CODEX_HOME: join(dataDir, "codex"),
+      CLAUDE_CONFIG_DIR: join(dataDir, "claude"),
       // Windows do not take focus on the developer's screen.
       PI_LAB_TEST_HIDE_WINDOWS: "1",
       PI_LAB_DATA_DIR: dataDir,
@@ -44,6 +46,29 @@ test.afterEach(async () => {
   await app?.close()
   app = null
   if (dataDir) await rm(dataDir, { recursive: true, force: true })
+})
+
+test("install PI Lab hooks in setup and remove them in Settings", async () => {
+  if (!app) throw new Error("Electron app did not launch")
+  const window = await app.firstWindow()
+  await expect(window.getByTestId("first-run-setup")).toBeVisible({ timeout: 30_000 })
+  const rows = [
+    [window.getByTestId("managed-hooks-codex"), join(dataDir, "codex", "hooks.json")],
+    [window.getByTestId("managed-hooks-claude-code"), join(dataDir, "claude", "settings.json")],
+  ] as const
+  for (const [row, file] of rows) {
+    await expect(row).toContainText(file)
+    await row.getByRole("button", { name: "Install hooks" }).click()
+    await expect(row).toContainText("Remove hooks")
+  }
+  await window.getByTestId("first-run-setup-finish").click()
+  await window.getByTestId("nav-settings").click()
+  await window.getByTestId("settings-nav-agents").click()
+  for (const [row, file] of rows) {
+    await expect(row).toContainText(file)
+    await row.getByRole("button", { name: "Remove hooks" }).click()
+    await expect(row).toContainText("Install hooks")
+  }
 })
 
 test("first launch finishes, stays complete after restart, and can reopen manually", async () => {
@@ -255,6 +280,8 @@ test("agent cards share one compact size, and the wizard fits in both looks and 
       PI_LAB_DATA_DIR: dataDir,
       PI_LAB_SOCKET_PATH: join(dataDir, "daemon.sock"),
       PI_LAB_TEST_STAND_IN_DIR: bin,
+      CODEX_HOME: join(dataDir, "codex"),
+      CLAUDE_CONFIG_DIR: join(dataDir, "claude"),
       STAND_IN_STATE: state,
     },
   })

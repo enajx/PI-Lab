@@ -62,3 +62,15 @@ export function connectServer(dataDir: string, token?: string) {
   })
   return { client, close: () => ws.close(), discovery }
 }
+
+/** Use the real setup action, only inside this test's private data folder. */
+export async function installChatHooks(
+  client: ReturnType<typeof connectServer>["client"],
+  dataDir: string,
+  agentId: "claude-code" | "codex",
+): Promise<void> {
+  const { file } = await client.setup.managedHooks.query({ agentId })
+  if (!file.startsWith(join(dataDir, "/"))) throw new Error("Expected an isolated agent folder")
+  const result = await client.setup.setManagedHooks.mutate({ agentId, installed: true })
+  if (!result.installed) throw new Error(`Could not install hooks for ${agentId}`)
+}

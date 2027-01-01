@@ -7,8 +7,8 @@
 // agy's transcript steps (requests and replies only).
 //
 // It draws a small TUI-like screen, writes a transcript in the provider's
-// format, runs the hook command PI Lab passed at launch (Claude: --settings
-// JSON; Codex: -c hooks={...} TOML) with each event's JSON on stdin, and
+// format, runs the hooks in each agent's settings
+// with each event's JSON on stdin, and
 // answers keypresses. Messages it understands:
 // - "hello": a reply after some work (thinking, a Read tool call);
 // - "run tool": a Bash command that needs permission (a Claude or Codex
@@ -33,30 +33,21 @@ function argAfter(flag) {
   return index >= 0 ? args[index + 1] : undefined
 }
 
-// The hook command PI Lab passed, per event.
+// Read the files written by the app's setup action.
 const hookCommands = {}
-if (format === "claude") {
-  const settings = argAfter("--settings")
-  if (settings) {
-    for (const [event, groups] of Object.entries(JSON.parse(settings).hooks ?? {})) {
-      hookCommands[event] = groups.flatMap((group) => group.hooks.map((hook) => hook.command))
-    }
-  }
-} else if (format === "agy") {
+if (format === "agy") {
   const file = join(process.env.GEMINI_HOME, "config", "hooks.json")
   const entry = JSON.parse(readFileSync(file, "utf8"))["pi-lab"] ?? {}
   for (const [event, hooks] of Object.entries(entry)) {
     hookCommands[event] = hooks.map((hook) => hook.command)
   }
 } else {
-  const override = args.find((arg, index) => args[index - 1] === "-c" && arg.startsWith("hooks="))
-  if (override) {
-    const events = override.slice("hooks={ ".length).split(/, (?=[A-Z][A-Za-z]+ = \[)/)
-    for (const part of events) {
-      const event = /^([A-Z][A-Za-z]+) = \[/.exec(part)?.[1]
-      const command = /command = ("(?:[^"\\]|\\.)*")/.exec(part)?.[1]
-      if (event && command) hookCommands[event] = [JSON.parse(command)]
-    }
+  const file =
+    format === "claude"
+      ? join(process.env.CLAUDE_CONFIG_DIR, "settings.json")
+      : join(process.env.CODEX_HOME, "hooks.json")
+  for (const [event, groups] of Object.entries(JSON.parse(readFileSync(file, "utf8")).hooks)) {
+    hookCommands[event] = groups.flatMap((group) => group.hooks.map((hook) => hook.command))
   }
 }
 

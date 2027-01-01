@@ -11,7 +11,7 @@ import {
   expect,
   test,
 } from "./fixtures/playwright"
-import { connectServer } from "./fixtures/serverClient"
+import { connectServer, installChatHooks } from "./fixtures/serverClient"
 
 const execFileAsync = promisify(execFile)
 const here = dirname(fileURLToPath(import.meta.url))
@@ -83,6 +83,7 @@ test("An agent's finished turn puts its task in review; the review shows its wor
     const window = await app.firstWindow()
     await expect(window.getByTestId("app-ready")).toBeVisible({ timeout: 30_000 })
     const pinned = connectServer(dataDir)
+    await installChatHooks(pinned.client, dataDir, "claude-code")
     await pinned.client.settings.updateAgents.mutate({
       executableOverrides: { "claude-code": standIn },
     })
