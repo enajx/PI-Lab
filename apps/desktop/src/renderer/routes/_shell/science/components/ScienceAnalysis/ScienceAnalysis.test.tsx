@@ -578,6 +578,12 @@ describe("ScienceAnalysis", () => {
     const bar = within(screen.getByTestId("analysis-tab-bar"))
     for (const id of ["add-menu", "new-agent", "new-terminal", "new-markdown", "open-notebook"])
       expect(bar.getByTestId(`analysis-${id}`)).toBeTruthy()
+    // A divider sets the buttons for new panes apart, just before the + button.
+    expect(
+      bar
+        .getByTestId("analysis-new-pane-divider")
+        .nextElementSibling?.contains(bar.getByTestId("analysis-add-menu")),
+    ).toBe(true)
     expect(screen.getByTestId("analysis-preview").previousElementSibling).toBeNull()
     expect(within(screen.getByTestId("analysis-preview-column")).queryByText(relPath)).toBeNull()
     expect(screen.queryByTestId("science-sessions")).toBeNull()
