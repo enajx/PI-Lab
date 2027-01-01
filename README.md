@@ -16,16 +16,16 @@
   <a href="https://github.com/enajx/PI-Lab/releases/download/v0.1.22-beta/PI-Lab-arm64.dmg">Download for macOS</a>
 </p>
 
-<p align="center">
+<!-- <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark-dracula.png">
     <img src="docs/screenshots/light-github.png" width="80%" alt="PI lab screenshot">
   </picture>
-</p>
+</p> -->
 
 PI lab is a workspace and editor designed for computational science and research. Besides running agents in parallel, it provides Zotero integration, a LaTeX editor, and built-in data visualization. See below for the full feature list.
 
-Design philosophy: open-source, no lock-in, and no proprietary formats. Everything that can be markdown, should be markdown. 
+Design philosophy: Obsidian-inspired <a href="https://stephango.com/file-over-app">files over app</a>. Everything that can be markdown, should be markdown. 
 
 ##   Features
 
