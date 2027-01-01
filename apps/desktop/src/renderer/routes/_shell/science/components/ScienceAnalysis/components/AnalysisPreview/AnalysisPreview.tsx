@@ -1010,6 +1010,11 @@ export function NewPaneButtons({ onNewPane }: { onNewPane: (create: NewPaneKind)
     "flex size-7 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
   return (
     <div className="flex shrink-0 items-center gap-0.5 @max-[500px]/controls:peer-[:not(:empty)]:[&>button]:hidden">
+      <div
+        aria-hidden="true"
+        data-testid="analysis-new-pane-divider"
+        className="mx-1 h-4 w-px bg-border @max-[500px]/controls:hidden"
+      />
       <AddPaneMenu
         panel="analysis"
         onAgent={() => onNewPane("agent")}
